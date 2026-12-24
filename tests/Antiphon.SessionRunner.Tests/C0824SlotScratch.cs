@@ -205,6 +205,8 @@ internal sealed class C0824SlotScratch : IDisposable
             if (fault is not null)
             {
                 fault.Hits++;
+                if (fault.ExitCode == GitFault.NoProcess)
+                    return null;
                 var shell = new ProcessStartInfo
                 {
                     FileName = TestShell.ShellPath,
@@ -357,6 +359,9 @@ internal sealed class GitFault(Func<string, string[], bool> match, string stderr
     public int ExitCode { get; } = exitCode;
     public int Remaining { get; set; } = remaining;
     public int Hits { get; set; }
+
+    /// <summary>An exit code that makes the starter create no process, as a Git that cannot start.</summary>
+    public const int NoProcess = -1;
 
     public static GitFault In(string cwd, string verb, string stderr, int remaining = 1, int exitCode = 1) =>
         new((dir, args) => dir == cwd && Verb(args) == verb, stderr, remaining, exitCode);

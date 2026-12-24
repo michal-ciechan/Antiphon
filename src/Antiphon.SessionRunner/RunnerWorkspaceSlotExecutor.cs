@@ -139,9 +139,11 @@ internal sealed class RunnerWorkspaceSlotExecutor(
         {
             return await action(await MaintainAsync(token), token);
         }
-        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException
+                                       or PhoneHomeAdmissionException)
         {
-            // A canceled action may have recorded intent. Recover it before the next mutation.
+            // A canceled or refused action may have recorded intent, such as a reset whose git could not
+            // start after Releasing (CARD-2689). Recover it before the next mutation.
             _maintainedAt = null;
             throw;
         }

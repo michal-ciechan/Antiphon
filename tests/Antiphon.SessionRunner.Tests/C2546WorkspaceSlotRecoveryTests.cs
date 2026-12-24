@@ -452,6 +452,56 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         (await disabled.Heartbeat(ct)).ContainsKey("workspaceSlotTransitions").ShouldBeFalse();
     }
 
+    // CARD-2689 D-1 (review 394cfc2a). Producer to recipient through the phone-home dispatcher: a history
+    // read fails and the settled release defers, its reply is lost, the runner restarts, and the reconciler's
+    // retries end with the original task's settlement receipt and a clean slot the next task leases.
+    [Test]
+    public async Task ReleaseHistoryDeferralSurvivesLostReplyAndRestart(CancellationToken ct)
+    {
+        using var scratch = Create();
+        PhoneHomeWorkspaceMirrorResponse a;
+        PhoneHomeWorkspaceSlotReleaseRequest request;
+        PhoneHomeFrame release;
+        await using (var runner = new Runner(scratch))
+        {
+            a = await runner.Mirror(scratch.RequestA(), ct);
+            request = new(a.SlotId!, a.Generation!.Value, TaskA, TaskSettled: true);
+            release = Frame(PhoneHomeOperation.WorkspaceSlotRelease, request);
+            var history = new GitFault((dir, args) => dir == a.Path && args.Contains("rev-list"),
+                "fatal: injected read failure", exitCode: 128);
+            scratch.Faults.Add(history);
+            await runner.DropReply(release, ct);
+            history.Hits.ShouldBe(1);
+            runner.OnlySlot.State.ShouldBe(WorkspaceSlotStates.Leased);
+            runner.OnlySlot.HistoryAttempts.ShouldBe(1);
+            runner.OnlySlot.NextLingerAt.ShouldBe(T0.AddMinutes(1));
+        }
+
+        await using var restarted = new Runner(scratch);
+        Outcome(await restarted.Send(release, ct)).ShouldBe("deferred", "the backoff survives the restart");
+        restarted.OnlySlot.State.ShouldBe(WorkspaceSlotStates.Leased);
+        scratch.Clock.Advance(TimeSpan.FromMinutes(1));
+        var answer = await restarted.Send(release, ct);
+        AssertSettled(answer, a, "released");
+        var receipt = restarted.Pool.Ledger().Settlement(request).ShouldNotBeNull();
+        receipt.TaskId.ShouldBe(TaskA);
+        receipt.Outcome.ShouldBe("released");
+        restarted.Pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+
+        var b = await restarted.Mirror(scratch.RequestB(), ct);
+        b.SlotId.ShouldBe(a.SlotId);
+        b.Generation.ShouldBe(a.Generation!.Value + 1);
+        b.Path.ShouldBe(a.Path);
+        ScratchGit.Head(b.Path).ShouldBe(scratch.ShaB);
+        Git(b.Path, "status", "--porcelain=v1", "--untracked-files=all").ShouldBeEmpty();
+
+        // That answer can be lost too. The reconciler's replay after reuse is refused but carries the receipt.
+        var replay = await restarted.Send(release, ct);
+        Refused(replay, WorkspaceSlotCodes.GenerationMismatch);
+        replay.Payload!.Value.Deserialize<WorkspaceSlotSettlement>(PhoneHomeFraming.Json).ShouldBe(receipt);
+        restarted.OnlySlot.TaskId.ShouldBe(TaskB);
+    }
+
     private static void AssertKept(QuarantinedDirectoryRecord q, string path, SortedDictionary<string, string> before)
     {
         q.Path.ShouldBe(path);

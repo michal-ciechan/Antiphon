@@ -52,9 +52,12 @@ public sealed class C2368CheckpointSlotLayoutTests
         var direct = build.ReferenceAssembly();
         var intermediate = build.GitAssets();
 
+        // Since 2026-12-21 the checkpoint output is the standard bin/, which a warm reset keeps on purpose (KeepList). The
+        // guarded Linux delete meets that output only on a cold reset (or a CARD-2682 trim, which shares the delete), so both
+        // cycles are cold: each must delete the real payload, leave the slot Free in place and lease it again.
         var records = new List<CycleRecord>
         {
-            await CycleAsync("direct-reference-copy", direct.Relative, direct.Source, cold: false, ct),
+            await CycleAsync("direct-reference-copy", direct.Relative, direct.Source, cold: true, ct),
             await CycleAsync("git-project-intermediate", intermediate.Relative, intermediate.Source, cold: true, ct),
         };
 

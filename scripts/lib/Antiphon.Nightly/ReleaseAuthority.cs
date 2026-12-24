@@ -321,6 +321,9 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj", "server-capacityrecovery"),
             ("tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj", "server-dataretention"),
             ("tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj", "server-outbounddelivery"),
+            ("tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj", "server-contextcompaction"),
+            ("tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj", "server-cards"),
+            ("tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj", "server-notifications"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

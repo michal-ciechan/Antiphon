@@ -597,7 +597,8 @@ repeat after creating new classes. Never rely on `--list-tests` as execution pro
 | RP-15a | S8 | CP-8 | impacted-rp-15a | `/*/*/(CapacityRecoveryCompatibilityTests*)\|(Card1619ExitPersistenceTests*)/*` | R-1,R-2 | all listed, 0 failed | 14 | 5 |
 | RP-15b | S8 | CP-8 | impacted-rp-15b | `/*/*/Card1619ExitMigrationIdTests*/*` | R-1,R-2 | all listed, 0 failed | 3 | 4 |
 | RP-15c | S8 | CP-8 | impacted-rp-15c | `/*/*/Card1773TranscriptPromptStampMigrationTests*/*` | R-1,R-2 | all listed, 0 failed | 3 | 4 |
-| CP-16 | S8 | CP-8 | impacted-9 | `/*/*/(CardCleanupSchedulingSchemaTests*)\|(CardFilePrivacyMigrationTests*)\|(CardPlatformTests*)\|(CardThreadEndpointTests*)/*` | R-1,R-2 | all listed, 0 failed | 4 | 4 |
+| CP-16 | S8 | CP-8 | impacted-9 | `/*/*/(CardCleanupSchedulingSchemaTests*)\|(CardFilePrivacyMigrationTests*)\|(CardPlatformTests*)/*` | R-1,R-2 | Combined with CP-16-cards, all listed, 0 failed | 3 | 4 |
+| CP-16-cards | S8 | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-16/` | impacted-9-cards | `/*/*/CardThreadEndpointTests*/*` | R-1,R-2 | Run the selected card and board cases. Apply the combined expectation in CP-16. | 1 | 4 |
 | CP-17 | S8 | CP-8 | impacted-10 | `/*/*/(CardVerificationPolicyTests*)\|(CardWorktreeMirrorBindingTests*)\|(ChannelBridgeTests*)\|(ChannelOutboundDeliveryTests*)/*` | R-1,R-2 | all listed, 0 failed | 4 | 4 |
 | RP-18a | S8 | CP-8 | impacted-rp-18a | `/*/*/ChannelOutboundMigrationTests*/*` | R-1,R-2 | Combined with RP-18a-outbounddelivery, Combined with RP-18a-dataretention, all listed, 0 failed | 2 | 3 |
 | RP-18a-outbounddelivery | S8 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-rp-18a/` | impacted-rp-18a-outbounddelivery | `/*/*/ChannelOutboundDurabilitySchemaTests*/*` | R-1,R-2 | Run the selected outbound delivery cases. Apply the combined expectation in RP-18a. | 3 | 3 |

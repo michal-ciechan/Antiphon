@@ -567,8 +567,8 @@ and `wait` until the exit is not 75.
 | CP-20 | S5-S6 | `CP-17` | portable-real-exit-recovery | `/*/*/AgentSupervisionTests/AlwaysOn_agent_with_no_session_is_scheduled_then_started` | R-3 | 1, 0 failed/skipped | 1 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-21 | S5-S6 | `CP-17` | portable-human-latch-clear | `/*/*/AgentSupervisionTests/StartAsync_clears_the_liveness_latch_on_an_already_running_agent` | R-3 | 1, 0 failed/skipped | 1 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-22 | S5-S6 | `CP-17` | portable-healthy-reset | `/*/*/AgentSupervisionTests/Healthy_uptime_resets_the_ladder` | R-3 | 1, 0 failed/skipped | 1 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-23 | S5-S6 | `CP-17` | portable-compaction-evidence | `/*/*/CheckCompactionContinuationTests/*` | R-4 | all 2, 0 failed/skipped | 2 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-24 | S5-S6 | `CP-17` | portable-compaction-flow | `/*/*/CheckCompactionRecoveryFlowTests/*` | R-4 | 1, 0 failed/skipped | 1 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-23 | S5-S6 | `tests/Antiphon.Server.ContextCompaction.Tests -> bin-contextcompaction-cp-23/` | portable-compaction-evidence | `/*/*/CheckCompactionContinuationTests/*` | R-4 | all 2, 0 failed/skipped | 2 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-24 | S5-S6 | CP-23 | portable-compaction-flow | `/*/*/CheckCompactionRecoveryFlowTests/*` | R-4 | 1, 0 failed/skipped | 1 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-25 | S5-S6 | `CP-17` | portable-task-custody | `/*/*/BootStallDetectionTests/C1151_Detection_does_not_release_or_park*` | R-5 | both, no pending, 0 failed/skipped | 2 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-26 | S5-S6 | `CP-17` | portable-dispatch-cost | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets*` | R-6 | all landed arguments, 18/18/4 unchanged, 0 failed/skipped | 3 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-27 | S5-S6 | `CP-17` | portable-no-periodic-probe | `/*/*/SessionHealthTests/No_probe_prompts_are_ever_sent_to_an_idle_session` | R-7 | 1, 0 failed/skipped | 1 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |

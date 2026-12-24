@@ -14,6 +14,8 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class WorktreeResidueSweepService
 {
+    private const string SetAsidePresent = "set_aside_present";
+
     private static readonly AgentTaskStatus[] LiveStatuses =
     [
         AgentTaskStatus.Queued,
@@ -87,6 +89,12 @@ public sealed class WorktreeResidueSweepService
         foreach (var entry in scan)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (entry.IsSetAside)
+            {
+                recordedWithoutCheckout.Add(new(entry.Path, "", null, defaultBranch, null, null,
+                    WorktreeResidueLabel.Unknown, "Unknown", SetAsidePresent, Keep: true));
+                continue;
+            }
             var task = MatchTask(entry, tasks);
             if (task is not null && (task.DesktopWorkspaceKind != DesktopWorkspaceKind.Checkout || task.TaskRefWorkspaceBindingId is not null))
             {
@@ -373,18 +381,35 @@ public sealed class WorktreeResidueSweepService
 
         foreach (var entry in scan)
         {
-            var matched = tasks.Count(t => PathsEqual(t.WorktreePath, entry.Path)
-                || BranchesEqual(t.WorktreeBranch, entry.Branch));
-            if (matched == 1) continue;
+            var path = entry.Path;
+            string? branch = entry.Branch;
+            string reason;
+            if (entry.IsSetAside)
+            {
+                reason = SetAsidePresent;
+                branch = null;
+                if (path.Length > 1000)
+                {
+                    path = Path.GetFileName(path);
+                    _logger.LogWarning("Set-aside path exceeds inventory limit, recording only {Leaf}", path);
+                }
+            }
+            else
+            {
+                var matched = tasks.Count(t => PathsEqual(t.WorktreePath, entry.Path)
+                    || BranchesEqual(t.WorktreeBranch, entry.Branch));
+                if (matched == 1) continue;
+                reason = matched == 0 ? "identity_unknown" : "identity_ambiguous";
+            }
             _store.AddCandidate(new Domain.Entities.WorktreeResidueRunCandidate
             {
                 Id = Guid.NewGuid(),
                 RunId = run.Id,
                 Lane = nameof(WorktreeResidueLane.Inventory),
                 Outcome = WorktreeResidueCandidateOutcome.Held.ToString(),
-                ReasonCode = matched == 0 ? "identity_unknown" : "identity_ambiguous",
-                Path = entry.Path,
-                Branch = entry.Branch,
+                ReasonCode = reason,
+                Path = path,
+                Branch = branch,
                 EvaluatedAt = now,
             });
             rows++;

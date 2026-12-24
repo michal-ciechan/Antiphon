@@ -49,8 +49,12 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         long? failedAt = null;
         string? retainedDetail = null;
         string? setAsideDetail = null;
-        WorktreeDirectoryPass Finish(string? reason, string? detail = null) => new(new(unregistered, directoryGone, false, reason)
-            { Detail = detail ?? (reason is null ? retainedDetail : setAsideDetail) }, outcome, failedAt);
+        WorktreeDirectoryPass Finish(string? reason, string? detail = null, long? removedPayloadBytes = null) =>
+            new(new(unregistered, directoryGone, false, reason)
+            {
+                Detail = detail ?? (reason is null ? retainedDetail : setAsideDetail),
+                RemovedPayloadBytes = removedPayloadBytes,
+            }, outcome, failedAt);
         WorktreeDirectoryPass Preserve(NestedRepositoryPreservedException preserved, string aside)
         {
             directoryGone = IsAbsent(source.WorktreePath);
@@ -108,7 +112,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     // Nothing below awaits before the delete.
                     var resumed = await LiveAuthorizationAsync(request, ct);
                     if (resumed is not null) return Finish(resumed, "set-aside: " + aside);
-                    var custody = CustodyOf(pending);
+                    var custody = CustodyOf(pending, out var remainingBytes);
                     if (custody is not null) return Finish(custody, "set-aside: " + aside);
                     try { DeleteApproved(aside, pending); }
                     catch (NestedRepositoryPreservedException preserved) { return Preserve(preserved, aside); }
@@ -121,7 +125,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     if (!IsAbsent(aside)) return Finish("worktree_removal_incomplete", "set-aside: " + aside);
                     WorktreeSetAside.TryClear(request.CommonDirectory, source.WorktreePath);
                     // The record is this removal's own receipt for the absent, unregistered tree.
-                    return Finish(null);
+                    return Finish(null, removedPayloadBytes: remainingBytes);
                 }
             }
             if (!directoryGone)
@@ -219,7 +223,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     return Finish("worktree_remove_failed");
                 }
                 // The rename can admit a new file or a different directory before Git's entry is dropped.
-                var drifted = CustodyOf(recorded);
+                var drifted = CustodyOf(recorded, out _);
                 if (drifted is null) drifted = await LateUntrackedAsync(aside, final.Snapshot!, ct);
                 if (drifted is null) drifted = await TrackedBytesAsync(aside, request,
                     new Dictionary<string, BoundReading>(StringComparer.Ordinal), ct);
@@ -271,7 +275,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     directoryGone = IsAbsent(source.WorktreePath);
                     return Finish(stopped, "set-aside: " + aside);
                 }
-                var held = CustodyOf(recorded);
+                var held = CustodyOf(recorded, out var payloadBytes);
                 if (held is not null)
                 {
                     directoryGone = IsAbsent(source.WorktreePath);
@@ -291,6 +295,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 if (!directoryGone || !IsAbsent(aside))
                 { failedAt = clock.GetTimestamp(); return Finish("worktree_removal_incomplete", "set-aside: " + aside); }
                 WorktreeSetAside.TryClear(request.CommonDirectory, source.WorktreePath);
+                return Finish(null, removedPayloadBytes: payloadBytes);
 
                 async Task<string?> RestoreRegisteredTreeAsync()
                 {
@@ -329,7 +334,6 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 return Finish(null);
             else
                 return Finish("missing_source_without_cleanup_receipt");
-            return Finish(null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or TimeoutException)
         {
@@ -925,8 +929,9 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
     /// name that is now a link is only unlinked. A new or changed entry is refused. A nested repository, and
     /// nothing else unexpected, falls through so the delete's own census can preserve it.
     /// </summary>
-    private static string? CustodyOf(WorktreeSetAsideRecord record)
+    private static string? CustodyOf(WorktreeSetAsideRecord record, out long payloadBytes)
     {
+        payloadBytes = 0;
         if (string.IsNullOrEmpty(record.DirectoryIdentity) || string.IsNullOrEmpty(record.EntryManifest)
             || record.EvidenceManifest is null)
             return "set_aside_unsealed";
@@ -988,6 +993,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                             return "set_aside_content_changed";
                     }
                     if (stamp.Value.Kind == "dir") pending.Push(entry);
+                    else if (stamp.Value.Kind == "file") payloadBytes += stamp.Value.Length;
                 }
             }
         }

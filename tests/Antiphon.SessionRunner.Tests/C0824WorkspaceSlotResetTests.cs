@@ -1084,6 +1084,7 @@ public sealed class C0824WorkspaceSlotResetTests
     public async Task C2370_Unreadable_head_reflog_still_quarantines(CancellationToken ct)
     {
         // V-2. Mode 0000 is not read, so the marker file stays and the slot is still quarantined.
+        // CARD-2689: the free-slot preservation check reads logs/HEAD, so it quarantines before the reset.
         using var scratch = Create();
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
@@ -1098,11 +1099,10 @@ public sealed class C0824WorkspaceSlotResetTests
             var b = await pool.LeaseAsync(scratch.RequestB(), ct);
             b.Path.ShouldNotBe(kept);
             var row = pool.Ledger().QuarantinedDirectories.Where(entry => entry.IsOpen).ShouldHaveSingleItem();
-            row.Class.ShouldBe("filesystem");
-            row.Reason.ShouldBe("reset");
+            row.Class.ShouldBe("custody");
+            row.Reason.ShouldBe("unpushed");
             row.Path.ShouldBe(kept);
-            row.Error.ShouldContain("unable to append to");
-            row.Error.ShouldContain("logs/HEAD");
+            row.Error.ShouldContain("HEAD reflog is unreadable");
             Directory.EnumerateFiles(Path.GetDirectoryName(reflog)!).Select(Path.GetFileName).ShouldContain("HEAD");
             File.GetUnixFileMode(reflog).ShouldBe(UnixFileMode.None);
             File.SetUnixFileMode(reflog, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -1142,7 +1142,8 @@ public sealed class C0824WorkspaceSlotResetTests
     {
         // A symlinked logs directory, and a symlinked logs/HEAD, each point at an outside
         // directory that holds a readable non-writable HEAD. The outside file stays, and the
-        // slot quarantines filesystem/reset instead of unlinking through the link.
+        // slot quarantines instead of unlinking through the link. CARD-2689: the free-slot preservation
+        // check refuses the linked history first, so the quarantine is custody/unpushed.
         await LeaseOverOutsideHeadLink(ct, linkLogsDirectory: true);
         await LeaseOverOutsideHeadLink(ct, linkLogsDirectory: false);
     }
@@ -1204,9 +1205,10 @@ public sealed class C0824WorkspaceSlotResetTests
             thrown.ShouldBeNull();
             leasedPath.ShouldNotBeNull().ShouldNotBe(kept);
             var row = pool.Ledger().QuarantinedDirectories.Where(entry => entry.IsOpen).ShouldHaveSingleItem();
-            row.Class.ShouldBe("filesystem");
-            row.Reason.ShouldBe("reset");
+            row.Class.ShouldBe("custody");
+            row.Reason.ShouldBe("unpushed");
             row.Path.ShouldBe(kept);
+            row.Error.ShouldContain(linkLogsDirectory ? "reflogs is unreadable" : "HEAD reflog is unreadable");
         }
         finally
         {

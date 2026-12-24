@@ -508,12 +508,26 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   preserves idle age and release history. Cold and trimmed roots stay out until reuse.
   Writes by outside processes after admission are unsupported and can invalidate
   the selection.
-- A release runs only when the task is terminal, its session holds no seat, no sync debt is Pending and
-  no live task follows up on it (`WorkspaceSlotReleaseService`). A Held debt does not hold the slot: no
-  Held recovery reads the runner slot, and the release still quarantines unpushed work (CARD-2451). The
-  debt row, its attention warning and ref protection stay. A Blocked task keeps its slot
-  with no deadline while parking is off. The path is cleared only after the runner's reply; the slot id
-  and generation stay on the task.
+- A release requires a terminal task, no occupied seat or pending generation kill and no live follow-up.
+  A Blocked task keeps its slot with no deadline while parking is off. Held sync debt never needs the
+  runner directory (CARD-2451). Pending debt normally holds the slot, including for `release-terminal`
+  and its authority callback.
+- CARD-2682. **Keep `Delegation:ReleaseWorkspaceSlotsWhileSyncPending` off (default) until every eligible
+  runner has the B1 fix from Review `a5341b1b` live.** An older runner can reset a mirror containing
+  unpublished work if it cannot read the HEAD reflog. Verify running builds and quarantine capacity
+  before enabling this restart-only server option. It gates only early release. Existing debt can
+  still recover with it off.
+  When enabled, automatic reconciliation can return a separate Linux mirror of a Succeeded or Failed Worktree
+  task while desktop sync is Pending. Every Pending row must match the attempt, original slot path,
+  runner, desktop identity, baseline, endpoint and observed full SHA on the task's own ref. RefOnly also
+  requires the captured workspace and task revision. A missing lease event, ambiguous preparation,
+  changed store or conflicting platform keeps the slot. Runner custody checks still defer for holders
+  and quarantine unpushed work or dirt. A confirmed release clears only the task's remote path and
+  records the time. The slot ID, generation, task revision, sync debt, warning and ref protection stay.
+  Recovery uses [the stored source](orchestration-loop.md#runner-sync-outcomes-card-0779) after reuse.
+  A drain redirect can retain the old release time and slot identity beside a new per-task path.
+  A live path must match the debt exactly. Only a cleared path requires stamped release evidence.
+  A stamped slot is never owed again unless a new lease clears its stamp.
 - CARD-2546. The phone-home dispatcher holds its mutation lock across checkout and
   settlement. After an interruption a matching release can resume Releasing or Rehoming
   for that exact slot, generation and task. A slot mirror first checks all three interrupted
@@ -555,16 +569,24 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   `workspace_slot_terminal_completed` atomically with the conditional stamp.
   Only that completion can replay an already stamped request. A changed task keeps
   its path and fields. See the [operator procedure](ops-http.md#runner-workspace-slots-card-0824-s1).
-- CARD-2689. An ordinary settled release needs successful task and published fetches, a
-  published tip, readable HEAD and reflog history, a readable or provably absent local
-  task branch and a successful origin reachability check. An empty or missing HEAD log
-  is valid here. Operator terminal intent still requires a nonempty primary log ending
-  at HEAD. An unreadable history source names the failed read and shares the lingering
-  process retry budget. The same lease stays pending for the minute reconciler or due
-  runner maintenance, without opening a quarantine. Confirmed unpublished work, exhausted
-  retries and failures where deferral is unavailable keep the directory in quarantine.
+- CARD-2689. One preservation check runs before anything destroys a slot's history:
+  release, terminal release, the free-slot preflight (lease, cold reset, retirement),
+  replacement resume, automatic quarantine removal and the operator `Pushed` and
+  `Removed` (directory present) dispositions. Every commit named by the slot's own
+  history must be reachable from origin: HEAD, ORIG_HEAD, every ref and reflog in its
+  worktree registration (both sides of each reflog entry), the task branch and its
+  reflog, and a quarantine's recorded head. Other worktrees' branches never count.
+  Release, `Pushed` and `Removed` first refresh every origin head once with pruning,
+  so a branch deleted on origin proves nothing; terminal release and the automatic
+  recheck refresh once before it. Free-slot checks do not refresh: the release already
+  proved and deleted that history. Any unreadable, malformed or failed read, including a
+  Git that cannot start or times out, keeps the directory. Only `AcceptLoss` bypasses it.
+  An empty or missing HEAD log is valid; operator terminal intent still requires a
+  nonempty primary log ending at HEAD. On a settled release a failed read defers the
+  same lease on its own budget (`LingerRetries`, counted apart from lingering holders),
+  then quarantines. Confirmed unpublished work quarantines at once.
 - A lingering process defers the release (1, 2, 4 min), then quarantines the directory. Unpushed commits
-  (branch tip and HEAD reflog), dirt, an identity-broken directory or a reset that cannot finish
+  (the CARD-2689 preservation check), dirt, an identity-broken directory or a reset that cannot finish
   quarantine the DIRECTORY in place: it is `git worktree lock`ed, never deleted or moved, and the slot
   re-homes to `ws-NN-dK` under the same id and lease generation. Two failed replacements mark only that
   slot Failed. More than three re-homes in 24 h retire it. Open quarantines above the configured
@@ -1975,6 +1997,10 @@ assignments. Only never-attempted pending non-rules input moves, appended in sou
 after the target queue. Any delivery baseline, timestamp, verdict or settlement evidence
 refuses the switch (including manual Fresh) with `standing_resume_delivery_pending`.
 Resolve that input using existing queue controls. Transcript and task history stay separate.
+CARD-2685 exception: a manual plain or Fresh Start whose locked hold is `NativeSessionMissing` on the
+current pointer skips only this veto. Never-attempted rows move; unconfirmed Sent and attempted Pending
+rows stay on the old session unchanged (not resent, not deleted) until ordinary queue retention.
+Selection, automatic Fresh and Fresh on any other hold or none keep the veto.
 
 Land outcome notifications use SourceLandNotificationId, separate from report identity.
 The outbox owes delivery across terminal settlement and queue insertion. Receipt requires

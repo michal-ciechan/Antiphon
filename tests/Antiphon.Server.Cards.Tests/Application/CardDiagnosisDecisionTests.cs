@@ -64,7 +64,7 @@ public sealed class CardDiagnosisDecisionTests
         private readonly TimeProvider _clock = new FakeTimeProvider(new DateTimeOffset(2100, 1, 1, 12, 0, 0, TimeSpan.Zero));
         private readonly DirectoryInfo _scratch = Directory.CreateTempSubdirectory("diagnose-decision-");
         private readonly DiagnoseProvisioner _provisioner;
-        private readonly SpecialistTaskRunnerDecisionTests.DecisionStore _runs;
+        private readonly InMemorySpecialistTaskStore _runs;
         private readonly DecisionStore _store;
 
         public Harness(bool held = false)
@@ -82,7 +82,7 @@ public sealed class CardDiagnosisDecisionTests
                 StandingSpecialistOwnerId = id, WorkingDirectory = _scratch.FullName,
             };
             seats.Agents.Insert(seat);
-            _runs = new SpecialistTaskRunnerDecisionTests.DecisionStore(work, seat);
+            _runs = new InMemorySpecialistTaskStore(work, seat);
             _store = new DecisionStore(work, _runs.Tasks);
             var runner = new SpecialistTaskRunner(_runs, work, new InMemorySetBasedWriter(db), _clock, NullLogger.Instance);
             Diagnose = new DiagnoseService(_store, work, _provisioner, settings, new MockEventBus(), _clock,

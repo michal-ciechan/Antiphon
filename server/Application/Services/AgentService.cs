@@ -1,5 +1,6 @@
 ﻿using System.Data;
 using System.Runtime.CompilerServices;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -38,7 +39,7 @@ public sealed class AgentService
     private readonly ContextWindowSettings _contextWindow;
     private readonly ISessionRunnerClient? _runnerClient;
     private readonly SessionRunnerSettings _runnerSettings;
-    private readonly PolicyRefreshSettings _policyRefresh;
+    private readonly SupervisionSettings _supervision;
     private readonly AgentPinnedInstructionService? _pins;
     private readonly IDelegateSessionStopper? _sessions;
     private readonly AgentSessionRuntime? _runtime;
@@ -102,7 +103,7 @@ public sealed class AgentService
         _contextWindow = contextWindow?.Value ?? new ContextWindowSettings();
         _runnerClient = runnerClient;
         _runnerSettings = runnerSettings?.Value ?? new SessionRunnerSettings();
-        _policyRefresh = supervision?.Value.PolicyRefresh ?? new PolicyRefreshSettings();
+        _supervision = supervision?.Value ?? new SupervisionSettings();
         _pins = pins;
     }
 
@@ -164,7 +165,7 @@ public sealed class AgentService
 
         var files = InstructionFileStamps.Compute(
             agent.WorkingDirectory,
-            _policyRefresh.InstructionFiles ?? PolicyRefreshSettings.DefaultInstructionFiles);
+            _supervision.PolicyRefresh.InstructionFiles ?? PolicyRefreshSettings.DefaultInstructionFiles);
         return PolicyDrift.Of(
             live.BundleStamp,
             current.StampLine,
@@ -192,7 +193,7 @@ public sealed class AgentService
         var attachedKeys = await AgentBundleAttachments.LoadAsync(_store.Attachments, agent.Id, _logger, ct);
         var lastRefreshed = await LoadLastRefreshedAtAsync([agent.Id], ct);
         return ToDetailDto(
-            agent, live?.Dto, supervision, await IsSessionWorkingAsync(live?.Dto, ct), live, attachedKeys,
+            agent, live?.Dto, ToSupervisionDto(supervision), await IsSessionWorkingAsync(live?.Dto, ct), live, attachedKeys,
             lastRefreshed.TryGetValue(agent.Id, out var refreshedAt) ? refreshedAt : null);
     }
 
@@ -241,7 +242,7 @@ public sealed class AgentService
         return await _store.ListIncidentsAsync(agentId, Math.Clamp(take, 1, 200), ct);
     }
 
-    private async Task<Dictionary<Guid, AgentSupervisionDto>> LoadSupervisionAsync(
+    private async Task<Dictionary<Guid, AgentSupervisionState>> LoadSupervisionAsync(
         IEnumerable<Guid> agentIds, CancellationToken ct)
     {
         var ids = agentIds.Distinct().ToList();
@@ -1292,8 +1293,14 @@ public sealed class AgentService
         return value.Length <= max ? value : value[..max].TrimEnd();
     }
 
-    private static AgentSummaryDto ToSummaryDto(
-        Agent agent, AgentSessionSummaryDto? liveSession, AgentSupervisionDto? supervision,
+    private static AgentSupervisionDto? ToSupervisionDto(AgentSupervisionState? s) => s is null ? null : new(
+        s.Suspended, s.ConsecutiveFailures, s.NextRestartAt, s.LastEscalationTier,
+        s.HerdrConsecutiveFailures, s.HerdrFailureHeldAt, s.LastHerdrFailureKind,
+        s.RestartBackoffFailures, s.ContinuityHeldAt, s.ContinuitySessionId, s.ContinuityReason, s.ContinuityEvidence,
+        s.ContinuityResumeFailures);
+
+    private AgentSummaryDto ToSummaryDto(
+        Agent agent, AgentSessionSummaryDto? liveSession, AgentSupervisionState? supervision,
         bool working = false, PolicyDrift? policyDrift = null)
     {
         policyDrift ??= PolicyDrift.None;
@@ -1318,7 +1325,7 @@ public sealed class AgentService
             liveSession,
             agent.AlwaysOn,
             agent.RemoteControlEnabled,
-            supervision,
+            ToSupervisionDto(supervision),
             agent.SystemPromptAppend,
             agent.ModelLevel,
             working,
@@ -1337,7 +1344,8 @@ public sealed class AgentService
             policyDrift,
             agent.HerdrWorkspaceLabel,
             agent.HerdrTabLabel,
-            agent.StandingSpecialistOwnerId);
+            agent.StandingSpecialistOwnerId,
+            StandingRecovery.Current(agent, supervision, _supervision)?.Guidance);
     }
 
     private async Task<Dictionary<Guid, DateTime>> LoadLastRefreshedAtAsync(

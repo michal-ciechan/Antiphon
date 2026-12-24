@@ -115,7 +115,7 @@ public class BootStallDocumentationTests
             Pin(nameof(DelegationDispatchRecoveryBoundaryTests),
                 nameof(DelegationDispatchRecoveryBoundaryTests.C1149_Absent_launch_is_blocked_with_original_input)));
         Pinned(runtime, CompactionSentence,
-            $"`{nameof(CheckCompactionRecoveryFlowTests)}`",
+            "`CheckCompactionRecoveryFlowTests`",
             Pin(nameof(BootStallDetectionTests),
                 nameof(BootStallDetectionTests.C1151_Detection_does_not_release_or_park)));
 

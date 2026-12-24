@@ -94,9 +94,9 @@ shipped. The 2026-08-13 spec was not updated.
 
 ### 1.4 What already pins this
 
-- `tests/Antiphon.Tests/Application/BoardServiceIntegrationTests.cs:117-164` — middle-card
+- `tests/Antiphon.Server.Cards.Tests/Application/BoardServiceIntegrationTests.cs:117-164` — middle-card
   hard-delete does not collide with a live identifier.
-- `tests/Antiphon.Tests/Application/CardCorrectionIntegrationTests.cs:816-851` — archiving the
+- `tests/Antiphon.Server.Cards.Tests/Application/CardCorrectionIntegrationTests.cs:816-851` — archiving the
   highest card does not free it (and, by construction, pins "no global query filter").
 
 Empty board → CARD-0001 falls out of `highest = 0`. Format `CARD-{n:0000}` widens past 9999
@@ -175,8 +175,8 @@ No test run is required to *prove* the allocator; the two pins above already exi
 agent wants a cheap confirmation:
 
 ```
-dotnet run --project tests/Antiphon.Tests --treenode-filter /*/*BoardServiceIntegrationTests/*Card_identifier_allocation_skips_a_freed_number_instead_of_reusing_it --property:OutputPath=bin-card0005/
-dotnet run --project tests/Antiphon.Tests --treenode-filter /*/*CardCorrectionIntegrationTests/*Archiving_the_highest_card_does_not_free_its_identifier --property:OutputPath=bin-card0005/
+dotnet run --project tests/Antiphon.Server.Cards.Tests --property:OutputPath=bin-card0005/ -- --treenode-filter "/*/*/BoardServiceIntegrationTests/Card_identifier_allocation_skips_a_freed_number_instead_of_reusing_it"
+dotnet run --project tests/Antiphon.Server.Cards.Tests --property:OutputPath=bin-card0005/ -- --treenode-filter "/*/*/CardCorrectionIntegrationTests/Archiving_the_highest_card_does_not_free_its_identifier"
 ```
 
 Forward slash on `OutputPath`. Delete the `bin-card0005/` directories after.

@@ -34,8 +34,9 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
     private static readonly TimeSpan StartupQuiescence = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan CleanupInterval = TimeSpan.FromSeconds(5);
     private readonly SemaphoreSlim _gate = new(CodexQuotaReadRequest.Concurrency, CodexQuotaReadRequest.Concurrency);
-    // A null entry owns the home while a request or cleanup is active. A child entry retains exit custody.
-    private readonly Dictionary<string, Child?> _homes = new(StringComparer.Ordinal);
+    // A request or sweep owns both identities while the retained handle is absent.
+    private sealed record Reservation(Guid BindingId, Child? Retained = null);
+    private readonly Dictionary<string, Reservation> _homes = new(StringComparer.Ordinal);
     private readonly Func<ICodexPhoneHomeSettings> _settings;
     private readonly Func<ProcessStartInfo, Process?> _start;
     private readonly Action<Process> _kill;
@@ -117,10 +118,11 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
                 out var identity, _additionalInteractiveHomes);
             lock (_homes)
             {
-                // Also bound custody if termination keeps failing across many rotations.
-                if (_homes.ContainsKey(identity) || _homes.Count >= CodexQuotaReadRequest.MaxEnrollments)
+                // A new generation changes the home, but cannot displace a live child.
+                if (_homes.Count >= CodexQuotaReadRequest.MaxEnrollments || _homes.ContainsKey(identity)
+                    || _homes.Values.Any(entry => entry.BindingId == binding.BindingId))
                     return new(request, CodexQuotaReadStatus.Unavailable);
-                _homes.Add(identity, null);
+                _homes.Add(identity, new Reservation(binding.BindingId));
                 reservedHome = identity;
             }
 
@@ -182,36 +184,41 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
                 return;
             }
 
-            _homes[home] = retained;
+            _homes[home] = _homes[home] with { Retained = retained };
             // Collection may be disabled before another request arrives.
-            _reaper ??= ReapPeriodicallyAsync(_stopping.Token);
+            if (Volatile.Read(ref _disposed) == 0)
+                _reaper ??= ReapPeriodicallyAsync(drainOnly: false, _stopping.Token);
         }
     }
 
     private async Task SweepRetainedAsync()
     {
-        KeyValuePair<string, Child?>[] retained;
+        KeyValuePair<string, Reservation>[] retained;
         lock (_homes)
         {
-            retained = _homes.Where(entry => entry.Value is not null).ToArray();
-            foreach (var (home, _) in retained)
-                _homes[home] = null;
+            retained = _homes.Where(entry => entry.Value.Retained is not null).ToArray();
+            foreach (var (home, reservation) in retained)
+                _homes[home] = reservation with { Retained = null };
         }
 
         await Task.WhenAll(retained.Select(async entry =>
         {
-            var child = entry.Value!;
+            var child = entry.Value.Retained!;
             ReleaseHome(entry.Key, await StopAsync(child) ? null : child);
         }));
     }
 
-    private async Task ReapPeriodicallyAsync(CancellationToken ct)
+    private async Task ReapPeriodicallyAsync(bool drainOnly, CancellationToken ct)
     {
         using var timer = new PeriodicTimer(CleanupInterval, _time);
         try
         {
             while (await timer.WaitForNextTickAsync(ct))
+            {
                 await SweepRetainedAsync();
+                if (drainOnly && _homes.Count == 0)
+                    return;
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
@@ -229,6 +236,10 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         if (_reaper is not null)
             await _reaper;
         await SweepRetainedAsync();
+        // Admission is closed and all other owners have joined. Only this loop can
+        // touch the survivors, even after the stopping token is disposed.
+        if (_homes.Count != 0)
+            _reaper = ReapPeriodicallyAsync(drainOnly: true, CancellationToken.None);
         _stopping.Dispose();
     }
 
@@ -289,7 +300,7 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
             var (limits, confirmed) = await ReadConfirmedLimitsAsync(input, reader, 4, 5, binding, ct);
             if (confirmed && reader.TryRetryStartupUpdate())
             {
-                if (ReadString(limits, "accountId") is { } owner && owner != binding.WorkspaceId)
+                if (limits is { } first && ReadString(first, "accountId") is { } owner && owner != binding.WorkspaceId)
                     return new(request, CodexQuotaReadStatus.AccountUnverified);
 
                 // Discard the interrupted reading and verify a fresh exchange within the same deadline.
@@ -309,12 +320,13 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
             // In 0.169.1 the backend accountId is the workspace. The server emits a
             // non-null ordinaryUsageAllowed only after BOTH backend IDs match its active
             // auth. Its boolean value is immaterial to ownership, including when false.
-            if (!confirmed || reader.IdentityChanged || ReadString(limits, "accountId") != binding.WorkspaceId
-                || !limits.TryGetProperty("ordinaryUsageAllowed", out var proof)
+            if (!confirmed || reader.IdentityChanged || limits is not { } reading
+                || ReadString(reading, "accountId") != binding.WorkspaceId
+                || !reading.TryGetProperty("ordinaryUsageAllowed", out var proof)
                 || proof.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 return new(request, CodexQuotaReadStatus.AccountUnverified);
 
-            return ReadLimits(request, limits);
+            return ReadLimits(request, reading);
         }
         finally
         {
@@ -323,13 +335,13 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         }
     }
 
-    private static async Task<(JsonElement Limits, bool Confirmed)> ReadConfirmedLimitsAsync(Stream input,
+    private static async Task<(JsonElement? Limits, bool Confirmed)> ReadConfirmedLimitsAsync(Stream input,
         AppServerReader reader, int limitsId, int accountId, CodexQuotaProbeBinding binding, CancellationToken ct)
     {
         await SendAsync(input, $$$"""
             {"id":{{{limitsId}}},"method":"account/rateLimits/read","params":{"supportsLunaReserve":false,"excludeResetCreditDetails":true}}
             """, ct);
-        var limits = await reader.ReplyAsync(limitsId);
+        var limits = await reader.ReplyOrInterruptionAsync(limitsId);
         await SendAsync(input, $$$"""{"id":{{{accountId}}},"method":"account/read","params":{"refreshToken":false}}""", ct);
         return (limits, Matches(await reader.ReplyAsync(accountId), binding));
     }
@@ -540,7 +552,7 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         await output.FlushAsync(ct);
     }
 
-    private sealed class AppServerReader(StreamReader input, CancellationToken ct)
+    internal sealed class AppServerReader(StreamReader input, CancellationToken ct)
     {
         private const int MaxFrames = 64;
         private const int MaxLineLength = 64 * 1024;
@@ -566,7 +578,12 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
             return true;
         }
 
-        public async Task<JsonElement> ReplyAsync(int id)
+        public async Task<JsonElement> ReplyAsync(int id) =>
+            await ReplyOrInterruptionAsync(id) ?? throw new InvalidDataException("Expected a Codex quota result.");
+
+        // Only the first limits read can be interrupted. Keep the change pending
+        // until the account reply confirms both identities and authorizes a retry.
+        internal async Task<JsonElement?> ReplyOrInterruptionAsync(int id)
         {
             while (await NextLineAsync() is { } line)
             {
@@ -575,8 +592,18 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
                 if (TryNotification(payload))
                     continue;
                 if (!payload.TryGetProperty("id", out var replyId) || replyId.ValueKind != JsonValueKind.Number
-                    || !replyId.TryGetInt32(out var received) || received != id || payload.TryGetProperty("error", out _)
-                    || !payload.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
+                    || !replyId.TryGetInt32(out var received) || received != id || payload.TryGetProperty("method", out _))
+                    throw new InvalidDataException("Unusable Codex quota reply.");
+                if (payload.TryGetProperty("error", out var error))
+                {
+                    if (id == 4 && _retryableStartupUpdate && !payload.TryGetProperty("result", out _)
+                        && error.ValueKind == JsonValueKind.Object
+                        && error.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number
+                        && code.TryGetInt64(out _) && ReadString(error, "message") is not null)
+                        return null;
+                    throw new InvalidDataException("Unusable Codex quota error.");
+                }
+                if (!payload.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
                     throw new InvalidDataException("Unusable Codex quota reply.");
                 return result.Clone();
             }
@@ -629,7 +656,8 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         {
             if (payload.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("Unusable Codex quota frame.");
-            if (payload.TryGetProperty("id", out _) || ReadString(payload, "method") is not { } method)
+            if (payload.TryGetProperty("id", out _) || payload.TryGetProperty("error", out _)
+                || payload.TryGetProperty("result", out _) || ReadString(payload, "method") is not { } method)
                 return false;
             if (method == "account/updated")
             {

@@ -829,7 +829,8 @@ public sealed class C0824WorkspaceSlotRehomeTests
         ScratchGit.CommitPath(a.Path, "unpushed.txt", "unpushed", "c0824");
         var head = ScratchGit.Head(a.Path);
         var before = Tree(a.Path);
-        var fault = GitFault.In(a.Path, "rev-list", "fatal: unable to read refs/remotes/origin");
+        // CARD-2689: the check runs git --no-replace-objects rev-list.
+        var fault = new GitFault((dir, args) => dir == a.Path && args.Contains("rev-list"), "fatal: unable to read refs/remotes/origin");
         scratch.Faults.Add(fault);
 
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("quarantined");

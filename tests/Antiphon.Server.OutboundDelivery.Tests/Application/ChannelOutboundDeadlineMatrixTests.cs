@@ -39,7 +39,7 @@ public sealed partial class ChannelOutboundDeadlineTests
             taskId = (await create.ChannelOutboundDeliveries.AsNoTracking()
                 .SingleAsync(d => d.Id == delivery.Id)).ConversionTaskId!.Value;
         }
-        var probe = new DeadlineClaimProbe { TaskId = taskId };
+        var probe = new DeadlineClaimProbe(holdClaim: afterSelection) { TaskId = taskId };
         await using var services = BuildDeadlineDispatcher(fixture.ConnectionString, fixture.Clock, probe);
         await using var db = fixture.Open();
         await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(s => s
@@ -53,12 +53,21 @@ public sealed partial class ChannelOutboundDeadlineTests
         await using var scope = services.CreateAsyncScope();
         var tick = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>()
             .TickAsync(CancellationToken.None);
-        if (afterSelection)
+        try
         {
-            await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
-            fixture.Clock.Advance(TimeSpan.FromSeconds(6));
+            if (afterSelection)
+            {
+                await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                fixture.Clock.Advance(TimeSpan.FromSeconds(6));
+            }
+            await transaction.RollbackAsync();
         }
-        await transaction.RollbackAsync();
+        finally
+        {
+            // The claim reads FOR UPDATE SKIP LOCKED. Sent while the blocker still held the row,
+            // it would skip the task and leave it Queued.
+            probe.ReleaseClaim();
+        }
         await tick.WaitAsync(TimeSpan.FromSeconds(15));
         var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
         task.Status.ShouldBe(AgentTaskStatus.Canceled);
@@ -114,21 +123,36 @@ public sealed partial class ChannelOutboundDeadlineTests
         return services.BuildServiceProvider();
     }
 
+    /// <summary>Signals the task's locking read and holds it unsent until ReleaseClaim, which also lets every later one through.</summary>
     private sealed class DeadlineClaimProbe : DbCommandInterceptor
     {
+        private readonly TaskCompletionSource _released =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public DeadlineClaimProbe(bool holdClaim)
+        {
+            if (!holdClaim)
+                ReleaseClaim();
+        }
+
         public Guid TaskId;
         public TaskCompletionSource Entered { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        public void ReleaseClaim() => _released.TrySetResult();
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData,
             InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             if (command.CommandText.Contains("FOR UPDATE") && command.CommandText.Contains("AgentTasks")
                 && command.Parameters.Cast<DbParameter>()
                     .Any(p => p.Value is Guid id && id == TaskId))
+            {
                 Entered.TrySetResult();
-            return ValueTask.FromResult(result);
+                await _released.Task.WaitAsync(cancellationToken);
+            }
+            return result;
         }
     }
 

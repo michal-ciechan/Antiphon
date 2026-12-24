@@ -3,7 +3,6 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
-using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -30,6 +29,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime(),
             ConfigureDbContext = options => options.AddInterceptors(commit)
         });
         var generation = await OwnAsync(h);
@@ -49,7 +49,7 @@ public partial class StandingResumeReceiptReadinessTests
         Task<ReceiptReadinessObservation> Observe() =>
             h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
 
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(await Observe());
         visibleLength = 2;
         commit.Fail = true;
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown);
@@ -72,7 +72,7 @@ public partial class StandingResumeReceiptReadinessTests
         requests.Clear();
         var recovered = await Observe();
         requests.ShouldContain(1L, "the failed page is retried despite the earlier duplicate");
-        recovered.Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(recovered);
         await using var verify = h.CreateObserverContext();
         (await verify.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
             && t.Uuid != null && t.Uuid.StartsWith("replay-")).OrderBy(t => t.Sequence)
@@ -85,7 +85,7 @@ public partial class StandingResumeReceiptReadinessTests
             .ShouldBeTrue("the page actually committed before the acknowledgement failed");
         commit.LoseAcknowledgement = false;
         requests.Clear();
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready,
+        AssertReady(await Observe(),
             "the all-duplicate replay proves that the failed page is fully present");
         requests.ShouldBe([0L, 1L, 2L]);
     }
@@ -185,7 +185,11 @@ public partial class StandingResumeReceiptReadinessTests
     public async Task Inflight_page_cannot_advance_a_cursor_invalidated_by_reconciliation()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime()
+        });
         var generation = await OwnAsync(h);
         var entered = Signal();
         var release = Signal();
@@ -207,7 +211,7 @@ public partial class StandingResumeReceiptReadinessTests
         Task<ReceiptReadinessObservation> Observe() =>
             h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
 
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(await Observe());
         var pending = Observe();
         try
         {
@@ -220,7 +224,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using (var db = h.CreateObserverContext())
             (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId
                 && t.Uuid == "frontier-2")).ShouldBeFalse();
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(await Observe());
         requests.ShouldBe([0L, 1L, 0L]);
     }
 
@@ -303,14 +307,14 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
-            ConfigureServices = services => services.AddSingleton<ISessionRunnerClient>(client)
+            ConfigureServices = ConfigureReceiptRuntime(client)
         });
         peer.Session = h.SessionId;
         peer.Generation = await OwnAsync(h);
         Task<ReceiptReadinessObservation> Observe() =>
             h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, peer.Generation, h.AgentId, default);
 
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(await Observe());
         peer.Queries.Clear();
         peer.Bulk = true;
 
@@ -318,7 +322,7 @@ public partial class StandingResumeReceiptReadinessTests
 
         peer.Queries.ShouldBe(["?since=1&stream=bound-stream&page=1"]);
         peer.BytesRead.ShouldBeInRange(1, 1024);
-        second.Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(second);
         second.BaselineSequence.ShouldBe(1L);
     }
 
@@ -333,13 +337,12 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
-            ConfigureServices = services => services.AddSingleton<ISessionRunnerClient>(client),
+            ConfigureServices = ConfigureReceiptRuntime(client),
             ConfigureDeliveryVerification = settings => settings.PostFailureConfirmGraceSeconds = 0
         });
         peer.Session = h.SessionId;
         peer.Generation = await OwnAsync(h);
-        (await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, peer.Generation, h.AgentId, default))
-            .Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, peer.Generation, h.AgentId, default));
         var id = await EnqueueNoteAsync(h, peer.Generation);
         var attemptedAt = h.Now;
         await using (var db = h.CreateObserverContext())

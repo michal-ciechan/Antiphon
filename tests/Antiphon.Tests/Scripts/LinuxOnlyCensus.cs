@@ -1,6 +1,11 @@
 using System.Collections;
+using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Antiphon.Tests.Scripts;
 
@@ -54,28 +59,17 @@ internal static class LinuxOnlyCensus
     private static readonly Regex Word = new(@"\b" + Token + @"\b");
     private static readonly Regex References = new(@"\btypeof\(\s*" + Qualified + @"\s*\)|\bnew\s+" + Qualified + @"\s*\(|\bclass\s+" + Token + @"\b|\bpublic\s+"
         + Token + @"\s*\(|""[^""\\()\[\],/*]*\b" + Token + @"\b[^""\\()\[\],/*]*""");
-    private static readonly Regex Marker = new(@"^\s*\[" + Name + @"\((?:""(?:[^""\\]|\\.)*""|[^)""])*\)\]");
-    private static readonly Regex ClosedThenToken = new(@"\*/.*\b" + Token + @"\b");
-    private static readonly Regex LeadingAttributes = new(@"^\s*(?:\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*)*");
-    private static readonly Regex ClassDeclaration = new(@"^(?:(?:public|internal|private|protected|sealed|static|abstract|partial|file)\s+)*(?:class|record|struct)\s+(\w+)");
-    private static readonly Regex MethodDeclaration = new(@"^(?:(?:public|internal|private|protected|static|async|override|virtual|new)\s+)+[\w<>\[\],.? ]+?\s(\w+)\s*(?:<[^>]*>)?\s*\(");
-    private static readonly Regex OwnerDeclaration = new(@"^(\s*)(?:(?:public|internal|private|protected|sealed|static|abstract|partial|file)\s+)*(?:class|record|struct)\s+(\w+)");
     private static readonly Regex Owner = new("^CARD-[0-9]{4}$");
-    private static readonly Regex Indent = new(@"^\s*");
 
-    // CARD-1711 A-2: C# lines end at CR LF, CR, LF, U+2028, U+2029 or U+0085.
-    private static readonly Regex LineEnd = new("\r\n|[\r\n\u2028\u2029\u0085]");
-
-    // CARD-1711 A-1, D-1 and A-3: an interpolation hole is code with balanced braces and plain string and char literals
-    // (no comment, no nested verbatim, raw or interpolated string, no bare backslash). Every $ run is anchored at its first
-    // $ and consumed atomically, so the walk is linear.
-    private const string Hole = @"\{(?>(?:[^{}""'/@$\\]|/(?![/*])|""(?:[^""\\\n]|\\[^\n])*""|'(?:[^'\\\n]|\\[^\n])+'|(?<d>\{)|(?<-d>\}))*)(?(d)(?!))\}";
-    private static readonly Regex Tokens = new(@"//[^\n]*|(?<block>/\*[\s\S]*?(?:\*/|\z))|(?<str>(?:\$@|@\$)""(?>(?:[^""{]|""""|\{\{|" + Hole + @")*)(?:""|\z|(?<lost>))"
-        + @"|@""(?:[^""]|"""")*(?:""|\z)|(?<!\$)(?<raw>(?>\$*))(?<q>""{3,})[\s\S]*?(?:\k<q>|\z)"
-        + @"|(?<!\$)(?>\$+)""(?>(?:[^""\\\n{]|\\[^\n]|\{\{|" + Hole + @")*)(?:""|(?<lost>(?=\{))|))|""(?:[^""\\\n]|\\[^\n])*""?|'(?:[^'\\\n]|\\[^\n])*'?");
-    private static readonly Regex Literal = new(@"\G(?:(?>\$+)""(?>(?:[^""\\\n{]|\\[^\n]|\{\{|" + Hole + @")*)""|""(?:[^""\\\n]|\\[^\n])*""|'(?:[^'\\\n]|\\[^\n])+')");
-    private static readonly Regex RawPieces = new(@"\{+|\}+|\$*@\$*""|\$+""{3,}|\$+""|""+|'|/[/*]");
-    private static readonly Regex InterpolatedQuote = new(@"^\$*""$");
+    // Portable net9.0 Release, default native platforms. Keep in sync with the test project (CARD-2300).
+    private static readonly CSharpParseOptions Release = new(LanguageVersion.CSharp13, preprocessorSymbols:
+    [
+        "TRACE", "RELEASE", "ANTIPHON_NATIVE_WINDOWS", "ANTIPHON_NATIVE_LINUX", "ANTIPHON_NATIVE_MACOS",
+        "NET", "NET9_0", "NETCOREAPP", "NET5_0_OR_GREATER", "NET6_0_OR_GREATER", "NET7_0_OR_GREATER",
+        "NET8_0_OR_GREATER", "NET9_0_OR_GREATER", "NETCOREAPP1_0_OR_GREATER", "NETCOREAPP1_1_OR_GREATER",
+        "NETCOREAPP2_0_OR_GREATER", "NETCOREAPP2_1_OR_GREATER", "NETCOREAPP2_2_OR_GREATER",
+        "NETCOREAPP3_0_OR_GREATER", "NETCOREAPP3_1_OR_GREATER",
+    ]);
 
     /// <summary>
     /// The census of root's tests tree against the policy's rc rows. catalog: the selection catalog (the -AsHashtable
@@ -135,60 +129,7 @@ internal static class LinuxOnlyCensus
             if (!text.Contains(Name, StringComparison.Ordinal)) continue;
             var rel = Path.GetFullPath(file).Substring(rootPrefix).Replace('\\', '/');
             if (fixtureProjects.Any(p => rel.StartsWith(p, StringComparison.Ordinal))) continue;
-            // Line-based and fail closed. A line whose trimmed text starts with the canonical marker is a marker; a line
-            // that starts with // is a comment line, and so is one that starts with /* unless a */ precedes the token (the
-            // comment closed and code follows). CARD-1707: the block-comment state is carried across lines (strings and
-            // char literals skipped), so a line that starts with * is a comment line only inside a block comment that
-            // opened at the start of its line; any other line inside an open block comment, or inside a multi-line string,
-            // that names the token fails closed instead of counting. Any other line (and any second use on a marker line)
-            // that names the whole-word token fails closed; an exempt file strips its reference forms first. CARD-1711
-            // A-2: lines are C# lines. A line from one whose lexical state the walk lost (an interpolation hole it cannot
-            // lex) that names the token fails closed.
-            var lines = LineEnd.Split(text);
-            var exempt = exemptFiles.Contains(rel, StringComparer.Ordinal);
-            var hits = new List<int>();
-            var states = LineStates(string.Join("\n", lines));
-            for (var i = 0; i < lines.Length; i++)
-            {
-                var line = lines[i];
-                var trimmed = line.Trim();
-                var scan = line;
-                if (states.LostFrom >= 0 && i >= states.LostFrom)
-                {
-                    if (Word.IsMatch(line)) problems.Add("marker-noncanonical:" + rel + ":" + (i + 1));
-                    continue;
-                }
-                if (states.Modes[i] == Mode.Block)
-                {
-                    var close = line.IndexOf("*/", StringComparison.Ordinal);
-                    if (close < 0 || !Word.IsMatch(line.Substring(close + 2)))
-                    {
-                        if (Word.IsMatch(line) && !(states.AtStart[i] && (trimmed.StartsWith('*') || trimmed.StartsWith("/*", StringComparison.Ordinal))))
-                            problems.Add("marker-noncanonical:" + rel + ":" + (i + 1));
-                        continue;
-                    }
-                    if (exempt) scan = References.Replace(line, "");
-                }
-                else if (states.Modes[i] != Mode.Code)
-                {
-                    if (exempt) scan = References.Replace(line, "");
-                }
-                else if (trimmed.StartsWith("[" + Name + "(", StringComparison.Ordinal))
-                {
-                    hits.Add(i);
-                    scan = Marker.Replace(line, "");
-                    if (scan == line) scan = trimmed.Substring(("[" + Name).Length);
-                }
-                else if (trimmed.StartsWith("//", StringComparison.Ordinal) || (trimmed.StartsWith("/*", StringComparison.Ordinal) && !ClosedThenToken.IsMatch(trimmed)))
-                {
-                    continue;
-                }
-                else if (exempt)
-                {
-                    scan = References.Replace(line, "");
-                }
-                if (Word.IsMatch(scan)) problems.Add("marker-noncanonical:" + rel + ":" + (i + 1));
-            }
+            var hits = ReadMarkers(text, rel, exemptFiles.Contains(rel, StringComparer.Ordinal), problems);
             if (hits.Count == 0) continue;
             var suitePath = KnownSuite("checkpoints") && rel.StartsWith("tests/Antiphon.Tests/Checkpoints/", StringComparison.Ordinal)
                 ? "tests/Antiphon.Tests.Checkpoints/" + rel["tests/Antiphon.Tests/Checkpoints/".Length..]
@@ -200,60 +141,21 @@ internal static class LinuxOnlyCensus
                 continue;
             }
             markerFiles.Add(rel);
-            foreach (var i in hits)
+            foreach (var hit in hits)
             {
-                var indent = Indent.Match(lines[i]).Length;
-                var decl = Marker.Replace(lines[i], "");
-                var j = i;
-                while (true)
+                var id = suites[0] + "|" + hit.Type;
+                if (hit.Method == null)
                 {
-                    decl = LeadingAttributes.Replace(decl, "");
-                    if (decl.Length > 0 && !decl.StartsWith("//", StringComparison.Ordinal)) break;
-                    j++;
-                    if (j >= lines.Length)
-                    {
-                        decl = "";
-                        break;
-                    }
-                    decl = lines[j];
+                    if (classSeen.Add(id)) classMarkers.Add(id);
+                    continue;
                 }
-                var cls = ClassDeclaration.Match(decl);
-                var method = MethodDeclaration.Match(decl);
-                if (cls.Success)
+                var at = methodMarkers.FindIndex(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
+                if (at < 0)
                 {
-                    var key = suites[0] + "|" + cls.Groups[1].Value;
-                    if (classSeen.Add(key)) classMarkers.Add(key);
+                    methodMarkers.Add((id, new SortedSet<string>(StringComparer.Ordinal)));
+                    at = methodMarkers.Count - 1;
                 }
-                else if (method.Success)
-                {
-                    string? owner = null;
-                    for (var k = i - 1; k >= 0; k--)
-                    {
-                        var c = OwnerDeclaration.Match(lines[k]);
-                        if (c.Success && c.Groups[1].Length < indent)
-                        {
-                            owner = c.Groups[2].Value;
-                            break;
-                        }
-                    }
-                    if (owner == null)
-                    {
-                        problems.Add("marker-unparsed:" + rel + ":" + (i + 1));
-                        continue;
-                    }
-                    var id = suites[0] + "|" + owner;
-                    var at = methodMarkers.FindIndex(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
-                    if (at < 0)
-                    {
-                        methodMarkers.Add((id, new SortedSet<string>(StringComparer.Ordinal)));
-                        at = methodMarkers.Count - 1;
-                    }
-                    methodMarkers[at].Methods.Add(method.Groups[1].Value);
-                }
-                else
-                {
-                    problems.Add("marker-unparsed:" + rel + ":" + (i + 1));
-                }
+                methodMarkers[at].Methods.Add(hit.Method);
             }
         }
 
@@ -308,90 +210,249 @@ internal static class LinuxOnlyCensus
         return new LinuxOnlyCensusResult(problems.Count == 0, problems.ToArray(), rowKeys.ToArray(), markerKeys.ToArray(), markerFiles.ToArray());
     }
 
-    /// <summary>The lexical state at the start of a line.</summary>
-    internal enum Mode { Code, String, Block }
+    private sealed record Hit(string Type, string? Method);
 
-    /// <summary>The state of each line, whether an open block comment's /* was the first text on its line, and the first lost line (-1: none).</summary>
-    internal sealed record States(Mode[] Modes, bool[] AtStart, int LostFrom);
-
-    /// <summary>
-    /// CARD-1707: the C# lexical state at the start of each line, so a line that starts with * is a comment only inside an
-    /// open block comment. Comments, strings and char literals are consumed in source order so a /* inside a literal opens
-    /// nothing; verbatim and raw strings may span lines. text has LF line ends only (the census folds the others).
-    /// CARD-1711 A-1: holes of regular and verbatim interpolated strings are lexed (code with balanced braces and plain
-    /// string and char literals). A hole the walk cannot lex (a comment or a nested verbatim, raw or interpolated string)
-    /// stops the string at its {, and a raw interpolated string whose closing quote run lies inside a hole is detected;
-    /// either way LostFrom names the first line whose state is unknown. CARD-1711 D-1: hole code may hold no bare
-    /// backslash (a format clause's \" would flip the walk's string parity), so such a hole is unlexable instead.
-    /// </summary>
-    internal static States LineStates(string text)
+    // Each physical line belongs to one innermost arm. Parent links identify its path, and Previous
+    // links give exactly the earlier siblings that must yield to a selected elif or else.
+    private sealed class Arm(BranchingDirectiveTriviaSyntax header, int line, Arm? parent, Arm? previous)
     {
-        var starts = new List<int> { 0 };
-        for (var k = text.IndexOf('\n'); k >= 0; k = text.IndexOf('\n', k + 1)) starts.Add(k + 1);
-        var modes = new Mode[starts.Count];
-        var atStart = new bool[starts.Count];
-        var lost = -1;
-        var line = 0;
-        foreach (Match m in Tokens.Matches(text))
+        public BranchingDirectiveTriviaSyntax Header { get; } = header;
+        public int Line { get; } = line;
+        public Arm? Parent { get; } = parent;
+        public Arm? Previous { get; } = previous;
+
+        public SourceText Select(SourceText source)
         {
-            var end = m.Index + m.Length;
-            while (line < starts.Count && starts[line] <= m.Index) line++;
-            if (lost < 0 && (m.Groups["lost"].Success || (m.Groups["raw"].Length > 0 && RawHoleLost(m.Value, m.Groups["raw"].Length, m.Groups["q"].Length)))) lost = line - 1;
-            if (text.IndexOf('\n', m.Index, m.Length) < 0) continue;
-            Mode mode;
-            if (m.Groups["block"].Success) mode = Mode.Block;
-            else if (m.Groups["str"].Success) mode = Mode.String;
-            else continue;
-            var lead = text.LastIndexOf('\n', Math.Max(0, m.Index - 1)) + 1;
-            var first = m.Index == lead || text.Substring(lead, m.Index - lead).Trim().Length == 0;
-            while (line < starts.Count && starts[line] < end)
-            {
-                modes[line] = mode;
-                atStart[line] = first;
-                line++;
-            }
+            var changes = new List<TextChange>();
+            for (Arm? target = this; target != null; target = target.Parent)
+                for (var arm = target; arm != null; arm = arm.Previous)
+                    if (arm.Header is ConditionalDirectiveTriviaSyntax test)
+                        changes.Add(new TextChange(test.Condition.Span, arm == target ? "true" : "false"));
+            changes.Reverse();
+            return source.WithChanges(changes);
         }
-        return new States(modes, atStart, lost);
+
+        public bool ActiveIn(Arm? actual)
+        {
+            for (Arm? expected = this; expected != null; expected = expected.Parent)
+            {
+                if (actual == null || !actual.Header.BranchTaken || actual.Line != expected.Line
+                    || actual.Header.Kind() != expected.Header.Kind()) return false;
+                actual = actual.Parent;
+            }
+            return actual == null;
+        }
     }
 
-    /// <summary>
-    /// CARD-1711: the census ends a raw interpolated string at its first closing quote run, which is the real end unless
-    /// that run lies inside a hole (a nested raw string). True when it does, or when a hole holds a comment, a nested
-    /// verbatim or raw string, or a literal the literal pattern cannot skip, so that the brace count cannot be trusted.
-    /// </summary>
-    internal static bool RawHoleLost(string token, int dollars, int quotes)
+    private readonly record struct Region(Arm? Arm, int LastJoin);
+
+    private static Region[] IndexArms(SyntaxNode root, TextLineCollection lines)
     {
-        var depth = -1;
-        var skip = dollars + quotes;
-        foreach (Match e in RawPieces.Matches(token))
+        var arms = new Region[lines.Count];
+        if (!root.ContainsDirectives) return arms;
+        Arm? current = null;
+        var lastJoin = 0;
+        var start = 0;
+        foreach (var trivia in root.DescendantTrivia(node => node.ContainsDirectives))
         {
-            if (e.Index < skip) continue;
-            var v = e.Value;
-            if (v[0] == '{')
+            if (!trivia.IsDirective) continue;
+            var directive = trivia.GetStructure();
+            if (directive is not (BranchingDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax)) continue;
+            var line = lines.IndexOf(trivia.SpanStart);
+            Array.Fill(arms, new Region(current, lastJoin), start, line - start);
+            start = line;
+            current = directive switch
             {
-                if (depth >= 0) depth += v.Length;
-                else if (v.Length >= dollars) depth = 0;
+                IfDirectiveTriviaSyntax first => new Arm(first, line, current, null),
+                BranchingDirectiveTriviaSyntax next => new Arm(next, line, current?.Parent, current),
+                _ => current?.Parent,
+            };
+            // Nested groups in an inactive sibling cannot affect the selected arm.
+            if (directive is EndIfDirectiveTriviaSyntax && (current == null || current.Header.BranchTaken))
+                lastJoin = line + 1;
+        }
+        Array.Fill(arms, new Region(current, lastJoin), start, lines.Count - start);
+        return arms;
+    }
+
+    // Disabled text recognizes directives even inside what would be a comment or string in
+    // active code. Lex every arm together, replacing every possible directive line (including
+    // ones hidden in Release) with a non-branching directive. If Roslyn sees each at its exact
+    // offset, every arm starts and ends in ordinary code. Skipping any arm then preserves
+    // the same boundaries. Otherwise no projection can establish ownership across this file.
+    private static bool HasStableBoundaries(SourceText source, Region[] regions, int first)
+    {
+        var flat = new StringBuilder();
+        var boundaries = new List<int>();
+        for (var i = first; i < regions.Length; i++)
+        {
+            // Include each outer #endif, but omit unconditional code between groups.
+            if (i > first && regions[i].Arm == null && regions[i - 1].Arm == null) continue;
+            var line = source.Lines[i];
+            var start = line.Start;
+            while (start < line.End && SyntaxFacts.IsWhitespace(source[start])) start++;
+            if (start < line.End && source[start] == '#')
+            {
+                boundaries.Add(flat.Length);
+                flat.AppendLine("#warning");
             }
-            else if (v[0] == '}')
+            else flat.Append(source.ToString(line.SpanIncludingLineBreak));
+        }
+        var seen = SyntaxFactory.ParseTokens(flat.ToString(), options: Release)
+            .SelectMany(token => token.LeadingTrivia)
+            .Where(trivia => trivia.IsKind(SyntaxKind.WarningDirectiveTrivia))
+            .Select(trivia => trivia.SpanStart);
+        return boundaries.SequenceEqual(seen);
+    }
+
+    private static (int Line, string Id)? FirstError(SyntaxNode root, TextLineCollection lines)
+    {
+        var error = root.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error && d.Id is not ("CS1029" or "CS1030"))
+            .OrderBy(d => d.Location.SourceSpan.Start).FirstOrDefault();
+        if (error == null) return null;
+        var position = error.Location.SourceSpan.Start;
+        // Roslyn places an unterminated raw string's diagnostic at EOF, possibly many lines after the opener.
+        if (error.Id == "CS8997" && position > 0)
+        {
+            var token = root.FindToken(position - 1);
+            position = token.Parent is InterpolatedStringTextSyntax { Parent: InterpolatedStringExpressionSyntax s }
+                ? s.StringStartToken.SpanStart : token.SpanStart;
+        }
+        return (lines.IndexOf(position), error.Id);
+    }
+
+    private sealed record Candidate(int Line, int[] Columns);
+
+    private static IReadOnlyCollection<Hit> ReadMarkers(string text, string path, bool exempt, List<string> problems)
+    {
+        const int maxPaths = 256;
+        var source = SourceText.From(text);
+        var root = CSharpSyntaxTree.ParseText(source, Release).GetRoot();
+        var error = FirstError(root, source.Lines);
+        var cutoff = error?.Line ?? source.Lines.Count;
+        var arms = IndexArms(root, source.Lines);
+        var pending = new Dictionary<Arm, List<Candidate>>();
+        var hits = new SortedDictionary<int, Hit>();
+        var issues = new List<(int Line, string Message)>();
+        void Refuse(int line) => issues.Add((line, $"unsupported-conditional-marker:{path}:{line + 1}"));
+        void Fail((int Line, string Id) bad) => issues.Add((bad.Line, $"lexer-failure:{path}:{bad.Line + 1}:{bad.Id}"));
+        if (error is { } failure) Fail(failure);
+
+        // Inventory once. A condition edit can move absolute offsets, but never a candidate's line or column.
+        var inventory = Word.Matches(text).ToLookup(m => source.Lines.IndexOf(m.Index));
+        var first = Array.FindIndex(arms, region => region.Arm != null);
+        if (first >= 0 && first < cutoff && !HasStableBoundaries(source, arms, first))
+        {
+            Refuse(inventory.FirstOrDefault(words => words.Key >= first)?.Key ?? first);
+            cutoff = first; // Only independently complete declarations before any conditional can count.
+        }
+        foreach (var words in inventory)
+        {
+            var line = words.Key;
+            if (line >= cutoff) break;
+            var start = source.Lines[line].Start;
+            var candidate = new Candidate(line, words.Select(m => m.Index - start).ToArray());
+            if (TryInspect(root, source, arms, candidate)) continue;
+            if (arms[line].Arm is not { } arm)
             {
-                if (depth >= 0) depth = v.Length <= depth ? depth - v.Length : -1;
-            }
-            else if (depth < 0 || v == "\"\"")
-            {
+                Refuse(line);
                 continue;
             }
-            else if (InterpolatedQuote.IsMatch(v) || v == "'")
+            if (!pending.TryGetValue(arm, out var group))
             {
-                var m = Literal.Match(token, e.Index);
-                if (!m.Success) return true;
-                skip = e.Index + m.Length;
+                if (pending.Count == maxPaths)
+                {
+                    Refuse(line);
+                    pending.Clear();
+                    break;
+                }
+                pending.Add(arm, group = []);
             }
-            else
+            group.Add(candidate);
+        }
+
+        foreach (var (arm, candidates) in pending)
+        {
+            var view = arm.Select(source);
+            var projected = CSharpSyntaxTree.ParseText(view, Release).GetRoot();
+            if (FirstError(projected, view.Lines) is { } bad)
             {
-                return true;
+                Fail(bad);
+                continue;
+            }
+            var selected = IndexArms(projected, view.Lines);
+            foreach (var candidate in candidates)
+            {
+                if (!arm.ActiveIn(selected[candidate.Line].Arm) || !TryInspect(projected, view, selected, candidate))
+                    Refuse(candidate.Line);
             }
         }
-        return depth >= 0;
+        problems.AddRange(issues.OrderBy(i => i.Line).Select(i => i.Message).Distinct(StringComparer.Ordinal));
+        return hits.Values;
+
+        // False means the line is still disabled. Every active use is a hit, an exemption or a problem.
+        bool TryInspect(SyntaxNode syntax, SourceText view, Region[] byLine, Candidate candidate)
+        {
+            var number = candidate.Line;
+            var line = view.Lines[number];
+            var raw = line.ToString();
+            var trimmed = raw.TrimStart();
+            var scan = exempt ? References.Replace(raw, m => new string(' ', m.Length)) : raw;
+            foreach (var column in candidate.Columns)
+            {
+                var position = line.Start + column;
+                var trivia = syntax.FindTrivia(position);
+                if (trivia.IsKind(SyntaxKind.DisabledTextTrivia)) return false;
+                if (scan[column] == ' ' || CommentLine(view, trivia, trimmed)) continue;
+
+                // Match the actual name token. ContainsSkippedText on the whole list also sees
+                // leading directive messages such as #error, outside the attribute's span.
+                if (column != raw.Length - trimmed.Length + 1 || !trimmed.StartsWith("[" + Name + "(", StringComparison.Ordinal)
+                    || syntax.FindToken(position).Parent is not IdentifierNameSyntax
+                        { Parent: AttributeSyntax { Parent: AttributeListSyntax list } }
+                    || list.Attributes.Count != 1 || list.Attributes[0].Name.SpanStart != position
+                    || list.SpanStart != position - 1 || list.Span.End > line.End)
+                {
+                    issues.Add((number, $"marker-noncanonical:{path}:{number + 1}"));
+                    break;
+                }
+
+                if (cutoff < view.Lines.Count && list.Parent!.Span.End >= view.Lines[cutoff].Start) continue;
+                var method = list.Parent as MethodDeclarationSyntax;
+                var owner = (method == null ? list.Parent : method.Parent) as TypeDeclarationSyntax;
+                if (owner is not (ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax))
+                {
+                    issues.Add((number, $"marker-unparsed:{path}:{number + 1}"));
+                    continue;
+                }
+                // A method needs a fixed prefix: every earlier choice must still enclose
+                // the marker, so every view reaching it has the same containing types.
+                // Keep the entire method in that region (a property can share its name).
+                // A type marker needs only its own name in the same region as the list.
+                var region = byLine[number];
+                var end = method?.Span.End ?? owner.Identifier.Span.End;
+                if ((method != null && region.LastJoin != 0) || region != byLine[view.Lines.IndexOf(end - 1)])
+                {
+                    Refuse(number);
+                    continue;
+                }
+                hits[source.Lines[number].Start + column] = new Hit(owner.Identifier.ValueText, method?.Identifier.ValueText);
+            }
+            return true;
+        }
+    }
+
+    private static bool CommentLine(SourceText source, SyntaxTrivia trivia, string trimmed)
+    {
+        if (trivia.Kind() is SyntaxKind.SingleLineCommentTrivia or SyntaxKind.SingleLineDocumentationCommentTrivia)
+            return trimmed.StartsWith("//", StringComparison.Ordinal);
+        if (trivia.Kind() is not (SyntaxKind.MultiLineCommentTrivia or SyntaxKind.MultiLineDocumentationCommentTrivia))
+            return false;
+        var start = trivia.FullSpan.Start;
+        var line = source.Lines.GetLineFromPosition(start);
+        return (trimmed.StartsWith('*') || trimmed.StartsWith("/*", StringComparison.Ordinal))
+            && source.ToString(TextSpan.FromBounds(line.Start, start)).AsSpan().Trim().IsEmpty;
     }
 
     // A catalog value as foreach enumerates it: null is none, a string or dictionary one item, another enumerable its items.

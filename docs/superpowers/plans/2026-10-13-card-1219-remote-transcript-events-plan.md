@@ -100,7 +100,7 @@ Files: `server/Infrastructure/Agents/SessionRunner/PhoneHomeRecoveryPump.cs` (tw
 per-runner guard dictionary); new
 `server/Infrastructure/Agents/SessionRunner/TranscriptIncidentReplayGuard.cs`;
 `server/Application/Settings/PhoneHomeRunnerSettings.cs` (`TranscriptIncidentReplayWindowSeconds`
-and its rule); `tests/Antiphon.Tests/Application/TranscriptIncidentReplayGuardTests.cs` (new,
+and its rule); `tests/Antiphon.Server.Notifications.Tests/Application/TranscriptIncidentReplayGuardTests.cs` (new,
 `[Category("Unit")]`, `FakeTimeProvider`; 5 methods);
 `tests/Antiphon.Tests/Application/PhoneHomeTranscriptIncidentTests.cs` (new,
 `[Category("Integration")]`, `PhoneHomeTestHost` + `BridgeQueueHarness` with
@@ -135,7 +135,7 @@ commits; two tasks are also fine with S2 dispatched after S1 lands.
 | S1 | `server/Infrastructure/Agents/SessionRunner/RunnerContractMapper.cs`; new `tests/Antiphon.Tests/Application/RunnerContractMapperTranscriptEventTests.cs` | None in flight. CARD-1032 S6 (Review in flight, task `75a50129`) edited `PhoneHomeRunnerClient.cs`, `PhoneHomeCommandDispatcher.cs`, `PhoneHomeRuntimeAdapter.cs`, `SessionRunnerRuntime.cs`; the mapper is not in its file list (`2026-10-11-card-1032-runner-mirror-cleanup-plan.md` S6, `2026-10-13-card-1032-s6-code-evidence.md:36`). The mapper's last edits are CARD-0519/quota (`3e53e6583`, `69b93b499`), landed. |
 | S2 | `PhoneHomeRecoveryPump.cs`; new `TranscriptIncidentReplayGuard.cs`; `PhoneHomeRunnerSettings.cs`, `PhoneHomeRunnerSettingsValidator.cs`; new `PhoneHomeTranscriptIncidentTests.cs`, new `TranscriptIncidentReplayGuardTests.cs`; `PhoneHomeRunnerSettingsValidatorTests.cs`; `docs/session-runtime-invariants.md` | CARD-1032 touches `PhoneHomeRunnerClient.cs`, not the pump; `PhoneHomeEventPumpTests.cs` is read, not edited (new classes instead); the round-3 repair (R2-F3) later edited three of its inherited methods without renaming any. The two other in-flight Code tasks (CARD-0506 on server2, task `65ec918e`; CARD-0669 on desktop, task `dfaf5740`) published no scope on the task list; the Code dispatcher confirms neither touches `server/Infrastructure/Agents/SessionRunner/PhoneHomeRecoveryPump.cs` or `PhoneHomeRunnerSettings*.cs` before dispatch, and defers on a match. The pump's last edits (`3e53e6583`, `c468ce1b2`) are landed. |
 
-Scope string for both Code dispatches: `server/Infrastructure/Agents/SessionRunner/RunnerContractMapper.cs,server/Infrastructure/Agents/SessionRunner/PhoneHomeRecoveryPump.cs,server/Infrastructure/Agents/SessionRunner/TranscriptIncidentReplayGuard.cs,server/Application/Settings/PhoneHomeRunnerSettings*.cs,tests/Antiphon.Tests/Application/RunnerContractMapperTranscriptEventTests.cs,tests/Antiphon.Tests/Application/PhoneHomeTranscriptIncidentTests.cs,tests/Antiphon.Tests/Application/TranscriptIncidentReplayGuardTests.cs,tests/Antiphon.Tests/Application/PhoneHomeRunnerSettingsValidatorTests.cs,docs/session-runtime-invariants.md`.
+Scope string for both Code dispatches: `server/Infrastructure/Agents/SessionRunner/RunnerContractMapper.cs,server/Infrastructure/Agents/SessionRunner/PhoneHomeRecoveryPump.cs,server/Infrastructure/Agents/SessionRunner/TranscriptIncidentReplayGuard.cs,server/Application/Settings/PhoneHomeRunnerSettings*.cs,tests/Antiphon.Tests/Application/RunnerContractMapperTranscriptEventTests.cs,tests/Antiphon.Tests/Application/PhoneHomeTranscriptIncidentTests.cs,tests/Antiphon.Server.Notifications.Tests/Application/TranscriptIncidentReplayGuardTests.cs,tests/Antiphon.Tests/Application/PhoneHomeRunnerSettingsValidatorTests.cs,docs/session-runtime-invariants.md`.
 
 ## Operator decisions (OD-n, with recommendation)
 
@@ -191,11 +191,11 @@ namespace or the Unit lane.
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1219-s1/` | mapper-transcript-events | `/*/*/RunnerContractMapperTranscriptEventTests/*` | V-1, V-2 | all listed, 0 failed | 6 | 8 | false |
 | CP-2 | S1 | `tests/Antiphon.Server.Quotas.Tests -> bin-quotas-cp-2/` | quota-wire-regression | `/*/*/QuotaEvidenceWireTests/*` | R-1 | all listed, 0 failed | 4 | 2 | true |
-| CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1219-s2/` | replay-guard | `/*/*/TranscriptIncidentReplayGuardTests/*` | V-3 | all listed, 0 failed | 5 | 8 | false |
-| CP-4 | S2 | CP-3 | pump-transcript-incidents | `/*/*/PhoneHomeTranscriptIncidentTests/*` | V-4, V-5, V-6 | all listed, 0 failed | 5 | 4 | true |
-| CP-5 | S2 | CP-3 | pump-regression | `/*/*/PhoneHomeEventPumpTests/*` | R-2 | all listed, 0 failed | 8 | 4 | true |
-| CP-6 | S2 | CP-3 | settings-validator | `/*/*/PhoneHomeRunnerSettingsValidatorTests/*` | V-7, R-4 | all listed, 0 failed | 8 | 1 | false |
-| CP-7 | S2 | CP-3 | local-lane-regression | `/*/*/TranscriptBindingIncidentTests/*` | R-3 | all listed, 0 failed | 15 | 5 | true |
+| CP-3 | S2 | `tests/Antiphon.Server.Notifications.Tests -> bin-notifications-cp-3/` | replay-guard | `/*/*/TranscriptIncidentReplayGuardTests/*` | V-3 | all listed, 0 failed | 5 | 8 | false |
+| CP-4 | S2 | `tests/Antiphon.Server.PhoneHome.Tests -> bin-c1219-phonehome-s2/` | pump-transcript-incidents | `/*/*/PhoneHomeTranscriptIncidentTests/*` | V-4, V-5, V-6 | all listed, 0 failed | 5 | 4 | true |
+| CP-5 | S2 | CP-4 | pump-regression | `/*/*/PhoneHomeEventPumpTests/*` | R-2 | all listed, 0 failed | 8 | 4 | true |
+| CP-6 | S2 | CP-4 | settings-validator | `/*/*/PhoneHomeRunnerSettingsValidatorTests/*` | V-7, R-4 | all listed, 0 failed | 8 | 1 | false |
+| CP-7 | S2 | CP-3 | local-lane-regression | `/*/*/(TranscriptBindingIncidentTests*)\|(TranscriptBindingIncidentServiceUnitTests*)/*` | R-3 | all listed, 0 failed | 15 | 5 | true |
 
 Build and run through the checkpoint tool (`run --plan <this file> --after S1 --expected-source-sha
 <full committed SHA> --serial --max-wait 55s`, then `wait` until the exit is not 75), one run per

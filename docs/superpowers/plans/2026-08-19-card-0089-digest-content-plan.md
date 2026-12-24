@@ -226,7 +226,7 @@ back on exactly the sessions that would otherwise be largest. It stays far under
 
 ### 3.6 Tests
 
-`tests/Antiphon.Tests/Application/DelegateCheckProbeTests.cs` — existing class, existing
+`tests/Antiphon.Server.ContextCompaction.Tests/Application/DelegateCheckProbeTests.cs` — existing class, existing
 `SeedAsync` / `SeedTranscriptAsync` / `SeedPendingMessageAsync` / `SeedIncidentAsync` helpers.
 Extend those seeders for `ToolInput` / `ToolIsError` / `DeliveryAttempts` rather than adding new ones.
 
@@ -251,7 +251,7 @@ Plus, wherever `ComposeEventDetail` is covered: the 1800-char budget still trunc
 the interpreter's reading above the digest.
 
 ```
-dotnet run --project tests/Antiphon.Tests --treenode-filter /*/*DelegateCheckProbeTests/* --property:OutputPath=bin-card0089/
+dotnet run --project tests/Antiphon.Server.ContextCompaction.Tests --property:OutputPath=bin-card0089/ -- --treenode-filter "/*/*/DelegateCheckProbeTests/*"
 dotnet run --project tests/Antiphon.Tests --treenode-filter /*/*AgentTaskCheck*/* --property:OutputPath=bin-card0089/
 ```
 

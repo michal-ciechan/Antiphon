@@ -25,6 +25,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await AgentSystemPromptLaunchTests.CreateHarnessAsync(true, new()
         {
             ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime(),
             ConfigureDbContext = options => options.AddInterceptors(enqueue),
             ConfigureDeliveryVerification = v =>
             {

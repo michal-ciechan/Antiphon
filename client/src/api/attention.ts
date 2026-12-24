@@ -41,6 +41,7 @@ export type AttentionKind =
   /** CARD-0535: a queued task has waited on a dispatcher hold past the warning age. */
   | 'DispatchHeld'
   | 'StandingContinuityDecision'
+  | 'StandingAgentUnavailable'
   | 'HerdrSupervisionHeld'
   /** The delegate asked a question. Only a human answer moves this. */
   | 'BlockedQuestion'

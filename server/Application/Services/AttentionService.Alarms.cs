@@ -25,11 +25,14 @@ public sealed partial class AttentionService
                 var runner = await _runnerDirectory.DescribeAsync(runnerId, ct);
                 if (runner?.WorkspaceSlotPool is not { Degraded: true } pool) continue;
 
+                var cause = pool.ShortfallBytes is long shortfall
+                    ? $" · below disk floor by {shortfall.ToString("N0", CultureInfo.InvariantCulture)} B"
+                    : "";
                 items.Add(new AttentionItemDto(
                     AttentionKind.WorkspaceSlotPoolDegraded, AlertSeverity.Warning,
                     null, null, null, null,
                     $"Runner {runnerId} workspace pool degraded",
-                    $"New slot leases blocked · {pool.OpenQuarantines} open quarantines, limit {pool.MaxQuarantinedDirectories}.",
+                    $"New slot leases blocked · {pool.OpenQuarantines} open quarantines, limit {pool.MaxQuarantinedDirectories}{cause}.",
                     WorkspaceSlotCodes.PoolDegraded, null, null, [],
                     ConditionKey: $"workspace-slot-pool-degraded:{runnerId}"));
             }

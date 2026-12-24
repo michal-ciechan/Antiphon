@@ -1,9 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -11,15 +14,15 @@ namespace Antiphon.Server.Application.Review;
 public sealed record ReviewConventionViolation(string Rule, int Line, string Title, string Message);
 
 /// <summary>
-/// GitHub #142: the deterministic file-conventions step (no model call). Each changed file at the head is compared with the
+/// GitHub #142: the deterministic file-conventions step (no model call). Each eligible changed file at the head is compared with the
 /// repo's declared text conventions (<c>.gitattributes</c>, <c>.editorconfig</c>, <c>.yamllint</c>, read at the base so a PR
 /// cannot relax its own standard) and with its own base version: line endings, final newline, trailing whitespace on added
 /// lines and indentation on added lines. A rule no config declares is inferred from the majority of sibling files in the same
 /// folder (a bounded number of reads). Resolved line-ending and final-newline rules report violations introduced since the
 /// base. Without a resolved rule, the step still reports line-ending flips and removed final newlines. Findings
-/// carry check ids <c>file-conventions/&lt;rule&gt;</c>, one per file and rule, anchored to the first line that breaks it, and
-/// join collate as one more group (like the SARIF step). Runs before <c>simple-change</c>, so it runs on every path: a change
-/// with a convention finding is not simple and takes the normal review, which posts the finding. GitHub #195: for an edited
+/// carry check ids <c>file-conventions/&lt;rule&gt;</c>, one per rule anchored in the first affected file. Multi-file findings
+/// show up to five examples and store every path in the check detail. They join collate as one more group (like the SARIF
+/// step). Runs before <c>simple-change</c>, so a convention finding takes the normal review. GitHub #195: for an edited
 /// file, its own dominant style at the base wins over a config value it disagrees with (<see cref="WithFileStyle"/>); each
 /// rule has its own switch and Exclude globs, and Exclude globs skip whole files.
 /// </summary>
@@ -470,7 +473,7 @@ public static class ReviewFileConventions
     // ---- the step
 
     /// <summary>
-    /// The FileConventions step: checks every changed file (up to <c>MaxFiles</c>) and returns its findings as a
+    /// The FileConventions step: checks eligible changed files (up to <c>MaxFiles</c>) and returns its findings as a
     /// <see cref="ReviewerOutput"/>, which collate joins and simple-change reads.
     /// </summary>
     public static async Task<NodeResult> CheckAsync(ReviewWalk walk, Workflows.WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
@@ -483,28 +486,47 @@ public static class ReviewFileConventions
 
         var range = walk.WholeRange;
         var changed = (await walk.Host.ListChangedFilesAsync(walk.Binding.Target, range, ct))
-            .Where(f => f.Status != CodeHostFileStatus.Deleted).OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
+            .Where(f => f.Status != CodeHostFileStatus.Deleted).OrderBy(f => f.Path, StringComparer.Ordinal);
         var lineEndings = settings.LineEndingsSourceName();
-        var reader = new ConventionReader(walk.Host, walk.Binding.Target, range.BaseSha, settings.InferenceSamples, settings.RepositorySamples, lineEndings);
-        var findings = new List<AbfFinding>();
+        var classifier = walk.Services.GetService<ReviewFileClassifier>() ?? ReviewFileClassifier.Default;
+        var reader = new ConventionReader(walk.Host, walk.Binding.Target, range.BaseSha, classifier, settings, lineEndings);
+        var groups = new OrderedDictionary<string, RuleHits>(StringComparer.Ordinal);
         var checkedFiles = 0;
         var skipped = 0;
         var excluded = new SortedSet<string>(StringComparer.Ordinal);
         var excludedFiles = 0;
+        var automatic = 0;
+        var overflow = 0;
+        var overflowPaths = new List<string>();
         var fileOwn = new List<string>();
         var unverified = new List<string>();
-        foreach (var file in changed.Take(settings.MaxFiles))
+        foreach (var file in changed)
         {
-            // GitHub #195: Exclude globs skip a file before any read.
-            if (Matching(settings.Exclude, file.Path) is { } glob)
+            ct.ThrowIfCancellationRequested();
+            var admission = await reader.AdmissionAsync(file.Path, ct);
+            if (admission.ExcludedBy is { } glob)
             {
                 excludedFiles++;
                 excluded.Add(glob);
                 continue;
             }
+            if (admission.Attributes is not { } attributes)
+            {
+                automatic++;
+                continue;
+            }
+
+            // Skips spend a slot. Only path and root attribute decisions are needed beyond the cap.
+            if (checkedFiles + skipped >= settings.MaxFiles)
+            {
+                overflow++;
+                if (overflowPaths.Count < ReviewDiffCoverage.MaxListed)
+                    overflowPaths.Add(file.Path);
+                continue;
+            }
 
             // CARD-2308: a file the base configs declare binary is skipped before any read of it.
-            var declared = await reader.DeclaredAsync(file.Path, ct);
+            var declared = await reader.DeclaredAsync(file.Path, attributes, ct);
             if (declared.Binary)
             {
                 skipped++;
@@ -556,17 +578,26 @@ public static class ReviewFileConventions
                     continue;
                 if (AnchorLine(lines, violation.Line) is not { } line)
                     continue;
-                findings.Add(new AbfFinding($"C{findings.Count + 1}", CheckId(violation.Rule), settings.SeverityFor(violation.Rule), 1.0, file.Path,
-                    lines[line - 1].Text.Trim(), violation.Message, violation.Title, [Group], new AbfLineRange(line, line), null, line));
+                if (!groups.TryGetValue(violation.Rule, out var hits))
+                    groups[violation.Rule] = hits = new RuleHits(lines[line - 1].Text.Trim(), line);
+                hits.Add(file.Path, violation);
             }
         }
 
-        var checks = findings.GroupBy(f => f.Check, StringComparer.Ordinal)
-            .Select(g => new AbfCheckStatus(g.Key, "ran", null, g.Select(f => f.Id).ToList(), 0)).ToList();
+        var findings = new List<AbfFinding>();
+        var checks = new List<AbfCheckStatus>();
+        foreach (var hits in groups.Values)
+        {
+            var finding = hits.Finding($"C{findings.Count + 1}", settings.SeverityFor(hits.Rule));
+            findings.Add(finding);
+            var detail = hits.Paths.Count > 1 ? JsonSerializer.Serialize(hits.Paths) : null;
+            checks.Add(new AbfCheckStatus(finding.Check, "ran", detail, [finding.Id], 0));
+        }
+        var affectedFiles = groups.Values.SelectMany(g => g.Paths).Distinct(StringComparer.Ordinal).Count();
         // CARD-2308: a file whose base could not be read is never part of a clean "No file-convention findings" claim.
         var summary = findings.Count > 0
-            ? $"{findings.Count} file-convention findings in {findings.Select(f => f.File).Distinct(StringComparer.Ordinal).Count()} of {checkedFiles} files: "
-                + string.Join(", ", findings.GroupBy(f => f.Check[CheckPrefix.Length..], StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"))
+            ? $"{findings.Count} file-convention findings in {affectedFiles} of {checkedFiles} files: "
+                + string.Join(", ", groups.Values.Select(g => $"{g.Paths.Count} {g.Rule}"))
                 + (unverified.Count > 0 ? $"; {unverified.Count} unverified against their base (unreadable)" : "")
             : unverified.Count > 0
                 ? $"{unverified.Count} of {checkedFiles} files unverified against their base (unreadable); the checks that ran found nothing"
@@ -575,8 +606,10 @@ public static class ReviewFileConventions
             summary += $"; {skipped} skipped (unreadable, binary or over {settings.MaxFileChars} characters)";
         if (excludedFiles > 0)
             summary += $"; {excludedFiles} excluded by Exclude ({string.Join(", ", excluded)})";
-        if (changed.Count > settings.MaxFiles)
-            summary += $"; {changed.Count - settings.MaxFiles} over the cap of {settings.MaxFiles} files not checked";
+        if (automatic > 0)
+            summary += $"; {automatic} snapshot/generated excluded";
+        if (overflow > 0)
+            summary += $"; {overflow} over the cap of {settings.MaxFiles} files not checked";
         if (reader.Declared.Count > 0)
             summary += "\nDeclared by: " + string.Join(", ", reader.Declared.Order(StringComparer.Ordinal));
         if (lineEndings != ReviewFileConventionsSettings.AutoLineEndings)
@@ -595,16 +628,77 @@ public static class ReviewFileConventions
         // GitHub #295: the files over the cap are reported in the run's diff coverage.
         return NodeResult.Ok(null, summary, new ReviewerOutput(findings, checks, summary, notes)
         {
-            NotChecked = changed.Count > settings.MaxFiles
-                ? new ReviewNotChecked(changed.Count - settings.MaxFiles, settings.MaxFiles,
-                    changed.Skip(settings.MaxFiles).Take(ReviewDiffCoverage.MaxListed).Select(f => f.Path).ToList())
-                : null,
+            NotChecked = overflow > 0 ? new ReviewNotChecked(overflow, settings.MaxFiles, overflowPaths) : null,
         });
 
         static ReviewerOutput Empty(string why) => new([], [], why, []);
     }
 
     private const int MaxFileOwnInSummary = 10;
+
+    private sealed class RuleHits(string anchor, int line)
+    {
+        private const int MaxExamples = 5;
+        private const int MaxFieldChars = 512;
+        private readonly List<ReviewConventionViolation> _examples = [];
+        public List<string> Paths { get; } = [];
+        public string Rule => _examples[0].Rule;
+
+        public void Add(string path, ReviewConventionViolation violation)
+        {
+            // The whole-range walk is ordinal, so a repeated path can only be the last one.
+            if (Paths.Count > 0 && Paths[^1] == path)
+                return;
+            Paths.Add(path);
+            if (_examples.Count < MaxExamples)
+                _examples.Add(violation);
+        }
+
+        public AbfFinding Finding(string id, string severity)
+        {
+            var first = _examples[0];
+            var title = Paths.Count == 1 ? first.Title : Rule switch
+            {
+                ReviewFileConventionsSettings.LineEndingsRule => "Line endings",
+                ReviewFileConventionsSettings.FinalNewlineRule => "Final newline",
+                ReviewFileConventionsSettings.TrailingWhitespaceRule => "Trailing whitespace",
+                ReviewFileConventionsSettings.IndentStyleRule => "Indentation style",
+                ReviewFileConventionsSettings.IndentSizeRule => "Indent width",
+                _ => Rule,
+            };
+            return new AbfFinding(id, CheckId(Rule), severity, 1.0, Paths[0], anchor,
+                Paths.Count == 1 ? first.Message : Body(), title, [Group], new AbfLineRange(line, line), null, line);
+        }
+
+        private string Body()
+        {
+            var clipped = false;
+            var body = new StringBuilder($"{Paths.Count} files affected.\n");
+            for (var i = 0; i < _examples.Count; i++)
+            {
+                var example = _examples[i];
+                body.Append($"\n- `{Display(Paths[i])}`:{example.Line} — `{Display(example.Message)}`");
+            }
+            var remaining = Paths.Count - _examples.Count;
+            if (remaining > 0)
+                body.Append(remaining == 1 ? "\n\n1 more file." : $"\n\n{remaining} more files.");
+            if (remaining > 0 || clipped)
+                body.Append("\n\nSee the conventions node's check detail for the full file list.");
+            return body.ToString();
+
+            string Display(string value)
+            {
+                var escaped = value.ReplaceLineEndings("\\n").Replace("`", "\\u0060");
+                if (escaped.Length <= MaxFieldChars)
+                    return escaped;
+                clipped = true;
+                var end = MaxFieldChars - 1;
+                if (char.IsHighSurrogate(escaped[end - 1]))
+                    end--;
+                return escaped[..end] + "…";
+            }
+        }
+    }
 
     private static bool IsReviewableText([NotNullWhen(true)] string? text, int maxFileChars) =>
         text is not null && text.Length <= maxFileChars && !text.Contains('\0');
@@ -621,15 +715,25 @@ public static class ReviewFileConventions
 
     private static string Capitalise(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
+    // A null match excludes the path. Explicit Exclude wins the summary count even on a snapshot.
+    private readonly record struct Admission(string? ExcludedBy, ReviewFileConventionSources.GitAttributesMatch? Attributes);
+
     /// <summary>
     /// Reads files for the step through the code host, once each: the config files at the base, the changed files (bounded
     /// at the host, CARD-2308), the sibling samples for inference, and (GitHub #186) a sample of stored files per extension
     /// across the repository. A read the host refuses counts as absent; for a changed file the reason is kept.
     /// </summary>
-    private sealed class ConventionReader(ICodeHost host, CodeHostTarget target, string baseSha, int samples, int repositorySamples, string lineEndings)
+    private sealed class ConventionReader(ICodeHost host, CodeHostTarget target, string baseSha, ReviewFileClassifier classifier,
+        ReviewFileConventionsSettings settings, string lineEndings)
     {
         private const int MaxDepth = 16;
         private const int MaxSampleChars = 1_000_000;
+        private static readonly string[] SnapshotGlobs =
+        [
+            "**/golden/**", "**/Golden/**", "*.golden", "*.golden.*",
+            "**/snapshots/**", "**/Snapshots/**", "**/contract-snapshots/**", "**/ContractSnapshots/**", "*.snapshot", "*.snapshot.*",
+        ];
+        private readonly Dictionary<string, Admission> _admissions = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Sha, string Path), string?> _files = new();
         private readonly Dictionary<string, string?> _samples = new(StringComparer.Ordinal);
         private readonly Dictionary<string, IReadOnlyList<string>> _siblings = new(StringComparer.Ordinal);
@@ -637,7 +741,6 @@ public static class ReviewFileConventions
         private readonly SortedDictionary<string, (string Value, SortedSet<string> Extensions)> _workingTreeRules = new(StringComparer.Ordinal);
         private IReadOnlyList<string>? _allFiles;
         private IReadOnlyList<ReviewGitAttributesLine>? _attributes;
-        private bool _attributesRead;
         private ReviewYamlLint? _yamlLint;
         private bool _yamlLintRead;
 
@@ -687,23 +790,39 @@ public static class ReviewFileConventions
         {
             if (_samples.TryGetValue(path, out var cached))
                 return cached;
+            if ((await AdmissionAsync(path, ct)).Attributes is not { Binary: false })
+                return _samples[path] = null;
             var text = (await ReadChangedAsync(baseSha, path, MaxSampleChars, ct)).Text;
             return _samples[path] = text is not null && !text.Contains('\0') ? text : null;
         }
 
-        /// <summary>The rules the config files at the base declare for <paramref name="path"/>, binary included (no inference, no reads of the file).</summary>
-        public async Task<ReviewFileStandard> DeclaredAsync(string path, CancellationToken ct)
+        public async ValueTask<Admission> AdmissionAsync(string path, CancellationToken ct)
         {
-            if (!_attributesRead)
+            if (_admissions.TryGetValue(path, out var cached))
+                return cached;
+            if (Matching(settings.Exclude, path) is { } glob)
+                return _admissions[path] = new(glob, null);
+            if (classifier.Classify(path) is ReviewFileClass.Snapshot or ReviewFileClass.Generated
+                || Matching(SnapshotGlobs, path) is not null)
+                return _admissions[path] = default;
+
+            if (_attributes is null)
             {
-                _attributesRead = true;
                 if (await ReadAsync(baseSha, ".gitattributes", ct) is { } text)
                 {
                     _attributes = ReviewFileConventionSources.ParseGitAttributes(text);
                     Declared.Add(".gitattributes");
                 }
+                else
+                    _attributes = [];
             }
+            var match = ReviewFileConventionSources.MatchGitAttributes(_attributes, path);
+            return _admissions[path] = match.Generated ? default : new(null, match);
+        }
 
+        /// <summary>The rules the config files at the base declare for <paramref name="path"/>, binary included (no inference, no reads of the file).</summary>
+        public async Task<ReviewFileStandard> DeclaredAsync(string path, ReviewFileConventionSources.GitAttributesMatch attributes, CancellationToken ct)
+        {
             if (!_yamlLintRead)
             {
                 _yamlLintRead = true;
@@ -729,7 +848,7 @@ public static class ReviewFileConventions
                 Declared.Add(file);
             }
 
-            return ReviewFileConventionSources.Resolve(path, _attributes, configs, _yamlLint, lineEndings);
+            return ReviewFileConventionSources.ResolveMatched(path, attributes, configs, _yamlLint, lineEndings);
         }
 
         /// <summary><paramref name="declared"/> (from <see cref="DeclaredAsync"/>) with the stored files' line ending and the inferred rules.</summary>
@@ -753,7 +872,7 @@ public static class ReviewFileConventions
                 declared = ReviewFileConventions.WithStored(declared, await StoredAsync(directory, path, ct));
             }
 
-            if (declared.DeclaresAll || samples <= 0)
+            if (declared.DeclaresAll || settings.InferenceSamples <= 0)
                 return declared;
             return ReviewFileConventions.Infer(declared, directory, await SiblingsAsync(directory, path, ct),
                 endOfLine: lineEndings is not (ReviewFileConventionsSettings.GitAttributesLineEndings or ReviewFileConventionsSettings.OffLineEndings));
@@ -765,7 +884,7 @@ public static class ReviewFileConventions
         /// </summary>
         private async Task<ReviewConventionRule<string>?> StoredAsync(string directory, string path, CancellationToken ct)
         {
-            if (samples > 0)
+            if (settings.InferenceSamples > 0)
             {
                 var siblings = await SiblingsAsync(directory, path, ct);
                 var folder = siblings.Select(text => ReviewRawText.Style(ReviewRawText.Split(text))).ToList();
@@ -789,6 +908,7 @@ public static class ReviewFileConventions
                 return cached;
             var styles = new Dictionary<string, ReviewLineEndings>(StringComparer.Ordinal);
             _repository[extension] = styles;
+            var repositorySamples = settings.RepositorySamples;
             if (repositorySamples <= 0)
                 return styles;
             if (_allFiles is null)
@@ -855,7 +975,7 @@ public static class ReviewFileConventions
             foreach (var sibling in names.Where(n => n != path && !Path.GetFileName(n).StartsWith('.'))
                          .OrderBy(n => string.Equals(Path.GetExtension(n), extension, StringComparison.OrdinalIgnoreCase) ? 0 : 1))
             {
-                if (texts.Count >= samples)
+                if (texts.Count >= settings.InferenceSamples)
                     break;
                 if (await ReadSampleAsync(sibling, ct) is { } text)
                     texts.Add(text);

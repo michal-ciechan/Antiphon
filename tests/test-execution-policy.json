@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "b73d9cc52cbbb9e552a4f7144a556c1ae26974023a9438117915cbfb21c9a89e",
+  "policyHash": "7d5d2532d07813d914d12f32b9d1446ff81eee7168ab4c19e0b9853ae6c4cc63",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -54,7 +54,10 @@
     "server-trackersync",
     "server-capacityrecovery",
     "server-dataretention",
-    "server-outbounddelivery"
+    "server-outbounddelivery",
+    "server-contextcompaction",
+    "server-cards",
+    "server-notifications"
   ],
   "profiles": {
     "nightly": {
@@ -111,7 +114,10 @@
         "server-trackersync",
         "server-capacityrecovery",
         "server-dataretention",
-        "server-outbounddelivery"
+        "server-outbounddelivery",
+        "server-contextcompaction",
+        "server-cards",
+        "server-notifications"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -173,7 +179,10 @@
         "server-trackersync",
         "server-capacityrecovery",
         "server-dataretention",
-        "server-outbounddelivery"
+        "server-outbounddelivery",
+        "server-contextcompaction",
+        "server-cards",
+        "server-notifications"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2252,7 +2261,10 @@
     "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
     "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
     "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
-    "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj"
+    "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+    "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
+    "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
+    "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2674,6 +2686,27 @@
       "name": "Antiphon.Server.OutboundDelivery.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.OutboundDelivery.Tests",
+      "mode": "unattended"
+    },
+    "server-contextcompaction": {
+      "project": "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
+      "name": "Antiphon.Server.ContextCompaction.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ContextCompaction.Tests",
+      "mode": "unattended"
+    },
+    "server-cards": {
+      "project": "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
+      "name": "Antiphon.Server.Cards.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Cards.Tests",
+      "mode": "unattended"
+    },
+    "server-notifications": {
+      "project": "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
+      "name": "Antiphon.Server.Notifications.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Notifications.Tests",
       "mode": "unattended"
     }
   },
@@ -3136,10 +3169,28 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
       "reason": "Smaller builds step 5ad gives outbound delivery tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
+      "reason": "Smaller builds step 5ae gives context compaction tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
+      "reason": "Smaller builds step 5af gives card and board tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
+      "reason": "Smaller builds step 5ag gives notification and schedule tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "5d320804ecd982ddd9945ec5e865f683170cd24503e15775ca51124110f4dad6",
+    "hash": "bb76c6db0f7984ab6b3de3dc16e5470a50a92146a1d0ce8fef44bc0411804326",
     "path": "tests/test-selection-policy.json"
   }
 }

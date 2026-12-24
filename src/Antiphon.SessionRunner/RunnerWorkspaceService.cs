@@ -77,13 +77,19 @@ public sealed partial class RunnerWorkspaceService
         _cloneSource = policy.PrimaryCloneSource;
         _startProcess = startProcess;
         _repository = policy.PrimaryPath;
-        // Admission compares slash-normalized paths on every host, including Windows.
-        var allowedRoot = allowedCwd.Replace('\\', '/').TrimEnd('/');
-        _worktreeRoot = allowedRoot + "/worktrees";
-        _verificationMetadataRoot = allowedRoot + "/verification-creations";
-        _bindingStateRoot = allowedRoot + "/workspace-bindings";
+        var roots = WorkspaceRoots(allowedCwd);
+        _worktreeRoot = roots.Worktrees;
+        _verificationMetadataRoot = roots.Allowed + "/verification-creations";
+        _bindingStateRoot = roots.Allowed + "/workspace-bindings";
         _timeout = timeout ?? TimeSpan.FromMinutes(10);
         _publishedBranch = publishedBranch;
+    }
+
+    // Admission compares slash-normalized paths on every host, including Windows.
+    internal static (string Allowed, string Worktrees) WorkspaceRoots(string allowedCwd)
+    {
+        var allowed = allowedCwd.Replace('\\', '/').TrimEnd('/');
+        return (allowed, allowed + "/worktrees");
     }
 
     public string WorktreeRoot => _worktreeRoot;
@@ -897,6 +903,20 @@ public sealed partial class RunnerWorkspaceService
             extraEnvironment: GitEnvironmentForTest);
     }
 
+    /// <summary>
+    /// CARD-2689 N-4: <see cref="GitAsync(string, CancellationToken, string[])"/> with <paramref name="standardInput"/>
+    /// written to git's standard input, for a revision list that could pass Windows' 32,767-character command line.
+    /// Never answered in process.
+    /// </summary>
+    internal async Task<(int ExitCode, string Stdout, string Stderr)> GitWithInputAsync(
+        string workingDirectory, string standardInput, CancellationToken ct, params string[] args)
+    {
+        using var git = Activity?.EnterGit();
+        GitCallForTest?.Invoke(args);
+        return await RunGitCoreAsync(workingDirectory, _startProcess, _timeout, ct, args, inspection: false,
+            extraEnvironment: GitEnvironmentForTest, standardInput: standardInput);
+    }
+
     private Process? StartPathRead(ProcessStartInfo start)
     {
         start.StandardOutputEncoding = GitPathEncoding;
@@ -1112,7 +1132,7 @@ public sealed partial class RunnerWorkspaceService
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunGitCoreAsync(
         string workingDirectory, Func<ProcessStartInfo, Process?> startProcess, TimeSpan budget,
         CancellationToken ct, string[] args, bool inspection,
-        IReadOnlyDictionary<string, string>? extraEnvironment = null)
+        IReadOnlyDictionary<string, string>? extraEnvironment = null, string? standardInput = null)
     {
         // Same shape as the server's ServerGitProcess spans, so traces attribute runner-side git too.
         // Named by the subcommand, after any leading -c key=value pairs (the slot pool's core.longpaths prefix).
@@ -1129,6 +1149,7 @@ public sealed partial class RunnerWorkspaceService
             WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            RedirectStandardInput = standardInput is not null,
             UseShellExecute = false,
         };
         if (extraEnvironment is not null)
@@ -1182,7 +1203,8 @@ public sealed partial class RunnerWorkspaceService
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
 
         var answering = Stopwatch.GetTimestamp();
-        if (await InProcessAnswerAsync(workingDirectory, startProcess, psi, args, inspection, budget, ct) is { } answered)
+        if (standardInput is null
+            && await InProcessAnswerAsync(workingDirectory, startProcess, psi, args, inspection, budget, ct) is { } answered)
         {
             ct.ThrowIfCancellationRequested();
             span?.SetTag("git.spawned", false);
@@ -1237,6 +1259,19 @@ public sealed partial class RunnerWorkspaceService
         var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
+            // A test starter may substitute a child that does not read its input.
+            if (standardInput is not null && process.StartInfo.RedirectStandardInput)
+            {
+                try
+                {
+                    await process.StandardInput.WriteAsync(standardInput.AsMemory(), timeout.Token);
+                    process.StandardInput.Close();
+                }
+                catch (IOException)
+                {
+                    // Git exited before reading all of it. Its exit code and stderr say why.
+                }
+            }
             await process.WaitForExitAsync(timeout.Token);
         }
         catch (OperationCanceledException)

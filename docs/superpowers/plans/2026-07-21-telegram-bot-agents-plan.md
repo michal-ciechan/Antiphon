@@ -240,7 +240,7 @@ The `CompactBoundary` kind and the `IsWorking` exclusions **must ship together**
 - `server/Program.cs`: `builder.Services.AddSingleton<CompactionRecoveryService>();`
 - **Q2 restart-resume note:** already shipped in PR 5 (`ChannelPreamble.RestartResumeBody`, Now-mode). No incident row for resumes — a supervised restart already records incidents.
 
-**Tests (`tests/Antiphon.Tests/Application/CompactionRecoveryTests.cs`, DI harness)**
+**Tests (`tests/Antiphon.Server.ContextCompaction.Tests/Application/CompactionRecoveryTests.cs`, DI harness)**
 
 | Tier | Names |
 |---|---|

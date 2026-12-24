@@ -351,6 +351,33 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
     }
 }
 
+// Only telemetry needs directory-specific Windows semantics. Admission keeps its own probe.
+internal sealed class HeartbeatVolumeProbe(IWorkspaceSlotDiskProbe disk) : IWorkspaceSlotDiskProbe
+{
+    public (long FreeBytes, long TotalBytes) Volume(string path)
+    {
+        long free, total;
+        if (OperatingSystem.IsWindows() && disk is PhysicalWorkspaceSlotDiskProbe)
+        {
+            // DriveInfo on Windows reduces the path to the drive root, even for a mount point.
+            if (!GetDiskFreeSpaceExW(Path.GetFullPath(path), out free, out total, out _))
+                throw new Win32Exception(Marshal.GetLastPInvokeError());
+        }
+        else
+            (free, total) = disk.Volume(path);
+
+        if (total <= 0 || free < 0 || free > total)
+            throw new InvalidDataException("Invalid workspace volume reading.");
+        return (free, total);
+    }
+
+    public WorkspaceSlotMeasurement Measure(string path, WorkspaceSlotWalk budget, bool collectOutput = false)
+        => throw new NotSupportedException();
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern bool GetDiskFreeSpaceExW(string directory, out long available, out long total, out long free);
+}
+
 public sealed class PhysicalWorkspaceSlotDiskProbe : IWorkspaceSlotDiskProbe
 {
     private static readonly EnumerationOptions Options = new() { IgnoreInaccessible = false, AttributesToSkip = 0 };

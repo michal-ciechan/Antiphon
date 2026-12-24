@@ -51,8 +51,8 @@ public sealed partial class AgentSessionRuntime
             return new(status, reason, baseline, progress?.BindingId, progress?.ParsedThrough, progress?.ObservedLength, attention);
         }
         if (_states is null) return Result(ReceiptReadinessStatus.Unknown, "store_absent");
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(TimeSpan.FromSeconds(5));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5), _timeProvider);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         var token = budget.Token;
         try
         {

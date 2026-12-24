@@ -110,6 +110,7 @@ public sealed class PlanCheckpointClassSelectionGuardTests
              .. CompiledCheckoutCases.Persistence, .. CompiledCheckoutCases.HostCleanup, .. CompiledCheckoutCases.Core,
              .. CompiledCheckoutCases.ReceiptScan,
              .. CompiledCheckoutCases.DataRetention,
+             .. CompiledCheckoutCases.ContextCompaction,
              .. CompiledCheckoutCases.Settings]);
         rosterFailures.ShouldBeEmpty(string.Join('\n', rosterFailures));
 

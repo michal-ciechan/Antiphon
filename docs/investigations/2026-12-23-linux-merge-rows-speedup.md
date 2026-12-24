@@ -148,25 +148,25 @@ land-3 (its row can be selected without the invariants row).
 
 ## Decisions for the owner
 
-Only 4 is on master. Savings are Mac figures; "estimate" means no prototype was timed. Prototypes are
-local branches in the owner's checkout, not on GitHub.
+Only 4 is on master. Savings are Mac figures; "estimate" means no prototype was timed. The
+prototypes were not wanted on master, so their branches were deleted on 2026-12-23.
 
 | # | Change | Saving | Risk | Prototype |
 |---|---|---|---|---|
 | 1 | One checkpoint run for all projects, longest row first, Pty rows last | All rows 565 to 362 s | Superseded by the two-run decision above. The saving also needs the rows not to be `Serial` | None |
 | 2 | Three rows at a time, on top of 1 and 3 | All rows down to 248 s | Server2 is often loaded; the Mac was idle | `--parallel 3` |
-| 3 | One build for all projects | About 15 s warm, 10 s cold in the quick rows | One of about 20 builds failed on a nested PtyHost build; the prototype then builds one by one | `proposal/linux-rows-build`, `1d4dc00179` |
+| 3 | One build for all projects | About 15 s warm, 10 s cold in the quick rows | One of about 20 builds failed on a nested PtyHost build; the prototype then builds one by one | Tried, deleted |
 | 4 | Invariants filter by namespace instead of category | | Done, see the second review | |
 | 5 | Run the land-graph evaluator in process, in a new net10.0 test project | 10 to 12 s of the class, estimate | Static state in the tool, a new seam | None |
 | 6 | Cache the impacted-classes selector's scanned text | Up to 8 s, estimate | Product tool code | None |
-| 7 | E2E snapshot hosts start on a prepared database | 20 to 12 s | No Merge row would start on an empty database any more | `proposal/linux-rows-other-projects`, `d0c88e66c5` |
-| 8 | Read the impacted-classes census in parallel | 79 to 73 s before the last round | Product tool code | `proposal/linux-rows-antiphon-tests`, `c416c78fa6` |
-| 9 | Start the real-repository audit with its class | land-3 45 to 40 s | A child process beside the serial lane for about 8 s | `proposal/linux-rows-land-graph-audit`, `4222984366` |
+| 7 | E2E snapshot hosts start on a prepared database | 20 to 12 s | No Merge row would start on an empty database any more | Tried, deleted |
+| 8 | Read the impacted-classes census in parallel | 79 to 73 s before the last round | Product tool code | Tried, deleted |
+| 9 | Start the real-repository audit with its class | land-3 45 to 40 s | A child process beside the serial lane for about 8 s | Tried, deleted |
 | 10 | Injectable clock in `CapabilityRefusalBackoff` and the provider-dialog retry | About 7 s, estimate | Product code | None |
-| 11 | Parse the sources of a coverage pass in parallel | 19 to 15.5 s | Product tool code, no fault check | `proposal/linux-rows-other-projects`, `c548a2648c` |
-| 12 | Write only the host's native files | 22.2 to 6.6 GB of output, little time | Five tests pin the shared build files | `proposal/linux-rows-build`, `6c3487dfc2` |
+| 11 | Parse the sources of a coverage pass in parallel | 19 to 15.5 s | Product tool code, no fault check | Tried, deleted |
+| 12 | Write only the host's native files | 22.2 to 6.6 GB of output, little time | Five tests pin the shared build files | Tried, deleted |
 
-Not recommended: taking the layering guard off the serial lane, although a prototype exists.
+Not recommended: taking the layering guard off the serial lane, although a prototype worked.
 
 Switching analyzers on and off in one worktree recompiles everything (47 s instead of 8 s with nothing edited), so
 the rc cut should keep one setting per worktree.

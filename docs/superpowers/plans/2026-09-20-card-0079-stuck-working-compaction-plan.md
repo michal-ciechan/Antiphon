@@ -557,7 +557,8 @@ Representative ordinary commands, to be finalized by TestDesign:
 ```powershell
 dotnet build tests/Antiphon.Tests --property:OutputPath=bin-c79/ --nologo
 dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/*/*[Category=Unit]' --report-trx --report-trx-filename unit.trx --results-directory .antiphon/c79-unit
-dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(CheckCompactionContinuationTests*)|(CheckCompactionRecoveryFlowTests*)|(AgentTaskDeliveryWatchdogTests*)/*' --report-trx --report-trx-filename recovery.trx --results-directory .antiphon/c79-recovery
+dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/AgentTaskDeliveryWatchdogTests*/*' --report-trx --report-trx-filename recovery.trx --results-directory .antiphon/c79-recovery
+dotnet run --project tests/Antiphon.Server.ContextCompaction.Tests --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(CheckCompactionContinuationTests*)|(CheckCompactionRecoveryFlowTests*)/*' --report-trx --report-trx-filename recovery-contextcompaction.trx --results-directory .antiphon/c79-recovery
 dotnet run --project tests/Antiphon.SessionRunner.Tests --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(CompactionContinuationStopTests*)|(TranscriptTailerObservationTests*)|(RunnerSessionGenerationTests*)/*' --report-trx --report-trx-filename runner.trx --results-directory .antiphon/c79-runner
 pwsh -File scripts/test-client.ps1 attentionVisuals.test
 ```
@@ -1097,15 +1098,15 @@ after land, including actual nonzero counts and each argument variant.
 | Alias | Exact class | File to implement/extend |
 |---|---|---|
 | P | `CompactionContinuationPolicyTests` | `tests/Antiphon.Server.TaskProgress.Tests/Application/CompactionContinuationPolicyTests.cs` |
-| D | `CheckCompactionContinuationTests` | `tests/Antiphon.Tests/Application/CheckCompactionContinuationTests.cs` |
-| A | `CheckCompactionAutomaticRestartTests` | `tests/Antiphon.Tests/Application/CheckCompactionAutomaticRestartTests.cs` |
-| F | `CheckCompactionRecoveryFlowTests` | `tests/Antiphon.Tests/Application/CheckCompactionRecoveryFlowTests.cs` |
-| B | `CheckCompactionRecoveryPersistenceTests` | `tests/Antiphon.Tests/Application/CheckCompactionRecoveryPersistenceTests.cs` |
+| D | `CheckCompactionContinuationTests` | `tests/Antiphon.Server.ContextCompaction.Tests/Application/CheckCompactionContinuationTests.cs` |
+| A | `CheckCompactionAutomaticRestartTests` | `tests/Antiphon.Server.ContextCompaction.Tests/Application/CheckCompactionAutomaticRestartTests.cs` |
+| F | `CheckCompactionRecoveryFlowTests` | `tests/Antiphon.Server.ContextCompaction.Tests/Application/CheckCompactionRecoveryFlowTests.cs` |
+| B | `CheckCompactionRecoveryPersistenceTests` | `tests/Antiphon.Server.ContextCompaction.Tests/Application/CheckCompactionRecoveryPersistenceTests.cs` |
 | T | `TranscriptTailerObservationTests` | `tests/Antiphon.SessionRunner.Tests/TranscriptTailerObservationTests.cs` |
 | S | `CompactionContinuationStopTests` | `tests/Antiphon.SessionRunner.Tests/CompactionContinuationStopTests.cs` |
 | W | `CompactionContinuationWireTests` | `tests/Antiphon.Tests/Agents/CompactionContinuationWireTests.cs` |
 | H | `CheckNoteDeliveryHandoffTests` | `tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffTests.cs` |
-| N | `CheckCompactionAttentionTests` | `tests/Antiphon.Tests/Application/CheckCompactionAttentionTests.cs` |
+| N | `CheckCompactionAttentionTests` | `tests/Antiphon.Server.ContextCompaction.Tests/Application/CheckCompactionAttentionTests.cs` |
 | C | `CheckCompactionContinuationSettingsTests` | `tests/Antiphon.Tests/Application/CheckCompactionContinuationSettingsTests.cs` |
 | X | `CheckCompactionCrashTests` | `tests/Antiphon.Tests/Application/CheckCompactionCrashTests.cs` |
 
@@ -1381,13 +1382,15 @@ dotnet build tests/Antiphon.SessionRunner.Tests --property:OutputPath=bin-c79/ -
 dotnet build tests/Antiphon.Agents.Pty.Tests --property:OutputPath=bin-c79/ --nologo
 
 dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/*/*[Category=Unit]' --report-trx --report-trx-filename unit.trx --results-directory .antiphon/c79-unit
-dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(CheckCompactionRecoveryFlowTests*)|(AgentTaskDeliveryWatchdogTests*)|(AgentTaskStandingAgentDispatchTests*)|(SessionMessageQueueWedgedHeadTests*)/*' --report-trx --report-trx-filename occupancy.trx --results-directory .antiphon/c79-occupancy
+dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(AgentTaskDeliveryWatchdogTests*)|(AgentTaskStandingAgentDispatchTests*)|(SessionMessageQueueWedgedHeadTests*)/*' --report-trx --report-trx-filename occupancy.trx --results-directory .antiphon/c79-occupancy
+dotnet run --project tests/Antiphon.Server.ContextCompaction.Tests --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/CheckCompactionRecoveryFlowTests*/*' --report-trx --report-trx-filename occupancy-contextcompaction.trx --results-directory .antiphon/c79-occupancy
 dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(CompactionContinuationWireTests*)|(AgentSessionRuntimeTests*)/*' --report-trx --report-trx-filename wire.trx --results-directory .antiphon/c79-wire
-dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(CheckCompactionContinuationTests*)|(CheckCompactionAutomaticRestartTests*)|(CheckCompactionRecoveryPersistenceTests*)/*' --report-trx --report-trx-filename automatic.trx --results-directory .antiphon/c79-automatic
+dotnet run --project tests/Antiphon.Server.ContextCompaction.Tests --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(CheckCompactionContinuationTests*)|(CheckCompactionAutomaticRestartTests*)|(CheckCompactionRecoveryPersistenceTests*)/*' --report-trx --report-trx-filename automatic-contextcompaction.trx --results-directory .antiphon/c79-automatic
 dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(AgentSupervisionTests*)|(SpecialistStartIntentTests*)|(StandingSessionSwitchConcurrencyTests*)|(StandingSessionQueueSwitchTests*)|(StandingSessionRecoveryHttpTests*)|(AgentControlServiceIntegrationTests*)/*' --report-trx --report-trx-filename standing.trx --results-directory .antiphon/c79-standing
 dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(CheckNoteDeliveryHandoffTests*)|(ReceiptFailureDeliveryTests*)/*' --report-trx --report-trx-filename delivery.trx --results-directory .antiphon/c79-delivery
 dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/CheckCompactionCrashTests/*' --report-trx --report-trx-filename crash.trx --results-directory .antiphon/c79-crash
-dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(CheckCompactionAttentionTests*)|(SpecialistHealthAttentionTests*)/*' --report-trx --report-trx-filename attention.trx --results-directory .antiphon/c79-attention
+dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/SpecialistHealthAttentionTests*/*' --report-trx --report-trx-filename attention.trx --results-directory .antiphon/c79-attention
+dotnet run --project tests/Antiphon.Server.ContextCompaction.Tests --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/CheckCompactionAttentionTests*/*' --report-trx --report-trx-filename attention-contextcompaction.trx --results-directory .antiphon/c79-attention
 dotnet run --project tests/Antiphon.Server.DataRetention.Tests --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/DataRetentionServiceTests*/*' --report-trx --report-trx-filename attention-dataretention.trx --results-directory .antiphon/c79-attention
 dotnet run --project tests/Antiphon.SessionRunner.Tests --no-build --property:OutputPath=bin-c79/ -- --treenode-filter '/*/*/(CompactionContinuationStopTests*)|(TranscriptTailerObservationTests*)|(RunnerSessionGenerationTests*)|(TranscriptTailerCompactionTests*)|(RemoteControlConditionalInputTests*)/*' --report-trx --report-trx-filename runner.trx --results-directory .antiphon/c79-runner
 

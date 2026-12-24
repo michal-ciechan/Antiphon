@@ -650,13 +650,12 @@ public sealed class C0824WorkspaceSlotCustodyTests
     }
 
     [Test]
-    [Arguments("HEAD reflog")]
     [Arguments("HEAD")]
     [Arguments("task branch")]
-    [Arguments("task fetch")]
-    [Arguments("published fetch")]
+    [Arguments("origin refresh")]
     [Arguments("published tip")]
     [Arguments("rev-list")]
+    [Arguments("could not start")]
     public async Task C2689_FailedHistoryReadKeepsLeaseUntilRetry(string read, CancellationToken ct)
     {
         using var scratch = Create();
@@ -667,12 +666,6 @@ public sealed class C0824WorkspaceSlotCustodyTests
         const string branch = "refs/heads/" + BranchA;
         var log = Path.Combine(GitDir(path), "logs", "HEAD");
         string? unpublished = null;
-        if (read == "HEAD reflog")
-        {
-            unpublished = ReflogOnlyCommit(path);
-            ScratchGit.HasRef(path, "refs/heads/side").ShouldBeFalse();
-            File.ReadAllText(log).ShouldContain(unpublished);
-        }
         if (read == "task branch")
         {
             ScratchGit.DetachAt(path, scratch.ShaA);
@@ -685,15 +678,15 @@ public sealed class C0824WorkspaceSlotCustodyTests
         const string error = "fatal: injected read failure";
         var fault = read switch
         {
-            "HEAD reflog" => GitFault.In(path, "reflog", error, exitCode: 128),
             "HEAD" => GitFault.In(path, "rev-parse", error, exitCode: 128),
             "task branch" => new GitFault((dir, args) => dir == path && args[^1] == branch
                 && (args.Contains("rev-parse") || args.Contains("show-ref")), error, exitCode: 128),
-            "task fetch" => GitFault.In(scratch.Clone.Replace('\\', '/'), "fetch", error, exitCode: 128),
-            "published fetch" => new GitFault((_, args) => args.Contains("fetch")
-                && args[^1].EndsWith("/main", StringComparison.Ordinal), error, exitCode: 128),
+            "origin refresh" => GitFault.In(scratch.Clone.Replace('\\', '/'), "fetch", error, exitCode: 128),
             "published tip" => GitFault.In(scratch.Clone.Replace('\\', '/'), "rev-parse", error, exitCode: 128),
-            "rev-list" => GitFault.In(path, "rev-list", error, exitCode: 128),
+            "rev-list" => new GitFault((dir, args) => dir == path && args.Contains("rev-list"), error, exitCode: 128),
+            // A Git child that never starts throws instead of returning an exit code.
+            "could not start" => new GitFault((dir, args) => dir == path && args.Contains("rev-list"), error,
+                exitCode: GitFault.NoProcess),
             _ => throw new ArgumentOutOfRangeException(nameof(read)),
         };
         scratch.Faults.Add(fault);
@@ -813,6 +806,350 @@ public sealed class C0824WorkspaceSlotCustodyTests
         pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
         pool.Ledger().Slot(lease.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
         ScratchGit.Head(lease.Path).ShouldBe(scratch.Base);
+    }
+
+    // CARD-2689 D-1. Each history source the release deletes. Only that source names the target;
+    // HEAD stays on the published task tip.
+    private static (string Target, string Holder) PlantOwnedHistory(C0824SlotScratch scratch, string path, string source, bool published)
+    {
+        var target = published ? scratch.Base : ScratchGit.CommitOnTreeOf(path, scratch.ShaA, "only in " + source, "c2689");
+        var admin = GitDir(path);
+        switch (source)
+        {
+            case "worktree ref":
+                Git(path, "update-ref", "refs/worktree/x", target);
+                return (target, Path.Combine(admin, "refs", "worktree", "x"));
+            case "bisect ref":
+                Git(path, "update-ref", "refs/bisect/bad", target);
+                return (target, Path.Combine(admin, "refs", "bisect", "bad"));
+            case "worktree reflog":
+                Git(path, "update-ref", "--create-reflog", "refs/worktree/x", target);
+                Git(path, "update-ref", "refs/worktree/x", scratch.ShaA);
+                return (target, Path.Combine(admin, "logs", "refs", "worktree", "x"));
+            case "task branch reflog":
+                // Detached, so the branch update never reaches the HEAD log.
+                ScratchGit.DetachAt(path, scratch.ShaA);
+                Git(path, "update-ref", "refs/heads/" + BranchA, target);
+                Git(path, "update-ref", "refs/heads/" + BranchA, scratch.ShaA);
+                return (target, Path.Combine(scratch.Clone, ".git", "logs", "refs", "heads", BranchA));
+            case "ORIG_HEAD":
+                Git(path, "update-ref", "ORIG_HEAD", target);
+                return (target, Path.Combine(admin, "ORIG_HEAD"));
+            default:
+                throw new ArgumentOutOfRangeException(nameof(source));
+        }
+    }
+
+    [Test]
+    [Arguments("worktree ref")]
+    [Arguments("bisect ref")]
+    [Arguments("worktree reflog")]
+    [Arguments("task branch reflog")]
+    [Arguments("ORIG_HEAD")]
+    public async Task C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(string source, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var (unpublished, holder) = PlantOwnedHistory(scratch, lease.Path, source, published: false);
+        File.ReadAllText(Path.Combine(GitDir(lease.Path), "logs", "HEAD")).ShouldNotContain(unpublished);
+        File.ReadAllText(holder).ShouldContain(unpublished);
+
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Path.ShouldBe(lease.Path);
+        entry.Reason.ShouldBe("unpushed");
+        entry.Error.ShouldContain(unpublished);
+        File.ReadAllText(holder).ShouldContain(unpublished);
+    }
+
+    [Test]
+    [Arguments("worktree ref")]
+    [Arguments("bisect ref")]
+    [Arguments("worktree reflog")]
+    [Arguments("task branch reflog")]
+    [Arguments("ORIG_HEAD")]
+    public async Task C2689_PublishedHistorySourceReleases(string source, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var (published, holder) = PlantOwnedHistory(scratch, lease.Path, source, published: true);
+        File.ReadAllText(holder).ShouldContain(published);
+
+        var result = await Release(pool, lease, TaskA);
+        result.Outcome.ShouldBe("released", result.Detail);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+    }
+
+    // CARD-2689 D-3. A remote-tracking ref for a branch origin no longer has proves nothing.
+    [Test]
+    [Arguments("deleted")]
+    [Arguments("published")]
+    public async Task C2689_ReleaseProvesPublicationFromFreshOrigin(string sibling, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(lease.Path, "sibling.txt", "sibling work");
+        var commit = ScratchGit.CommitPath(lease.Path, "sibling.txt", "sibling", "c2689");
+        ScratchGit.Push(lease.Path, "refs/heads/" + BranchA + ":refs/heads/sibling");
+        ScratchGit.RefSha(scratch.Clone, "refs/remotes/origin/sibling").ShouldBe(commit);
+        if (sibling == "deleted")
+            ScratchGit.DeleteRef(scratch.Origin, "refs/heads/sibling");
+
+        var result = await Release(pool, lease, TaskA);
+        if (sibling == "published")
+        {
+            result.Outcome.ShouldBe("released", result.Detail);
+            pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+            return;
+        }
+        result.Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Path.ShouldBe(lease.Path);
+        entry.Error.ShouldContain(commit);
+        ScratchGit.Head(lease.Path).ShouldBe(commit);
+    }
+
+    // CARD-2689 D-2. Pushed removes the directory, so it needs the same history proof as a release.
+    [Test]
+    [Arguments("malformed log")]
+    [Arguments("reset source")]
+    public async Task C2689_PushedDispositionKeepsUnprovenHistory(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(lease.Path, "dirt.txt", "dirt");
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Reason.ShouldBe("dirty");
+        File.Delete(Path.Combine(lease.Path, "dirt.txt"));
+        var log = Path.Combine(GitDir(lease.Path), "logs", "HEAD");
+        var unpublished = ScratchGit.CommitOnTreeOf(lease.Path, scratch.ShaA, "reset away", "c2689");
+        var text = shape == "malformed log"
+            ? "unreadable history\n"
+            : unpublished + " " + scratch.ShaA + " c2689 <c2689@localhost> 1700000000 +0000\treset: moving to " + scratch.ShaA + "\n";
+        File.WriteAllText(log, text);
+
+        var result = await pool.ReleaseQuarantineAsync(new(entry.DirId, "Pushed", "operator checked"), ct);
+        result.Outcome.ShouldBe("refused");
+        Directory.Exists(lease.Path).ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+        File.ReadAllText(log).ShouldBe(text);
+    }
+
+    // CARD-2689 D-4. Holder and history deferrals each keep their own budget, in either order.
+    [Test]
+    [Arguments("holders first")]
+    [Arguments("history first")]
+    public async Task C2689_HolderAndHistoryDeferralsKeepSeparateBudgets(string order, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var request = new PhoneHomeWorkspaceSlotReleaseRequest(lease.SlotId, lease.Generation, TaskA, TaskSettled: true);
+        var retries = Settings().LingerRetries;
+        void Holder(bool present) => scratch.Processes.Holders = path =>
+            present && path == lease.Path ? [new WorkspaceSlotHolder(4242, "/usr/bin/dotnet", "cwd")] : [];
+        void HistoryFault() => scratch.Faults.Add(new GitFault(
+            (dir, args) => dir == lease.Path && args.Contains("rev-list"), "fatal: injected read failure", exitCode: 128));
+        async Task Defer(string because)
+        {
+            var held = await pool.ReleaseAsync(request, ct);
+            held.Outcome.ShouldBe("deferred", because + ": " + held.Detail);
+            pool.Ledger().QuarantinedDirectories.ShouldBeEmpty(because);
+            scratch.Clock.Advance(TimeSpan.FromMinutes(5));
+        }
+
+        if (order == "holders first")
+        {
+            Holder(true);
+            for (var i = 0; i < retries; i++) await Defer("holder " + i);
+            Holder(false);
+            HistoryFault();
+            await Defer("history after holders");
+        }
+        else
+        {
+            for (var i = 0; i < retries; i++)
+            {
+                HistoryFault();
+                await Defer("history " + i);
+            }
+            Holder(true);
+            await Defer("holder after history");
+            Holder(false);
+        }
+
+        var result = await pool.ReleaseAsync(request, ct);
+        result.Outcome.ShouldBe("released", result.Detail);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+    }
+
+    // A dirty quarantine made clean again, so only its history or identity decides the disposition.
+    private static async Task<(QuarantinedDirectoryRecord Entry, string Log)> CleanQuarantine(
+        C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, CancellationToken ct)
+    {
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(lease.Path, "dirt.txt", "dirt");
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Reason.ShouldBe("dirty");
+        File.Delete(Path.Combine(lease.Path, "dirt.txt"));
+        return (entry, Path.Combine(GitDir(lease.Path), "logs", "HEAD"));
+    }
+
+    // CARD-2689 D-2 (review 394cfc2a). Removed deletes an existing directory only when its history is
+    // proved published and its identity holds; otherwise only AcceptLoss may.
+    [Test]
+    [Arguments("unpublished")]
+    [Arguments("unreadable")]
+    [Arguments("broken identity")]
+    [Arguments("published")]
+    public async Task C2689_RemovedDispositionKeepsUnprovenHistory(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var (entry, log) = await CleanQuarantine(scratch, pool, ct);
+        var stamp = RunnerWorkspaceBindingStore.OwnerStampPath(GitDir(entry.Path));
+        string? unpublished = null;
+        switch (shape)
+        {
+            case "unpublished":
+                unpublished = ScratchGit.CommitOnTreeOf(entry.Path, scratch.ShaA, "reset away", "c2689");
+                File.AppendAllText(log, scratch.ShaA + " " + unpublished + " c2689 <c2689@localhost> 1700000000 +0000\tcommit\n"
+                    + unpublished + " " + scratch.ShaA + " c2689 <c2689@localhost> 1700000000 +0000\treset: moving to " + scratch.ShaA + "\n");
+                break;
+            case "unreadable":
+                File.WriteAllText(log, "unreadable history\n");
+                break;
+            case "broken identity":
+                File.Delete(stamp);
+                break;
+        }
+        var history = File.ReadAllBytes(log);
+        var before = Tree(entry.Path);
+
+        var result = await pool.ReleaseQuarantineAsync(new(entry.DirId, "Removed", "operator checked"), ct);
+        if (shape == "published")
+        {
+            result.Outcome.ShouldBe("removed", result.Detail);
+            Directory.Exists(entry.Path).ShouldBeFalse();
+            var closed = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+            closed.IsOpen.ShouldBeFalse();
+            closed.Disposition.ShouldBe("Removed");
+            return;
+        }
+        result.Outcome.ShouldBe("refused");
+        var detail = result.Detail.ShouldNotBeNull();
+        switch (shape)
+        {
+            case "unpublished": detail.ShouldContain(unpublished!); break;
+            case "unreadable": detail.ShouldContain("HEAD reflog"); break;
+            default: detail.ShouldBe("identity"); break;
+        }
+        Directory.Exists(entry.Path).ShouldBeTrue();
+        Tree(entry.Path).ShouldBe(before);
+        File.ReadAllBytes(log).ShouldBe(history);
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+    }
+
+    // CARD-2689 D-2 (review 394cfc2a). Pushed proves the quarantine is still this slot's own directory
+    // before the history check, even when that history is published and the tree is clean.
+    [Test]
+    public async Task C2689_PushedDispositionRefusesBrokenIdentity(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var (entry, log) = await CleanQuarantine(scratch, pool, ct);
+        var stamp = RunnerWorkspaceBindingStore.OwnerStampPath(GitDir(entry.Path));
+        var changed = JsonNode.Parse(File.ReadAllText(stamp))!.AsObject();
+        changed["slotId"] = "ws-09";
+        File.WriteAllText(stamp, changed.ToJsonString());
+        var before = Tree(entry.Path);
+        var history = File.ReadAllBytes(log);
+
+        var result = await pool.ReleaseQuarantineAsync(new(entry.DirId, "Pushed", "operator checked"), ct);
+        result.Outcome.ShouldBe("refused");
+        result.Detail.ShouldBe("identity");
+        Directory.Exists(entry.Path).ShouldBeTrue();
+        Tree(entry.Path).ShouldBe(before);
+        File.ReadAllBytes(log).ShouldBe(history);
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+    }
+
+    // CARD-2689 N-4 (review 394cfc2a). Past about 650 SHAs a rev-list command line passes Windows'
+    // 32,767-character limit, Git cannot start, and the release could never succeed. The SHAs go on stdin.
+    [Test]
+    public async Task C2689_LargeHistoryStaysOffTheCommandLine(CancellationToken ct)
+    {
+        const int Count = 700;
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var chain = ScratchGit.CommitChain(scratch.Origin, scratch.ShaA, Count, "c2689");
+        ScratchGit.SetRef(scratch.Origin, "refs/heads/c2689-history", chain[^1]);
+        var log = Path.Combine(GitDir(lease.Path), "logs", "refs", "worktree", "history");
+        Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+        File.WriteAllLines(log, chain.Select((sha, i) =>
+            (i == 0 ? scratch.ShaA : chain[i - 1]) + " " + sha + " c2689 <c2689@localhost> 1700000000 +0000\tchain"));
+
+        var result = await Release(pool, lease, TaskA);
+        result.Outcome.ShouldBe("released", result.Detail);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        string[][] revLists;
+        lock (scratch.Argv)
+            revLists = scratch.Argv.Where(argv => argv[0] == lease.Path && argv.Contains("rev-list")).ToArray();
+        revLists.ShouldNotBeEmpty();
+        foreach (var argv in revLists)
+        {
+            string.Join(' ', argv.Skip(1)).Length.ShouldBeLessThan(32_767 - 100, "rev-list arguments must fit a Windows command line");
+            argv.ShouldNotContain(chain[0] + "^{commit}");
+        }
+    }
+
+    // CARD-2689 D-1 (review 394cfc2a). A direct release whose reset git cannot start after release intent
+    // throws an admission refusal with the slot in Releasing. The executor must recover that intent on the
+    // next mutation, so the reconciler's retry settles the slot and the next task leases it clean. Direct
+    // leases carry no recipient, so the receipt witness is C2546 ReleaseHistoryDeferralSurvivesLostReplyAndRestart.
+    [Test]
+    public async Task C2689_DirectRetryRecoversThrownReset(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var service = scratch.Service();
+        var store = Guid.NewGuid();
+        service.BindRecipient("desktop", store);
+        using var pool = scratch.Pool(Settings(options => options.ColdResetSchedule = "Off"), service: service);
+        pool.OpenDirect(() => store);
+        var executor = new RunnerWorkspaceSlotExecutor(() => service, "desktop", () => store, scratch.Clock);
+        PhoneHomeWorkspaceMirrorRequest Mirror(string branch, string sha, Guid task) => new(branch, sha,
+            "task-" + task.ToString("N")[..8], Slot: true,
+            Binding: new(task, 1, Guid.NewGuid(), "desktop", store.ToString("D"), "refs/heads/" + branch));
+        var lease = await executor.LeaseAsync(Mirror(BranchA, scratch.ShaA, TaskA), ct);
+        var path = lease.Path;
+        var request = new PhoneHomeWorkspaceSlotReleaseRequest(lease.SlotId!, lease.Generation!.Value, TaskA, TaskSettled: true);
+        var reset = new GitFault((dir, args) => dir == path && args.Contains("checkout"), "", exitCode: GitFault.NoProcess);
+        scratch.Faults.Add(reset);
+
+        await Should.ThrowAsync<PhoneHomeAdmissionException>(() => executor.ReleaseAsync(request, ct, store));
+        reset.Hits.ShouldBe(1);
+        pool.Ledger().Slot(request.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Releasing);
+
+        var retry = await executor.ReleaseAsync(request, ct, store);
+        retry.Outcome.ShouldBeOneOf(["released", "already_free"], retry.Detail);
+        retry.SlotId.ShouldBe(request.SlotId);
+        retry.Generation.ShouldBe(request.Generation);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        pool.Ledger().Slot(request.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
+
+        var next = await executor.LeaseAsync(Mirror(BranchB, scratch.ShaB, TaskB), ct);
+        next.SlotId.ShouldBe(request.SlotId);
+        next.Generation.ShouldBe(request.Generation + 1);
+        next.Path.ShouldBe(path);
+        ScratchGit.Head(path).ShouldBe(scratch.ShaB);
+        Git(path, "status", "--porcelain=v1", "--untracked-files=all").ShouldBeEmpty();
     }
 
     [Test]

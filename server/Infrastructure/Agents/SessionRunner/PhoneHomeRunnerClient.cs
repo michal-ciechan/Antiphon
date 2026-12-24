@@ -105,7 +105,7 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         TimeProvider? time = null)
     {
         _connection = connection;
-        _time = time ?? TimeProvider.System;
+        _time = time ?? connection.Clock;
         _spills = spills;
         _isCurrent = isCurrent;
     }

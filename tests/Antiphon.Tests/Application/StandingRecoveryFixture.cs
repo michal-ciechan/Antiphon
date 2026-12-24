@@ -44,10 +44,10 @@ internal sealed class StandingRecoveryFixture : IAsyncDisposable
     private AgentSession Session(DateTime now, Guid? owner) => new() { Id = Guid.NewGuid(), StandingAgentId = owner,
         Cwd = Root, AgentKind = AgentKind.ClaudeCode, DefinitionName = "fake", Status = SessionStatus.Stopped,
         CreatedAt = now, StartedAt = now, LastSeenAt = now, EndedAt = now.AddMinutes(1) };
-    public async Task<AgentDetailDto> StartAsync(StartAgentRequest request)
+    public async Task<AgentDetailDto> StartAsync(StartAgentRequest request, bool automatic = false)
     {
         await using var scope = Harness.Provider.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<AgentControlService>().StartAsync(Agent.Id, request, default);
+        return await scope.ServiceProvider.GetRequiredService<AgentControlService>().StartAsync(Agent.Id, request, default, automatic);
     }
     public Task IdleAsync() => Harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
     public async ValueTask DisposeAsync()

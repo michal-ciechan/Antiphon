@@ -236,8 +236,8 @@ additional exact path in the plan before implementation/dispatch scope is expand
 
 | Slice | Files | Work and closure |
 |---|---|---|
-| S1 | `server/Api/Endpoints/CardEndpoints.cs`; `server/Application/Services/CardService.cs`; `server/Application/Dtos/BoardDtos.cs`; **new** `server/Application/Services/CardPageToken.cs`; **new** `server/Infrastructure/Data/CardReadQuery.cs`; **new** `tests/Antiphon.Tests/TestHelpers/CardReadApiFixture.cs`; **new** `tests/Antiphon.Tests/Application/CardListPaginationApiTests.cs` | List parameters, keyset/token/fingerprint, summary compatibility and real PostgreSQL list tests; CP-1 |
-| S2 | `server/Api/Endpoints/CardEndpoints.cs`; `server/Application/Services/CardService.cs`; `server/Application/Dtos/BoardDtos.cs`; `server/Infrastructure/Data/CardReadQuery.cs`; `tests/Antiphon.Tests/TestHelpers/CardReadApiFixture.cs`; **new** `tests/Antiphon.Tests/Application/CardSearchApiTests.cs` | Search predicate, total, full-field/archive coverage using S1 continuation machinery; CP-2 |
+| S1 | `server/Api/Endpoints/CardEndpoints.cs`; `server/Application/Services/CardService.cs`; `server/Application/Dtos/BoardDtos.cs`; **new** `server/Application/Services/CardPageToken.cs`; **new** `server/Infrastructure/Data/CardReadQuery.cs`; **new** `tests/Antiphon.Tests.Support.Web/TestHelpers/CardReadApiFixture.cs`; **new** `tests/Antiphon.Server.Cards.Tests/Application/CardListPaginationApiTests.cs` | List parameters, keyset/token/fingerprint, summary compatibility and real PostgreSQL list tests; CP-1 |
+| S2 | `server/Api/Endpoints/CardEndpoints.cs`; `server/Application/Services/CardService.cs`; `server/Application/Dtos/BoardDtos.cs`; `server/Infrastructure/Data/CardReadQuery.cs`; `tests/Antiphon.Tests.Support.Web/TestHelpers/CardReadApiFixture.cs`; **new** `tests/Antiphon.Server.Cards.Tests/Application/CardSearchApiTests.cs` | Search predicate, total, full-field/archive coverage using S1 continuation machinery; CP-2 |
 | S3 | `scripts/card.ps1`; **new** `tests/Antiphon.Tests/Scripts/CardListSearchScriptTests.cs`; `docs/ops-http.md`; `docs/antiphon-api.md`; `server/Bundles/board-api.md`; `AGENTS.md` | Complete enumeration, diagnostics, real script against loopback API, concise instructions; CP-3 and manual doc/ASCII review |
 
 S2 depends on S1; S3 depends on both. Commit/push each slice before its checkpoint
@@ -720,8 +720,8 @@ fresh TRX counts/classes; Min is a floor, not permission for omitted or extra cl
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c846-list/` | card-list | `/*/Antiphon.Tests.Application/(CardListPaginationApiTests*)\|(CardCorrectionApiTests*)/*` | V-1 through V-12, R-1 | 24 executed: 12 new + 12 existing; both classes present; 0 failed/skipped | 24 | 12 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c846-search/` | card-search | `/*/Antiphon.Tests.Application/(CardSearchApiTests*)\|(CardAliasApiTests*)\|(CardListPaginationApiTests*)/*` | V-1 through V-22, R-2 | 30 executed: 10 search + 8 alias + 12 list; all three classes present; 0 failed/skipped | 30 | 12 |
+| CP-1 | S1 | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-1/` | card-list | `/*/Antiphon.Tests.Application/(CardListPaginationApiTests*)\|(CardCorrectionApiTests*)/*` | V-1 through V-12, R-1 | 24 executed: 12 new + 12 existing; both classes present; 0 failed/skipped | 24 | 12 |
+| CP-2 | S2 | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-2/` | card-search | `/*/Antiphon.Tests.Application/(CardSearchApiTests*)\|(CardAliasApiTests*)\|(CardListPaginationApiTests*)/*` | V-1 through V-22, R-2 | 30 executed: 10 search + 8 alias + 12 list; all three classes present; 0 failed/skipped | 30 | 12 |
 | CP-3 | S3 | `tests/Antiphon.Tests -> bin-c846-cli/` | card-cli | `/*/Antiphon.Tests.Scripts/(CardListSearchScriptTests*)\|(CardDiagnoseScriptTests*)/*` | V-23 through V-33, R-3; R-4 manual review | 13 executed: 11 new + 2 existing; both classes present; 0 failed/skipped | 13 | 8 |
 
 CP-2 deliberately reruns the list class: S2 changes its shared base predicate and

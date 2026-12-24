@@ -55,6 +55,8 @@ internal static class CompiledCheckoutCases
         Discover(StagedPath("ref-receiptscan-census", "Antiphon.Server.ReceiptScan.Tests"), isolate: true));
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentDataRetention = new(() =>
         Discover(StagedPath("ref-dataretention-census", "Antiphon.Server.DataRetention.Tests"), isolate: true));
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentContextCompaction = new(() =>
+        Discover(StagedPath("ref-contextcompaction-census", "Antiphon.Server.ContextCompaction.Tests"), isolate: true));
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentSettings = new(() =>
         Discover(StagedPath("ref-settings-census", "Antiphon.Server.Settings.Tests"), isolate: true));
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentPhoneHome = new(() =>
@@ -71,6 +73,7 @@ internal static class CompiledCheckoutCases
     internal static IReadOnlyList<LiveLaneNode> PhoneHome => CurrentPhoneHome.Value;
     internal static IReadOnlyList<LiveLaneNode> ReceiptScan => CurrentReceiptScan.Value;
     internal static IReadOnlyList<LiveLaneNode> DataRetention => CurrentDataRetention.Value;
+    internal static IReadOnlyList<LiveLaneNode> ContextCompaction => CurrentContextCompaction.Value;
     internal static IReadOnlyList<LiveLaneNode> Settings => CurrentSettings.Value;
 
     private static string StagedPath(string folder, string project) => Path.Combine(AppContext.BaseDirectory, folder, project + ".dll");
