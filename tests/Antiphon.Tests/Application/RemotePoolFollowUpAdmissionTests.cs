@@ -147,6 +147,29 @@ public sealed class RemotePoolFollowUpAdmissionTests
         }
     }
 
+    /// <summary>
+    /// Review 84f428f4 D-3. A direct task canceled before its first lease, or after a re-arm, keeps the pending sentinel, but it
+    /// never leases again, so its canonical branch is already the continuation's source: the continuation is not refused as
+    /// <c>follow_up_source_pending</c>.
+    /// </summary>
+    [Test]
+    public async Task C2140_Canceled_direct_pending_prior_does_not_block_a_continuation()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var retired = await PoolPredecessor.CreateAsync(
+            schema.ConnectionString, AgentKind.ClaudeCode, null, null, taskDirectory: false);
+        await using (var db = retired.Kit.Context())
+            await db.AgentTasks.Where(t => t.Id == retired.PriorId).ExecuteUpdateAsync(set => set
+                .SetProperty(t => t.AgentId, (Guid?)null).SetProperty(t => t.RunnerId, (string?)null)
+                .SetProperty(t => t.Status, AgentTaskStatus.Canceled)
+                .SetProperty(t => t.WorktreePath, WindowsSlotCheckout.Pending(retired.PriorId)));
+        await using var create = retired.Kit.Context();
+        string? code = null;
+        try { await retired.Kit.Service(create).CreateAsync(retired.Follow(), retired.Kit.Caller, CancellationToken.None); }
+        catch (HttpException ex) { code = ex.Code; }
+        code.ShouldNotBe("follow_up_source_pending");
+    }
+
     private static async Task AssertRemoteRefusalAsync(
         PoolPredecessor seed, WorkspaceMode? workspace, string? requestedRunner, string expectedRunner, string row)
     {

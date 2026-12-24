@@ -92,6 +92,39 @@ public sealed class AgentTaskWorktreeBaseResolverUnitTests
         (await DecisionAsync(RequestedWorktreeBaseMode.Task)).ShouldNotBe(CardWorktreeBaseDecision.WaitForLand);
     }
 
+    /// <summary>
+    /// Review 84f428f4 D-3. A direct task canceled before its first lease, or after a re-arm, keeps the pending sentinel for
+    /// ever, but its canonical branch is already its source: an explicit <c>-BaseTask</c> on it does not wait. A pending task
+    /// that can still lease (Queued) does.
+    /// </summary>
+    [Test]
+    public async Task C2140_Finished_direct_pending_sibling_does_not_wait()
+    {
+        var cardId = Guid.NewGuid();
+        var siblingId = Guid.NewGuid();
+        var sibling = new AgentTask
+        {
+            Id = siblingId, CardId = cardId, Workspace = WorkspaceMode.Worktree, Status = AgentTaskStatus.Queued,
+            RunnerId = null, RepoPath = "/repo", WorktreeBranch = "feat/card-task-21400002",
+            WorktreePath = WindowsSlotCheckout.Pending(siblingId),
+        };
+        var requesting = new AgentTask
+        {
+            Id = Guid.NewGuid(), CardId = cardId, Workspace = WorkspaceMode.Worktree, RepoPath = "/repo",
+            RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Task, RequestedWorktreeBaseTaskId = siblingId,
+        };
+        var store = new FakeStore("master") { SiblingRows = [sibling] };
+        var waiting = await Resolver(store).ResolveAsync(requesting, default);
+        waiting.Decision.ShouldBe(CardWorktreeBaseDecision.WaitForLand);
+        waiting.Reason.ShouldBe("direct_slot_branch_unsettled");
+
+        sibling.Status = AgentTaskStatus.Canceled;
+        CardWorktreeBaseDecision? decision;
+        try { decision = (await Resolver(store).ResolveAsync(requesting, default)).Decision; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { decision = null; }
+        decision.ShouldNotBe(CardWorktreeBaseDecision.WaitForLand, "a canceled pending task never leases, so its branch is settled");
+    }
+
     // Git is never reached: neither task is a card worktree.
     private static AgentTaskWorktreeBaseResolver Resolver(FakeStore store) =>
         new(store, git: null!, Options.Create(new GitSettings { DefaultBranch = "trunk" }));

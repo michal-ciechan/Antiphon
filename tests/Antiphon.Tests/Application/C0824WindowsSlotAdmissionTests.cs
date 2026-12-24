@@ -491,6 +491,84 @@ public sealed class C0824WindowsSlotAdmissionTests
     }
 
     /// <summary>
+    /// Review 84f428f4 D-1. The canonical branch can no longer reach the pushed tip by itself: it stopped being an ancestor of
+    /// the origin branch (a force-push) or the origin branch is gone. Each pass then records a warning naming the reason, and
+    /// after the bounded attempts the release is <c>ReleaseStuck</c> with the record-release route on runner <c>desktop</c>,
+    /// never a silent forever-retry. Nothing is sent to the runner, and record-release then applies. A fetch that fails while
+    /// the origin branch is still there is transient: no warning and no count, the next pass tries again.
+    /// </summary>
+    [Test]
+    [Arguments("diverged")]
+    [Arguments("deleted")]
+    [Arguments("transient")]
+    public async Task C2140_Direct_slot_advance_refusal_becomes_stuck_then_record_release_applies(string branch, CancellationToken ct)
+    {
+        var (rig, direct, taskId, _) = await SettledDirectSlotAsync(ct);
+        await using var owned = rig;
+        var git = (RemoteWorkspacePreparerFixture.PushOnlyGit)rig.Provider.GetRequiredService<ILandingGit>();
+        git.Answer = arguments => (branch, arguments[0]) switch
+        {
+            ("diverged", "rev-parse") when arguments[^1].StartsWith("refs/heads/", StringComparison.Ordinal)
+                => new LandingGitResult(0, new string('2', 40), ""),
+            ("diverged", "merge-base") => new LandingGitResult(1, "", ""),
+            ("deleted" or "transient", "fetch") => new LandingGitResult(128, "", "fatal: couldn't find remote ref"),
+            ("deleted", "ls-remote") => new LandingGitResult(2, "", ""),
+            ("transient", "ls-remote") => new LandingGitResult(0, new string('1', 40) + "\trefs/heads/x", ""),
+            _ => null,
+        };
+        var reason = branch == "diverged" ? RemoteSettlementSyncReasons.Diverged : RemoteSettlementSyncReasons.BranchNotPushed;
+        for (var attempt = 1; attempt <= WorkspaceSlotReleaseService.UnknownSlotAttempts; attempt++)
+            (await ReleasePassAsync(rig, ct)).ShouldBe(0);
+        direct.Releases.ShouldBeEmpty("nothing is sent while the canonical branch is not at the pushed tip");
+        var warnings = await rig.EventsAsync(taskId, AgentTaskEventType.Warning);
+        if (branch == "transient")
+        {
+            warnings.ShouldNotContain(e => e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseUnknown + ": ", StringComparison.Ordinal),
+                "a transient fetch failure is not counted");
+            return;
+        }
+        warnings.Count(e => e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseUnknown + ": ", StringComparison.Ordinal)
+            && e.Detail.Contains("direct_slot_branch_not_advanced (" + reason + ")", StringComparison.Ordinal))
+            .ShouldBe(WorkspaceSlotReleaseService.UnknownSlotAttempts, "each refusal is a durable warning naming the reason");
+        warnings.ShouldContain(e => e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseStuck + ": ", StringComparison.Ordinal)
+            && e.Detail.Contains(reason, StringComparison.Ordinal)
+            && e.Detail.Contains("POST /api/session-runners/desktop/workspace-slots/ws-01/record-release", StringComparison.Ordinal));
+        git.Answer = null;
+        (await ReleasePassAsync(rig, ct)).ShouldBe(0);
+        direct.Releases.ShouldBeEmpty("a stuck release is not asked again");
+
+        await using (var db = rig.NewDb())
+            await WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(new WorkspaceSlotReleaseStore(db), new EfUnitOfWork(db),
+                new EfSetBasedWriter(db), rig.Clock, RunnerPlatformWire.DesktopId, "ws-01", taskId, 1, "branch rewritten", "operator", ct);
+        (await rig.ReadTaskAsync(taskId)).WorktreePath.ShouldBe(WindowsSlotCheckout.Released(taskId));
+    }
+
+    /// <summary>
+    /// Review 84f428f4 D-2. A retry, escalation or reroute that loaded the task while it was finished and claimed, saved after
+    /// the release pass stamped it, leaves the row Queued with the release stamped and the released sentinel as its path. The
+    /// release pass owes it nothing, so the dispatcher returns it to the pending sentinel from that database state, and it
+    /// leases a new slot.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_slot_requeue_racing_the_release_stamp_leases_a_new_slot(CancellationToken ct)
+    {
+        var (rig, direct, taskId, _) = await SettledDirectSlotAsync(ct);
+        await using var owned = rig;
+        direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("deferred", "ws-01", 1, "1"));
+        (await ReleasePassAsync(rig, ct)).ShouldBe(0);
+        await RetryAsync(rig, taskId, ct);
+        // The stamp the pass wrote between the retry's load and its save; the retry's save kept Queued and attempt 2.
+        await using (var db = rig.NewDb())
+            await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(set => set
+                .SetProperty(t => t.RemoteWorkspaceSlotReleasedAt, (DateTime?)rig.Now)
+                .SetProperty(t => t.WorktreePath, WindowsSlotCheckout.Released(taskId)), ct);
+        (await ReleasePassAsync(rig, ct)).ShouldBe(0, "a stamped release is not owed");
+
+        await TickHeldNotLaunchedAsync(rig, taskId, ct);
+        await LeasesAgainAsync(rig, direct, taskId, ct);
+    }
+
+    /// <summary>
     /// The requeued task is pending again and its next lease is a new slot for its new attempt at the canonical branch tip
     /// (the fixture's Git answers every rev-parse with 40 ones), then it launches there with a null session runner.
     /// </summary>
