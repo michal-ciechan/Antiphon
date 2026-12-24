@@ -266,7 +266,8 @@ public sealed partial class ReviewService(
         var iteration = run.Iterations.MaxBy(i => i.Iteration)?.Iteration;
         var live = await ReadLiveExecutionsAsync(IsExecuting(run) ? run.Nodes.Where(n => n.Iteration == iteration) : [], includeUsage: true, ct);
         var paused = (await PausesAsync([run], ct)).GetValueOrDefault(run.Id);
-        var detail = ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others, paused);
+        var detail = ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others, paused,
+            await UsualRoundSecondsAsync(run, ct));
         await SetQueueAsync([detail], ct);
         await SetIgnoresAsync([detail], ct);
         return detail;
@@ -2984,7 +2985,10 @@ public sealed partial class ReviewService(
     private Task WithdrawApprovalAsync(ReviewRun run, string who, CancellationToken ct) =>
         SetApprovalPendingAsync(run, $"Re-review requested by {who}", ct);
 
-    private async Task SetApprovalPendingAsync(ReviewRun run, string description, CancellationToken ct)
+    private Task SetApprovalPendingAsync(ReviewRun run, string description, CancellationToken ct) =>
+        SetPendingAsync(run, Execution.ReviewWalk.ApprovalStatusContext, description, ct);
+
+    private async Task SetPendingAsync(ReviewRun run, string context, string description, CancellationToken ct)
     {
         if (run.Subject.Host != ReviewHost.GitHub || run.DryRun || run.Subject.HeadSha.Length == 0)
             return;
@@ -2996,7 +3000,7 @@ public sealed partial class ReviewService(
             // The run link Publish posts (GH-59): an absent or invalid base posts no link.
             var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
             await binding.Host.SetCommitStatusAsync(binding.Target, run.Subject.HeadSha,
-                new CodeHostCommitStatus(Execution.ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, description, link), ct);
+                new CodeHostCommitStatus(context, CodeHostStatusState.Pending, description, link), ct);
         }
         catch (CodeHostException)
         {
@@ -4646,7 +4650,8 @@ public sealed partial class ReviewService(
 
     private ReviewRunDetailDto ToDetail(
         ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing, GateSubject gateSubject,
-        IReadOnlyDictionary<Guid, LiveExecution> live, int foundByOthers, ReviewRunPauseDto? paused)
+        IReadOnlyDictionary<Guid, LiveExecution> live, int foundByOthers, ReviewRunPauseDto? paused,
+        int? usualRoundSeconds)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
         var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow), ActiveExecutions(live.Values),
@@ -4695,6 +4700,8 @@ public sealed partial class ReviewService(
             PolicyHash = run.PolicyHash,
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
             FoundByOthers = foundByOthers,
+            UsualRoundSeconds = usualRoundSeconds,
+            StoppedRound = StoppedRound(run),
             Existing = existing,
             Categories = run.Categories,
             WorkflowRevisionId = run.WorkflowRevisionId,

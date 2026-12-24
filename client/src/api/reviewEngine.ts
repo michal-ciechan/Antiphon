@@ -886,6 +886,10 @@ export interface ReviewIterationDto {
 }
 
 export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
+  /** GitHub #373: the median time of the repository's last rounds; only while a round runs */
+  usualRoundSeconds?: number | null
+  /** GitHub #373: a person stopped the last round; the run waits for a push or a requested round */
+  stoppedRound?: { round: number; by: string; at: string; reason: string | null } | null
   categories: string[]
   workflowRevisionId: string | null
   /** GH-62 S4: a revision saved for this run's next round, pinned when that round starts */
@@ -1939,6 +1943,8 @@ export interface ReviewApi {
    * closed run comes back unchanged.
    */
   closeRun(runId: string, request: CloseReviewRunRequest): Promise<ReviewRunDetailDto>
+  /** GitHub #373: stops the round being reviewed and keeps the review open. 409 `review_round_not_running`. */
+  stopRound(runId: string, request: CloseReviewRunRequest): Promise<ReviewRunDetailDto>
   /**
    * GitHub #88/#145: `POST /api/review-runs/{id}/publish-dry-run[?approve=true]`: posts a dry run's recorded review (and
    * with `approve` its recorded approval) to the code host. 409 `review_dry_run_stale` once the PR head has moved,
@@ -2064,6 +2070,7 @@ export const httpReviewApi: ReviewApi = {
   recordVisit: (runId) => apiPost(`/review-runs/${enc(runId)}/visit`, {}),
   setIgnored: (runId, ignore) =>
     ignore ? apiPut(`/review-runs/${enc(runId)}/ignore`, {}) : apiDelete(`/review-runs/${enc(runId)}/ignore`),
+  stopRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/stop-round`, request),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
   publishDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/publish-dry-run${approve ? '?approve=true' : ''}`, {}),
   promoteDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/promote-dry-run${approve ? '?approve=true' : ''}`, {}),

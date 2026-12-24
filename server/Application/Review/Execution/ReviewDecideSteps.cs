@@ -71,7 +71,11 @@ public sealed record GateOutput(Guid GateId, IReadOnlyList<string> Reasons)
 /// <summary>An optional gate passed without a person: <c>Review:Policy:GatesOff</c> lists <see cref="Repo"/> for it.</summary>
 public sealed record GateSkipped(string NodeId, string Repo);
 
-public sealed record WaitOutput(IReadOnlyList<string> Awaits);
+public sealed record WaitOutput(IReadOnlyList<string> Awaits)
+{
+    /// <summary>GitHub #373: the run waits because a person stopped its round.</summary>
+    public ReviewStoppedRoundDto? Stopped { get; init; }
+}
 
 public sealed record DriftRecord(string? From, string To);
 

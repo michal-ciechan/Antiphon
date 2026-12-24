@@ -1,3 +1,4 @@
+import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import type { RunExtras } from '../run/runExtras'
 
 const at = (repo: string, sha: string, path: string, line?: number) => ({
@@ -7,8 +8,8 @@ const at = (repo: string, sha: string, path: string, line?: number) => ({
 
 const PAY = 'lumen/payments-api'
 
-/** Story data for suggestions the server does not send yet: "What it does", and the usual round. */
-export const RUN_EXTRAS: Record<number, () => RunExtras> = {
+/** Story data: "What it does", which the server does not send yet, and the usual round. */
+export const RUN_EXTRAS: Record<number, () => RunExtras & Pick<ReviewRunDetailDto, 'usualRoundSeconds'>> = {
   612: () => ({
     about: [
       { text: 'Merchants can refund part of a payment, not only all of it.',

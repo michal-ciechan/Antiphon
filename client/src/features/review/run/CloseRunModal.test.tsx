@@ -1,7 +1,7 @@
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { pasteInto, renderWithProviders, screen, settleQueries, userEvent, within } from '../../../test/utils'
+import { pasteInto, renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../../test/utils'
 import { server } from '../../../test/mocks/server'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { createSeed, runIdFor } from '../fake/seed'
@@ -62,6 +62,30 @@ test('GH56_close_action_sends_the_reason_and_the_run_renders_closed', async () =
   await user.click(screen.getByTestId('run-more-actions'))
   expect(await screen.findByText('This review')).toBeInTheDocument()
   expect(screen.queryByTestId('review-run-close')).not.toBeInTheDocument()
+})
+
+// GitHub #373
+test('stop ends only the round, says so, and still leads to closing the review', async () => {
+  const running = { ...seedRuns.find((run) => run.status === 'Running')!, usualRoundSeconds: null }
+  serveRun(running)
+  const stops: unknown[] = []
+  server.use(http.post('/api/review-runs/:id/stop-round', async ({ request }) => {
+    stops.push(await request.json())
+    return HttpResponse.json({ ...running, status: 'AwaitingFixes', stage: 'AwaitingFixes', waitingOn: 'Author',
+      stoppedRound: { round: running.round, by: 'asmith', at: new Date(now).toISOString(), reason: 'Wrong branch' } })
+  }))
+  const { queryClient } = renderRun(running)
+  await settleQueries(queryClient)
+
+  await userEvent.click(within(screen.getByTestId('run-live-panel')).getByRole('button', { name: 'Stop' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Close the whole review' }))
+  expect(await screen.findByTestId('review-close-form')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  await userEvent.click(within(screen.getByTestId('run-live-panel')).getByRole('button', { name: 'Stop' }))
+  await pasteInto(await screen.findByTestId('review-stop-reason'), 'Wrong branch')
+  await userEvent.click(screen.getByTestId('review-stop-submit'))
+  await waitFor(() => expect(stops).toEqual([{ reason: 'Wrong branch' }]))
 })
 
 test('GH56_close_action_is_not_offered_on_a_merged_run', async () => {

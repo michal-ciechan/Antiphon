@@ -134,6 +134,7 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-runs/{id}/promote-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/reconcile", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/close", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-runs/{id}/stop-round", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/rounds", ByoaScopes.ReviewsWrite),
         // CARD-2540 (GitHub #297): pausing or resuming automatic rounds changes the PR's trigger override and comments on the PR.
         new("POST", "/api/review-runs/{id}/pause", ByoaScopes.ReviewsWrite),

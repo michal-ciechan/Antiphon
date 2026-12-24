@@ -10,7 +10,6 @@ import { transcriptPagePath } from '../transcriptLink'
 import { useNow } from '../useNow'
 import { PauseDialog } from './RunPauseControls'
 import { canPause } from './runPause'
-import { extrasOf } from './runExtras'
 import { currentReviewers, roundStepsOf, secondsText, timeLeft, type LiveReviewer, type Step } from './runMove'
 import classes from './run.module.css'
 
@@ -114,7 +113,7 @@ function Reviewer({ r, runId, scale, now, narrow }: { r: LiveReviewer; runId: st
 }
 
 function leftText(run: ReviewRunDetailDto, now: number): { text: string; why: string } {
-  const left = timeLeft(run, now, extrasOf(run).usualRoundSeconds)
+  const left = timeLeft(run, now, run.usualRoundSeconds)
   if (left.kind === 'left') return { text: `about ${secondsText(left.seconds)} left`, why: 'A guess from how long earlier rounds took' }
   if (left.kind === 'late') return { text: `taking longer than usual (${secondsText(left.usualSeconds)})`,
     why: 'Earlier rounds were done by now' }
@@ -152,7 +151,7 @@ export function RunLivePanel({ run, onStop }: { run: ReviewRunDetailDto; onStop:
               </Button>
             </Tooltip>
           )}
-          <Tooltip label="Stops the reviewers and closes this review; asks first">
+          <Tooltip label="Stops this round or closes the review; asks which">
             <Button size="compact-xs" variant="default" leftSection={<TbPlayerStop size={12} />} onClick={onStop}>Stop</Button>
           </Tooltip>
         </Group>

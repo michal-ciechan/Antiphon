@@ -11,6 +11,7 @@ import { QueryErrorAlert } from './components/ReviewProblem'
 import { useReviewLiveUpdates } from './reviewApi'
 import { FindingsTab } from './run/findings/FindingsTab'
 import { CloseRunModal } from './run/CloseRunModal'
+import { StopRoundModal } from './run/StopRoundModal'
 import { RequestRoundModal } from './run/RequestRoundModal'
 import { openHumanGate } from './run/runPause'
 import { RunHeader } from './run/RunHeader'
@@ -89,6 +90,7 @@ export function ReviewRunPage() {
   const refresh = useRefreshReviewRun(runId ?? '')
   const [roundRequest, setRoundRequest] = useState<{ runId: string; gateId?: string } | null>(null)
   const [closeOpen, setCloseOpen] = useState(false)
+  const [stopOpen, setStopOpen] = useState(false)
   const requestRefresh = () =>
     refresh.mutate(undefined, {
       onSuccess: () => notifications.show({ color: 'gray', message: 'Sync requested: Antiphon re-reads the change from the code host.' }),
@@ -147,9 +149,10 @@ export function ReviewRunPage() {
       {run.error && <QueryErrorAlert title="Could not refresh the run; showing the last copy" error={run.error} onRetry={() => void run.refetch()} retrying={run.isFetching} />}
       <RunHeader run={r} now={now} onRefresh={requestRefresh} refreshing={refresh.isPending}
         onRequestRound={() => setRoundRequest({ runId: r.id, gateId: openHumanGate(r.gates)?.id })} onCloseRun={() => setCloseOpen(true)} />
-      {working && <RunLivePanel run={r} onStop={() => setCloseOpen(true)} />}
+      {working && <RunLivePanel run={r} onStop={() => setStopOpen(true)} />}
       <RunChangePanel runId={r.id} now={now} />
       <RequestRoundModal runId={r.id} opened={roundRequest?.runId === r.id} gateId={roundRequest?.gateId} onClose={() => setRoundRequest(null)} />
+      <StopRoundModal run={r} opened={stopOpen} onClose={() => setStopOpen(false)} onCloseRun={() => { setStopOpen(false); setCloseOpen(true) }} />
       <CloseRunModal runId={r.id} opened={closeOpen} onClose={() => setCloseOpen(false)} />
       <Tabs value={tab} onChange={setTab} keepMounted>
         <RunTabBar view={tab} onChange={setTab} open={open} blockers={r.openBlockers > 0} />

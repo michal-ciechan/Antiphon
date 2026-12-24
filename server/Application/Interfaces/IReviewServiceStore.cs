@@ -191,6 +191,9 @@ public interface IReviewServiceStore : IReviewCredentialSpendReader
     /// <summary>The highest node sequence of the run, or 0 when it has none.</summary>
     Task<int> MaxNodeSequenceAsync(Guid runId, CancellationToken ct);
 
+    /// <summary>GitHub #373: how long the posted rounds of the repository's last 20 other live runs took, start to posted.</summary>
+    Task<List<double>> RecentRoundSecondsAsync(Guid exceptRunId, ReviewHost host, string repo, CancellationToken ct);
+
     /// <summary>The revision's identity, or null. Untracked.</summary>
     Task<ReviewRevisionRef?> FindRevisionRefAsync(Guid id, CancellationToken ct);
 

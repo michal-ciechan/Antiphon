@@ -406,6 +406,12 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
     /// <summary>GitHub #64: findings imported from other reviewers' PR threads (found by others, not by Antiphon).</summary>
     public int FoundByOthers { get; init; }
 
+    /// <summary>GitHub #373: the median time of the repository's last rounds; only while a round runs, null when it has none.</summary>
+    public int? UsualRoundSeconds { get; init; }
+
+    /// <summary>GitHub #373: a person stopped the last round and the run waits for a push or a requested round; else null.</summary>
+    public ReviewStoppedRoundDto? StoppedRound { get; init; }
+
     /// <summary>GitHub #118: what the run's cached model calls cost when first made (saved; not in <c>CostUsd</c>).</summary>
     public decimal CacheSavedUsd { get; init; }
 
@@ -1235,6 +1241,12 @@ public sealed record ReviewRunChangedEvent(Guid RunId);
 
 /// <summary>A manual review round (<c>POST /api/review-runs/{id}/rounds</c>), with an optional steer prompt.</summary>
 public sealed record ReviewRoundRequest(string? SteerPrompt = null);
+
+/// <summary>GitHub #373: who stopped a round, when and why.</summary>
+public sealed record ReviewStoppedRoundDto(int Round, string By, DateTime At, string? Reason);
+
+/// <summary><c>POST /api/review-runs/{id}/stop-round</c>: an optional reason, kept in the run's history.</summary>
+public sealed record StopReviewRoundRequest(string? Reason = null);
 
 /// <summary><c>POST /api/review-runs/{id}/close</c>: an optional reason, kept in the run's history.</summary>
 public sealed record CloseReviewRunRequest(string? Reason = null);

@@ -10,8 +10,6 @@ export interface AboutLine {
 /** What the review page would still need from the server. Only the story seed sends these. */
 export interface RunExtras {
   about?: AboutLine[]
-  /** How long a round usually takes in this repository. */
-  usualRoundSeconds?: number | null
 }
 
 export const extrasOf = (run: ReviewRunDetailDto): RunExtras => run as ReviewRunDetailDto & RunExtras

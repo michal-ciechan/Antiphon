@@ -909,6 +909,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
           parked.outcome = 'recheck'
         }
         run.botOnlyRounds = 0
+        run.stoppedRound = null
         run.status = 'Running'
         run.stage = 'Intake'
         run.waitingOn = 'Bot'
@@ -951,6 +952,27 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         ignores.set(key, ignore ? [...others, { login: me, displayName: null, at: isoNow() }] : others)
         emit(runId)
         return summaryOf(run)
+      }),
+
+    stopRound: (runId, request: CloseReviewRunRequest) =>
+      respond(() => {
+        const run = requireRun(runId)
+        if (run.status !== 'Queued' && run.status !== 'Running') throw problem(409, `Review run ${runId} is ${run.status}; no round is running.`, undefined, 'review_round_not_running')
+        const reason = request.reason?.trim() || null
+        const summary = `Round ${run.round} stopped by ${actor()}${reason ? `: ${reason}` : ''}`
+        for (const n of run.nodes.filter((x) => x.status === 'Pending' || x.status === 'Running')) {
+          n.status = 'Skipped'
+          n.completedAt = isoNow()
+          n.summary = summary
+        }
+        run.nodes.push(exec('await-fixes', currentIteration(run), 'Waiting', { summary }))
+        run.stoppedRound = { round: run.round, by: actor(), at: isoNow(), reason }
+        run.status = 'AwaitingFixes'
+        run.stage = 'AwaitingFixes'
+        run.waitingOn = 'Author'
+        touch(run)
+        emit(runId)
+        return viewRun(run)
       }),
 
     closeRun: (runId, request: CloseReviewRunRequest) =>

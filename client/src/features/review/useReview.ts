@@ -390,6 +390,16 @@ export function useCloseReviewRun(runId: string) {
   })
 }
 
+/** GitHub #373: stops the round being reviewed; the dialog shows a refusal where it was asked. */
+export function useStopReviewRound(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: CloseReviewRunRequest) => reviewApi().stopRound(runId, request),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
 /**
  * GitHub #88/#145: publish a dry run's recorded review (`approve`: and its recorded approval). No notification on failure:
  * the publish modal shows the refusal, a stale head (`review_dry_run_stale`) as "PR moved since this dry run".
