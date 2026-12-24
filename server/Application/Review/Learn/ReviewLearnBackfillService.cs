@@ -86,13 +86,14 @@ public sealed class ReviewLearnBackfillService(
                 ?? new ReviewReplyIntentSettings();
             var ask = pending.Where(p => p.Event.Intent is null).Select(p => p.Reply).ToList();
             var classified = ask.Count == 0 ? new Dictionary<string, ReviewReplyClassification>()
-                : await ReviewReplyIntents.ClassifyAsync(ask, settings, decisions, completions, ct);
+                : await ReviewReplyClaims.SettleAsync(ask, await ReviewReplyIntents.ClassifyAsync(ask, settings, decisions, completions, ct), settings,
+                    commits: null, ct);
             foreach (var (evt, reply) in pending)
             {
                 ReviewReplyClassification classification;
                 if (evt.Intent is { } outcome)
                     classification = new ReviewReplyClassification(outcome, evt.StandingInstruction, evt.IntentConfidence, evt.Instruction, evt.InstructionScope,
-                        evt.InstructionPath, evt.IntentSource ?? ReviewReplyIntents.RegexClassifier);
+                        evt.InstructionPath, evt.IntentSource ?? ReviewReplyIntents.RegexClassifier) { Pick = evt.IntentPick, Note = evt.IntentNote };
                 else
                 {
                     classification = classified.GetValueOrDefault(reply.Comment.CommentId)

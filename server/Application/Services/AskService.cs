@@ -700,7 +700,7 @@ public sealed class AskService(
                 {
                     case "fixed":
                         await reviews.RespondFromAskAsync(findingId, new FindingResponseRequest(ReviewFindingAction.Fixed, Text: reason),
-                            ReviewReplyIntent.FixedOrWillFix, askLink, ct);
+                            ReviewReplyIntent.FixClaimed, askLink, ct);
                         return $"{key} marked fixed by {viewer}; the next round verifies it.";
                     case "wontfix":
                     {

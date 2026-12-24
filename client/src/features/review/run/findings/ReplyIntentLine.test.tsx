@@ -66,3 +66,17 @@ test('GH190_a_correction_posts_the_new_reading_and_shows_the_classifiers', async
   expect(screen.getByText(/corrected by asmith/)).toBeInTheDocument()
   expect(screen.getByText(/Classifier read: Wrong direction · standing instruction · scope: repo \(model p 0\.86\)/)).toBeInTheDocument()
 })
+
+test('GH382_a_claim_nothing_backs_says_so_and_can_be_corrected', async () => {
+  const claimed: FindingEventDto = {
+    ...event,
+    intent: {
+      outcome: 'FixClaimed', standingInstruction: false, confidence: 0.82, instruction: null, scope: null, scopePath: null, classifier: 'model',
+      pick: 'Fixed', note: 'The reply names no commit; the next fix check decides.',
+    },
+  }
+  renderWithProviders(<ReplyIntentLine runId="r1" findingId="f1" event={claimed} />)
+  expect(screen.getByTestId('review-reply-intent-label')).toHaveTextContent('Read as: Says fixed, not verified')
+  await userEvent.click(screen.getByTestId('review-reply-intent-correct'))
+  expect(screen.getByRole('textbox', { name: 'Means' })).toHaveValue('Says fixed, not verified')
+})

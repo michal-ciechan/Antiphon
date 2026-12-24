@@ -181,7 +181,9 @@ public sealed class ReviewReplyDeferralTests
         ReviewReplyIntents.ParseOutcome("deferred").ShouldBe(ReviewReplyIntent.Deferred);
         ReviewReplyIntents.ParseOutcome("accepted").ShouldBe(ReviewReplyIntent.Accepted);
         ReviewReplyIntents.ParseOutcome("other").ShouldBe(ReviewReplyIntent.Other);
-        ReviewReplyIntents.Outcomes.Count.ShouldBe(Enum.GetValues<ReviewReplyIntent>().Length, "one choice per outcome, in enum order");
+        ReviewReplyIntents.Outcomes.Select(o => ReviewReplyIntents.ParseOutcome(o.Value)!.Value).ShouldBe(
+            Enum.GetValues<ReviewReplyIntent>().Except([ReviewReplyIntent.FixedOrWillFix, ReviewReplyIntent.FixClaimed]), ignoreOrder: true,
+            "one choice per outcome; GitHub #382: the old merged one and the unbacked claim are never answers");
         ReviewReplyIntents.ActionOf(ReviewReplyIntent.Deferred).ShouldBe(ReviewFindingAction.Defer);
         ReviewReplyIntents.ActionOf(ReviewReplyIntent.Accepted).ShouldBe(ReviewFindingAction.Reply);
         new ReviewDisputeSettings().AcceptedMode().ShouldBe(ReviewDisputeSettings.Quiet);

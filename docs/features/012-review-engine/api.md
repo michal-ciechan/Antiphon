@@ -180,10 +180,12 @@ interface FindingEventDto {
 
 /* GitHub #190. classifier: 'model' | 'regex' (fast path) | 'regex-fallback' | 'user' (a correction) */
 interface ReplyIntentDto {
-  outcome: 'FixedOrWillFix' | 'Accepted' | 'FalsePositive' | 'ByDesign' | 'WrongDirection' | 'StandingInstruction' | 'Question' | 'Other'
+  outcome: 'Fixed' | 'FixClaimed' /* says fixed, not verified */ | 'WillFix' | 'Requested' | 'FixedOrWillFix' /* rows from before GitHub #382 */ | 'Accepted' | 'Deferred' | 'FalsePositive' | 'ByDesign' | 'WrongDirection' | 'StandingInstruction' | 'Question' | 'Other'
   standingInstruction: boolean; confidence: number | null /* the model's */; instruction: string | null
   scope: 'PullRequest' | 'Path' | 'Repo' | 'Team' | null; scopePath: string | null /* glob for 'Path' */; classifier: string
-  classified?: ReplyIntentDto | null /* the classifier's reading, when corrected */; correctedBy?: string | null; correctedAt?: string | null
+  classified?: ReplyIntentDto | null /* the classifier's reading, when corrected */
+  pick?: string | null /* GitHub #382: the classifier's answer, when a rule recorded another outcome */; note?: string | null /* why, or the commit that backs a fix */
+  correctedBy?: string | null; correctedAt?: string | null
 }
 
 interface ReviewFindingDto {

@@ -2590,13 +2590,16 @@ public sealed partial class ReviewService(
         var repoPolicy = PolicyFor(run).ForRepo(run.Subject.Repo).Policy;
         var scope = new ReviewDisputeScope(binding, run.Subject);
         ReviewThreadSyncResult? threadResult = null;
+        var commits = new ReviewPullRequestCommits(binding.Host, binding.Target);
         if (threadsListed)
         {
             // GitHub #190: the new replies on Antiphon's own threads are classified first (the fast path, else one batched decision
             // call, else the regexes), then recorded with their classification and a learn signal each.
             var resolved = new List<ReviewFinding>();
             var pending = ReviewThreadSync.PendingReplies(findings, threads, resolved);
-            var classified = await ReviewReplyIntents.ClassifyAsync(pending, repoPolicy.ReplyIntent ?? new(), decisions, completions, ct);
+            var classified = await ReviewReplyClaims.SettleAsync(pending,
+                await ReviewReplyIntents.ClassifyAsync(pending, repoPolicy.ReplyIntent ?? new(), decisions, completions, ct),
+                repoPolicy.ReplyIntent ?? new(), commits, ct);
             var outside = new HashSet<Guid>();
             foreach (var finding in resolved)
                 if (await scope.InDiffAsync(finding, ct) is false)
@@ -2609,7 +2612,7 @@ public sealed partial class ReviewService(
         if (threadsListed)
             await SyncReactionsAsync(run, findings, threads, binding, postingLogin, repoPolicy.Reactions ?? new(), now, ct);
 
-        await SyncConversationRepliesAsync(run, findings, binding, postingLogin, repoPolicy, now, ct);
+        await SyncConversationRepliesAsync(run, findings, binding, postingLogin, repoPolicy, commits, now, ct);
 
         // GitHub #228: the disputes this sync recorded (and any left unsettled) are settled now: conceded, held or escalated.
         await SettleDisputesAsync(run, findings, repoPolicy, scope, now, ct);
@@ -2618,7 +2621,7 @@ public sealed partial class ReviewService(
     }
 
     private async Task SyncConversationRepliesAsync(ReviewRun run, List<ReviewFinding> findings, CodeHostBinding binding,
-        string? postingLogin, ReviewPolicySettings repoPolicy, DateTime now, CancellationToken ct)
+        string? postingLogin, ReviewPolicySettings repoPolicy, ReviewPullRequestCommits commits, DateTime now, CancellationToken ct)
     {
         // CARD-2574: a reply cannot bind to an imported thread or predate the finding it answers.
         var first = findings.Where(ReviewConversationReplies.CanReceiveReply).MinBy(f => f.CreatedAt);
@@ -2656,7 +2659,7 @@ public sealed partial class ReviewService(
                     var finding = findings.FirstOrDefault(f => f.Id == evt.FindingId);
                     if (finding is not null && !finding.Events.Contains(evt))
                         finding.Events.Add(evt);
-                }, s => work.AddLearnSignal(s), ct, repoPolicy.Disputes);
+                }, s => work.AddLearnSignal(s), ct, repoPolicy.Disputes, commits);
         }
         catch (CodeHostException)
         {
@@ -4871,7 +4874,7 @@ public sealed partial class ReviewService(
         if (e.Intent is not { } outcome)
             return null;
         var classified = new ReplyIntentDto(outcome, e.StandingInstruction, e.IntentConfidence, e.Instruction, e.InstructionScope, e.InstructionPath,
-            e.IntentSource ?? ReviewReplyIntents.RegexClassifier);
+            e.IntentSource ?? ReviewReplyIntents.RegexClassifier) { Pick = e.IntentPick, Note = e.IntentNote };
         return correction is null ? classified
             : new ReplyIntentDto(correction.Outcome, correction.StandingInstruction, correction.Confidence, correction.Instruction, correction.Scope,
                 correction.ScopePath, correction.Classifier)

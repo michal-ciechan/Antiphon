@@ -15,7 +15,8 @@ public sealed record ReviewPendingReply(ReviewFinding Finding, CodeHostThreadCom
 /// <summary>
 /// GitHub #190: what a reply means. <see cref="Action"/> is the finding event's action, which keeps the status effects of
 /// GitHub #64 (fixed: WillFix; false positive or by design: Disputed) and GitHub #254 (deferred: Deferred, for a trusted person on a
-/// non-blocker). Accepted changes no status by default; <see cref="ReviewReplyEffects"/> applies what each reading does.
+/// non-blocker). GitHub #382: a promised fix is a WillFix event, and a fix nothing backs yet is a plain reply that leaves the finding
+/// WillFix. Accepted changes no status by default; <see cref="ReviewReplyEffects"/> applies what each reading does.
 /// </summary>
 public sealed record ReviewReplyClassification(
     ReviewReplyIntent Outcome,
@@ -29,6 +30,16 @@ public sealed record ReviewReplyClassification(
     public string? Chain { get; init; }
     public string? Provider { get; init; }
     public string? Model { get; init; }
+
+    /// <summary>GitHub #382: what the classifier answered, when a rule recorded something else as <see cref="Outcome"/>.</summary>
+    public ReviewReplyIntent? Pick { get; init; }
+
+    /// <summary>GitHub #382: why the rule changed the reading, or what backs it.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>This reading recorded as <paramref name="outcome"/> for <paramref name="note"/>, with the classifier's answer kept.</summary>
+    internal ReviewReplyClassification As(ReviewReplyIntent outcome, string note) =>
+        this with { Outcome = outcome, Note = note, Pick = outcome == Outcome ? Pick : Pick ?? Outcome };
 
     public ReviewFindingAction Action => Classifier == ReviewReplyIntents.ScopeClassifier
         ? ReviewFindingAction.Dispute : ReviewReplyIntents.ActionOf(Outcome);
@@ -56,19 +67,28 @@ public static class ReviewReplyIntents
     private const int MaxInstructionChars = 4000;
     private const int MaxStateChars = 1500;
 
-    /// <summary>The outcome choice values, in <see cref="ReviewReplyIntent"/> order.</summary>
-    public static readonly IReadOnlyList<DecisionOption> Outcomes =
+    /// <summary>
+    /// The outcomes the classifier chooses from, with what each is recorded as. GitHub #382: a fix that is done, a fix that is promised
+    /// and a request for one are separate answers.
+    /// </summary>
+    private static readonly IReadOnlyList<(DecisionOption Option, ReviewReplyIntent Intent)> OutcomeOptions =
     [
-        new("fixed", "The author fixed it, or will fix it, as the finding asks."),
-        new("accepted", "The author agrees the finding is right, but says nothing about a fix or a follow-up."),
-        new("deferred", "The author agrees the finding is right and moves the work out of this pull request: to a ticket, an issue or a follow-up change."),
-        new("false_positive", "The finding is wrong: the problem it describes is not there."),
-        new("by_design", "The code is meant to be this way, or the risk is knowingly accepted."),
-        new("wrong_direction", "The problem is real, but the finding's suggestion is the wrong fix; the reply says what to do instead."),
-        new("standing_instruction", "The reply is mainly a rule for future reviews, beyond this pull request."),
-        new("question", "The reply asks a question about the finding."),
-        new("other", "None of these."),
+        (new("fixed", "The reply says the finding is already fixed in this pull request. A plan, a promise or a request is not this."), ReviewReplyIntent.Fixed),
+        (new("will_fix", "The reply promises or plans a fix that is not done yet, in this pull request or in another one."), ReviewReplyIntent.WillFix),
+        (new("requested", "The reply asks someone (a person, or a bot by mention) to make the change, or a bot says it is working on it or has not "
+            + "changed anything yet."), ReviewReplyIntent.Requested),
+        (new("accepted", "The reply agrees the finding is right, but says nothing about a fix or a follow-up."), ReviewReplyIntent.Accepted),
+        (new("deferred", "The reply agrees the finding is right and leaves the work for later: a ticket, an issue, or something to revisit."), ReviewReplyIntent.Deferred),
+        (new("false_positive", "The finding is wrong: the problem it describes is not there."), ReviewReplyIntent.FalsePositive),
+        (new("by_design", "The code is meant to be this way, is left as it is on purpose, or the risk is knowingly accepted."), ReviewReplyIntent.ByDesign),
+        (new("wrong_direction", "The problem is real, but the finding's suggestion is the wrong fix; the reply says what to do instead."), ReviewReplyIntent.WrongDirection),
+        (new("standing_instruction", "The reply is mainly a rule for future reviews, beyond this pull request."), ReviewReplyIntent.StandingInstruction),
+        (new("question", "The reply asks a question about the finding."), ReviewReplyIntent.Question),
+        (new("other", "None of these, or the reply is about another finding or comment."), ReviewReplyIntent.Other),
     ];
+
+    /// <summary>The outcome choice values.</summary>
+    public static readonly IReadOnlyList<DecisionOption> Outcomes = OutcomeOptions.Select(o => o.Option).ToList();
 
     /// <summary>The scope choice values, in <see cref="ReviewInstructionScope"/> order.</summary>
     public static readonly IReadOnlyList<DecisionOption> Scopes =
@@ -113,7 +133,23 @@ public static class ReviewReplyIntents
         return match.Success && (!match.Groups["key"].Success || string.Equals(match.Groups["key"].Value, key, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string AnswerText(string? text)
+    private static readonly Regex LeadingKey = new(@"^(?:(?:re|on|for|about)\s*:?\s+)?[`*]*(?<key>F\d+)[`*]*\s*(?::|,|-|\u2013|\u2014)", ClaimOptions);
+
+    /// <summary>
+    /// GitHub #382: the other finding a reply answers, when it opens with that finding's key (<c>F3: fixed in abc1234</c>) and never names
+    /// <paramref name="key"/>; null otherwise.
+    /// </summary>
+    internal static string? AnswersOther(string? text, string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return null;
+        var answer = AnswerText(text);
+        var lead = LeadingKey.Match(answer);
+        return lead.Success && !Regex.IsMatch(answer, $@"\b{Regex.Escape(key)}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            ? lead.Groups["key"].Value.ToUpperInvariant() : null;
+    }
+
+    internal static string AnswerText(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return "";
@@ -123,8 +159,10 @@ public static class ReviewReplyIntents
     }
 
     /// <summary>Read the person's own text. Quoted text and numeric host IDs in import markers are not evidence of a commit.</summary>
-    internal static string? FixClaimWithSha(string? text)
+    internal static string? FixClaimWithSha(string? text, string? key = null)
     {
+        if (AnswersOther(text, key) is not null)
+            return null;
         var body = AnswerText(text);
         foreach (var sentence in ClaimBreak.Split(body))
         {
@@ -143,9 +181,9 @@ public static class ReviewReplyIntents
     {
         if (isAuthor is null || finding.Status is not (ReviewFindingStatus.Accepted or ReviewFindingStatus.Deferred))
             return null;
-        return finding.Events.Where(e => e.Action is ReviewFindingAction.Fixed or ReviewFindingAction.Reply or ReviewFindingAction.Defer
+        return finding.Events.Where(e => e.Action is ReviewFindingAction.Fixed or ReviewFindingAction.WillFix or ReviewFindingAction.Reply or ReviewFindingAction.Defer
                 && !e.ActorLogin.EndsWith("[bot]", StringComparison.OrdinalIgnoreCase) && isAuthor(e.ActorLogin))
-            .OrderByDescending(e => e.CreatedAt).Select(e => FixClaimWithSha(e.Text)).FirstOrDefault(text => text is not null);
+            .OrderByDescending(e => e.CreatedAt).Select(e => FixClaimWithSha(e.Text, finding.Key)).FirstOrDefault(text => text is not null);
     }
 
     public static string IntentName(int index) => $"reply_{index + 1}_intent";
@@ -154,7 +192,8 @@ public static class ReviewReplyIntents
 
     public static ReviewFindingAction ActionOf(ReviewReplyIntent outcome) => outcome switch
     {
-        ReviewReplyIntent.FixedOrWillFix => ReviewFindingAction.Fixed,
+        ReviewReplyIntent.Fixed or ReviewReplyIntent.FixedOrWillFix => ReviewFindingAction.Fixed,
+        ReviewReplyIntent.WillFix => ReviewFindingAction.WillFix,
         ReviewReplyIntent.FalsePositive or ReviewReplyIntent.ByDesign => ReviewFindingAction.Dispute,
         ReviewReplyIntent.Deferred => ReviewFindingAction.Defer,
         ReviewReplyIntent.Question => ReviewFindingAction.Question,
@@ -166,7 +205,7 @@ public static class ReviewReplyIntents
     {
         var outcome = ReviewThreadSync.Classify(body) switch
         {
-            ReviewFindingAction.Fixed => ReviewReplyIntent.FixedOrWillFix,
+            ReviewFindingAction.Fixed => ReviewReplyIntent.Fixed,
             ReviewFindingAction.Dispute => FalsePositiveWords.IsMatch(body) ? ReviewReplyIntent.FalsePositive : ReviewReplyIntent.ByDesign,
             _ => ReviewReplyIntent.Other,
         };
@@ -181,6 +220,8 @@ public static class ReviewReplyIntents
     {
         if (ClaimsOutside(body, key))
             return new(ReviewReplyIntent.Other, false, null, null, null, null, ScopeClassifier);
+        if (AnswersOther(body, key) is { } other)
+            return new(ReviewReplyIntent.Other, false, null, null, null, null, RegexClassifier) { Note = $"The reply answers {other}, not {key}." };
         var text = body.Trim();
         if (text.Length is 0 or > 100 || text.Contains('?'))
             return null;
@@ -290,6 +331,7 @@ public static class ReviewReplyIntents
         Chain = classification.Chain,
         Provider = classification.Provider,
         Model = classification.Model,
+        ModelOutcome = classification.Pick,
         CreatedAt = now,
     };
 
@@ -303,13 +345,19 @@ public static class ReviewReplyIntents
         evt.Instruction = classification.Instruction;
         evt.InstructionScope = classification.Scope;
         evt.InstructionPath = classification.ScopePath;
+        evt.IntentPick = classification.Pick;
+        evt.IntentNote = classification.Note;
     }
 
     public static ReviewReplyIntent? ParseOutcome(string? value)
     {
-        var index = Outcomes.ToList().FindIndex(o => string.Equals(o.Value, value?.Trim(), StringComparison.OrdinalIgnoreCase));
-        return index < 0 ? null : (ReviewReplyIntent)index;
+        var found = OutcomeOptions.FirstOrDefault(o => string.Equals(o.Option.Value, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return found.Option is null ? null : found.Intent;
     }
+
+    /// <summary>The outcome's name as the classifier answers it (<c>false_positive</c>); one it never answers by its own name.</summary>
+    public static string OutcomeName(ReviewReplyIntent outcome) =>
+        OutcomeOptions.FirstOrDefault(o => o.Intent == outcome).Option?.Value ?? outcome.ToString();
 
     public static ReviewInstructionScope? ParseScope(string? value)
     {
@@ -364,7 +412,8 @@ public static class ReviewReplyIntents
             var n = i + 1;
             questions.Add(new DecisionQuestion(IntentName(i), DecisionQuestionKind.Choice,
                 $"What does reply {n} say about its finding? Pick the main point. A reply that says the problem is real but the suggested "
-                + "fix is wrong is wrong_direction, even when it also sets a rule.", Outcomes));
+                + "fix is wrong is wrong_direction, even when it also sets a rule. Answer fixed only when the reply says the change is already "
+                + "made for this finding; when it answers another finding or comment (a key it names, or the text it quotes), answer other.", Outcomes));
             questions.Add(DecisionQuestion.Noul(StandingName(i),
                 $"Does reply {n} give an instruction that should apply to future reviews beyond this pull request (a rule to follow or "
                 + "check from now on)?"));

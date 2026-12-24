@@ -218,6 +218,7 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                             text = includeBodies ? CapText(response.Text) : null,
                             // GitHub #190: the reply's classification (additive; null for a response made in Antiphon).
                             intent = response.Intent?.ToString(), intentConfidence = response.IntentConfidence, intentSource = response.IntentSource,
+                            intentPick = response.IntentPick?.ToString(), intentNote = response.IntentNote,
                             response.StandingInstruction,
                         });
                     break;
@@ -230,6 +231,7 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                         // Text taken from a reply is a body: on the stream only when bodies are (it is always in the store).
                         instruction = includeBodies ? CapText(signal.Instruction) : null, scope = signal.Scope?.ToString(), signal.ScopePath, signal.SourceUrl,
                         signal.SourceCommentId, signal.ActorLogin, signal.Classifier, signal.Chain, signal.Provider, signal.Model,
+                        modelOutcome = signal.ModelOutcome?.ToString(),
                         signal.CorrectsSignalId, signal.CreatedAt,
                     }, repo: signal.Repo, prNumber: signal.PrNumber);
                     break;

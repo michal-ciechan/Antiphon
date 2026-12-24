@@ -1165,7 +1165,16 @@ export interface FindingEventDto {
 
 /** GitHub #190: what a reply on a finding's thread means. */
 export type ReplyIntentOutcome =
+  /** Rows from before GitHub #382, when a fix and a promise were one outcome. */
   | 'FixedOrWillFix'
+  /** GitHub #382: fixed, and the reply names a commit of the PR that changes the finding's file. */
+  | 'Fixed'
+  /** GitHub #382: says it is fixed and nothing backs it yet; the next fix check decides. */
+  | 'FixClaimed'
+  /** GitHub #382: a fix is promised, not done. */
+  | 'WillFix'
+  /** GitHub #382: asks someone to make the change. */
+  | 'Requested'
   | 'Accepted'
   /** GitHub #254: agreed, and the work moves to a ticket or a follow-up. */
   | 'Deferred'
@@ -1192,6 +1201,10 @@ export interface ReplyIntentDto {
   classifier: string
   /** the classifier's own reading, when a person corrected it */
   classified?: ReplyIntentDto | null
+  /** GitHub #382: what the classifier answered, when a rule recorded something else as `outcome` */
+  pick?: ReplyIntentOutcome | null
+  /** GitHub #382: why the rule changed the reading, or the commit that backs a fix */
+  note?: string | null
   correctedBy?: string | null
   correctedAt?: string | null
 }

@@ -233,15 +233,15 @@ public sealed class ReviewDisputedGateSettlementTests
         await ApplyAsync();
 
         var reply = f4.Events.ShouldHaveSingleItem();
-        reply.Action.ShouldBe(ReviewFindingAction.Fixed);
-        reply.Intent.ShouldBe(ReviewReplyIntent.FixedOrWillFix);
+        reply.Action.ShouldBe(ReviewFindingAction.Reply, "GitHub #382: a claim nothing backs yet");
+        reply.Intent.ShouldBe(ReviewReplyIntent.FixClaimed);
         f4.Status.ShouldBe(ReviewFindingStatus.WillFix);
         reply.Text.ShouldBe("F4 fixed in abc1234.\n\n(pr review r9 F4)");
         events.ShouldHaveSingleItem().Id.ShouldBe(reply.Id);
         var signal = signals.ShouldHaveSingleItem();
         signal.FindingId.ShouldBe(f4.Id);
         signal.FindingEventId.ShouldBe(reply.Id);
-        signal.Outcome.ShouldBe(ReviewReplyIntent.FixedOrWillFix);
+        signal.Outcome.ShouldBe(ReviewReplyIntent.FixClaimed);
         f5.Status.ShouldBe(ReviewFindingStatus.Open);
         f5.Events.ShouldBeEmpty();
 
@@ -324,7 +324,7 @@ public sealed class ReviewDisputedGateSettlementTests
         f7.Status.ShouldBe(ReviewFindingStatus.Disputed);
         var fix = f4.Events.ShouldHaveSingleItem();
         fix.Text.ShouldBe("- F4 — fixed in abc1234.\n\n(pr review r9 F4)");
-        fix.Action.ShouldBe(ReviewFindingAction.Fixed);
+        fix.Intent.ShouldBe(ReviewReplyIntent.FixClaimed);
         f4.Status.ShouldBe(ReviewFindingStatus.WillFix);
     }
 
@@ -342,7 +342,7 @@ public sealed class ReviewDisputedGateSettlementTests
             finding.Status.ShouldBe(ReviewFindingStatus.WillFix, finding.Key);
             var fix = finding.Events.ShouldHaveSingleItem();
             fix.Text.ShouldBe($"{answer}\n\n(pr review r9 {finding.Key})");
-            fix.Action.ShouldBe(ReviewFindingAction.Fixed);
+            fix.Intent.ShouldBe(ReviewReplyIntent.FixClaimed);
         }
     }
 

@@ -9,7 +9,8 @@ namespace Antiphon.Server.Application.Review;
 /// GitHub #254: what a classified reply does to its finding, the same on an inline thread (<see cref="ReviewThreadSync"/>) and in a PR
 /// comment (<see cref="ReviewConversationReplies"/>):
 /// <list type="bullet">
-/// <item>fixed: an open finding is WillFix until a round verifies it (GitHub #64);</item>
+/// <item>fixed: an open finding is WillFix until a round verifies it (GitHub #64). GitHub #382: so is one whose fix nothing backs yet
+/// (a plain reply, <see cref="ReviewReplyIntent.FixClaimed"/>) or is only promised (a WillFix event); a request changes nothing;</item>
 /// <item>false positive or by design: Disputed, then the PR author's own accepted-risk reply goes through
 /// <c>Disputes:AuthorAcceptsRisk</c> (GitHub #228);</item>
 /// <item>deferred: a trusted person (the PR author, or an OWNER, MEMBER or COLLABORATOR) defers a non-blocker, with
@@ -55,7 +56,8 @@ public static class ReviewReplyEffects
         var openedDispute = false;
         switch (evt.Action)
         {
-            case ReviewFindingAction.Fixed when finding.Status == ReviewFindingStatus.Open:
+            case ReviewFindingAction.Fixed or ReviewFindingAction.WillFix when finding.Status == ReviewFindingStatus.Open:
+            case ReviewFindingAction.Reply when evt.Intent == ReviewReplyIntent.FixClaimed && finding.Status == ReviewFindingStatus.Open:
                 (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.WillFix, now);
                 break;
             case ReviewFindingAction.Dispute when finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix:

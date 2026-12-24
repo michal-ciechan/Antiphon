@@ -104,7 +104,9 @@ public static class ReviewLearnCases
                 c.Expect.MustNotPost.Add(new ReviewEvalFindingExpectation { File = input.File, Lines = Window(1), Posted = true, Source = source });
                 break;
             case ReviewReplyIntent.StandingInstruction:
-            case ReviewReplyIntent.FixedOrWillFix or ReviewReplyIntent.Accepted or ReviewReplyIntent.Deferred:
+            // Each says the finding was right, whether or not its fix is done (GitHub #382).
+            case ReviewReplyIntent.FixedOrWillFix or ReviewReplyIntent.Fixed or ReviewReplyIntent.FixClaimed or ReviewReplyIntent.WillFix
+                or ReviewReplyIntent.Requested or ReviewReplyIntent.Accepted or ReviewReplyIntent.Deferred:
                 c.Expect.MustFind.Add(MustFind(input.Outcome == ReviewReplyIntent.StandingInstruction || input.Standing ? instruction : null));
                 break;
             default:

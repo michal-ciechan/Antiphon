@@ -83,7 +83,7 @@ public static class ReviewLearnProposals
 
     /// <summary>The outcome's name as the classifier answers it (<c>false_positive</c>).</summary>
     public static string OutcomeName(ReviewReplyIntent outcome) =>
-        (int)outcome < ReviewReplyIntents.Outcomes.Count ? ReviewReplyIntents.Outcomes[(int)outcome].Value : outcome.ToString();
+        ReviewReplyIntents.OutcomeName(outcome);
 
     /// <summary>The classifier's answer on one signal, for the provenance: <c>F1 by dana: standing_instruction, scope repo (model jev-1 via decisions-default, p=0.91)</c>.</summary>
     public static string ClassifierAnswer(ReviewLearnSignal s)

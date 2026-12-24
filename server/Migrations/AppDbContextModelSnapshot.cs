@@ -10932,6 +10932,14 @@ namespace Antiphon.Server.Migrations
                     b.Property<double?>("IntentConfidence")
                         .HasColumnType("double precision");
 
+                    b.Property<string>("IntentNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("IntentPick")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("IntentSource")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
@@ -11548,6 +11556,10 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("Model")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ModelOutcome")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("Outcome")
                         .IsRequired()

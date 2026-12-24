@@ -1493,6 +1493,13 @@ public sealed class ReviewReplyIntentSettings
     public double StandingThreshold { get; set; } = 0.5;
 
     /// <summary>
+    /// GitHub #382: the confidence a model's "fixed" needs (0 to 1) when no commit of the pull request backs it; a lower one is recorded
+    /// as other, with the model's answer kept. Null (the default) has no bar: it is a claim the next fix check decides, whatever its
+    /// confidence.
+    /// </summary>
+    public double? FixedMinConfidence { get; set; }
+
+    /// <summary>
     /// A completion chain that rewrites the reply as the instruction text; null (the default) takes the reply itself, quoted
     /// lines left out. A failed rewrite also takes the reply.
     /// </summary>

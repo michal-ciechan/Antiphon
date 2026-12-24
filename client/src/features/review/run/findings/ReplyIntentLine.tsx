@@ -61,7 +61,7 @@ function CorrectionForm({ runId, findingId, event, intent, onDone }: {
           size="xs"
           label="Means"
           aria-label="Means"
-          data={INTENT_OUTCOMES.map((o) => ({ value: o, label: INTENT_META[o].label }))}
+          data={[...INTENT_OUTCOMES, ...(INTENT_OUTCOMES.includes(intent.outcome) ? [] : [intent.outcome])].map((o) => ({ value: o, label: INTENT_META[o].label }))}
           value={outcome}
           onChange={(v) => v && setOutcome(v as ReplyIntentOutcome)}
           allowDeselect={false}

@@ -178,7 +178,7 @@ public static partial class ReviewAuthorChange
     }
 
     /// <summary>Each commit's own diff; a merge's against its first parent, less the files its other parents' side changed.</summary>
-    private static async Task<List<AuthorCommitChange>> ReadAsync(ICodeHost host, CodeHostTarget target, string baseSha, IReadOnlyList<CodeHostCommit> commits,
+    internal static async Task<List<AuthorCommitChange>> ReadAsync(ICodeHost host, CodeHostTarget target, string baseSha, IReadOnlyList<CodeHostCommit> commits,
         CancellationToken ct)
     {
         var changes = new List<AuthorCommitChange>();

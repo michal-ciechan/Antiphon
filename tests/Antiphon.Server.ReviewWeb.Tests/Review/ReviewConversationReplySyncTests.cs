@@ -31,7 +31,8 @@ namespace Antiphon.Tests.Review;
 [ClassDataSource<ReviewConversationReplySyncTests.Factory>(Shared = SharedType.PerClass)]
 public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySyncTests.Factory factory)
 {
-    private const string Body = "F8: fixed in abc1234";
+    // GitHub #382: names no commit, so nothing is looked up and the request lists below are the reply reads alone.
+    private const string Body = "F8: fixed now";
     private static readonly DateTime Stamp = new(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
 
     [Test]
@@ -444,7 +445,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
             host.Comment(241210, "c-empty", "author", "OWNER", Body, Stamp.AddMinutes(5)));
         empty.Count.ShouldBe(1, string.Join(" | ", empty.Select(e => $"{e.ActorLogin} {e.Action} {e.ImportedCommentId} {e.CreatedAt:O}: {e.Text}")));
         empty[0].ActorLogin.ShouldBe("author");
-        empty[0].Text.ShouldContain("F8: fixed in abc1234");
+        empty[0].Text.ShouldContain("F8: fixed now");
         empty[0].Text.ShouldContain("(pr comment ");
 
         var thrown = await Sync(241211, Stamp.AddHours(1), host =>

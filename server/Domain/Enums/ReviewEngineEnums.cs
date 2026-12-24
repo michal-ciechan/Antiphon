@@ -149,8 +149,26 @@ public enum ReviewDismissScope
 /// </summary>
 public enum ReviewReplyIntent
 {
-    /// <summary>Fixed, or will be fixed as the finding asks.</summary>
+    /// <summary>
+    /// Rows from before GitHub #382, when one outcome covered a fix and a promise. The classifier no longer answers it; use
+    /// <see cref="Fixed"/>, <see cref="FixClaimed"/> or <see cref="WillFix"/>.
+    /// </summary>
     FixedOrWillFix,
+
+    /// <summary>GitHub #382: fixed in this pull request, and the reply names a commit of it that changes the finding's file.</summary>
+    Fixed,
+
+    /// <summary>
+    /// GitHub #382: the reply says it is fixed, and nothing backs that yet: the next fix check decides. Never a classifier's answer: a
+    /// "fixed" with no evidence becomes this (<c>ReviewReplyClaims</c>).
+    /// </summary>
+    FixClaimed,
+
+    /// <summary>GitHub #382: a fix is promised or planned, in this pull request or another; nothing is fixed yet.</summary>
+    WillFix,
+
+    /// <summary>GitHub #382, #383: the reply asks someone to make the change, or an agent says it is working on it.</summary>
+    Requested,
 
     /// <summary>The finding is right; nothing said about a fix.</summary>
     Accepted,

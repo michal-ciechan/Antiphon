@@ -2115,7 +2115,7 @@ A home install where one person owns everything meets `sole-owner` without an ov
 | Context | Files reviewers opened beyond the pack, files they found missing, and pack files never cited |
 
 **Reply intent (GitHub #190, built).** A person's reply on Antiphon's own finding thread is classified by the cheap
-decision chain (`Review:Policy:ReplyIntent`, default `decisions-default`): fixed or will fix, accepted, false positive, by
+decision chain (`Review:Policy:ReplyIntent`, default `decisions-default`): fixed, will fix, requested, accepted, deferred, false positive, by
 design or accepted risk, wrong direction (the problem is real, the suggestion is wrong), standing instruction, question or
 other, plus whether it also gives a standing instruction and where that applies (this PR, a path glob, the repo, the team).
 A standing-instruction or wrong-direction reply keeps its instruction text (the reply without quoted lines, or a rewrite by
@@ -2125,6 +2125,13 @@ finding event and as a learn signal (`ReviewLearnSignals`, published as `review.
 run, repo, check, outcome, confidence, instruction, scope, the source thread and the classifier's provenance; a person's
 correction on the run page is a signal of its own that names the one it corrects. Learn proposals (#191) and their A/B
 eval gate (#192) read these rows.
+
+**A reply is not evidence of a fix (GitHub #382, built).** The classifier reads text, so its "fixed" is only what the reply says. It is
+recorded as `Fixed` when the reply names a commit of the pull request (read live) that changes the finding's file. Otherwise it is
+`FixClaimed`, at any confidence: the finding is `WillFix`, the event is a plain reply, and the next fix check decides. A promise is
+`WillFix`; a request for a fix changes nothing. The classifier's own answer and the reason stay on the event (`IntentPick`,
+`IntentNote`) and on the learn signal (`ModelOutcome`). A reply that opens with another finding's key is not read for this one.
+Rows from before this change keep the old `FixedOrWillFix`.
 
 **Outputs are proposal PRs at the narrowest scope first.** In the repo's `.antiphon/review/`, a
 proposal can be:

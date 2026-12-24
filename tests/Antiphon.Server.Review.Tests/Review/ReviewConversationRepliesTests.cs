@@ -59,7 +59,7 @@ public sealed class ReviewConversationRepliesTests
 
         model.Requests.ShouldBeEmpty();
         var evt = result.Events.ShouldHaveSingleItem();
-        evt.Action.ShouldBe(ReviewFindingAction.Fixed);
+        (evt.Action, evt.Intent).ShouldBe((ReviewFindingAction.Reply, (ReviewReplyIntent?)ReviewReplyIntent.FixClaimed), "GitHub #382: no code host backs abc1234 here");
         evt.IntentSource.ShouldBe("regex");
         finding.Status.ShouldBe(ReviewFindingStatus.WillFix);
         var signal = result.Signals.ShouldHaveSingleItem();
@@ -85,7 +85,7 @@ public sealed class ReviewConversationRepliesTests
             var review = Review("r-" + state, "F2: added exhaustive producer/consumer parity coverage (fixed in abc1234)", state);
             var result = await Apply([finding], [], [review]);
             var evt = result.Events.ShouldHaveSingleItem();
-            evt.Action.ShouldBe(ReviewFindingAction.Fixed);
+            (evt.Action, evt.Intent).ShouldBe((ReviewFindingAction.Reply, (ReviewReplyIntent?)ReviewReplyIntent.FixClaimed), "GitHub #382: no code host backs abc1234 here");
             evt.Text.ShouldContain("(pr review ");
             finding.Status.ShouldBe(ReviewFindingStatus.WillFix);
         }
@@ -156,7 +156,7 @@ public sealed class ReviewConversationRepliesTests
         ], postingLogin: "acme-reviewer");
 
         var evt = result.Events.ShouldHaveSingleItem();
-        evt.Action.ShouldBe(ReviewFindingAction.Fixed);
+        (evt.Action, evt.Intent).ShouldBe((ReviewFindingAction.Reply, (ReviewReplyIntent?)ReviewReplyIntent.FixClaimed), "GitHub #382: no code host backs abc1234 here");
         evt.ActorLogin.ShouldBe("author");
         evt.Text.ShouldContain("F8: fixed in abc1234");
         evt.Text.ShouldNotContain("recheck");

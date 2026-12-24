@@ -756,6 +756,12 @@ public sealed record ReplyIntentDto(
     /// <summary>The classifier's own reading when a person corrected it; null otherwise.</summary>
     public ReplyIntentDto? Classified { get; init; }
 
+    /// <summary>GitHub #382: what the classifier answered, when a rule recorded something else as <see cref="Outcome"/>.</summary>
+    public ReviewReplyIntent? Pick { get; init; }
+
+    /// <summary>GitHub #382: why the rule changed the reading, or the commit that backs a fix.</summary>
+    public string? Note { get; init; }
+
     public string? CorrectedBy { get; init; }
     public DateTime? CorrectedAt { get; init; }
 }

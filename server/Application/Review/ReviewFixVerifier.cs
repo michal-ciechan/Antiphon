@@ -1130,7 +1130,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             var threads = await host.ListReviewThreadsAsync(target, ct);
             foreach (var (finding, comment) in ReviewThreadSync.PendingReplies(own, threads))
                 if (missing.Contains(finding) && isAuthor(comment.AuthorLogin) && !IsBot(comment.AuthorLogin)
-                    && ReviewReplyIntents.FixClaimWithSha(comment.Body) is { } claim)
+                    && ReviewReplyIntents.FixClaimWithSha(comment.Body, finding.Key) is { } claim)
                     settled[finding] = claim;
         }
         if (missing.All(settled.ContainsKey))
@@ -1165,7 +1165,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
     {
         foreach (var ev in finding.Events.OrderBy(e => e.CreatedAt))
         {
-            if (IsBot(ev.ActorLogin) || ReviewReplyIntents.FixClaimWithSha(ev.Text) is not { } claim)
+            if (IsBot(ev.ActorLogin) || ReviewReplyIntents.FixClaimWithSha(ev.Text, finding.Key) is not { } claim)
                 continue;
             return Clip(claim, 300);
         }
@@ -1180,7 +1180,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         {
             if (prNumber is not int pr || comment.PrNumber != pr)
                 continue;
-            if (IsBot(comment.AuthorLogin) || ReviewReplyIntents.FixClaimWithSha(comment.Body) is not { } claim)
+            if (IsBot(comment.AuthorLogin) || ReviewReplyIntents.FixClaimWithSha(comment.Body, finding.Key) is not { } claim)
                 continue;
             if (HasToken(comment.Body, finding.Key)
                 || (finding.FilePath.Length > 0 && comment.Body.Contains(finding.FilePath, StringComparison.Ordinal))

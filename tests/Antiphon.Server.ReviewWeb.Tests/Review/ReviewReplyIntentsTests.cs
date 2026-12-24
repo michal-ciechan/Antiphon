@@ -75,7 +75,7 @@ public sealed class ReviewReplyIntentsTests
         events.ShouldHaveSingleItem().Action.ShouldBe(ReviewFindingAction.Fixed);
         finding.Status.ShouldBe(ReviewFindingStatus.WillFix);
         (signals.ShouldHaveSingleItem().Outcome, signals[0].Classifier, signals[0].Confidence)
-            .ShouldBe((ReviewReplyIntent.FixedOrWillFix, "regex", (double?)null));
+            .ShouldBe((ReviewReplyIntent.Fixed, "regex", (double?)null));
     }
 
     [Test]
@@ -114,13 +114,13 @@ public sealed class ReviewReplyIntentsTests
 
         var events = db.ReviewOutboxEvents.Local.ToDictionary(row => row.Type);
         using var reply = JsonDocument.Parse(events["review.finding.reply_received"].Data);
-        reply.RootElement.GetProperty("intent").GetString().ShouldBe("FixedOrWillFix");
+        reply.RootElement.GetProperty("intent").GetString().ShouldBe("Fixed");
         reply.RootElement.GetProperty("intentSource").GetString().ShouldBe("regex");
         var row = events["review.learn.signal_recorded"];
         (row.RunId, row.Repo, row.PrNumber).ShouldBe((run.Id, "acme/widgets", (int?)42));
         using var signal = JsonDocument.Parse(row.Data);
         signal.RootElement.GetProperty("kind").GetString().ShouldBe("reply-intent");
-        signal.RootElement.GetProperty("outcome").GetString().ShouldBe("FixedOrWillFix");
+        signal.RootElement.GetProperty("outcome").GetString().ShouldBe("Fixed");
         signal.RootElement.GetProperty("findingKey").GetString().ShouldBe("F1");
         signal.RootElement.GetProperty("classifier").GetString().ShouldBe("regex");
         signal.RootElement.GetProperty("sourceCommentId").GetString().ShouldBe("801");
@@ -129,7 +129,7 @@ public sealed class ReviewReplyIntentsTests
     [Test]
     public void Fast_path_takes_only_one_short_unambiguous_sentence()
     {
-        ReviewReplyIntents.FastPath("Fixed in the last push")!.Outcome.ShouldBe(ReviewReplyIntent.FixedOrWillFix);
+        ReviewReplyIntents.FastPath("Fixed in the last push")!.Outcome.ShouldBe(ReviewReplyIntent.Fixed);
         ReviewReplyIntents.FastPath("False positive.")!.Outcome.ShouldBe(ReviewReplyIntent.FalsePositive);
         ReviewReplyIntents.FastPath("By design")!.Outcome.ShouldBe(ReviewReplyIntent.ByDesign);
         ReviewReplyIntents.FastPath("Fixed. From now on always check the release in reviews.").ShouldBeNull();

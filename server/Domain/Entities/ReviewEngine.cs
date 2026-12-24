@@ -839,6 +839,12 @@ public sealed class ReviewFindingEvent
     /// <summary>GitHub #190: the path glob for a <see cref="ReviewInstructionScope.Path"/> scope.</summary>
     public string? InstructionPath { get; set; }
 
+    /// <summary>GitHub #382: what the classifier answered, when a rule recorded something else as <see cref="Intent"/>.</summary>
+    public ReviewReplyIntent? IntentPick { get; set; }
+
+    /// <summary>GitHub #382: why a rule changed the reading, or the commit that backs a fix.</summary>
+    public string? IntentNote { get; set; }
+
     /// <summary>
     /// GitHub #363: the code-host operation the last sync attempt could not do: <c>reply</c> (nothing posted) or <c>resolve</c> (the
     /// reply posted, the thread was not resolved). Null when no attempt failed.
@@ -922,6 +928,9 @@ public sealed class ReviewLearnSignal
 
     public string? Provider { get; set; }
     public string? Model { get; set; }
+
+    /// <summary>GitHub #382: what the classifier answered, when a rule recorded something else as <see cref="Outcome"/>.</summary>
+    public ReviewReplyIntent? ModelOutcome { get; set; }
 
     /// <summary>For a correction: the signal it corrects.</summary>
     public Guid? CorrectsSignalId { get; set; }

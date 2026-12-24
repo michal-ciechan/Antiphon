@@ -302,10 +302,12 @@ public static class ReviewConversationReplies
     /// GitHub #254: <c>Review:Policy:Disputes</c>, for the PR author's accepted-risk reply (<c>AuthorAcceptsRisk</c>, as on a thread) and
     /// a trusted accepted reply (<c>AcceptedReply</c>); null applies neither.
     /// </param>
+    /// <param name="commits">GitHub #382: the pull request's commits, what backs a reply that says fixed; null backs none.</param>
     public static async Task ApplyAsync(ReviewRun run, IReadOnlyList<ReviewFinding> findings, IReadOnlyList<CodeHostConversationComment> comments,
         IReadOnlyList<CodeHostSubmittedReview> reviews, string? postingLogin, string? pullRequestAuthor, bool pullRequestKnown,
         ReviewReplyIntentSettings settings, DecisionChain? decisions, CompletionChain? completions, DateTime now,
-        Action<ReviewFindingEvent> addEvent, Action<ReviewLearnSignal>? addSignal, CancellationToken ct, ReviewDisputeSettings? disputes = null)
+        Action<ReviewFindingEvent> addEvent, Action<ReviewLearnSignal>? addSignal, CancellationToken ct, ReviewDisputeSettings? disputes = null,
+        ReviewPullRequestCommits? commits = null)
     {
         var own = findings.Where(CanReceiveReply).ToList();
         var direct = new List<ReplySource>();
@@ -356,7 +358,8 @@ public static class ReviewConversationReplies
         // GitHub #254: the classifier reads the answer; a quoted finding header is the finding, which it is shown anyway.
         var replies = pending.Select(p => new ReviewPendingReply(p.Finding,
             new CodeHostThreadComment(p.SyntheticId, p.Source.Author, AnswerOf(p.Source.Statement), p.Source.At, null))).ToList();
-        var classified = await ReviewReplyIntents.ClassifyAsync(replies, settings, decisions, completions, ct);
+        var classified = await ReviewReplyClaims.SettleAsync(replies,
+            await ReviewReplyIntents.ClassifyAsync(replies, settings, decisions, completions, ct), settings, commits, ct);
         var recorded = new List<(ReviewFinding Finding, ReviewFindingEvent Reply, bool IsLiveAuthor)>(pending.Count);
         for (var i = 0; i < pending.Count; i++)
         {

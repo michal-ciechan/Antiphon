@@ -124,6 +124,10 @@ export const SCOPE_META: Record<DismissScope, { label: string; hint: string }> =
 /** GitHub #190: what a classified reply means. */
 export const INTENT_META: Record<ReplyIntentOutcome, { label: string; color: string }> = tolerant({
   FixedOrWillFix: { label: 'Fixed or will fix', color: 'success' },
+  Fixed: { label: 'Fixed', color: 'success' },
+  FixClaimed: { label: 'Says fixed, not verified', color: 'warning' },
+  WillFix: { label: 'Will fix', color: 'blue' },
+  Requested: { label: 'Fix requested', color: 'cyan' },
   Accepted: { label: 'Accepted', color: 'success' },
   Deferred: { label: 'Deferred to a follow-up', color: 'blue' },
   FalsePositive: { label: 'False positive', color: 'danger' },
@@ -135,7 +139,7 @@ export const INTENT_META: Record<ReplyIntentOutcome, { label: string; color: str
 }, plain)
 
 export const INTENT_OUTCOMES: ReplyIntentOutcome[] = [
-  'FixedOrWillFix', 'Accepted', 'Deferred', 'FalsePositive', 'ByDesign', 'WrongDirection', 'StandingInstruction', 'Question', 'Other',
+  'Fixed', 'WillFix', 'Requested', 'Accepted', 'Deferred', 'FalsePositive', 'ByDesign', 'WrongDirection', 'StandingInstruction', 'Question', 'Other',
 ]
 
 /** GitHub #190: where an instruction from a reply applies. */

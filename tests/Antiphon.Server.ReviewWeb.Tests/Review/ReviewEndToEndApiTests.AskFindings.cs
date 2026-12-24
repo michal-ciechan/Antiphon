@@ -114,13 +114,13 @@ public partial class ReviewEndToEndApiTests
         var evt = f1.GetProperty("events").EnumerateArray().ShouldHaveSingleItem();
         (evt.GetProperty("action").GetString(), evt.GetProperty("actorLogin").GetString()).ShouldBe(("Fixed", "fiona"));
         (evt.GetProperty("intent").GetProperty("outcome").GetString(), evt.GetProperty("intent").GetProperty("classifier").GetString())
-            .ShouldBe(("FixedOrWillFix", ReviewService.AskClassifier));
+            .ShouldBe(("FixClaimed", ReviewService.AskClassifier));
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var findingId = Guid.Parse(f1.GetProperty("id").GetString()!);
             var signal = (await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewLearnSignals.AsNoTracking()
                 .Where(s => s.FindingId == findingId).ToListAsync()).ShouldHaveSingleItem();
-            (signal.Kind, signal.Classifier, signal.ActorLogin, signal.Outcome.ToString()).ShouldBe(("reply-intent", "ask", "fiona", "FixedOrWillFix"));
+            (signal.Kind, signal.Classifier, signal.ActorLogin, signal.Outcome.ToString()).ShouldBe(("reply-intent", "ask", "fiona", "FixClaimed"));
         }
 
         // F2 is still not sent: the round was throttled.

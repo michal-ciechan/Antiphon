@@ -95,6 +95,48 @@ public partial class ReviewPollingApiTests
         closed.EnsureSuccessStatusCode();
     }
 
+    /// <summary>
+    /// GitHub #382: "fixed" is recorded as fixed only when the reply names a commit of the pull request that changes the finding's
+    /// file; the poll reads the commits from the code host. Another "fixed" waits for the fix check as a claim.
+    /// </summary>
+    [Test]
+    public async Task GH382_a_fixed_reply_needs_a_commit_of_the_pull_request_that_changes_the_file()
+    {
+        const int number = 382;
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate is number;
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        pr.Commits.Add(new CodeHostCommit(HeadSha, [BaseSha], "Release the lease after the save"));
+        pr.Ranges[(BaseSha, HeadSha)] = (Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "The lock is released before the flush completes",
+                "The release runs while the save's flush is still pending."));
+        using var client = factory.CreateClient();
+        var poller = factory.Services.GetRequiredService<ReviewPoller>();
+
+        await PassAsync(poller);
+        var id = (await RunsByPrAsync(client, number))[number];
+        await WaitForAsync(client, id, "AwaitingFixes", iterations: 1);
+        var opening = new CodeHostThreadComment("c1", "antiphon-bot", "**F1** The lock is released", DateTime.UtcNow.AddMinutes(-3), null);
+        var claim = new CodeHostThreadComment("721", "dana", "Fixed, thanks", DateTime.UtcNow.AddMinutes(-2), null);
+        var backed = new CodeHostThreadComment("722", "dana", $"Fixed in {HeadSha[..8]}", DateTime.UtcNow.AddMinutes(-1), null);
+        factory.Host.Threads[number] = [new CodeHostReviewThread("T1", IsResolved: false, IsOutdated: false, "src/Lease.cs", 13, [opening, claim, backed])];
+
+        await PassAsync(poller);
+        var f1 = await FindingAsync(client, id, "F1");
+        f1.GetProperty("status").GetString().ShouldBe("WillFix");
+        var replies = f1.GetProperty("events").EnumerateArray().Where(e => e.GetProperty("actorLogin").GetString() == "dana").ToList();
+        replies.Select(e => (e.GetProperty("action").GetString(), e.GetProperty("intent").GetProperty("outcome").GetString()))
+            .ShouldBe([("Reply", "FixClaimed"), ("Fixed", "Fixed")]);
+        replies[0].GetProperty("intent").GetProperty("pick").GetString().ShouldBe("Fixed");
+        replies[1].GetProperty("intent").GetProperty("note").GetString()!.ShouldContain("changes `src/Lease.cs`");
+
+        using var closed = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" });
+        closed.EnsureSuccessStatusCode();
+    }
+
     private static async Task<JsonElement> FindingAsync(HttpClient client, string id, string key) =>
         (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings")).GetProperty("items").EnumerateArray()
             .Single(f => f.GetProperty("key").GetString() == key);
