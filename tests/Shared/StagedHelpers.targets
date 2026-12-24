@@ -6,11 +6,16 @@
        are already built into that shared output: BuildProjectReferences=false only asks them for
        their paths, and OutDir is removed from what they inherit so those paths are the shared ones.
        Passing OutDir on compiled Antiphon.Server again into each probe folder (CARD-1841, 168 s).
+       A copied helper folder mirrors its source under the helper's Glob: a file the helper no longer
+       produces is deleted (a reused worktree kept every platform's natives after CARD-2707). The folder
+       belongs to this project alone and only files outside the copy set go, so a warm build deletes nothing.
+       A target that adds a file to a staged folder runs after this one (CopyOwnedHerdrFakeAppHosts).
        Guards: TestHelpers/BuildOutputNestingTests, TestHelpers/StagedHelperBuildTests. -->
   <Target Name="CopyStagedHelpers" AfterTargets="Build" Outputs="%(StagedHelper.Identity)">
     <ItemGroup>
       <_StagedHelperTarget Remove="@(_StagedHelperTarget)" />
       <_StagedHelperFiles Remove="@(_StagedHelperFiles)" />
+      <_StagedHelperStale Remove="@(_StagedHelperStale)" />
     </ItemGroup>
     <PropertyGroup>
       <_StagedHelperFramework>%(StagedHelper.HelperTargetFramework)</_StagedHelperFramework>
@@ -31,7 +36,10 @@
              Properties="Configuration=$(Configuration);TargetFramework=$(_StagedHelperFramework);OutDir=$(_StagedHelperDest);BuildProjectReferences=false;_GlobalPropertiesToRemoveFromProjectReferences=%3BOutDir" />
     <ItemGroup Condition="'$(_StagedHelperShared)' != 'true'">
       <_StagedHelperFiles Include="$(_StagedHelperDir)$(_StagedHelperGlob)" />
+      <_StagedHelperStale Include="$(_StagedHelperDest)$(_StagedHelperGlob)"
+                          Exclude="@(_StagedHelperFiles->'$(_StagedHelperDest)%(RecursiveDir)%(Filename)%(Extension)')" />
     </ItemGroup>
+    <Delete Files="@(_StagedHelperStale)" />
     <Copy SourceFiles="@(_StagedHelperFiles)"
           DestinationFiles="@(_StagedHelperFiles->'$(_StagedHelperDest)%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
