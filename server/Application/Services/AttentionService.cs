@@ -1830,24 +1830,27 @@ public sealed partial class AttentionService
         var pending = await _store.ListAgedPendingNotesAsync(cutoff, ct);
         if (pending.Count == 0) return items;
 
-        var owners = await ResolveSessionOwnersAsync(pending.Select(m => m.AgentSessionId).Distinct().ToList(), ct);
-        foreach (var group in pending.GroupBy(m => m.AgentSessionId))
+        var owners = await ResolveSessionOwnersAsync(pending.Select(m => m.SessionId).Distinct().ToList(), ct);
+        foreach (var group in pending.GroupBy(m => m.SessionId))
         {
             if (group.Count() < minimum) continue;
-            var oldest = group.OrderBy(m => m.FirstWithheldAt).ThenBy(m => m.Id).First();
+            var oldest = group.OrderBy(m => m.Since).ThenBy(m => m.Id).First();
             var owner = owners.GetValueOrDefault(group.Key);
             var name = owner?.AgentName ?? $"session {group.Key.ToString("N")[..8]}";
+            // CARD-2693: Error only once the supervisor saw this generation adopted and raised its alert.
+            var adopted = oldest.Alerted;
             items.Add(new AttentionItemDto(
                 AttentionKind.PendingNotesAged,
-                AlertSeverity.Warning,
+                adopted ? AlertSeverity.Error : AlertSeverity.Warning,
                 null,
                 group.Key,
                 owner?.AgentId,
                 oldest.Id,
-                $"{group.Count()} pending note(s) withheld from {name} for over {ageSeconds}s",
-                $"{group.Count()} unacknowledged pending note(s) older than {ageSeconds}s are still withheld.",
-                "The session queue names the withhold. Detection only; nothing was flushed or sent.",
-                oldest.FirstWithheldAt,
+                $"{group.Count()} pending note(s) undelivered to {name} for over {ageSeconds}s",
+                $"{group.Count()} unacknowledged pending note(s) older than {ageSeconds}s are undelivered.",
+                (adopted ? DeafSession.Guidance + " " : "The session queue names any withhold. ")
+                    + "Detection only; nothing was flushed or sent.",
+                oldest.Since,
                 null,
                 [AttentionAction.OpenDrawer],
                 ConditionKey: $"pending-notes-aged:{group.Key:N}"));

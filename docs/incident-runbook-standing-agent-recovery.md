@@ -162,3 +162,27 @@ Do not edit a native JSONL by hand from this guide. No export or restore command
 ## 6. Not in this guide
 
 CARD-2686 and CARD-2687 are the planned follow-ups. They are not behaviour on this checkout. CARD-2685 is the native-missing start in section 2's **CARD-2685 native-missing start** note, live only once its landed S2 build is served: no backup, no restore, no supersession link and no second record (operator decision 2026-12-23: conversations may be let go after 30 days). The investigation's open items, still without a product command, are: a louder hold and a recovery alert that still fires when no channel qualifies, an orchestrator path that records supersession while abandonment stays operator-only, a check of the runner's verified native path with a private export or restore, and a rehearsed one-fix activation. This file does not specify any of that.
+
+## 7. Adopted sessions
+
+**Not yet tried on a live agent.** This recipe comes from the CARD-2693 investigation (`docs/investigations/2026-12-24-card-2693-always-on-agents-go-deaf-after-desktop-runner-restart.md`, section 3). It is inferred from code and from the 2026-11-05 Family stop and start. Use it first on antiphon-diagnose and check step 5 before using it on a seat the operator talks to.
+
+A session-runner restart (`scripts/antiphon restart-session-runner`) re-attaches each surviving pty-host and marks it adopted. From then on every guarded Claude write is refused with the queue reason `Claude dialog observation unavailable: adopted session`. The agent and its session stay `Running`, and Remote Control still answers. Only Antiphon's own notes stop arriving. An AppHost restart does not adopt. Nothing clears the flag while that process lives. Do not try to make it writable from the screen: CARD-1591 tried that twice and Final Review found unsafe writes both times.
+
+Recognise it: attention shows an Error `PendingNotesAged` item for the session, and the supervisor raised one Error alert titled "Stopped receiving messages: ..." for that session generation. Several sessions stranded at the same moment share one alert. `GET /api/sessions/{s}/messages` shows `modalBlockedReason` "Claude dialog observation unavailable: adopted session". A visible Remote Control menu can hide that reason.
+
+Recover one seat, keeping its conversation:
+
+1. **Prune the backlog first.** After the relaunch the flush types every waiting Pending note, in sequence order, on the new idle screen. Page `GET /api/sessions/{s}/messages?since=` to the end and `DELETE /api/sessions/{s}/messages/{m}` each stale row. There is no bulk route. Keep only what is still actionable. A Sent row with a null verdict needs the operator-only abandon.
+2. If a Blocked specialist task owns the seat, cancel it first with `POST /api/agent-tasks/{id}/cancel`.
+3. `POST /api/agents/{id}/stop`. On an AlwaysOn agent this suspends supervision until a manual start. Any turn in flight dies and an attached Remote Control client disconnects.
+4. `POST /api/agents/{id}/start` with body `{}`. It reuses the same session id, launches `claude --resume` in a new process the runner owns, and advances the generation. The manual start clears the suspension.
+5. Verify: `GET /api/agents/{id}` shows `liveSession.id` unchanged and `status` `Running`. `GET /api/sessions/{s}/messages` shows `modalBlockedReason` null. The next Antiphon note appears as a transcript `UserPrompt`, which is the delivery receipt. The new generation clears the alert episode; a later runner restart raises a new one.
+
+None of these routes reads the operator token, so an orchestrator may run them. Who chooses the time:
+
+- Delegate seats and seats with no operator conversation: an orchestrator.
+- Orchestrators, channel-bound and operator-driven seats: the operator, because stop ends their live Remote Control conversation.
+- **An orchestrator cannot restart itself.** Stop kills the caller before it can send start. The operator, or another session, sends step 4.
+
+After a release that restarts the desktop session runner, every desktop Claude seat started before it is adopted. Run this section again for each one.

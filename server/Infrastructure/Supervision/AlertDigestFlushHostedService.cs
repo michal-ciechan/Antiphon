@@ -76,7 +76,7 @@ public sealed class AlertDigestFlushHostedService : BackgroundService
         var candidates = await StandingRecoveryQuery.ListAsync(db, ct);
         var active = candidates.Select(c => StandingRecovery.Current(c.Agent, c.State)?.AlertKey)
             .OfType<string>().ToArray();
-        return await db.Alerts.Where(alert => alert.CreatedAt < cutoff
+        return await PendingNotesAgedQuery.Prunable(db, db.Alerts).Where(alert => alert.CreatedAt < cutoff
             && !active.Contains(alert.DedupKey)
             && !db.WorkspaceDiskAlertStates.Any(state => state.PendingAlertId == alert.Id)).ExecuteDeleteAsync(ct);
     }

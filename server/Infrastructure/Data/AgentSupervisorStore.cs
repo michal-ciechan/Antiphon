@@ -20,6 +20,9 @@ public sealed class AgentSupervisorStore(AppDbContext db) : IAgentSupervisorStor
     public Task<HashSet<string>> ExistingAlertKeysAsync(string[] keys, CancellationToken ct) =>
         db.Alerts.Where(a => keys.Contains(a.DedupKey)).Select(a => a.DedupKey).ToHashSetAsync(ct);
 
+    public Task<List<PendingNotesAgedRow>> ListAgedPendingNotesAsync(DateTime cutoff, CancellationToken ct) =>
+        PendingNotesAgedQuery.ListAsync(db, cutoff, ct);
+
     public Task<List<Agent>> ListAlwaysOnAsync(CancellationToken ct) =>
         db.Agents.Where(a => a.AlwaysOn)
             .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).ToListAsync(ct);

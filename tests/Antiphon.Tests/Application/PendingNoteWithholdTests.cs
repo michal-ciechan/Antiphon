@@ -118,8 +118,9 @@ public class PendingNoteWithholdTests
         await Should.ThrowAsync<NotFoundException>(() =>
             harness.Queue.ListPendingNotesAsync(Guid.NewGuid(), 0, 10, ct));
 
-        await harness.SeedPendingMessageAsync(
-            "old busy note", createdAtUtc: harness.Now.AddMinutes(-20));
+        // CARD-2693: a never-attempted aged note on an idle Running session now counts too.
+        var idleNote = await harness.SeedPendingMessageAsync(
+            "old idle note", createdAtUtc: harness.Now.AddMinutes(-25));
         await harness.SeedPendingMessageAsync(
             "parked note", createdAtUtc: harness.Now.AddMinutes(-20), deliveryAttempts: 3);
         await using (var db = harness.CreateObserverContext())
@@ -135,11 +136,11 @@ public class PendingNoteWithholdTests
         var aged = feed.Items.Where(i => i.Kind == AttentionKind.PendingNotesAged).ToList();
         aged.Count.ShouldBe(1);
         aged[0].SessionId.ShouldBe(harness.SessionId);
-        aged[0].MessageId.ShouldBe(adopted.Id);
+        aged[0].MessageId.ShouldBe(idleNote);
         aged[0].Severity.ShouldBe(AlertSeverity.Warning);
         aged[0].Actions.ShouldBe([AttentionAction.OpenDrawer]);
         aged[0].ConditionKey.ShouldBe($"pending-notes-aged:{harness.SessionId:N}");
-        aged[0].Title.ShouldContain("1 pending note");
+        aged[0].Title.ShouldContain("2 pending note");
         aged[0].Evidence.ShouldContain("nothing was flushed or sent");
 
         await using (var db = harness.CreateObserverContext())
@@ -179,7 +180,7 @@ public class PendingNoteWithholdTests
             new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings
             {
-                DeliveryVerification = new DeliveryVerificationSettings { PendingNoteAlertMinimumCount = 2 },
+                DeliveryVerification = new DeliveryVerificationSettings { PendingNoteAlertMinimumCount = 3 },
             }),
             Options.Create(new DelegationSettings()),
             TimeProvider.System,
