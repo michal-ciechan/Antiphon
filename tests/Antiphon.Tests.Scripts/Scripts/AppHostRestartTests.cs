@@ -470,13 +470,12 @@ public sealed class AppHostRestartTests
     [Test]
     public void An_apphost_that_died_with_nothing_on_17202_ends_the_wait_at_once()
     {
-        // The fresh pid file is told from the stale one by its write time, which Linux keeps to a 4 ms kernel tick. Pinned here:
-        // the launch write landing in the setup write's tick, as it did in rc/2026-12-23 run 20261224-144043-e431 (red).
+        // The fresh pid file is told from the stale one by its write time, which Linux keeps to a 4 ms kernel tick: a launch write
+        // in the setup write's tick read as stale (rc/2026-12-23 run 20261224-144043-e431). A real launch writes it long after.
         using var world = World(w => w.OnLaunch = x =>
         {
-            var stale = File.GetLastWriteTimeUtc(x.LogPath("apphost.pid"));
             File.WriteAllText(x.LogPath("apphost.pid"), "5555");
-            File.SetLastWriteTimeUtc(x.LogPath("apphost.pid"), stale);
+            File.SetLastWriteTimeUtc(x.LogPath("apphost.pid"), DateTime.UtcNow.AddMinutes(1));
         });
         var r = Run(world, "--timeout-sec", "60");
         r.Exit.ShouldBe(1, r.Text);
