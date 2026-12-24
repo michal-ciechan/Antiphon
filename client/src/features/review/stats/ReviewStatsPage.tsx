@@ -6,7 +6,6 @@ import { getApiErrorMessage } from '../../../api/client'
 import { reviewStatsApi, type ReviewStats, type StatsNumbers } from '../../../api/reviewStats'
 import { PrRef } from '../../../shared/PrRef'
 import { UserAvatar } from '../../../shared/people/UserAvatar'
-import { useSuggestion } from '../../../shared/suggestions'
 import { CodeHostStats } from './CodeHostStats'
 import { ReplyReadingStats } from './ReplyReadingStats'
 import { StatsTrend } from './StatsTrend'
@@ -28,7 +27,6 @@ function PeriodStats({ login, target }: { login?: string; target: string }) {
   const until = params.get('until')
   const days = Number(params.get('days') ?? '') || 7
   const kind = login ? 'personal' : 'team'
-  const replies = useSuggestion('stats-replies-read')
   const query = useQuery({
     queryKey: ['reviewStats', kind, target, since, until, days],
     queryFn: () => (login ? reviewStatsApi.person(login, { since, until, days }) : reviewStatsApi.team(target, { since, until, days })),
@@ -67,7 +65,7 @@ function PeriodStats({ login, target }: { login?: string; target: string }) {
       {query.isLoading ? <Loader /> : null}
       {query.error ? <Alert color="red">{getApiErrorMessage(query.error, 'Could not load the review stats.')}</Alert> : null}
       {query.data ? <StatsBody stats={query.data} /> : null}
-      {replies && kind === 'team' && query.data ? <ReplyReadingStats team={target} period={{ since, until, days }} /> : null}
+      {kind === 'team' && query.data ? <ReplyReadingStats team={target} period={{ since, until, days }} /> : null}
     </Stack>
   )
 }

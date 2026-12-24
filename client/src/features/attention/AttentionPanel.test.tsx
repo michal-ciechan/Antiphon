@@ -101,14 +101,14 @@ describe('AttentionPanel', () => {
       const row = await screen.findByTestId(`attention-row-${kind}`)
       await userEvent.click(within(row).getByRole('button', { name: 'Read it first' }))
       const drawer = await screen.findByRole('dialog', { name: /Session inspection/ })
-      expect(await within(drawer).findByText('Transcript evidence for the ownerless session')).toBeInTheDocument()
+      expect(await within(await within(drawer).findByTestId('reader-answer')).findByText('Transcript evidence for the ownerless session')).toBeInTheDocument()
       expect(reads).toEqual(['leak-session'])
       expect(new URLSearchParams(window.location.search).get('session')).toBe('leak-session')
       await userEvent.click(within(drawer).getByRole('button', { name: 'Close inspection' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       await userEvent.click(within(row).getByRole('button', { name: `Open ${kind}` }))
       expect(await screen.findByRole('dialog', { name: /Session inspection/ })).toBeInTheDocument()
-      expect(await screen.findByText('Updated transcript evidence')).toBeInTheDocument()
+      expect(await within(await screen.findByTestId('reader-answer')).findByText('Updated transcript evidence')).toBeInTheDocument()
     },
   )
 
@@ -136,7 +136,7 @@ describe('AttentionPanel', () => {
     expect(within(drawer).getByText(/2026-08-17T09:00:00Z/)).toBeInTheDocument()
     for (let i = 1; i <= 7; i++) expect(within(drawer).getByText(`candidate-${i}`)).toBeInTheDocument()
     await userEvent.click(within(drawer).getByRole('link', { name: 'census-session' }))
-    expect(await screen.findByText('Seventh candidate transcript')).toBeInTheDocument()
+    expect(await within(await screen.findByTestId('reader-answer')).findByText('Seventh candidate transcript')).toBeInTheDocument()
   })
 
   it('reads as reassurance when nothing is stuck', async () => {

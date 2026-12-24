@@ -1,9 +1,8 @@
 import { Badge, Box, Button, Checkbox, Group, Loader, Paper, ScrollArea, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { useElementSize } from '@mantine/hooks'
-import { useMemo, useState, type ReactNode, type RefObject } from 'react'
+import { useMemo, useState, type RefObject } from 'react'
 import { TbArrowDown, TbSearch } from 'react-icons/tb'
 import type { TranscriptEntryDto } from '../../api/sessions'
-import { useSuggestion } from '../../shared/suggestions'
 import { ReaderStepDetails } from '../trace-viewer/ReaderStepDetails'
 import { ReaderSteps } from '../trace-viewer/ReaderSteps'
 import { ReaderAnswer, ReaderMoments, ReaderPrompt } from '../trace-viewer/ReaderTop'
@@ -21,7 +20,7 @@ const TWO_PANES = 1000
  * The transcript viewer for a live agent, a task or a stored session: the newest answer and what mattered stay in view, and the steps
  * below follow the newest one. The panel that owns the live stream passes the lines and the scroll area.
  */
-export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewportRef, onScroll, tree, footer }: {
+export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewportRef, onScroll, tree }: {
   sessionId: string
   entries: TranscriptEntryDto[]
   fitHeight: boolean
@@ -29,9 +28,7 @@ export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewpor
   onScroll: () => void
   /** Offer the tree, which the server makes from the stored lines. */
   tree: boolean
-  footer?: ReactNode
 }) {
-  const downloads = useSuggestion('transcript-downloads')
   const { ref, width } = useElementSize()
   const inline = width < TWO_PANES
   const [view, setView] = useState<ReaderView>('steps')
@@ -55,7 +52,7 @@ export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewpor
   }
   return (
     <Stack ref={ref} gap={6} miw={0} data-testid="session-reader"
-      style={fitHeight ? { minHeight: 0, height: '100%', flexGrow: 1 } : { minHeight: 0 }}>
+      style={fitHeight ? { minHeight: 0, flexGrow: 1 } : { minHeight: 0 }}>
       <Group justify="space-between" gap={6} wrap="wrap" style={{ rowGap: 4 }}>
         <Group gap={8} wrap="nowrap">
           <Badge size="sm" variant="light" color={state.color}
@@ -77,16 +74,16 @@ export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewpor
             </Tooltip>
           )}
           {tree && <ViewSwitch value={view} onChange={setView} />}
-          {downloads && <TranscriptDownload doc={doc} icon />}
+          <TranscriptDownload doc={doc} icon />
         </Group>
       </Group>
       {searching && <TextInput size="xs" autoFocus placeholder="Search steps, input and output" aria-label="Search text" value={search}
         onChange={(e) => setSearch(e.currentTarget.value)} />}
       <Paper withBorder px="xs" py={6}>
         <Stack gap={4}>
-          <ReaderAnswer doc={doc} downloads={downloads} lines={2} />
+          <ReaderAnswer doc={doc} lines={2} />
           {moments.length > 0 && <ReaderMoments moments={moments} onPick={pick} chips most={width > 600 ? 6 : 3} />}
-          <ReaderPrompt doc={doc} downloads={downloads} />
+          <ReaderPrompt doc={doc} />
         </Stack>
       </Paper>
       {view === 'tree' ? <SessionTranscriptTrace sessionId={sessionId} fitHeight={fitHeight} /> : (
@@ -100,7 +97,7 @@ export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewpor
                 if (v) setAtEnd(v.scrollHeight - v.scrollTop - v.clientHeight < 120)
               }}>
               <ReaderSteps tail now={now}
-                view={{ doc, clock: true, inline, downloads, selectedId, onSelect: setSelectedId, search, failuresOnly,
+                view={{ doc, clock: true, inline, selectedId, onSelect: setSelectedId, search, failuresOnly,
                   openThinking: false }} />
             </ScrollArea>
             {!atEnd && (
@@ -112,12 +109,11 @@ export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewpor
           {!inline && selected && (
             <Paper withBorder p="xs" component="section" aria-label="Step"
               style={{ flex: '2 1 0', minWidth: 0, overflow: 'auto', maxHeight: fitHeight ? undefined : 360 }}>
-              <ReaderStepDetails key={selected.id} doc={doc} step={selected} downloads={downloads} />
+              <ReaderStepDetails key={selected.id} doc={doc} step={selected} />
             </Paper>
           )}
         </Group>
       )}
-      {footer}
     </Stack>
   )
 }

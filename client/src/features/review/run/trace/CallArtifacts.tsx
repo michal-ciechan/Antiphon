@@ -28,7 +28,7 @@ function linkedParts(link: CallArtifactLink): { part: ExecutionArtifactPart; lab
  * only when opened. GitHub #171: a call with its own record opens its exact request and raw response ("Open full request /
  * response") and names its call id. GitHub #199: "Open transcript" opens the call's attempt full width in a new tab.
  */
-export function CallArtifacts({ runId, link, content = false }: { runId: string; link: CallArtifactLink; content?: boolean }) {
+export function CallArtifacts({ runId, link }: { runId: string; link: CallArtifactLink }) {
   const [open, setOpen] = useState<ExecutionArtifactPart | null>(null)
   const parts = linkedParts(link)
   const label = parts.find((p) => p.part === open)?.label
@@ -57,7 +57,7 @@ export function CallArtifacts({ runId, link, content = false }: { runId: string;
             {text}
           </Button>
         ))}
-        <OpenTranscriptLink runId={runId} executionId={link.executionId} attempt={link.attempt} content={content} label="Open transcript" />
+        <OpenTranscriptLink runId={runId} executionId={link.executionId} attempt={link.attempt} label="Open transcript" />
       </Group>
       {open && (
         <Paper role="region" aria-label={`${label}, attempt ${link.attempt}`} withBorder p="xs">

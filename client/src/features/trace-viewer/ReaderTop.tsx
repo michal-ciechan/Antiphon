@@ -43,7 +43,7 @@ function Findings({ answer }: { answer: ReviewAnswer }) {
 }
 
 /** The result: findings as findings, other answers as text, a failure as its reason, and while it works, what it is doing now. */
-export function ReaderAnswer({ doc, downloads, lines = 6 }: { doc: ReaderDoc; downloads: boolean; lines?: number }) {
+export function ReaderAnswer({ doc, lines = 6 }: { doc: ReaderDoc; lines?: number }) {
   const [whole, setWhole] = useState(false)
   const findings = reviewAnswer(doc.answer)
   const file = answerFile(doc)
@@ -56,7 +56,7 @@ export function ReaderAnswer({ doc, downloads, lines = 6 }: { doc: ReaderDoc; do
       <Group justify="space-between" wrap="nowrap" gap={4} mih={22}>
         <Text size="xs" fw={700} c={doc.state === 'failed' ? 'red.4' : 'dimmed'} tt="uppercase"
           style={{ letterSpacing: 0.8 }}>{title}</Text>
-        {file && <RawButtons file={file} label="final output" download={downloads} />}
+        {file && <RawButtons file={file} label="final output" />}
       </Group>
       {doc.state === 'failed' && doc.reason && <Text size="sm" fw={600}>{doc.reason[0].toUpperCase() + doc.reason.slice(1)}.</Text>}
       {doc.state === 'running' && !doc.answer && (
@@ -85,7 +85,7 @@ export function ReaderAnswer({ doc, downloads, lines = 6 }: { doc: ReaderDoc; do
 }
 
 /** The original prompt, one line until opened. */
-export function ReaderPrompt({ doc, downloads }: { doc: ReaderDoc; downloads: boolean }) {
+export function ReaderPrompt({ doc }: { doc: ReaderDoc }) {
   const [open, setOpen] = useState(false)
   const file = promptFile(doc)
   if (!file) return null
@@ -96,7 +96,7 @@ export function ReaderPrompt({ doc, downloads }: { doc: ReaderDoc; downloads: bo
         <Text size="xs" lineClamp={open ? undefined : 1} mt={2}
           style={{ whiteSpace: open ? 'pre-wrap' : undefined, overflowWrap: 'anywhere' }}>{file.text}</Text>
       </UnstyledButton>
-      <RawButtons file={file} label="original prompt" download={downloads} />
+      <RawButtons file={file} label="original prompt" />
     </Group>
   )
 }

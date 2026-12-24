@@ -1,7 +1,7 @@
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { server } from '../../test/mocks/server'
-import { renderWithProviders, screen, userEvent, waitFor } from '../../test/utils'
+import { renderWithProviders, screen } from '../../test/utils'
 import { otlpDocument, type FixtureSpan } from '../trace-viewer/traceFixtures'
 import { SessionTranscriptTrace } from './SessionTranscriptTrace'
 
@@ -27,7 +27,7 @@ function sessionSpans(content: boolean): FixtureSpan[] {
 }
 
 describe('SessionTranscriptTrace (GitHub #147)', () => {
-  it('reads the session trace without content, then refetches with content=true on request', async () => {
+  it('reads the session trace with its text and names the spans in words', async () => {
     const urls: URL[] = []
     server.use(
       http.get('/api/sessions/:id/transcript/trace', ({ request }) => {
@@ -38,16 +38,10 @@ describe('SessionTranscriptTrace (GitHub #147)', () => {
     )
     renderWithProviders(<SessionTranscriptTrace sessionId="s-1" />)
 
-    expect(await screen.findByRole('treeitem', { name: 'chat claude-sonnet-4-5' })).toBeInTheDocument()
+    expect(await screen.findAllByRole('treeitem')).toHaveLength(2)
     expect(screen.getByTestId('span-compaction')).toBeInTheDocument()
-    expect(urls).toHaveLength(1)
-    expect(urls[0].pathname).toBe('/api/sessions/s-1/transcript/trace')
-    expect(urls[0].searchParams.get('format')).toBe('otlp')
-    expect(urls[0].searchParams.has('content')).toBe(false)
-
-    await userEvent.click(screen.getByRole('switch', { name: /Show content/ }))
-    await waitFor(() => expect(urls).toHaveLength(2))
-    expect(urls[1].searchParams.get('content')).toBe('true')
+    expect(urls.map((u) => [u.pathname, u.searchParams.get('format'), u.searchParams.get('content')])).toEqual([['/api/sessions/s-1/transcript/trace', 'otlp', 'true']])
     expect(await screen.findByText('Fix the flaky test')).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: /Show content/ })).toBeNull()
   })
 })

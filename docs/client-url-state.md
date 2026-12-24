@@ -24,7 +24,7 @@ The helpers are in `client/src/shared/useUrlState.ts`: `useUrlFlag` (written `1`
 | | `span` | Trace tree: the selected span (its span id); an id the trace does not have selects the first span |
 | | `collapsed` | Trace tree and waterfall share a comma-separated list of collapsed parent span IDs. `all` collapses every parent. IDs after `all,` identify reopened parents. |
 | `/reviews/{id}/deck` | `#/N` | the deck slide (#221) |
-| `/reviews/{id}/executions/{e}/transcript` | `attempt`, `content=true` | the attempt and its content (#199) |
+| `/reviews/{id}/executions/{e}/transcript` | `attempt`, `step`, `view=tree` | the attempt, the open step, and the tree in place of the steps (#199) |
 | `/reviews` (runs list) | `status` | status chips, comma-separated |
 | | `humans=1`, `deep=1` | waiting on humans; round 3 or later |
 | | `model`, `repo`, `q` | model filter (comma-separated), repository, search text |

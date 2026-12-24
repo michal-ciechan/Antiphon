@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExecutionArtifactPart, ExecutionArtifactsDto, NodeExecutionDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
 import { oneShotReviewerSpans, otlpDocument } from '../../../trace-viewer/traceFixtures'
+import { createSeed } from '../../fake/seed'
 import { fakeReviewApi, forceReviewApiMode } from '../../reviewApi'
 import { NodeSidePanel } from './NodeSidePanel'
 
@@ -130,38 +131,48 @@ describe('Execution raw input and output (GH-61)', () => {
     }
   })
 
-  it('shows a one-shot execution transcript as a span tree, not JSON lines, and fetches content only on request (GitHub #147)', async () => {
+  it('shows a one-shot execution transcript as the transcript page does: the answer, the steps, and the tree on request (GitHub #147)', async () => {
+    const security = execution(reviewer, { itemKey: 'security', transport: 'OneShot' })
+    const run = vi.spyOn(fakeReviewApi, 'getRun').mockResolvedValue({ ...createSeed(Date.parse('2026-12-03T12:00:00Z')).runs[0], id: 'run-1', nodes: [security] })
     const trace = vi.spyOn(fakeReviewApi, 'getExecutionTrace').mockImplementation(async (_runId, executionId, { content }) =>
       otlpDocument(oneShotReviewerSpans(content, executionId)))
     const index = vi.spyOn(fakeReviewApi, 'listExecutionTranscripts')
     try {
-      renderPanel(reviewer, execution(reviewer, { itemKey: 'security', transport: 'OneShot' }))
+      renderPanel(reviewer, security)
       await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
 
       expect(screen.getByRole('tab', { name: 'Transcript' })).toHaveAttribute('aria-selected', 'true')
-      const tree = await screen.findByRole('tree', { name: 'Trace spans' })
-      expect(within(tree).getByRole('treeitem', { name: 'invoke_agent security' })).toBeInTheDocument()
-      expect(within(tree).getByRole('treeitem', { name: 'invoke_agent Explore' })).toHaveAttribute('aria-level', '4')
-      expect(within(within(tree).getByRole('treeitem', { name: 'execute_tool Bash' })).getByTestId('span-failed')).toBeInTheDocument()
-      expect(screen.getByTestId('trace-exit-code')).toHaveTextContent('exit 0')
+      expect(await screen.findByTestId('reader-answer')).toBeInTheDocument()
+      expect(screen.getByTestId('reader-steps')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Show transcript timeline' })).not.toBeInTheDocument()
       expect(index).not.toHaveBeenCalled()
-      expect(trace).toHaveBeenCalledTimes(1)
-      expect(trace).toHaveBeenLastCalledWith('run-1', 'review-execution', { content: false })
-      // GitHub #199: "Open full screen" opens the same tree full width in a new tab, at its own URL.
+      expect(trace.mock.calls).toEqual([['run-1', 'review-execution', { content: true }]])
+      // GitHub #199: "Open full screen" opens the same transcript full width in a new tab, at its own URL.
       const fullScreen = screen.getByRole('link', { name: 'Open full screen' })
       expect(fullScreen).toHaveAttribute('href', '/reviews/run-1/executions/review-execution/transcript')
       expect(fullScreen).toHaveAttribute('target', '_blank')
 
-      await userEvent.click(within(tree).getByRole('treeitem', { name: 'invoke_agent claude-cli' }))
-      expect(screen.getByTestId('no-content')).toHaveTextContent('Content is off')
-      await userEvent.click(screen.getByRole('switch', { name: /Show content/ }))
-      expect(trace).toHaveBeenLastCalledWith('run-1', 'review-execution', { content: true })
-      expect(await within(screen.getByTestId('trace-details')).findByText('Review the security of this change.')).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'Open full screen' })).toHaveAttribute('href', '/reviews/run-1/executions/review-execution/transcript?content=true')
+      await userEvent.click(screen.getByRole('radio', { name: 'Tree' }))
+      const tree = await screen.findByRole('tree', { name: 'Trace spans' })
+      expect(within(tree).getAllByTestId('span-failed').length).toBeGreaterThan(0)
+      expect(screen.getByTestId('trace-exit-code')).toHaveTextContent('exit 0')
+      expect(trace).toHaveBeenCalledTimes(1)
     } finally {
+      run.mockRestore()
       trace.mockRestore()
       index.mockRestore()
+    }
+  })
+
+  it('says why when the transcript cannot be shown, instead of loading for ever', async () => {
+    const run = vi.spyOn(fakeReviewApi, 'getRun').mockRejectedValue(new Error('The run could not be read.'))
+    try {
+      renderPanel(reviewer, execution(reviewer, { transport: 'OneShot' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Show raw input and output' }))
+      expect(await screen.findByText('Could not load the trace')).toBeInTheDocument()
+      expect(screen.queryByTestId('trace-loading')).toBeNull()
+    } finally {
+      run.mockRestore()
     }
   })
 

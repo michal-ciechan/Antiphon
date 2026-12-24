@@ -5,7 +5,7 @@ import type { ReaderDoc, ReaderStep } from './readerModel'
 import classes from './reader.module.css'
 
 /** Copy, and save as a file, one raw text. */
-export function RawButtons({ file, label, download }: { file: ReaderFile; label: string; download: boolean }) {
+export function RawButtons({ file, label, download = true }: { file: ReaderFile; label: string; download?: boolean }) {
   return (
     <Group gap={2} wrap="nowrap" style={{ flexShrink: 0 }}>
       <CopyButton value={file.text}>

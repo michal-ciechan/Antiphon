@@ -1,11 +1,8 @@
-/** In the order they are listed. Add an area with its first suggestion. */
-const AREAS = ['Replies', 'Transcripts', 'Evals'] as const
-export type Area = (typeof AREAS)[number]
-
 export interface Suggestion {
   /** Also the id code passes to useSuggestion. Letters, digits and hyphens. */
   id: string
-  area: Area
+  /** Groups the list. Areas are listed in the order of their files in `entries`. */
+  area: string
   title: string
   /** What the reviewer asked for, in their words or close to them. */
   asked: string
@@ -29,6 +26,5 @@ export interface Suggestion {
 const files = import.meta.glob<{ default: Suggestion[] }>('./entries/*.ts', { eager: true })
 
 export const SUGGESTIONS: Suggestion[] = Object.keys(files).sort().flatMap((k) => files[k].default)
-  .sort((a, b) => AREAS.indexOf(a.area) - AREAS.indexOf(b.area))
 export const suggestion = (id: string) => SUGGESTIONS.find((s) => s.id === id)
-export const areas = () => AREAS.filter((a) => SUGGESTIONS.some((s) => s.area === a))
+export const areas = () => [...new Set(SUGGESTIONS.map((s) => s.area))]

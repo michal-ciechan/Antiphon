@@ -1,7 +1,6 @@
 import { Box, Button, Checkbox, Group, Select, Stack, Text, TextInput, Textarea } from '@mantine/core'
 import { useState } from 'react'
 import type { FindingEventDto, InstructionScope, ReplyIntentDto, ReplyIntentOutcome, ReplyJudgementDto, ReplyReadingDto } from '../../../../api/reviewEngine'
-import { useSuggestion } from '../../../../shared/suggestions'
 import { INSTRUCTION_SCOPE_META, INSTRUCTION_SCOPES, INTENT_META, INTENT_OUTCOMES } from '../../reviewMeta'
 import { useCorrectReplyIntent } from '../../useReview'
 
@@ -127,7 +126,6 @@ function CorrectionForm({ runId, findingId, event, intent, onDone }: {
  */
 export function ReplyIntentLine({ runId, findingId, event }: { runId: string; findingId: string; event: FindingEventDto }) {
   const [editing, setEditing] = useState(false)
-  const both = useSuggestion('reply-second-reading')
   const intent = event.intent
   if (!intent) return null
   // A corrected reply keeps the readings on what the classifier said.
@@ -136,7 +134,7 @@ export function ReplyIntentLine({ runId, findingId, event }: { runId: string; fi
     <Box pl={24} data-testid="review-reply-intent">
       <Group gap={6} wrap="wrap">
         <Text size="xs" c={`${INTENT_META[intent.outcome].color}.4`} fw={600} data-testid="review-reply-intent-label">
-          Read as: {describeIntent(intent)}{both && option && !intent.classified ? ` (${spoken(option)})` : ''}
+          Read as: {describeIntent(intent)}{option && !intent.classified ? ` (${spoken(option)})` : ''}
         </Text>
         <Text size="xs" c="dimmed">
           ({sourceOf(intent)})
@@ -153,7 +151,7 @@ export function ReplyIntentLine({ runId, findingId, event }: { runId: string; fi
           {intent.note.replace(/`/g, '')}
         </Text>
       )}
-      {both && judgement?.escalated && <SecondReading judgement={judgement} />}
+      {judgement?.escalated && <SecondReading judgement={judgement} />}
       {intent.instruction && (
         <Text size="xs" c="gray.4" fs="italic" style={{ overflowWrap: 'anywhere' }}>
           Instruction: {intent.instruction}

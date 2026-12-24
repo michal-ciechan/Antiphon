@@ -10,7 +10,6 @@ export function OpenTranscriptLink({
   runId,
   executionId,
   attempt = null,
-  content = false,
   label = 'Open full screen',
 }: {
   runId: string
@@ -20,7 +19,7 @@ export function OpenTranscriptLink({
   return (
     <Button
       component="a"
-      href={transcriptPagePath(runId, executionId, { attempt, content })}
+      href={transcriptPagePath(runId, executionId, { attempt })}
       target="_blank"
       rel="noopener noreferrer"
       size="compact-xs"

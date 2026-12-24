@@ -101,12 +101,12 @@ describe('workflowNodeSelection model-call cache', () => {
     expect(selection.items.find((i) => i.kind === 'execution')!.link).toBe('/reviews/run-1/executions/exec-1/transcript')
   })
 
-  // GitHub #199: the transcript page tells an agent its ids, attempt and content state, and the trace route for that view.
+  // GitHub #199: the transcript page tells an agent its ids and attempt, and the trace route for that view.
   it('describes the transcript page with the trace route for its view', () => {
-    const context = executionTranscriptContribution({ runId: 'run-1', executionId: 'exec-1', execution: exec({ id: 'exec-1' }), attempt: 2, content: false, errors: [] })
+    const context = executionTranscriptContribution({ runId: 'run-1', executionId: 'exec-1', execution: exec({ id: 'exec-1' }), attempt: 2, errors: [] })
     expect(context.route).toBe('/reviews/:runId/executions/:executionId/transcript')
     expect(context.ids).toEqual({ runId: 'run-1', executionId: 'exec-1' })
-    expect(context.visible).toEqual({ attempt: 2, content: false })
+    expect(context.visible).toEqual({ attempt: 2 })
     expect(context.apiRoutes?.[0].path).toBe('/api/review-runs/run-1/executions/exec-1/trace?attempt=2&content=true')
     expect(context.links?.[0].href).toBe('/reviews/run-1/executions/exec-1/transcript?attempt=2')
   })

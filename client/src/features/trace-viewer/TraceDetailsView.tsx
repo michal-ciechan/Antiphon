@@ -10,9 +10,9 @@
  * for `antiphon.tool.diff`; an Events tab for prompts, turn ends, compaction and truncation events; the visible
  * truncation and content-omitted markers; a note when content is off.
  */
-import { Alert, Badge, Box, Code, CopyButton, ActionIcon, Group, ScrollArea, Stack, Table, Tabs, Text, Tooltip } from '@mantine/core'
+import { Alert, Badge, Box, Code, Group, ScrollArea, Stack, Table, Tabs, Text } from '@mantine/core'
 import { useState, type ReactNode } from 'react'
-import { TbAlertTriangle, TbCheck, TbCopy } from 'react-icons/tb'
+import { TbAlertTriangle } from 'react-icons/tb'
 import {
   attrText,
   cacheHitLabel,
@@ -33,25 +33,8 @@ import {
 import type { TranscriptEvent, TranscriptSpan } from './traceModel'
 import { RawButtons } from './RawButtons'
 import { rawFile } from './readerDownloads'
-import { useSuggestion } from '../../shared/suggestions'
 
 const PRE = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 12 } as const
-
-function CopyText({ text, label }: { text: string; label: string }) {
-  const downloads = useSuggestion('transcript-downloads')
-  if (downloads) return <RawButtons file={rawFile(label, text)} label={label} download />
-  return (
-    <CopyButton value={text}>
-      {({ copied, copy }) => (
-        <Tooltip label={copied ? 'Copied' : `Copy ${label}`}>
-          <ActionIcon size="sm" variant="subtle" aria-label={`Copy ${label}`} onClick={copy}>
-            {copied ? <TbCheck size={14} /> : <TbCopy size={14} />}
-          </ActionIcon>
-        </Tooltip>
-      )}
-    </CopyButton>
-  )
-}
 
 function TextBlock({ title, text, json }: { title: string; text: string; json?: boolean }) {
   const cut = TRUNCATION_MARKER.exec(text)
@@ -67,7 +50,7 @@ function TextBlock({ title, text, json }: { title: string; text: string; json?: 
             {Number(cut[1]).toLocaleString('en-US')} characters truncated
           </Badge>
         )}
-        <CopyText text={text} label={title.toLowerCase()} />
+        <RawButtons file={rawFile(title.toLowerCase(), text)} label={title.toLowerCase()} />
       </Group>
       <ScrollArea.Autosize mah={360} type="auto">
         <Code block style={PRE}>
@@ -176,7 +159,7 @@ function DiffTab({ span }: { span: TranscriptSpan }) {
         <Text size="xs" fw={600}>
           Diff
         </Text>
-        <CopyText text={diff} label="diff" />
+        <RawButtons file={rawFile('diff', diff)} label="diff" />
       </Group>
       <ScrollArea.Autosize mah={420} type="auto">
         <Code block style={PRE} data-testid="span-diff">
