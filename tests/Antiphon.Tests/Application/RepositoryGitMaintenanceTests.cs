@@ -10,6 +10,7 @@ using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Git;
 using Hangfire;
 using Hangfire.InMemory;
+using Hangfire.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
