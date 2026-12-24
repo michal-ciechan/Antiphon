@@ -99,6 +99,11 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_RemovedDispositionKeepsUnprovenHistory), "unreadable", 0.197, 0.197)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_RemovedDispositionKeepsUnprovenHistory), "broken identity", 0.209, 0.209)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_RemovedDispositionKeepsUnprovenHistory), "published", 0.232, 0.232)]
+    // CARD-2690 red witness, provisional until measured at the fix commit.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_ReleaseKeepsUnpublishedAutostash), "rebase", 1.0, 1.0)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_ReleaseKeepsUnpublishedAutostash), "merge", 1.0, 1.0)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_ReleaseKeepsUnpublishedAutostash), "published rebase", 1.0, 1.0)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_SlotStashSurvivesRelease), "single", 1.0, 1.0)]
     public void C0824_BudgetCoversMeasuredCase(string methodName, string caseName,
         double medianSeconds, double p95Seconds)
     {

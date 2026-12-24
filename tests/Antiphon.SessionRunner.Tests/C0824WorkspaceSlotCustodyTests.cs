@@ -912,6 +912,67 @@ public sealed class C0824WorkspaceSlotCustodyTests
         ScratchGit.Head(lease.Path).ShouldBe(commit);
     }
 
+    // CARD-2690. A rebase or merge stopped with a clean tree keeps the uncommitted work only in its autostash.
+    // Windows reset aborts (re-applying it) and then checks out --force; Linux quits it into the shared stash.
+    // The release keeps the slot while that autostash is not on origin, and names it.
+    [Test]
+    [Arguments("rebase")]
+    [Arguments("merge")]
+    [Arguments("published rebase")]
+    public async Task C2690_ReleaseKeepsUnpublishedAutostash(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var path = lease.Path;
+        var work = Path.Combine(path, "a.txt");
+        File.AppendAllText(work, "\nuncommitted c2690");
+        var rebase = shape != "merge";
+        var (exit, _, stderr) = rebase
+            ? GitExit(path, "rebase", "--autostash", "--exec", "exit 1", scratch.Base)
+            : GitExit(path, "merge", "--autostash", "-s", "ours", "--no-commit", scratch.ShaB);
+        var file = Path.Combine(GitDir(path), rebase ? "rebase-merge" : "", rebase ? "autostash" : "MERGE_AUTOSTASH");
+        File.Exists(file).ShouldBeTrue(exit + ": " + stderr);
+        var autostash = File.ReadAllText(file).Trim();
+        File.ReadAllText(work).ShouldNotContain("c2690");
+        Git(path, "status", "--porcelain").ShouldBeEmpty();
+        if (shape == "published rebase")
+            Git(path, "push", "origin", autostash + ":refs/heads/c2690-autostash");
+
+        var result = await Release(pool, lease, TaskA);
+        if (shape == "published rebase")
+        {
+            result.Outcome.ShouldBe("released", result.Detail);
+            pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+            return;
+        }
+        result.Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Path.ShouldBe(path);
+        entry.Reason.ShouldBe("unpushed");
+        entry.Error.ShouldContain(rebase ? "rebase-merge/autostash" : "MERGE_AUTOSTASH");
+        File.ReadAllText(file).Trim().ShouldBe(autostash);
+        Git(path, "stash", "list").ShouldBeEmpty();
+    }
+
+    // CARD-2690. A stash made in a slot lives in the shared repository's refs/stash, outside the slot:
+    // the reset never touches it, so the release proceeds and the stash stays.
+    [Test]
+    public async Task C2690_SlotStashSurvivesRelease(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        File.AppendAllText(Path.Combine(lease.Path, "a.txt"), "\nstashed c2690");
+        Git(lease.Path, "stash", "push", "-m", "c2690");
+        var stash = ScratchGit.RefSha(scratch.Clone, "refs/stash");
+
+        var result = await Release(pool, lease, TaskA);
+        result.Outcome.ShouldBe("released", result.Detail);
+        ScratchGit.RefSha(scratch.Clone, "refs/stash").ShouldBe(stash);
+        Git(scratch.Clone, "show", stash + ":a.txt").ShouldContain("stashed c2690");
+    }
+
     // CARD-2689 D-2. Pushed removes the directory, so it needs the same history proof as a release.
     [Test]
     [Arguments("malformed log")]
