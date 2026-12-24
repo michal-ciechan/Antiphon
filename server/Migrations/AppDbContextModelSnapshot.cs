@@ -10802,6 +10802,9 @@ namespace Antiphon.Server.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("Harm")
+                        .HasColumnType("text");
+
                     b.Property<string>("HostAnchorJson")
                         .HasColumnType("jsonb");
 

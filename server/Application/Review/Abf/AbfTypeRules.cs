@@ -156,7 +156,10 @@ internal static class AbfTypeRules
             record.Typed.TryGetValue("lines", out var lines) && lines is AbfLineRange range ? range : null,
             record.TypedValue<string>("suggestion"),
             record.Line,
-            record.TypedValue<string>("recommendation"));
+            record.TypedValue<string>("recommendation"))
+        {
+            Harm = record.TypedValue<string>("harm") is { } harm && !string.IsNullOrWhiteSpace(harm) ? harm.Trim() : null,
+        };
     }
 
     private static void DecisionRequest(AbfDocument document)

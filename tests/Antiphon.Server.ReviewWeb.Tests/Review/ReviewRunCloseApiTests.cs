@@ -185,7 +185,7 @@ public class ReviewRunCloseApiTests(ReviewRunCloseApiTests.Factory factory)
         foreach (var iteration in new[] { 1, 2 })
             factory.Reviewer.Script(number, iteration, MixedGroup,
                 new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Incomplete flush",
-                    "The release runs while the save's flush is still pending."));
+                    "The release runs while the save's flush is still pending.") { Harm = "Two people can save over each other." });
 
         using var deadline = new CancellationTokenSource(StepTimeout);
         var ct = deadline.Token;
@@ -242,6 +242,11 @@ public class ReviewRunCloseApiTests(ReviewRunCloseApiTests.Factory factory)
             while (reviewed.GetProperty("status").GetString() is "Queued" or "Running");
             reviewed.GetProperty("stoppedRound").ValueKind.ShouldBe(JsonValueKind.Null, "the next round ends the note");
             reviewed.GetProperty("openFindings").GetInt32().ShouldBe(1);
+            // GitHub #375: the harm and the code fault come apart; the body everything else reads holds both.
+            var finding = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings", ct)).GetProperty("items")[0];
+            (finding.GetProperty("harm").GetString(), finding.GetProperty("fault").GetString(), finding.GetProperty("body").GetString()).ShouldBe((
+                "Two people can save over each other.", "The release runs while the save's flush is still pending.",
+                "Two people can save over each other.\n\nThe release runs while the save's flush is still pending."));
             reviewed.GetProperty("nodes").EnumerateArray().ShouldContain(n => n.GetProperty("nodeId").GetString() == "delta"
                 && n.GetProperty("iteration").GetInt32() == 2 && n.GetProperty("summary").GetString()!.Contains("full review"), "a stopped round reviewed nothing");
 

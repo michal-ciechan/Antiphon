@@ -9,7 +9,6 @@ import type {
   ReviewShadowFindingDto,
 } from '../../../../api/reviewEngine'
 import { ago, seededFinding, seededFindings } from '../runStorySeed'
-import type { ExplainedFinding } from './dispute'
 
 /** Findings of payments-api#612 and #618 in the states a person answers them in, for the finding stories. */
 
@@ -218,7 +217,7 @@ export const SHADOW_CHECKS: ReviewShadowCheckDto[] = [
   { iteration: 3, group: 'shadow-api', checkId: 'LEARN-0012', status: 'unverified', detail: 'The reviewer ran out of turns' },
 ]
 
-/** What goes wrong and what in the code causes it, apart. The server sends one text today, so only these stories have both. */
+/** What goes wrong and what in the code causes it, apart. */
 const EXPLAINED: Record<string, { harm: string; fault: string }> = {
   F1: {
     harm: "Merchant B gets Merchant A's refund id and amount back, and **B's refund never runs**. "
@@ -240,10 +239,10 @@ const EXPLAINED: Record<string, { harm: string; fault: string }> = {
   },
 }
 
-export const explained = <T extends ReviewFindingDto>(f: T): T & ExplainedFinding => ({ ...f, ...EXPLAINED[f.key] })
+export const explained = <T extends ReviewFindingDto>(f: T): T => ({ ...f, ...EXPLAINED[f.key] })
 
 /** Every finding of payments-api#612, with the lock race disputed twice by the author and the version bump disputed once. */
-export const REFUND_FINDINGS: ExplainedFinding[] = seededFindings(612).map((f) =>
+export const REFUND_FINDINGS: ReviewFindingDto[] = seededFindings(612).map((f) =>
   explained(f.key === 'F3' ? DISPUTED : f.key === 'F5' ? {
     ...f,
     status: 'Disputed',

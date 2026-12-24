@@ -4834,6 +4834,8 @@ public sealed partial class ReviewService(
         ReviewFindingFixCheckDto? fixCheck = null)
     {
         var placement = ReviewFindingPlacementView.Describe(f, policy, verification, proxied, noDiff);
+        var fault = f.Harm is { Length: > 0 } opening && f.Body.TrimStart().StartsWith(opening, StringComparison.Ordinal)
+            ? f.Body.TrimStart()[opening.Length..].Trim() : "";
         return new(
             f.Id, f.RunId, f.Key, f.CheckId, f.CheckWhy, f.Severity, f.Flags, f.BypassesRoundBar, f.Confidence, f.FilePath,
             f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
@@ -4846,6 +4848,8 @@ public sealed partial class ReviewService(
             }).ToList())
         {
             SyncIssue = f.Events.OrderByDescending(e => e.CreatedAt).Select(SyncIssueOf).FirstOrDefault(i => i is not null && i.Operation is not null),
+            Harm = fault.Length > 0 ? f.Harm : null,
+            Fault = fault.Length > 0 ? fault : null,
             Verification = verification,
             VerifierFacts = f.VerifierFacts,
             PlacedBy = f.PlacedBy,

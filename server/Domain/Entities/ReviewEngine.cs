@@ -745,6 +745,10 @@ public sealed class ReviewFinding
     public string Anchor { get; set; } = "";
     public string Title { get; set; } = "";
     public string Body { get; set; } = "";
+
+    /// <summary>GitHub #375: the opening part of <see cref="Body"/> that says what goes wrong for people; null when the reviewer gave one text.</summary>
+    public string? Harm { get; set; }
+
     public string? Suggestion { get; set; }
 
     /// <summary>A unified-diff hunk around the anchor at the reviewed head.</summary>

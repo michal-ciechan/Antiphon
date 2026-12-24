@@ -20,8 +20,10 @@ public static class AbfTemplates
         file: <repo-relative path, / separators>
         anchor: <one line of code copied verbatim from that file at the reviewed head>
         title: <one line>
+        --- harm
+        <optional: what goes wrong for the people using this, in one or two plain sentences, no code>
         --- body
-        <what is wrong, why, and what breaks; markdown allowed>
+        <what is wrong in the code and why; do not repeat the harm; without `--- harm`, also what breaks; markdown allowed>
         --- recommendation
         <optional: what to change, in one or two sentences>
         --- suggestion
@@ -37,7 +39,7 @@ public static class AbfTemplates
         body: <one line overall note>
         === end
 
-        Rules: number findings F1, F2, ...; omit `--- recommendation` and `--- suggestion` when you have none; every assigned check gets exactly one
+        Rules: number findings F1, F2, ...; omit `--- harm`, `--- recommendation` and `--- suggestion` when you have none; every assigned check gets exactly one
         row in `checks` (`finding` names the finding ids, comma-separated); `context` and `summary` are optional. No findings
         is a valid answer: then `checks` lists every check as pass, n/a or unverified.
         """;

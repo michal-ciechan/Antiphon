@@ -1127,7 +1127,11 @@ public sealed class ScriptedDecisions : IDecisionModel
 
 /// <summary>A finding a scripted reviewer reports.</summary>
 public sealed record ScriptedFinding(string Check, string Severity, double Confidence, string File, string Anchor, string Title, string Body,
-    string? Suggestion = null);
+    string? Suggestion = null)
+{
+    /// <summary>GitHub #375: the finding's separate <c>harm</c> text.</summary>
+    public string? Harm { get; init; }
+}
 
 /// <summary>
 /// The reviewer agents: a scripted review-findings/1 document per PR, round and group (a group with no
@@ -1249,6 +1253,7 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
                 .Append("file: ").Append(f.File).Append('\n')
                 .Append("anchor: ").Append(f.Anchor).Append('\n')
                 .Append("title: ").Append(f.Title).Append('\n')
+                .Append(f.Harm is null ? "" : $"harm: {f.Harm}\n")
                 .Append("body: ").Append(f.Body).Append('\n');
             if (f.Suggestion is { } suggestion)
                 text.Append("suggestion: ").Append(suggestion).Append('\n');

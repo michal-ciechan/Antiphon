@@ -1,7 +1,7 @@
 import { Badge, Box, Button, Group, Paper, Stack, Text, Textarea, Tooltip } from '@mantine/core'
 import { useState } from 'react'
 import { TbBulb, TbLock, TbLockOpen, TbTool, TbX } from 'react-icons/tb'
-import type { FindingEventDto, ReasonCategory, ReviewSubjectDto } from '../../../../api/reviewEngine'
+import type { FindingEventDto, ReasonCategory, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
 import { useSuggestion } from '../../../../shared/suggestions'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { CheckLink } from '../../checks/CheckLink'
@@ -10,7 +10,7 @@ import { SectionLabel } from '../../components/SectionLabel'
 import { REASON_META } from '../../reviewMeta'
 import { fmtAgo } from '../../reviewFormat'
 import type { Draft } from './drafts'
-import { twoSides, type ExplainedFinding } from './dispute'
+import { twoSides } from './dispute'
 import classes from './Findings.module.css'
 import { isBlocker, isBlocking, type RowRuling, type Ruling } from './rulings'
 
@@ -46,7 +46,7 @@ function Side({ label, color, points, first, login, now }: {
 }
 
 /** After a person wins: the rule that would have kept Antiphon quiet, ready to suggest. */
-function SuggestRule({ finding, because }: { finding: ExplainedFinding; because: string }) {
+function SuggestRule({ finding, because }: { finding: ReviewFindingDto; because: string }) {
   const [text, setText] = useState(`Do not raise this when: ${because}`)
   const [sent, setSent] = useState(false)
   return (
@@ -77,7 +77,7 @@ function SuggestRule({ finding, because }: { finding: ExplainedFinding; because:
  * A disagreement as two columns, what Antiphon says and what the person says, and who may settle it and the two rulings. `ruling` feeds the decision on the left; without it a ruling is drafted as a reply.
  */
 export function DisputeSides({ finding: f, claim, subject, draft, onDraft, ruling, isAuthor, now }: {
-  finding: ExplainedFinding
+  finding: ReviewFindingDto
   /** Antiphon's reason, when the page does not already show it just above. */
   claim?: string | null
   subject: ReviewSubjectDto

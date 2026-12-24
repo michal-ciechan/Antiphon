@@ -1224,6 +1224,10 @@ export interface ReviewFindingReactionsDto {
 }
 
 export interface ReviewFindingDto {
+  /** GitHub #375: what goes wrong for people; absent when the finding has one text, `body` */
+  harm?: string | null
+  /** GitHub #375: the rest of `body`, what is wrong in the code; only with `harm` */
+  fault?: string | null
   /** GitHub #335: null until a reaction was seen */
   reactions?: ReviewFindingReactionsDto | null
   verification?: ReviewVerification | null

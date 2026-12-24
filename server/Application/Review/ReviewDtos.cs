@@ -793,6 +793,12 @@ public sealed record ReviewFindingDto(
     string? ExternalThreadUrl,
     IReadOnlyList<FindingEventDto> Events)
 {
+    /// <summary>GitHub #375: what goes wrong for people; null when the finding has one text, <c>Body</c>.</summary>
+    public string? Harm { get; init; }
+
+    /// <summary>GitHub #375: the rest of <c>Body</c>, what is wrong in the code; null without <see cref="Harm"/>.</summary>
+    public string? Fault { get; init; }
+
     public Execution.ReviewVerification? Verification { get; init; }
 
     /// <summary>GitHub #155: the verifier's facts score as stored on the finding; null when the verifier did not score it.</summary>

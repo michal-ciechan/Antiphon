@@ -17,6 +17,19 @@ public sealed record AbfFinding(
     string? Recommendation = null)
 {
     public bool Unprompted => Check.Equals("none", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #375: what goes wrong for people, apart from <see cref="Body"/>; null when the reviewer gave one text.</summary>
+    public string? Harm { get; init; }
+
+    /// <summary>The whole text a finding is stored and posted with: the harm, the body, then the recommendation (GitHub #72).</summary>
+    public string FullText
+    {
+        get
+        {
+            var text = Harm is null || Body.TrimStart().StartsWith(Harm, StringComparison.Ordinal) ? Body : Harm + "\n\n" + Body.TrimStart();
+            return string.IsNullOrWhiteSpace(Recommendation) ? text : text.TrimEnd() + "\n\n**Recommendation:** " + Recommendation.Trim();
+        }
+    }
 }
 
 /// <summary>A <c>checks</c> row. <see cref="FindingIds"/> is the detail list when the status is <c>finding</c>.</summary>
