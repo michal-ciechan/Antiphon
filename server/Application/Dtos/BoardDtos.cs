@@ -289,8 +289,12 @@ public sealed record SetCardOwnerRequest(string? OwnerLogin);
 /// caller would find out later, or never. The measured accidents were all scripted moves; the UI,
 /// which asks first and warns in the dialog, passes true.
 /// </param>
+/// <param name="MovedBy">
+/// GitHub #376: the mover's own name, for an agent or a script. Recorded as self-reported, and ignored when the
+/// caller is signed in: the history then names the signed-in person.
+/// </param>
 public sealed record MoveCardRequest(
-    Guid BoardColumnId, Guid ConcurrencyToken, string? Reason = null, bool Spawn = false);
+    Guid BoardColumnId, Guid ConcurrencyToken, string? Reason = null, bool Spawn = false, string? MovedBy = null);
 
 /// <summary>
 /// What a move DID, not just what the card looks like afterwards.
@@ -342,8 +346,7 @@ public sealed record ReopenCardResult(
 /// </param>
 /// <param name="Title">Null means unchanged. Same for every other content field.</param>
 /// <param name="EditedBy">
-/// Self-reported author (agent name, "operator"). The server has no principals, so this is honest
-/// free text and must never be presented as an authenticated actor.
+/// Self-reported author (agent name, "operator"): free text, ignored when the caller is signed in.
 /// </param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateCardContentRequest(
@@ -458,6 +461,8 @@ public sealed record CardRevisionDto(
     DateTime? CompletedAt = null,
     string? Alias = null)
 {
+    /// <summary>GitHub #376: how <see cref="EditedBy"/> is known. Null on older rows: treat the name as self-reported.</summary>
+    public CardActorKind? EditedByKind { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? EstimateDays { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]

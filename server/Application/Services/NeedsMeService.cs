@@ -70,7 +70,8 @@ public sealed class NeedsMeService(
             ?? throw new ValidationException(nameof(request.BoardColumnId), "The card's previous column is not recorded; pick the column it moves to.");
         var answer = request.Answer.Trim();
         var result = await cards.MoveAsync(cardId,
-            new MoveCardRequest(column, card.ConcurrencyToken, $"Decided by {viewer.Login}: {answer}"), ct);
+            new MoveCardRequest(column, card.ConcurrencyToken, $"Decided by {viewer.Login}: {answer}", MovedBy: viewer.Login), ct,
+            viewer.SignedInActor);
         return result.Card;
     }
 

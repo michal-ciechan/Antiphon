@@ -19,7 +19,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Update="slow-tests-allowlist*.txt" CopyToOutputDirectory="PreserveNewest" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/Phase9DispatcherStore.cs" Link="TestHelpers/Phase9DispatcherStore.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />

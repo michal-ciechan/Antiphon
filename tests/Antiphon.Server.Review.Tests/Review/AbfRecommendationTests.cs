@@ -20,6 +20,8 @@ public class AbfRecommendationTests
             file: src/Lease.cs
             anchor: finally { _lock.Release(); }
             title: Released before the save
+            --- harm
+            Two people can save over each other.
             --- body
             The lease is released early.
             --- recommendation
@@ -41,5 +43,12 @@ public class AbfRecommendationTests
         var findings = ReviewFindingsDocument.From(document).ShouldNotBeNull().Findings;
         findings[0].Recommendation.ShouldBe("Release it after SaveChanges completes.");
         findings[1].Recommendation.ShouldBeNull();
+
+        // GitHub #375: the harm opens the text everything else reads; a body that already says it is not doubled.
+        findings[0].Harm.ShouldBe("Two people can save over each other.");
+        findings[0].FullText.ShouldBe("Two people can save over each other.\n\nThe lease is released early.\n\n**Recommendation:** Release it after SaveChanges completes.");
+        (findings[0] with { Body = "Two people can save over each other. The lease is released early.", Recommendation = null }).FullText
+            .ShouldBe("Two people can save over each other. The lease is released early.");
+        (findings[1].Harm, findings[1].FullText).ShouldBe((null, "Set after the release."));
     }
 }

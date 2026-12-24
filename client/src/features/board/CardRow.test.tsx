@@ -300,6 +300,22 @@ describe('archiving from the card actions menu', () => {
     expect(await screen.findByText(/Stop the session first/)).toBeInTheDocument()
   })
 
+  // GitHub #379
+  it('leaves the focus in the dialog, and gives it back to the menu button afterwards', async () => {
+    renderRow(ARCHIVED)
+    const button = screen.getByLabelText('Actions for CARD-0041')
+    const focused = vi.fn()
+    await userEvent.click(button)
+    button.addEventListener('focus', focused)
+    await userEvent.click(await screen.findByTestId('unarchive-card'))
+    const reason = await screen.findByLabelText(/^Reason/)
+    await userEvent.type(reason, 'archived by mistake', { delay: 5 })
+    expect(reason).toHaveValue('archived by mistake')
+    expect(focused).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(button).toHaveFocus())
+  })
+
   it('unarchives with its own reason', async () => {
     const unarchiveSpy = vi.fn()
     server.use(http.post('/api/cards/card-1/unarchive', async ({ request }) => {

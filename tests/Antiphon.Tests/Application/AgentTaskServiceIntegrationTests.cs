@@ -361,7 +361,7 @@ public class AgentTaskServiceIntegrationTests
         // in the dispatcher.
         using var workspace = new TempWorkspace(gitRepository: false);
         await using var db = CreateContext();
-        var service = CreateService(db);
+        var service = CreateService(db, workspace: RealGit());
 
         var ex = await Should.ThrowAsync<ValidationException>(
             () => service.CreateAsync(
@@ -718,8 +718,7 @@ public class AgentTaskServiceIntegrationTests
         eligible.Count.ShouldBe(10);
 
         using var workspace = new TempWorkspace();
-        using var repo = new ScratchGitRepo("card0407-s1-roles");
-        await repo.CommitFileAsync("README.md", "base\n");
+        using var repo = new TempWorkspace();
         var created = new List<Guid>();
         try
         {
@@ -1399,7 +1398,7 @@ public class AgentTaskServiceIntegrationTests
         await repo.CommitFileAsync("README.md", "base\n");
 
         await using var db = CreateContext();
-        var created = await CreateService(db).CreateAsync(
+        var created = await CreateService(db, workspace: RealGit()).CreateAsync(
             NewRequest("own the upgrade", kind: AgentTaskKind.Orchestrator),
             ManualCaller(repo.Path),
             CancellationToken.None);
@@ -1453,7 +1452,7 @@ public class AgentTaskServiceIntegrationTests
         }
 
         await using var db = CreateContext();
-        var created = await CreateService(db).CreateAsync(
+        var created = await CreateService(db, workspace: RealGit()).CreateAsync(
             NewRequest("write the docs half"),
             new AgentTaskService.Caller(parent, Guid.NewGuid(), repo.Path),
             CancellationToken.None);
@@ -1498,8 +1497,7 @@ public class AgentTaskServiceIntegrationTests
     [Test]
     public async Task a_follow_up_on_a_retired_agent_degrades_to_a_fresh_delegate_with_inherited_context()
     {
-        using var workspace = new ScratchGitRepo("c644-retired-shared");
-        await workspace.CommitFileAsync("README.md", "base\n");
+        using var workspace = new TempWorkspace();
         var prior = await SeedTaskAsync(
             AgentTaskKind.Worker, workspace.Path, status: AgentTaskStatus.Succeeded,
             result: "Changed the service and committed abc123.");
@@ -1661,8 +1659,7 @@ public class AgentTaskServiceIntegrationTests
     [Test]
     public async Task a_follow_up_on_a_task_that_never_ran_degrades_to_a_fresh_delegate()
     {
-        using var workspace = new ScratchGitRepo("c644-never-ran");
-        await workspace.CommitFileAsync("README.md", "base\n");
+        using var workspace = new TempWorkspace();
         var prior = await SeedTaskAsync(
             AgentTaskKind.Worker, workspace.Path, status: AgentTaskStatus.Failed,
             result: "The launch failed before a delegate started.");
@@ -2405,11 +2402,18 @@ public class AgentTaskServiceIntegrationTests
         return task;
     }
 
+    // Most of this class only needs a checkout to exist. Workspaces have unique paths, so tests share one fake.
+    private static readonly FakeRepoToplevel Git = new();
+
+    /// <summary>The production resolver, for the tests whose outcome is git's own answer about the directory.</summary>
+    private static DelegationWorkspaceResolver RealGit() => new(NullLogger<DelegationWorkspaceResolver>.Instance);
+
     private static AgentTaskService CreateService(
         AppDbContext db,
         IReadOnlyList<string>? allowedRoots = null,
         RecordingSessionStopper? stopper = null,
-        MockEventBus? eventBus = null)
+        MockEventBus? eventBus = null,
+        DelegationWorkspaceResolver? workspace = null)
     {
         var settings = new DelegationSettings
         {
@@ -2420,7 +2424,7 @@ public class AgentTaskServiceIntegrationTests
         };
         return new AgentTaskService(
             new AgentTaskStore(db),
-            new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+            workspace ?? Git.CreateResolver(),
             Options.Create(settings),
             eventBus ?? new MockEventBus(),
             // CARD-0691 D-3: the default stopper ends the session like the real one, so a pool row
@@ -2434,13 +2438,13 @@ public class AgentTaskServiceIntegrationTests
         new(TestDbFixture.CreateDbContextOptions(connectionString));
 
     /// <summary>
-    /// A real directory. The default is a scratch git repository so an omitted workspace, which
-    /// has been Worktree since CARD-0644, has a toplevel to branch. Pass gitRepository: false
+    /// A real directory. By default <see cref="Git"/> reports it as a checkout so an omitted workspace,
+    /// which has been Worktree since CARD-0644, has a toplevel to branch. Pass gitRepository: false
     /// only when the test is about a directory that is not a repository.
     /// </summary>
     private sealed class TempWorkspace : IDisposable
     {
-        private readonly ScratchGitRepo? _repo;
+        private readonly FakeRepoToplevel.Checkout? _checkout;
 
         public string Path { get; }
 
@@ -2448,8 +2452,8 @@ public class AgentTaskServiceIntegrationTests
         {
             if (gitRepository)
             {
-                _repo = new ScratchGitRepo("antiphon-task-test");
-                Path = _repo.Path;
+                _checkout = Git.CreateCheckout("antiphon-task-test");
+                Path = _checkout.Path;
             }
             else
             {
@@ -2459,9 +2463,9 @@ public class AgentTaskServiceIntegrationTests
 
         public void Dispose()
         {
-            if (_repo is not null)
+            if (_checkout is not null)
             {
-                _repo.Dispose();
+                _checkout.Dispose();
                 return;
             }
 

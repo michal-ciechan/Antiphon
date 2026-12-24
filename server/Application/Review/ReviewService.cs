@@ -266,7 +266,8 @@ public sealed partial class ReviewService(
         var iteration = run.Iterations.MaxBy(i => i.Iteration)?.Iteration;
         var live = await ReadLiveExecutionsAsync(IsExecuting(run) ? run.Nodes.Where(n => n.Iteration == iteration) : [], includeUsage: true, ct);
         var paused = (await PausesAsync([run], ct)).GetValueOrDefault(run.Id);
-        var detail = ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others, paused);
+        var detail = ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others, paused,
+            await UsualRoundSecondsAsync(run, ct));
         await SetQueueAsync([detail], ct);
         await SetIgnoresAsync([detail], ct);
         return detail;
@@ -2981,7 +2982,13 @@ public sealed partial class ReviewService(
     }
 
     /// <summary>A re-review returns the commit approval check to pending. The prior approving review remains on the code host.</summary>
-    private async Task WithdrawApprovalAsync(ReviewRun run, string who, CancellationToken ct)
+    private Task WithdrawApprovalAsync(ReviewRun run, string who, CancellationToken ct) =>
+        SetApprovalPendingAsync(run, $"Re-review requested by {who}", ct);
+
+    private Task SetApprovalPendingAsync(ReviewRun run, string description, CancellationToken ct) =>
+        SetPendingAsync(run, Execution.ReviewWalk.ApprovalStatusContext, description, ct);
+
+    private async Task SetPendingAsync(ReviewRun run, string context, string description, CancellationToken ct)
     {
         if (run.Subject.Host != ReviewHost.GitHub || run.DryRun || run.Subject.HeadSha.Length == 0)
             return;
@@ -2993,7 +3000,7 @@ public sealed partial class ReviewService(
             // The run link Publish posts (GH-59): an absent or invalid base posts no link.
             var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
             await binding.Host.SetCommitStatusAsync(binding.Target, run.Subject.HeadSha,
-                new CodeHostCommitStatus(Execution.ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, $"Re-review requested by {who}", link), ct);
+                new CodeHostCommitStatus(context, CodeHostStatusState.Pending, description, link), ct);
         }
         catch (CodeHostException)
         {
@@ -4351,13 +4358,17 @@ public sealed partial class ReviewService(
     {
         if (gate.Status == ReviewQueueItemStatus.Done)
             return "Already decided";
-        if (subject.RefusedAuthor.Length > 0 && string.Equals(viewer.Login, subject.RefusedAuthor, StringComparison.OrdinalIgnoreCase))
-            return "You are the author";
-        if (hasDecisions && subject.PermissionRefusal is { } refusal)
+        if (RefusedViewerReason(hasDecisions ? subject : subject with { PermissionRefusal = null }) is { } refusal)
             return refusal;
         // TODO(review-engine trust): deciders must also be at or above the gate's trust threshold (design 11.9, 11.10).
         return hasDecisions ? null : "This gate's decisions are not supported yet";
     }
+
+    /// <summary>Why this viewer may not decide on the subject at all: its author, or no permission on the repo.</summary>
+    private string? RefusedViewerReason(GateSubject subject) =>
+        subject.RefusedAuthor.Length > 0 && string.Equals(viewer.Login, subject.RefusedAuthor, StringComparison.OrdinalIgnoreCase)
+            ? "You are the author"
+            : subject.PermissionRefusal;
 
     // ---- KPIs ----
 
@@ -4639,7 +4650,8 @@ public sealed partial class ReviewService(
 
     private ReviewRunDetailDto ToDetail(
         ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing, GateSubject gateSubject,
-        IReadOnlyDictionary<Guid, LiveExecution> live, int foundByOthers, ReviewRunPauseDto? paused)
+        IReadOnlyDictionary<Guid, LiveExecution> live, int foundByOthers, ReviewRunPauseDto? paused,
+        int? usualRoundSeconds)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
         var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow), ActiveExecutions(live.Values),
@@ -4688,6 +4700,10 @@ public sealed partial class ReviewService(
             PolicyHash = run.PolicyHash,
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
             FoundByOthers = foundByOthers,
+            UsualRoundSeconds = usualRoundSeconds,
+            StoppedRound = StoppedRound(run),
+            SmallPushLines = run.Subject.PrNumber is null ? null
+                : ReviewEarlierApproval.Limit(PolicyFor(run).ForRepo(run.Subject.Repo).Policy.SmallPushLines),
             Existing = existing,
             Categories = run.Categories,
             WorkflowRevisionId = run.WorkflowRevisionId,
@@ -4697,7 +4713,10 @@ public sealed partial class ReviewService(
             Nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.StartedAt ?? DateTime.MaxValue).ThenBy(n => n.NodeId, StringComparer.Ordinal)
                 .ThenBy(n => n.ItemKey, StringComparer.Ordinal)
                 .Select(n => live.GetValueOrDefault(n.Id)?.Execution ?? ToDto(n)).ToList(),
-            Gates = run.Gates.OrderBy(g => g.OpenedAt).Select(g => ToDto(g, gateSubject, workflow)).ToList(),
+            Gates = run.Gates.OrderBy(g => g.OpenedAt).Select(g => ToDto(g, gateSubject, workflow) with
+            {
+                CanUndo = RefusedViewerReason(gateSubject) is null && CannotUndoReason(run, g) is null,
+            }).ToList(),
             // GitHub #201: the reviewer calls' turns and tool calls, called out at the run's effective CostTurnsWarnAt.
             ReviewerActivity = ReviewReviewerActivityDto.From(Execution.ReviewReviewerActivity.From(run),
                 Execution.ReviewCostDisplay.TurnsWarnAtOf(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), run.Id),
@@ -4803,6 +4822,9 @@ public sealed partial class ReviewService(
         {
             ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
             HostApproval = ReviewHostApproval.Read(g.HostApprovalJson),
+            EarlierApproval = ReviewEarlierApproval.Read(g.EarlierApprovalJson),
+            UndoneAt = g.UndoneAt,
+            UndoneBy = g.UndoneBy,
         };
     }
 
@@ -4815,6 +4837,8 @@ public sealed partial class ReviewService(
         ReviewFindingFixCheckDto? fixCheck = null)
     {
         var placement = ReviewFindingPlacementView.Describe(f, policy, verification, proxied, noDiff);
+        var fault = f.Harm is { Length: > 0 } opening && f.Body.TrimStart().StartsWith(opening, StringComparison.Ordinal)
+            ? f.Body.TrimStart()[opening.Length..].Trim() : "";
         return new(
             f.Id, f.RunId, f.Key, f.CheckId, f.CheckWhy, f.Severity, f.Flags, f.BypassesRoundBar, f.Confidence, f.FilePath,
             f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
@@ -4827,6 +4851,9 @@ public sealed partial class ReviewService(
             }).ToList())
         {
             SyncIssue = f.Events.OrderByDescending(e => e.CreatedAt).Select(SyncIssueOf).FirstOrDefault(i => i is not null && i.Operation is not null),
+            AuthorMaySettle = policy is null ? null : ReviewDisputes.AuthorMaySettle(f, policy.Disputes),
+            Harm = fault.Length > 0 ? f.Harm : null,
+            Fault = fault.Length > 0 ? fault : null,
             Verification = verification,
             VerifierFacts = f.VerifierFacts,
             PlacedBy = f.PlacedBy,

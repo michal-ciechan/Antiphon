@@ -48,6 +48,11 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/AttentionServiceFixture.cs" Link="TestHelpers/AttentionServiceFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LandReceiptFixture.cs" Link="TestHelpers/LandReceiptFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ReceiptForwardingRunnerClient.cs" Link="TestHelpers/ReceiptForwardingRunnerClient.cs" />
+    <!-- The landing harnesses here build on these three. They stay in Antiphon.Tests because the runner temp sweep registry
+         names that path as the producer of its antiphon-c448 family. -->
+    <Compile Include="../Antiphon.Tests/TestHelpers/LandingGitFixture.cs" Link="TestHelpers/LandingGitFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LandingFixtureGitInProcess.cs" Link="TestHelpers/LandingFixtureGitInProcess.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LandingEvidence.cs" Link="TestHelpers/LandingEvidence.cs" />
     <Compile Include="../Antiphon.Tests/ApiKeys/ApiKeyStoreTests.FakeApiKeyProtector.cs" Link="ApiKeys/FakeApiKeyProtector.cs" />
   </ItemGroup>
 </Project>

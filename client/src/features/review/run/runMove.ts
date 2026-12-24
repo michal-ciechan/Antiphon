@@ -99,7 +99,11 @@ export function movesOf(run: ReviewRunDetailDto, viewer: Viewer, now: number, br
         since: run.iterations.at(-1)?.startedAt ?? run.startedAt })
       break
     case 'AwaitingFixes':
-      if (!due) moves.push(authorMove(`Fix or answer ${plural(run.openFindings, 'finding')}${blockersText(run)}.`, waited))
+      if (run.stoppedRound) {
+        const { round, by, at, reason } = run.stoppedRound
+        moves.push({ by: 'stopped', who: 'Stopped', since: at,
+          text: `${by} stopped round ${round}${reason ? `: “${reason}”` : ''}. Its changes are reviewed with the next push, or when somebody asks for another round.` })
+      } else if (!due) moves.push(authorMove(`Fix or answer ${plural(run.openFindings, 'finding')}${blockersText(run)}.`, waited))
       break
     case 'AwaitingChecks':
       moves.push({ by: 'checks', who: 'CI', text: `The review is clean. ${checksText(run)}`, since: waited })
@@ -171,7 +175,7 @@ export function journeyOf(run: ReviewRunDetailDto): Step[] {
   const reviewing = status === 'Queued' || status === 'Running'
   const approved = status === 'Approved' || status === 'AwaitingMerge' || status === 'Merged'
   const deciding = !!gate && decisionIsDue(run, gate)
-  const decided = run.gates.some((g) => g.status === 'Done' && g.decision === 'Approve')
+  const decided = run.gates.some((g) => g.status === 'Done' && g.decision === 'Approve' && !g.undoneAt)
   const checks = run.checks
   const over = status === 'Merged' || status === 'Closed' || status === 'SkippedBudget'
   const rounds = plural(run.round, 'round')

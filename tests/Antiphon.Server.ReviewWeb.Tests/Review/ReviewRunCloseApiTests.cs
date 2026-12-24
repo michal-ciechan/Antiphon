@@ -170,6 +170,98 @@ public class ReviewRunCloseApiTests(ReviewRunCloseApiTests.Factory factory)
         }
     }
 
+    /// <summary>
+    /// GitHub #373: stopping a round keeps the review open. The held walk loses the run, nothing is posted, and a requested round reviews the
+    /// same changes in full; its time is then the repository's usual round.
+    /// </summary>
+    [Test]
+    public async Task Stopping_a_round_keeps_the_review_open_and_the_next_round_reviews_the_same_changes()
+    {
+        const int number = 802;
+        var pr = factory.Host.Open(number, "Stop while reviewing", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
+        foreach (var iteration in new[] { 1, 2 })
+            factory.Reviewer.Script(number, iteration, MixedGroup,
+                new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Incomplete flush",
+                    "The release runs while the save's flush is still pending.") { Harm = "Two people can save over each other." });
+
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.Reviewer.BeforeRun = async (_, token) =>
+        {
+            held.TrySetResult();
+            await release.Task.WaitAsync(token);
+        };
+        using var client = factory.CreateClient();
+        try
+        {
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = Repo, prNumber = number }, ct);
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(ct));
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+            await held.Task.WaitAsync(ct);
+
+            using var response = await client.PostAsJsonAsync($"/api/review-runs/{id}/stop-round", new { reason = "wrong branch" }, ct);
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+            var stopped = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+            stopped.GetProperty("status").GetString().ShouldBe("AwaitingFixes");
+            var note = stopped.GetProperty("stoppedRound");
+            (note.GetProperty("round").GetInt32(), note.GetProperty("by").GetString(), note.GetProperty("reason").GetString()).ShouldBe((1, "ops", "wrong branch"));
+            using var twice = await client.PostAsJsonAsync($"/api/review-runs/{id}/stop-round", new { }, ct);
+            twice.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await twice.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString().ShouldBe("review_round_not_running");
+
+            // The held reviewer answers; its walk no longer owns the run.
+            release.TrySetResult();
+            for (var pass = 0; pass < 3; pass++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), ct);
+                (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}", ct)).GetProperty("status").GetString().ShouldBe("AwaitingFixes");
+            }
+            pr.Status("antiphon/review", HeadSha).ShouldNotBeNull().Description.ShouldBe("Round 1 stopped by ops");
+            await using (var check = factory.Services.CreateAsyncScope())
+            {
+                var nodes = await check.ServiceProvider.GetRequiredService<AppDbContext>().ReviewNodeExecutions.AsNoTracking().Where(n => n.RunId == id).ToListAsync(ct);
+                nodes.ShouldNotContain(n => n.NodeId == "publish", "nothing of the stopped round is posted");
+                nodes.ShouldNotContain(n => n.Status == ReviewNodeStatus.Pending || n.Status == ReviewNodeStatus.Running);
+                nodes.Single(n => n.Status == ReviewNodeStatus.Waiting).NodeId.ShouldBe("await-fixes");
+                nodes.Single(n => n.NodeId == "review-round-stop").Summary.ShouldBe("Round 1 stopped by ops: wrong branch");
+            }
+
+            using var again = await client.PostAsJsonAsync($"/api/review-runs/{id}/rounds", new { }, ct);
+            again.StatusCode.ShouldBe(HttpStatusCode.OK, await again.Content.ReadAsStringAsync(ct));
+            JsonElement reviewed;
+            do
+            {
+                await Task.Delay(100, ct);
+                reviewed = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}", ct);
+            }
+            while (reviewed.GetProperty("status").GetString() is "Queued" or "Running");
+            reviewed.GetProperty("stoppedRound").ValueKind.ShouldBe(JsonValueKind.Null, "the next round ends the note");
+            reviewed.GetProperty("openFindings").GetInt32().ShouldBe(1);
+            // GitHub #375: the harm and the code fault come apart; the body everything else reads holds both.
+            var finding = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings", ct)).GetProperty("items")[0];
+            (finding.GetProperty("harm").GetString(), finding.GetProperty("fault").GetString(), finding.GetProperty("body").GetString()).ShouldBe((
+                "Two people can save over each other.", "The release runs while the save's flush is still pending.",
+                "Two people can save over each other.\n\nThe release runs while the save's flush is still pending."));
+            reviewed.GetProperty("nodes").EnumerateArray().ShouldContain(n => n.GetProperty("nodeId").GetString() == "delta"
+                && n.GetProperty("iteration").GetInt32() == 2 && n.GetProperty("summary").GetString()!.Contains("full review"), "a stopped round reviewed nothing");
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IReviewServiceStore>();
+            (await store.RecentRoundSecondsAsync(Guid.NewGuid(), ReviewHost.GitHub, Repo, ct)).ShouldHaveSingleItem().ShouldBeGreaterThan(0);
+            (await store.RecentRoundSecondsAsync(id, ReviewHost.GitHub, Repo, ct)).ShouldBeEmpty("a run is not its own past");
+        }
+        finally
+        {
+            release.TrySetResult();
+            factory.Reviewer.BeforeRun = null;
+        }
+    }
+
     /// <summary>The real host with the code host, decision model, reviewers and verifier scripted.</summary>
     public sealed class Factory : AntiphonWebAppFactory
     {

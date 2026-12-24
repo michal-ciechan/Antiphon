@@ -23,8 +23,6 @@
   <ItemGroup>
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/RecordingLogger.cs" Link="TestHelpers/RecordingLogger.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/ScratchGitRepo.cs" Link="TestHelpers/ScratchGitRepo.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/C1514Support.cs" Link="TestHelpers/C1514Support.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryReviewStore.cs" Link="TestHelpers/Ports/InMemoryReviewStore.cs" />
     <Compile Include="../Antiphon.Tests/Review/ReviewEndToEndFakes.cs" Link="Review/ReviewEndToEndFakes.cs" />

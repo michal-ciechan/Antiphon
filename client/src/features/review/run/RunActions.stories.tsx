@@ -4,6 +4,7 @@ import { userEvent, within } from 'storybook/test'
 import type { DryRunWriteDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { status, type StubRoutes } from '../../../stories/support/stubApi'
 import { CloseRunModal } from './CloseRunModal'
+import { StopRoundModal } from './StopRoundModal'
 import { PromoteDryRunModal } from './PromoteDryRunModal'
 import { PublishDryRunModal } from './PublishDryRunModal'
 import { RequestRoundModal } from './RequestRoundModal'
@@ -44,6 +45,7 @@ export const RequestRoundRefused: Story = {
 }
 
 /** Close the run, with an optional reason. */
+export const StopRound: Story = { render: () => storyFrame(<StopRoundModal run={refunds} opened onClose={noop} onCloseRun={noop} />) }
 export const CloseRun: Story = { render: () => storyFrame(<CloseRunModal runId={refunds.id} opened onClose={noop} />) }
 
 /** Too late: it was merged in the meantime. */

@@ -13,6 +13,9 @@ namespace Antiphon.Server.Application.Review.Learn;
 /// <summary>GitHub #191: <c>POST /api/review-learn/runs</c>: learn from the signals of one finding, of one repo, or (an administrator) of every repo.</summary>
 public sealed record ReviewLearnRunRequest(Guid? FindingId = null, string? Repo = null);
 
+/// <summary>GitHub #372: a rule a person wrote on a finding: when the check should stay quiet.</summary>
+public sealed record ReviewLearnSuggestionRequest(Guid FindingId, string? Text);
+
 /// <summary>GitHub #191: one learn proposal as the API shows it.</summary>
 public sealed record ReviewLearnProposalDto(Guid Id, Guid LearnRunId, string Trigger, string Status, string Kind, ReviewHost Host, string Repo,
     IReadOnlyList<string> Repos, string LayerKind)
@@ -113,7 +116,7 @@ public sealed record ReviewLearnRunDto(Guid LearnRunId, string Trigger, int Sign
 /// (teams) is proposed again on the team (org) layer. The new proposals are opened as one pull request per layer through the code host,
 /// as change by prompt (#181) opens its own, and wait there for the A/B eval gate (#192, status <c>awaiting-eval</c>).
 /// </summary>
-public sealed class ReviewLearnService(
+public sealed partial class ReviewLearnService(
     IReviewLearnStore store,
     IUnitOfWork work,
     IReviewStore runs,
@@ -128,6 +131,9 @@ public sealed class ReviewLearnService(
 {
     public const string Scheduled = "scheduled";
     public const string OnDemand = "on-demand";
+
+    /// <summary>GitHub #372: the trigger of a rule a person wrote on a finding.</summary>
+    public const string Suggested = "suggested";
 
     /// <summary>What one group's change is checked against: the newest run of its signals, and the layers a run of its repo would read now.</summary>
     private sealed record LearnContext(ReviewRun Run, ReviewConfigPreviewRequest Preview, ReviewEffectiveConfigDto View, ReviewFinalPromptInputs Inputs);
@@ -154,11 +160,62 @@ public sealed class ReviewLearnService(
             throw new ForbiddenException("A learn pass over every repo needs a review policy administrator; name a findingId or a repo.",
                 "review_learn_forbidden");
 
+        RequireLayers();
+        return await LearnAsync(OnDemand, request.FindingId, repo, ct);
+    }
+
+    private void RequireLayers()
+    {
         if (!settings.Value.Layers.IsConfigured)
             throw new BadRequestException("A learn proposal is written as a file on a layer bundle (GitHub #174, #176), which a run reads only with "
                 + "Review:Layers configured; set Review:Layers:RepoBundle: true to read the repo's .antiphon/review.", "review_layers_not_configured");
-        return await LearnAsync(OnDemand, request.FindingId, repo, ct);
     }
+
+    /// <summary>
+    /// GitHub #372: <c>POST /api/review-learn/suggestions</c>: a rule a person wrote on a finding whose dispute they settled, as a suggested change to
+    /// the finding's check in the run's repo. No model is asked. It is checked against the layers as if merged, like any proposal, and only a person
+    /// merges it. The same rule suggested again returns the one that is still open.
+    /// </summary>
+    public async Task<ReviewLearnProposalDto> SuggestAsync(ReviewLearnSuggestionRequest request, CancellationToken ct)
+    {
+        var rule = (request.Text ?? "").Trim();
+        if (rule.Length is 0 or > MaxSuggestionChars)
+            throw new BadRequestException($"A suggested rule needs a text of at most {MaxSuggestionChars} characters.", "review_rule_change_text");
+        var runId = await store.FindingRunIdAsync(request.FindingId, ct) ?? throw reads.NotFound("Review finding", request.FindingId);
+        await reads.RequireRunAsync(runId, viewer, ct);
+        RequireLayers();
+        var finding = (await store.FindingsByIdAsync([request.FindingId], ct))[request.FindingId];
+        var problems = new List<string>();
+        var context = await ContextAsync(runId, [], problems, ct)
+            ?? throw new ConflictException(problems.FirstOrDefault() ?? "The run of this finding could not be read.", "review_rule_change_state");
+        // The file says "Do not flag: " before it.
+        var text = RuleLead().Replace(rule, "$1 ");
+        var repo = context.Run.Subject.Repo;
+        var key = ReviewLearnProposals.NormalizedKey(ReviewLearnKinds.DoNotFlag, finding.CheckId, null, text);
+        var now = time.GetUtcNow().UtcDateTime;
+        if ((await store.TrackedPoolAsync([.. ReviewLearnStatuses.Open, ReviewLearnStatuses.Gated, ReviewLearnStatuses.Refused], ct)).FirstOrDefault(p =>
+                p.NormalizedKey == key && string.Equals(p.Repo, repo, StringComparison.OrdinalIgnoreCase)) is { } same)
+            return ReviewLearnProposalDto.From(same);
+
+        var signals = await store.RecentSignalsAsync(DateTime.UnixEpoch, request.FindingId, null, ct);
+        var proposal = New(Guid.NewGuid(), Suggested, repo, runId, ReviewLayerKinds.Repo, signals, now);
+        (proposal.Kind, proposal.CheckId, proposal.Host, proposal.Team, proposal.NormalizedKey) =
+            (ReviewLearnKinds.DoNotFlag, finding.CheckId, context.Run.Subject.Host, context.View.Team, key);
+        (proposal.Chain, proposal.PromptVersion) = (null, null);
+        proposal.Summary = Cap(rule, 1000);
+        proposal.Why = Cap($"{viewer.Login} suggested it on {finding.Key}: {finding.Title}", 4000);
+        await WriteAsync(proposal, new LearnChange(ReviewLearnKinds.DoNotFlag, text, null, null, null), context, signals, ct);
+        if (proposal.Status == ReviewLearnStatuses.Failed)
+            throw new BadRequestException(proposal.Problem ?? "The rule could not be written.", "review_rule_change_text");
+        store.AddProposal(proposal);
+        await work.SaveAsync(ct);
+        return ReviewLearnProposalDto.From(proposal);
+    }
+
+    public const int MaxSuggestionChars = 2000;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(?:do not|don't|never) (?:raise|flag) (?:this|it) (when|if)\b:?\s*", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex RuleLead();
 
     /// <summary><c>GET /api/review-learn/proposals</c>: the newest proposals (at most 100), for a repo (read access) or every repo (instance-wide access).</summary>
     public async Task<IReadOnlyList<ReviewLearnProposalDto>> ListAsync(string? repo, string? status, Guid? learnRunId, CancellationToken ct)
@@ -606,7 +663,8 @@ public sealed class ReviewLearnService(
     public const int MaxEditChars = 20_000;
 
     private static string? AutoMergeBlock(LearnContext context, ReviewEffectiveConfigDto after, ReviewLearnProposal proposal) =>
-        ReviewLearnProposals.AutoMergeBlock(context.Inputs.Guards, context.Inputs.Checks, after.PromptInputs?.Checks, proposal.CheckId, proposal.Target) is { } block
+        proposal.Trigger == Suggested ? $"Auto-merge never applies: {proposal.RequestedBy} suggested it, so a person accepts it."
+        : ReviewLearnProposals.AutoMergeBlock(context.Inputs.Guards, context.Inputs.Checks, after.PromptInputs?.Checks, proposal.CheckId, proposal.Target) is { } block
             ? Cap($"Auto-merge never applies: {block}", 1000) : null;
 
     /// <summary>

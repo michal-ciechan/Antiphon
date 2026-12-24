@@ -288,7 +288,11 @@ public sealed record FindingCandidate(
     string? Suggestion,
     IReadOnlyList<string> Flags,
     string? Hunk,
-    IReadOnlyList<string>? AlsoChecks = null);
+    IReadOnlyList<string>? AlsoChecks = null)
+{
+    /// <summary>GitHub #375: the part of <see cref="Body"/> that says what goes wrong for people; it opens the body.</summary>
+    public string? Harm { get; init; }
+}
 
 /// <summary>
 /// A candidate that collate or the verifier dropped, and why (GitHub #79): what the reviewer said (severity,
@@ -1189,12 +1193,9 @@ public static class ReviewReviewSteps
                 var candidate = new FindingCandidate("", group, finding.Check, severity, finding.Confidence, finding.File, location.Line,
                     finding.Lines?.End is { } end && end > location.Line ? end : null, location.InDiff, finding.Anchor.Trim(),
                     finding.Title is { Length: > 0 } title ? title : FirstLine(finding.Body),
-                    // GitHub #72: the reviewer's recommendation closes the body, so the PR comment and Antiphon show it.
-                    string.IsNullOrWhiteSpace(finding.Recommendation)
-                        ? finding.Body
-                        : finding.Body.TrimEnd() + "\n\n**Recommendation:** " + finding.Recommendation.Trim(),
+                    finding.FullText,
                     finding.Suggestion,
-                    finding.Flags.Select(f => f.ToLowerInvariant()).ToList(), location.Hunk);
+                    finding.Flags.Select(f => f.ToLowerInvariant()).ToList(), location.Hunk) { Harm = finding.Harm };
                 // CARD-2489 D-1: a blocker or bypass candidate is never dropped for another reviewer's twin, including their thread
                 // imported earlier as an open or deferred external finding (a Minor that never blocks): it is kept, also raised.
                 var keepsOverTwin = ReviewExternalTwins.KeepsOverTwin(candidate.Severity,
@@ -1517,12 +1518,9 @@ public static class ReviewReviewSteps
                     location = ReviewDiffAnchors.Locate(null, finding.File, finding.Anchor, text);
                 }
 
-                var body = string.IsNullOrWhiteSpace(finding.Recommendation)
-                    ? finding.Body
-                    : finding.Body.TrimEnd() + "\n\n**Recommendation:** " + finding.Recommendation.Trim();
                 findings.Add(new ShadowFinding(group, finding.Check, finding.Severity.ToLowerInvariant(), finding.Confidence, finding.File,
                     location?.Line, location?.InDiff ?? false, finding.Anchor.Trim(), finding.Title is { Length: > 0 } title ? title : FirstLine(finding.Body),
-                    body, finding.Suggestion, location is null ? "anchor not found at the reviewed head" : null));
+                    finding.FullText, finding.Suggestion, location is null ? "anchor not found at the reviewed head" : null));
             }
         }
 
@@ -1998,6 +1996,7 @@ public static class ReviewReviewSteps
                     Anchor = candidate.Anchor,
                     Title = Truncate(candidate.Title, 1000),
                     Body = candidate.Body,
+                    Harm = candidate.Harm,
                     Suggestion = candidate.Suggestion,
                     Hunk = candidate.Hunk,
                     Status = ReviewFindingStatus.Open,

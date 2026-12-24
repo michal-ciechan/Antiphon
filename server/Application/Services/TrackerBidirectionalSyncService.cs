@@ -223,7 +223,7 @@ public sealed class TrackerBidirectionalSyncService
             var card = issueRef.Card;
             var reason =
                 $"External tracker reopened; superseded local completion at {card.CompletedAt:o}";
-            CardRevisionLog.AppendReopen(card, landing, reason, TrackerActor, utcNow);
+            CardRevisionLog.AppendReopen(card, landing, reason, CardActor.System(TrackerActor), utcNow);
             card.BoardColumnId = landing.Id;
             card.BoardColumn = landing;
             card.Status = landing.CardStatus;
@@ -303,7 +303,7 @@ public sealed class TrackerBidirectionalSyncService
                 continue;
 
             CardRevisionLog.AppendMove(card, card.BoardColumnId, card.Status, column,
-                $"{issueRef.ExternalKey} is labelled {ahead} on the tracker", TrackerActor, utcNow);
+                $"{issueRef.ExternalKey} is labelled {ahead} on the tracker", CardActor.System(TrackerActor), utcNow);
             card.BoardColumnId = column.Id;
             card.BoardColumn = column;
             card.Status = column.CardStatus;

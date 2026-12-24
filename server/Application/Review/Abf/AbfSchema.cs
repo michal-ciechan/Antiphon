@@ -107,6 +107,7 @@ public static class AbfSchemas
             Typed("lines", AbfValueType.Lines),
             Text("suggestion"),
             Text("recommendation"),
+            Text("harm"),
         ]),
         new("checks", 1, 1, [],
         [

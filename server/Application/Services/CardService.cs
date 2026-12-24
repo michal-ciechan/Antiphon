@@ -496,7 +496,7 @@ public sealed class CardService : IScheduledCardActions
         return trimmed;
     }
 
-    public async Task<MoveCardResult> MoveAsync(Guid id, MoveCardRequest request, CancellationToken ct)
+    public async Task<MoveCardResult> MoveAsync(Guid id, MoveCardRequest request, CancellationToken ct, string? signedInAs = null)
     {
         ValidateMoveRequest(request);
 
@@ -521,7 +521,7 @@ public sealed class CardService : IScheduledCardActions
         // The dequeue below clears AssignedAgentId — capture it first so the completion
         // checkpoint still knows whose workspace to snapshot.
         var assignedAgentId = card.AssignedAgentId;
-        ApplyColumnMove(card, targetColumn, reason: request.Reason);
+        ApplyColumnMove(card, targetColumn, CardActor.Caller(signedInAs, request.MovedBy), reason: request.Reason);
         var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(_store.ReadOtherQueuedCardsAsync, card, UtcNow(), ct);
 
         // Hold/clear in the SAME write as the move. A tick between two saves can still claim
@@ -583,7 +583,7 @@ public sealed class CardService : IScheduledCardActions
     /// work already done is the case that motivated this (CARD-0026's known-wrong closing note).
     /// </summary>
     public async Task<CardDto> UpdateContentAsync(
-        Guid id, UpdateCardContentRequest request, CancellationToken ct)
+        Guid id, UpdateCardContentRequest request, CancellationToken ct, string? signedInAs = null)
     {
         ValidateUpdateContentRequest(request);
         using var fileLease = _cardFiles is null ? null : await _cardFiles.EnterCardAsync(id, ct);
@@ -598,7 +598,7 @@ public sealed class CardService : IScheduledCardActions
 
         var now = UtcNow();
         // Snapshot BEFORE the overwrite — the revision holds what is being superseded.
-        CardRevisionLog.AppendContentEdit(card, request.Reason, request.EditedBy, now);
+        CardRevisionLog.AppendContentEdit(card, request.Reason, CardActor.Caller(signedInAs, request.EditedBy), now);
 
         var cellChanged = (request.Importance is { } nextImportance && nextImportance != card.Importance)
             || (request.Urgency is { } nextUrgency && nextUrgency != card.Urgency);
@@ -659,7 +659,7 @@ public sealed class CardService : IScheduledCardActions
     /// Places a card relative to a neighbour or at the top/bottom of its current rank cell
     /// (CARD-0098). Dense-renumbers that cell; does not rotate neighbours' concurrency tokens.
     /// </summary>
-    public async Task<CardDto> PlaceAsync(Guid id, PlaceCardRequest request, CancellationToken ct)
+    public async Task<CardDto> PlaceAsync(Guid id, PlaceCardRequest request, CancellationToken ct, string? signedInAs = null)
     {
         ValidatePlaceRequest(request);
 
@@ -747,7 +747,7 @@ public sealed class CardService : IScheduledCardActions
             ? fact
             : $"{request.Reason.Trim()} ({fact})";
 
-        CardRevisionLog.AppendReorder(card, reason, request.EditedBy, now, axesChanged);
+        CardRevisionLog.AppendReorder(card, reason, CardActor.Caller(signedInAs, request.EditedBy), now, axesChanged);
         if (axesChanged)
             ApplyPlacementAxes(card, targetImportance, targetUrgency, now);
 
@@ -796,7 +796,7 @@ public sealed class CardService : IScheduledCardActions
     /// Human-rated card are skipped unless <see cref="ReorderBoardCardsRequest.OverrideHumanRatings"/>.
     /// </summary>
     public async Task<ReorderBoardCardsResult> ReorderBoardCardsAsync(
-        Guid boardId, ReorderBoardCardsRequest request, CancellationToken ct)
+        Guid boardId, ReorderBoardCardsRequest request, CancellationToken ct, string? signedInAs = null)
     {
         ValidateReorderBoardRequest(request);
 
@@ -879,7 +879,7 @@ public sealed class CardService : IScheduledCardActions
             CardRevisionLog.AppendReorder(
                 card,
                 $"{reason} (board order)",
-                request.EditedBy,
+                CardActor.Caller(signedInAs, request.EditedBy),
                 now,
                 willChangeAxes.Contains(card.Id));
             if (willChangeAxes.Contains(card.Id))
@@ -958,7 +958,7 @@ public sealed class CardService : IScheduledCardActions
         CardRevisionLog.AppendContentEdit(
             card,
             reason,
-            CardDiagnosisLabels.DiagnoseActor,
+            CardActor.System(CardDiagnosisLabels.DiagnoseActor),
             now);
         card.LabelsJson = labelsJson;
         card.UpdatedAt = now;
@@ -978,7 +978,7 @@ public sealed class CardService : IScheduledCardActions
     /// live session is the one genuinely destructive shape here, and unlike everything else on this
     /// card it cannot be undone by reading the history.
     /// </remarks>
-    public async Task<CardDto> ArchiveAsync(Guid id, ArchiveCardRequest request, CancellationToken ct)
+    public async Task<CardDto> ArchiveAsync(Guid id, ArchiveCardRequest request, CancellationToken ct, string? signedInAs = null)
     {
         ValidateArchiveRequest(request.Reason, nameof(request.Reason), request.ArchivedBy, nameof(request.ArchivedBy));
 
@@ -1007,11 +1007,12 @@ public sealed class CardService : IScheduledCardActions
         }
 
         var now = UtcNow();
+        var archiver = CardActor.Caller(signedInAs, request.ArchivedBy);
         CardRevisionLog.AppendArchiveChange(
-            card, CardRevisionKind.Archive, request.Reason, request.ArchivedBy, now);
+            card, CardRevisionKind.Archive, request.Reason, archiver, now);
         card.ArchivedAt = now;
         card.ArchivedReason = request.Reason.Trim();
-        card.ArchivedBy = string.IsNullOrWhiteSpace(request.ArchivedBy) ? null : request.ArchivedBy.Trim();
+        card.ArchivedBy = archiver.Name;
 
         var archived = await SaveArchiveChangeAsync(card, now, ct);
         if (_taskSettlement is not null && card.ArchivedAt is { } archivedAt)
@@ -1032,7 +1033,7 @@ public sealed class CardService : IScheduledCardActions
     }
 
     /// <summary>Undoes an archive. Mistakes in archiving need correcting too.</summary>
-    public async Task<CardDto> UnarchiveAsync(Guid id, UnarchiveCardRequest request, CancellationToken ct)
+    public async Task<CardDto> UnarchiveAsync(Guid id, UnarchiveCardRequest request, CancellationToken ct, string? signedInAs = null)
     {
         ValidateArchiveRequest(
             request.Reason, nameof(request.Reason), request.UnarchivedBy, nameof(request.UnarchivedBy));
@@ -1045,7 +1046,7 @@ public sealed class CardService : IScheduledCardActions
         // The Unarchive revision is why clearing these three fields is not a loss: the archive, its
         // reason and its undoing all stay readable in the history.
         CardRevisionLog.AppendArchiveChange(
-            card, CardRevisionKind.Unarchive, request.Reason, request.UnarchivedBy, now);
+            card, CardRevisionKind.Unarchive, request.Reason, CardActor.Caller(signedInAs, request.UnarchivedBy), now);
         card.ArchivedAt = null;
         card.ArchivedReason = null;
         card.ArchivedBy = null;
@@ -1059,7 +1060,7 @@ public sealed class CardService : IScheduledCardActions
     /// so a reopen is structurally incapable of spawning (CARD-0051's opt-in lives only in
     /// <see cref="MoveAsync"/>).
     /// </summary>
-    public async Task<ReopenCardResult> ReopenAsync(Guid id, ReopenCardRequest request, CancellationToken ct)
+    public async Task<ReopenCardResult> ReopenAsync(Guid id, ReopenCardRequest request, CancellationToken ct, string? signedInAs = null)
     {
         ValidateArchiveRequest(
             request.Reason, nameof(request.Reason), request.ReopenedBy, nameof(request.ReopenedBy));
@@ -1078,15 +1079,16 @@ public sealed class CardService : IScheduledCardActions
 
         var target = ResolveReopenTarget(card, request.BoardColumnId);
 
+        var reopener = CardActor.Caller(signedInAs, request.ReopenedBy);
         // Snapshot BEFORE ApplyColumnMove clears CompletedAt/TerminalReason on the non-terminal landing.
-        CardRevisionLog.AppendReopen(card, target, request.Reason, request.ReopenedBy, UtcNow());
+        CardRevisionLog.AppendReopen(card, target, request.Reason, reopener, UtcNow());
         ApplyColumnMove(
             card,
             target,
+            reopener,
             enforceStateMachine: false,
             recordRevision: false,
-            reason: request.Reason,
-            movedBy: request.ReopenedBy);
+            reason: request.Reason);
 
         // Same hole as a Spawn=false move: reopen cannot spawn (CARD-0054), so land in an
         // active column and the tick would otherwise pick the card up (CARD-0087).
@@ -1145,7 +1147,7 @@ public sealed class CardService : IScheduledCardActions
         var reason = $"Published implementation {acceptance.ImplementationTaskId:D}; C={acceptance.ReviewedSourceSha}; "
             + $"O={acceptance.OperationId:D}; L={acceptance.LandedSha}; Review={acceptance.ReviewEvidenceId:D}; "
             + $"acceptance revision {acceptance.Revision}. Companion={acceptance.CompanionObligationJson}; Mutation/PCs remain pending.";
-        ApplyColumnMove(card, done, reason: reason, movedBy: actor);
+        ApplyColumnMove(card, done, CardActor.System(actor), reason: reason);
         var move = card.Revisions.Single(r => r.RevisionNumber == card.RevisionCount);
         // Navigation-created revisions receive their key when EF starts tracking them.
         // Track explicitly before copying that key into the durable close receipt.
@@ -1250,7 +1252,7 @@ public sealed class CardService : IScheduledCardActions
             return false;
         }
 
-        ApplyColumnMove(card, targetColumn, enforceStateMachine: true, reason: reason, movedBy: movedBy);
+        ApplyColumnMove(card, targetColumn, CardActor.System(movedBy), enforceStateMachine: true, reason: reason);
         var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(_store.ReadOtherQueuedCardsAsync, card, UtcNow(), ct);
 
         // Hold in the SAME write as the move (CARD-0087): an automated landing in an active column
@@ -1297,7 +1299,7 @@ public sealed class CardService : IScheduledCardActions
             card.Status,
             card.BoardColumn,
             reason,
-            actor,
+            CardActor.System(actor),
             now);
         card.AutoDispatchHeldAt = null;
         card.UpdatedAt = now;
@@ -1420,7 +1422,7 @@ public sealed class CardService : IScheduledCardActions
     /// (CardRelationshipApiTests.Adding_a_blocker_leaves_the_blockers_token_and_revisions_untouched).
     /// </summary>
     public async Task<CardRelationshipDto> AddRelationshipAsync(
-        Guid id, AddCardRelationshipRequest request, CancellationToken ct)
+        Guid id, AddCardRelationshipRequest request, CancellationToken ct, string? signedInAs = null)
     {
         var errors = new Dictionary<string, string[]>();
         if (request.Kind is null || !RelationshipKindNames.Contains(request.Kind, StringComparer.Ordinal))
@@ -1482,7 +1484,7 @@ public sealed class CardService : IScheduledCardActions
         };
         _store.Add(row);
         CardRevisionLog.AppendRelationship(card, CardRevisionKind.RelationshipAdded, related.Id,
-            related.Identifier, kind, request.Reason, request.CreatedBy, now);
+            related.Identifier, kind, request.Reason, CardActor.Caller(signedInAs, request.CreatedBy), now);
         card.UpdatedAt = now;
         card.ConcurrencyToken = Guid.NewGuid();
         await SaveCardWriteAsync(card, ct);
@@ -1497,7 +1499,7 @@ public sealed class CardService : IScheduledCardActions
 
     /// <summary>CARD-0100. Removes one BlockedBy row this card owns and records it in the card's history.</summary>
     public async Task<CardDto> RemoveRelationshipAsync(
-        Guid id, Guid relationshipId, RemoveCardRelationshipRequest request, CancellationToken ct)
+        Guid id, Guid relationshipId, RemoveCardRelationshipRequest request, CancellationToken ct, string? signedInAs = null)
     {
         var errors = new Dictionary<string, string[]>();
         RequireWithinLimit(errors, "reason", request.Reason?.Trim(), MaxReasonLength);
@@ -1514,7 +1516,7 @@ public sealed class CardService : IScheduledCardActions
         var now = UtcNow();
         _store.Remove(row);
         CardRevisionLog.AppendRelationship(card, CardRevisionKind.RelationshipRemoved, row.RelatedCardId,
-            row.RelatedCard.Identifier, row.Kind, request.Reason, request.RemovedBy, now);
+            row.RelatedCard.Identifier, row.Kind, request.Reason, CardActor.Caller(signedInAs, request.RemovedBy), now);
         card.UpdatedAt = now;
         card.ConcurrencyToken = Guid.NewGuid();
         await SaveCardWriteAsync(card, ct);
@@ -1597,9 +1599,9 @@ public sealed class CardService : IScheduledCardActions
             ApplyColumnMove(
                 card,
                 activeColumn,
+                CardActor.System(SystemActor),
                 enforceStateMachine: false,
-                reason: "Moved into an active column to spawn an agent session.",
-                movedBy: SystemActor);
+                reason: "Moved into an active column to spawn an agent session.");
             await SaveCardWriteAsync(card, ct);
         }
         else if (hadHold)
@@ -1824,10 +1826,10 @@ public sealed class CardService : IScheduledCardActions
     private void ApplyColumnMove(
         Card card,
         BoardColumn targetColumn,
+        CardActor mover,
         bool enforceStateMachine = true,
         bool recordRevision = true,
-        string? reason = null,
-        string? movedBy = null)
+        string? reason = null)
     {
         if (card.BoardColumnId == targetColumn.Id)
             return;
@@ -1846,7 +1848,7 @@ public sealed class CardService : IScheduledCardActions
         if (recordRevision)
         {
             CardRevisionLog.AppendMove(
-                card, card.BoardColumnId, card.Status, targetColumn, reason, movedBy, now);
+                card, card.BoardColumnId, card.Status, targetColumn, reason, mover, now);
         }
         card.BoardColumnId = targetColumn.Id;
         card.BoardColumn = targetColumn;
@@ -2079,6 +2081,7 @@ public sealed class CardService : IScheduledCardActions
     {
         var errors = new Dictionary<string, string[]>();
         RequireWithinLimit(errors, nameof(request.Reason), request.Reason?.Trim(), MaxReasonLength);
+        RequireWithinLimit(errors, nameof(request.MovedBy), request.MovedBy?.Trim(), MaxActorLength);
         if (errors.Count > 0)
             throw new ValidationException(errors);
     }

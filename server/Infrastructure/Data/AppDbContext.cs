@@ -1618,6 +1618,7 @@ public partial class AppDbContext : DbContext
             // the card held, and a tighter column here would 500 on the close-out it records.
             entity.Property(r => r.TerminalReason).HasColumnType("text");
             entity.Property(r => r.EditedBy).HasMaxLength(200);
+            entity.Property(r => r.EditedByKind).HasConversion<string>().HasMaxLength(20);
             entity.Property(r => r.RelatedCardIdentifier).HasMaxLength(100);
             entity.Property(r => r.CreatedAt).IsRequired();
 

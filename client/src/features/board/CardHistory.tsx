@@ -107,9 +107,8 @@ function RevisionRow({ cardId, revision, columns }: { cardId: string; revision: 
       <Stack gap={4} mt={4}>
         {revision.reason && <Text size="sm">{revision.reason}</Text>}
         {revision.editedBy && (
-          // Self-reported by whoever made the change — the server has no principals, so this is
-          // never presented as an authenticated actor.
-          <Text size="xs" c="dimmed">by {revision.editedBy} (self-reported)</Text>
+          // Only a signed-in name was checked. Anything else says so.
+          <Text size="xs" c="dimmed">by {revision.editedBy}{actorNote(revision.editedByKind)}</Text>
         )}
         {revision.kind === 'ContentEdit' && <><Text size="xs">Card-file visibility was {revision.cardFileVisibility ?? 'unknown'}</Text>{revision.requiredPlatform && <Text size="xs" data-testid="revision-platform">Default task platform was {revision.requiredPlatform}</Text>}<SupersededContent revision={revision} /><PrivateNotesPanel key={`${cardId}:${revision.revisionNumber}`} cardId={cardId} revisionNumber={revision.revisionNumber} /></>}
         {revision.kind === 'Reorder' && <SupersededReorder revision={revision} />}
@@ -117,6 +116,11 @@ function RevisionRow({ cardId, revision, columns }: { cardId: string; revision: 
       </Stack>
     </Paper>
   )
+}
+
+function actorNote(kind: CardRevisionDto['editedByKind']): string {
+  if (kind === 'SignedIn') return ''
+  return kind === 'System' ? ' (automatic)' : ' (self-reported)'
 }
 
 /**

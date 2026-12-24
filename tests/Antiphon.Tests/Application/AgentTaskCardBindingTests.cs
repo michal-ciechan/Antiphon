@@ -34,7 +34,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-0040");
 
@@ -53,7 +53,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, callerBoard) = await SeedProjectBoardAsync(db);
         var (_, otherBoard) = await SeedProjectBoardAsync(db);
         var wanted = await SeedCardAsync(db, callerBoard.Id, "CARD-0007");
@@ -78,7 +78,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         await SeedProjectBoardAsync(db);
 
         var failure = await Should.ThrowAsync<ValidationException>(async () =>
@@ -98,7 +98,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-0083");
 
@@ -117,7 +117,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var first = await SeedCardAsync(db, board.Id, "CARD-0177");
         await SeedCardAsync(db, board.Id, "CARD-0178");
@@ -146,7 +146,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var reviewed = await SeedCardAsync(db, board.Id, "CARD-0164");
         var fresh = await SeedCardAsync(db, board.Id, "CARD-0165");
@@ -195,7 +195,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var unfinished = await SeedCardAsync(db, board.Id, "CARD-0168");
         var completed = await SeedCardAsync(db, board.Id, "CARD-0169");
@@ -240,7 +240,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-0166");
         for (var round = 1; round <= 3; round++)
@@ -277,7 +277,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-0168");
         var service = CreateService(db, workspace);
@@ -309,7 +309,7 @@ public class AgentTaskCardBindingTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var fault = new ReviewRoundQueryFault();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, fault));
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-0167");
 
@@ -338,7 +338,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-2152");
 
@@ -372,7 +372,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-2152");
 
@@ -400,7 +400,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, boardA) = await SeedProjectBoardAsync(db, name: "Antiphon");
         var (_, boardB) = await SeedProjectBoardAsync(db, name: "Gym Stat");
         var cardA = await SeedCardAsync(db, boardA.Id, "CARD-0005");
@@ -427,7 +427,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-0083");
         var token = Guid.NewGuid().ToString("N");
@@ -447,7 +447,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var parentCard = await SeedCardAsync(db, board.Id, "CARD-0083");
         var otherCard = await SeedCardAsync(db, board.Id, "CARD-0084");
@@ -468,7 +468,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-0033");
         var agent = await SeedAgentAsync(db, workspace.Path);
@@ -491,7 +491,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-0063");
         var conflicted = await SeedTaskAsync(db, workspace.Path, cardId: card.Id, worktree: true);
@@ -511,7 +511,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         await SeedCardAsync(db, board.Id, "CARD-0040");
 
@@ -536,7 +536,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
 
         var created = await CreateService(db, workspace).CreateAsync(
             Request(workspace.Path) with { Role = role, Title = "specialist furniture" },
@@ -557,7 +557,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var (_, board) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, board.Id, "CARD-0110");
 
@@ -580,7 +580,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var since = DateTime.UtcNow.AddDays(-7);
         var oldTerminal = TaskRow(AgentTaskStatus.Succeeded, since.AddDays(-1), since.AddDays(-1));
         var oldBlocked = TaskRow(AgentTaskStatus.Blocked, since.AddDays(-21), null);
@@ -601,7 +601,7 @@ public class AgentTaskCardBindingTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-card-bind");
+        using var workspace = new FakeRepoToplevel().CreateCheckout("antiphon-card-bind");
         var root = Guid.NewGuid();
         db.AgentTasks.AddRange(
             TaskRow(AgentTaskStatus.Working, DateTime.UtcNow, null, root, costUsd: 0.05m),
@@ -653,9 +653,9 @@ public class AgentTaskCardBindingTests
         };
     }
 
-    private static AgentTaskService CreateService(AppDbContext db, ScratchGitRepo workspace) => new(
+    private static AgentTaskService CreateService(AppDbContext db, FakeRepoToplevel.Checkout workspace) => new(
         new AgentTaskStore(db),
-        new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        workspace.CreateResolver(),
         Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] }),
         new MockEventBus(),
         new RecordingSessionStopper(),

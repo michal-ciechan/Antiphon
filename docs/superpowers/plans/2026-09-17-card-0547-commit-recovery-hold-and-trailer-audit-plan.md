@@ -517,7 +517,7 @@ Bodies read in full at `22f010a0` (line counts as inspected):
   carrying the report, byte-equal to the body, past the baseline); `TestScopeFactory` registers
   `AgentTaskService`, `AgentSessionRuntime`, `SessionMessageQueueService`, `GatedCommitService`
   through `AddDelegationWorktreeGraph`.
-- `tests/Antiphon.Tests/TestHelpers/RecordingGitWorkspaceService.cs` (55), `ScratchGitRepo.cs`
+- `tests/Antiphon.Tests.Support/TestHelpers/RecordingGitWorkspaceService.cs` (55), `ScratchGitRepo.cs`
   (115), `ThrowOnceSaveInterceptor.cs` (39), `RecordingSessionStopper.cs` (24),
   `DelegationTestServices.cs` (`AddDelegationWorktreeGraph`: `TryAddSingleton<GitWorkspaceService>(workspaceGit)`,
   `GatedCommitService`, `RepositoryMutationLease`), `AntiphonWebAppFactory.cs` (isolated cloned

@@ -355,7 +355,7 @@ public class AgentTaskAutoTitleTests
             services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton(Options.Create(_settings));
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
-            services.AddSingleton<DelegationWorkspaceResolver>();
+            services.AddSingleton(new FakeRepoToplevel().CreateResolver());
             services.AddSingleton<DiagnoseQueue>();
             services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();

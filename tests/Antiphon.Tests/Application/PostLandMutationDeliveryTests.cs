@@ -814,7 +814,7 @@ public sealed partial class PostLandMutationDeliveryTests
         }
         await h.AddSourceAsync();
         var ready = Path.Combine(h.Fixture.Root, "worker-ready.json");
-        var assembly = typeof(LandingSafetyHarness).Assembly.Location;
+        var assembly = typeof(PostLandMutationDeliveryWorker).Assembly.Location;
         using var worker = PostLandMutationDeliveryWorker.StartPublicationCommit(
             h.Schema.ConnectionString, h.Fixture.Root, h.Fixture.TaskId, "C14", ready, assembly);
         var stdout = worker.StandardOutput.ReadToEndAsync();

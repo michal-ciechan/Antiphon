@@ -284,6 +284,9 @@
     <Compile Remove="TestHelpers/AttentionServiceFixture.cs" />
     <Compile Remove="TestHelpers/LandReceiptFixture.cs" />
     <Compile Remove="TestHelpers/ReceiptForwardingRunnerClient.cs" />
+    <Compile Remove="TestHelpers/LandingGitFixture.cs" />
+    <Compile Remove="TestHelpers/LandingFixtureGitInProcess.cs" />
+    <Compile Remove="TestHelpers/LandingEvidence.cs" />
     <Compile Remove="TestHelpers/RequestedModelAliasSchema.cs" />
     <Compile Remove="TestHelpers/SharedStoreWarmup.cs" />
     <Compile Remove="TestHelpers/TestDbBakedImages.cs" />

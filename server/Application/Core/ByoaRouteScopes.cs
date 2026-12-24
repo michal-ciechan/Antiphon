@@ -79,6 +79,7 @@ public static class ByoaRouteScopes
 
         // Reviews.
         new("POST", "/api/review-gates/{id}/decision", ByoaScopes.ReviewsApprove),
+        new("POST", "/api/review-gates/{id}/undo", ByoaScopes.ReviewsApprove),
         new("POST", "/api/review-gates/{id}/assign", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-gates/{id}/pass", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs", ByoaScopes.ReviewsDryRun, Note: "The handler needs reviews.write unless dryRun is true."),
@@ -101,6 +102,7 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-prompt-changes/{id}/confirm", ByoaScopes.ReviewsWrite),
         // GitHub #191: a learn pass runs the learn agent, records proposals and opens pull requests, so it is a write; the list only reads.
         new("POST", "/api/review-learn/runs", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-learn/suggestions", ByoaScopes.ReviewsWrite),
         new("GET", "/api/review-learn/proposals", ByoaScopes.ReviewsRead),
         // GitHub #204: one proposal with its A/B table only reads; the backfill classifies replies (a decision call) and records learn signals,
         // so it is a write (and the handler needs a review policy administrator).
@@ -133,6 +135,7 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-runs/{id}/promote-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/reconcile", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/close", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-runs/{id}/stop-round", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/rounds", ByoaScopes.ReviewsWrite),
         // CARD-2540 (GitHub #297): pausing or resuming automatic rounds changes the PR's trigger override and comments on the PR.
         new("POST", "/api/review-runs/{id}/pause", ByoaScopes.ReviewsWrite),

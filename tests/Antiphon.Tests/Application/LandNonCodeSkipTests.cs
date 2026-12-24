@@ -2942,7 +2942,10 @@ public sealed class LandNonCodeSkipTests
             await SeedGraphAsync(builder);
             await builder.RequiredAsync(builder.Remote, "config", "--unset", "receive.unpackLimit");
             return new() { ["seed"] = builder.SeedSha };
-        }, cacheVersion: LandingGitFixture.TemplateCacheVersion + "|" + RealHeadTree.Value);
+        }, cacheVersion: LandingGitFixture.TemplateCacheVersion + "|" + SeederVersion + "|" + RealHeadTree.Value);
+
+    // The seeding code is in this assembly and the fixture is in the support library, so a change to either rebuilds.
+    private static string SeederVersion => typeof(LandNonCodeSkipTests).Assembly.ManifestModule.ModuleVersionId.ToString("N");
 
     private static readonly Lazy<string> RealHeadTree = new(() =>
     {

@@ -64,7 +64,7 @@ import {
   type ModelKey,
   type RunMeta,
 } from './seed'
-import { LAST_OPENED } from './runExtras'
+import { ABOUT, LAST_OPENED } from './runExtras'
 import { DEFAULT_WORKFLOW } from './workflowSeed'
 import { FAKE_STEP_CATALOGUE, fakeWorkflowNodePolicy, validateWorkflowGraph } from './validateWorkflow'
 
@@ -412,7 +412,9 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   /** A gate as the current viewer sees it. */
   function viewGate(run: ReviewRunDetailDto, gate: ReviewGateDto): ReviewGateDto {
     const reason = cannotDecide(run, gate, actor())
-    return { ...gate, viewerCanDecide: reason === null, viewerCannotDecideReason: reason }
+    const canUndo = gate.decision === 'Approve' && !gate.undoneAt && run.status === 'AwaitingMerge'
+      && actor().toLowerCase() !== run.subject.authorLogin.toLowerCase()
+    return { ...gate, viewerCanDecide: reason === null, viewerCannotDecideReason: reason, canUndo }
   }
 
   function viewRun(run: ReviewRunDetailDto): ReviewRunDetailDto {
@@ -907,6 +909,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
           parked.outcome = 'recheck'
         }
         run.botOnlyRounds = 0
+        run.stoppedRound = null
         run.status = 'Running'
         run.stage = 'Intake'
         run.waitingOn = 'Bot'
@@ -937,6 +940,11 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return viewRun(run)
       }),
 
+    runAbout: (runId) => respond(() => {
+      const { prNumber, headSha } = requireRun(runId).subject
+      return { headSha, current: true, lines: ABOUT[prNumber ?? 0] ?? [] }
+    }),
+
     recordVisit: (runId) => respond(() => ({ lastOpenedAt: LAST_OPENED[requireRun(runId).subject.prNumber ?? 0]?.(now()) ?? null })),
 
     // GitHub #344: per person, per pull request; the run itself does not change.
@@ -949,6 +957,27 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         ignores.set(key, ignore ? [...others, { login: me, displayName: null, at: isoNow() }] : others)
         emit(runId)
         return summaryOf(run)
+      }),
+
+    stopRound: (runId, request: CloseReviewRunRequest) =>
+      respond(() => {
+        const run = requireRun(runId)
+        if (run.status !== 'Queued' && run.status !== 'Running') throw problem(409, `Review run ${runId} is ${run.status}; no round is running.`, undefined, 'review_round_not_running')
+        const reason = request.reason?.trim() || null
+        const summary = `Round ${run.round} stopped by ${actor()}${reason ? `: ${reason}` : ''}`
+        for (const n of run.nodes.filter((x) => x.status === 'Pending' || x.status === 'Running')) {
+          n.status = 'Skipped'
+          n.completedAt = isoNow()
+          n.summary = summary
+        }
+        run.nodes.push(exec('await-fixes', currentIteration(run), 'Waiting', { summary }))
+        run.stoppedRound = { round: run.round, by: actor(), at: isoNow(), reason }
+        run.status = 'AwaitingFixes'
+        run.stage = 'AwaitingFixes'
+        run.waitingOn = 'Author'
+        touch(run)
+        emit(runId)
+        return viewRun(run)
       }),
 
     closeRun: (runId, request: CloseReviewRunRequest) =>
@@ -1268,6 +1297,24 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         throw problem(409, 'The requested gate is missing or has changed.')
       return api.decideGate(gateId, { decision: 'AnotherRound', steerPrompt })
     },
+
+    undoGate: (gateId) =>
+      respond(() => {
+        const { run, gate } = findGate(gateId)
+        if (gate.decision !== 'Approve' || gate.undoneAt || run.status !== 'AwaitingMerge') throw problem(409, 'The pull request is already merged.')
+        gate.undoneAt = isoNow()
+        gate.undoneBy = actor()
+        for (const node of run.nodes.filter((n) => n.status === 'Waiting')) node.status = 'Skipped'
+        run.gates.push({ ...gate, id: `${gate.id}-again`, status: 'Assigned', openedAt: isoNow(), decision: null, decidedAt: null, decidedBy: null,
+          undoneAt: null, undoneBy: null })
+        run.nodes.push(exec(FAKE_GATE_NODE[gate.kind] ?? 'human-review', currentIteration(run), 'Waiting', { summary: 'waiting for a decision again' }))
+        run.status = 'AtGate'
+        run.stage = 'HumanGate'
+        run.waitingOn = 'Humans'
+        touch(run)
+        emit(run.id)
+        return viewRun(run)
+      }),
 
     decideGate: (gateId, request: GateDecisionRequest) =>
       respond(() => {

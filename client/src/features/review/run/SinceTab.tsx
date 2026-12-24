@@ -9,11 +9,10 @@ import {
 import { Link } from 'react-router'
 import type { ReviewFindingDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { UserAvatar } from '../../../shared/people/UserAvatar'
-import { useSuggestion } from '../../../shared/suggestions'
 import { SectionLabel } from '../components/SectionLabel'
 import { fmtAgo } from '../reviewFormat'
 import { FINDING_STATUS_META, SEVERITY_META } from '../reviewMeta'
-import { extrasOf } from './runExtras'
+import { useRunAbout } from '../useReview'
 import { newsOf, roundAt, stillOpen, type News, type NewsKind } from './sinceModel'
 
 const ICON: Record<NewsKind, { icon: ReactNode; color: string }> = {
@@ -87,9 +86,8 @@ function Block({ title, narrow, startOpen, children }: { title: ReactNode; narro
 }
 
 function About({ run, narrow }: { run: ReviewRunDetailDto; narrow: boolean }) {
-  // The server does not write these lines yet. A line nobody can check is not shown.
-  const unbuilt = useSuggestion('waits-for-server')
-  const lines = (unbuilt ? (extrasOf(run).about ?? []) : []).filter((l) => l.source.url)
+  const about = useRunAbout(run.id, run.subject.headSha).data
+  const lines = about?.lines ?? []
   if (lines.length === 0) return null
   return (
     <Block narrow={narrow} startOpen
@@ -98,7 +96,7 @@ function About({ run, narrow }: { run: ReviewRunDetailDto; narrow: boolean }) {
       <Stack gap={6}>
         {lines.map((l) => (
           <Text key={l.text} size="sm" lh={1.45}>
-            {l.text}{' '}
+            <Title text={l.text} />{' '}
             <Anchor href={l.source.url} target="_blank" rel="noopener noreferrer" size="xs" ff="monospace"
               style={{ overflowWrap: 'anywhere' }}>{l.source.label}</Anchor>
           </Text>
@@ -106,7 +104,7 @@ function About({ run, narrow }: { run: ReviewRunDetailDto; narrow: boolean }) {
         <Group gap={12}>
           <Anchor component={Link} to={runPath(run.id, 'tab=deck')}
             size="xs"><TbPresentation size={12} style={{ verticalAlign: -2 }} /> See it as slides</Anchor>
-          <Text size="xs" c="dimmed">Written by a model</Text>
+          <Text size="xs" c="dimmed">Written by a model{about?.current ? '' : `, before the latest push (${about?.headSha?.slice(0, 7)})`}</Text>
         </Group>
       </Stack>
     </Block>

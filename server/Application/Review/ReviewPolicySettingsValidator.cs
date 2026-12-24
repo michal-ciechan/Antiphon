@@ -73,6 +73,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         problems.AddRange(ReviewChecksWait.Problems(root, options.WaitForChecks, options.ChecksTimeoutMinutes, options.RequiredChecks, options.IgnoreChecks));
         problems.AddRange(ReviewChecksWait.WatchProblems(root, options.WatchOnFailure));
         problems.AddRange(ReviewHostApproval.Problems(root, options.AcceptHostApproval));
+        problems.AddRange(ReviewEarlierApproval.Problems(root, options.SmallPushLines));
         problems.AddRange(ReviewGateApprovalReview.Problems(root, options.GateApprovePostsReview));
         problems.AddRange(QueueFilterProblems($"{root}:QueueFilters", options.QueueFilters));
         problems.AddRange(QueueSectionProblems($"{root}:QueueSections", options.QueueSections));
@@ -140,6 +141,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
                 entry.IgnoreChecks));
             problems.AddRange(ReviewChecksWait.WatchProblems($"{root}:Repos:{repo}", entry.WatchOnFailure));
             problems.AddRange(ReviewHostApproval.Problems($"{root}:Repos:{repo}", entry.AcceptHostApproval));
+            problems.AddRange(ReviewEarlierApproval.Problems($"{root}:Repos:{repo}", entry.SmallPushLines));
             problems.AddRange(ReviewGateApprovalReview.Problems($"{root}:Repos:{repo}", entry.GateApprovePostsReview));
             RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);

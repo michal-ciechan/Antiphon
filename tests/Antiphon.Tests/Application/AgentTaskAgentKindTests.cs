@@ -607,7 +607,7 @@ public class AgentTaskAgentKindTests
         configure?.Invoke(settings);
         return new AgentTaskService(
             new AgentTaskStore(db),
-            new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+            new FakeRepoToplevel().CreateResolver(),
             Options.Create(settings),
             new MockEventBus(),
             new RecordingSessionStopper(),

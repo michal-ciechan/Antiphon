@@ -19,15 +19,17 @@ namespace Antiphon.Tests.Application;
 /// intentionally durable and the assembly's normal Postgres container is shared.
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<GitProcessSpawnLimit>]
 public class AgentTaskProjectScopeTests
 {
+    // Fresh tasks default to Worktree, so scope assertions need a checkout to branch; nothing here reads the repository.
+    private readonly FakeRepoToplevel _git = new();
+
     [Test]
     public async Task a_card_bound_session_token_uses_the_cards_board_project_before_its_owning_agent()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new TempWorkspace();
+        using var workspace = _git.CreateCheckout("antiphon-task-scope");
         var (cardProject, cardBoard) = await SeedProjectBoardAsync(db);
         var (_, agentBoard) = await SeedProjectBoardAsync(db);
         var card = await SeedCardAsync(db, cardBoard.Id);
@@ -49,7 +51,7 @@ public class AgentTaskProjectScopeTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new TempWorkspace();
+        using var workspace = _git.CreateCheckout("antiphon-task-scope");
         var (project, board) = await SeedProjectBoardAsync(db);
         var (session, token) = await SeedSessionAsync(db, workspace.Path, cardId: null);
         await SeedStandingAgentAsync(db, board.Id, session.Id, workspace.Path);
@@ -67,7 +69,7 @@ public class AgentTaskProjectScopeTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new TempWorkspace();
+        using var workspace = _git.CreateCheckout("antiphon-task-scope");
 
         var created = await CreateService(db).CreateAsync(
             Request(workspace.Path), new AgentTaskService.Caller(null, null, workspace.Path), CancellationToken.None);
@@ -83,8 +85,8 @@ public class AgentTaskProjectScopeTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var parentWorkspace = new TempWorkspace();
-        using var childWorkspace = new TempWorkspace();
+        using var parentWorkspace = _git.CreateCheckout("antiphon-task-scope");
+        using var childWorkspace = _git.CreateCheckout("antiphon-task-scope");
         var (project, _) = await SeedProjectBoardAsync(db);
         var parentToken = Guid.NewGuid().ToString("N");
         var parent = await SeedTaskAsync(db, parentWorkspace.Path, project.Id, token: parentToken);
@@ -105,7 +107,7 @@ public class AgentTaskProjectScopeTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new TempWorkspace();
+        using var workspace = _git.CreateCheckout("antiphon-task-scope");
         var (project, _) = await SeedProjectBoardAsync(db);
         var parent = await SeedTaskAsync(db, workspace.Path, project.Id, worktree: true);
 
@@ -122,7 +124,7 @@ public class AgentTaskProjectScopeTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new TempWorkspace();
+        using var workspace = _git.CreateCheckout("antiphon-task-scope");
         var (project, _) = await SeedProjectBoardAsync(db);
         var task = await SeedTaskAsync(db, workspace.Path, project.Id, status: AgentTaskStatus.Failed);
 
@@ -137,9 +139,9 @@ public class AgentTaskProjectScopeTests
         Role: AgentTaskRole.Docs,
         WorkingDirectory: workingDirectory);
 
-    private static AgentTaskService CreateService(AppDbContext db, IReadOnlyList<string>? allowedRoots = null) => new(
+    private AgentTaskService CreateService(AppDbContext db, IReadOnlyList<string>? allowedRoots = null) => new(
         new AgentTaskStore(db),
-        new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+        _git.CreateResolver(),
         Options.Create(new DelegationSettings { AllowedRoots = allowedRoots?.ToList() ?? [] }),
         new MockEventBus(),
         new RecordingSessionStopper(),
@@ -280,20 +282,5 @@ public class AgentTaskProjectScopeTests
         db.AgentTasks.Add(task);
         await db.SaveChangesAsync();
         return task;
-    }
-
-    private sealed class TempWorkspace : IDisposable
-    {
-        private readonly ScratchGitRepo _repo = new("antiphon-task-scope");
-
-        public string Path => _repo.Path;
-
-        public TempWorkspace()
-        {
-            // Fresh tasks default to Worktree; scope assertions need a branchable repository.
-            _repo.CommitFileAsync("README.md", "Project scope fixture.\n").GetAwaiter().GetResult();
-        }
-
-        public void Dispose() => _repo.Dispose();
     }
 }

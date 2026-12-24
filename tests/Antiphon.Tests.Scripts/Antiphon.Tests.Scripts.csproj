@@ -103,7 +103,6 @@
     <Compile Include="../Antiphon.Tests/Scripts/Server2ServerDeployWorld.cs" Link="Scripts/Server2ServerDeployWorld.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/C1514Support.cs" Link="TestHelpers/C1514Support.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/C545World.cs" Link="TestHelpers/C545World.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/GitIndexModes.cs" Link="TestHelpers/GitIndexModes.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
@@ -111,7 +110,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RemoteScriptContractSupport.cs" Link="TestHelpers/RemoteScriptContractSupport.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ReportTempWorkspace.cs" Link="TestHelpers/ReportTempWorkspace.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/ScratchGitRepo.cs" Link="TestHelpers/ScratchGitRepo.cs" />
     <Compile Include="../Shared/ExpectedDurationAttribute.cs" Link="Shared/ExpectedDurationAttribute.cs" />
     <Compile Include="../Shared/ExpectedDurationRoster.cs" Link="Shared/ExpectedDurationRoster.cs" />
     <Compile Include="../Shared/LiveClaude/LiveClaudeArgvCapture.cs" Link="Shared/LiveClaude/LiveClaudeArgvCapture.cs" />

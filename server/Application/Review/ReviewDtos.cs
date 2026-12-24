@@ -406,6 +406,15 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
     /// <summary>GitHub #64: findings imported from other reviewers' PR threads (found by others, not by Antiphon).</summary>
     public int FoundByOthers { get; init; }
 
+    /// <summary>GitHub #373: the median time of the repository's last rounds; only while a round runs, null when it has none.</summary>
+    public int? UsualRoundSeconds { get; init; }
+
+    /// <summary>GitHub #371: an approval here also covers later pushes that change at most this many lines; null when the rule is off.</summary>
+    public int? SmallPushLines { get; init; }
+
+    /// <summary>GitHub #373: a person stopped the last round and the run waits for a push or a requested round; else null.</summary>
+    public ReviewStoppedRoundDto? StoppedRound { get; init; }
+
     /// <summary>GitHub #118: what the run's cached model calls cost when first made (saved; not in <c>CostUsd</c>).</summary>
     public decimal CacheSavedUsd { get; init; }
 
@@ -787,6 +796,15 @@ public sealed record ReviewFindingDto(
     string? ExternalThreadUrl,
     IReadOnlyList<FindingEventDto> Events)
 {
+    /// <summary>GitHub #372: whether the PR's author may settle this dispute themselves; null when it is not disputed or the policy was not read.</summary>
+    public bool? AuthorMaySettle { get; init; }
+
+    /// <summary>GitHub #375: what goes wrong for people; null when the finding has one text, <c>Body</c>.</summary>
+    public string? Harm { get; init; }
+
+    /// <summary>GitHub #375: the rest of <c>Body</c>, what is wrong in the code; null without <see cref="Harm"/>.</summary>
+    public string? Fault { get; init; }
+
     public Execution.ReviewVerification? Verification { get; init; }
 
     /// <summary>GitHub #155: the verifier's facts score as stored on the finding; null when the verifier did not score it.</summary>
@@ -936,6 +954,16 @@ public sealed record ReviewGateDto(
 
     /// <summary>GitHub #334: a person's approval on the code host the gate saw, and what it did (decided it, or only shown); null when none.</summary>
     public ReviewHostApprovalNote? HostApproval { get; init; }
+
+    /// <summary>GitHub #371: whether a person's approval of an earlier head still counts here, and why; null when that was not in question.</summary>
+    public ReviewEarlierApprovalNote? EarlierApproval { get; init; }
+
+    /// <summary>GitHub #370: the viewer may take this approval back now. Sent on a run's own page; false elsewhere.</summary>
+    public bool CanUndo { get; init; }
+
+    public DateTime? UndoneAt { get; init; }
+
+    public string? UndoneBy { get; init; }
 }
 
 public sealed record GatePassDto(string Login, string Reason, DateTime At);
@@ -1228,6 +1256,12 @@ public sealed record ReviewRunChangedEvent(Guid RunId);
 
 /// <summary>A manual review round (<c>POST /api/review-runs/{id}/rounds</c>), with an optional steer prompt.</summary>
 public sealed record ReviewRoundRequest(string? SteerPrompt = null);
+
+/// <summary>GitHub #373: who stopped a round, when and why.</summary>
+public sealed record ReviewStoppedRoundDto(int Round, string By, DateTime At, string? Reason);
+
+/// <summary><c>POST /api/review-runs/{id}/stop-round</c>: an optional reason, kept in the run's history.</summary>
+public sealed record StopReviewRoundRequest(string? Reason = null);
 
 /// <summary><c>POST /api/review-runs/{id}/close</c>: an optional reason, kept in the run's history.</summary>
 public sealed record CloseReviewRunRequest(string? Reason = null);

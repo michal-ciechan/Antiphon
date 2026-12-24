@@ -265,6 +265,17 @@ export function useGateDecision(runId: string) {
   })
 }
 
+/** GitHub #370: takes an approval back until the pull request is merged. */
+export function useUndoGate(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (gateId: string) => reviewApi().undoGate(gateId),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onError: (error) => notifyReviewError('Not undone', error),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
 /** `login` omitted = random pick (the server excludes the author and anyone who passed). */
 export function useAssignGate() {
   const queryClient = useQueryClient()
@@ -374,6 +385,26 @@ export function useCloseReviewRun(runId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (request: CloseReviewRunRequest) => reviewApi().closeRun(runId, request),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
+/** GitHub #374: "What it does". The key's third part is what a new deck invalidates. */
+export function useRunAbout(runId: string, headSha: string) {
+  return useQuery({
+    queryKey: ['reviewAbout', runId, 'reviewDecks', headSha],
+    queryFn: () => reviewApi().runAbout(runId),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+}
+
+/** GitHub #373: stops the round being reviewed; the dialog shows a refusal where it was asked. */
+export function useStopReviewRound(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: CloseReviewRunRequest) => reviewApi().stopRound(runId, request),
     onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
     onSettled: () => invalidateRun(queryClient, runId),
   })

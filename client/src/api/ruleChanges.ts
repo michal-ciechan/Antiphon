@@ -11,6 +11,8 @@ const one = (id: string, action: string) => `/review-learn/proposals/${encodeURI
 
 export const ruleChangesApi = {
   list: (repo: string | null) => apiGet<RuleChangeList>(`/review-learn/changes${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`),
+  /** GitHub #372: a rule a person wrote on a finding; it goes on the list and never applies by itself. */
+  suggest: (findingId: string, text: string) => apiPost<{ id: string; status: string }>('/review-learn/suggestions', { findingId, text }),
   decide: (id: string, decision: 'approve' | 'dismiss') => apiPost<RuleChangeResult>(one(id, 'decision'), { decision }),
   openPullRequest: (id: string) => apiPost<RuleChangeResult>(one(id, 'pull-request'), {}),
   edit: (id: string, text: string) => apiPut<RuleChangeResult>(one(id, 'text'), { text }),

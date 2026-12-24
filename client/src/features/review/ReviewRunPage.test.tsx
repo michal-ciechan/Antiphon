@@ -21,7 +21,8 @@ test('five tabs, opening on what is new, with the rest of the actions in a menu'
   expect(await screen.findByTestId('since-tab', {}, { timeout: 8000 })).toHaveTextContent(/new since you were here/)
   expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Since you were here', expect.stringContaining('Findings'), 'Workflow',
     'What happened', 'Details'])
-  expect(screen.queryByText('What it does')).toBeNull()
+  expect(await screen.findByText('What it does')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'IdempotencyStore.cs:41' })).toHaveAttribute('href', expect.stringContaining('/blob/3b81f0d/'))
   await userEvent.click(screen.getByTestId('run-more-actions'))
   expect(await screen.findByRole('menuitem', { name: 'Close this review' })).toBeInTheDocument()
 })

@@ -251,6 +251,7 @@ describe('CardThreadPanel', () => {
           boardColumnId: 'column-inprogress',
           concurrencyToken: 'token-1',
           reason: 'plan approved: docs/superpowers/specs/2026-08-17-card-0067-reply-route.md',
+          movedBy: 'admin',
           spawn: true,
         },
       ]),

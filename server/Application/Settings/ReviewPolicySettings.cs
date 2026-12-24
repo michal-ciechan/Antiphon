@@ -353,6 +353,14 @@ public sealed class ReviewPolicySettings
     public string? AcceptHostApproval { get; set; }
 
     /// <summary>
+    /// GitHub #371: a person's approval stays when the author's change since it is at most this many lines, added and removed together and
+    /// counted from the head the person approved. The bot still reviews every push. Unset or 0 (off) asks the person again after any push, as
+    /// before. Unset is omitted from the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? SmallPushLines { get; set; }
+
+    /// <summary>
     /// GitHub #343: what a person's Approve at an approval or review gate posts on the code host besides <c>antiphon/approval</c>.
     /// <c>review</c>: the bot submits an approving review at the reviewed head that names the person and the gate (under the same rules as
     /// <c>bot-approve</c>: the reviewed head only, never a second approval of one head), so a branch that requires an approving review can
@@ -659,6 +667,7 @@ public sealed class ReviewPolicySettings
         policy.WaitForChecks = entry.WaitForChecks ?? WaitForChecks;
         policy.WatchOnFailure = entry.WatchOnFailure ?? WatchOnFailure;
         policy.AcceptHostApproval = entry.AcceptHostApproval ?? AcceptHostApproval;
+        policy.SmallPushLines = entry.SmallPushLines ?? SmallPushLines;
         policy.GateApprovePostsReview = entry.GateApprovePostsReview ?? GateApprovePostsReview;
         policy.FailedChecksBlock = entry.FailedChecksBlock ?? FailedChecksBlock;
         policy.ChecksTimeoutMinutes = entry.ChecksTimeoutMinutes ?? ChecksTimeoutMinutes;
@@ -836,6 +845,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #334: this repo's <see cref="ReviewPolicySettings.AcceptHostApproval"/>.</summary>
     public string? AcceptHostApproval { get; set; }
+
+    /// <summary>GitHub #371: this repo's <see cref="ReviewPolicySettings.SmallPushLines"/>; 0 turns it off here.</summary>
+    public int? SmallPushLines { get; set; }
 
     /// <summary>GitHub #343: this repo's <see cref="ReviewPolicySettings.GateApprovePostsReview"/>.</summary>
     public string? GateApprovePostsReview { get; set; }

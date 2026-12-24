@@ -1083,7 +1083,8 @@ carry a markdown summary and annotations.
   (needless pushes, CI runs and approval churn).
 - **Waiting for the merge:** an approved PR parks on `await-merge` (no seat held) until it is merged
   or closed. A push revokes the approval and starts a new iteration; a base move goes to `base-drift`
-  (4.13).
+  (4.13). With `Review:Policy:SmallPushLines` (GitHub #371, off by default) a person's approval is given back at the
+  new head once that iteration is reviewed, if the change since the approval is small.
 - **Keeping the branch up to date:** `update-branch` runs when `base-drift` says a base move does
   not affect an approved PR, whether the move was found by `base-moved` or during `await-merge`. It
   brings the branch up to date by merge or rebase, per repo.

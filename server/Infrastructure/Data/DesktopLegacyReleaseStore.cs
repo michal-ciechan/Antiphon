@@ -51,9 +51,11 @@ public sealed class DesktopLegacyReleaseStore(AppDbContext db) : IDesktopLegacyR
     public Task<TaskWorktreeRetirement> GetRetirementAsync(Guid retirementId, CancellationToken ct) =>
         db.TaskWorktreeRetirements.SingleAsync(r => r.Id == retirementId, ct);
 
-    public Task<List<Guid>> ListPendingLandTaskIdsAsync(Guid? taskId, CancellationToken ct) =>
-        db.AgentTaskLandRequests.AsNoTracking()
-            .Where(r => r.IsPending && (taskId == null || r.TaskId == taskId)).Select(r => r.TaskId).ToListAsync(ct);
+    public async Task<List<Guid>> ListPendingLandTaskIdsAsync(Guid? taskId, CancellationToken ct) =>
+        (await db.AgentTaskLandRequests.AsNoTracking()
+            .Where(r => r.IsPending && (taskId == null || r.TaskId == taskId || r.RecoverySourceTaskId == taskId))
+            .Select(r => new { r.TaskId, r.RecoverySourceTaskId }).ToListAsync(ct))
+        .SelectMany(r => r.RecoverySourceTaskId is { } source ? new[] { r.TaskId, source } : [r.TaskId]).ToList();
 
     public Task<List<Guid>> ListUnpaidSyncDebtTaskIdsAsync(Guid? taskId, CancellationToken ct) =>
         db.AgentTaskSyncDebts.AsNoTracking()
@@ -63,7 +65,8 @@ public sealed class DesktopLegacyReleaseStore(AppDbContext db) : IDesktopLegacyR
     public Task<List<DesktopLegacyOpenTaskRow>> ListOpenTasksAsync(CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().Where(t => Open.Contains(t.Status))
             .Select(t => new DesktopLegacyOpenTaskRow(t.Id, t.WorktreePath, t.ParentTaskId, t.WorktreeBaseRef,
-                t.WorktreeBaseRequestedRef, t.RequestedWorktreeBaseTaskId)).ToListAsync(ct);
+                t.WorktreeBaseRequestedRef, t.RequestedWorktreeBaseTaskId, t.ReviewSubjectTaskId,
+                t.VerificationSubjectTaskId)).ToListAsync(ct);
 
     public Task<List<Guid>> ListLiveSessionIdsAsync(CancellationToken ct) =>
         db.AgentSessions.AsNoTracking().Where(s => LiveSession.Contains(s.Status)).Select(s => s.Id).ToListAsync(ct);

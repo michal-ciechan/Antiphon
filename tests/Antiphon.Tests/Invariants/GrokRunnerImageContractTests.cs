@@ -98,7 +98,8 @@ public sealed class GrokRunnerImageContractTests
     [Arguments("extra grok 1.0.41 (abcdef123456)", 0, "fail")]
     [Arguments("grok 1.0.41 (abcdef123456) ", 0, "fail")]
     [Arguments("grok 1.0.41 (abcdef123456)\nextra", 0, "fail")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    // The only child is a Linux shell (wsl.exe on Windows) reading the script from stdin; it writes only its mktemp folder.
+    [ParallelLimiter<RepositoryReaderSpawnLimit>]
     public void Image_version_row_accepts_only_the_successful_qualified_version(string versionOutput, int exitCode, string outcome)
     {
         // Execute the committed row with only the CLI and uid substituted. No image, provider,

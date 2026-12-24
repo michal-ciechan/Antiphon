@@ -236,6 +236,8 @@ export interface CardRevisionDto {
   toStatus: CardStatus | null
   reason: string | null
   editedBy: string | null
+  /** How the name is known. Missing or null: nothing checked it. */
+  editedByKind?: 'SelfReported' | 'SignedIn' | 'System' | null
   createdAt: string
   /** Populated only on Reopen rows — the terminal reason the close had stamped. */
   terminalReason: string | null
@@ -341,6 +343,8 @@ export interface CreateCardRequest {
 export interface MoveCardRequest {
   boardColumnId: string
   concurrencyToken: string
+  /** Used only when the server has no sign-in to go by. */
+  movedBy?: string
   /**
    * Why the card is moving. It PERSISTS on every move, as the reason on the card's `Move`
    * revision; a move into a terminal column additionally stamps `TerminalReason`, the

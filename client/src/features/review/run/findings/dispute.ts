@@ -1,13 +1,5 @@
 import type { FindingEventDto, ReviewFindingDto } from '../../../../api/reviewEngine'
 
-/** Optional parts of a finding the server does not send yet. Without them the body is shown whole. */
-export type ExplainedFinding = ReviewFindingDto & {
-  /** What goes wrong for people. */
-  harm?: string | null
-  /** What in the code is wrong. */
-  fault?: string | null
-}
-
 const BOT = 'antiphon[bot]'
 const isBot = (e: FindingEventDto) => e.actorLogin === BOT
 const DISAGREES = ['FalsePositive', 'ByDesign', 'StandingInstruction']

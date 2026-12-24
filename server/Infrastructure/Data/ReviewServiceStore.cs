@@ -184,6 +184,19 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
                 .SetProperty(node => node.Summary, node => node.Summary == null ? closed : node.Summary + "\n" + closed), ct), ct);
     }
 
+    public async Task<List<double>> RecentRoundSecondsAsync(Guid exceptRunId, ReviewHost host, string repo, CancellationToken ct)
+    {
+        var runs = db.ReviewRuns.Where(run => run.Id != exceptRunId && !run.DryRun && run.EvalId == null
+                && run.Subject.Host == host && run.Subject.Repo == repo)
+            .OrderByDescending(run => run.UpdatedAt).Take(20).Select(run => run.Id);
+        // "publish" is the built-in graph's id; a saved graph that renames it gives no guess.
+        var rounds = await (from node in db.ReviewNodeExecutions.AsNoTracking()
+                            join iteration in db.ReviewIterations on new { node.RunId, node.Iteration } equals new { iteration.RunId, iteration.Iteration }
+                            where runs.Contains(node.RunId) && node.NodeId == "publish" && node.Status == ReviewNodeStatus.Succeeded && node.CompletedAt != null
+                            select new { iteration.StartedAt, node.CompletedAt }).ToListAsync(ct);
+        return rounds.Select(round => (round.CompletedAt!.Value - round.StartedAt).TotalSeconds).Where(seconds => seconds > 0).ToList();
+    }
+
     public async Task<int> MaxNodeSequenceAsync(Guid runId, CancellationToken ct) =>
         await db.ReviewNodeExecutions.Where(node => node.RunId == runId).MaxAsync(node => (int?)node.Sequence, ct) ?? 0;
 

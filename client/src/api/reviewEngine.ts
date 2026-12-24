@@ -853,6 +853,23 @@ export interface ReviewGateDto {
   decidedViaByoa?: boolean
   /** GitHub #334: a person's approval on the code host the gate saw, and what it did; null when none */
   hostApproval?: ReviewHostApprovalNote | null
+  /** GitHub #371: whether a person's approval of an earlier head still counts here, and why; null when that was not in question */
+  earlierApproval?: ReviewEarlierApprovalNote | null
+  /** GitHub #370: the viewer may take this approval back now; only on a run's own page */
+  canUndo?: boolean
+  undoneAt?: string | null
+  undoneBy?: string | null
+}
+
+/** GitHub #371: what became of a person's approval after a push. A kept one goes on naming the head the person looked at. */
+export interface ReviewEarlierApprovalNote {
+  login: string
+  approvedHead: string
+  action: 'kept' | 'withdrawn'
+  /** Changed lines since that head; null when they could not be counted */
+  lines: number | null
+  limit: number
+  why: string
 }
 
 /** GitHub #334: an approval on the code host seen at a gate. */
@@ -881,7 +898,23 @@ export interface ReviewIterationDto {
   headSha: string | null
 }
 
+/** GitHub #374: a line of "What it does", written by a model, and what it was read from. */
+export interface ReviewRunAboutLineDto { text: string; source: { label: string; url: string } }
+
+export interface ReviewRunAboutDto {
+  headSha: string | null
+  /** The deck is of the head the run reviews now */
+  current: boolean
+  lines: ReviewRunAboutLineDto[]
+}
+
 export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
+  /** GitHub #373: the median time of the repository's last rounds; only while a round runs */
+  usualRoundSeconds?: number | null
+  /** GitHub #371: an approval also covers later pushes that change at most this many lines; null when the rule is off */
+  smallPushLines?: number | null
+  /** GitHub #373: a person stopped the last round; the run waits for a push or a requested round */
+  stoppedRound?: { round: number; by: string; at: string; reason: string | null } | null
   categories: string[]
   workflowRevisionId: string | null
   /** GH-62 S4: a revision saved for this run's next round, pinned when that round starts */
@@ -1216,6 +1249,12 @@ export interface ReviewFindingReactionsDto {
 }
 
 export interface ReviewFindingDto {
+  /** GitHub #372: whether the PR's author may settle this dispute themselves; absent when it is not disputed */
+  authorMaySettle?: boolean | null
+  /** GitHub #375: what goes wrong for people; absent when the finding has one text, `body` */
+  harm?: string | null
+  /** GitHub #375: the rest of `body`, what is wrong in the code; only with `harm` */
+  fault?: string | null
   /** GitHub #335: null until a reaction was seen */
   reactions?: ReviewFindingReactionsDto | null
   verification?: ReviewVerification | null
@@ -1929,12 +1968,16 @@ export interface ReviewApi {
   setIgnored(runId: string, ignore: boolean): Promise<ReviewRunSummaryDto>
   /** The viewer has this review open now; answers when they last did before this visit (absent the first time). */
   recordVisit(runId: string): Promise<{ lastOpenedAt?: string | null }>
+  /** GitHub #374: what the change does, from a deck the run already has; empty without one. */
+  runAbout(runId: string): Promise<ReviewRunAboutDto>
   /**
    * Closes the run (GH-56): outstanding work ends, the history stays. 404 out of scope, 409
    * `review_run_finished` for a merged run, 422 for a reason over 2,000 characters; an already
    * closed run comes back unchanged.
    */
   closeRun(runId: string, request: CloseReviewRunRequest): Promise<ReviewRunDetailDto>
+  /** GitHub #373: stops the round being reviewed and keeps the review open. 409 `review_round_not_running`. */
+  stopRound(runId: string, request: CloseReviewRunRequest): Promise<ReviewRunDetailDto>
   /**
    * GitHub #88/#145: `POST /api/review-runs/{id}/publish-dry-run[?approve=true]`: posts a dry run's recorded review (and
    * with `approve` its recorded approval) to the code host. 409 `review_dry_run_stale` once the PR head has moved,
@@ -1973,6 +2016,8 @@ export interface ReviewApi {
   assignGate(gateId: string, login?: string): Promise<ReviewGateDto>
   passGate(gateId: string, reason: string): Promise<ReviewGateDto>
   decideGate(gateId: string, request: GateDecisionRequest): Promise<ReviewRunDetailDto>
+  /** GitHub #370: takes an approval back until the pull request is merged; the gate opens again. */
+  undoGate(gateId: string): Promise<ReviewRunDetailDto>
   /** GitHub #288: the PR's author pings whoever the open gate waits on. */
   nudgeGate(gateId: string): Promise<ReviewNudgeResultDto>
   getDefaultWorkflow(): Promise<WorkflowGraphDto>
@@ -2055,9 +2100,11 @@ export const httpReviewApi: ReviewApi = {
   checkFixes: (runId, request) => apiPost(`/review-runs/${enc(runId)}/fix-check`, request),
   pauseRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/pause`, request),
   resumeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/resume`, request ?? {}),
+  runAbout: (runId) => apiGet(`/review-runs/${enc(runId)}/about`),
   recordVisit: (runId) => apiPost(`/review-runs/${enc(runId)}/visit`, {}),
   setIgnored: (runId, ignore) =>
     ignore ? apiPut(`/review-runs/${enc(runId)}/ignore`, {}) : apiDelete(`/review-runs/${enc(runId)}/ignore`),
+  stopRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/stop-round`, request),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
   publishDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/publish-dry-run${approve ? '?approve=true' : ''}`, {}),
   promoteDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/promote-dry-run${approve ? '?approve=true' : ''}`, {}),
@@ -2086,6 +2133,7 @@ export const httpReviewApi: ReviewApi = {
   assignGate: (gateId, login) => apiPost(`/review-gates/${enc(gateId)}/assign`, login ? { login } : {}),
   passGate: (gateId, reason) => apiPost(`/review-gates/${enc(gateId)}/pass`, { reason }),
   decideGate: (gateId, request) => apiPost(`/review-gates/${enc(gateId)}/decision`, request),
+  undoGate: (gateId) => apiPost(`/review-gates/${enc(gateId)}/undo`, {}),
   nudgeGate: (gateId) => apiPost(`/review-gates/${enc(gateId)}/nudge`, {}),
   getDefaultWorkflow: () => apiGet('/review-workflows/default'),
   getWorkflowRevision: (revisionId) => apiGet(`/review-workflows/revisions/${enc(revisionId)}`),

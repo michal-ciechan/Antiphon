@@ -745,6 +745,10 @@ public sealed class ReviewFinding
     public string Anchor { get; set; } = "";
     public string Title { get; set; } = "";
     public string Body { get; set; } = "";
+
+    /// <summary>GitHub #375: the opening part of <see cref="Body"/> that says what goes wrong for people; null when the reviewer gave one text.</summary>
+    public string? Harm { get; set; }
+
     public string? Suggestion { get; set; }
 
     /// <summary>A unified-diff hunk around the anchor at the reviewed head.</summary>
@@ -964,6 +968,17 @@ public sealed class ReviewGate
     /// none was seen.
     /// </summary>
     public string? HostApprovalJson { get; set; }
+
+    /// <summary>
+    /// GitHub #371: what became of a person's approval of an earlier head when this gate opened (JSON: login, that head, kept or withdrawn,
+    /// and why); null when the rule is off or there was none.
+    /// </summary>
+    public string? EarlierApprovalJson { get; set; }
+
+    /// <summary>GitHub #370: when <see cref="Decision"/>, an approval, was taken back; a new gate row then waits for a decision.</summary>
+    public DateTime? UndoneAt { get; set; }
+
+    public string? UndoneBy { get; set; }
 }
 
 /// <summary>One "not me" on a gate (design 11.3).</summary>

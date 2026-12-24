@@ -112,10 +112,13 @@ public class CardRevision
     public string? Reason { get; set; }
 
     /// <summary>
-    /// Self-reported author — free text (agent name, "operator"). The server has no principals, so
-    /// this is NOT an authenticated actor and must never be presented as one.
+    /// Who made the change. Free text a caller sent (agent name, "operator") unless
+    /// <see cref="EditedByKind"/> says SignedIn: only then may it be presented as a checked identity.
     /// </summary>
     public string? EditedBy { get; set; }
+
+    /// <summary>GitHub #376: how <see cref="EditedBy"/> is known. Null without a name, and on rows older than this field.</summary>
+    public CardActorKind? EditedByKind { get; set; }
 
     /// <summary>When these values were superseded.</summary>
     public DateTime CreatedAt { get; set; }

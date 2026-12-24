@@ -267,6 +267,18 @@
       ]
     },
     {
+      "id": "repo-toplevel-model",
+      "globs": [
+        "server/Application/Services/DelegationWorkspaceResolver.cs",
+        "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs",
+        "tests/Antiphon.Tests.Support/TestHelpers/FakeRepoToplevel.cs",
+        "tests/Antiphon.Tests/Application/RepoToplevelFidelityTests.cs"
+      ],
+      "classes": [
+        "RepoToplevelFidelityTests"
+      ]
+    },
+    {
       "id": "apphost-graceful-stop",
       "globs": [
         "scripts/restart-apphost.ps1",

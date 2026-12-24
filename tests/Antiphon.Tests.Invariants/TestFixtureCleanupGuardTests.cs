@@ -58,7 +58,7 @@ public sealed class TestFixtureCleanupGuardTests
         [(Application + "AgentTaskReplyIntegrationTests.cs", "h.TempRoot")] = (1, "Reply harness, attachments and plain workspaces; Git fixtures own separate roots."),
         [(Application + "AgentTaskReplyIntegrationTests.cs", "fileRoot")] = (1, "Reply harness, attachments and plain workspaces; Git fixtures own separate roots."),
         [(Application + "AgentTaskReplyIntegrationTests.cs", "Path")] = (1, "Reply harness, attachments and plain workspaces; Git fixtures own separate roots."),
-        [(Application + "AgentTaskServiceIntegrationTests.cs", "Path")] = (1, "Branch for plain workspaces. The Git branch disposes ScratchGitRepo."),
+        [(Application + "AgentTaskServiceIntegrationTests.cs", "Path")] = (1, "Branch for plain workspaces. The declared checkout disposes itself."),
         [(Application + "AgentTaskStandingAgentDispatchTests.cs", "worktreeRoot")] = (1, "Empty worktree parent and plain workspace."),
         [(Application + "AgentTaskStandingAgentDispatchTests.cs", "Path")] = (1, "Empty worktree parent and plain workspace."),
         [(Application + "AgentTaskWorktreeBaseCreateTests.cs", "temporaryPath")] = (1, "Plain rejected caller directory or empty provider home."),

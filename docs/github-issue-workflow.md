@@ -35,8 +35,8 @@ It uses the signed-in `gh` CLI and prints:
    that directly cover it (red before, green after), the docs it touches. No wide test runs, no full review. An EF
    migration is fine when a test proves it works.
 4. Commit with a plain-English subject ending `(GitHub #<n>)` and a body that says why, and what is left out.
-5. Push batches, not single fixes: every 2 hours, or after 3 to 4 issues, whichever comes first. `git pull --rebase`
-   before pushing; keep rebasing in between.
+5. Stack the commits on one local branch and push once per 5 issues, or when the queue is finished. Rebase, recheck and
+   push once per batch, not in between: master moves fast, and each round costs a rebuild and a rerun.
 6. Once the commit is on origin/master: `gh issue edit <n> --add-label status:review --remove-label status:in-progress`,
    and comment the commit and anything not done.
 7. Review happens separately: a reviewer closes the issue (Antiphon posts "closed as Done ... Verified on origin/master at

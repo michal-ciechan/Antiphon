@@ -99,6 +99,9 @@ public interface IReviewWalkStore
     /// <summary>The walk's iteration's not-done gate of <paramref name="node"/>, tracked, or null.</summary>
     Task<ReviewGate?> TrackedOpenGateAsync(ReviewWalkKey walk, ReviewWalkNodeKey node, CancellationToken ct);
 
+    /// <summary>GitHub #371: the run's latest decided approval or review gate, undone ones included, or null.</summary>
+    Task<ReviewGate?> LastDecidedGateAsync(ReviewWalkKey walk, CancellationToken ct);
+
     /// <summary>The latest approving decision on <paramref name="execution"/>'s gate, or null.</summary>
     Task<ReviewGate?> ApprovingGateAsync(ReviewWalkKey walk, ReviewNodeExecution execution, CancellationToken ct);
 

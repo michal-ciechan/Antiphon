@@ -621,7 +621,7 @@ Bodies read by TestDesign at `4fe3bce9`, and what each changes in the roster:
   `RepositoryChildJournal.ChildRecord` into `<common>/antiphon/children/<guid>.json` (internal type,
   visible to the test assembly); the describe test is the one-class, 30 s-timeout shape the new
   journal classes copy, with `[ParallelLimiter<ProcessSpawnLimit>]` because git runs.
-- `tests/Antiphon.Tests/TestHelpers/ScratchGitRepo.cs` | `Path`, `WorktreeRoot`, `GitAsync(...)`;
+- `tests/Antiphon.Tests.Support.Core/TestHelpers/ScratchGitRepo.cs` | `Path`, `WorktreeRoot`, `GitAsync(...)`;
   a linked worktree for V-13 is `GitAsync("worktree", "add", <dir>)`.
 - `server/Application/Services/SessionMessageQueueService.cs:340-368, 1325, 1366-1440, 1516` and
   `server/Infrastructure/Orchestration/CompletionNoteWorkHostedService.cs:16-168` | `EnqueueAsync`

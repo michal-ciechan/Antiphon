@@ -523,6 +523,9 @@ public static class ReviewRunEndpoints
 
         // GitHub #217: PR explainer decks. The run's decks and every readable deck of its PR; one deck's story and hunks JSON; the
         // single-file HTML download; on-demand generation; and the published story schema. A viewer who cannot read the run gets 403.
+        // GitHub #374: what the change does, from a deck the run already has.
+        runs.MapGet("/{id:guid}/about", async (Guid id, ReviewDeckService decks, CancellationToken ct) => Results.Ok(await decks.AboutAsync(id, ct)));
+
         runs.MapGet("/{id:guid}/decks", async (Guid id, HttpContext http, ReviewDeckService decks, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
@@ -668,6 +671,11 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.CloseAsync(id, request?.Reason, ct)))
             .AllowRepositoryReview();
 
+        // GitHub #373: ends the round, not the review; 409 when no round runs or its findings are being posted.
+        runs.MapPost("/{id:guid}/stop-round", async (Guid id, StopReviewRoundRequest? request, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.StopRoundAsync(id, request?.Reason, ct)))
+            .AllowRepositoryReview();
+
         // A gated click names the gate the viewer saw. A plain round cannot decide a newly opened gate.
         runs.MapPost("/{id:guid}/rounds", async (Guid id, ReviewRoundRequest? request,
             [Microsoft.AspNetCore.Mvc.FromHeader(Name = "X-Review-Gate-Id")] Guid? expectedGateId,
@@ -790,6 +798,9 @@ public static class ReviewRunEndpoints
             .AllowRepositoryReview();
         gates.MapPost("/decision", async (Guid id, GateDecisionRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
             ByoaRequest.OkWithApprovalHint(http, await service.DecideAsync(id, request, ct)))
+            .AllowRepositoryReview();
+        // GitHub #370: takes an approval back until the pull request is merged.
+        gates.MapPost("/undo", async (Guid id, ReviewService service, CancellationToken ct) => Results.Ok(await service.UndoDecisionAsync(id, ct)))
             .AllowRepositoryReview();
         // GitHub #288: the PR's author pings whoever the open gate waits on (assignee, else the gate team's chaser channel).
         gates.MapPost("/nudge", async (Guid id, ReviewService service, Antiphon.Server.Application.Review.Chasers.ReviewChaserService chasers,

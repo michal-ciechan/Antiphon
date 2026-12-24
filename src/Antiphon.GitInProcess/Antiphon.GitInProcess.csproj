@@ -14,6 +14,7 @@
     <InternalsVisibleTo Include="Antiphon.SessionRunner.Codex" />
     <InternalsVisibleTo Include="Antiphon.SessionRunner.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
     <InternalsVisibleTo Include="Antiphon.GitInProcess.Tests" />
     <!-- The checkpoint tool's git adapter reads the checkout through WorkTreeIdentity, WorkTreeHeadState and InProcessGitStatus. -->
     <InternalsVisibleTo Include="Antiphon.Checkpoints.GitOperations" />

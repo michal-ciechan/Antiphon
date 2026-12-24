@@ -153,7 +153,7 @@ One slice, two commits (git-common: the failing test is committed before its fix
     `DeletedId = B`, `Reason = "board-deleted"`.
   - Delete P through `ProjectService` with `new ProjectRuntimeStore(db, logger: rec2)`. Expect exactly
     two Warnings: (`project`, P, 1, `board-deleted`) and (`project`, P, 1, `project-deleted`).
-  - Assert on the `RecordingLogger<T>` state values (`tests/Antiphon.Tests/TestHelpers/RecordingLogger.cs`),
+  - Assert on the `RecordingLogger<T>` state values (`tests/Antiphon.Tests.Support.Core/TestHelpers/RecordingLogger.cs`),
     not on message text.
   - The existing `C2315Boards`/`C2315Projects` helpers gain an optional logger argument.
   - Red at S1-red: zero Warnings where one or two are expected.

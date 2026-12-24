@@ -18,7 +18,7 @@ namespace Antiphon.Tests.TestHelpers;
 
 internal sealed class LandingSafetyHarness : IAsyncDisposable
 {
-    private IModel? _retirementWorkerModel;
+    private IModel? _workerModel;
 
     public LandingGitFixture Fixture { get; }
     public LandingSafetyHarness(string? root = null, Guid? taskId = null, string? sourceBranch = null) =>
@@ -66,6 +66,17 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
     {
         Schema = schema;
         Fixture.SeedSha = seedSha;
+        BuildServices();
+    }
+
+    /// <summary>
+    /// Opens a crash parent's fixture from its worker process, with the model the worker loaded if it has one. The
+    /// parent owns the database and repositories; the worker never disposes them.
+    /// </summary>
+    internal void AttachWorker(string connection, IModel? model = null)
+    {
+        _workerModel = model;
+        Schema = new IsolatedTestSchema("worker-observer-only", connection);
         BuildServices();
     }
 
@@ -148,8 +159,7 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
         var connection = Environment.GetEnvironmentVariable("ANTIPHON_C448_TEST_CONNECTION")
             ?? throw new InvalidOperationException("Missing private fixture database");
         var h = new LandingSafetyHarness(root, Guid.Parse(taskId));
-        h.Schema = new IsolatedTestSchema("worker-observer-only", connection);
-        h.BuildServices();
+        h.AttachWorker(connection);
         h.Messages = new SessionMessageQueueService(
             h.Services.GetRequiredService<IServiceScopeFactory>(),
             null!, new MockEventBus(), TimeProvider.System,
@@ -185,88 +195,6 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
         throw new InvalidOperationException("Crash boundary was not reached: " + cut);
     }
 
-    public static async Task RunRetirementCrashWorkerAsync(string root, Guid taskId, string cut, string ready,
-        IModel? model, ReleaseWorktreeRetirementRequest? releaseBody)
-    {
-        var connection = Environment.GetEnvironmentVariable("ANTIPHON_C459_TEST_CONNECTION")
-            ?? throw new InvalidOperationException("Missing private fixture database");
-        var h = new LandingSafetyHarness(root, taskId) { _retirementWorkerModel = model };
-        h.Schema = new IsolatedTestSchema("worker-observer-only", connection);
-        h.BuildServices();
-        async Task PauseAsync()
-        {
-            TestTrace.FlushLocal();
-            await File.WriteAllTextAsync(ready, System.Text.Json.JsonSerializer.Serialize(new { cut, worker = Environment.ProcessId }));
-            await Task.Delay(Timeout.Infinite);
-        }
-
-        h.RetirementCut.Cut = cut;
-        h.RetirementCut.Pause = PauseAsync;
-        h.Fixture.Git.AfterCommand = async (_, args, result) =>
-        {
-            if (!result.Succeeded) return;
-            if (cut == "git-exit" && args.Contains("worktree") && args.Contains("remove"))
-                await PauseAsync();
-            if (cut == "branch-cas" && args.Count > 0 && args[0] == "update-ref" && args.Contains("-d")
-                && args.Any(a => a.Contains("feat/card-task", StringComparison.Ordinal)))
-                await PauseAsync();
-        };
-
-        if (cut == "resume")
-        {
-            await using var scope = h.Services.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            ProbeModel.ReportLoadedModel(db);
-            var service = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
-            var release = await db.TaskWorktreeRetirements.SingleOrDefaultAsync(r => r.TaskId == taskId && r.Active);
-            if (release is null)
-            {
-                var approval = await WorktreeRetirementCrashWorker.ReadReleaseAsync(h, db);
-                await service.ReleaseAsync(taskId, approval, new AgentTaskService.Caller(null, null, ""), CancellationToken.None);
-                release = await db.TaskWorktreeRetirements.SingleAsync(r => r.TaskId == taskId && r.Active);
-            }
-
-            await service.TryRetireAsync(release, null, CancellationToken.None);
-            await File.WriteAllTextAsync(ready + ".resume-trace.json", System.Text.Json.JsonSerializer.Serialize(h.Fixture.Git.Trace));
-            return;
-        }
-
-        await using (var scope = h.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            ProbeModel.ReportLoadedModel(db);
-            var service = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
-            var body = releaseBody ?? throw new InvalidOperationException("Missing retirement release request");
-            if (cut.StartsWith("release-", StringComparison.Ordinal))
-            {
-                await service.ReleaseAsync(taskId, body, new AgentTaskService.Caller(null, null, ""), CancellationToken.None);
-            }
-            else if (cut == "run-projection")
-            {
-                var release = await service.ReleaseAsync(taskId, body, new AgentTaskService.Caller(null, null, ""), CancellationToken.None);
-                var row = await db.TaskWorktreeRetirements.SingleAsync(r => r.Id == release.Id);
-                await service.TryRetireAsync(row, null, CancellationToken.None);
-                var sweep = new WorktreeResidueSweepService(
-                    new WorktreeResidueSweepStore(db), new EfUnitOfWork(db),
-                    scope.ServiceProvider.GetRequiredService<IWorktreeManager>(),
-                    Options.Create(new WorktreeResidueSettings { Execute = true, MinSettledMinutes = 0, MaxActionsPerRun = 25 }),
-                    Options.Create(new GitSettings { WorktreeBasePath = Path.Combine(h.Fixture.Root, "trees") }),
-                    TimeProvider.System,
-                    NullLogger<WorktreeResidueSweepService>.Instance,
-                    service);
-                await sweep.RunAsync(CancellationToken.None);
-            }
-            else
-            {
-                var release = await service.ReleaseAsync(taskId, body, new AgentTaskService.Caller(null, null, ""), CancellationToken.None);
-                var row = await db.TaskWorktreeRetirements.SingleAsync(r => r.Id == release.Id);
-                await service.TryRetireAsync(row, null, CancellationToken.None);
-            }
-        }
-
-        throw new InvalidOperationException("Crash boundary was not reached: " + cut);
-    }
-
     public AppDbContext CreateContext() => new(CreateContextOptions());
 
     private DbContextOptions<AppDbContext> CreateContextOptions()
@@ -274,7 +202,7 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
         var options = new DbContextOptionsBuilder<AppDbContext>(
             TestDbFixture.CreateDbContextOptions(Schema.ConnectionString)).AddInterceptors(
             Fault, new TransactionFault(Fault), RetirementCut, new RetirementTransactionPause(RetirementCut));
-        if (_retirementWorkerModel is not null) options.UseModel(_retirementWorkerModel);
+        if (_workerModel is not null) options.UseModel(_workerModel);
         if (LandCutInterceptor is not null) options.AddInterceptors(LandCutInterceptor);
         if (CommandInterceptor is not null) options.AddInterceptors(CommandInterceptor);
         if (TransactionInterceptor is not null) options.AddInterceptors(TransactionInterceptor);

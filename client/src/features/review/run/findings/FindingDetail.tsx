@@ -1,7 +1,7 @@
 import { Anchor, Box, Code, Collapse, Divider, Group, HoverCard, Stack, Text, UnstyledButton } from '@mantine/core'
 import { useState } from 'react'
 import { TbChevronDown, TbChevronRight, TbFileCode, TbPresentation, TbShieldOff } from 'react-icons/tb'
-import type { ReviewSubjectDto } from '../../../../api/reviewEngine'
+import type { ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { checkedPrUrl, linkifyPrRefs } from '../../../../shared/prLinks'
 import { CheckLink } from '../../checks/CheckLink'
@@ -12,7 +12,7 @@ import { SectionLabel } from '../../components/SectionLabel'
 import { findingDeckUrl } from '../../deck/deckApi'
 import { fmtAgo } from '../../reviewFormat'
 import type { Draft } from './drafts'
-import { twoSides, type ExplainedFinding } from './dispute'
+import { twoSides } from './dispute'
 import { DisputeSides } from './DisputeSides'
 import { EventRow, SyncIssueAlert } from './FindingThread'
 import { FindingReactions } from './FindingReactions'
@@ -23,7 +23,7 @@ import { ResponseComposer } from './ResponseComposer'
 import type { RowRuling } from './rulings'
 import { PlacementScores, VerificationDetails } from './VerificationDetails'
 
-function Sure({ f }: { f: ExplainedFinding }) {
+function Sure({ f }: { f: ReviewFindingDto }) {
   return (
     <HoverCard width={340} shadow="md" position="bottom-start" openDelay={200}>
       <HoverCard.Target>
@@ -48,12 +48,12 @@ function Sure({ f }: { f: ExplainedFinding }) {
   )
 }
 
-const lineText = (f: ExplainedFinding) =>
+const lineText = (f: ReviewFindingDto) =>
   f.lineStart === null ? '' : f.lineEnd !== null && f.lineEnd !== f.lineStart ? `:${f.lineStart}-${f.lineEnd}` : `:${f.lineStart}`
 
 /** What Antiphon found, why it matters, the code and the change. A disagreement shows as two sides; the whole thread is folded. */
 export function FindingDetail({ finding: f, subject, draft, onDraft, actorName, isAuthor, now, ruling }: {
-  finding: ExplainedFinding
+  finding: ReviewFindingDto
   subject: ReviewSubjectDto
   draft: Draft | undefined
   onDraft: (draft: Draft | undefined) => void

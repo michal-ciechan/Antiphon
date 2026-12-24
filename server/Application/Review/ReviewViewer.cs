@@ -22,6 +22,9 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
     /// <summary>True only when a signed-in session or BYOA key supplied this viewer's identity.</summary>
     internal bool IsAuthenticated { get; private init; }
 
+    /// <summary>GitHub #376: the name a change is recorded under when sign-in proves who made it; else null.</summary>
+    internal string? SignedInActor => IsAuthenticated ? Login + Via(ByoaKeyId) : null;
+
     public const string HeaderName = "X-Review-Viewer";
 
     /// <summary>The session cookie's authentication scheme.</summary>

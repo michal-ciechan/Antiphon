@@ -26,7 +26,7 @@ public sealed class AgentTaskLandCheckpointWorkerTests
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
         };
-        foreach (var arg in new[] { typeof(LandingSafetyHarness).Assembly.Location, "--treenode-filter",
+        foreach (var arg in new[] { typeof(LandingRemovalCrashWorker).Assembly.Location, "--treenode-filter",
             "/*/*/AgentTaskLandCheckpointWorkerTests/C665_*" }) start.ArgumentList.Add(arg);
         start.Environment[LandingRemovalCrashWorker.Marker] = System.Text.Json.JsonSerializer.Serialize(
             new LandingRemovalCrashWorker.Request(h.Fixture.Root, h.Fixture.TaskId,

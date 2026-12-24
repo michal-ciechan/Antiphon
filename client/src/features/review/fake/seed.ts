@@ -1171,7 +1171,7 @@ export function createSeed(now: number): FakeSeed {
       ),
       nodes,
       gates,
-      ...RUN_EXTRAS[s.n]?.(),
+      ...RUN_EXTRAS[s.n],
     })
     meta[id] = {
       teamKey: s.teamKey,

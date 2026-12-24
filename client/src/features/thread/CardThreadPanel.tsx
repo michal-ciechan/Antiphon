@@ -39,6 +39,7 @@ import { visualOf } from '../attention/attentionVisuals'
 import { CardAxisBadges } from '../board/CardAxisBadges'
 import { legalMoveTargets } from '../board/boardShapeModel'
 import { useMoveCardInPlace } from '../board/moveInPlace'
+import { useEditorName } from '../board/useEditorName'
 import { DelegateModal, type DelegatePrefill } from '../delegations/DelegateModal'
 import { STATUS_COLOR, formatCost, tierAlias } from '../delegations/taskVisuals'
 import { formatClockTime } from '../home/workLineFormat'
@@ -335,6 +336,7 @@ function ApprovePlanButton({
   const defaultTarget = targets.find((column) => column.isActive) ?? targets[0] ?? null
   const [targetId, setTargetId] = useState<string | null>(null)
   const [reason, setReason] = useState<string | null>(null)
+  const editor = useEditorName()
   const moveCard = useMoveCardInPlace(boardId)
   const [failure, setFailure] = useState<string | null>(null)
 
@@ -363,6 +365,7 @@ function ApprovePlanButton({
           boardColumnId: target.id,
           concurrencyToken: card.concurrencyToken,
           reason: effectiveReason.trim() || null,
+          movedBy: editor,
           // The human has asked, twice: the picker names the spawn and the dialog warns again
           // before Move — the same opt-in the MoveMenu sends.
           spawn: true,

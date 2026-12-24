@@ -69,6 +69,9 @@ server/Application/Services/CardDoneArtifactRoots.cs -> WorktreeSetAside @ serve
 # slice S4a
 server/Application/Services/DesktopLegacyReleasePolicyService.cs -> WorktreeReflogSalvage @ server/Infrastructure/Git/WorktreeReflogSalvage.cs
 
+# slice CARD-2696
+server/Application/Services/DesktopLegacyReleasePolicyService.cs -> WorktreeBuildOutputPrune @ server/Infrastructure/Git/WorktreeBuildOutputPrune.cs
+
 # slice S5b-2
 
 # slice CARD-2188

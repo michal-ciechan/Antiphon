@@ -89,6 +89,8 @@ function decider(g: ReviewGateDto): string {
   const who = g.decidedBy === g.assigneeLogin && g.assigneeDisplayName ? g.assigneeDisplayName : `@${g.decidedBy}`
   // GitHub #133: a decision made through a BYOA key says so. GitHub #334: so does one an approval on GitHub made.
   if (hostApprovalDecides(g.hostApproval) && g.hostApproval?.login === g.decidedBy) return `${who} on GitHub`
+  // GitHub #371: nobody decided again; the approval of an earlier head stood.
+  if (g.earlierApproval?.action === 'kept') return `${who}, kept from ${g.earlierApproval.approvedHead.slice(0, 7)}`
   return g.decidedViaByoa ? `${who} via BYOA` : who
 }
 
@@ -180,7 +182,7 @@ export function TimelineTab({ run, now }: { run: ReviewRunDetailDto; now: number
                     {t.gates.map((g) => (
                       <Text key={g.id} size="10px" ta="center" c="dimmed">
                         {decider(g)} → {g.decision === 'AnotherRound' ? 'another round' : g.decision?.toLowerCase()}
-                        {g.steerPrompt ? ` · steer: "${g.steerPrompt}"` : ''}
+                        {g.steerPrompt ? ` · steer: "${g.steerPrompt}"` : ''}{g.undoneAt ? ` · undone by ${g.undoneBy}` : ''}
                       </Text>
                     ))}
                   </Box>

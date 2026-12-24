@@ -18,21 +18,30 @@ public sealed class PlanCoverageBindingInvariantTests : CheckpointTestBase
     // rc run 7f01f9b0 repair: the coverage reader keeps its 3 s stall deadline (CheckpointFileReader.StallDeadline). Beside
     // the whole RepositoryInvariant selection the second coverage pass stalled on a 95 KB source and refused it (2 of 2 full
     // runs; green alone), so this real-plan read runs alone, after the parallel tests.
+    // Each coverage pass is one core of CPU for about 6.6 s (2026-12-24, 20-logical laptop: the four passes took 26.6 s
+    // one after another), so the four passes (two plans, each bound twice) run side by side on their own threads. The
+    // reads block those threads, not thread-pool workers, and nothing else runs beside this test.
     [Test]
     [NotInParallel]
     public void historical_plans_bind_without_suppression()
     {
-        foreach (var (path, targets) in new[]
+        var plans = new[]
         {
-            ("docs/superpowers/plans/2026-10-04-card-1035-checkpoint-child-cwd-plan.md", new[] { "child-cwd-matches-certified-root" }),
-            ("docs/superpowers/plans/2026-10-04-card-1037-remote-follow-up-launch-guard-plan.md", new[] { "remote-pool-refused-before-insert", "local-pool-follow-up-admitted", "remote-standing-follow-up-admitted" }),
-        })
+            (Path: "docs/superpowers/plans/2026-10-04-card-1035-checkpoint-child-cwd-plan.md", Targets: new[] { "child-cwd-matches-certified-root" }),
+            (Path: "docs/superpowers/plans/2026-10-04-card-1037-remote-follow-up-launch-guard-plan.md", Targets: new[] { "remote-pool-refused-before-insert", "local-pool-follow-up-admitted", "remote-standing-follow-up-admitted" }),
+        };
+        var passes = plans.SelectMany(plan => new[] { plan.Path, plan.Path }).Select(path => Task.Factory.StartNew(() =>
         {
-            var first = new StringWriter(); var second = new StringWriter();
-            var command = new CoverageCommand();
-            var firstExit = RunCoverage(command, CheckpointFixtures.RepoRoot, path, null, first);
+            var output = new StringWriter();
+            var exit = RunCoverage(new CoverageCommand(), CheckpointFixtures.RepoRoot, path, null, output);
+            return (Exit: exit, Output: output);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        Task.WaitAll(passes);
+        foreach (var (index, (_, targets)) in plans.Index())
+        {
+            var (firstExit, first) = passes[2 * index].Result;
+            var (secondExit, second) = passes[2 * index + 1].Result;
             CheckpointNativeDiagnostics.Coverage(firstExit, CheckpointFixtures.RepoRoot, first).ShouldBe(0, "c1046-real-plans");
-            var secondExit = RunCoverage(command, CheckpointFixtures.RepoRoot, path, null, second);
             CheckpointNativeDiagnostics.Coverage(secondExit, CheckpointFixtures.RepoRoot, second).ShouldBe(0, "c1046-real-plans");
             second.ToString().ShouldBe(first.ToString(), "c1046-real-plans-deterministic");
             using var document = JsonDocument.Parse(first.ToString());

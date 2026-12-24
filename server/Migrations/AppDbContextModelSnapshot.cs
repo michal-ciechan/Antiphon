@@ -5429,6 +5429,10 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("EditedByKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<decimal?>("EstimateDays")
                         .HasPrecision(6, 2)
                         .HasColumnType("numeric(6,2)");
@@ -10798,6 +10802,9 @@ namespace Antiphon.Server.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("Harm")
+                        .HasColumnType("text");
+
                     b.Property<string>("HostAnchorJson")
                         .HasColumnType("jsonb");
 
@@ -11007,6 +11014,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("EarlierApprovalJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("HostApprovalJson")
                         .HasColumnType("jsonb");
 
@@ -11044,6 +11054,13 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("text");
 
                     b.Property<string>("TeamKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("UndoneAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UndoneBy")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 

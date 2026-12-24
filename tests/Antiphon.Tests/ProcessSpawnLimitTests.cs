@@ -10,7 +10,7 @@ using TUnit.Core;
 
 namespace Antiphon.Tests;
 
-/// <summary>CARD-0050 S5: non-git process-spawning classes share a 1-wide lane; CARD-1421: git-only classes a 2-4-wide lane; CARD-1747: checkpoint-tool classes a 2-wide lane; CARD-1984: script-model methods a 2-6-wide lane.</summary>
+/// <summary>CARD-0050 S5: non-git process-spawning classes share a 1-wide lane; CARD-1421: git-only classes a 2-4-wide lane; CARD-1747: checkpoint-tool classes a 2-wide lane; CARD-1984: script-model methods a 2-6-wide lane; read-only repository invariants a 2-4-wide reader lane.</summary>
 [Category("Unit")]
 public class ProcessSpawnLimitTests
 {
@@ -261,6 +261,95 @@ public class ProcessSpawnLimitTests
             Attribute.GetCustomAttribute(type, typeof(ParallelLimiterAttribute<GitProcessSpawnLimit>))
                 .ShouldNotBeNull($"{type.Name} must carry [ParallelLimiter<GitProcessSpawnLimit>]");
         }
+    }
+
+    // A floor, not a census: repository invariants whose children only read (RepositoryReaderSpawnLimit).
+    private static readonly Type[] RepositoryReaderClasses =
+    [
+        typeof(Antiphon.Tests.Invariants.C1729LayeringGuardTests),
+        typeof(Antiphon.Tests.Invariants.HistoricalCheckpointCaseSelectionTests),
+        typeof(Antiphon.Tests.Invariants.IncrementalSelectionSoundnessInvariantTests),
+        typeof(Antiphon.Tests.Invariants.LandNonCodeSkipInvariantTests),
+    ];
+
+    private static readonly (Type Type, string Method)[] RepositoryReaderMethods =
+    [
+        (typeof(Antiphon.Tests.Invariants.GrokRunnerImageContractTests), "Image_version_row_accepts_only_the_successful_qualified_version"),
+        (typeof(Antiphon.Tests.Invariants.PlanCheckpointClassSelectionGuardTests), "C2082_Repository_readers_belong_to_the_invariant_namespace"),
+    ];
+
+    [Test]
+    [Arguments(1, 2)]
+    [Arguments(4, 2)]
+    [Arguments(8, 2)]
+    [Arguments(12, 3)]
+    [Arguments(16, 4)]
+    [Arguments(20, 4)]
+    [Arguments(64, 4)]
+    public void Repository_reader_lane_limit_is_a_quarter_of_the_processors_between_two_and_four(int processorCount, int expected)
+    {
+        RepositoryReaderSpawnLimit.Resolve(processorCount, null).ShouldBe(expected);
+        new RepositoryReaderSpawnLimit().Limit.ShouldBeInRange(1, 8);
+    }
+
+    [Test]
+    [Arguments("1", 1)]
+    [Arguments("3", 3)]
+    [Arguments("8", 8)]
+    [Arguments("9", 8)]
+    [Arguments("0", 1)]
+    [Arguments(" 2 ", 2)]
+    [Arguments("garbage", 4)]
+    [Arguments("", 4)]
+    public void Repository_reader_lane_limit_honours_the_override(string env, int expected)
+    {
+        RepositoryReaderSpawnLimit.Resolve(20, env).ShouldBe(expected);
+    }
+
+    [Test]
+    public void Repository_reader_classes_and_methods_carry_the_reader_limiter()
+    {
+        foreach (var type in RepositoryReaderClasses)
+        {
+            ClassLanes(type).ShouldBe([nameof(RepositoryReaderSpawnLimit)], $"{type.Name} must carry only [ParallelLimiter<RepositoryReaderSpawnLimit>]");
+        }
+        foreach (var (type, name) in RepositoryReaderMethods)
+        {
+            var method = type.GetMethod(name).ShouldNotBeNull($"{type.Name}.{name}");
+            MethodLanes(method).ShouldBe([nameof(RepositoryReaderSpawnLimit)], $"{type.Name}.{name} must carry only [ParallelLimiter<RepositoryReaderSpawnLimit>]");
+        }
+    }
+
+    /// <summary>The reader lane is for repository invariants: every class or method on it is in Antiphon.Tests.Invariants,
+    /// carries [Category("RepositoryInvariant")], and is on no other lane (a method on it sits in a class with no lane).</summary>
+    [Test]
+    public void Repository_reader_lane_holds_only_repository_invariants()
+    {
+        var misses = new List<string>();
+        foreach (var type in LoadableTypes(typeof(ProcessSpawnLimitTests).Assembly).Where(type => !type.IsNested))
+        {
+            var classLanes = ClassLanes(type);
+            var readerMethods = type.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)
+                .Where(method => MethodLanes(method).Contains(nameof(RepositoryReaderSpawnLimit)))
+                .ToList();
+            if (!classLanes.Contains(nameof(RepositoryReaderSpawnLimit)) && readerMethods.Count == 0)
+                continue;
+            if (type.Namespace != "Antiphon.Tests.Invariants")
+                misses.Add(type.FullName + " is on the reader lane outside Antiphon.Tests.Invariants");
+            var invariant = type.GetCustomAttributes<CategoryAttribute>(inherit: true).Any(category => category.Category == "RepositoryInvariant");
+            if (!invariant)
+                misses.Add(type.FullName + " is on the reader lane without [Category(\"RepositoryInvariant\")]");
+            if (classLanes.Count > 1)
+                misses.Add(type.FullName + " carries " + string.Join(" and ", classLanes));
+            foreach (var method in readerMethods)
+            {
+                var others = classLanes.Concat(MethodLanes(method).Where(lane => lane != nameof(RepositoryReaderSpawnLimit))).ToList();
+                if (others.Count > 0)
+                    misses.Add(type.FullName + "." + method.Name + " is on the reader lane beside " + string.Join(" and ", others));
+            }
+        }
+
+        misses.ShouldBeEmpty(string.Join(Environment.NewLine, misses));
     }
 
     [Test]
@@ -919,6 +1008,7 @@ public class ProcessSpawnLimitTests
         if (HasSpawnLimiter(type, typeof(CheckpointToolSpawnLimit))) lanes.Add(nameof(CheckpointToolSpawnLimit));
         if (HasSpawnLimiter(type, typeof(CheckpointGitSpawnLimit))) lanes.Add(nameof(CheckpointGitSpawnLimit));
         if (HasSpawnLimiter(type, typeof(ScriptModelSpawnLimit))) lanes.Add(nameof(ScriptModelSpawnLimit));
+        if (HasSpawnLimiter(type, typeof(RepositoryReaderSpawnLimit))) lanes.Add(nameof(RepositoryReaderSpawnLimit));
         return lanes;
     }
 
@@ -930,6 +1020,7 @@ public class ProcessSpawnLimitTests
         if (HasSpawnLimiter(method, typeof(CheckpointToolSpawnLimit))) lanes.Add(nameof(CheckpointToolSpawnLimit));
         if (HasSpawnLimiter(method, typeof(CheckpointGitSpawnLimit))) lanes.Add(nameof(CheckpointGitSpawnLimit));
         if (HasSpawnLimiter(method, typeof(ScriptModelSpawnLimit))) lanes.Add(nameof(ScriptModelSpawnLimit));
+        if (HasSpawnLimiter(method, typeof(RepositoryReaderSpawnLimit))) lanes.Add(nameof(RepositoryReaderSpawnLimit));
         return lanes;
     }
 

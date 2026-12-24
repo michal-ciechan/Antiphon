@@ -13,14 +13,14 @@ The initial width-2 run 20261031-021401-020d at 0948738178b347d15ace4fee0903d9ef
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-105 | S2-S4 | `tests/Antiphon.Tests -> bin-c1610-fix3-final/` | server-integration-pipeline-speed-schema | `/*/*/PipelineSpeedIntegrationTests/*` | B1 rollback/upgrade and full affected class | 39 passed; no failed/skipped | 39 | 3 |
-| CP-106 | S2-S4 | CP-105 | server-model-drift | `/*/*/CardRelationshipSchemaTests/*` | current model/schema drift | no failed/skipped | 1 | 1 |
+| CP-106 | S2-S4 | `tests/Antiphon.Server.Persistence.Tests -> bin-c1610-persistence-cp-106/` | server-model-drift | `/*/*/CardRelationshipSchemaTests/*` | current model/schema drift | no failed/skipped | 1 | 1 |
 | CP-107 | S2-S4 | CP-105 | server-migration-AgentTaskInternalDecisionMigrationTests | `/*/*/AgentTaskInternalDecisionMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-108 | S2-S4 | CP-105 | server-migration-AgentTaskLandApprovalPersistenceTests | `/*/*/AgentTaskLandApprovalPersistenceTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-109 | S2-S4 | CP-105 | server-migration-AgentTaskLandHeldNotificationTests | `/*/*/AgentTaskLandHeldNotificationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-110 | S2-S4 | CP-105 | server-migration-AgentTaskLandingPersistenceTests | `/*/*/AgentTaskLandingPersistenceTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-111 | S2-S4 | CP-105 | server-migration-AgentTaskLandNotificationPersistenceTests | `/*/*/AgentTaskLandNotificationPersistenceTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-112 | S2-S4 | CP-105 | server-migration-AgentTaskWorktreeBaseMigrationTests | `/*/*/AgentTaskWorktreeBaseMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
-| CP-113 | S2-S4 | CP-105 | server-migration-AgentTuiPersistenceTests | `/*/*/AgentTuiPersistenceTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
+| CP-113 | S2-S4 | `tests/Antiphon.Server.Persistence.Tests -> bin-c1610-persistence-cp-106/` | server-migration-AgentTuiPersistenceTests | `/*/*/AgentTuiPersistenceTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-114 | S2-S4 | `tests/Antiphon.Server.CapacityRecovery.Tests -> bin-capacityrecovery-cp-114/` | server-migration-CapacityRecoveryCompatibilityTests | `/*/*/CapacityRecoveryCompatibilityTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-115 | S2-S4 | CP-105 | server-migration-CardCleanupSchedulingSchemaTests | `/*/*/CardCleanupSchedulingSchemaTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-116 | S2-S4 | CP-105 | server-migration-CardFilePrivacyMigrationTests | `/*/*/CardFilePrivacyMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |

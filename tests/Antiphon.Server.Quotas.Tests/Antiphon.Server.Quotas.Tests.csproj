@@ -18,7 +18,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/Phase9DispatcherStore.cs" Link="TestHelpers/Phase9DispatcherStore.cs" />
     <Content Include="..\Antiphon.Agents.Pty.Tests\Fixtures\CodexStartup\**\*" Link="Fixtures\CodexStartup\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />

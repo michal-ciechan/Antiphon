@@ -11,7 +11,8 @@ namespace Antiphon.Tests.Invariants;
 
 [Category("RepositoryInvariant")]
 [Category("Unit")]
-[ParallelLimiter<ProcessSpawnLimit>]
+// The only child is one read-only `git ls-files` in the checkout; the analysis is in process.
+[ParallelLimiter<RepositoryReaderSpawnLimit>]
 [ClassDataSource<C1729LayeringRepository>(Shared = SharedType.PerClass)]
 public sealed class C1729LayeringGuardTests
 {
