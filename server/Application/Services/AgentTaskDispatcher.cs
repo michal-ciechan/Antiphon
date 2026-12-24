@@ -5049,8 +5049,9 @@ public sealed partial class AgentTaskDispatcher
                     {
                         _logger.LogWarning(
                             "Task {ShortId}: marked report already in transcript at boundary {Sequence} — "
-                            + "settlement already in flight, not re-entering",
-                            DelegationReportFormatter.Short(tid), boundary.Sequence);
+                            + "settlement already in flight ({Holder}), not re-entering",
+                            DelegationReportFormatter.Short(tid), boundary.Sequence,
+                            _replies.DescribeSettleHolder(sessionId) ?? "holder just finished");
                         _sweepMarks?.RecordHandOff(sessionId, boundary.Sequence, lastEntryAt: null, now);
                         continue;
                     }
