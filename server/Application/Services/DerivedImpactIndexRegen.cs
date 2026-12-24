@@ -44,6 +44,25 @@ internal static class DerivedImpactIndexRegen
     internal static IReadOnlyList<string> RunArguments(string landWorktree) =>
         ["run", "--project", ProjectRelative, "--no-build", "-p:UseAppHost=false", "--", Path.GetFullPath(landWorktree)];
 
+    /// <summary>
+    /// CARD-2706: whether a landed change (<c>git diff --name-status --no-renames</c> rows) can move the index. The builder
+    /// (DerivedImpactIndexBuilder.Build) reads only the tracked path set, the C# sources under src/, server/ and tests/,
+    /// tests/impacted-classes.json and the OS-gated override list. So an added, deleted or retyped path, or a modified
+    /// input (or the index itself, whose rebased bytes are a textual merge), makes it stale; any other edit cannot.
+    /// </summary>
+    internal static bool MakesStale(IReadOnlyList<(string Status, string Path)> changes) =>
+        changes.Any(change => change.Status != "M" || IsInput(change.Path));
+
+    internal static bool IsInput(string path)
+    {
+        path = path.Replace('\\', '/');
+        return path is RelativePath or "tests/impacted-classes.json" or "tests/derived-impact-index-known-os-gated.txt"
+            || path.EndsWith(".cs", StringComparison.Ordinal)
+                && (path.StartsWith("src/", StringComparison.Ordinal)
+                    || path.StartsWith("server/", StringComparison.Ordinal)
+                    || path.StartsWith("tests/", StringComparison.Ordinal));
+    }
+
     /// <summary>Exactly one conflict, and it is the derived-impact index. Any other shape stays a rebase conflict.</summary>
     internal static bool IsOnlyIndex(IReadOnlyList<string> paths)
     {

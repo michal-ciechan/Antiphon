@@ -325,6 +325,14 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                             return new(op, op.LastReason, files);
                         }
                     }
+                    else if (await IndexMayBeStaleAsync(op, land, ct))
+                    {
+                        // CARD-2706: a clean rebase regenerates the index when the landed change moves a builder input.
+                        var regenerated = await RegenerateIndexAsync(op, land, ct);
+                        if (regenerated.Refusal is not null)
+                            return regenerated.Refusal;
+                        regeneratedHead = regenerated.Head;
+                    }
                     preparedHead = regeneratedHead ?? rebase.RebaseHeadSha;
                     Require(preparedHead is not null, "interrupted_rebase");
                 }
@@ -1137,6 +1145,27 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
 
         await AbortRebaseAsync(op, land, ct);
         return new(null, RefuseRegeneration(op, "rebase-limit"));
+    }
+
+    /// <summary>
+    /// CARD-2706: a repository that tracks the index, whose landed range (target..HEAD) moves a builder input.
+    /// An unreadable diff counts as stale, so the regeneration decides.
+    /// </summary>
+    private async Task<bool> IndexMayBeStaleAsync(AgentTaskLanding op, string land, CancellationToken ct)
+    {
+        if (!File.Exists(Path.Combine(land, DerivedImpactIndexRegen.RelativePath)))
+            return false;
+        var diff = await git.RunAsync(land,
+            ["-c", "core.quotepath=false", "diff", "--name-status", "--no-renames", "-z", op.TargetBeforeSha, "HEAD"], ct);
+        if (!diff.Succeeded)
+            return true;
+        var fields = diff.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        if (fields.Length % 2 != 0)
+            return true;
+        var changes = new List<(string Status, string Path)>(fields.Length / 2);
+        for (var i = 0; i < fields.Length; i += 2)
+            changes.Add((fields[i], fields[i + 1]));
+        return DerivedImpactIndexRegen.MakesStale(changes);
     }
 
     private async Task<RegeneratedIndex> RegenerateIndexAsync(AgentTaskLanding op, string land, CancellationToken ct)

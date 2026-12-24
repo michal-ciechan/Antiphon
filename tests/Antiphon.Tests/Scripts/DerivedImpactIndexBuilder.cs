@@ -534,7 +534,7 @@ internal static class DerivedImpactIndexBuilder
         return sb.ToString();
     }
 
-    private static bool IsWalkedSource(string path) =>
+    internal static bool IsWalkedSource(string path) =>
         path.EndsWith(".cs", StringComparison.Ordinal)
         && (path.StartsWith("src/", StringComparison.Ordinal)
             || path.StartsWith("server/", StringComparison.Ordinal)

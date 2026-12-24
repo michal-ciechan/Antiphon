@@ -16,7 +16,8 @@ namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// FT-5. An index-only rebase conflict is regenerated from the merged tree.
-/// A second conflicted path, a generator failure, and a clean rebase stay on today's path.
+/// A second conflicted path and a generator failure refuse. CARD-2706: a clean rebase regenerates only when the
+/// landed change moves a builder input.
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
@@ -224,6 +225,29 @@ public class LandGeneratedArtifactTests
             "namespace Fixture;\n\npublic class AddedSampleTests\n{\n    public void Holds()\n    {\n        new SampleTests();\n    }\n}\n");
         await RequiredGitAsync(world.Task.WorktreePath!, "add", "tests/AddedSampleTests.cs");
         await RequiredGitAsync(world.Task.WorktreePath!, "commit", "-m", "add a test class");
+    }
+
+    // CARD-2706: the land's staleness rule follows the builder's inputs; a walked source the rule missed would land stale.
+    [Test]
+    [Arguments("M", "tests/Antiphon.Tests/Application/NewTests.cs", true)]
+    [Arguments("M", "server/Application/Services/X.cs", true)]
+    [Arguments("M", "src/Antiphon.Build/Y.cs", true)]
+    [Arguments("M", "tests/impacted-classes.json", true)]
+    [Arguments("M", "tests/derived-impact-index.json", true)]
+    [Arguments("M", "tests/derived-impact-index-known-os-gated.txt", true)]
+    [Arguments("A", "docs/new-note.md", true)]
+    [Arguments("D", "scripts/old.ps1", true)]
+    [Arguments("T", "docs/link.md", true)]
+    [Arguments("M", "docs/orchestration-loop.md", false)]
+    [Arguments("M", "scripts/lib/Antiphon.Nightly/Z.cs", false)]
+    [Arguments("M", "client/src/app.ts", false)]
+    public async Task Staleness_rule_follows_the_builder_inputs(string status, string path, bool stale)
+    {
+        DerivedImpactIndexRegen.MakesStale([(status, path)]).ShouldBe(stale);
+        if (DerivedImpactIndexBuilder.IsWalkedSource(path))
+            DerivedImpactIndexRegen.IsInput(path).ShouldBeTrue();
+        DerivedImpactIndexRegen.IsInput(DerivedImpactIndexBuilder.OverrideRelativePath).ShouldBeTrue();
+        await Task.CompletedTask;
     }
 
     // Unit 41 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md: the production regenerator probes only the
