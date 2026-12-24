@@ -67,7 +67,7 @@ public sealed class RcFailedFirstPlannerTests
         rows.ShouldAllPass(10);
     }
 
-    // The uids a launch plan runs: a whole-class launch every node of its classes, an exact or method-group launch its own nodes.
+    // The uids a launch plan runs: a whole-class launch every node of its classes (bare identities, no fixture suffix), an exact or method-group launch its own nodes.
     private static List<string> Launched(object[] plan, object[] nodes)
     {
         var launched = new List<string>();
@@ -76,7 +76,7 @@ public sealed class RcFailedFirstPlannerTests
             if (string.IsNullOrWhiteSpace(NightlyPlanCases.Str(launch, "exactFilter")) && string.IsNullOrWhiteSpace(NightlyPlanCases.Str(launch, "methodFilter")))
             {
                 var classes = NightlyPlanCases.Classes(launch);
-                launched.AddRange(nodes.Where(n => classes.Contains(NightlyPlanCases.Str(n, "ClassName"), StringComparer.Ordinal)).Select(n => NightlyPlanCases.Str(n, "Uid")));
+                launched.AddRange(nodes.Where(n => classes.Contains(NightlyCensus.BareClassIdentity(NightlyPlanCases.Str(n, "ClassName")), StringComparer.Ordinal)).Select(n => NightlyPlanCases.Str(n, "Uid")));
             }
             else launched.AddRange(PsValue.AsArray(PsValue.Prop(launch, "nodes")).Select(n => NightlyPlanCases.Str(n, "Uid")));
         }
