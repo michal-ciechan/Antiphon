@@ -269,7 +269,7 @@ public sealed class C0824WindowsSlotAdmissionTests
             LibGit2Sharp.Commands.Stage(repo, "seed.txt");
             var who = new LibGit2Sharp.Signature("c2140", "c2140@example.invalid", DateTimeOffset.Now);
             var commit = repo.Commit("seed", who, who, new LibGit2Sharp.CommitOptions());
-            repo.CreateBranch(RemoteWorkspaceService.OwnedBranch(taskId), commit);
+            repo.Branches.Add(RemoteWorkspaceService.OwnedBranch(taskId), commit);
             minted = commit.Sha;
         }
         direct.Replies.Enqueue(_ => Path.Combine(Path.GetTempPath(), "c2140-code-" + taskId.ToString("N")[..8], "workspace-slots", "ws-01"));
