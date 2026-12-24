@@ -35,10 +35,26 @@ public class AntiphonAppFixtureHostPathTests
         var inherited = keys
             .Select(key => (Key: key, Value: configuration[key]))
             .Where(pair => pair.Value is null || !IsInside(pair.Value, boot.Workspace))
+            .Where(pair => !IsSwitchedOffLabel(pair.Key, configuration))
             .Select(pair => $"{pair.Key}={pair.Value}")
             .ToList();
         inherited.ShouldBeEmpty($"settings outside the fixture workspace {boot.Workspace}");
     }
+
+    /// <summary>
+    /// The one exception, and only while its switch reads false. <c>WorkspaceDiskAlarm:Runners:*</c> is a label the
+    /// server matches against the disks a runner reports; the server never opens it, and its validator accepts only a
+    /// Linux path or a drive root, so it cannot point into the workspace. Off, nothing reads it
+    /// (<see cref="Test_server_takes_no_disk_reading_from_a_reported_real_drive"/>).
+    /// </summary>
+    private static readonly (string Prefix, string Switch)[] SwitchedOffLabels =
+    [
+        ("WorkspaceDiskAlarm:Runners:", "WorkspaceDiskAlarm:Enabled"),
+    ];
+
+    private static bool IsSwitchedOffLabel(string key, IConfiguration configuration) =>
+        SwitchedOffLabels.Any(label => key.StartsWith(label.Prefix, StringComparison.Ordinal)
+            && bool.TryParse(configuration[label.Switch], out var on) && !on);
 
     /// <summary>
     /// CARD-2639 put <c>WorkspaceDiskAlarm:Runners:desktop = C:\</c> in appsettings. The server never opens that

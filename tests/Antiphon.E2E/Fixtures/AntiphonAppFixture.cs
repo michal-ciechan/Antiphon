@@ -677,6 +677,10 @@ public class AntiphonAppFixture
                     // CARD-1797: each boot's fresh check-interpreter directory would otherwise add one
                     // more trust entry to the runner user's real .claude.json.
                     ["Delegation:SpecialistClaudeConfigPath"] = OwnedClaudeConfigPath(_workspacePath),
+                    // CARD-2639: WorkspaceDiskAlarm:Runners:desktop is C:\. The fixture's runner reports its own
+                    // drive, so the alarm would hold Worktree dispatch and raise alerts on the real C: free space.
+                    // The validator takes only a Linux path or a drive root, so the path cannot move into the workspace.
+                    ["WorkspaceDiskAlarm:Enabled"] = "false",
                 };
 
                 if (_diagnosticsDirectory is not null)
