@@ -209,17 +209,18 @@ public sealed class RunnerTempSweep
 
     /// <summary>The production composition over another temp root (the native witnesses bind it to a test root, never /tmp).</summary>
     internal static RunnerTempSweep CreateDefault(string retiringRoot, string tempRoot,
-        Func<Guid, CancellationToken, Task<bool>>? ownerIsTerminal = null) =>
-        new(tempRoot, RegisteredFamilies, new ProcWorkspaceSlotProcessProbe(), TempSweepNative.LstatUid,
+        Func<Guid, CancellationToken, Task<bool>>? ownerIsTerminal = null, IWorkspaceHolderScan? holders = null) =>
+        new(tempRoot, RegisteredFamilies, holders ?? new ProcWorkspaceSlotProcessProbe(), TempSweepNative.LstatUid,
             TempSweepNative.EffectiveUid(), TimeProvider.System, new TempSweepLimits(), DefaultMirrorPresent, retiringRoot)
         { _sessionKnown = _ => true, OwnerIsTerminal = ownerIsTerminal }; // Without the runtime's census, log ownership is unknown.
 
     /// <summary>The same factory is used by Program and the native witness over private roots.</summary>
     internal static RunnerTempSweep CreateForRunner(string retiringRoot, string tempRoot,
         SessionRunnerSettings settings, SessionRunnerRuntime runtime, RunnerWorkspaceService workspace,
-        Func<Guid, CancellationToken, Task<bool>>? ownerIsTerminal = null, int slotReceiptAgeDays = 7)
+        Func<Guid, CancellationToken, Task<bool>>? ownerIsTerminal = null, int slotReceiptAgeDays = 7,
+        IWorkspaceHolderScan? holders = null)
     {
-        var sweep = CreateDefault(retiringRoot, tempRoot, ownerIsTerminal);
+        var sweep = CreateDefault(retiringRoot, tempRoot, ownerIsTerminal, holders);
         sweep._evidenceRetention.SlotReceiptAgeDays = slotReceiptAgeDays;
         sweep._sessionLogRoot = Path.GetFullPath(settings.SessionLogPath).Replace('\\', '/').TrimEnd('/');
         // Keep every tracked session, including one awaiting release after process exit.
@@ -230,6 +231,9 @@ public sealed class RunnerTempSweep
     }
 
     public string TempRoot => _tempRoot;
+
+    /// <summary>The holder scan this sweep consults; production composes the /proc probe.</summary>
+    internal IWorkspaceHolderScan Holders => _holders;
 
     /// <summary>Test seam (review 12ba9a25 A-2): runs between the delete-time inventory and the validated delete.</summary>
     internal Action<string>? AfterDeleteInventory { get; set; }

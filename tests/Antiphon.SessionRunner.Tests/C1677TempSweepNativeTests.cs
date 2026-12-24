@@ -162,7 +162,9 @@ public sealed class C1677TempSweepNativeTests
         // made reads that uid; the root-owned / and /proc read 0 (a foreign-owned entry cannot be made without root, so
         // root-owned paths are only read); a link to / reads its own uid, not its target's. The production composition
         // then reports an old owned entry holding that link would_remove (DryRun): a wrong statx offset or a followed
-        // link would refuse it as foreign_owner or owner_unknown.
+        // link would refuse it as foreign_owner or owner_unknown. Both factories compose the real /proc holder probe
+        // (asserted by type); the sweeps here use a scripted empty holder scan, because one probe run walks every
+        // thread and descriptor on the host (about 0.7 s on loaded server2), so 14 runs alone outlived the 10 s limit.
         using var s = new Scratch();
         var euid = TempSweepNative.EffectiveUid();
         euid.ShouldBe(ProcStatusEffectiveUid());
@@ -183,11 +185,13 @@ public sealed class C1677TempSweepNativeTests
         TempSweepNative.LstatKind(path).ShouldBe(0x4000);
         TempSweepNative.LstatKind(path + "/root-link").ShouldBe(0xA000);
 
-        var sweep = RunnerTempSweep.CreateDefault(s.Root + "/retiring", s.Tmp);
+        RunnerTempSweep.CreateDefault(s.Root + "/retiring", s.Tmp).Holders.ShouldBeOfType<ProcWorkspaceSlotProcessProbe>();
+        var sweep = RunnerTempSweep.CreateDefault(s.Root + "/retiring", s.Tmp, holders: s.Holders);
         sweep.TempRoot.ShouldBe(s.Tmp);
         var response = await sweep.SweepAsync(Request(execute: false), ct);
         var candidate = Single(response, name);
         candidate.Verdict.ShouldBe(TempSweepCodes.WouldRemove, candidate.Reason + " " + candidate.Detail);
+        s.Holders.Calls.ShouldBeGreaterThan(0, "the composed sweep consults its holder scan");
         Directory.EnumerateFiles(path).Count().ShouldBe(3);
 
         // CARD-1896 V-5: the real production factory must use the configured log root,
@@ -208,7 +212,9 @@ public sealed class C1677TempSweepNativeTests
             File.WriteAllText(log, "ansi");
             File.SetLastWriteTimeUtc(log, DateTime.UtcNow.AddDays(-10));
         }
-        var composed = RunnerTempSweep.CreateForRunner(git.Retiring, s.Tmp, settings, runtime, git.Service());
+        RunnerTempSweep.CreateForRunner(git.Retiring, s.Tmp, settings, runtime, git.Service()).Holders
+            .ShouldBeOfType<ProcWorkspaceSlotProcessProbe>();
+        var composed = RunnerTempSweep.CreateForRunner(git.Retiring, s.Tmp, settings, runtime, git.Service(), holders: s.Holders);
         var logs = await composed.SweepAsync(C1896TempSweepPolicyTests.Enabled("session-ansi"), ct);
         Single(logs, active.ToString("N") + ".ansi.log").Reason.ShouldBe(TempSweepCodes.LiveProcess);
         Single(logs, old.ToString("N") + ".ansi.log").Verdict.ShouldBe(TempSweepCodes.Removed);
