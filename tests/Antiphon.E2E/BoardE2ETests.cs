@@ -416,7 +416,9 @@ public class BoardE2ETests
 
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Workflow" }).ClickAsync();
             var dialog = page.GetByRole(AriaRole.Dialog);
-            await Expect(dialog.GetByText("WORKFLOW.md")).ToBeVisibleAsync();
+            // The body also shows the workflow name, which is "WORKFLOW.md" until one is saved: assert the title.
+            await Expect(dialog.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "WORKFLOW.md", Exact = true }))
+                .ToBeVisibleAsync();
 
             var monaco = dialog.Locator(".monaco-editor");
             await monaco.WaitForAsync(new LocatorWaitForOptions { Timeout = 20_000 });
