@@ -6,7 +6,11 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Git;
+using Hangfire;
+using Hangfire.InMemory;
+using Microsoft.Extensions.DependencyInjection;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -293,6 +297,56 @@ public sealed class RepositoryGitMaintenanceTests
         operation.ShouldNotBeNull().Id.ShouldBe(landing.Id);
         LandRequestStatusDto.CurrentPhase(request, operation).Phase.ShouldBe("git");
         (await store.ListProjectRepositoriesAsync(CancellationToken.None)).ShouldBe(["/r/one"]);
+    }
+
+    /// <summary>The switch: enabled registers the daily London job, disabled removes it.</summary>
+    [Test]
+    [Timeout(30_000)]
+    public async Task C2711_switch_registers_the_daily_job_and_off_removes_it()
+    {
+        var storage = new InMemoryStorage(HangfireConfiguration.CreateStorageOptions(new HangfireSettings()));
+        var manager = new RecurringJobManager(storage);
+
+        HangfireConfiguration.RegisterRepositoryGitMaintenanceJob(manager, new RepositoryGitMaintenanceSettings());
+        using (var before = storage.GetConnection())
+        {
+            var job = before.GetRecurringJobs().ShouldHaveSingleItem();
+            job.Id.ShouldBe("antiphon:repository-git-maintenance");
+            job.Cron.ShouldBe("0 23 * * *");
+            job.TimeZoneId.ShouldBe("Europe/London");
+        }
+
+        HangfireConfiguration.RegisterRepositoryGitMaintenanceJob(manager, new RepositoryGitMaintenanceSettings { Enabled = false });
+        using var after = storage.GetConnection();
+        after.GetRecurringJobs().ShouldBeEmpty();
+        await System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    /// <summary>The Attention feed carries the state's item when the state is registered.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2711_attention_feed_carries_the_maintenance_item()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<ISessionRunnerClient>(new AttentionServiceTests.FakeRunnerClient());
+        services.AddLogging();
+        services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions()));
+        services.AddScoped<IAttentionStore, AttentionStore>();
+        services.AddScoped<AttentionService>();
+        services.AddSingleton(Options.Create(new RepositoryGitMaintenanceSettings { PackLimit = 1 }));
+        services.AddSingleton<RepositoryGitMaintenanceState>();
+        await using var provider = services.BuildServiceProvider();
+        var repo = "/c2711/" + Guid.NewGuid().ToString("N");
+        provider.GetRequiredService<RepositoryGitMaintenanceState>()
+            .Record([new RepositoryGitMaintenanceObservation(repo, "ran", null, 0, 2, 0, DateTimeOffset.UtcNow)]);
+
+        await using var scope = provider.CreateAsyncScope();
+        var feed = await scope.ServiceProvider.GetRequiredService<AttentionService>()
+            .GetAsync(CancellationToken.None, includeProgressProbe: false);
+
+        feed.Items.Where(item => item.Kind == AttentionKind.RepositoryMaintenanceNeeded)
+            .ShouldHaveSingleItem().ConditionKey.ShouldBe("repository-git-maintenance:" + repo);
     }
 
     private static RepositoryGitMaintenanceService Service(FakeStore store, RecordingProcess process,
