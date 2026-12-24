@@ -1,14 +1,19 @@
 namespace Antiphon.Server.Application.Settings;
 
 /// <summary>
-/// CARD-2711. The nightly git maintenance of the repositories the server knows (each project's
-/// <c>LocalRepositoryPath</c> that is a main repository on this machine). Section
-/// <c>RepositoryGitMaintenance</c>. <see cref="Enabled"/> false removes the recurring job.
+/// CARD-2711. The nightly git maintenance of the main repositories in <see cref="Repositories"/>.
+/// Section <c>RepositoryGitMaintenance</c>. <see cref="Enabled"/> false removes the recurring job.
 /// </summary>
 public sealed class RepositoryGitMaintenanceSettings
 {
     public const string SectionName = "RepositoryGitMaintenance";
 
+    /// <summary>
+    /// False removes the recurring job. The pass writes <c>maintenance.auto=false</c> and <c>gc.auto=0</c>
+    /// to each maintained repository's own config, and switching the job off does not remove them: that
+    /// repository then gets no automatic gc or maintenance at all. To undo, run
+    /// <c>git config --local --unset gc.auto</c> and <c>git config --local --unset maintenance.auto</c> in it.
+    /// </summary>
     public bool Enabled { get; set; } = true;
 
     public string RecurringJobId { get; set; } = "antiphon:repository-git-maintenance";

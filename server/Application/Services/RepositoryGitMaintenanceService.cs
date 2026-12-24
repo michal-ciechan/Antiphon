@@ -15,7 +15,8 @@ public sealed record RepositoryGitMaintenanceObservation(
     IReadOnlyList<string> LeftLocks);
 
 /// <summary>
-/// CARD-2711. Nightly git maintenance of each main repository the server knows: <c>pack-refs</c>,
+/// CARD-2711. Nightly git maintenance of each main repository listed in
+/// <see cref="RepositoryGitMaintenanceSettings.Repositories"/> (default: Antiphon's own checkout): <c>pack-refs</c>,
 /// <c>commit-graph</c>, <c>loose-objects</c> and <c>incremental-repack</c> through
 /// <c>git maintenance run --task</c>, one at a time (<see cref="IGitMaintenanceProcess"/>: below-normal
 /// priority, limited pack threads, a time limit each). <c>maintenance.auto=false</c> and
@@ -23,10 +24,13 @@ public sealed record RepositoryGitMaintenanceObservation(
 /// starts a gc. Before every step the pass defers to the next night while a land is in its git, push
 /// or confirm phase or a release cut, nightly or Impact run holds the native-run lock on this machine,
 /// and it stops for a repository whose <c>objects/maintenance.lock</c> exists: git would skip the work
-/// and still exit 0. It never deletes a lock and never runs <c>git gc</c>.
+/// and still exit 0. A step stopped by its limit or by cancellation stops that repository and records
+/// the <c>*.lock</c> files under <c>.git</c> written since the step started, which the attention item
+/// names at once. It never deletes a lock and never runs <c>git gc</c>.
 /// <para>
 /// The gate is read before each step, not held during it. A land that starts while a step runs is
-/// not blocked; git's own locks keep both correct, and the step is only slower.
+/// not blocked. loose-objects and incremental-repack run safely beside it, but pack-refs holds
+/// <c>packed-refs.lock</c>, so a land's ref update or branch delete in that window can fail.
 /// </para>
 /// </summary>
 public sealed class RepositoryGitMaintenanceService(
@@ -41,38 +45,48 @@ public sealed class RepositoryGitMaintenanceService(
 
     internal static readonly TimeSpan ConfigLimit = TimeSpan.FromMinutes(1);
 
+    /// <summary>A lock's write time may read slightly before the step's start (coarse filesystem clocks).</summary>
+    internal static readonly TimeSpan LockClockSlack = TimeSpan.FromSeconds(2);
+
     public async Task<IReadOnlyList<RepositoryGitMaintenanceObservation>> RunAsync(CancellationToken ct)
     {
         var options = settings.Value;
-        var repositories = MainRepositories(await store.ListProjectRepositoriesAsync(ct));
+        var repositories = MainRepositories(options.RepositoryList());
         var rows = new List<RepositoryGitMaintenanceObservation>(repositories.Count);
-        foreach (var repository in repositories)
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            (string Outcome, string? Reason) result;
-            try { result = await MaintainAsync(repository, options, ct); }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            foreach (var repository in repositories)
             {
-                logger.LogWarning(ex, "Repository git maintenance repo={Repository} failed", repository);
-                result = ("failed", "error");
+                ct.ThrowIfCancellationRequested();
+                (string Outcome, string? Reason, IReadOnlyList<string> LeftLocks) result;
+                try { result = await MaintainAsync(repository, options, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    logger.LogWarning(ex, "Repository git maintenance repo={Repository} failed", repository);
+                    result = ("failed", "error", []);
+                }
+
+                var gitDir = Path.Combine(repository, ".git");
+                var row = new RepositoryGitMaintenanceObservation(repository, result.Outcome, result.Reason,
+                    CountLooseObjects(gitDir), CountPacks(gitDir), CountLooseRefs(gitDir), clock.GetUtcNow(), result.LeftLocks);
+                logger.LogInformation(
+                    "Repository git maintenance repo={Repository} outcome={Outcome} reason={Reason} looseObjects={LooseObjects} packs={Packs} looseRefs={LooseRefs} leftLocks={LeftLocks}",
+                    row.Repository, row.Outcome, row.Reason ?? "", row.LooseObjects, row.Packs, row.LooseRefs, string.Join(";", row.LeftLocks));
+                rows.Add(row);
             }
 
-            var gitDir = Path.Combine(repository, ".git");
-            var row = new RepositoryGitMaintenanceObservation(repository, result.Outcome, result.Reason,
-                CountLooseObjects(gitDir), CountPacks(gitDir), CountLooseRefs(gitDir), clock.GetUtcNow(), []);
-            logger.LogInformation(
-                "Repository git maintenance repo={Repository} outcome={Outcome} reason={Reason} looseObjects={LooseObjects} packs={Packs} looseRefs={LooseRefs}",
-                row.Repository, row.Outcome, row.Reason ?? "", row.LooseObjects, row.Packs, row.LooseRefs);
-            rows.Add(row);
+            if (repositories.Count == 0)
+                logger.LogInformation("Repository git maintenance repos=0");
         }
-
-        if (repositories.Count == 0)
-            logger.LogInformation("Repository git maintenance repos=0");
-        state.Record(rows);
+        finally
+        {
+            // A cancelled pass (server shutdown) still raises what its stopped step left.
+            state.Record(rows);
+        }
         return rows;
     }
 
-    private async Task<(string Outcome, string? Reason)> MaintainAsync(
+    private async Task<(string Outcome, string? Reason, IReadOnlyList<string> LeftLocks)> MaintainAsync(
         string repository, RepositoryGitMaintenanceSettings options, CancellationToken ct)
     {
         var lockPath = MaintenanceLockPath(repository);
@@ -83,23 +97,58 @@ public sealed class RepositoryGitMaintenanceService(
         foreach (var task in Tasks)
         {
             if (await BusyAsync(options, ct) is { } busy)
-                return ("deferred", busy + " before=" + task);
+                return ("deferred", busy + " before=" + task, []);
             if (File.Exists(lockPath))
-                return ("skipped", "maintenance_lock before=" + task);
+                return ("skipped", "maintenance_lock before=" + task, []);
             if (!configured)
             {
                 foreach (var (key, value) in new[] { ("maintenance.auto", "false"), ("gc.auto", "0") })
                     if (!(await git.RunAsync(repository, ["config", "--local", key, value], ConfigLimit, ct)).Succeeded)
-                        return ("failed", "config " + key);
+                        return ("failed", "config " + key, []);
                 configured = true;
             }
 
-            var step = await git.RunAsync(repository, ["-c", threads, "maintenance", "run", "--task=" + task], limit, ct);
-            if (!step.Succeeded)
-                failed.Add(task + (step.TimedOut ? ":timeout" : ":exit=" + step.ExitCode.ToString(CultureInfo.InvariantCulture)));
+            var started = clock.GetUtcNow().UtcDateTime;
+            string? stopped = null;
+            try
+            {
+                var step = await git.RunAsync(repository, ["-c", threads, "maintenance", "run", "--task=" + task], limit, ct);
+                if (step.TimedOut)
+                    stopped = task + ":timeout";
+                else if (!step.Succeeded)
+                    failed.Add(task + ":exit=" + step.ExitCode.ToString(CultureInfo.InvariantCulture));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                stopped = task + ":cancelled";
+            }
+
+            if (stopped is not null)
+            {
+                failed.Add(stopped);
+                return ("failed", string.Join(",", failed), LocksWrittenSince(repository, started));
+            }
         }
 
-        return failed.Count == 0 ? ("ran", null) : ("failed", string.Join(",", failed));
+        return failed.Count == 0 ? ("ran", null, []) : ("failed", string.Join(",", failed), []);
+    }
+
+    /// <summary>The <c>*.lock</c> files under <c>.git</c> written at or after <paramref name="startedUtc"/>.</summary>
+    internal static IReadOnlyList<string> LocksWrittenSince(string repository, DateTime startedUtc)
+    {
+        var since = startedUtc - LockClockSlack;
+        try
+        {
+            return Directory.EnumerateFiles(Path.Combine(repository, ".git"), "*.lock",
+                    new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 })
+                .Where(file => File.GetLastWriteTimeUtc(file) >= since)
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     /// <summary>Why no step may start now, or null.</summary>
@@ -201,10 +250,17 @@ public sealed class RepositoryGitMaintenanceState(IOptions<RepositoryGitMaintena
             var actions = new List<string>();
             DateTime since = row.ObservedAt.UtcDateTime;
             var lockPath = RepositoryGitMaintenanceService.MaintenanceLockPath(row.Repository);
+            var left = row.LeftLocks.Where(File.Exists).ToList();
+            if (left.Count > 0)
+            {
+                problems.Add("the stopped step (" + row.Reason + ") left " + string.Join(", ", left));
+                actions.Add("Check that no git process is running in this repository, then delete each lock it left by hand");
+            }
+
             DateTime? lockWritten = null;
             try { if (File.Exists(lockPath)) lockWritten = File.GetLastWriteTimeUtc(lockPath); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            if (lockWritten is { } written && now - written > LockAttentionAge)
+            if (lockWritten is { } written && now - written > LockAttentionAge && !left.Contains(lockPath))
             {
                 since = written;
                 problems.Add(FormattableString.Invariant($"maintenance.lock is {(now - written).TotalHours:0} h old"));
@@ -231,7 +287,7 @@ public sealed class RepositoryGitMaintenanceState(IOptions<RepositoryGitMaintena
                 "Git maintenance needed: " + row.Repository,
                 string.Join("; ", problems) + ". " + string.Join(". ", actions) + ".",
                 FormattableString.Invariant(
-                    $"repo={row.Repository}; outcome={row.Outcome}; reason={row.Reason ?? ""}; looseObjects={row.LooseObjects}; packs={row.Packs}; looseRefs={row.LooseRefs}; observedAt={row.ObservedAt:O}"),
+                    $"repo={row.Repository}; outcome={row.Outcome}; reason={row.Reason ?? ""}; looseObjects={row.LooseObjects}; packs={row.Packs}; looseRefs={row.LooseRefs}; leftLocks={string.Join(";", left)}; observedAt={row.ObservedAt:O}"),
                 since, null, [],
                 ConditionKey: "repository-git-maintenance:" + row.Repository));
         }

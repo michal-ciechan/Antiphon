@@ -333,7 +333,7 @@ public sealed class RepositoryGitMaintenanceTests
             || Directory.Exists(Path.Combine(gitDir, "objects", "info", "commit-graphs"))).ShouldBeTrue("commit-graph written");
     }
 
-    /// <summary>The store returns Running requests only, each with its own operation, and unarchived project paths.</summary>
+    /// <summary>The store returns Running requests only, each with its own operation.</summary>
     [Test]
     [Timeout(60_000)]
     public async Task C2711_store_lists_running_land_requests_with_their_operation()
@@ -352,9 +352,6 @@ public sealed class RepositoryGitMaintenanceTests
             CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
         };
         db.AgentTaskLandings.Add(landing);
-        db.Projects.Add(new Project { Id = Guid.NewGuid(), Name = "c2711", LocalRepositoryPath = "/r/one" });
-        db.Projects.Add(new Project { Id = Guid.NewGuid(), Name = "c2711-none" });
-        db.Projects.Add(new Project { Id = Guid.NewGuid(), Name = "c2711-archived", LocalRepositoryPath = "/r/old", ArchivedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
         db.AgentTaskLandRequests.Add(Request(running.Id, LandRequestState.Running, landing.Id));
         db.AgentTaskLandRequests.Add(Request(done.Id, LandRequestState.Completed, null));
@@ -367,7 +364,6 @@ public sealed class RepositoryGitMaintenanceTests
         request.TaskId.ShouldBe(running.Id);
         operation.ShouldNotBeNull().Id.ShouldBe(landing.Id);
         LandRequestStatusDto.CurrentPhase(request, operation).Phase.ShouldBe("git");
-        (await store.ListProjectRepositoriesAsync(CancellationToken.None)).ShouldBe(["/r/one"]);
     }
 
     /// <summary>The switch: enabled registers the daily London job, disabled removes it.</summary>
@@ -487,8 +483,6 @@ public sealed class RepositoryGitMaintenanceTests
         public Func<int, IReadOnlyList<(AgentTaskLandRequest, AgentTaskLanding?)>> Lands { get; init; } = _ => [];
         public int LandReads { get; private set; }
         public IReadOnlyList<string> Repositories => repositories;
-
-        public Task<IReadOnlyList<string>> ListProjectRepositoriesAsync(CancellationToken ct) => System.Threading.Tasks.Task.FromResult(repositories);
 
         public Task<IReadOnlyList<(AgentTaskLandRequest Request, AgentTaskLanding? Landing)>> ListRunningLandsAsync(CancellationToken ct)
         {

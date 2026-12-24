@@ -5,9 +5,6 @@ namespace Antiphon.Server.Application.Interfaces;
 /// <summary>CARD-2711. The reads behind the nightly git maintenance.</summary>
 public interface IRepositoryGitMaintenanceStore
 {
-    /// <summary>Every unarchived project's non-blank <c>LocalRepositoryPath</c>.</summary>
-    Task<IReadOnlyList<string>> ListProjectRepositoriesAsync(CancellationToken ct);
-
     /// <summary>The Running land requests, each with its landing operation when one exists.</summary>
     Task<IReadOnlyList<(AgentTaskLandRequest Request, AgentTaskLanding? Landing)>> ListRunningLandsAsync(CancellationToken ct);
 }

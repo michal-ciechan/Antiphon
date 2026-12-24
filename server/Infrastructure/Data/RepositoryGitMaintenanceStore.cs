@@ -5,15 +5,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-/// <summary>CARD-2711. The project repository list and the Running land requests with their operations.</summary>
+/// <summary>CARD-2711. The Running land requests with their operations.</summary>
 public sealed class RepositoryGitMaintenanceStore(AppDbContext db) : IRepositoryGitMaintenanceStore
 {
-    public async Task<IReadOnlyList<string>> ListProjectRepositoriesAsync(CancellationToken ct) =>
-        await db.Projects.AsNoTracking()
-            .Where(project => project.ArchivedAt == null && project.LocalRepositoryPath != null && project.LocalRepositoryPath != "")
-            .Select(project => project.LocalRepositoryPath!)
-            .ToListAsync(ct);
-
     public async Task<IReadOnlyList<(AgentTaskLandRequest Request, AgentTaskLanding? Landing)>> ListRunningLandsAsync(
         CancellationToken ct)
     {
