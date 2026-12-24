@@ -14366,9 +14366,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 970,
+      "classes": 971,
       "reason": "cap",
-      "owed": 945,
+      "owed": 946,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15420,9 +15420,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 968,
+      "classes": 969,
       "reason": "cap",
-      "owed": 943,
+      "owed": 944,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -16872,9 +16872,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 968,
+      "classes": 969,
       "reason": "cap",
-      "owed": 943,
+      "owed": 944,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -17879,9 +17879,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 969,
+      "classes": 970,
       "reason": "cap",
-      "owed": 944,
+      "owed": 945,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18842,9 +18842,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 968,
+      "classes": 969,
       "reason": "cap",
-      "owed": 943,
+      "owed": 944,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20134,9 +20134,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 968,
+      "classes": 969,
       "reason": "cap",
-      "owed": 943,
+      "owed": 944,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
