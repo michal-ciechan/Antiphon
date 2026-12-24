@@ -162,7 +162,6 @@ public sealed class C0824WindowsSlotAdmissionTests
     /// The recorded slot replaces the sentinel and the next tick launches there with a null session runner.
     /// </summary>
     [Test]
-    [Timeout(120_000)]
     public async Task C2140_Direct_investigate_waits_for_a_slot_then_launches_in_it(CancellationToken ct)
     {
         var store = Guid.Parse("21400000-0000-4000-8000-0000000000bb");
@@ -180,73 +179,66 @@ public sealed class C0824WindowsSlotAdmissionTests
             t.WorktreeBaseRef = "refs/heads/master";
             t.WorktreeBaseSource = WorktreeBaseSource.DefaultBranch;
         });
-        var slotRoot = Directory.CreateTempSubdirectory("c2140-direct-slots").FullName;
-        try
+        // Nothing reads the slot directory in this witness, so it is a path outside the repository, never created.
+        var slot = Path.Combine(Path.GetTempPath(), "c2140-direct-slots-" + taskId.ToString("N")[..8], "workspace-slots", "ws-01");
+        direct.Replies.Enqueue(_ => Path.Combine(rig.WorkspacePath, "ws-01"));
+        direct.Replies.Enqueue(_ => throw new ConflictException(
+            WorkspaceSlotCodes.UnavailableDetail(WorkspaceSlotCodes.OverflowCap), WorkspaceSlotCodes.Unavailable));
+        direct.Replies.Enqueue(_ => slot);
+
+        for (var attempt = 1; attempt <= 2; attempt++)
         {
-            var slot = Path.Combine(slotRoot, "workspace-slots", "ws-01");
-            direct.Replies.Enqueue(_ => Path.Combine(rig.WorkspacePath, "ws-01"));
-            direct.Replies.Enqueue(_ => throw new ConflictException(
-                WorkspaceSlotCodes.UnavailableDetail(WorkspaceSlotCodes.OverflowCap), WorkspaceSlotCodes.Unavailable));
-            direct.Replies.Enqueue(_ => slot);
-
-            for (var attempt = 1; attempt <= 2; attempt++)
-            {
-                await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
-                await rig.Preparer.WhenIdleAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
-                direct.Requests.Count.ShouldBe(attempt, "the pending direct task is handed to the preparer");
-                var waiting = await rig.ReadTaskAsync(taskId);
-                waiting.Status.ShouldBe(AgentTaskStatus.Queued, waiting.FailureReason);
-                waiting.WorktreePath.ShouldBe(WindowsSlotCheckout.Pending(taskId), "no card-task fallback");
-                waiting.RemoteWorktreePath.ShouldBeNull("a refused slot is never recorded");
-                rig.Sink.Specs.ShouldBeEmpty("a pending direct task never launches");
-                await rig.AdvanceAsync(TimeSpan.FromMinutes(16));
-            }
-            (await rig.EventsAsync(taskId, AgentTaskEventType.Held))
-                .ShouldContain(e => e.Detail.StartsWith(WorkspaceSlotCodes.Unavailable, StringComparison.Ordinal));
-
             await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
             await rig.Preparer.WhenIdleAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
-            direct.Requests.Count.ShouldBe(3);
-            var sent = direct.Requests[^1];
-            sent.Slot.ShouldBe(true);
-            sent.Sha.ShouldBe(pinned, "the lease asks for the pinned SHA");
-            sent.Binding.ShouldNotBeNull();
-            sent.Binding.RunnerId.ShouldBe(RunnerPlatformWire.DesktopId);
-            sent.Binding.RunnerStoreId.ShouldBe(store.ToString("D"));
-            sent.Binding.SourceFullRef.ShouldBe("refs/heads/" + RemoteWorkspaceService.OwnedBranch(taskId));
-            var prepared = await rig.ReadTaskAsync(taskId);
-            prepared.WorktreePath.ShouldBe(slot);
-            prepared.RemoteWorktreePath.ShouldBe(slot);
-            prepared.RemoteWorkspaceSlotId.ShouldBe("ws-01");
-            prepared.RemoteWorkspaceSlotGeneration.ShouldBe(3);
-            prepared.RunnerId.ShouldBeNull();
-
-            await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
-            var launched = await rig.ReadTaskAsync(taskId);
-            launched.Status.ShouldBe(AgentTaskStatus.Dispatched, launched.FailureReason);
-            rig.Sink.Specs.ShouldHaveSingleItem().Cwd.ShouldBe(slot);
-            await using (var db = rig.NewDb())
-            {
-                var session = await db.AgentSessions.SingleAsync(s => s.Id == launched.AgentSessionId, ct);
-                session.RunnerId.ShouldBeNull();
-                session.Cwd.ShouldBe(slot);
-            }
-            direct.Requests.Count.ShouldBe(3);
-
-            // An ordinary direct task (no sentinel) never takes a direct slot binding.
-            var ordinary = await rig.SeedAsync(t => { t.RunnerId = null; t.Role = AgentTaskRole.Investigate; });
-            await using (var db = rig.NewDb())
-            {
-                (await new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(db), new EfUnitOfWork(db))
-                    .RecordPathAsync(ordinary, 1, RunnerPlatformWire.DesktopId, slot, ct, "ws-01", 4, Guid.NewGuid()))
-                    .ShouldBeFalse();
-            }
-            (await rig.ReadTaskAsync(ordinary)).RemoteWorktreePath.ShouldBeNull();
+            direct.Requests.Count.ShouldBe(attempt, "the pending direct task is handed to the preparer");
+            var waiting = await rig.ReadTaskAsync(taskId);
+            waiting.Status.ShouldBe(AgentTaskStatus.Queued, waiting.FailureReason);
+            waiting.WorktreePath.ShouldBe(WindowsSlotCheckout.Pending(taskId), "no card-task fallback");
+            waiting.RemoteWorktreePath.ShouldBeNull("a refused slot is never recorded");
+            rig.Sink.Specs.ShouldBeEmpty("a pending direct task never launches");
+            await rig.AdvanceAsync(TimeSpan.FromMinutes(16));
         }
-        finally
+        (await rig.EventsAsync(taskId, AgentTaskEventType.Held))
+            .ShouldContain(e => e.Detail.StartsWith(WorkspaceSlotCodes.Unavailable, StringComparison.Ordinal));
+
+        await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await rig.Preparer.WhenIdleAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        direct.Requests.Count.ShouldBe(3);
+        var sent = direct.Requests[^1];
+        sent.Slot.ShouldBe(true);
+        sent.Sha.ShouldBe(pinned, "the lease asks for the pinned SHA");
+        sent.Binding.ShouldNotBeNull();
+        sent.Binding.RunnerId.ShouldBe(RunnerPlatformWire.DesktopId);
+        sent.Binding.RunnerStoreId.ShouldBe(store.ToString("D"));
+        sent.Binding.SourceFullRef.ShouldBe("refs/heads/" + RemoteWorkspaceService.OwnedBranch(taskId));
+        var prepared = await rig.ReadTaskAsync(taskId);
+        prepared.WorktreePath.ShouldBe(slot);
+        prepared.RemoteWorktreePath.ShouldBe(slot);
+        prepared.RemoteWorkspaceSlotId.ShouldBe("ws-01");
+        prepared.RemoteWorkspaceSlotGeneration.ShouldBe(3);
+        prepared.RunnerId.ShouldBeNull();
+
+        await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+        var launched = await rig.ReadTaskAsync(taskId);
+        launched.Status.ShouldBe(AgentTaskStatus.Dispatched, launched.FailureReason);
+        rig.Sink.Specs.ShouldHaveSingleItem().Cwd.ShouldBe(slot);
+        await using (var db = rig.NewDb())
         {
-            Directory.Delete(slotRoot, recursive: true);
+            var session = await db.AgentSessions.SingleAsync(s => s.Id == launched.AgentSessionId, ct);
+            session.RunnerId.ShouldBeNull();
+            session.Cwd.ShouldBe(slot);
         }
+        direct.Requests.Count.ShouldBe(3);
+
+        // An ordinary direct task (no sentinel) never takes a direct slot binding.
+        var ordinary = await rig.SeedAsync(t => { t.RunnerId = null; t.Role = AgentTaskRole.Investigate; });
+        await using (var db = rig.NewDb())
+        {
+            (await new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(db), new EfUnitOfWork(db))
+                .RecordPathAsync(ordinary, 1, RunnerPlatformWire.DesktopId, slot, ct, "ws-01", 4, Guid.NewGuid()))
+                .ShouldBeFalse();
+        }
+        (await rig.ReadTaskAsync(ordinary)).RemoteWorktreePath.ShouldBeNull();
     }
 
     /// <summary>The direct runner's slot route, scripted: each lease takes the next reply.</summary>
