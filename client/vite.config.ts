@@ -1,6 +1,6 @@
 /// <reference types="vitest/config" />
 import { execSync } from 'node:child_process'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, type BuildOptions, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { createWsProxyTrace } from './scripts/proxy-trace.mjs'
 
@@ -81,9 +81,16 @@ function immutableAssetsCache(): Plugin {
 // never wipes dist/ out from under a mid-load page or a later lazy-loaded chunk. This only
 // changes emptyOutDir when the env var is present; a plain `npm run build` is unaffected and gets
 // Vite's normal default behaviour.
-const buildConfig: { emptyOutDir?: boolean } = {}
+//
+// The watcher also polls (CARD-0379). Git writes a changed file by unlinking it and creating a new
+// one; Rolldown's native per-file watch stays on the dead inode, so after the first Git checkout,
+// merge or reset of a file it never rebuilt for that file again. Polling compares stat results and
+// sees every replacement. Vite 8 forwards only chokidar.usePolling and .interval to Rolldown.
+// client/scripts/watch-git-check.mjs is the check.
+const buildConfig: Pick<BuildOptions, 'emptyOutDir' | 'watch'> = {}
 if (process.env['ANTIPHON_VITE_KEEP_OUTDIR']) {
   buildConfig.emptyOutDir = false
+  buildConfig.watch = { chokidar: { usePolling: true, interval: 1000 } }
 }
 
 export default defineConfig({

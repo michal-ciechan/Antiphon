@@ -6,6 +6,8 @@
 // Git repo holding this client's real vite.config.ts (and the module it imports) plus a tiny app, starts
 // the real watcher there, moves the checkout twice (merge --ff-only, then reset --hard), each time
 // changing the same .tsx file, and requires the served bundle to carry the new content after each move.
+// It also resolves the same config without the env var: a plain `vite build` must not watch and the dev
+// server must not poll, so only the watcher pays for polling.
 //
 // Run: node client/scripts/watch-git-check.mjs   (exit 0 green, 1 red, 2 setup error)
 // It needs client/node_modules (npm ci). It starts nothing but its own vite child and kills it at the end.
@@ -14,6 +16,28 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+// Scope guard: the polling lives only in the ANTIPHON_VITE_KEEP_OUTDIR branch of vite.config.ts.
+async function scopeFailures(root) {
+  const { resolveConfig } = await import('vite')
+  const load = (command) => resolveConfig({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'silent' }, command)
+  const saved = process.env.ANTIPHON_VITE_KEEP_OUTDIR
+  const failures = []
+  try {
+    delete process.env.ANTIPHON_VITE_KEEP_OUTDIR
+    const build = await load('build')
+    if (build.build.watch) failures.push(`plain vite build has build.watch=${JSON.stringify(build.build.watch)}`)
+    const serve = await load('serve')
+    if (serve.server.watch?.usePolling) failures.push('the dev server polls')
+    process.env.ANTIPHON_VITE_KEEP_OUTDIR = '1'
+    const watcher = await load('build')
+    if (watcher.build.watch?.chokidar?.usePolling !== true) failures.push(`the watcher config does not poll: build.watch=${JSON.stringify(watcher.build.watch)}`)
+  } finally {
+    if (saved === undefined) delete process.env.ANTIPHON_VITE_KEEP_OUTDIR
+    else process.env.ANTIPHON_VITE_KEEP_OUTDIR = saved
+  }
+  return failures
+}
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const VITE_BIN = join(CLIENT, 'node_modules', 'vite', 'bin', 'vite.js')
@@ -85,6 +109,9 @@ async function main() {
   let log = ''
   try {
     createRepo(root)
+    const scope = await scopeFailures(root)
+    for (const failure of scope) console.log(`RED   scope: ${failure}`)
+    if (scope.length === 0) console.log('GREEN scope: plain build does not watch, dev server does not poll, the watcher polls')
     child = spawn(process.execPath, [VITE_BIN, 'build', '--watch'], {
       cwd: root,
       env: { ...process.env, ANTIPHON_VITE_KEEP_OUTDIR: '1', NODE_ENV: 'production' },
@@ -109,6 +136,7 @@ async function main() {
       }
       await sleep(SETTLE_MS)
     }
+    if (scope.length > 0) return 1
     console.log('watch-git-check: GREEN (the watcher rebuilt after each Git replacement)')
     return 0
   } finally {
