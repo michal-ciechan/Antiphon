@@ -13,6 +13,7 @@ public interface IAgentSupervisorStore
 {
     Task<List<StandingRecoveryCandidate>> ListStandingRecoveryCandidatesAsync(CancellationToken ct);
     Task<HashSet<string>> ExistingAlertKeysAsync(string[] keys, CancellationToken ct);
+    Task<List<PendingNotesAgedRow>> ListAgedPendingNotesAsync(DateTime cutoff, CancellationToken ct);
 
     /// <summary>Always-on agents, oldest first, tracked.</summary>
     Task<List<Agent>> ListAlwaysOnAsync(CancellationToken ct);

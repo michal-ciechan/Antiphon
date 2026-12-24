@@ -127,6 +127,8 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             _logger.LogTrace(ex, "Supervision runner probe failed non-transport; continuing");
         }
 
+        await ObserveDeafSessionsAsync(ct);
+
         var agents = await _store.ListAlwaysOnAsync(ct);
         if (agents.Count == 0)
             return 0;
@@ -187,6 +189,46 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning("Standing recovery observation failed ({Failure})", ex.GetType().Name);
+        }
+    }
+
+    // CARD-2693: an idle Running session the runner adopted refuses every guarded write until a relaunch.
+    // One Error row per session generation, all sharing one key so the digest sends one line per tick.
+    private async Task ObserveDeafSessionsAsync(CancellationToken ct)
+    {
+        var ageSeconds = _settings.DeliveryVerification.PendingNoteAlertAgeSeconds;
+        if (ageSeconds <= 0)
+            return;
+        try
+        {
+            var now = UtcNow();
+            var rows = await _store.ListAgedPendingNotesAsync(now - TimeSpan.FromSeconds(ageSeconds), ct);
+            var deaf = new List<PendingNotesAgedRow>();
+            foreach (var row in rows.Where(r => r.Idle && !r.Alerted).DistinctBy(r => r.SessionId))
+            {
+                try
+                {
+                    if ((await _runnerClient.GetAsync(row.SessionId, ct)).Adopted)
+                        deaf.Add(row);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogDebug("Adoption probe failed for session {SessionId} ({Failure})", row.SessionId, ex.GetType().Name);
+                }
+            }
+            if (deaf.Count == 0)
+                return;
+
+            var title = DeafSession.AlertTitle(deaf.Select(DeafSession.Name));
+            var key = $"{DeafSession.AlertKeyPrefix}{now:O}";
+            foreach (var row in deaf)
+                await _alerts.RaiseAsync(new AlertRaise(AlertSeverity.Error, "supervisor", title, DeafSession.Guidance,
+                    key, row.AgentId, row.SessionId), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _work.Discard();
+            _logger.LogWarning("Adopted-session observation failed ({Failure})", ex.GetType().Name);
         }
     }
 

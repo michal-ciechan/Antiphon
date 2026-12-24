@@ -279,8 +279,8 @@ public interface IAttentionStore
     /// <summary>Distinct agents that own a channel.</summary>
     Task<List<Guid>> ListChannelBoundAgentIdsAsync(CancellationToken ct) => throw new NotSupportedException();
 
-    /// <summary>Pending notes withheld before <paramref name="cutoff"/> on a session that is not Stopped or Failed.</summary>
-    Task<List<AttentionAgedPendingNoteRow>> ListAgedPendingNotesAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>CARD-2693: withheld, or never-attempted on an idle Running session, Pending notes past <paramref name="cutoff"/>.</summary>
+    Task<List<PendingNotesAgedRow>> ListAgedPendingNotesAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Owed caller reports past <paramref name="cutoff"/>, grouped by parent session.</summary>
     Task<List<AttentionOwedReportGroup>> ListOwedReportGroupsAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
@@ -516,8 +516,6 @@ public sealed record AttentionParkedMessageRow(
     DateTime? LastDeliveryStartedAt, Guid? Generation, bool AbandonedRules, bool Unconfirmed);
 
 public sealed record AttentionParkedPage(int Total, List<AttentionParkedMessageRow> Rows);
-
-public sealed record AttentionAgedPendingNoteRow(Guid Id, Guid AgentSessionId, DateTime FirstWithheldAt);
 
 public sealed record AttentionOwedReportGroup(Guid SessionId, int Count, DateTime? Oldest);
 

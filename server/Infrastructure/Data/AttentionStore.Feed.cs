@@ -352,18 +352,8 @@ public sealed partial class AttentionStore
             .Distinct()
             .ToListAsync(ct);
 
-    public Task<List<AttentionAgedPendingNoteRow>> ListAgedPendingNotesAsync(DateTime cutoff, CancellationToken ct) =>
-        (from message in db.SessionQueuedMessages.AsNoTracking()
-            join session in db.AgentSessions.AsNoTracking() on message.AgentSessionId equals session.Id
-            where message.Status == QueuedMessageStatus.Pending
-                && message.WithholdCount > 0
-                && message.DeliveryAttempts == 0
-                && message.FirstWithheldAt != null
-                && message.FirstWithheldAt < cutoff
-                && session.Status != SessionStatus.Stopped
-                && session.Status != SessionStatus.Failed
-            select new AttentionAgedPendingNoteRow(message.Id, message.AgentSessionId, message.FirstWithheldAt!.Value))
-        .ToListAsync(ct);
+    public Task<List<PendingNotesAgedRow>> ListAgedPendingNotesAsync(DateTime cutoff, CancellationToken ct) =>
+        PendingNotesAgedQuery.ListAsync(db, cutoff, ct);
 
     public Task<List<AttentionOwedReportGroup>> ListOwedReportGroupsAsync(DateTime cutoff, CancellationToken ct) =>
         CallerWakeStore.OwedReports(db, cutoff)

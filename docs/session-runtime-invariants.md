@@ -2160,7 +2160,17 @@ late-confirm, land receipt, and the absent-launch never-attempted hold do not
 read the record as a delivery attempt. Moving a pending note onto another
 session clears the record. The record is not cleared when the withhold ends, so
 `PendingNotesAged` can still name a withhold after the session is no longer
-withheld if the note stays pending for another reason. A sibling loop records
+withheld if the note stays pending for another reason. `PendingNotesAged` also
+counts a never-attempted pending note older than
+`Supervision:DeliveryVerification:PendingNoteAlertAgeSeconds` on a Running session
+that is not Working, because an idle adopted session is never flushed and so never
+charged a withhold (CARD-2693). When the runner reports such a session adopted,
+the supervisor raises one Error alert per session generation (`AgentSession.StartedAt`)
+and the item turns Error. Sessions found in one tick share one dedup key, so the
+digest sends one combined line. The alert outlives retention while that generation is
+live. Recovery is the stop-and-start recipe in
+[incident-runbook-standing-agent-recovery.md](incident-runbook-standing-agent-recovery.md#7-adopted-sessions).
+Detection only: nothing is flushed, typed or relaunched. A sibling loop records
 one Critical `ChannelReplyLost` / `ChannelInputWithheld` per queued channel inbound
 after its durable withhold ages past `ChannelBridge:AgedHoldIncidentMinutes`. It
 requires a never-attempted pending row and a Running, idle recipient without a
