@@ -48,7 +48,7 @@ namespace Antiphon.Nightly
                 var processes = host.Processes;
                 var machine = processes.HostId();
                 var boot = processes.BootId();
-                var owned = host.Launcher is OwnedLauncher || host.Launcher is CustodyLauncher { UsesNativeJob: true };
+                var owned = host.Launcher.UsesPrivateJob;
                 // A non-empty lease file records an earlier launch whose marker could not be
                 // published. It takes precedence over any stale seal at the usual path.
                 var marker = HistoryNodeIdentity.Read(path, HistoryNodeIdentity.ForceWindows);

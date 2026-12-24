@@ -137,6 +137,13 @@ namespace Antiphon.Nightly
 
         /// <summary>Get-NightlyNativeActiveCount: the owned launches still running.</summary>
         int NativeActiveCount { get; }
+
+        /// <summary>
+        /// CARD-2301: true when every Owned launch runs in a private job that dies with this process, so a chunk attempt this
+        /// process left unsealed is retired once the process is gone (ChunkAttempt). In production only OwnedLauncher,
+        /// directly or as a CustodyLauncher's owned side, says so.
+        /// </summary>
+        bool UsesPrivateJob => false;
     }
 
     /// <summary>The production launcher for Watched custody: Start-NightlyProcess with -NoNewWindow -Wait -PassThru.</summary>
@@ -339,6 +346,9 @@ namespace Antiphon.Nightly
         /// <summary>The Run calls of this launcher still waiting on their owner.</summary>
         public int NativeActiveCount => Volatile.Read(ref _active);
 
+        /// <inheritdoc />
+        public bool UsesPrivateJob => true;
+
         /// <summary>
         /// New-NightlyChildStartInfo: FileName and the arguments as separate argv entries, WorkingDirectory when it is not
         /// blank; with an environment map the child's environment is exactly the map (a null value is empty, which the
@@ -436,6 +446,7 @@ namespace Antiphon.Nightly
         /// <inheritdoc />
         public int NativeActiveCount => _owned.NativeActiveCount;
 
-        internal bool UsesNativeJob => _owned is OwnedLauncher;
+        /// <inheritdoc />
+        public bool UsesPrivateJob => _owned.UsesPrivateJob;
     }
 }
