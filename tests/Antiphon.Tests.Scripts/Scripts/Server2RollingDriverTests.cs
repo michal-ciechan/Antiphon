@@ -33,9 +33,10 @@ public sealed class Server2RollingDriverTests
         public int IndexOf(JsonObject row) => Run.IndexOf(row);
     }
 
-    private static readonly List<Server2RollingWorld> Worlds = [];
+    // One instance per test, so each test disposes only the worlds it made (CARD-2722).
+    private readonly List<Server2RollingWorld> _worlds = [];
 
-    private static Driven RunC727(string scenario, string phase = "all", JsonObject? set = null, bool tokenPresent = true, string savedDonor = "",
+    private Driven RunC727(string scenario, string phase = "all", JsonObject? set = null, bool tokenPresent = true, string savedDonor = "",
         Action<Server2RollingWorld>? prepare = null, string[]? extra = null)
     {
         var world = new Server2RollingWorld(Server2RollingWorld.DriverState(scenario, phase, set));
@@ -45,17 +46,17 @@ public sealed class Server2RollingDriverTests
         if (savedDonor.Length > 0) args.AddRange(["--saved-donor", savedDonor]);
         if (extra != null) args.AddRange(extra);
         var run = world.Run(args.ToArray());
-        lock (Worlds) Worlds.Add(world);
+        lock (_worlds) _worlds.Add(world);
         return new Driven(run, world);
     }
 
     [After(Test)]
     public void Cleanup()
     {
-        lock (Worlds)
+        lock (_worlds)
         {
-            foreach (var world in Worlds) world.Dispose();
-            Worlds.Clear();
+            foreach (var world in _worlds) world.Dispose();
+            _worlds.Clear();
         }
     }
 
@@ -162,6 +163,16 @@ public sealed class Server2RollingDriverTests
             File.ReadAllText(file).ShouldNotContain(Server2RollingWorld.Token, Case.Sensitive, "T-6 token custody: " + file);
         foreach (var source in new[] { "Server2RollingDeploy.cs", "Server2RollingCensus.cs", "Server2RollingPs.cs", "Server2RollingOs.cs" })
             File.ReadAllBytes(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Nightly", source)).ShouldAllBe(b => b <= 127, "T-6 ASCII " + source);
+    }
+
+    // CARD-2722: tests of this class run in parallel, so one test's cleanup must leave another test's world alone.
+    // T01 read its evidence while another test's cleanup deleted the world under it (DirectoryNotFoundException).
+    [Test]
+    public void Another_tests_cleanup_leaves_this_tests_world()
+    {
+        var mine = RunC727("missing", "deploy-temp");
+        new Server2RollingDriverTests().Cleanup();
+        Directory.Exists(mine.World.Root).ShouldBeTrue("another test's cleanup disposed this test's world");
     }
 
     [Test]

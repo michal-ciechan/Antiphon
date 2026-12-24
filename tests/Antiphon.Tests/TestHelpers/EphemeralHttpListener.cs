@@ -45,6 +45,18 @@ internal static class EphemeralHttpListener
         throw new InvalidOperationException("Failed to bind an ephemeral HttpListener on loopback.", last);
     }
 
+    /// <summary>
+    /// End a stub: cancel its pump, close the listener and wait for the pump to return. Close only, never Stop
+    /// first: managed HttpListener releases the port in Stop and binds it again in a later Close, which fails
+    /// with "Address already in use" when another test has taken the port in between (CARD-2722).
+    /// </summary>
+    public static void Shutdown(HttpListener listener, CancellationTokenSource cts, Task pump)
+    {
+        cts.Cancel();
+        listener.Close();
+        try { pump.Wait(TimeSpan.FromSeconds(5)); } catch (Exception) { }
+    }
+
     internal static PortReservation ReserveLoopbackPort()
     {
         var probe = new TcpListener(IPAddress.Loopback, 0);
