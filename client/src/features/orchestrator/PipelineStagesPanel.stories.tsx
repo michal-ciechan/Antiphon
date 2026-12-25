@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { agentTaskKeys, type AgentTaskPipelineDto } from '../../api/agentTasks'
 import { PipelineStagesPanel } from './PipelineStagesPanel'
 import pipelineFixture from '../../test/fixtures/contract/pipeline.json'
+import { BUSY_NIGHT, BUSY_NIGHT_DONE, BUSY_NIGHT_NOW } from './pipelineBusyNight'
 
 const pipeline = pipelineFixture as AgentTaskPipelineDto
 
@@ -90,4 +91,26 @@ export const CandidatesOnly: Story = {
     </Box>
   ),
   globals: { viewport: { value: 'iphone12' } },
+}
+
+/**
+ * CARD-2733: a busy night, 25 tasks over six stages, one blocked. The suggestions in
+ * Suggestions / Pipeline show this story before and after. The done numbers are story data.
+ */
+export const BusyNight: Story = {
+  decorators: [withPipeline(BUSY_NIGHT)],
+  parameters: { now: BUSY_NIGHT_NOW },
+  render: () => (
+    <Box maw={390} mx="auto">
+      <PipelineStagesPanel doneCards={BUSY_NIGHT_DONE} />
+    </Box>
+  ),
+  globals: { viewport: { value: 'iphone12' } },
+}
+
+/** The same night at desktop width: the list keeps its one centred column. */
+export const BusyNightDesktop: Story = {
+  decorators: [withPipeline(BUSY_NIGHT)],
+  parameters: { now: BUSY_NIGHT_NOW },
+  render: () => <PipelineStagesPanel doneCards={BUSY_NIGHT_DONE} />,
 }

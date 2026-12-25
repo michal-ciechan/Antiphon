@@ -384,3 +384,66 @@ export function isPipelineEmpty(dto: AgentTaskPipelineDto): boolean {
 export function idleLine(idleCount: number): string {
   return idleCount === 1 ? '1 idle stage' : `${idleCount} idle stages`
 }
+
+/**
+ * CARD-2733 suggestion: a list with more than `keep` rows is busy and folds. Blocked rows always stay
+ * in sight; the other rows fill the remaining room in their usual order. Short lists stay whole, and
+ * so does a list that would fold a single row: its "1 more" line would save nothing.
+ */
+export function foldRows(
+  rows: PipelineRowView[],
+  keep = 2,
+): { shown: PipelineRowView[]; folded: PipelineRowView[] } {
+  if (rows.length <= keep) return { shown: rows, folded: [] }
+  let room = keep - rows.filter((row) => row.kind === 'blocked').length
+  const shown: PipelineRowView[] = []
+  const folded: PipelineRowView[] = []
+  for (const row of rows) {
+    if (row.kind === 'blocked') shown.push(row)
+    else if (room-- > 0) shown.push(row)
+    else folded.push(row)
+  }
+  return folded.length === 1 ? { shown: rows, folded: [] } : { shown, folded }
+}
+
+/** `3 running · 2 queued` for rows that are folded away; kinds in the usual row order. */
+export function foldedCountLine(rows: PipelineRowView[]): string {
+  const order: PipelineRowKind[] = ['inFlight', 'blocked', 'queued', 'ready', 'candidate']
+  const word: Record<PipelineRowKind, string> = { ...KIND_WORD, candidate: 'in Backlog' }
+  return order
+    .map((kind) => [kind, rows.filter((row) => row.kind === kind).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => `${count} ${word[kind]}`)
+    .join(' · ')
+}
+
+/** Cards done in a window. No route sends these yet (CARD-2733), so only stories pass them. */
+export interface DoneCards {
+  last24h: number
+  last7d: number
+}
+
+export interface PipelineTotals {
+  done24h: number | null
+  done7d: number | null
+  backlog: number
+  inProgress: number
+}
+
+/**
+ * CARD-2733 suggestion: the line of totals. Backlog is the pipeline's count of Backlog cards with no
+ * task yet; in progress counts each card on the list once (a task without a card counts alone).
+ */
+export function pipelineTotals(dto: AgentTaskPipelineDto, done?: DoneCards): PipelineTotals {
+  const keys = new Set<string>()
+  for (const stage of dto.stages) {
+    for (const row of [...stage.inFlight, ...stage.blocked, ...stage.queued]) keys.add(row.card?.id ?? row.taskId)
+    for (const row of stage.ready) keys.add(row.card.id)
+  }
+  return {
+    done24h: done?.last24h ?? null,
+    done7d: done?.last7d ?? null,
+    backlog: dto.investigateBacklog.total,
+    inProgress: keys.size,
+  }
+}
