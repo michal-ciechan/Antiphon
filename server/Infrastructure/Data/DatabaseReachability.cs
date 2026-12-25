@@ -57,14 +57,13 @@ public sealed class DatabaseReachability : DbConnectionInterceptor
     }
 
     /// <summary>
-    /// Server starting up or shutting down (57P03), too many connections (53300), a connection exception (08xxx), or a
-    /// transport failure Npgsql marks transient (refused, reset, closed, timed out). A bad password or database name is
-    /// configuration, not an outage.
+    /// Server starting up or shutting down (57P03), too many connections (53300), a connection exception (08000, 08001,
+    /// 08003, 08004, 08006), or a transport failure Npgsql marks transient (refused, reset, closed, timed out). A bad
+    /// password, an unknown database or a protocol violation (08P01) is not an outage.
     /// </summary>
     private static bool IsUnavailable(Exception exception) => exception switch
     {
-        PostgresException postgres => postgres.SqlState is "57P03" or "53300"
-            || postgres.SqlState.StartsWith("08", StringComparison.Ordinal),
+        PostgresException postgres => postgres.SqlState is "57P03" or "53300" or "08000" or "08001" or "08003" or "08004" or "08006",
         NpgsqlException npgsql => npgsql.IsTransient,
         _ => false,
     };
