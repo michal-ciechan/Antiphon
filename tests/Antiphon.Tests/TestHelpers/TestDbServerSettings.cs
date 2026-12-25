@@ -29,9 +29,15 @@ internal static class TestDbServerSettings
 
     public static int CloneWidth => Read(CloneWidthEnvVar, DefaultCloneWidth, 1, 32);
 
-    /// <summary>Applies the server settings to the test container (not the bake container).</summary>
+    /// <summary>
+    /// Applies the server settings to the test container (not the bake container). The container is thrown away
+    /// with the run, so it keeps nothing durable (CARD-2737): no fsync, no synchronous commit and no full-page
+    /// images. Every commit, and the checkpoint of every FILE_COPY clone, otherwise waits for the host disk, which
+    /// on a server2 that other tasks' builds saturate stalls for tens of seconds in the ext4 journal.
+    /// </summary>
     public static PostgreSqlBuilder Tuned(this PostgreSqlBuilder builder) =>
-        builder.WithCommand("-c", $"max_connections={MaxConnections}");
+        builder.WithCommand("-c", $"max_connections={MaxConnections}",
+            "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off");
 
     private static int Read(string name, int fallback, int min, int max) =>
         int.TryParse(Environment.GetEnvironmentVariable(name)?.Trim(), out var n) ? Math.Clamp(n, min, max) : fallback;

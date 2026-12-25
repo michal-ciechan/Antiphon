@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using Antiphon.Nightly;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -60,13 +62,71 @@ public static class ExpectedDurationRoster
     public static IReadOnlyList<ExpectedDurationApplication> FindApplications(Assembly assembly)
     {
         ArgumentNullException.ThrowIfNull(assembly);
-        return assembly.GetTypes()
-            .Select(type => (Type: type, Attribute: type.GetCustomAttribute<ExpectedDurationAttribute>(inherit: false)))
-            .Where(pair => pair.Attribute is not null)
-            .Select(pair => new ExpectedDurationApplication(
-                pair.Type.FullName ?? pair.Type.Name, assembly.GetName().Name ?? "assembly", pair.Attribute!.Seconds))
-            .OrderBy(application => application.ClassName, StringComparer.Ordinal)
-            .ToList();
+        using var image = File.OpenRead(assembly.Location);
+        return FindApplications(image, assembly.GetName().Name ?? "assembly");
+    }
+
+    /// <summary>
+    /// The class-level [ExpectedDuration] rows of an assembly image, read from its metadata (CARD-2737). Loading every
+    /// type to ask for its attributes (Assembly.GetTypes over Antiphon.Tests, about 31,000 types) was 4.4 s of the
+    /// tree check's 4.9 s at load 37. The attribute is sealed and class-only, so its rows on type definitions are what
+    /// GetCustomAttribute found; it is matched by name whether the image defines it or references it.
+    /// </summary>
+    public static IReadOnlyList<ExpectedDurationApplication> FindApplications(Stream image, string location)
+    {
+        using var pe = new PEReader(image, PEStreamOptions.LeaveOpen);
+        var metadata = pe.GetMetadataReader();
+        var applications = new List<ExpectedDurationApplication>();
+        foreach (var handle in metadata.CustomAttributes)
+        {
+            var attribute = metadata.GetCustomAttribute(handle);
+            if (attribute.Parent.Kind != HandleKind.TypeDefinition || !IsExpectedDuration(metadata, attribute.Constructor))
+                continue;
+            // The one constructor takes the seconds: prolog 0x0001, then the double.
+            var value = metadata.GetBlobReader(attribute.Value);
+            double? seconds = value.ReadUInt16() == 1 && value.RemainingBytes >= sizeof(double) ? value.ReadDouble() : null;
+            applications.Add(new ExpectedDurationApplication(
+                TypeName(metadata, (TypeDefinitionHandle)attribute.Parent), location, seconds));
+        }
+
+        return applications.OrderBy(application => application.ClassName, StringComparer.Ordinal).ToList();
+    }
+
+    private static bool IsExpectedDuration(MetadataReader metadata, EntityHandle constructor)
+    {
+        var (ns, name) = constructor.Kind switch
+        {
+            HandleKind.MethodDefinition => Named(metadata,
+                metadata.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType()),
+            HandleKind.MemberReference
+                when metadata.GetMemberReference((MemberReferenceHandle)constructor).Parent is { Kind: HandleKind.TypeReference } parent
+                => Named(metadata, (TypeReferenceHandle)parent),
+            _ => (null, null),
+        };
+        return ns == typeof(ExpectedDurationAttribute).Namespace && name == nameof(ExpectedDurationAttribute);
+    }
+
+    private static (string?, string?) Named(MetadataReader metadata, TypeDefinitionHandle handle)
+    {
+        var type = metadata.GetTypeDefinition(handle);
+        return (metadata.GetString(type.Namespace), metadata.GetString(type.Name));
+    }
+
+    private static (string?, string?) Named(MetadataReader metadata, TypeReferenceHandle handle)
+    {
+        var type = metadata.GetTypeReference(handle);
+        return (metadata.GetString(type.Namespace), metadata.GetString(type.Name));
+    }
+
+    // Type.FullName spelling: Namespace.Outer+Inner.
+    private static string TypeName(MetadataReader metadata, TypeDefinitionHandle handle)
+    {
+        var type = metadata.GetTypeDefinition(handle);
+        var name = metadata.GetString(type.Name);
+        if (!type.GetDeclaringType().IsNil)
+            return TypeName(metadata, type.GetDeclaringType()) + "+" + name;
+        var ns = metadata.GetString(type.Namespace);
+        return ns.Length == 0 ? name : ns + "." + name;
     }
 
     public static IReadOnlyList<string> Check(

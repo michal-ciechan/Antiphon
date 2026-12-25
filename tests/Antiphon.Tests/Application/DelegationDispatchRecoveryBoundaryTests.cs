@@ -32,6 +32,11 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     // rises to this cap. The pace row is not tightened.
     private static readonly TimeSpan LoadWallCap = TimeSpan.FromSeconds(30);
 
+    // CARD-2737: the shared Postgres container starts here, not inside the first rows' 90 s timeout. Alone at
+    // load 38 the first four C1153 rows each took 20-23 s waiting for it and the next four about 1 s.
+    [Before(Class)]
+    public static Task WarmSharedStoreAsync() => TestDbFixture.Lifecycle.EnsureReadyAsync();
+
     private static Task WaitForLaunchIdleAsync(AgentSessionLaunchQueue queue)
     {
         // The queue timeout follows this clock. Leaving it unadvanced keeps a launch

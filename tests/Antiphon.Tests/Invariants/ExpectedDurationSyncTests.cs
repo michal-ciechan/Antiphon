@@ -1,5 +1,6 @@
 using Antiphon.Tests.TestHelpers;
 using System.Globalization;
+using System.IO.Enumeration;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
@@ -129,6 +130,23 @@ public sealed class ExpectedDurationSyncTests
         ExpectedDurationRoster.FindApplications(
             "// [ExpectedDuration(5)]\nclass C { string s = \"[ExpectedDuration(5)]\"; }", "fixture").ShouldBeEmpty();
 
+        // The assembly reader sees a class-level application the image defines (with its nested class name), one it
+        // references from another image, and no same-named attribute from another namespace.
+        const string attribute = "namespace Antiphon.TestSupport { [System.AttributeUsage(System.AttributeTargets.Class)] public sealed class ExpectedDurationAttribute : System.Attribute { public ExpectedDurationAttribute(double seconds) { } } }";
+        var defining = Emit("c2737-defining", attribute
+            + " namespace Fx { [Antiphon.TestSupport.ExpectedDuration(12.5)] public sealed class Own { [Antiphon.TestSupport.ExpectedDuration(3)] public sealed class Inner { } } public sealed class Plain { } }"
+            + " namespace Other { public sealed class ExpectedDurationAttribute : System.Attribute { public ExpectedDurationAttribute(double seconds) { } } [ExpectedDuration(9)] public sealed class Decoy { } }");
+        ExpectedDurationRoster.FindApplications(new MemoryStream(defining), "defining").ShouldBe(new[]
+        {
+            new ExpectedDurationApplication("Fx.Own", "defining", 12.5),
+            new ExpectedDurationApplication("Fx.Own+Inner", "defining", 3),
+        });
+        var referencing = Emit("c2737-referencing",
+            "namespace Fx { [Antiphon.TestSupport.ExpectedDuration(7)] public sealed class Referenced { } }",
+            MetadataReference.CreateFromImage(defining));
+        ExpectedDurationRoster.FindApplications(new MemoryStream(referencing), "referencing")
+            .ShouldHaveSingleItem().ShouldBe(new ExpectedDurationApplication("Fx.Referenced", "referencing", 7));
+
         var tree = ScanTree(token);
         tree.ShouldBeEmpty("CARD-1842 applies [ExpectedDuration] to no class: "
             + string.Join("; ", tree.Select(application => application.Location)));
@@ -236,20 +254,24 @@ public sealed class ExpectedDurationSyncTests
 
     private static List<ExpectedDurationApplication> ScanTree(CancellationToken token)
     {
-        var tests = RepoPath("tests");
+        var root = RepoRoot;
         var found = new List<ExpectedDurationApplication>();
         var scanned = 0;
-        var paths = Directory.EnumerateFiles(tests, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !Path.GetRelativePath(RepoRoot, path).Replace('\\', '/').Split('/').Any(segment =>
-                segment is "bin" or "obj" or "node_modules" or ".antiphon" or "TestOutput" || segment.StartsWith("bin-", StringComparison.Ordinal)))
-            .ToArray();
+        // CARD-2737: build output is never entered. Listing it and dropping its paths afterwards read about 46,000
+        // directory entries (test bin/obj trees) to keep 4,451 sources.
+        var paths = new FileSystemEnumerable<string>(RepoPath("tests"), static (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+        {
+            ShouldIncludePredicate = static (ref FileSystemEntry entry) => !entry.IsDirectory && entry.FileName.EndsWith(".cs", StringComparison.Ordinal),
+            ShouldRecursePredicate = static (ref FileSystemEntry entry) => !IsOutputDirectory(entry.FileName),
+        }.ToArray();
         // One walk in a long-lived host: read many at a time and keep nothing (CheckoutText).
         var texts = CheckoutText.ReadAll(paths, keep: false);
         for (var index = 0; index < paths.Length; index++)
         {
             token.ThrowIfCancellationRequested();
             var path = paths[index];
-            var relative = Path.GetRelativePath(RepoRoot, path).Replace('\\', '/');
+            var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
             scanned++;
             var text = texts[index];
             if (text.Contains("ExpectedDuration", StringComparison.Ordinal))
@@ -258,6 +280,21 @@ public sealed class ExpectedDurationSyncTests
 
         scanned.ShouldBeGreaterThan(100);
         return found;
+    }
+
+    private static bool IsOutputDirectory(ReadOnlySpan<char> name) =>
+        name is "bin" or "obj" or "node_modules" or ".antiphon" or "TestOutput" || name.StartsWith("bin-", StringComparison.Ordinal);
+
+    // A class library from source, against CoreLib and the given references.
+    private static byte[] Emit(string name, string source, params MetadataReference[] references)
+    {
+        var compilation = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)],
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location), .. references],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var image = new MemoryStream();
+        var emitted = compilation.Emit(image);
+        emitted.Success.ShouldBeTrue(string.Join("; ", emitted.Diagnostics));
+        return image.ToArray();
     }
 
     private static string RepoPath(string relative) =>
