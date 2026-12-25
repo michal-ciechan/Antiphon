@@ -270,24 +270,12 @@ public sealed class C2682WarmRetentionTests
             var quarantine = cold.Pool.Ledger().QuarantinedDirectories.SingleOrDefault();
             Console.WriteLine("release/maintenance/explicit " + releaseResult + "/" +
                 catchUp.Pool.Ledger().Slot(b.SlotId)!.LastResetKind + "/" + explicitResult + " " + quarantine?.Error);
-            if (quarantine is not null)
-            {
-                linked.ShouldBeTrue();
-                explicitResult.ShouldBe("quarantined");
-                quarantine.Path.ShouldBe(c.Path);
-                quarantine.Class.ShouldBe("filesystem");
-                quarantine.Reason.ShouldBe("cold-reset");
-                quarantine.Error.ShouldEndWith("changed_since_inventory: esbuild/bin/esbuild");
-                Exists(c.Path, First).ShouldBeFalse();
-                Present(c.Path, Second);
-            }
-            else
-            {
-                explicitResult.ShouldBe("cold_reset");
-                cold.Free(c, "cold").LastColdReset!.RequestId.ShouldBe(request.RequestId.ToString("D"));
-                foreach (var name in new[] { First, Second, Bin, Obj, "client/dist/bin/kept" })
-                    Exists(c.Path, name).ShouldBeFalse(name);
-            }
+            // CARD-2688: the linked esbuild pair no longer quarantines a clean slot.
+            quarantine.ShouldBeNull(quarantine?.Error);
+            explicitResult.ShouldBe("cold_reset");
+            cold.Free(c, "cold").LastColdReset!.RequestId.ShouldBe(request.RequestId.ToString("D"));
+            foreach (var name in new[] { First, Second, Bin, Obj, "client/dist/bin/kept" })
+                Exists(c.Path, name).ShouldBeFalse(name);
 
             releaseResult.ShouldBe("released");
             foreach (var (world, lease, before) in new[] { (release, a, one), (catchUp, b, two) })
@@ -322,6 +310,93 @@ public sealed class C2682WarmRetentionTests
         Present(warm.Path, "src/P/bin/Release/a");
         Present(warm.Path, Obj);
         Present(atLimit.Pool.RetainedRoot + "/" + TaskA.ToString("N") + "/1", Report);
+    }
+
+    // CARD-2688. One inode has three names in two candidates (client/node_modules/ and src/P/obj/), and a
+    // fourth candidate name is linked to a file outside the slot. Holder scans run after the inventory and
+    // before each candidate's delete, so the probe changes a file there exactly once.
+    [Test]
+    [Arguments("clean")]
+    [Arguments("write")]
+    [Arguments("mtime")]
+    [Arguments("mode")]
+    [Arguments("link")]
+    [Arguments("before")]
+    [Arguments("outside")]
+    public async Task HardLinkedColdReset(string change, CancellationToken ct)
+    {
+        const string later = "src/P/obj/esbuild";
+        const string kept = "src/P/obj/kept";
+        using var w = new World();
+        var c = await w.Warm(ct);
+        var path = c.Path;
+        Dependencies(path, linked: true);
+        NativeHardLink.Create(path + "/" + later, path + "/" + First);
+        var outside = w.Scratch.Root + "/outside";
+        Plant(outside, "keep");
+        NativeHardLink.Create(path + "/" + kept, outside + "/keep");
+        NativeHardLink.Observe(path + "/" + First).Links.ShouldBe(3u);
+        var changed = false;
+        w.Scratch.Processes.Holders = _ =>
+        {
+            var due = change == "before"
+                ? !Exists(path, "client/dist/bin/kept") && Exists(path, First)
+                : !Exists(path, First);
+            if (change == "clean" || changed || !due)
+                return [];
+            changed = true;
+            var target = path + "/" + (change == "before" ? Second : later);
+            switch (change)
+            {
+                case "write" or "before": File.AppendAllText(target, "y"); break;
+                case "mtime": File.SetLastWriteTimeUtc(target, new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc)); break;
+                case "mode": File.SetUnixFileMode(target, UnixFileMode.UserRead); break;
+                case "link": NativeHardLink.Create(outside + "/extra", target); break;
+                case "outside": File.AppendAllText(outside + "/keep", "y"); break;
+            }
+            return [];
+        };
+
+        var result = (await w.Pool.ColdResetAsync(Cold(), ct)).Slots.Single().Outcome;
+
+        var quarantine = w.Pool.Ledger().QuarantinedDirectories.SingleOrDefault();
+        Console.WriteLine("change=" + change + " result=" + result + " " + quarantine?.Error);
+        if (change == "clean")
+        {
+            quarantine.ShouldBeNull(quarantine?.Error);
+            result.ShouldBe("cold_reset");
+            foreach (var name in new[] { First, Second, later, kept, Obj, "client/dist/bin/kept" })
+                Exists(path, name).ShouldBeFalse(name);
+            Present(outside, "keep");
+            NativeHardLink.Observe(outside + "/keep").Links.ShouldBe(1u);
+            return;
+        }
+
+        changed.ShouldBeTrue();
+        result.ShouldBe("quarantined");
+        quarantine.ShouldNotBeNull();
+        (quarantine.Class, quarantine.Reason).ShouldBe(("filesystem", "cold-reset"));
+        quarantine.Error.ShouldEndWith("changed_since_inventory: " + change switch
+        {
+            "before" => "@esbuild/linux-x64/bin/esbuild",
+            "outside" => "kept",
+            _ => "esbuild",
+        });
+        // The refused names and their content stay. Only this slot's names could ever go.
+        File.ReadAllText(outside + "/keep").ShouldBe(change == "outside" ? "xy" : "x");
+        NativeHardLink.Observe(outside + "/keep").Links.ShouldBe(2u);
+        Exists(path, kept).ShouldBeTrue();
+        File.ReadAllText(path + "/" + later).ShouldBe(change is "write" or "before" ? "xy" : "x");
+        if (change == "before")
+        {
+            File.ReadAllText(path + "/" + First).ShouldBe("xy");
+            File.ReadAllText(path + "/" + Second).ShouldBe("xy");
+        }
+        else
+        {
+            Exists(path, First).ShouldBeFalse();
+            Exists(path, Second).ShouldBeFalse();
+        }
     }
 
     [Test]
