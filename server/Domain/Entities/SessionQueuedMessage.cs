@@ -42,6 +42,11 @@ public class SessionQueuedMessage
     public Guid? RulesChainId { get; set; }
     public int RulesFollowOnCount { get; set; }
     public long? RulesBoundarySequence { get; set; }
+    /// <summary>
+    /// CARD-2694: on a relaunch continue row, the transcript sequence of the interrupted turn's opening
+    /// prompt. The turn this row opens owns that prompt's channel rows. Null on every other row.
+    /// </summary>
+    public long? ResumesPromptSequence { get; set; }
     public Guid Id { get; set; }
     /// <summary>Native inbound that owns this durable Channel prompt, unique across queue rows.</summary>
     public Guid? SourceChannelInboundId { get; set; }

@@ -110,8 +110,11 @@ public interface IChannelReplyStore
     /// </summary>
     Task<long?> FindLatestApiErrorRecoveryStubAsync(Guid sessionId, long beforeSequence, CancellationToken ct);
 
-    /// <summary>CARD-2694: the newest SessionRestartBoundary sequence on the session below <paramref name="beforeSequence"/>.</summary>
-    Task<long?> FindLatestRestartBoundaryAsync(Guid sessionId, long beforeSequence, CancellationToken ct);
+    /// <summary>
+    /// CARD-2694: the newest typed relaunch continue row (one with a ResumesPromptSequence) whose delivery
+    /// baseline is below <paramref name="promptSequence"/>, untracked; null when there is none.
+    /// </summary>
+    Task<SessionQueuedMessage?> FindResumeContinueRowAsync(Guid sessionId, long promptSequence, CancellationToken ct);
 
     /// <summary>The session's highest transcript sequence.</summary>
     Task<long?> FindLastSequenceAsync(Guid sessionId, CancellationToken ct);

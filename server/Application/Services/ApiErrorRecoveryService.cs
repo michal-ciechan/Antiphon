@@ -258,14 +258,7 @@ public sealed class ApiErrorRecoveryService
     /// an optional leading <c>[antiphon-task:…]</c> marker, then <see cref="ApiErrorRecoverySettings.TransientPrompt"/>
     /// or <see cref="ApiErrorRecoverySettings.WallPrompt"/>, compared normalised and ordinal.
     /// </summary>
-    internal static bool IsResumePrompt(string? text, ApiErrorRecoverySettings settings) =>
-        IsResumeText(text, settings.TransientPrompt, settings.WallPrompt);
-
-    /// <summary>
-    /// Whether <paramref name="text"/>, after an optional leading <c>[antiphon-task:…]</c> marker, equals one
-    /// of <paramref name="prompts"/> normalised and ordinal. CARD-2694 also uses it for the relaunch continue.
-    /// </summary>
-    internal static bool IsResumeText(string? text, params string?[] prompts)
+    internal static bool IsResumePrompt(string? text, ApiErrorRecoverySettings settings)
     {
         if (string.IsNullOrWhiteSpace(text))
             return false;
@@ -279,8 +272,10 @@ public sealed class ApiErrorRecoveryService
         }
 
         var normalized = PromptSubmissionMatch.Normalize(body);
-        return prompts.Any(prompt => !string.IsNullOrWhiteSpace(prompt)
-            && string.Equals(normalized, PromptSubmissionMatch.Normalize(prompt), StringComparison.Ordinal));
+        return Same(settings.TransientPrompt) || Same(settings.WallPrompt);
+
+        bool Same(string? prompt) => !string.IsNullOrWhiteSpace(prompt)
+            && string.Equals(normalized, PromptSubmissionMatch.Normalize(prompt), StringComparison.Ordinal);
     }
 
     private async Task<bool> FireOneAsync(Guid recoveryId, CancellationToken ct)
@@ -326,24 +321,6 @@ public sealed class ApiErrorRecoveryService
         {
             Resolve(recovery, UtcNow(), ApiErrorRecoveryReasons.Replaced);
             await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
-            return false;
-        }
-
-        if (recovery.Classification is ApiErrorClassification.Transient or ApiErrorClassification.Unknown
-            && ApiErrorRetrySchedule.TransientDeadSince(await store.LoadParkRowsAsync(recovery.AgentSessionId, ct), UtcNow()) is { } deadSince
-            && ApiErrorRetrySchedule.TransientIsParked(deadSince, UtcNow()))
-        {
-            Resolve(recovery, UtcNow(), ApiErrorRecoveryReasons.TransientParked);
-            await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
-            await RecordSessionIncidentAsync(
-                services, store, recovery.AgentSessionId, AlertSeverity.Critical,
-                $"Session {recovery.AgentSessionId} has had no healthy turn for "
-                + $"{(int)ApiErrorRetrySchedule.TransientParkAfter.TotalHours}h: its turns kept dying on {recovery.Classification} "
-                + $"API errors ({recovery.ApiErrorClass ?? "no error class"}), never more than "
-                + $"{(int)ApiErrorRetrySchedule.TransientRunGap.TotalHours}h apart, and its automatic resumes died too. "
-                + "Automatic resumes have stopped; the next prompt whose turn dies starts a new "
-                + $"{(int)ApiErrorRetrySchedule.TransientParkAfter.TotalHours}h count.",
-                ApiErrorRecoveryReasons.TransientParked, ct);
             return false;
         }
 

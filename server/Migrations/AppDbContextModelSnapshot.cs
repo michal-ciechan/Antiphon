@@ -14332,6 +14332,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
 
+                    b.Property<long?>("ResumesPromptSequence")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("ReviewReplyConsumedAt")
                         .HasColumnType("timestamp with time zone");
 

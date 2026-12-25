@@ -1,5 +1,4 @@
 using System.Text;
-using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -112,7 +111,7 @@ public static class ChannelPreamble
     /// <paramref name="delta"/> is stamps and file names only (never bundle text).
     /// </summary>
     public static string PolicyRefreshResumeBody(string delta) =>
-        PolicyRefreshLead
+        "[System note from Antiphon: your session was relaunched to pick up updated standing instructions — "
         + delta
         + ". Your conversation is intact and the new instructions are in your system prompt now; "
         + "where they differ from what you told a delegate before this note, the new instructions win — "
@@ -120,27 +119,6 @@ public static class ChannelPreamble
         + "your next dispatch. Do not re-execute completed work. Reply "
         + ChannelContracts.NoReplyToken
         + " unless you have something for the user.]";
-
-    private const string PolicyRefreshLead =
-        "[System note from Antiphon: your session was relaunched to pick up updated standing instructions — ";
-
-    /// <summary>
-    /// CARD-2694: whether a transcript prompt is a relaunch note as a launch types it:
-    /// <see cref="RestartResumeBody"/> or <see cref="PolicyRefreshResumeBody"/>, behind the optional
-    /// <see cref="SessionTag"/> and <c>[resume-receipt:…]</c> markers. Such a turn owns no channel message.
-    /// </summary>
-    public static bool IsRelaunchNote(string? text)
-    {
-        var body = StripMarker(StripMarker(PromptSubmissionMatch.Normalize(text ?? ""), "[session "), "[resume-receipt:");
-        return body == PromptSubmissionMatch.Normalize(RestartResumeBody)
-            || body.StartsWith(PromptSubmissionMatch.Normalize(PolicyRefreshLead), StringComparison.Ordinal);
-
-        static string StripMarker(string s, string open)
-        {
-            var close = s.IndexOf(']');
-            return s.StartsWith(open, StringComparison.Ordinal) && close > 0 ? s[(close + 1)..].TrimStart() : s;
-        }
-    }
 
     /// <summary>
     /// CARD-0334 S3. WhenIdle System note for the Notify lane (agents that cannot relaunch,

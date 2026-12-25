@@ -722,6 +722,23 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // forever (live miss 2026-08-08).
             await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
             var interruptedTurn = await WriteRestartBoundaryIfInterruptedAsync(session.Id, ct);
+            var checkSeat = await _store.IsCheckSeatAsync(agentId, CheckInterpreterProvisioner.Slug(_delegationSettings), ct);
+            var continues = interruptedTurn && resumeMode == AgentSessionResumeMode.Resume && !checkSeat
+                && _settings.ResumeAutoContinue && !string.IsNullOrWhiteSpace(_settings.ResumeContinuePrompt);
+            // CARD-2694: before anything flushes the queue, an older continue that was never typed
+            // hands its interrupted prompt to this launch's continue (one continue, the original link).
+            long? takenOver = null;
+            if (continues)
+            {
+                try
+                {
+                    takenOver = await _messageQueue.TakeOverPendingResumeContinuesAsync(session.Id, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Pending auto-continue take-over failed for session {SessionId}", session.Id);
+                }
+            }
             await InitializeGrokRulesAsync(session, ct);
 
             await _eventBus.PublishToGroupAsync(
@@ -747,11 +764,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // queue the auto-continue for the interrupted turn. WhenIdle deliberately serialises it
             // AFTER the launch note's turn — enqueued any earlier it would race the remote-control
             // commands and the note into one garbled composer.
-            var checkSeat = await _store.IsCheckSeatAsync(agentId, CheckInterpreterProvisioner.Slug(_delegationSettings), ct);
-            if (interruptedTurn && resumeMode == AgentSessionResumeMode.Resume && !checkSeat)
+            if (continues)
             {
                 await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
-                typedSomething |= await EnqueueResumeContinueAsync(session.Id, ct);
+                typedSomething |= await EnqueueResumeContinueAsync(session.Id, takenOver, ct);
             }
 
             // CARD-0283: optional cardless work body, after notes and the resume-continue so a
@@ -4067,16 +4083,16 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     // Queues the interrupted-turn continue prompt (see AgentSessionSettings.ResumeAutoContinue).
     // WhenIdle: the restart boundary already makes the session read idle, so this flushes
     // immediately when nothing else is talking — and waits its turn when a launch note is.
-    private async Task<bool> EnqueueResumeContinueAsync(Guid sessionId, CancellationToken ct)
+    // CARD-2694: the row carries the interrupted prompt (or the one it took over), so the continue
+    // turn answers what that prompt owed.
+    private async Task<bool> EnqueueResumeContinueAsync(Guid sessionId, long? takenOver, CancellationToken ct)
     {
-        if (!_settings.ResumeAutoContinue || string.IsNullOrWhiteSpace(_settings.ResumeContinuePrompt))
-            return false;
-
         try
         {
             await _messageQueue.EnqueueAsync(
                 sessionId, _settings.ResumeContinuePrompt, MessageSendMode.WhenIdle, ct,
-                origin: QueuedMessageOrigin.System);
+                origin: QueuedMessageOrigin.System,
+                resumesPromptSequence: takenOver ?? await _store.FindInterruptedPromptSequenceAsync(sessionId, ct));
             _logger.LogInformation(
                 "Session {SessionId} resumed an interrupted turn; queued the auto-continue prompt", sessionId);
             return true;

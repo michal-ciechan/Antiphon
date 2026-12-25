@@ -338,6 +338,16 @@ public sealed class AgentSessionStore : IAgentSessionStore, IDisposable
         return cancelledEnd ?? await rows.MaxAsync(t => (long?)t.Sequence, ct) ?? 0L;
     }
 
+    public async Task<long?> FindInterruptedPromptSequenceAsync(Guid sessionId, CancellationToken ct)
+    {
+        var boundary = await db.TranscriptEntries.AsNoTracking()
+            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.SessionRestartBoundary)
+            .MaxAsync(t => (long?)t.Sequence, ct);
+        return boundary is long seq
+            ? (await TranscriptTurnWindow.FindOwningPromptAsync(db, sessionId, seq, ct))?.Sequence
+            : null;
+    }
+
     public Task<CardBoardRef?> FindCardBoardAsync(Guid cardId, CancellationToken ct) =>
         db.Cards.AsNoTracking()
             .Where(c => c.Id == cardId)

@@ -546,13 +546,15 @@ public sealed partial class SessionMessageQueueService
         // CARD-1705. A WhenIdle enqueue normally waits for the session's queue lock however long
         // a delivery holds it. A scan over many callers passes a bound instead: if the lock is
         // still held when it expires, nothing is written and SessionQueueBusyException is thrown.
-        TimeSpan? lockWait = null)
+        TimeSpan? lockWait = null,
+        // CARD-2694: the interrupted prompt a relaunch continue resumes (SessionQueuedMessage.ResumesPromptSequence).
+        long? resumesPromptSequence = null)
         => EnqueueCoreAsync(sessionId, body, mode, origin, conversationKey, sourceTaskId,
             contentDigest, noteHeader, sourceScheduleId, onCreated, deliverIfIdle, holdUntil,
             executionDeadlineAt, executionTaskId, capacityRecoveryActionKey, capacityWaitId,
             sourceLandNotificationId, afterLandQueueInsert, sourceChannelInboundId: sourceChannelInboundId,
             channelMemberInboundIds: channelMemberInboundIds, reviewThreadId: reviewThreadId,
-            runtimeActionKey: runtimeActionKey, lockWait: lockWait, ct: ct);
+            runtimeActionKey: runtimeActionKey, lockWait: lockWait, resumesPromptSequence: resumesPromptSequence, ct: ct);
 
     /// <summary>
     /// The Reply producer holds the recipient gate. Save its task state and event in the
@@ -603,6 +605,7 @@ public sealed partial class SessionMessageQueueService
         Guid? sourceTaskSupervisionNoticeId = null,
         TimeSpan? lockWait = null,
         ISessionMessageQueueStore? blockedReplyContext = null,
+        long? resumesPromptSequence = null,
         CancellationToken ct = default)
     {
         var trimmed = (body ?? string.Empty).Trim();
@@ -907,6 +910,7 @@ public sealed partial class SessionMessageQueueService
                 CapacityWaitId = capacityWaitId,
                 ReviewThreadId = reviewThreadId,
                 RuntimeActionKey = runtimeActionKey,
+                ResumesPromptSequence = resumesPromptSequence,
             };
             // A producer can fit a remote brief before it knows the queue row Id. Bind the
             // pointer and bytes to that Id in the same insert; neither can then be replaced by
@@ -1535,6 +1539,38 @@ public sealed partial class SessionMessageQueueService
     /// writes no UserPrompt, so CARD-0055 used to <c>NoTranscriptRecord</c>-kill the always-on
     /// agent — the ClaudeBot-Antiphon restart loop.
     /// </summary>
+    /// <summary>
+    /// CARD-2694: cancels the relaunch continues still pending and untyped on the session and returns
+    /// the oldest one's interrupted prompt, which the new launch's continue takes over.
+    /// </summary>
+    public async Task<long?> TakeOverPendingResumeContinuesAsync(Guid sessionId, CancellationToken ct)
+    {
+        var sem = GetLock(sessionId);
+        await sem.WaitAsync(ct);
+        try
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var earlier = (await store.ListPendingTrackedAsync(sessionId, ct))
+                .Where(m => m.ResumesPromptSequence != null && m.DeliveryAttempts == 0)
+                .OrderBy(m => m.Sequence).ToList();
+            if (earlier.Count == 0)
+                return null;
+            var now = UtcNow();
+            foreach (var message in earlier)
+            {
+                message.Status = QueuedMessageStatus.Canceled;
+                message.CanceledAt = now;
+            }
+            await store.SaveAsync(ct);
+            return earlier[0].ResumesPromptSequence;
+        }
+        finally
+        {
+            sem.Release();
+        }
+    }
+
     public async Task<int> CancelPendingRemoteControlAsync(Guid sessionId, CancellationToken ct)
     {
         var sem = GetLock(sessionId);

@@ -52,7 +52,7 @@ public partial class ChannelReplyDurabilityTests
             ]);
         };
         await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle,
-            CancellationToken.None, origin: origin);
+            CancellationToken.None, origin: origin, resumesPromptSequence: resumes);
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
         typed.ShouldBe(body, "precondition: the queue typed the prompt");
         await C0374DrainAsync(h);
