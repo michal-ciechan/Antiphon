@@ -25,7 +25,7 @@ namespace Antiphon.Tests.Application;
 public class C2719CallerNoteCollectTests
 {
     [Test]
-    [Timeout(60_000)]
+    [Timeout(40_000)] // R11: about 2x the 17.5 s loaded run (10.7 s unloaded)
     public async Task C2719_AdoptedCallerCollectsHeldNotesWithoutTyping(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -131,7 +131,7 @@ public class C2719CallerNoteCollectTests
     /// re-leased them, only that page takes them.
     /// </summary>
     [Test]
-    [Timeout(60_000)]
+    [Timeout(20_000)] // R11: 1.6 s measured, mostly isolated-schema setup; headroom for a loaded host
     public async Task C2719_only_collectable_notes_the_page_handed_out_are_taken(CancellationToken ct)
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
@@ -151,7 +151,9 @@ public class C2719CallerNoteCollectTests
         excluded.Add(await SeedAsync(harness, QueuedMessageOrigin.System, "resume note", m => m.RuntimeActionKey = "resume:c2719", ct));
         excluded.Add(await SeedAsync(harness, QueuedMessageOrigin.System, "deferred original work",
             m => m.DeferredFromRunAttemptId = Guid.NewGuid(), ct));
-        var heldUntil = harness.Now.AddMinutes(30);
+        // Whole seconds: the column keeps microseconds, so the comparison below is exact.
+        var held30 = harness.Now.AddMinutes(30);
+        var heldUntil = new DateTime(held30.Ticks - held30.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
         var held = await SeedAsync(harness, QueuedMessageOrigin.Delegation, "completion held for distillation",
             m => m.HoldUntil = heldUntil, ct);
         var open = await SeedAsync(harness, QueuedMessageOrigin.Check, "check note", _ => { }, ct);
