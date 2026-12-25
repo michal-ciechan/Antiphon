@@ -2597,8 +2597,15 @@ public sealed partial class SessionMessageQueueService
                 await ChargeDurableWithholdAsync(store, sessionId, flushWithhold.Text, ct);
             // CARD-2742: a typed, unconfirmed row held here past the transcript deadline gets the
             // same one-per-attempt Error as a composerless kind. No write, no charge, no kill.
+            // The transcript is asked first: a row it confirms is delivered, not stuck.
             if (await LoadInterruptedSentRunAsync(store, sessionId, ct) is { Count: > 0 } held)
-                await RecordUnknownInputAttentionAsync(sessionId, held, ct, flushWithhold.Text);
+            {
+                await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+                lateConfirmed?.Record(await LateConfirmAttemptedMessagesAsync(store, sessionId, held, ct));
+                var stuck = held.Where(m => m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null).ToList();
+                if (stuck.Count > 0)
+                    await RecordUnknownInputAttentionAsync(sessionId, stuck, ct, flushWithhold.Text);
+            }
             return TemporaryBlock();
         }
 
