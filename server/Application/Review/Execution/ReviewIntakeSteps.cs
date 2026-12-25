@@ -118,8 +118,13 @@ public static class ReviewIntakeSteps
         var size = ReviewSize.Measure(scope.Files, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, walk.Services.GetService<ReviewFileClassifier>());
         var summary = new StringBuilder(ReviewIntake.Summary(scope.Files, scope.Description, scope.Note, size));
         NodeUsage? usage = null;
-        // GitHub #291: the file count lets the approval guard see, later, that a round reviewed nothing new (ReviewCoverage).
-        var output = new Dictionary<string, object?> { ["range"] = scope.Range, ["description"] = scope.Description, ["files"] = scope.Files.Count };
+        // GitHub #291: the file count lets the approval guard see, later, that a round reviewed nothing new (ReviewCoverage). GitHub #389:
+        // so does a round that only removed lines.
+        var output = new Dictionary<string, object?>
+        {
+            ["range"] = scope.Range, ["description"] = scope.Description, ["files"] = scope.Files.Count,
+            ["removesOnly"] = ReviewCoverage.RemovesOnly(scope.Files),
+        };
         if (scope.Interdiff is { } interdiff)
             output["interdiff"] = interdiff;
 

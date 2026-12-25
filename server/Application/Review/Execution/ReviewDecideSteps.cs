@@ -38,6 +38,12 @@ public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reason
 
     /// <summary>GitHub #227: <see cref="Reasons"/> as data (a check reason with its id, title and severity); null in older outputs.</summary>
     public IReadOnlyList<ReviewGateReason>? ReasonDetails { get; init; }
+
+    /// <summary>
+    /// GitHub #389: the lines added since the last reviewed head that no reviewer saw, each linked in the pull request's files view when
+    /// the host has one; null when the change was covered (or in older outputs).
+    /// </summary>
+    public IReadOnlyList<ReviewCoverageHunk>? Unreviewed { get; init; }
 }
 
 /// <summary>An approval: the SHA it covers and the base it was reviewed against (design 4.10).</summary>
@@ -332,11 +338,14 @@ public static class ReviewDecideSteps
 
         // GitHub #291: a change no reviewer (other than a shadow one) saw, in this round or an earlier one the delta leans on,
         // is never bot-approved: a person decides, and the reason says why.
+        // GitHub #389: a round that only removed lines keeps the earlier coverage; an unreviewed round names (and links) its added lines.
+        ReviewCoverageGap? gap = null;
         if (ReviewCoverage.Applies(walk))
         {
             mark = reasons.Count;
-            if (await ReviewCoverage.UnreviewedAsync(walk, ct) is { } unreviewed)
-                reasons.Add(unreviewed);
+            gap = await ReviewCoverage.GapAsync(walk, ct);
+            if (gap is not null)
+                reasons.Add(gap.Reason);
             Passed(mark, "a reviewer that is not a shadow one reviewed the change");
         }
 
@@ -350,12 +359,17 @@ public static class ReviewDecideSteps
             Facts = facts.Facts.Count > 0 || facts.Notes.Count > 0 ? facts : null,
             Evaluated = evaluated,
             ReasonDetails = ReviewGateReasons.Structure(reasons, selected),
+            Unreviewed = gap is { Hunks.Count: > 0 } ? gap.Hunks : null,
         };
+        var unreviewedLines = gap is { Hunks.Count: > 0 }
+            ? "\nUnreviewed lines: " + string.Join("; ", gap.Hunks.Select(h => $"{h.Path} {(h.Start == h.End ? $"{h.Start}" : $"{h.Start}-{h.End}")}"
+                + (h.Url is null ? "" : $" {h.Url}")))
+            : "";
         var factsLine = facts.Facts.Count > 0 ? "\nFacts: " + string.Join("; ", facts.Facts.Select(f => $"{f.Key}={f.Text} ({f.Source})")) : "";
         var notesLine = facts.Notes.Count > 0 ? "\n" + string.Join("\n", facts.Notes) : "";
         return NodeResult.Ok(required ? "yes" : "no",
             (required ? $"A human must approve: {string.Join("; ", reasons)}" : "No rule needs a human") + $" (policy: {source})"
-            + (rationale is null ? "" : $"\nRationale: {rationale}") + factsLine + notesLine, verdict);
+            + (rationale is null ? "" : $"\nRationale: {rationale}") + unreviewedLines + factsLine + notesLine, verdict);
     }
 
     /// <summary>

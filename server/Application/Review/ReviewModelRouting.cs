@@ -23,6 +23,9 @@ public sealed record ReviewModelRoute(string Kind, string Name, string Source)
     /// <summary>GitHub #179: a guard's minimum tier raised the route (<c>minModelTier</c>).</summary>
     public const string GuardSource = "guard";
 
+    /// <summary>GitHub #389: the coverage fallback check, on <c>Review:Policy:Coverage:FallbackTier</c>.</summary>
+    public const string CoverageSource = "coverage";
+
     [JsonIgnore]
     public bool IsSeverity => Source == SeveritySource;
 
@@ -129,6 +132,7 @@ public static class ReviewModelRouting
                 ReviewModelRoute.CheckSource => "its front matter",
                 ReviewModelRoute.FolderSource => ReviewReviewerSettings.SectionName + ":Paths",
                 ReviewModelRoute.CategorySource => ReviewReviewerSettings.SectionName + ":Categories",
+                ReviewModelRoute.CoverageSource => "Review:Policy:Coverage:FallbackTier",
                 _ => route.Source,
             };
             if (route.Kind == ReviewModelChoice.TierKind && !agents.IsKnownTier(route.Name))

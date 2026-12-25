@@ -989,6 +989,11 @@ answers one question: must a human approve? `yes` goes to the `human-approve` ga
   base moved) leans on that head for the rest, which must be reviewed the same way; a delta of 0
   files (the same diff after a base merge) reviews nothing itself. Workflows with no `group` step
   are not checked. `bot-approve` also refuses such a change, for graphs that skip this question.
+  GitHub #389 (`Review:Policy:Coverage`): with `CarryOver` (on by default) a relative delta that only
+  removes lines also reviews nothing itself, so it keeps the earlier round's coverage; an incremental
+  round that still needs a review and selected no check runs `FallbackCheck` (the correctness seed)
+  on `FallbackTier` (`cheap`) instead of asking a person; and a round still not covered names the
+  lines added since the last reviewed head, each hunk linked in the approval output.
 
 **The bot approves only when all of these hold:**
 - no actionable open blocker (D-21, subject to §4.8 and the approval policy). A blocker is closed only when it is fixed,

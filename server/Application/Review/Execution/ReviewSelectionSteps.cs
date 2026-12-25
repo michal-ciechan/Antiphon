@@ -27,6 +27,12 @@ public sealed record CheckSelection(string Id, string Title, string Category, Re
 
     /// <summary>GitHub #210: a shadow check selected for a shadow review: its findings are recorded, never posted or counted.</summary>
     public bool ShadowSelected { get; init; }
+
+    /// <summary>
+    /// GitHub #389: selected as the coverage fallback (<c>Review:Policy:Coverage:FallbackCheck</c>): an incremental round that still
+    /// needed a review picked no check, so this one reviews it on the fallback tier instead of a person approving it.
+    /// </summary>
+    public bool Fallback { get; init; }
 }
 
 public sealed record SelectOutput(string Sources, IReadOnlyList<string> Problems, IReadOnlyList<CheckSelection> Candidates)
@@ -257,6 +263,7 @@ public static class ReviewSelectionSteps
             }
         }
 
+        var fallback = CoverageFallback(walk, scope, set, records);
         var output = new SelectOutput(set.Sources, set.Problems, records);
         var picked = output.Selected;
         var shadowPicked = output.ShadowSelected;
@@ -270,11 +277,58 @@ public static class ReviewSelectionSteps
             + (set.Problems.Count > 0 ? $"\n{set.Problems.Count} check files skipped: {string.Join("; ", set.Problems.Take(5))}" : "")
             // GitHub #179: each change to a check a guard refused (the run keeps the check as the layers above set it).
             + (set.Guards.Count > 0 ? $"\nGuards: {string.Join(" | ", set.Guards.Select(g => g.Describe()))}" : "")
-            + (window is { Complete: false } ? $"\nSaw {window.DescribeByClass()}" : "");
+            + (window is { Complete: false } ? $"\nSaw {window.DescribeByClass()}" : "")
+            + (fallback is null ? "" : $"\n{fallback}");
         foreach (var extra in templateUsages)
             usage = NodeUsage.Add(usage, extra);
         var result = NodeResult.Ok(null, summary, output, usage);
         return degraded is null ? result : result.AsDegraded(degraded);
+    }
+
+    /// <summary>
+    /// GitHub #389: an incremental round (or moved-base interdiff) whose own change still needs a review (it has files and, with
+    /// <c>CarryOver</c>, does more than remove lines) and for which select picked no check selects the coverage fallback check with no
+    /// question, so a cheap reviewer covers the round instead of a person (the #291 guard). Grouping runs it on the fallback tier.
+    /// Returns the line the summary adds, or null when the fallback does not apply.
+    /// </summary>
+    internal static string? CoverageFallback(ReviewWalk walk, DeltaScope scope, ReviewCheckSet set, List<CheckSelection> records)
+    {
+        if (records.Any(r => r.Selected) || scope.Files.Count == 0 || !scope.IsRelative || !ReviewCoverage.Applies(walk))
+            return null;
+        var coverage = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.Coverage;
+        if ((coverage.CarryOver && ReviewCoverage.RemovesOnly(scope.Files)) || coverage.FallbackCheckId() is not { } id)
+            return null;
+        var check = set.Checks.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+        var index = check is null ? -1 : records.FindIndex(r => string.Equals(r.Id, check.Id, StringComparison.OrdinalIgnoreCase));
+        if (check is not { IsActive: true } || EvaluatedInCode(check) || index < 0)
+            return $"Coverage fallback {id} is not an active model check of this run, so no reviewer covers this round "
+                + "(Review:Policy:Coverage:FallbackCheck)";
+        records[index] = records[index] with
+        {
+            Selected = true, Fallback = true,
+            Reason = $"{records[index].Reason}; coverage fallback: no check was selected for this incremental round "
+                + $"(Review:Policy:Coverage:FallbackCheck), reviewed on the {coverage.FallbackTier} tier",
+        };
+        return $"Coverage fallback: no check was selected for this incremental round, so {check.Id} reviews it on the "
+            + $"{coverage.FallbackTier} tier (Review:Policy:Coverage, GitHub #389)";
+    }
+
+    /// <summary>
+    /// GitHub #389: the coverage fallback check select picked runs on <c>Review:Policy:Coverage:FallbackTier</c>, whatever its own route.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, ReviewModelRoute> WithCoverageFallback(ReviewWalk walk,
+        IReadOnlyDictionary<string, ReviewModelRoute> routes, Layers.ReviewBundleModelResolution models)
+    {
+        var ids = ReviewWalk.Output<SelectOutput>(walk.LatestOf(ReviewWorkflowSteps.SelectChecks))?.Candidates
+            .Where(c => c.Selected && c.Fallback).Select(c => c.Id).ToList() ?? [];
+        if (ids.Count == 0)
+            return routes;
+        var tier = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.Coverage.FallbackTier?.Trim();
+        tier = (models.CanonicalTier(string.IsNullOrEmpty(tier) ? "cheap" : tier) ?? "cheap").Trim().ToLowerInvariant();
+        var copy = new Dictionary<string, ReviewModelRoute>(routes, StringComparer.OrdinalIgnoreCase);
+        foreach (var id in ids)
+            copy[id] = new ReviewModelRoute(ReviewModelChoice.TierKind, tier, ReviewModelRoute.CoverageSource);
+        return copy;
     }
 
     /// <summary>
@@ -322,7 +376,8 @@ public static class ReviewSelectionSteps
         // GitHub #174: the layer bundles' models.yaml lie over the instance's routes, under the run's own.
         var models = await walk.ReviewModelsAsync(ct);
         walk.Warnings.AddRange(models.Problems);
-        var routes = ReviewModelRouting.ResolveAll(selected, models);
+        // GitHub #389: the coverage fallback check runs on the policy's fallback tier.
+        var routes = WithCoverageFallback(walk, ReviewModelRouting.ResolveAll(selected, models), models);
         var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
         // GitHub #179: a check routed below the minimum tier a guard sets for its category, id or folder runs on that tier; the run
         // records the guard, the layer that set it and the layer whose route it raised.

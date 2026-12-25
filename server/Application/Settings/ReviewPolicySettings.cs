@@ -551,6 +551,13 @@ public sealed class ReviewPolicySettings
     public ReviewFixVerifySettings FixVerify { get; set; } = new();
 
     /// <summary>
+    /// GitHub #389: when a round counts as reviewed for the #291 coverage guard (<c>Review:Policy:Coverage</c>): an incremental round
+    /// that only removes lines keeps the earlier round's coverage, and an incremental round that selects no check runs a cheap fallback
+    /// reviewer instead of asking a person. Settable per repo (<c>Review:Policy:Repos:&lt;repo&gt;:Coverage</c>) and in policy layers.
+    /// </summary>
+    public ReviewCoverageSettings Coverage { get; set; } = new();
+
+    /// <summary>
     /// GitHub #190: how a person's reply on Antiphon's own finding thread is classified (fixed, false positive, wrong direction,
     /// standing instruction, ...). <c>Review:Policy:ReplyIntent</c>; the team and repo layers can change it too (GitHub #388).
     /// </summary>
@@ -714,6 +721,7 @@ public sealed class ReviewPolicySettings
         policy.Deck = entry.Deck ?? Deck;
         policy.FixVerify = (FixVerify ?? new()).With(entry.FixVerify);
         policy.Disputes = (Disputes ?? new()).With(entry.Disputes);
+        policy.Coverage = (Coverage ?? new()).With(entry.Coverage);
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -965,6 +973,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #228: this repo's dispute settings; each member set replaces the instance member.</summary>
     public ReviewRepoDisputeSettings? Disputes { get; set; }
+
+    /// <summary>GitHub #389: this repo's coverage settings; each member set replaces the instance member.</summary>
+    public ReviewRepoCoverageSettings? Coverage { get; set; }
 }
 
 /// <summary>GitHub #200: <c>Review:Policy:Rounds</c> (and <c>rounds</c> in a policy layer).</summary>
@@ -1473,6 +1484,62 @@ public sealed class ReviewRepoDisputeSettings
     public double? Threshold { get; set; }
 
     public int? MaxHolds { get; set; }
+}
+
+/// <summary>
+/// GitHub #389: <c>Review:Policy:Coverage</c>, what satisfies the #291 guard ("never bot-approve unless a reviewer that is not a
+/// shadow one saw the current change") on a round that reviews little or nothing itself.
+/// </summary>
+public sealed class ReviewCoverageSettings
+{
+    /// <summary>The <see cref="FallbackCheck"/> value that turns the fallback reviewer off.</summary>
+    public const string None = "none";
+
+    /// <summary>The built-in correctness seed check, the default <see cref="FallbackCheck"/>.</summary>
+    public const string DefaultFallbackCheck = "SEED-0001";
+
+    /// <summary>
+    /// On by default: an incremental round (or a moved-base interdiff) whose own change only removes lines (every changed file is
+    /// deleted, or loses lines and gains none; no rename, binary change or submodule move) keeps the coverage of the round it is
+    /// relative to, which must itself be covered. False: such a round must be reviewed itself, as before.
+    /// </summary>
+    public bool CarryOver { get; set; } = true;
+
+    /// <summary>
+    /// The check run, with no applies question, when an incremental round's own change still needs a review but select picked no
+    /// check, so a reviewer covers it instead of a person. It must be an active check of the run (the seeds are loaded by default,
+    /// Review:IncludeSeeds). <see cref="None"/> (or empty) turns the fallback off.
+    /// </summary>
+    public string? FallbackCheck { get; set; } = DefaultFallbackCheck;
+
+    /// <summary>The reviewer tier the fallback check runs on (default <c>cheap</c>); it must be a configured tier (Review:Agents:Tiers).</summary>
+    public string FallbackTier { get; set; } = "cheap";
+
+    /// <summary>The fallback check's id, or null when it is turned off.</summary>
+    public string? FallbackCheckId() =>
+        FallbackCheck?.Trim() is { Length: > 0 } id && !string.Equals(id, None, StringComparison.OrdinalIgnoreCase) ? id : null;
+
+    /// <summary>A copy with the members a <c>Review:Policy:Repos</c> entry sets.</summary>
+    public ReviewCoverageSettings With(ReviewRepoCoverageSettings? repo)
+    {
+        if (repo is null)
+            return this;
+        var copy = (ReviewCoverageSettings)MemberwiseClone();
+        copy.CarryOver = repo.CarryOver ?? CarryOver;
+        copy.FallbackCheck = repo.FallbackCheck ?? FallbackCheck;
+        copy.FallbackTier = repo.FallbackTier ?? FallbackTier;
+        return copy;
+    }
+}
+
+/// <summary>GitHub #389: a <c>Review:Policy:Repos:&lt;repo&gt;:Coverage</c> entry; a member left unset keeps the instance value.</summary>
+public sealed class ReviewRepoCoverageSettings
+{
+    public bool? CarryOver { get; set; }
+
+    public string? FallbackCheck { get; set; }
+
+    public string? FallbackTier { get; set; }
 }
 
 /// <summary>
