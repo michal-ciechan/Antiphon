@@ -61948,12 +61948,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.TestTiming.Probe/TimingProbeTests.cs",
-      "classes": [
-        "C2607ImpactReleaseTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
       "classes": [
         "TestSelectionCatalogTests"
