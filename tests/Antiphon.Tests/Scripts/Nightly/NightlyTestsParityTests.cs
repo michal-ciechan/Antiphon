@@ -196,7 +196,8 @@ public sealed class NightlyTestsParityTests
         FileDifference(recorded, written.Replace("seal.json", "seal2.json", StringComparison.Ordinal)).ShouldNotBeNull();
     }
 
-    private const string MaskedH32 = @"<H32>";
+    // <H32> as the canonical seed text escapes it: backslash, u003C, H32, backslash, u003E.
+    private const string MaskedH32 = "\\" + "u003CH32" + "\\" + "u003E";
 
     // One evidence row as a canonical seed file holds it: inside the payload string, its quotes and brackets escaped.
     private static readonly Regex EvidenceRow = new(
