@@ -21,8 +21,34 @@ internal sealed class EffortTestScreen
         return screen;
     }
 
+    /// <summary>
+    /// CARD-0453: Claude Code 2.1.327's built-in effort-nudge copy (served copy without a title or
+    /// labels: "Switch your default effort to {to}?", "Yes, use {to} effort by default",
+    /// "No, keep {from}") painted over the CARD-0449 capture frame and its served body, in the
+    /// cancel-first or confirm-first row order the served <c>cancelFirst</c> flag picks.
+    /// </summary>
+    public static string BuiltInCopy(bool cancelFirst)
+    {
+        const string keep = "   > No, keep xhigh", change = "     Yes, use high effort by default";
+        return Capture(0)
+            .Replace("Use Fable 5.1 at high effort by default?", "Switch your default effort to high?")
+            .Replace("   > Keep xhigh\n     Switch Fable 5.1 to high effort",
+                cancelFirst ? keep + "\n" + change : change + "\n" + keep);
+    }
+
+    /// <summary>The CLI focuses the first row: Keep when cancel-first, Switch when confirm-first.</summary>
+    public static EffortTestScreen BuiltIn(bool cancelFirst) => new()
+    {
+        Template = BuiltInCopy(cancelFirst), KeepRow = "No, keep", SwitchRow = "Yes, use",
+        Highlight = cancelFirst ? 1 : 2
+    };
+
     public EffortTestScreen(int capture = 0) { Template = Capture(capture); Raw = Template; }
     public string Template { get; set; }
+
+    /// <summary>Option-row prefixes the highlight toggle rewrites; the CARD-0449 capture's by default.</summary>
+    public string KeepRow { get; set; } = "Keep";
+    public string SwitchRow { get; set; } = "Switch";
     public string Model { get; set; } = "Fable 5.1";
     public string Current { get; set; } = "xhigh";
     public string Suggested { get; set; } = "high";
@@ -62,8 +88,8 @@ internal sealed class EffortTestScreen
     public Stopwatch Clock { get; } = Stopwatch.StartNew();
     public string Screen => Override ?? (Dialog
         ? Template.Replace("Fable 5.1", Model).Replace("xhigh", "CURRENT").Replace("high", Suggested).Replace("CURRENT", Current)
-            .Replace("> Keep", Highlight == 1 ? "> Keep" : "  Keep")
-            .Replace("     Switch", Highlight == 2 ? "   > Switch" : "     Switch")
+            .Replace("> " + KeepRow, Highlight == 1 ? "> " + KeepRow : "  " + KeepRow)
+            .Replace("     " + SwitchRow, Highlight == 2 ? "   > " + SwitchRow : "     " + SwitchRow)
         : (ShowBanner ? $"{Model} with {ResultBanner ?? AppliedEffort ?? Current} effort · Claude Max\n" : "")
             + $"> {Composer}" + (HintBar.Length > 0 ? "\n" + HintBar : ""));
 

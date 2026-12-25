@@ -59553,6 +59553,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Agents.Pty.Tests/ClaudeEffortPromptTests.cs",
+      "classes": [
+        "ClaudeEffortDismissalReplayTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Agents.Pty.Tests/ClaudeHeadedTests.cs",
       "classes": [
         "ProcessSpawnLimitInvariantTests"
@@ -66419,6 +66425,7 @@
       "path": "tests/Antiphon.Tests/Layering/LayeringGuardEngine.cs",
       "classes": [
         "C1729LayeringGuardTests",
+        "ClaudeStartupReadinessTests",
         "ImpactedClassesSelectorTests",
         "LinkedTestHelperClosureTests",
         "SpecialistRoleContractTests"
