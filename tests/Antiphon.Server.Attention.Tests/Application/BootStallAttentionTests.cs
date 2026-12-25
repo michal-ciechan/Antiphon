@@ -224,7 +224,7 @@ public class BootStallAttentionTests
         AttentionServiceTests.Scenario scenario, TimeProvider clock)
     {
         var result = await AttentionServiceFixture
-            .BuildService(new AttentionServiceTests.FakeRunnerClient(), timeProvider: clock)
+            .BuildService(new AttentionServiceFixture.FakeRunnerClient(), timeProvider: clock)
             .GetAsync(CancellationToken.None);
         return result.Items.Where(scenario.Owns).ToList();
     }

@@ -381,7 +381,7 @@ deleted afterwards): 11 rows imported, exit 0, no advisory warnings, no tests ru
 | CP-6 | S2 | CP-5 | attention-s2 | `/*/*/SeatOccupancyAttentionTests/*` | V-6, R-5 | exact 10 results (9 + 1 new), 0 failed/skipped | 10 | 3 | false |
 | CP-7 | S2 | CP-5 | projection-s2 | `/*/*/SeatOccupancyProjectionTests/*` | R-6 | exact 15 results (4 methods with 8 + 5 argument rows), 0 failed/skipped | 15 | 2 | false |
 | CP-8 | S3 | `tests/Antiphon.Tests -> bin-c1124-cp8/` | pins-s3 | `/*/*/BlockedTaskParkProjectionTests/*` | V-7, V-8 | exact 2 results, 0 failed/skipped | 2 | 4 | false |
-| CP-9 | all | `tests/Antiphon.Tests -> bin-c1124-cp9/` | seat-final | `/*/*/(SeatDesktopJoinTests*)\|(SeatOccupancySamplerTests*)\|(SeatOccupancyAttentionTests*)\|(SeatOccupancyProjectionTests*)\|(RunnerSlotRulesTests*)\|(BlockedTaskParkProjectionTests*)/*` | V-1, V-2, V-5, V-6, V-7, V-8, R-1, R-3, R-4, R-5, R-6 | exact 43 results (4 + 10 + 10 + 15 + 2 + 2), 0 failed/skipped | 43 | 8 | false |
+| CP-9 | all | `tests/Antiphon.Tests -> bin-c1124-cp9/` | seat-final | `/*/*/(SeatDesktopJoinTests*)\|(SeatOccupancySamplerTests*)\|(SeatOccupancySamplerPostgresTests*)\|(SeatOccupancyAttentionTests*)\|(SeatOccupancyProjectionTests*)\|(RunnerSlotRulesTests*)\|(BlockedTaskParkProjectionTests*)/*` | V-1, V-2, V-5, V-6, V-7, V-8, R-1, R-3, R-4, R-5, R-6 | exact 43 results (4 + 10 + 10 + 15 + 2 + 2), 0 failed/skipped | 43 | 8 | false |
 | CP-10 | all | CP-9 | slots-final | `/*/*/RunnerSlotEndpointTests/*` | V-3, V-4, R-2 | exact 10 results, 0 failed/skipped | 10 | 5 | true |
 | CP-11 | all | CP-9 | release-final | `/*/*/(TerminalRunnerSeatReleaseTests*)\|(RunnerSeatOrphanSweepTests*)/*` | R-7 | exact 56 results (39 + 17), 0 failed/skipped | 56 | 9 | true |
 

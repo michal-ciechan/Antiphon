@@ -555,7 +555,8 @@ public sealed class C1514LandingSplitBudgetTests
             // 2026-12-25: -1 (146). Three deleted repeat classes have no cost row any more, so the frozen listing prices them
             // by the node model.
             // 2026-12-25: -1 (145). The remote control classes got a newer cost measurement, below the October one.
-            if (launches != 145) reasons.Add("launch-count");
+            // 2026-12-25: -1 (144). The attention classes got a newer cost measurement, below the October one.
+            if (launches != 144) reasons.Add("launch-count");
             if (maxSeconds >= watchdogSeconds) reasons.Add("watchdog-budget");
             if (overTarget.Count != 0) reasons.Add("target");
             if (missing != 0 || doubled != 0 || extra != 0) reasons.Add("census");

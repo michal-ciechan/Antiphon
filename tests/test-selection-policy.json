@@ -486,6 +486,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Attention\\.Tests/.*$",
+      "sets": [
+        "server.attention"
+      ],
+      "full": false,
+      "id": "P-SERVER-ATTENTION"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup",
@@ -4905,6 +4914,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ap selects the attention feed tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.attention",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5581,7 +5618,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "6cd207631845224fed2023fb75802e266c07e97c46a65385b379d076b9b3ffc9",
+  "catalogHash": "1ffd7525abed3650ffc46b2ecab8560201f29e75526b00bf34f405a39fb6f7db",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

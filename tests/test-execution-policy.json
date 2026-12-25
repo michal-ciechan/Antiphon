@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "441400754d5f82c6fd0368aa7873ad07668c699f5da491f87dd9a785ae06fe3d",
+  "policyHash": "91274f63529a71932ec5ae4300c4a6c8a54d33765cb1ae6ed65bf823925667a0",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -66,7 +66,8 @@
     "server-landcleanup",
     "server-projects",
     "server-remotecontrol",
-    "server-herdr"
+    "server-herdr",
+    "server-attention"
   ],
   "profiles": {
     "nightly": {
@@ -135,7 +136,8 @@
         "server-landcleanup",
         "server-projects",
         "server-remotecontrol",
-        "server-herdr"
+        "server-herdr",
+        "server-attention"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -209,7 +211,8 @@
         "server-landcleanup",
         "server-projects",
         "server-remotecontrol",
-        "server-herdr"
+        "server-herdr",
+        "server-attention"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2321,7 +2324,8 @@
     "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
     "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj",
     "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
-    "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj"
+    "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
+    "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2828,6 +2832,13 @@
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Herdr.Tests",
       "mode": "unattended"
+    },
+    "server-attention": {
+      "project": "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj",
+      "name": "Antiphon.Server.Attention.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Attention.Tests",
+      "mode": "unattended"
     }
   },
   "safeEnvironment": {
@@ -3044,7 +3055,7 @@
       "role": "primary",
       "consumers": [],
       "project": "tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj",
-      "reason": "Smaller builds: the checks that read other test projects' compiled assemblies (TUnit discovery with expanded arguments, or type attributes). It builds the fourteen projects it lists, Antiphon.Tests among them, so Antiphon.Tests builds no other test project. Its own nightly and rc suite."
+      "reason": "Smaller builds: the checks that read other test projects' compiled assemblies (TUnit discovery with expanded arguments, or type attributes). It builds the projects it lists, Antiphon.Tests among them, so Antiphon.Tests builds no other test project. Its own nightly and rc suite."
     },
     {
       "role": "primary",
@@ -3369,10 +3380,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
       "reason": "Smaller builds step 5ao gives the server Herdr label, supervision, status and launch context tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj",
+      "reason": "Smaller builds step 5ap gives the attention feed tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "6cd207631845224fed2023fb75802e266c07e97c46a65385b379d076b9b3ffc9",
+    "hash": "1ffd7525abed3650ffc46b2ecab8560201f29e75526b00bf34f405a39fb6f7db",
     "path": "tests/test-selection-policy.json"
   }
 }

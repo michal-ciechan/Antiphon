@@ -174,7 +174,7 @@ public sealed class MasterCiAttentionTests
         var reader = new ScriptedReader();
         var services = new ServiceCollection();
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton<ISessionRunnerClient>(new AttentionServiceTests.FakeRunnerClient());
+        services.AddSingleton<ISessionRunnerClient>(new AttentionServiceFixture.FakeRunnerClient());
         services.AddLogging();
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions()));
         services.AddScoped<IAttentionStore, AttentionStore>();

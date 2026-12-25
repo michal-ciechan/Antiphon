@@ -506,10 +506,10 @@ runs need a stated reason.
 | CP-5 | S3-tests | `tests/Antiphon.Tests -> bin-c726-r1/` | coordinator-red | `/*/*/(RunnerAlarmCoordinatorTests*)\|(RunnerAlarmHostedServiceTests*)\|(RunnerAlarmNotifierTests*)/*` | V-8 to V-16 | 9 executed; V-9 passes (control); the other eight fail at their raise/note/finding/timer/row assertions (V-11 at its final open-episode assertion) | 9 | 9 |
 | CP-6 | S3 | `tests/Antiphon.Tests -> bin-c726-r1/` | coordinator-green | `/*/*/(RunnerAlarmCoordinatorTests*)\|(RunnerAlarmHostedServiceTests*)\|(RunnerAlarmNotifierTests*)/*` | V-8 to V-16 | all listed, 0 failed/skipped | 9 | 9 |
 | CP-7 | S1-S3 | CP-6 | r1-regression | `/*/*/(MultiRunnerDirectoryTests*)\|(MultiRunnerRecoveryTests*)\|(RepositoryMutationLeaseTests*)\|(RepositoryMutationLeaseDescribeTests*)/*` | R-1, R-2 | >= 30 executed, 0 failed (7 + 8 + 14 + 1 source methods; `[Arguments]` expansion raises the count) | 30 | 10 |
-| CP-8 | S4-tests | `tests/Antiphon.Tests -> bin-c726-r2/` | attention-red | `/*/*/RunnerAlarmAttentionTests/*` | V-17 to V-19 | 3 executed; V-17, V-18 fail (no row of the kind); V-19 passes | 3 | 6 |
-| CP-9 | S4 | `tests/Antiphon.Tests -> bin-c726-r2/` | attention-green | `/*/*/RunnerAlarmAttentionTests/*` | V-17 to V-19 | all listed, 0 failed/skipped | 3 | 6 |
+| CP-8 | S4-tests | `tests/Antiphon.Server.Attention.Tests -> bin-c726-r2/` | attention-red | `/*/*/RunnerAlarmAttentionTests/*` | V-17 to V-19 | 3 executed; V-17, V-18 fail (no row of the kind); V-19 passes | 3 | 6 |
+| CP-9 | S4 | `tests/Antiphon.Server.Attention.Tests -> bin-c726-r2/` | attention-green | `/*/*/RunnerAlarmAttentionTests/*` | V-17 to V-19 | all listed, 0 failed/skipped | 3 | 6 |
 | CP-10 | S4 | n/a | client-visuals | `pwsh -File scripts/test-client.ps1 attentionVisuals.test` | V-20 | attentionVisuals.test.ts: all tests pass, `CLIENT TESTS EXIT CODE: 0` | n/a | 3 |
-| CP-11 | all | CP-9 | attention-regression | `/*/*/(AttentionServiceTests*)\|(DispatchHeldAttentionTests*)/*` with `TUNIT_MAX_PARALLEL_TESTS=1` | R-3 | >= 148 executed, 0 failed (122 + 10 + 6 + 10 source methods; argument expansion may raise the count) | 148 | 24 |
+| CP-11 | all | CP-9 | attention-regression | `/*/*/(AttentionServiceTests*)\|(DispatchHeldAttentionTests*)/*` with `TUNIT_MAX_PARALLEL_TESTS=1` | R-3 | >= 148 executed, 0 failed (122 + 10 + 6 + 10 source methods; argument expansion may raise the count) | 184 | 24 |
 
 CP-7 reuses CP-6's output with `--no-build` (same `After`); CP-11 reuses CP-9's. Round 1 is
 CP-1 to CP-7; Round 2 is CP-8 to CP-11 and the S5 docs.

@@ -87,11 +87,11 @@ public sealed partial class ImpactedClassesSelectorTests
             "AgentTaskMidTurnRefineTests", "LandRefusalDeliveryWitnessTests",
             "GrokRulesCompactionRecoveryTests", "StandingSessionSwitchConcurrencyTests",
             "CodexCliObservationGapTests", "GrokRulesReadyOrderingTests",
-            "AttentionServiceTests",
         })
             filters.Any(row => row.Item1 == "tests/Antiphon.Tests"
                 && row.Filter.Contains("(" + name + "*)", StringComparison.Ordinal))
                 .ShouldBeTrue(path + " selects " + name);
+        AssertProjectOf(filters, "AttentionServiceTests", "tests/Antiphon.Server.Attention.Tests");
         AssertProjectOf(filters, "SessionQueueAbandonTests", "tests/Antiphon.Server.Hosting.Tests");
         AssertProjectOf(filters, "PhoneHomeOutageMentionTests", "tests/Antiphon.Server.PhoneHome.Tests");
         AssertProjectOf(filters, "SessionMessageQueuePhoneHomeDropTests", "tests/Antiphon.Server.SessionQueue.Tests");
@@ -865,7 +865,7 @@ public sealed partial class ImpactedClassesSelectorTests
     public async Task Shared_inputs_select_what_the_disk_selects()
     {
         var root = Root();
-        string[] args = ["--merge-subset", "--path", "server/Migrations/x.cs,tests/Antiphon.Tests/Application/AttentionServiceTests.cs,"
+        string[] args = ["--merge-subset", "--path", "server/Migrations/x.cs,tests/Antiphon.Server.Attention.Tests/Application/AttentionServiceTests.cs,"
             + "server/Application/Services/AgentTaskLandNotificationService.cs,tests/expected-platform-skips.json", "--json"];
         var disk = await ImpactedClassesRun.SelectAsync(root, args);
         disk.Exit.ShouldBe(0, disk.Text);

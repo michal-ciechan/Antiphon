@@ -1094,7 +1094,7 @@ public sealed class TaskSupervisionVisibilityTests
     {
         await using var db = Open(connectionString);
         return await new AttentionService(new AttentionStore(db),
-            new AttentionServiceTests.FakeRunnerClient(),
+            new AttentionServiceFixture.FakeRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(Settings()),
             clock,

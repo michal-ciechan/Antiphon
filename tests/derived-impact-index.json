@@ -2398,9 +2398,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentLaunchSpec.cs",
-      "classes": 151,
+      "classes": 150,
       "reason": "cap",
-      "owed": 126,
+      "owed": 125,
       "first": [
         "GrokRulesReadyOrderingTests",
         "LiveLaneIsolationTests",
@@ -2425,7 +2425,6 @@
         "AgentTaskReplyOverlayTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyPlaceholderTests",
-        "AttentionServiceTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
         "C1744G2HostLoadKeyTests",
@@ -25772,14 +25771,14 @@
       "reason": "cap",
       "owed": 56,
       "first": [
-        "RemoteWorkspaceReadinessUnitTests",
         "SessionReconciliationPolicyTests",
         "SettlementSyncRecoveryUnitTests",
         "StandingSpecialistHealthServiceUnitTests",
         "TaskWorktreeRetirementPolicyTests",
         "TranscriptBindingIncidentServiceUnitTests",
         "VerificationExecutionUnitTests",
-        "WorkspaceSlotReleaseEligibilityTests"
+        "WorkspaceSlotReleaseEligibilityTests",
+        "AgentPinnedInstructionValidationTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -25808,6 +25807,7 @@
         "ExpectationWatchdogSchedulingUnitTests",
         "HerdrSupervisionStateUnitTests",
         "HostBudgetServiceTests",
+        "HostLoadIngestUnitTests",
         "InterimVerificationAdmissionUnitTests",
         "KeepSixValidationTests",
         "LandingProtocolGuardUnitTests",
@@ -25817,7 +25817,6 @@
         "OutputDistillationRequestUnitTests",
         "ProjectServiceTests",
         "ProjectSetupServiceTests",
-        "RemoteWorkspaceReadinessUnitTests",
         "ReviewEvidenceRecoveryUnitTests",
         "ReviewLayerReviewerCountTests",
         "ReviewReplyDispatcherTests",
@@ -61392,6 +61391,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -63404,6 +63409,16 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/CountingCommandInterceptor.cs",
+      "classes": [
+        "AttentionServiceTests",
+        "BlockedTaskParkReclaimTests",
+        "CommitRecoveryObligationsLoaderTests",
+        "SeatDesktopJoinTests",
+        "SeatOccupancySamplerPostgresTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/DelegationTestServices.cs",
       "classes": [
         "AgentTaskDeadSessionReconciliationTests",
@@ -63804,6 +63819,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryHostLoadIngestStore.cs",
+      "classes": [
+        "HostIoWaitAttentionTests",
+        "HostLoadIngestUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryModelAvailabilityStore.cs",
       "classes": [
         "ComplexityChainServiceTests",
@@ -63854,10 +63876,10 @@
         "GrokRulesInitializationTests",
         "HostCleanupReceiptTests",
         "HostIoWaitAttentionTests",
-        "HostLoadIngestUnitTests",
         "InMemoryTransactionsTests",
         "PipelineHandoffObservationTests",
         "RemoteWorkspacePreparationUnitTests",
+        "RemoteWorkspaceReadinessUnitTests",
         "SeatOccupancySamplerTests",
         "StandingSpecialistRoutingUnitTests",
         "StandingSpecialistSeatUnitTests",
@@ -63983,6 +64005,24 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/SingleRunnerDirectory.cs",
+      "classes": [
+        "BootWedgeRelaunchParityTests",
+        "C2682PendingSlotReleaseTests",
+        "DispatcherLeaseSpanTests",
+        "HostIoWaitAttentionTests",
+        "PipelineSpeedIntegrationTests",
+        "PostLandMutationDeliveryTests",
+        "ReviewLayerReviewerCountTests",
+        "SeatOccupancySamplerPostgresTests",
+        "SeatOccupancySamplerTests",
+        "SessionReconciliationServiceTests",
+        "SourceLandingCapabilityDeferTests",
+        "VerificationCleanupServiceTests",
+        "WorktreeRetirementRaceTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/StoreAwareTranscript.cs",
       "classes": [
         "AgentTaskWorktreeLockOutcomeTests",
@@ -64000,6 +64040,16 @@
         "SpecialistQualificationTests",
         "StandingBootQueueWitnessTests",
         "VerificationRoundDeliveryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/TaskInputSpillFixture.cs",
+      "classes": [
+        "AgentTaskInputFallbackTests",
+        "AgentTaskInputSpillTests",
+        "TaskInputAttentionCostTests",
+        "TaskInputReadFailureTests",
+        "TaskInputWeakArmBoundaryTests"
       ]
     },
     {
@@ -65735,12 +65785,6 @@
       "classes": [
         "HostCleanupMaintenanceTests",
         "HostCleanupReportTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/HostLoadIngestUnitTests.cs",
-      "classes": [
-        "HostIoWaitAttentionTests"
       ]
     },
     {
@@ -68781,16 +68825,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/CountingCommandInterceptor.cs",
-      "classes": [
-        "AttentionServiceTests",
-        "BlockedTaskParkReclaimTests",
-        "CommitRecoveryObligationsLoaderTests",
-        "SeatDesktopJoinTests",
-        "SeatOccupancySamplerPostgresTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/CrashWorkerProcess.cs",
       "classes": [
         "AgentTaskLandRecoveryTests",
@@ -70189,24 +70223,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/SingleRunnerDirectory.cs",
-      "classes": [
-        "BootWedgeRelaunchParityTests",
-        "C2682PendingSlotReleaseTests",
-        "DispatcherLeaseSpanTests",
-        "HostIoWaitAttentionTests",
-        "PipelineSpeedIntegrationTests",
-        "PostLandMutationDeliveryTests",
-        "ReviewLayerReviewerCountTests",
-        "SeatOccupancySamplerPostgresTests",
-        "SeatOccupancySamplerTests",
-        "SessionReconciliationServiceTests",
-        "SourceLandingCapabilityDeferTests",
-        "VerificationCleanupServiceTests",
-        "WorktreeRetirementRaceTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/SlowTestTripwire.cs",
       "classes": [
         "SlowTestTripwireTests"
@@ -70254,16 +70270,6 @@
         "TaskCeilingControlTests",
         "TaskCeilingHoldTests",
         "TaskSupervisionReceiptTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/TaskInputSpillFixture.cs",
-      "classes": [
-        "AgentTaskInputFallbackTests",
-        "AgentTaskInputSpillTests",
-        "TaskInputAttentionCostTests",
-        "TaskInputReadFailureTests",
-        "TaskInputWeakArmBoundaryTests"
       ]
     },
     {

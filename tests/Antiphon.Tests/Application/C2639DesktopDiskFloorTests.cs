@@ -487,7 +487,7 @@ public sealed class C2639DesktopDiskFloorTests
         HostStatsCache cache, WorkspaceDiskAlarmSettings settings, TimeProvider clock)
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var dto = await new AttentionService(new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
+        var dto = await new AttentionService(new AttentionStore(db), new AttentionServiceFixture.FakeRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             clock, NullLogger<AttentionService>.Instance,
             hostStats: cache, workspaceDiskAlarm: Options.Create(settings),
