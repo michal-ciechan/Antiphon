@@ -210,7 +210,8 @@ public sealed class DatabaseUnavailableResponseTests
     {
         var (context, body, logger) = await Invoke(request);
 
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable,
+            string.Join(Environment.NewLine, logger.Entries.Select(entry => entry.Exception?.ToString())));
         context.Response.Headers.RetryAfter.ToString().ShouldBe(ExceptionMiddleware.DatabaseRetryAfterSeconds.ToString(CultureInfo.InvariantCulture));
         using var problem = await Problem(body);
         problem.RootElement.GetProperty("code").GetString().ShouldBe(ExceptionMiddleware.DatabaseUnavailableCode);
@@ -261,6 +262,10 @@ public sealed class DatabaseUnavailableResponseTests
             settings.BaseDelayMilliseconds = 1;
             settings.MaxDelayMilliseconds = 1;
             settings.MaxRetryAttempts = 2;
+            // The first attempt also builds the EF model and query; only the retry path is under test, not the deadline.
+            settings.AttemptTimeoutSeconds = 60;
+            settings.TotalTimeoutSeconds = 120;
+            settings.CircuitBreaker.SamplingDurationSeconds = 120;
         });
         services.AddSingleton(new DatabaseResilienceName("card-0570-" + Guid.NewGuid().ToString("N")));
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
