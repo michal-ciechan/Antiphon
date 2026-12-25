@@ -1029,27 +1029,33 @@ public sealed partial class SessionMessageQueueService
             // If the agent is already idle (waiting at the prompt), there is no upcoming turn-end to
             // flush on — deliver right away so the message isn't stranded. Non-Running sessions stay
             // Pending here; DeliverNextLockedAsync is the single automatic admission predicate
-            // (CARD-0574 D-10). The launch path flushes the queue itself the moment boot completes
-            // (FlushSessionAsync).
+            // (CARD-0574 D-10). A supervision compact on a session that is stopping, stopped, or
+            // failed is canceled instead of left Pending (CARD-2746). The launch path flushes the
+            // queue itself the moment boot completes (FlushSessionAsync).
             var resumeReady = !deliverIfIdle || await CanWriteResumeInputAsync(store, sessionId, ct);
             var working = await ReadWorkingAsync(store, sessionId, ct);
+            var stopping = session.Status is SessionStatus.Stopping or SessionStatus.Stopped or SessionStatus.Failed;
             if (deliverIfIdle
                 && resumeReady
                 && await _runtime.IsLiveOrUnknownAsync(session, ct)
-                && !working)
+                && !working
+                && !stopping)
             {
                 await DeliverNextLockedAsync(store, sessionId, ct);
             }
-            else if (origin == QueuedMessageOrigin.Supervision && sourceTaskSupervisionNoticeId is null && working)
+            else if (origin == QueuedMessageOrigin.Supervision
+                && sourceTaskSupervisionNoticeId is null
+                && (working || stopping))
             {
                 // Cancel-not-strand (CARD-0082): a Pending /compact flushed at the *next turn end*
-                // would compact a session that just became active. Drop it; a later sweep re-derives.
+                // would compact a session that just became active. The same drop applies when the
+                // session is already stopping (CARD-2746). A later sweep re-derives.
                 row.Status = QueuedMessageStatus.Canceled;
                 row.CanceledAt = UtcNow();
                 await store.SaveAsync(ct);
                 _logger.LogInformation(
-                    "Canceled Supervision compact {MessageId} on session {SessionId}: session is working",
-                    row.Id, sessionId);
+                    "Canceled Supervision compact {MessageId} on session {SessionId}: {Reason}",
+                    row.Id, sessionId, working ? "session is working" : "session is stopping");
             }
         }
         catch
@@ -5551,6 +5557,29 @@ public sealed partial class SessionMessageQueueService
             target.Attempt is int attempt ? new RunnerTaskLaunch(taskId, attempt) : null);
     }
 
+    private static bool IsAutoCompact(SessionQueuedMessage message) =>
+        message.Origin == QueuedMessageOrigin.Supervision
+        && message.SourceTaskSupervisionNoticeId == null;
+
+    private static string? DeliveryPageSubject(Agent? agent, IReadOnlyList<SessionQueuedMessage> messages)
+    {
+        if (agent is { Name: { } name } && !string.IsNullOrWhiteSpace(name))
+            return name;
+        var taskId = messages.Select(m => m.SourceTaskId ?? m.ExecutionTaskId).FirstOrDefault(id => id is not null);
+        return taskId is Guid id ? "task " + DelegationReportFormatter.Short(id) : null;
+    }
+
+    private static QueuedMessageOrigin DeliveryPageOrigin(IReadOnlyList<SessionQueuedMessage> messages)
+    {
+        foreach (var message in messages)
+        {
+            if (!IsAutoCompact(message))
+                return message.Origin;
+        }
+
+        return messages.Count > 0 ? messages[0].Origin : QueuedMessageOrigin.Ui;
+    }
+
     // Internal for controlled failure-handoff coverage: a missing captured token must never
     // be replaced with the row's current generation here, even though new Enter-only calls capture it.
     internal async Task HandleDeliveryFailureAsync(
@@ -5623,32 +5652,38 @@ public sealed partial class SessionMessageQueueService
             // survives the revert — it is the retry brake.
             var parked = 0;
             var canceledSupervision = 0;
+            var capReachedCompact = false;
             var allSupervision = false;
             var refunded = 0;
             var preFirstTurn = false;
             var persistBlind = false;
             AgentSessionRuntime.TranscriptPersistFailure? persistFailure = null;
             DateTime? refundOldestCreatedAt = null;
+            List<SessionQueuedMessage> messages = [];
+            var failureSession = await store.FindSessionUntrackedAsync(sessionId, ct);
+            var sessionEnded = DeliveryFailurePage.SessionEnded(failureSession);
             if (messageIds is { Count: > 0 })
             {
-                var messages = await store.ListTrackedMessagesAsync(sessionId, messageIds, ct);
+                messages = await store.ListTrackedMessagesAsync(sessionId, messageIds, ct);
                 messages = messages
                     .Where(m => !lateConfirmed.Contains(m.Id) && !lateTruncated.Contains(m.Id))
                     .ToList();
 
-                var pointerSession = await store.RequireSessionUntrackedAsync(sessionId, ct);
-                var pointers = messages.Where(m => IsCodexPointer(pointerSession.AgentKind, m)).ToList();
-                if (pointers.Count > 0 && (verdict == DeliveryVerdict.NoComposerEvidence
-                    || (verdict == DeliveryVerdict.NoSubmitOutput && (!pointerConsumed
-                        || capturedGeneration is not { } accepted
-                        || !SessionGeneration.Equal(accepted, pointerSession.StartedAt)
-                        || await ReadWorkingAsync(store, sessionId, ct)))))
+                if (failureSession is { } pointerSession)
                 {
-                    if (verdict == DeliveryVerdict.NoComposerEvidence)
-                        foreach (var pointer in pointers)
-                            BootPromptDeliveryHistory.RecordComposerFailure(store.BootHistory, pointer, UtcNow(), refunded: false);
-                    await DeferPointersAsync(store, sessionId, pointers, ct);
-                    return;
+                    var pointers = messages.Where(m => IsCodexPointer(pointerSession.AgentKind, m)).ToList();
+                    if (pointers.Count > 0 && (verdict == DeliveryVerdict.NoComposerEvidence
+                        || (verdict == DeliveryVerdict.NoSubmitOutput && (!pointerConsumed
+                            || capturedGeneration is not { } accepted
+                            || !SessionGeneration.Equal(accepted, pointerSession.StartedAt)
+                            || await ReadWorkingAsync(store, sessionId, ct)))))
+                    {
+                        if (verdict == DeliveryVerdict.NoComposerEvidence)
+                            foreach (var pointer in pointers)
+                                BootPromptDeliveryHistory.RecordComposerFailure(store.BootHistory, pointer, UtcNow(), refunded: false);
+                        await DeferPointersAsync(store, sessionId, pointers, ct);
+                        return;
+                    }
                 }
 
                 if (verdict == DeliveryVerdict.NoSubmitOutput
@@ -5742,21 +5777,29 @@ public sealed partial class SessionMessageQueueService
 
                 allSupervision = messages.Count > 0
                     && messages.All(m => m.Origin == QueuedMessageOrigin.Supervision);
-                foreach (var message in messages.Where(m =>
-                             m.Origin == QueuedMessageOrigin.Supervision
-                             && m.SourceTaskSupervisionNoticeId == null
-                             && m.DeliveryAttempts >= MaxAttempts))
+                foreach (var message in messages.Where(m => IsAutoCompact(m) && m.DeliveryAttempts >= MaxAttempts))
                 {
                     // Cancel-not-park (CARD-0082): parking exists for human-owed content. An
                     // auto-compact that spent its attempts is dropped; a later sweep re-derives.
                     message.Status = QueuedMessageStatus.Canceled;
                     message.CanceledAt = UtcNow();
                     canceledSupervision++;
+                    capReachedCompact = true;
                 }
 
-                parked = messages.Count(m =>
-                    (m.Origin != QueuedMessageOrigin.Supervision || m.SourceTaskSupervisionNoticeId != null)
-                    && m.DeliveryAttempts >= MaxAttempts);
+                if (sessionEnded)
+                {
+                    foreach (var message in messages.Where(IsAutoCompact))
+                    {
+                        if (message.Status == QueuedMessageStatus.Canceled)
+                            continue;
+                        message.Status = QueuedMessageStatus.Canceled;
+                        message.CanceledAt = UtcNow();
+                        canceledSupervision++;
+                    }
+                }
+
+                parked = messages.Count(m => !IsAutoCompact(m) && m.DeliveryAttempts >= MaxAttempts);
             }
 
             // Asked before the kill decision AND before the incident text is written, so both tell
@@ -5775,59 +5818,54 @@ public sealed partial class SessionMessageQueueService
                     or DeliveryVerdict.BackendUnreachable
                     or DeliveryVerdict.ModalBlocked);
 
+            // A row-less Now send keeps today's page. A queued row uses the one last-try rule.
+            var page = messages.Count == 0
+                ? new DeliveryFailurePage.Decision(agent is not null, null)
+                : DeliveryFailurePage.Decide(
+                    DeliveryPageSubject(agent, messages),
+                    DeliveryPageOrigin(messages),
+                    messages.All(IsAutoCompact),
+                    parked > 0,
+                    sessionEnded);
+
             if (allSupervision && canceledSupervision > 0)
             {
-                var compactMessage =
-                    $"Idle auto-compact delivery could not be verified ({Describe(verdict)}) after "
-                    + $"{MaxAttempts} attempt(s) and was canceled rather than parked.";
-                if (agent is not null)
-                {
-                    var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-                    await supervisor.RecordIncidentAsync(
-                        agent.Id, sessionId, AgentIncidentKind.AutoCompactFailed, AlertSeverity.Warning,
-                        compactMessage, failureReason: "DeliveryFailed", ct: ct);
-                }
-                else
+                var compactMessage = capReachedCompact
+                    ? $"Idle auto-compact delivery could not be verified ({Describe(verdict)}) after "
+                      + $"{MaxAttempts} attempt(s) and was canceled rather than parked."
+                    : $"Idle auto-compact delivery could not be verified ({Describe(verdict)}) "
+                      + "and was canceled because the session had ended.";
+                var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
+                await supervisor.RecordIncidentAsync(
+                    agent?.Id, sessionId, AgentIncidentKind.AutoCompactFailed, AlertSeverity.Warning,
+                    compactMessage, failureReason: "DeliveryFailed", raiseAlert: false, ct: ct);
+                if (agent is null)
                 {
                     _logger.LogWarning(
                         "AUTO-COMPACT FAILED on unclaimed session {SessionId}: {Message}",
                         sessionId, compactMessage);
-                    var alerts = scope.ServiceProvider.GetService<IAlertService>();
-                    if (alerts is not null)
-                    {
-                        await alerts.RaiseAsync(
-                            new AlertRaise(
-                                AlertSeverity.Warning,
-                                Source: "supervisor",
-                                Title: $"{AgentIncidentKind.AutoCompactFailed}: idle auto-compact",
-                                Detail: compactMessage,
-                                DedupKey: ContextCompactionService.AutoCompactFailedDedupKey(sessionId),
-                                AgentId: null,
-                                SessionId: sessionId),
-                            ct);
-                    }
                 }
             }
-            else if (persistBlind && agent is not null && persistFailure is not null)
+            else if (persistBlind && persistFailure is not null && (agent is not null || messages.Count > 0))
             {
                 var since = refundOldestCreatedAt ?? UtcNow();
                 var alreadyReported = await store.HasIncidentKindSinceAsync(
                     sessionId, AgentIncidentKind.DeliveryVerificationFailed, since, ct);
                 if (!alreadyReported)
                 {
-                    var channelBound = await store.AgentHasChatChannelAsync(agent.Id, ct);
+                    var channelBound = agent is not null && await store.AgentHasChatChannelAsync(agent.Id, ct);
                     var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
                     await supervisor.RecordIncidentAsync(
-                        agent.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed,
+                        agent?.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed,
                         channelBound ? AlertSeverity.Error : AlertSeverity.Warning,
                         $"Message delivery could not be verified: {Describe(verdict)}. Transcript "
                         + $"persistence for this session failed {persistFailure.Failures} time(s), last at "
                         + $"{persistFailure.LastFailedAtUtc:u} ({persistFailure.Detail}); the matcher was blind, "
                         + "so the session was NOT restarted and the attempt was refunded.",
-                        ct: ct);
+                        alertTitle: page.Title, raiseAlert: page.Raise, ct: ct);
                 }
             }
-            else if (preFirstTurn && agent is not null)
+            else if (preFirstTurn && (agent is not null || messages.Count > 0))
             {
                 // One Warning, not one Error per attempt. Today's signature was six sessions x 3
                 // attempts of Error spam describing a race none of them caused; the fault is real
@@ -5839,7 +5877,7 @@ public sealed partial class SessionMessageQueueService
                 {
                     var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
                     await supervisor.RecordIncidentAsync(
-                        agent.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed,
+                        agent?.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed,
                         AlertSeverity.Warning,
                         $"Message delivery could not be verified: {Describe(verdict)}. The session has "
                         + "produced no transcript activity at all, so it is still becoming "
@@ -5848,12 +5886,12 @@ public sealed partial class SessionMessageQueueService
                         + $"watchdog retries within ~{Math.Max(1, _verification.StrandedAgeSeconds)}s. "
                         + $"Past {Math.Max(0, _verification.PreFirstTurnNoEvidenceGraceMinutes)} minutes "
                         + "from enqueue, attempts charge normally and the message parks.",
-                        ct: ct);
+                        alertTitle: page.Title, raiseAlert: page.Raise, ct: ct);
                 }
             }
-            else if (agent is not null)
+            else if (agent is not null || messages.Count > 0)
             {
-                var channelBound = await store.AgentHasChatChannelAsync(agent.Id, ct);
+                var channelBound = agent is not null && await store.AgentHasChatChannelAsync(agent.Id, ct);
                 var severity = parked > 0 && channelBound ? AlertSeverity.Critical : AlertSeverity.Error;
                 var fate = parked > 0
                     ? $" It has now failed {MaxAttempts} delivery attempts and is PARKED in the queue"
@@ -5865,7 +5903,7 @@ public sealed partial class SessionMessageQueueService
                         : " The message has been returned to the queue.";
                 var restart = kill
                     ? " Restarting the session; a fresh composer is what makes redelivery safe."
-                    : agent.AlwaysOn && working
+                    : agent is { AlwaysOn: true } && working
                         ? " The session was NOT restarted — killing it would abort a live turn."
                         : string.Empty;
                 var detail = (enterOnlyRecovery
@@ -5874,9 +5912,9 @@ public sealed partial class SessionMessageQueueService
 
                 var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
                 await supervisor.RecordIncidentAsync(
-                    agent.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed, severity,
+                    agent?.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed, severity,
                     $"Message delivery could not be verified: {Describe(verdict)}." + detail,
-                    ct: ct);
+                    alertTitle: page.Title, raiseAlert: page.Raise, ct: ct);
             }
 
             await store.SaveAsync(ct);
