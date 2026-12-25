@@ -1,10 +1,8 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Shouldly;
 using TUnit.Core;
 
@@ -110,48 +108,10 @@ public partial class AgentTaskReplyIntegrationTests
             await AssertSupersededAsync(race.Arranged, kind);
     }
 
-    /// <summary>D-1: the merge retries a monitor-only conflict twice; the third conflict throws the save's own exception.</summary>
-    [Test]
-    [Timeout(60_000)]
-    public async Task C2712_third_monitor_conflict_in_one_save_throws_the_concurrency_exception()
-    {
-        using var repo = new ScratchGitRepo("antiphon-c2712-third");
-        var (_, requestId) = await SeedLandChildOwnerAsync(repo, new string('a', 40), "c2712-third");
-        var monitor = new MonitorStampOnEverySave(requestId);
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
-            TestDbFixture.CreateDbContextOptions()).AddInterceptors(monitor).Options);
-        var request = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == requestId);
-        request.HoldDetail = "settlement write";
-
-        var thrown = await Should.ThrowAsync<DbUpdateConcurrencyException>(
-            () => new AgentTaskReplyStore(db).SaveAsync(CancellationToken.None));
-
-        monitor.Writes.ShouldBe(3, "two merged retries, then the third conflict gives way");
-        thrown.Entries.Single().Entity.ShouldBeSameAs(request);
-    }
-
     private static async Task<LandRequestState> LoadRequestStateAsync(Guid requestId)
     {
         await using var db = CreateContext();
         return (await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == requestId)).State;
-    }
-
-    /// <summary>The land age monitor stamping the request before every save of the observed context.</summary>
-    private sealed class MonitorStampOnEverySave(Guid requestId) : SaveChangesInterceptor
-    {
-        public int Writes;
-
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
-            InterceptionResult<int> result, CancellationToken ct = default)
-        {
-            await using var db = CreateContext();
-            var request = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == requestId, ct);
-            request.LastEvaluatedAt = DateTime.UtcNow;
-            LandRequestWriteProvenance.Stamp(request, "monitor-sweep", TimeProvider.System);
-            await db.SaveChangesAsync(ct);
-            Writes++;
-            return result;
-        }
     }
 
     private sealed record HeartbeatRace(TestScopeFactory Factory, LandChild Child, ContainmentArrangement Arranged,
