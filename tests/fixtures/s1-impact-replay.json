@@ -87,13 +87,13 @@
     "Changes": {
       "tests/Antiphon.Tests/Antiphon.Tests.csproj": "ProtectedData",
       "tests/Antiphon.Tests/ApiKeys/DelegationCapabilityApiTests.cs": "",
-      "tests/Antiphon.Tests/Application/DelegateScriptCapabilityTests.cs": "ParallelLimiter<\nProtectedData",
+      "tests/Antiphon.OperatorCli.Tests/Application/DelegateScriptCapabilityTests.cs": "ParallelLimiter<\nProtectedData",
       "tests/Antiphon.Tests/Application/DelegationAllowedRootsFileTests.cs": "",
       "tests/Antiphon.Tests/Application/DelegationCapabilityContractTests.cs": "",
       "tests/Antiphon.Tests/Application/DelegationCapabilityTests.cs": "",
       "tests/Antiphon.Server.RemoteControl.Tests/Application/RemoteControlPolicyTests.cs": "",
-      "tests/Antiphon.Tests/Scripts/CapabilityScriptTests.cs": "ParallelLimiter<\nProtectedData",
-      "tests/Antiphon.Tests/Scripts/RoutingPinScriptTests.cs": ""
+      "tests/Antiphon.OperatorCli.Tests/Scripts/CapabilityScriptTests.cs": "ParallelLimiter<\nProtectedData",
+      "tests/Antiphon.OperatorCli.Tests/Scripts/RoutingPinScriptTests.cs": ""
     }
   },
   {

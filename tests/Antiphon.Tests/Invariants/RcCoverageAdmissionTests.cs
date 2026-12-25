@@ -84,7 +84,7 @@ public sealed class RcCoverageAdmissionTests
         "tests/Antiphon.Tests/Checkpoints/CheckpointReceiptStallBudgetTests.cs",
         "tests/Antiphon.Tests/Scripts/PosixHarnessToolTests.cs",
         "tests/Antiphon.Tests/Application/AgentReportStoreBudgetTests.cs",
-        "tests/Antiphon.Tests/Scripts/CardRelationshipScriptTests.cs",
+        "tests/Antiphon.OperatorCli.Tests/Scripts/CardRelationshipScriptTests.cs",
         "tests/Antiphon.Tests/Application/C0824DesktopLegacyReleasePolicyTests.cs",
         "tests/Antiphon.Tests/Scripts/LiveLaneIsolationTests.cs",
         "tests/Antiphon.Tests/Application/AgentReportStoreLoadTests.cs",
@@ -107,7 +107,8 @@ public sealed class RcCoverageAdmissionTests
                 // CARD-1729 P1: the Checkpoints folder compiles into Antiphon.Tests.Checkpoints, the checkpoints suite.
                 : path.StartsWith("tests/Antiphon.Tests/Checkpoints/", StringComparison.OrdinalIgnoreCase) ? "checkpoints"
                 // Group-110 round 21: the custody and process-boundary contracts compile into the checkpoint-contracts suite.
-                : path.StartsWith("tests/Antiphon.Tests.Checkpoints.Contracts/", StringComparison.OrdinalIgnoreCase) ? "checkpoint-contracts" : "antiphon";
+                : path.StartsWith("tests/Antiphon.Tests.Checkpoints.Contracts/", StringComparison.OrdinalIgnoreCase) ? "checkpoint-contracts"
+                : path.StartsWith("tests/Antiphon.OperatorCli.Tests/", StringComparison.OrdinalIgnoreCase) ? "operator-cli" : "antiphon";
             foreach (Match match in DeclaredTest.Matches(source)) nodes.Add((suite, cls, match.Groups[1].Value, cls + "." + match.Groups[1].Value));
         }
         var manualWrong = ManualWorkflowScopeErrors(policy.Object);

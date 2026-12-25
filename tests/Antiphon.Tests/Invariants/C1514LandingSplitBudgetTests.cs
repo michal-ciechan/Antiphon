@@ -558,7 +558,8 @@ public sealed class C1514LandingSplitBudgetTests
             // 2026-12-25: -1 (144). The attention classes got a newer cost measurement, below the October one.
             // 2026-12-25: -1 (143). The host load classes got a newer cost measurement, below the October one.
             // 2026-12-25: +1 (144). The card file classes got a newer cost measurement.
-            if (launches != 144) reasons.Add("launch-count");
+            // 2026-12-27: -1 (143). The operator command classes got a newer cost measurement, below the October one.
+            if (launches != 143) reasons.Add("launch-count");
             if (maxSeconds >= watchdogSeconds) reasons.Add("watchdog-budget");
             if (overTarget.Count != 0) reasons.Add("target");
             if (missing != 0 || doubled != 0 || extra != 0) reasons.Add("census");

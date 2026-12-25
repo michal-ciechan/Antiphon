@@ -1734,11 +1734,11 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.CardPlatformScriptTests": {
-      "seconds": 6,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.CardPlatformTests": {
       "seconds": 14,
@@ -2252,81 +2252,88 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.DelegatePlatformScriptTests": {
-      "seconds": 11,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 1.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptAdoptTests": {
-      "seconds": 5,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptCapabilityTests": {
-      "seconds": 6,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptKindTests": {
-      "seconds": 48,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 8.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptLandApprovalTests": {
-      "seconds": 11,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
+    "Antiphon.Tests.Application.DelegateScriptLandCompatibilityTests": {
+      "seconds": 12.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptLandStatusTests": {
-      "seconds": 48,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptRepairSourceTests": {
-      "seconds": 5,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptStartRefTests": {
-      "seconds": 12,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 1.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptTitleTests": {
-      "seconds": 16,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 1.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptVerificationRoundTests": {
-      "seconds": 20,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 2.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptWorkspaceDefaultTests": {
-      "seconds": 16,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 2.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Application.DelegateScriptWorktreeBaseTests": {
       "seconds": 20,
@@ -5499,6 +5506,13 @@
       "os": "windows",
       "measuredRunId": "split-batch2-desktop"
     },
+    "Antiphon.Tests.Scripts.AsksCommandTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
     "Antiphon.Tests.Scripts.AutostartInstallTests": {
       "seconds": 0.1,
       "basis": "trx",
@@ -5548,6 +5562,27 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Scripts.C1960WorkspaceSlotsScriptTests": {
+      "seconds": 0.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
+    "Antiphon.Tests.Scripts.C2140WorkspaceSlotsDesktopVerbsTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
+    "Antiphon.Tests.Scripts.C2503WorkspaceSlotsColdResetGateTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
     "Antiphon.Tests.Scripts.C590BridgeTests": {
       "seconds": 0.4,
       "basis": "trx",
@@ -5570,11 +5605,11 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Scripts.CapabilityScriptTests": {
-      "seconds": 2,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 9.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.Card0490BootDiskTests": {
       "seconds": 0.9,
@@ -5590,12 +5625,26 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Scripts.CardCommandTests": {
+      "seconds": 0.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
     "Antiphon.Tests.Scripts.CardDiagnoseScriptTests": {
       "seconds": 2,
       "basis": "measured",
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.Scripts.CardFileBootstrapCheckTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.CardFilePrivacyScriptTests": {
       "seconds": 21,
@@ -5604,19 +5653,26 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Scripts.CardGrillCommandTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
     "Antiphon.Tests.Scripts.CardListSearchScriptTests": {
-      "seconds": 42,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.CardRelationshipScriptTests": {
-      "seconds": 9,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.ChangeAwareReleaseTests": {
       "seconds": 569,
@@ -5654,18 +5710,18 @@
       "measuredRunId": "split-batch2-desktop"
     },
     "Antiphon.Tests.Scripts.CommitOnSettleScriptTests": {
-      "seconds": 9,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.ComplexityChainScriptTests": {
-      "seconds": 24,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.DaemonBuildCheckTests": {
       "seconds": 0.1,
@@ -5745,11 +5801,11 @@
       "measuredRunId": "split-batch2-desktop"
     },
     "Antiphon.Tests.Scripts.DispatchConcurrencyScriptTests": {
-      "seconds": 16,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.DockerDeliveryRecoveryCommandTests": {
       "seconds": 0.1,
@@ -5814,6 +5870,13 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Scripts.GithubSyncScriptTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
     "Antiphon.Tests.Scripts.HangfireDashboardCommandTests": {
       "seconds": 0.1,
       "basis": "trx",
@@ -5850,11 +5913,18 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Scripts.MigrateStagePinsScriptTests": {
-      "seconds": 29,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
+    "Antiphon.Tests.Scripts.ModelAvailabilityScriptTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.NightlyDeadOwnerLockTests": {
       "seconds": 12,
@@ -5905,12 +5975,33 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Scripts.OperatorCliIsolationTests": {
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
     "Antiphon.Tests.Scripts.OperatorStatusTests": {
       "seconds": 1.9,
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-batch2-desktop"
+    },
+    "Antiphon.Tests.Scripts.OrchestratorInvestigationHookSuiteTests": {
+      "seconds": 2.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
+    "Antiphon.Tests.Scripts.OrchestratorWorkspaceCommandTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.PgQpsTests": {
       "seconds": 0.1,
@@ -5926,6 +6017,13 @@
       "os": "windows",
       "measuredRunId": "split-batch2-desktop"
     },
+    "Antiphon.Tests.Scripts.PipelineDefinitionScriptTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
     "Antiphon.Tests.Scripts.PostgresJitWindowTests": {
       "seconds": 0.1,
       "basis": "trx",
@@ -5940,12 +6038,19 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Scripts.ProjectCommandTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
+    },
     "Antiphon.Tests.Scripts.ProjectScriptWorkspaceTests": {
-      "seconds": 8,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.RcProjectSelectionTests": {
       "seconds": 78,
@@ -6102,11 +6207,11 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Scripts.RoutingPinScriptTests": {
-      "seconds": 13,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.RunCheckpointRepeatScriptTests": {
       "seconds": 82,
@@ -6142,6 +6247,13 @@
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-batch2-desktop"
+    },
+    "Antiphon.Tests.Scripts.ScheduleCommandTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.ScriptHarnessCancellationTests": {
       "seconds": 48,
@@ -6191,6 +6303,13 @@
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-batch2-serverstack"
+    },
+    "Antiphon.Tests.Scripts.StatusSnapshotScriptTests": {
+      "seconds": 9.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-operatorcli"
     },
     "Antiphon.Tests.Scripts.TestClientFilterTests": {
       "seconds": 0.1,

@@ -154,7 +154,7 @@ public sealed class DelegateScriptCapabilityTests
             .ToArray();
         rows.Length.ShouldBe(1, "one rc exclusion row for DelegateScriptCapabilityTests");
         var row = rows[0];
-        row.GetProperty("suite").GetString().ShouldBe("antiphon");
+        row.GetProperty("suite").GetString().ShouldBe("operator-cli");
         row.GetProperty("platform").GetString().ShouldBe("linux");
         row.GetProperty("methods").EnumerateArray().Select(method => method.GetString()).ToArray()
             .ShouldBe([

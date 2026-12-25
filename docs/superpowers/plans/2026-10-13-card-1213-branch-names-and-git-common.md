@@ -235,7 +235,8 @@ Lane: Linux (`server2`) for both assemblies; no Windows-only witness. Build to i
 | CP-6 | S1 | CP-1 | dispatch | `/*/*/(AgentTaskDispatchBaseGuardTests*)|(WorktreeStartRefDispatchTests*)|(RemoteVerificationWorkspaceTests*)/*` | T4, T5, T16 | all green | 10 | 5 | true |
 | CP-7 | S1 | `tests/Antiphon.SessionRunner.Tests -> bin-c1213-s1r/` | runner | `/*/*/(RunnerWorkspaceServiceTests*)|(WorkspaceParkPublicationTests*)|(RunnerWorkspaceBindingTests*)/*` | T13-T15 | all green | 15 | 5 | true |
 | CP-8 | S2 | `tests/Antiphon.Tests -> bin-c1213-s2/` | fragments | `/*/*/(InstructionFragmentTests*)|(InstructionBundleTests*)/*` | T17-T25 | all green | 45 | 4 | true |
-| CP-9 | S2 | CP-8 | launch | `/*/*/(DelegateBundleLaunchTests*)|(DelegateScriptKindTests*)/*` | T22 | all green | 6 | 3 | true |
+| CP-9 | S2 | CP-8 | launch | `/*/*/DelegateBundleLaunchTests*/*` | T22 | Combined with CP-9-operatorcli, all green | 6 | 3 | true |
+| CP-9-operatorcli | S2 | `tests/Antiphon.OperatorCli.Tests -> bin-c1213-operatorcli-cp-9/` | launch-operatorcli | `/*/*/DelegateScriptKindTests*/*` | T22 | Run all selected cases. Apply the combined expectation in CP-9. | 47 | 3 | true |
 | CP-10 | S3 | `tests/Antiphon.Tests -> bin-c1213-s3/` | brief | `/*/*/(DelegationUnitTests*)|(InstructionBundleTests*)/*` | T26, T23 | all green | 40 | 5 | true |
 
 PC list: pending (Mutation owns deliberate mutants; the mutations in §5 are the candidates).

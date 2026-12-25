@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "8a901c54259bcb11044e030ce0f866142a71c7a9b5948c22691d7f95006fa147",
+  "policyHash": "f5663ef10304721ebe15effce778d7ad4668dd0700a438b3ae6da162291708c9",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -74,6 +74,7 @@
     "server-dispatch-concurrency",
     "server-card-files",
     "server-expectations",
+    "operator-cli",
     "desktop",
     "server-stack"
   ],
@@ -152,6 +153,7 @@
         "server-dispatch-concurrency",
         "server-card-files",
         "server-expectations",
+        "operator-cli",
         "desktop",
         "server-stack"
       ],
@@ -235,6 +237,7 @@
         "server-dispatch-concurrency",
         "server-card-files",
         "server-expectations",
+        "operator-cli",
         "desktop",
         "server-stack"
       ],
@@ -916,7 +919,7 @@
           "owner": "CARD-2137"
         },
         {
-          "suite": "antiphon",
+          "suite": "operator-cli",
           "class": "CapabilityScriptTests",
           "methods": [
             "issue_does_not_print_the_token_and_dpapi_round_trips"
@@ -956,7 +959,7 @@
           "owner": "CARD-1717"
         },
         {
-          "suite": "antiphon",
+          "suite": "operator-cli",
           "class": "DelegateScriptCapabilityTests",
           "methods": [
             "delegate_Capability_sends_header_and_does_not_assign_env_token",
@@ -2367,6 +2370,7 @@
     "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
     "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
     "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj",
+    "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj",
     "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj",
     "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj"
   ],
@@ -2923,6 +2927,13 @@
       "name": "Antiphon.Server.Expectations.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Expectations.Tests",
+      "mode": "unattended"
+    },
+    "operator-cli": {
+      "project": "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj",
+      "name": "Antiphon.OperatorCli.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.OperatorCli.Tests",
       "mode": "unattended"
     },
     "desktop": {
@@ -3525,6 +3536,12 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj",
+      "reason": "Smaller builds step 5ay gives the tests of the operator and delegate command line their own nightly and rc suite. The project has no server reference."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj",
       "reason": "Smaller builds step 5ax gives the tests of the desktop commands (AppHost, dev stack, deploys, runner restart, slot root) their own nightly and rc suite. The project has no server reference."
     },
@@ -3536,7 +3553,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "c97bb65821de7d60528227da3a24286ffd1d9a053adf9145b0e9e28f7769f84b",
+    "hash": "bd9fcf10520f46a1611ad14567547863b0e1533e573ae569cf5be3f921b55302",
     "path": "tests/test-selection-policy.json"
   }
 }

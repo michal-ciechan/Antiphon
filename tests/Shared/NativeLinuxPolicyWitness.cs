@@ -99,7 +99,9 @@ public static class NativeLinuxPolicyWitness
     // output ledger and output stamps are gone), and the CARD-2368 companion record becomes the standard-output witnesses.
     // Smaller builds step 5aw moves the Linux-only records of the server2 stack classes from suite antiphon to suite server-stack.
     // They are frozen or prefixed rows, so this digest does not change.
-    public const string LegacyExclusionDigest = "575bc14cf71641b426eb59eb17196c287e15aa0e8631e1a6cc986468acbcfed1";
+    // Smaller builds step 5ay moves the CARD-1811 and CARD-1814 records (CapabilityScriptTests, DelegateScriptCapabilityTests)
+    // from suite antiphon to suite operator-cli with their classes. Record count, order and every other field are unchanged.
+    public const string LegacyExclusionDigest = "77a0ed55677e5569b67dc36e2a9e025ae217efe88d30c52a0ffdc16e24821912";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

@@ -97,6 +97,7 @@ public sealed class TestSelectionCatalogTests
             (Suite: "server-dispatch-concurrency", Project: "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj"),
             (Suite: "server-card-files", Project: "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj"),
             (Suite: "server-expectations", Project: "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj"),
+            (Suite: "operator-cli", Project: "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj"),
             (Suite: "desktop", Project: "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj"),
             (Suite: "server-stack", Project: "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj"),
         }.Where(entry => File.Exists(Path.Combine(Repo, entry.Project))).ToArray();

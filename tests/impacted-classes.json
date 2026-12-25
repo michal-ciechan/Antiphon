@@ -651,8 +651,8 @@
       "id": "dpapi-protected-data",
       "globs": [
         "scripts/lib/Antiphon.Nightly/CapabilityCli.cs",
-        "tests/Antiphon.Tests/Scripts/CapabilityScriptTests.cs",
-        "tests/Antiphon.Tests/Application/DelegateScriptCapabilityTests.cs"
+        "tests/Antiphon.*Tests/Scripts/CapabilityScriptTests.cs",
+        "tests/Antiphon.*Tests/Application/DelegateScriptCapabilityTests.cs"
       ],
       "added": {
         "glob": "tests/Antiphon.Tests/**/*.cs",

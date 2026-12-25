@@ -1092,3 +1092,24 @@ CodexTestResidueTests started python without a limiter and carries the process l
 The checkpoint tool redirects 31 plan rows that name these classes. CP-1 of the superseded CARD-0504 table and CP-11 of CARD-2140 build this project now. No class of the Merge fixed subset moves, but the CARD-2082 roster defers 13 methods of the Desktop classes and two of the classes that moved to Antiphon.ServerStack.Tests. Their entries name the new owners, and the census lists this project, so an edit here selects the census. Verify discovery parity on both systems, the guards, and one full run on Linux and on Windows.
 
 This project could safely skip every server and runner edit. It must run for Antiphon.Nightly and the libraries it builds on, Antiphon.Scripts, the messaging service's Dockerfile and sources, docs/logs.md, AGENTS.md, OperatorEndpoints.cs and PgStatStatementsSnapshot.sql, whose text it reads, and the project references of the runner.
+
+### Step 5ay — the operator and delegate command line, without the server
+
+Antiphon.OperatorCli.Tests covers the command line that operators and agents use: cards, delegates, projects, routing pins, complexity chains, schedules, dispatch limits, workspace slots, capabilities, GitHub sync, and the status snapshot. It references no server project, so a server edit does not build it. The 37 moved classes have 416 cases. With four new checks the project has 420: 15 unit and 405 integration.
+
+The step has two commits. The first moves the command runners (BoardCommandRun, CardCommandRun, DelegateCommandRun), ScriptedApi, DelegateCreateStubApi and LandApiStub into Antiphon.Tests.Support.Scripts, because classes of three projects use them, and Antiphon.Tests.Scripts no longer links them. StatusSnapshotRun leaves StatusSnapshotScriptTests for the same reason. The second is the split.
+
+CardFileBootstrapCheckTests and CardGrillCommandTests, which step 5au left behind, belong here: the first runs the probe of the bootstrap check and the second the card grill command, and neither needs the server. The first runs one GET against a loopback stub, with its files in memory.
+
+DelegateScriptKindTests is divided. One of its 48 cases compares the kinds of the command with the list of the server, so it stays in Antiphon.Tests as DelegateKindAllowlistTests. These classes stay there whole:
+
+- DelegateScriptInterruptSwitchTests and DelegateScriptRunnerSwitchTests (6), because a historical checkpoint row records their cases. The census builds this project for the CARD-2082 roster, so they can follow when that row is listed here.
+- DelegateScriptWorktreeBaseTests, HerdrPaneScriptTests, ReviewEngineScriptsTests, SpecialistRoutingScriptTests and RegisteredCallerScriptTests, which use server types or a database.
+
+ServerStack, Desktop and this project check their dependencies with the one rule in ServerFreeProjectRules. OperatorCliIsolationTests runs it, lists the five classes that name a production type with the reason of each, and walks every test method for a process start without a limiter. No class can reach the live server: the commands talk to a recording transport, to ScriptedApi, or over HTTP to a loopback stub on a free port, and the address 127.0.0.1:17202 is only the text that the recording transport sees. The environment of a command is the test's own. CapabilityScriptTests runs the published command with its own token file and store, and OrchestratorInvestigationHookSuiteTests runs node on the hook tests. StatusSnapshotScriptTests runs git in a scratch repository. These three have the process limiter.
+
+No class touches the database, and the project sets no parallel cap. The two Linux exclusions for the Windows credential store (CARD-1811 and CARD-1814) answer under the new suite operator-cli, and the digest of the legacy exclusions in NativeLinuxPolicyWitness changes with them. The impact row of the credential store matches the new paths. On Linux the six credential store cases skip, as before.
+
+The checkpoint tool redirects 56 plan rows that name these classes. Thirteen plans with tables of other shapes needed edits by hand. No class of the Merge fixed subset moves, but the CARD-2082 roster defers eight methods of these classes. Their entries name the new owner, and the census lists this project, so an edit here selects the census. Verify discovery parity on both systems, the guards, the Linux policy witnesses, ImpactedClassesSelectorTests, RcCoverageAdmissionTests, and one full run on Linux and on Windows.
+
+This project could safely skip every server and runner edit except server/Bundles/stage-mutation.md, whose text it reads, and Antiphon.SessionRunner.Contracts. It must run for Antiphon.Nightly and the libraries it builds on, Antiphon.Scripts, scripts/hooks and test-execution-policy.json.

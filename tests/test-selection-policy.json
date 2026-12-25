@@ -549,6 +549,16 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.OperatorCli\\.Tests/.*$",
+      "sets": [
+        "operator.cli",
+        "tests.assembly-census"
+      ],
+      "full": false,
+      "id": "P-OPERATOR-CLI"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Desktop\\.Tests/.*$",
       "sets": [
         "desktop.commands",
@@ -5185,6 +5195,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ay selects the operator and delegate command line tests on edits of their project. Edits of Antiphon.Nightly and the scripts stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "operator.cli",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5917,7 +5955,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "c97bb65821de7d60528227da3a24286ffd1d9a053adf9145b0e9e28f7769f84b",
+  "catalogHash": "bd9fcf10520f46a1611ad14567547863b0e1533e573ae569cf5be3f921b55302",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

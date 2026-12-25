@@ -21,11 +21,11 @@ internal static class HostReachRules
 
     private static readonly HashSet<string> Factories = new(StringComparer.Ordinal) { "CancellableHttpTransport", "HttpTransport", "Production" };
 
-    // The production value of a seam, where it is a method of the command's own class.
+    // The production value of a seam, where it is a method of the command's own class, and the host whose omitted parts are real.
     private static readonly HashSet<string> DoorMethods = new(StringComparer.Ordinal)
     {
-        "AmServiceDeploy.Http", "DaemonSupervisor.StartService", "HostLoad.Transport", "PgQps.Psql", "PhoneHomeRunnerStart.RunProcess",
-        "StatusSnapshot.ReadGit", "ToolchainFloor.VersionText",
+        "AmServiceDeploy.Http", "DaemonSupervisor.StartService", "HostLoad.Transport", "NightlyHost.Create", "PgQps.Psql",
+        "PhoneHomeRunnerStart.RunProcess", "StatusSnapshot.ReadGit", "ToolchainFloor.VersionText",
     };
 
     /// <summary>"TestClass: Door" for each top-level type of the assembly whose code, nested types included, names a door.</summary>

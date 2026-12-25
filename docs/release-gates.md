@@ -464,7 +464,7 @@ and `C1281_B1Authorization`, `C1281_B1ReceiptImport`, `C1281_B1CorrectionTransac
 `ReleaseGatePlatformTests.C1415_SkipExclusions` checks the shipped rows and that the pack cases
 are launched on both platforms.
 
-CARD-1811 adds one Linux-only, method-scoped `antiphon` row for
+CARD-1811 adds one Linux-only, method-scoped row, now in suite `operator-cli`, for
 `CapabilityScriptTests.issue_does_not_print_the_token_and_dpapi_round_trips`: it reads a
 Windows DPAPI (`ProtectedData`, CurrentUser) blob and skips off Windows. It stays required on
 Windows; its sibling `error_paths_never_contain_the_token` stays required on both platforms.
@@ -472,7 +472,7 @@ Windows; its sibling `error_paths_never_contain_the_token` stays required on bot
 class-level `[SupportedOSPlatform("windows")]` is a CA1416 analyzer contract only, never a
 runtime gate.
 
-CARD-1814 adds one Linux-only, method-scoped `antiphon` row for the five
+CARD-1814 adds one Linux-only, method-scoped row, now in suite `operator-cli`, for the five
 `DelegateScriptCapabilityTests` methods that call `WriteBlob` (`ProtectedData` CurrentUser)
 and skip off Windows. They stay required on Windows.
 `missing_capability_file_does_not_advise_AllowedRoots` never reads a blob and stays required

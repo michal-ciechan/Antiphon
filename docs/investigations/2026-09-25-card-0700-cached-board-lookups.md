@@ -160,7 +160,7 @@ on `feat/card-task-77bbad75` in `/work/worktrees/task-77bbad75`.
 |---|---|---|---|---|---|---|---:|---:|
 | CP-R1 | red tests | tests/Antiphon.Server.CardFiles.Tests -> bin-c700r/ | red-repair | `/*/*/CardFileBoardLookupTests/Repair2_*` | V-4 | sweep, tick, both commits, and land red | 9 | 8 |
 | CP-R2 | implementation | tests/Antiphon.Server.CardFiles.Tests -> bin-c700r-green/ | repair | `/*/*/CardFileBoardLookupTests/Repair2_*` | V-4 | 23 passed, 0 failed | 21 | 6 |
-| CP-5 | implementation | CP-R2 rebuilt | card-files | `/*/*/(CardFile*)\|(CardTaskFile*)/*` | V-1,V-2,V-3,V-4 | roster; only the 20 CARD-0713 failures | 250 | 8 |
+| CP-5 | implementation | CP-R2 rebuilt | card-files | `/*/*/(CardFile*)\|(CardTaskFile*)/*` | V-1,V-2,V-3,V-4 | roster; only the 20 CARD-0713 failures | 248 | 8 |
 | CP-6 | implementation | `tests/Antiphon.Server.Projects.Tests -> bin-c0700-projects-cp-6/` | producers | `/*/*/(ProjectServiceTests*)\|(ProjectSetupServiceTests*)\|(ProjectDeletionTests*)/*` | V-2 | Combined with CP-6-cards, five classes; one CARD-0715 failure | 33 | 3 |
 | CP-6-cards | implementation | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-6/` | producers-cards | `/*/*/(BoardProjectArchiveTests*)\|(BoardServiceIntegrationTests*)/*` | V-2 | Run the selected card and board cases. Apply the combined expectation in CP-6. | 17 | 3 |
 | CP-7 | implementation | CP-5 | unit | `/*/*/*/*[Category=Unit]` | R-1 | full lane, 0 failures | 1992 | 5 |

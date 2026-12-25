@@ -30,6 +30,7 @@
     "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj",
     "tests/Antiphon.NativeLinuxPolicy.Probe/Antiphon.NativeLinuxPolicy.Probe.csproj",
     "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
+    "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj",
     "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
     "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
     "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj",
@@ -6847,8 +6848,8 @@
         "ComplexityWallRerouteTests",
         "DefaultRunnerRerouteTests",
         "DelegateBundleLaunchTests",
+        "DelegateKindAllowlistTests",
         "DelegateLaunchArgvIntegrityTests",
-        "DelegateScriptKindTests",
         "DelegateScriptWorktreeBaseTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityApiTests",
@@ -31293,6 +31294,7 @@
         "CliLauncherTests",
         "DesktopIsolationTests",
         "LiveLaneProjectIsolationTests",
+        "OperatorCliIsolationTests",
         "ServerStackProjectDependencyTests"
       ]
     },
@@ -63184,6 +63186,26 @@
       ]
     },
     {
+      "path": "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj",
+      "classes": [
+        "OperatorCliIsolationTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.OperatorCli.Tests/Scripts/CardListSearchScriptTests.cs",
+      "classes": [
+        "CardRelationshipScriptTests",
+        "StatusSnapshotScriptTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.OperatorCli.Tests/Scripts/CardRelationshipScriptTests.cs",
+      "classes": [
+        "RcCoverageAdmissionTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
       "classes": [
         "CustomBuildOutputGuardTests",
@@ -65947,7 +65969,8 @@
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/HostReachRules.cs",
       "classes": [
-        "DesktopIsolationTests"
+        "DesktopIsolationTests",
+        "OperatorCliIsolationTests"
       ]
     },
     {
@@ -65970,6 +65993,7 @@
       "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/ScriptModelLaneRules.cs",
       "classes": [
         "DesktopIsolationTests",
+        "OperatorCliIsolationTests",
         "ProcessSpawnLimitTests",
         "ServerStackScriptLaneTests"
       ]
@@ -65978,6 +66002,7 @@
       "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/ServerFreeProjectRules.cs",
       "classes": [
         "DesktopIsolationTests",
+        "OperatorCliIsolationTests",
         "ServerStackProjectDependencyTests"
       ]
     },
@@ -68296,12 +68321,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/DelegateScriptCapabilityTests.cs",
-      "classes": [
-        "ImpactedClassesSelectorTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/DelegationBriefCeilingPtyTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
@@ -70136,25 +70155,6 @@
       "classes": [
         "C1733AllocatorFixtureTests",
         "ReleaseTagAllocatorTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/CapabilityScriptTests.cs",
-      "classes": [
-        "ImpactedClassesSelectorTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/CardListSearchScriptTests.cs",
-      "classes": [
-        "CardRelationshipScriptTests",
-        "StatusSnapshotScriptTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/CardRelationshipScriptTests.cs",
-      "classes": [
-        "RcCoverageAdmissionTests"
       ]
     },
     {
