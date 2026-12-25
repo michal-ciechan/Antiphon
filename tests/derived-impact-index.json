@@ -69906,6 +69906,7 @@
         "DesktopAppHostProcessLifetimeTests",
         "HerdrLabelFollowSchedulingTests",
         "NativeWindowsFixtureGateTests",
+        "NightlyTestsRunTests",
         "OutputDistillationApplyCanaryTests",
         "WorktreeLockDiagnosticsWindowsTests"
       ]
