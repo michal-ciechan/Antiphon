@@ -105,7 +105,7 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
             return new CheckpointApp.Runtime
             {
                 CancellationToken = token, Driver = driver, Slots = slots, Output = output,
-                SourceCapture = _ => CheckpointFixtures.CleanSource(),
+                SourceCapture = _ => CheckpointFixtures.CleanSource(), EnvironmentLookup = _ => null,
             };
         });
         try
@@ -143,7 +143,8 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
         await Should.ThrowAsync<InvalidOperationException>(() => Antiphon.Checkpoints.Program.MainAsync(
             RowArgs(repo), error.Subscribe, token => new CheckpointApp.Runtime
             {
-                CancellationToken = token, SourceCapture = _ => throw new InvalidOperationException("composition sentinel"),
+                CancellationToken = token, EnvironmentLookup = _ => null,
+                SourceCapture = _ => throw new InvalidOperationException("composition sentinel"),
             }));
         error.Removals.ShouldBe(1);
 
@@ -230,7 +231,7 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
             {
                 CancellationToken = cancel.Token, Slots = slots, Driver = driver,
                 SourceCapture = _ => CheckpointFixtures.CleanSource(), Output = output,
-                EnvironmentLookup = bound ? RunnerBinding(repo) : Environment.GetEnvironmentVariable,
+                EnvironmentLookup = bound ? RunnerBinding(repo) : _ => null,
             });
             try
             {
