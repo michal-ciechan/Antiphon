@@ -2601,7 +2601,8 @@ public sealed partial class SessionMessageQueueService
             if (await LoadInterruptedSentRunAsync(store, sessionId, ct) is { Count: > 0 } held)
             {
                 await _runtime.CatchUpTranscriptAsync(sessionId, ct);
-                lateConfirmed?.Record(await LateConfirmAttemptedMessagesAsync(store, sessionId, held, ct));
+                var heldLate = await LateConfirmAttemptedMessagesAsync(store, sessionId, held, ct);
+                lateConfirmed?.Record(heldLate);
                 var stuck = held.Where(m => m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null).ToList();
                 if (stuck.Count > 0)
                     await RecordUnknownInputAttentionAsync(sessionId, stuck, ct, flushWithhold.Text);
