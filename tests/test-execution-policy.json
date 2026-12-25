@@ -77,6 +77,7 @@
     "server-post-land-mutation",
     "server-standing-sessions",
     "server-task-parking",
+    "server-desktop-legacy-release",
     "operator-cli",
     "desktop",
     "server-stack"
@@ -159,6 +160,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-desktop-legacy-release",
         "operator-cli",
         "desktop",
         "server-stack"
@@ -246,6 +248,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-desktop-legacy-release",
         "operator-cli",
         "desktop",
         "server-stack"
@@ -2128,7 +2131,7 @@
           "owner": "CARD-1605"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-desktop-legacy-release",
           "class": "C0824DesktopLegacyReleasePolicyTests",
           "methods": [
             "Status_that_cannot_read_a_posix_directory_holds_it"
@@ -2494,6 +2497,7 @@
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+    "tests/Antiphon.Server.DesktopLegacyRelease.Tests/Antiphon.Server.DesktopLegacyRelease.Tests.csproj",
     "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj",
     "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj",
     "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj"
@@ -3072,6 +3076,13 @@
       "name": "Antiphon.Server.TaskParking.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.TaskParking.Tests",
+      "mode": "unattended"
+    },
+    "server-desktop-legacy-release": {
+      "project": "tests/Antiphon.Server.DesktopLegacyRelease.Tests/Antiphon.Server.DesktopLegacyRelease.Tests.csproj",
+      "name": "Antiphon.Server.DesktopLegacyRelease.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.DesktopLegacyRelease.Tests",
       "mode": "unattended"
     },
     "operator-cli": {
@@ -3695,6 +3706,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
       "reason": "Smaller builds step 5bb gives the tests of blocked task parking and task ceilings their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.DesktopLegacyRelease.Tests/Antiphon.Server.DesktopLegacyRelease.Tests.csproj",
+      "reason": "Smaller builds step 5bc gives the tests of the desktop legacy worktree release their own nightly and rc suite."
     },
     {
       "role": "primary",

@@ -1488,6 +1488,20 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.C0824DesktopLegacyReleaseNativeTests": {
+      "seconds": 126.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-legacyrelease"
+    },
+    "Antiphon.Tests.Application.C0824DesktopLegacyReleaseSwitchTests": {
+      "seconds": 507.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-legacyrelease"
+    },
     "Antiphon.Tests.Application.C1081BlockedCeilingTests": {
       "seconds": 45.5,
       "basis": "trx",
@@ -2481,6 +2495,13 @@
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-batch1-dispatch"
+    },
+    "Antiphon.Tests.Application.DesktopLegacyReleasePolicyUnitTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-legacyrelease"
     },
     "Antiphon.Tests.Application.DiagnoseProvisionerTests": {
       "seconds": 10,

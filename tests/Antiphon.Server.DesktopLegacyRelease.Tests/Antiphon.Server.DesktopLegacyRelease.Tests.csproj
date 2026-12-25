@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Antiphon.Tests</RootNamespace>
+    <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
+    <Compile Include="../Antiphon.Tests/Application/DesktopLegacyWorld.cs" Link="Application/DesktopLegacyWorld.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LandingHarnessSnapshot.cs" Link="TestHelpers/LandingHarnessSnapshot.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/PostLandWorldSnapshot.Copy.cs" Link="TestHelpers/PostLandWorldSnapshot.Copy.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/RefOnlyTaskBinding.cs" Link="TestHelpers/RefOnlyTaskBinding.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/SettledRemovalHarness.cs" Link="TestHelpers/SettledRemovalHarness.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/WorkspaceAdmissionWaitProbe.cs" Link="TestHelpers/WorkspaceAdmissionWaitProbe.cs" />
+    <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
+    <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
+    <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
+    <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitness.cs" Link="Shared/NativeLinuxPolicyWitness.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitnessTests.cs" Link="Shared/NativeLinuxPolicyWitnessTests.cs" />
+    <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
+    <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
+    <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
+    <EmbeddedResource Include="../Shared/NativeLinuxWindowsBaseline.json" LogicalName="Antiphon.TestSupport.NativeLinuxWindowsBaseline.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks in every test project (src/Antiphon.Analyzers): Git fixture cleanup, the build-slot clock and, in the lane projects, one lane per test class. -->
+    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

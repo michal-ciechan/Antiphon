@@ -106,6 +106,8 @@ public static class NativeLinuxPolicyWitness
     // methods. The Windows profile excluded them before, too. Record count, order and every other field are unchanged.
     // CARD-2810 also adds two Linux exclusions for the inbox-conhost methods of FakeClaudeContractTests (five) and
     // PtyBracketedPasteContractTests (three). They need ConPTY and remain required on Windows.
+    // Smaller builds step 5bc moves the CARD-0824 posix-directory record from suite antiphon to suite server-desktop-legacy-release.
+    // It is a prefixed row, so this digest does not change.
     public const string LegacyExclusionDigest = "dc7705d9045e5d6301b5a480128e28d2f69e1fca6f7dc618effd346324652edb";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
@@ -183,6 +185,7 @@ public static class NativeLinuxPolicyWitness
         "server-stack",
         "tui",
         "antiphon-scripts",
+        "server-desktop-legacy-release",
     ];
 
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
@@ -196,6 +199,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.ServerStack.Tests" => "server-stack",
         "Antiphon.Tests.Tui" => "tui",
         "Antiphon.Tests.Scripts" => "antiphon-scripts",
+        "Antiphon.Server.DesktopLegacyRelease.Tests" => "server-desktop-legacy-release",
         _ => null,
     };
 
