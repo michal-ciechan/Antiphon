@@ -325,7 +325,7 @@ public sealed class ApiErrorRecoveryService
         }
 
         if (recovery.Classification is ApiErrorClassification.Transient or ApiErrorClassification.Unknown
-            && ApiErrorRetrySchedule.TransientDeadSince(await store.LoadParkRowsAsync(recovery.AgentSessionId, ct)) is { } deadSince
+            && ApiErrorRetrySchedule.TransientDeadSince(await store.LoadParkRowsAsync(recovery.AgentSessionId, ct), UtcNow()) is { } deadSince
             && ApiErrorRetrySchedule.TransientIsParked(deadSince, UtcNow()))
         {
             Resolve(recovery, UtcNow(), ApiErrorRecoveryReasons.TransientParked);

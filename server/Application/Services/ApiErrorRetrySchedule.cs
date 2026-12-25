@@ -61,8 +61,9 @@ public static class ApiErrorRetrySchedule
 
     /// <summary>
     /// CARD-0373 S4: two neighbouring passing deaths further apart than this belong to different
-    /// runs. The longest resume step is one hour, so our own dying resumes never leave such a gap;
-    /// a server that was down, a usage wall, a sign-in error or an operator who comes back later does.
+    /// runs, and a run whose latest death or resume sent is further back than this has ended. The
+    /// longest resume step is one hour, so our own resumes never leave such a gap; a server that was
+    /// down, a usage wall, a sign-in error or an operator who comes back later does.
     /// </summary>
     public static readonly TimeSpan TransientRunGap = TimeSpan.FromHours(3);
 
@@ -71,14 +72,19 @@ public static class ApiErrorRetrySchedule
     /// our own resumes has died inside it. <paramref name="rows"/> are the session's recovery rows
     /// after its last healthy turn end and last give-up. Walking back over the Transient and Unknown
     /// rows, the run starts where two neighbouring deaths are more than <see cref="TransientRunGap"/>
-    /// apart. One of our resumes died inside the run when a row before its latest was resumed.
+    /// apart, and there is no run when the later of the latest death and the last resume sent is
+    /// more than that before <paramref name="now"/>. One of our resumes died inside the run when a
+    /// row before its latest was resumed.
     /// </summary>
-    public static DateTime? TransientDeadSince(IReadOnlyList<ApiErrorParkRow> rows)
+    public static DateTime? TransientDeadSince(IReadOnlyList<ApiErrorParkRow> rows, DateTime now)
     {
         var deaths = rows
             .Where(r => r.Classification is ApiErrorClassification.Transient or ApiErrorClassification.Unknown)
             .OrderBy(r => r.StubSequence).ToList();
         if (deaths.Count == 0)
+            return null;
+        var lastActive = deaths.Select(r => r.LastEnqueuedAt ?? r.DetectedAt).Append(deaths[^1].DetectedAt).Max();
+        if (now - lastActive > TransientRunGap)
             return null;
         var first = deaths.Count - 1;
         while (first > 0 && deaths[first].DetectedAt - deaths[first - 1].DetectedAt <= TransientRunGap)

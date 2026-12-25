@@ -46,6 +46,12 @@ public partial class AgentTaskReplyIntegrationTests
             (await open.AgentTasks.SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Working);
 
         var dayLater = new FakeTimeProvider(DateTimeOffset.UtcNow.AddHours(25));
+        // The second row kept sending hourly resumes that never showed up; its last went out half an
+        // hour ago, so the day is not a silence.
+        var lastResume = dayLater.GetUtcNow().UtcDateTime.AddMinutes(-30);
+        await using (var hourly = CreateContext())
+            await hourly.ApiErrorRecoveries.Where(r => r.AgentSessionId == sessionId && r.ResolvedAt == null)
+                .ExecuteUpdateAsync(r => r.SetProperty(x => x.LastEnqueuedAt, lastResume));
         await new ApiErrorRecoveryService(
                 factory, Queue(factory), factory.ServiceProvider.GetRequiredService<AgentSessionRuntime>(),
                 Options.Create(new SupervisionSettings()), dayLater, NullLogger<ApiErrorRecoveryService>.Instance)
