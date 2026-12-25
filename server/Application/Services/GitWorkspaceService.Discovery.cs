@@ -11,6 +11,19 @@ public partial class GitWorkspaceService
         set => _discoveryProbes.WindowsIdentityResolver = value;
     }
 
+    /// <summary>
+    /// Distinguishes Git's explicit negative from a failed prerequisite inspection. Always a fresh, uncached
+    /// probe; it shares only the discovery rule for Git's absence verdict, which also accepts the wording Git
+    /// uses when discovery stops at a mount point (a container bind mount, CARD-2732).
+    /// </summary>
+    public async Task<RepositoryInspection> InspectRepositoryAsync(string workingDirectory, CancellationToken ct)
+    {
+        var (code, stdout, stderr) = await RunAsync(workingDirectory, ct, "rev-parse", "--is-inside-work-tree");
+        if (code == 0 && stdout.Trim() == "true") return RepositoryInspection.Worktree;
+        if (code == 0 && stdout.Trim() == "false") return RepositoryInspection.NotWorktree;
+        return GitRepositoryProbeCache.IsAbsent(code, stderr) ? RepositoryInspection.NotWorktree : RepositoryInspection.Unavailable;
+    }
+
     public async Task<bool> DiscoverGitRepositoryAsync(string directory, CancellationToken ct)
     {
         var (code, stdout, _) = await ProbeDiscoveryAsync(directory, refresh: false, ct,

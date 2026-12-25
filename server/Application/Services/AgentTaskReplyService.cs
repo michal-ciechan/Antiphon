@@ -2567,6 +2567,9 @@ public sealed partial class AgentTaskReplyService
         // A land child's branch is unreviewed: it never rebases onto or advances the local target.
         if (AgentTaskService.IsLandResolverChild(task))
             cleanupOnly = true;
+        // CARD-2140 Review 90496e19 N-1: a direct slot task has no registered checkout to merge back; land publishes its branch.
+        if (WindowsSlotCheckout.IsDirectSlot(task))
+            return $"branch {task.WorktreeBranch} left for review";
 
         // CARD-0657 D-7 (was CARD-0604 D-15's late sync). A runner task's checkout is prepared
         // BEFORE attribution; merge-back only ever reads a checkout confirmed at the pushed commit,
@@ -3088,6 +3091,11 @@ public sealed partial class AgentTaskReplyService
 
         await using var factsScope = _scopeFactory.CreateAsyncScope();
         var factsDb = factsScope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+        // CARD-2719 item 3: a refinement still queued to the delegate at settlement was never read.
+        if (task.AgentSessionId is Guid delegateSession
+            && DelegationReportFormatter.UnreadRefinementWarning(
+                await UnreadRefinementTimesAsync(factsDb, task.Id, delegateSession, ct)) is { } unread)
+            warning = string.IsNullOrWhiteSpace(warning) ? unread : unread + "\n\n" + warning.Trim();
         var sessionLiveness = task.Status is AgentTaskStatus.Failed or AgentTaskStatus.Blocked
             && task.AgentSessionId is Guid sessionId
             ? await SessionLivenessAsync(factsDb, sessionId, ct)
@@ -3108,6 +3116,23 @@ public sealed partial class AgentTaskReplyService
             await LandCompletionFacts.LoadAsync(factsDb.LandCompletion, task, ct),
             review, sessionLiveness,
             TaskCompletionNotification.HeaderBit(task, scopeOutcome?.OrdinaryScopeCompleted));
+    }
+
+    /// <summary>
+    /// CARD-2719: when each refinement still Pending on the delegate's session was queued. Interrupt
+    /// refinements carry their own key; ordinary ones share the task-input key with replies, so those
+    /// count only when their event is a Refined one.
+    /// </summary>
+    private static async Task<List<DateTime>> UnreadRefinementTimesAsync(
+        IAgentTaskReplyStore db, Guid taskId, Guid sessionId, CancellationToken ct)
+    {
+        var interrupt = MidTurnInterruptPolicy.ConversationKeyPrefix + taskId.ToString("N") + ":";
+        var rows = await db.ListPendingByKeyPrefixAsync(sessionId, interrupt, AgentTaskInputService.ConversationKeyPrefix(taskId), ct);
+        if (rows.Count == 0) return [];
+        var refined = await db.ListRefinedEventIdsAsync(taskId, ct);
+        return rows.Where(r => r.ConversationKey!.StartsWith(interrupt, StringComparison.Ordinal)
+                || AgentTaskInputService.TryParseConversationKey(r.ConversationKey, out _, out var eventId) && refined.Contains(eventId))
+            .Select(r => r.CreatedAt).ToList();
     }
 
     /// <summary>
@@ -3996,7 +4021,9 @@ public sealed partial class AgentTaskReplyService
             // CARD-0657 D-4: a non-Code runner task stores its sync facts without Code's
             // requirement to author a commit; the assessment never changes its status here.
             await RecordRemoteEvidenceAsync(services, task, body, prepared, ct);
+            // CARD-2140 Review 90496e19 N-1: a direct slot's checkout is runner-owned; there is nothing here to probe.
             if (task.Role != AgentTaskRole.Code && task.Workspace == WorkspaceMode.Worktree
+                && !WindowsSlotCheckout.IsDirectSlot(task)
                 && prepared is null && task.DispatchedAt is not null
                 && !string.IsNullOrWhiteSpace(task.WorktreePath))
             {

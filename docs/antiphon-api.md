@@ -552,6 +552,8 @@ curl -s -X POST http://localhost:17202/api/agents/{id}/attach-herdr \
 
 ```
 POST   /api/agent-tasks                      create (CreateAgentTaskRequest)
+POST   /api/agent-tasks/caller-notes/collect  {limit}: lease and return the token session's oldest held notes, remaining count (CARD-2719)
+POST   /api/agent-tasks/caller-notes/ack      {ids, leaseUntil}: mark notes that page handed out, still untyped, as received; the rest come back notTaken (CARD-2719)
 GET    /api/agent-tasks/current-assignment   own assignment for a task credential sent as X-Antiphon-Task-Token. A recognized session credential returns state not-applicable, with null taskId and attempt. The route takes no task, session or runner selector and sends Cache-Control: no-store.
                                             200 { taskId, attempt, state } with state Dispatched, Working or Blocked. A valid credential without work returns null taskId and attempt with state unassigned. A settled task credential returns null taskId and attempt with state ended.
                                             Missing or unrecognized delegation credentials return 401 or 403. BYOA keys are denied.
@@ -854,6 +856,7 @@ GET    /api/projects/{projectId}/dispatch-concurrency/revisions?beforeRevision=&
 GET    /api/session-runners                           desktop plus every configured runner
 GET    /api/hosts                                     local and configured runner budgets, occupancy, availability and revision
 PUT    /api/hosts/{hostId}/budget                     maxInFlight (0–512 or null to clear), reason (required)
+GET    /api/session-runners/desktop/workspace-slots   Operator token. The direct runner's slot ledger (slots, open quarantines).
 POST   /api/session-runners/{runnerId}/workspace-slots/{slotId}/release-terminal
        Operator token. Send taskId, generation, revision, reason and optional requester.
        200 returns the same target and outcome released or quarantined. Invalid input 400,

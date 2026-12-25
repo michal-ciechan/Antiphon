@@ -33,8 +33,8 @@ namespace Antiphon.Tests.Scripts;
 //    revision 5, and a -WhatIf promotion with the explicit URL passes. The two refusal variants are unchanged.
 // 3. A refusal raised inside the C# (NightlyRefusal) is a clean exit-3 refusal with its message, where PowerShell turned
 //    some into thrown errors; the 'threw:' wrappers stay as defensive code.
-// 4. Seeds are not shared between cases: each case builds its own fixture (no seed/clone), and the C1733 seed/clone
-//    timing is dropped.
+// 4. The C1733 seed/clone timing is dropped. Each case has a private copy of a fixture built once per kind
+//    (ReleaseGateGitFixture.Copy).
 [Category("Slow")]
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]

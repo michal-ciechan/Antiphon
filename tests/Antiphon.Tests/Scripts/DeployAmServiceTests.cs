@@ -590,6 +590,47 @@ public sealed class DeployAmServiceTests
         Directory.GetFiles(world.Temp).ShouldBeEmpty();
     }
 
+    // CARD-0414: the monitor readiness read polls until Ready within the verification timeout (two-second pauses on the test clock),
+    // says now and then that it is still waiting, names the last answer and the wait on timeout, and stops at once on an answer that
+    // can never become ready.
+    [Test]
+    public void The_monitor_readiness_is_polled_until_ready()
+    {
+        using var world = new AmServiceWorld { Case = "ready-third" };
+        var start = world.Clock.GetUtcNow();
+        world.Deploy(true);
+        world.MonitorReads.ShouldBe(3);
+        (world.Clock.GetUtcNow() - start).ShouldBe(TimeSpan.FromSeconds(4), "two pauses of two seconds on the test clock");
+        world.Lines.ShouldContain("Monitor build marker verified: readiness route Ready; sampled offsets numeric; ageSeconds=12.");
+    }
+
+    [Test]
+    public void A_monitor_that_never_becomes_ready_times_out_naming_the_last_answer_and_the_wait()
+    {
+        using var world = new AmServiceWorld { Case = "never-ready" };
+        var start = world.Clock.GetUtcNow();
+        Should.Throw<InvalidOperationException>(() => world.Deploy(true, poll: 60)).Message
+            .ShouldBe("Monitor readiness state is not Ready. Not ready after waiting 60 s (31 reads).");
+        world.MonitorReads.ShouldBe(31);
+        (world.Clock.GetUtcNow() - start).ShouldBe(TimeSpan.FromSeconds(60), "the wait stops at the timeout");
+        world.Lines.Where(line => line.StartsWith("Monitor readiness", StringComparison.Ordinal))
+            .ShouldBe(["Monitor readiness not confirmed yet after 30 s: Monitor readiness state is not Ready."]);
+        world.Commands[^1].ShouldStartWith("rm -f -- '/tmp/am-service-src-", Case.Sensitive, "the transient upload is still removed");
+    }
+
+    [Test]
+    [Arguments("monitor-refused", "monitor readiness read failed (exit 255).")]
+    [Arguments("readiness-404", "Monitor readiness requires HTTP 200 (missing/degraded route).")]
+    [Arguments("wrong-group", "Monitor readiness group mismatch.")]
+    public void A_monitor_answer_that_can_never_become_ready_stops_at_once(string @case, string message)
+    {
+        using var world = new AmServiceWorld { Case = @case };
+        var start = world.Clock.GetUtcNow();
+        Should.Throw<InvalidOperationException>(() => world.Deploy(true, poll: 60)).Message.ShouldBe(message, @case);
+        world.MonitorReads.ShouldBe(1, @case);
+        world.Clock.GetUtcNow().ShouldBe(start, @case + " never waits");
+    }
+
     [Test]
     public void A_failed_upload_cleanup_is_a_warning_before_the_verdict()
     {
@@ -984,6 +1025,9 @@ internal sealed class AmServiceWorld : IDisposable
 
     public FakeTimeProvider Clock { get; } = new(DateTimeOffset.Parse("2026-11-25T00:12:13Z", System.Globalization.CultureInfo.InvariantCulture));
 
+    /// <summary>How many times the monitor readiness route was read.</summary>
+    public int MonitorReads { get; private set; }
+
     public NightlyHost Host => new()
     {
         Clock = Clock,
@@ -994,6 +1038,8 @@ internal sealed class AmServiceWorld : IDisposable
         Out = Out,
         Error = Out,
         Trace = TextWriter.Null,
+        // A pause advances the test clock; nothing really sleeps.
+        Sleep = Clock.Advance,
         // Never this process's environment: ANTIPHON_API and ANTIPHON_TASK_TOKEN are the test's.
         Variables = name => Variables.TryGetValue(name, out var value) ? value : null,
     };
@@ -1132,10 +1178,14 @@ internal sealed class AmServiceWorld : IDisposable
         }
         if (command.Contains("/health/inbound-unconsumed", StringComparison.Ordinal))
         {
+            MonitorReads++;
+            // ready-third: curl cannot connect yet (exit 7), then the monitor is still Validating, then Ready. monitor-refused: ssh refuses (255).
+            if (Case == "monitor-refused" || (Case == "ready-third" && MonitorReads == 1)) return Answer(Case == "monitor-refused" ? 255 : 7, Secret);
+            var ready = Case != "never-ready" && !(Case == "ready-third" && MonitorReads == 2);
             var status = Case == "readiness-404" ? "404" : Case == "degraded" ? "503" : "200";
             return Answer(0, JsonSerializer.Serialize(new
             {
-                state = "Ready",
+                state = ready ? "Ready" : "Validating",
                 watchedGroup = Case == "wrong-group" ? "antiphon-consumer" : "antiphon-server-bridge",
                 expectedGroup = "antiphon-server-bridge",
                 topic = "channels.inbound",

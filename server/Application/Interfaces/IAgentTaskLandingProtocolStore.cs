@@ -15,6 +15,8 @@ public interface IAgentTaskLandingProtocolStore
     Task<AgentTaskLandRequest?> FindPendingRequestAsync(Guid taskId, CancellationToken ct);
     Task<LandingVerificationHistory?> FindLatestVerificationAsync(Guid excludingId, string target, DateTime cutoff, CancellationToken ct);
     void Add(AgentTaskLanding operation);
+    /// <summary>CARD-2723: a Warning on the landing, saved with the protocol's next checkpoint.</summary>
+    void AddEvent(AgentTaskEvent taskEvent);
 }
 
 public sealed record LandingVerificationHistory(Guid Id, Guid TaskId, DateTime UpdatedAt,

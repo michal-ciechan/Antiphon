@@ -248,6 +248,16 @@
       ]
     },
     {
+      "id": "checkpoint-row-admission",
+      "globs": [
+        "tools/Antiphon.Checkpoints/Execution/RowCommand.cs",
+        "tools/Antiphon.Checkpoints/Execution/TaskStorageAdmission.cs"
+      ],
+      "classes": [
+        "C1307CliCancellationTests"
+      ]
+    },
+    {
       "id": "task-progress-git-model",
       "globs": [
         "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs",

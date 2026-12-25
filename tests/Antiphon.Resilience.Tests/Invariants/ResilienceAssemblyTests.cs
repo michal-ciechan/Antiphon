@@ -67,7 +67,9 @@ public sealed class ResilienceAssemblyTests
             File.ReadAllText(file).ShouldContain(ns);
         }
 
-        CountTestAttributes(mirror).ShouldBe(59 + 2);
+        // A floor, not an exact count: it guards that no test leaves the mirror, and adding a
+        // test must not break it (CARD-2730, as 01ff61a8f4 for the Git mirror).
+        CountTestAttributes(mirror).ShouldBeGreaterThanOrEqualTo(59 + 2);
     }
 
     [Test]

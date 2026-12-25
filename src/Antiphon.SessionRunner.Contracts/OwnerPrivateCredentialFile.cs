@@ -170,7 +170,7 @@ public static class OwnerPrivateCredentialFile
         {
             if ((mac ? IsMacPrivate(fd) : IsLinuxPrivate(fd))
                 && Flock(fd, sharedNonBlockingLock) == 0)
-                return new FileStream(handle, FileAccess.Read);
+                return new SharedLockStream(handle);
         }
         catch
         {
@@ -179,6 +179,18 @@ public static class OwnerPrivateCredentialFile
         }
         handle.Dispose();
         return null;
+    }
+
+    // flock belongs to the open file description, and a child forked meanwhile keeps a copy of it
+    // until it execs. close() alone would leave the shared lock to that copy (CARD-2729, as CARD-2726).
+    private sealed class SharedLockStream(SafeFileHandle handle) : FileStream(handle, FileAccess.Read)
+    {
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !handle.IsClosed)
+                Flock(handle, 8); // LOCK_UN
+            base.Dispose(disposing);
+        }
     }
 
     private static bool IsLinuxPrivate(int fd)
@@ -279,4 +291,7 @@ public static class OwnerPrivateCredentialFile
 
     [DllImport("libc", EntryPoint = "flock")]
     private static extern int Flock(int fd, int operation);
+
+    [DllImport("libc", EntryPoint = "flock")]
+    private static extern int Flock(SafeFileHandle handle, int operation);
 }

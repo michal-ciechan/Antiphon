@@ -666,6 +666,16 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   next task's `WorkspaceSlotDecision` event (`reason=roles_none`) confirms a rollback.
 - Windows slot allow-list (CARD-0824 S3). A Windows runner leases only when `Delegation:WindowsSlotRunnerIds` contains its id and `Delegation:WindowsSlotRoles` admits the role. The id list defaults to empty and the role string defaults to `none` (decision reason `windows_roles_none`). The catalogue id `desktop` never leases, even when it is listed. server2 ignores both keys and keeps `Delegation:WorkspaceSlotRoles`. Clearing `WindowsSlotRunnerIds` is the soft rollback: no new Windows leases, and releases continue. The Windows slot root is the short path `C:/Antiphon/slots` (`C:/Antiphon/slots/worktrees/ws-NN`). `PhoneHome:WorkspaceSlots:RcFencePath` defaults empty, so cold and scheduled wipes are not fenced; the desktop environment sets the qualification lock in S4.
 
+### Desktop direct runner slots (CARD-2140)
+
+The desktop's direct runner (17204, session `RunnerId` null) serves the same pool over its loopback slot route behind the
+transport secret, with its own clone and store under a host-local slot root. Both halves are off by default:
+`Delegation:DesktopWorkspaceSlotsEnabled` (server, read live at admission) and the runner settings file
+`C:\Antiphon\direct-slots.json`, which the supervisor checks before every runner launch; any wrong value starts the
+runner without slots and logs why. Direct slots are never trimmed, the CARD-2689 check quarantines unpushed work, and a
+task never runs in a slot it does not hold. Provision, switch on, canary, switch off and stuck slots:
+[apphost runbook](apphost-runbook.md#desktop-direct-workspace-slots-card-2140).
+
 ## Workspace admission contention
 
 PostgreSQL transaction advisory key `(1017,459)` serializes workspace consumers with retirement
@@ -1788,6 +1798,29 @@ Disabling the probe still runs the gate. Other permission/choice modals retain t
 no-input, probe-skipped pass-through. Scripted checks prove the control flow and local
 ConPTY wiring; real-provider picker acceptance is recorded separately in CARD-0449's
 verification report.
+
+**CARD-0453:** the picker's copy is served per cohort (Claude Code 2.1.327: optional title and
+labels with `{model}`/`{from}`/`{to}` substituted, a `cancelFirst` row order, built-in fallback
+"Switch your default effort to {to}?" / "Yes, use {to} effort by default" / "No, keep {from}"),
+so `ClaudeEffortPrompt.Parse` matches structure, not a sentence: a question row naming effort,
+then exactly one block of exactly two option rows before the next rule, each naming one distinct
+level, exactly one saying "keep" (that level is current, the other suggested). The question may
+name no third level and a name in a label must appear elsewhere in the dialog. Anything else is
+not the picker and gets no keys. The runner's key gate (`ClaudeDialogActions.AllowsEffortKey`,
+via `ClaudeDialogObservation`) uses the same parse: the screen is a blocking effort dialog only
+when its last non-blank row is one of the parsed option labels (or a label's wrapped end), with
+no wording of its own. Remnants include the parsed dialog's own title and labels. A failed
+composer probe (`ProbeFailed`) appends `; screen: <first 10 non-blank rows>`, each capped, to its
+detail; every unbroken run of 16 or more characters is redacted, and a run ending a full-width
+row also redacts the run that starts the next row (a wrapped secret).
+
+**CARD-2735:** the composer probe token (`ComposerInputProbe.TokenFor`) is `zz` plus the session
+id's first eight hex digits, each mapped to one of sixteen lowercase letters that no agent CLI
+binds as a single dialog key: no digits (numbered options, the 0-3 feedback survey), no j/k
+(Select navigation), no y/n (confirm prompts, Grok trust), no a (Codex approve-for-session), and
+none of h, l, i, q or x. An unknown dialog standing when the token is typed therefore cannot take
+any of its characters as a choice. Only Claude types a probe token; Codex and Grok readiness type
+only their trust keys.
 
 ### Preserved Gotcha #49
 

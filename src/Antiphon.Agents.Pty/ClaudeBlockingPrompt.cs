@@ -152,7 +152,7 @@ public static partial class ClaudeBlockingPromptDetector
             return null;
 
         if (ClaudeEffortPrompt.Parse(screen) is { } effort)
-            return new(ClaudeBlockingPromptKind.EffortChoice, $"Effort default for {effort.Model}", "\r");
+            return new(ClaudeBlockingPromptKind.EffortChoice, $"Effort default: {effort.Title}", "\r");
 
         // Letters+digits only, lowercased: immune to box drawing, ANSI leftovers, wrapping and the
         // variable whitespace a TUI uses to centre things.
