@@ -9,7 +9,7 @@
 //            [--model alias] [--complexity Hard|Medium|Easy] [--refuse-if-exhausted] [--stage S] [--dir d] [--on-agent id]
 //            [--agent name] [--worktree | --shared | --read-only | --workspace Worktree|Shared|ReadOnly] [--runner r]
 //            [--platform Any|Windows|Linux] [--start-ref ref] [--base-task id | --fresh-worktree] [--cold-workspace]
-//            [--source-landing guid] [--repair-source guid] [--review-subject guid]
+//            [--own-worktree] [--source-landing guid] [--repair-source guid] [--review-subject guid]
 //            [--verification-round Final|Interim --verification-subject guid --verification-baseline-outcome guid
 //            --verification-selection-file p] [--scope areas] [--expect-about M]
 //            [--ceiling-minutes M --ceiling-reason r] [--authority text | --authority-file p] [--env-override NAME=v[,NAME=v]]
@@ -172,7 +172,7 @@ namespace Antiphon.Nightly
 
         private static readonly string[] Switches =
         {
-            "--orchestrator", "--fresh-worktree", "--cold-workspace", "--worktree", "--shared", "--read-only", "--allow-direct-edits",
+            "--orchestrator", "--fresh-worktree", "--cold-workspace", "--own-worktree", "--worktree", "--shared", "--read-only", "--allow-direct-edits",
             "--ignore-subscription-quota", "--allow-unauthenticated-provider", "--ignore-model-disabled", "--ignore-concurrency-limit", "--no-commit",
             "--pin", "--ignore-routing-pin", "--refuse-if-exhausted", "--no-inherit-env", "--interrupt", "--operator-extend", "--recover-reviewed-source",
             "--ignore-known-broken-target", "--clean", "--json",
@@ -184,7 +184,7 @@ namespace Antiphon.Nightly
             ["create"] = new[]
             {
                 "--role", "--goal", "--goal-file", "--title", "--orchestrator", "--level", "--kind", "--model", "--card", "--source-landing", "--repair-source", "--review-subject",
-                "--start-ref", "--base-task", "--fresh-worktree", "--cold-workspace", "--verification-round", "--verification-subject",
+                "--start-ref", "--base-task", "--fresh-worktree", "--cold-workspace", "--own-worktree", "--verification-round", "--verification-subject",
                 "--verification-baseline-outcome", "--verification-selection-file", "--dir", "--on-agent", "--agent", "--worktree", "--workspace", "--shared",
                 "--read-only", "--runner", "--platform", "--allow-direct-edits", "--scope", "--expect-about", "--ceiling-minutes", "--ceiling-reason",
                 "--ignore-subscription-quota", "--allow-unauthenticated-provider", "--ignore-model-disabled", "--ignore-concurrency-limit", "--no-commit",
@@ -1104,6 +1104,8 @@ namespace Antiphon.Nightly
                     body["workspace"] = "Worktree";
                 }
                 if (_o.Switch("--cold-workspace")) body["workspaceColdReset"] = true;
+                // CARD-2140 S3b-3: keep the task on its own checkout instead of a reusable desktop slot.
+                if (_o.Switch("--own-worktree")) body["ownWorktree"] = true;
                 var fresh = _o.Switch("--fresh-worktree");
                 if (_o.Has("--base-task") || fresh)
                 {

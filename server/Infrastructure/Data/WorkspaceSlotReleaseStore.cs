@@ -142,4 +142,29 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
                 .SetProperty(t => t.RemoteWorktreePath, (string?)null).SetProperty(t => t.WorktreePath, retiredPath), ct);
         return stamped == 1;
     }
+
+    public async Task<bool> ClaimDirectReleaseAsync(AgentTask task, CancellationToken ct) =>
+        await db.AgentTasks.Where(t => t.Id == task.Id && t.Attempt == task.Attempt && t.RunnerId == null
+                && t.RemoteWorkspaceSlotId == task.RemoteWorkspaceSlotId && t.RemoteWorkspaceSlotGeneration == task.RemoteWorkspaceSlotGeneration
+                && t.RemoteWorkspaceSlotReleasedAt == null && t.RemoteWorktreePath == task.RemoteWorktreePath
+                && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Failed || t.Status == AgentTaskStatus.Canceled))
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RemoteWorktreePath, (string?)null), ct) == 1;
+
+    public async Task<bool> RearmReleasedAsync(AgentTask task, string pendingPath, CancellationToken ct) =>
+        await db.AgentTasks.Where(t => t.Id == task.Id && t.RunnerId == null && t.Status == AgentTaskStatus.Queued
+                && t.RemoteWorkspaceSlotId == task.RemoteWorkspaceSlotId && t.RemoteWorkspaceSlotGeneration == task.RemoteWorkspaceSlotGeneration
+                && t.RemoteWorkspaceSlotReleasedAt == null && t.RemoteWorktreePath == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.WorktreePath, pendingPath)
+                .SetProperty(t => t.RemoteWorkspaceSlotId, (string?)null)
+                .SetProperty(t => t.RemoteWorkspaceSlotGeneration, (int?)null), ct) == 1;
+
+    public async Task<bool> RearmStampedAsync(AgentTask task, string pendingPath, CancellationToken ct) =>
+        await db.AgentTasks.Where(t => t.Id == task.Id && t.RunnerId == null && t.Status == AgentTaskStatus.Queued
+                && t.RemoteWorkspaceSlotId == task.RemoteWorkspaceSlotId && t.RemoteWorkspaceSlotGeneration == task.RemoteWorkspaceSlotGeneration
+                && t.RemoteWorkspaceSlotReleasedAt != null)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.WorktreePath, pendingPath)
+                .SetProperty(t => t.RemoteWorktreePath, (string?)null)
+                .SetProperty(t => t.RemoteWorkspaceSlotId, (string?)null)
+                .SetProperty(t => t.RemoteWorkspaceSlotGeneration, (int?)null)
+                .SetProperty(t => t.RemoteWorkspaceSlotReleasedAt, (DateTime?)null), ct) == 1;
 }

@@ -261,6 +261,22 @@ public static class DelegationReportFormatter
             sb.AppendLine("Work left unpushed is invisible to the caller and is destroyed when the mirror is retired.").AppendLine();
         }
 
+        // CARD-2140 S3b-1 (c): a desktop slot is reused once this task is released, and its work reaches follow-ups and
+        // land only through origin, so the task pushes before it reports.
+        if (WindowsSlotCheckout.IsDirectSlot(task) && task.CommitOnSettle != CommitOnSettlePolicy.Never
+            && !string.IsNullOrWhiteSpace(task.WorktreeBranch))
+        {
+            sb.AppendLine($"Assigned checkout: desktop workspace slot {task.WorktreePath}.");
+            sb.AppendLine($"Assigned branch: {task.WorktreeBranch}.");
+            sb.AppendLine("--- desktop slot branch contract ---");
+            sb.AppendLine($"You work in the desktop workspace slot {task.WorktreePath} on branch {task.WorktreeBranch}. "
+                + "Another task reuses this slot after yours is released.");
+            sb.AppendLine($"Commit on this branch only and push it before you report, with "
+                + $"`git push origin HEAD:refs/heads/{task.WorktreeBranch}`.");
+            sb.AppendLine("Work left unpushed keeps the slot's directory out of use until an operator releases it, "
+                + "and follow-ups and land never see it.").AppendLine();
+        }
+
         if (RemoteWorkspaceService.BindsCheckpointWorktree(task))
         {
             if (task.CommitOnSettle == CommitOnSettlePolicy.Never)

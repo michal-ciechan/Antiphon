@@ -118,5 +118,8 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
         public void AddEvent(AgentTaskEvent taskEvent) => throw new NotSupportedException();
         public Task<bool> StampReleasedAsync(AgentTask task, DateTime at, string? retiredPath, CancellationToken ct) =>
             throw new NotSupportedException();
+        public Task<bool> ClaimDirectReleaseAsync(AgentTask task, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> RearmReleasedAsync(AgentTask task, string pendingPath, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> RearmStampedAsync(AgentTask task, string pendingPath, CancellationToken ct) => throw new NotSupportedException();
     }
 }

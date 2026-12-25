@@ -98,6 +98,8 @@ public sealed class TaskCompletionProgressService
         var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson);
         if (baseline is null)
             return await EvaluateLegacyAsync(task, claim, ct);
+        if (WindowsSlotCheckout.IsDirectSlot(task) && baseline.Primary.RegisteredCheckout is null)
+            return await EvaluateDirectSlotAsync(task, claim, baseline.Primary, ct);
 
         // CARD-0613 D-6. ONE evaluation instant for the whole assessment, so two arms cannot
         // disagree about whether a candidate is in the future.
@@ -450,6 +452,52 @@ public sealed class TaskCompletionProgressService
         return evidence.Sources?.Any(s =>
             s.Assessment == CompletionProgressAssessment.ProgressObserved
             && s.Origin == ProgressOrigin.Primary) == true;
+    }
+
+    /// <summary>
+    /// CARD-2140 S3b-3. A direct slot task works in a runner-owned clone, so its progress is what it pushed: the origin
+    /// tip of its branch against the branch tip minted at admission, read in the canonical repository and never in the
+    /// slot. A positive is PrimaryRemote, so it never authorizes a merge-back; the release pass moves the canonical
+    /// branch to that tip (S3b-1 (b)) and land publishes from it.
+    /// </summary>
+    private async Task<Evaluation> EvaluateDirectSlotAsync(
+        AgentTask task, ProgressClaimParse claim, ProgressSourceBaseline source, CancellationToken ct)
+    {
+        var repo = source.CanonicalRepository;
+        ProgressRemoteObservation remote;
+        try
+        {
+            remote = await _git.ObserveExactRefAsync(repo, source.FullRef, source.Remote.EndpointFingerprint, task.Id, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            remote = new ProgressRemoteObservation(ProgressRemoteState.Unavailable, Reason: "source_remote_unreadable");
+        }
+
+        CompletionProgressSource arm;
+        if (remote is { State: ProgressRemoteState.Present, Sha: { } tip })
+        {
+            if (string.Equals(tip, source.LocalSha, StringComparison.OrdinalIgnoreCase))
+                arm = Arm(ProgressOrigin.PrimaryRemote, CompletionProgressAssessment.NoAttributedProgress, "no_movement", true,
+                    source, source.LocalSha, tip, claim.Sha);
+            else if (await _git.IsAncestorAsync(repo, source.LocalSha, tip, ct) != true)
+                arm = Arm(ProgressOrigin.PrimaryRemote, CompletionProgressAssessment.Indeterminate, RemoteSettlementSyncReasons.Diverged,
+                    false, source, source.LocalSha, tip, claim.Sha);
+            else if (claim.Sha is { } claimed && !string.Equals(claimed, tip, StringComparison.OrdinalIgnoreCase)
+                     && await _git.IsAncestorAsync(repo, claimed, tip, ct) != true)
+                arm = Arm(ProgressOrigin.PrimaryRemote, CompletionProgressAssessment.NoAttributedProgress,
+                    RemoteSettlementSyncReasons.ReportedCommitNotPushed, true, source, source.LocalSha, tip, claim.Sha);
+            else
+                arm = Arm(ProgressOrigin.PrimaryRemote, CompletionProgressAssessment.ProgressObserved, null, true,
+                    source, source.LocalSha, tip, claim.Sha, tip);
+        }
+        else if (remote.State == ProgressRemoteState.Missing)
+            arm = Arm(ProgressOrigin.PrimaryRemote, CompletionProgressAssessment.NoAttributedProgress,
+                RemoteSettlementSyncReasons.NoPushedProgress, true, source, source.LocalSha, null, claim.Sha);
+        else
+            arm = Arm(ProgressOrigin.PrimaryRemote, CompletionProgressAssessment.Indeterminate,
+                remote.Reason ?? "source_remote_unreadable", false, source, source.LocalSha, null, claim.Sha);
+        return Aggregate(task, claim, [arm]);
     }
 
     private async Task<Evaluation> EvaluateLegacyAsync(AgentTask task, ProgressClaimParse claim, CancellationToken ct)

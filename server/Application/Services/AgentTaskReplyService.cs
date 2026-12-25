@@ -2567,6 +2567,9 @@ public sealed partial class AgentTaskReplyService
         // A land child's branch is unreviewed: it never rebases onto or advances the local target.
         if (AgentTaskService.IsLandResolverChild(task))
             cleanupOnly = true;
+        // CARD-2140 Review 90496e19 N-1: a direct slot task has no registered checkout to merge back; land publishes its branch.
+        if (WindowsSlotCheckout.IsDirectSlot(task))
+            return $"branch {task.WorktreeBranch} left for review";
 
         // CARD-0657 D-7 (was CARD-0604 D-15's late sync). A runner task's checkout is prepared
         // BEFORE attribution; merge-back only ever reads a checkout confirmed at the pushed commit,
@@ -3996,7 +3999,9 @@ public sealed partial class AgentTaskReplyService
             // CARD-0657 D-4: a non-Code runner task stores its sync facts without Code's
             // requirement to author a commit; the assessment never changes its status here.
             await RecordRemoteEvidenceAsync(services, task, body, prepared, ct);
+            // CARD-2140 Review 90496e19 N-1: a direct slot's checkout is runner-owned; there is nothing here to probe.
             if (task.Role != AgentTaskRole.Code && task.Workspace == WorkspaceMode.Worktree
+                && !WindowsSlotCheckout.IsDirectSlot(task)
                 && prepared is null && task.DispatchedAt is not null
                 && !string.IsNullOrWhiteSpace(task.WorktreePath))
             {

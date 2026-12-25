@@ -299,6 +299,9 @@ public class AgentTask
     /// <summary>CARD-0824 S1 §3.12 (<c>scripts/antiphon delegate create --cold-workspace</c>). The slot lease also wipes native build output.</summary>
     public bool WorkspaceColdReset { get; set; }
 
+    /// <summary>CARD-2140 S3b-3 (<c>scripts/antiphon delegate create --own-worktree</c>). The task keeps its own checkout, never a desktop slot.</summary>
+    public bool OwnWorktree { get; set; }
+
     /// <summary>Branch a Worktree task merges into. Defaults to the parent's branch; null leaves it for a human.</summary>
     public string? MergeTargetRef { get; set; }
 
