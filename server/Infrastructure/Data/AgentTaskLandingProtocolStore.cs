@@ -42,4 +42,6 @@ public sealed class AgentTaskLandingProtocolStore(AppDbContext db) : IAgentTaskL
             .FirstOrDefaultAsync(ct);
 
     public void Add(AgentTaskLanding operation) => db.AgentTaskLandings.Add(operation);
+
+    public void AddEvent(AgentTaskEvent taskEvent) => db.AgentTaskEvents.Add(taskEvent);
 }
