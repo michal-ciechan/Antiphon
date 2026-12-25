@@ -118,4 +118,16 @@ public class AttentionKindWireTests
         json.ShouldBe("\"WorkspaceSlotTransitionStuck\"", "workspace-slot-transition-stuck-json-name");
         JsonSerializer.Deserialize<AttentionKind>(json, ServerJson).ShouldBe(kind, "workspace-slot-transition-stuck-round-trip");
     }
+
+    [Test]
+    public void Master_ci_failed_keeps_appended_value_77_and_json_name()
+    {
+        // CARD-2736. Appended after RepositoryMaintenanceNeeded = 76.
+        ((int)AttentionKind.MasterCiFailed).ShouldBe(77, "master-ci-failed-wire-value");
+        Enum.GetValues<AttentionKind>().Count(kind => (int)kind == 77).ShouldBe(1, "master-ci-failed-distinct");
+        var json = JsonSerializer.Serialize(AttentionKind.MasterCiFailed, ServerJson);
+        json.ShouldBe("\"MasterCiFailed\"", "master-ci-failed-json-name");
+        JsonSerializer.Deserialize<AttentionKind>(json, ServerJson)
+            .ShouldBe(AttentionKind.MasterCiFailed, "master-ci-failed-round-trip");
+    }
 }
