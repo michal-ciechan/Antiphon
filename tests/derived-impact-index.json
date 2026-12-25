@@ -13055,14 +13055,14 @@
       "reason": "cap",
       "owed": 207,
       "first": [
+        "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
         "AgentTaskServiceIntegrationTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
         "ApiKeyStoreTests",
         "BoardProjectArchiveApiTests",
-        "BoardProjectArchiveTests",
-        "BoardServiceIntegrationTests"
+        "BoardProjectArchiveTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -13072,6 +13072,7 @@
         "AgentTaskCheckInterpreterTests",
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDecisionQuestionIntegrationTests",
+        "AgentTaskLandAdoptionTests",
         "AgentTaskLandApprovalRequestTests",
         "AgentTaskLandStageOutcomeTests",
         "AgentTaskPipelineEndpointTests",
@@ -13160,7 +13161,6 @@
         "DefaultRunnerPinTests",
         "DelegateCheckProbeTests",
         "DelegationCapabilityApiTests",
-        "DelegationCapabilityTests",
         "DelegationReviewAgentRunnerUnitTests",
         "DiagnosisEndpointTests",
         "DiagnosticsBundleServiceTests",
@@ -47687,7 +47687,6 @@
         "AgentSessionServiceIntegrationTests",
         "AgentTaskCardBindingTests",
         "AgentTaskDispatchBaseGuardTests",
-        "AgentTaskLandAdoptionTests",
         "AgentTaskPipelineStatusTests",
         "AgentTaskReplyIntegrationTests",
         "AttentionServiceTests",
@@ -47699,6 +47698,7 @@
         "ChannelOutboundPolicyTests",
         "ChannelOutboundRecoveryTests",
         "ContractSnapshotTests",
+        "DelegationCapabilityTests",
         "LaunchEnvLayersIntegrationTests",
         "OrchestratorWorkspaceWarningUnitTests",
         "PipelineResolutionUnitTests",
@@ -51271,6 +51271,12 @@
         "LandRefRetentionTests",
         "RefProtectionReaderTests",
         "RepositoryMaintenanceTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/RegisteredProjectRootStore.cs",
+      "classes": [
+        "DelegationCapabilityTests"
       ]
     },
     {

@@ -390,6 +390,14 @@ public sealed class DelegationSettings
     /// Directory prefixes a task may run in. A SECURITY BOUNDARY: without it an agent that can
     /// delegate could point a task at any path the server user can read. Empty = only the parent's
     /// own working directory tree is allowed.
+    ///
+    /// <para>CARD-0440: a directory inside the local repository path of a registered, unarchived
+    /// project is also allowed, without an entry here, for every caller except a Delegation
+    /// Capability (whose ExtraAllowedRoots still replace these roots and get no project paths). The
+    /// project path must be a full, existing directory and no link or junction below it may lead
+    /// out; letter case follows the system. The operator accepted the wider access on 2026-12-25:
+    /// any API caller can register a project or change its path, so registering one at any folder
+    /// lets a task credential dispatch there; to keep a folder out, do not leave it registered.</para>
     /// </summary>
     public List<string> AllowedRoots { get; set; } = [];
 

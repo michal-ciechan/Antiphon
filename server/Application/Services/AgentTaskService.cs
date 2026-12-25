@@ -85,6 +85,9 @@ public sealed class AgentTaskService
     // an unconfirmed one and reports the release as unknown.
     private readonly SeatOccupancyState? _seats;
     private readonly IAgentKindIntegrations _kindIntegrations;
+    // CARD-0440. Optional so predating harnesses keep constructing this; absent, no registered
+    // project path is a dispatch root and only AllowedRoots and the caller's own tree count.
+    private readonly IRegisteredProjectRootStore? _projectRoots;
 
     public AgentTaskService(
         IAgentTaskStore store,
@@ -132,8 +135,10 @@ public sealed class AgentTaskService
         // CARD-1470/1467. Optional: absent, the land status has no live memory-floor wait to show.
         LandVerificationWaits? landWaits = null,
         // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
-        IAgentKindIntegrations? kindIntegrations = null)
+        IAgentKindIntegrations? kindIntegrations = null,
+        IRegisteredProjectRootStore? projectRoots = null)
     {
+        _projectRoots = projectRoots;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _landWaits = landWaits;
         _leaseWaiters = leaseWaiters;
@@ -778,11 +783,13 @@ public sealed class AgentTaskService
             // CARD-0398 D2: a capability caller's roots replace AllowedRoots; they are never
             // concatenated with it. First root is Caller.WorkingDirectory (parent-inherit);
             // remaining roots are ExtraAllowedRoots.
+            // CARD-0440: other callers also get registered project paths, never a capability caller.
             IReadOnlyList<string> allowedRoots = caller.CapabilityId is not null
                 ? caller.ExtraAllowedRoots ?? []
                 : _settings.AllowedRoots;
             resolved = await _workspace.ResolveAsync(
-                request.WorkingDirectory, refOnlyParent?.GitWorkingDirectory ?? caller.WorkingDirectory, allowedRoots, ct);
+                request.WorkingDirectory, refOnlyParent?.GitWorkingDirectory ?? caller.WorkingDirectory, allowedRoots, ct,
+                await ProjectRootsForAsync(caller, ct));
         }
         catch (DelegationWorkspaceResolver.RejectedException ex)
         {
@@ -1872,7 +1879,7 @@ public sealed class AgentTaskService
                 if (task.AgentId is not null)
                     throw new ConflictException("SourceLanding cannot use a pinned process.", "verification_source_mode");
                 await _sourceLanding.RequireAuthorizedDirectoryAsync(task.WorkingDirectory, caller.WorkingDirectory,
-                    caller.CapabilityId is not null ? caller.ExtraAllowedRoots ?? [] : _settings.AllowedRoots, ct);
+                    await CallerRootsAsync(caller, ct), ct);
                 await _sourceLanding.RequireUniqueOpenAsync(sourceOperation, ct);
                 task.SourceLandingSha = (await _sourceLanding.RequireSourceAsync(task, ct)).VerifiedSourceSha;
                 await _sourceLanding.RequireSupportAsync(task.RunnerId, ct);
@@ -2583,9 +2590,7 @@ public sealed class AgentTaskService
         CancellationToken ct)
     {
         // CARD-2526. Same not-found oracle as a repair source: a task outside the caller's roots does not exist.
-        IReadOnlyList<string> allowedRoots = caller.CapabilityId is not null
-            ? caller.ExtraAllowedRoots ?? []
-            : _settings.AllowedRoots;
+        var allowedRoots = await CallerRootsAsync(caller, ct);
         var subject = await _store.FindTaskUntrackedAsync(subjectId, ct);
         if (subject is null
             || !IsPathAllowed(subject.RepoPath ?? subject.WorktreePath ?? subject.WorkingDirectory, caller.WorkingDirectory, allowedRoots))
@@ -2611,9 +2616,7 @@ public sealed class AgentTaskService
         Guid? projectId,
         CancellationToken ct)
     {
-        IReadOnlyList<string> allowedRoots = caller.CapabilityId is not null
-            ? caller.ExtraAllowedRoots ?? []
-            : _settings.AllowedRoots;
+        var allowedRoots = await CallerRootsAsync(caller, ct);
         var owner = await _store.FindTaskUntrackedAsync(ownerId, ct);
         if (owner is null)
             throw new ValidationException(nameof(request.RepairSourceTaskId), "Repair source was not found.", "repair_source_not_found");
@@ -2715,6 +2718,24 @@ public sealed class AgentTaskService
         return landings.Any(state.HasPublication);
     }
 
+    /// <summary>
+    /// CARD-0440. Registered, unarchived project paths for a caller without a Delegation Capability;
+    /// null for a capability caller, whose ExtraAllowedRoots replace every other root.
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> ProjectRootsForAsync(Caller caller, CancellationToken ct) =>
+        caller.CapabilityId is not null ? null
+            : _projectRoots is null ? [] : await _projectRoots.ListAsync(ct);
+
+    /// <summary>
+    /// CARD-0440. The roots a later check must honour so a dispatch the resolver admitted through a
+    /// project path is not refused half-way: capability roots alone, or AllowedRoots plus usable project paths.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> CallerRootsAsync(Caller caller, CancellationToken ct) =>
+        caller.CapabilityId is not null
+            ? caller.ExtraAllowedRoots ?? []
+            : [.. _settings.AllowedRoots,
+               .. DelegationWorkspaceResolver.UsableProjectRoots(await ProjectRootsForAsync(caller, ct))];
+
     private static bool IsPathAllowed(string? path, string callerDirectory, IReadOnlyList<string> allowedRoots)
     {
         if (string.IsNullOrWhiteSpace(path)) return false;
@@ -2785,10 +2806,7 @@ public sealed class AgentTaskService
             why = "git tip lookup is unavailable";
         else if (string.IsNullOrWhiteSpace(prior.WorktreeBranch) || string.IsNullOrWhiteSpace(prior.RepoPath))
             why = "the predecessor was never dispatched";
-        else if (!IsPathAllowed(
-            prior.RepoPath,
-            caller.WorkingDirectory,
-            caller.CapabilityId is not null ? caller.ExtraAllowedRoots ?? [] : _settings.AllowedRoots))
+        else if (!IsPathAllowed(prior.RepoPath, caller.WorkingDirectory, await CallerRootsAsync(caller, ct)))
             why = "the predecessor repository is outside this caller's authority";
         else
         {

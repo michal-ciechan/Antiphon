@@ -70,6 +70,57 @@ public partial class DelegationCapabilityTests
     }
 
     [Test]
+    public async Task C0440_capability_create_into_a_registered_project_path_outside_its_roots_is_422()
+    {
+        // The project rule widens only AllowedRoots callers: a capability's ExtraAllowedRoots stay its whole authority.
+        await using var h = await Harness.CreateAsync();
+        var now = DateTime.UtcNow;
+        h.Db.Projects.Add(new Project
+        {
+            Id = Guid.NewGuid(), Name = $"c0440-{Guid.NewGuid():N}", GitRepositoryUrl = "https://example.test/c0440.git",
+            LocalRepositoryPath = h.OutsideRoot, CreatedAt = now, UpdatedAt = now,
+        });
+        await h.Db.SaveChangesAsync();
+        var issued = await h.IssueAsync([h.FirstRoot], name: "codex-c0440");
+        var caller = await h.Tasks.AuthenticateAsync(issued.Token, CancellationToken.None);
+
+        var ex = await Should.ThrowAsync<ValidationException>(
+            () => h.Tasks.CreateAsync(Worker(h.OutsideRoot), caller, CancellationToken.None));
+
+        Detail(ex).ShouldContain("codex-c0440");
+        (await h.Db.AgentTasks.CountAsync(t => t.Goal == "Do the thing.")).ShouldBe(0);
+        // Control: the same registered path admits a caller without a capability.
+        var manual = await h.Tasks.CreateAsync(Worker(h.OutsideRoot), new AgentTaskService.Caller(null, null, string.Empty),
+            CancellationToken.None);
+        (await h.Db.AgentTasks.SingleAsync(t => t.Id == manual.Id)).WorkingDirectory.ShouldBe(Path.GetFullPath(h.OutsideRoot));
+    }
+
+    [Test]
+    public async Task C0440_an_archived_project_path_adds_nothing()
+    {
+        await using var h = await Harness.CreateAsync();
+        var now = DateTime.UtcNow;
+        var project = new Project
+        {
+            Id = Guid.NewGuid(), Name = $"c0440-{Guid.NewGuid():N}", GitRepositoryUrl = "https://example.test/c0440.git",
+            LocalRepositoryPath = h.OutsideRoot, CreatedAt = now, UpdatedAt = now, ArchivedAt = now,
+        };
+        h.Db.Projects.Add(project);
+        await h.Db.SaveChangesAsync();
+        var manualCaller = new AgentTaskService.Caller(null, null, string.Empty);
+
+        var ex = await Should.ThrowAsync<ValidationException>(
+            () => h.Tasks.CreateAsync(Worker(h.OutsideRoot), manualCaller, CancellationToken.None));
+
+        Detail(ex).ShouldContain("outside the allowed roots");
+        Detail(ex).ShouldContain("register an unarchived project");
+        // Control: the same project unarchived admits the path.
+        project.ArchivedAt = null;
+        await h.Db.SaveChangesAsync();
+        await h.Tasks.CreateAsync(Worker(h.OutsideRoot), manualCaller, CancellationToken.None);
+    }
+
+    [Test]
     public async Task capability_create_outside_its_roots_is_422_even_when_AllowedRoots_contains_that_path()
     {
         await using var h = await Harness.CreateAsync(allowedRoots: null);
@@ -476,6 +527,7 @@ public partial class DelegationCapabilityTests
             TimeProvider.System,
             NullLogger<AgentTaskService>.Instance,
             quotaGate: quotaGate,
+            projectRoots: new RegisteredProjectRootStore(db),
             modelAvailability: new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance));
     }
 
