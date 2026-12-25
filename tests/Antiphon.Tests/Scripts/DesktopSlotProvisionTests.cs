@@ -555,6 +555,21 @@ public sealed class DesktopSlotProvisionTests
     }
 
     [Test]
+    public void C2140_Restart_never_resolves_direct_slot_settings()
+    {
+        // Review 853c4dce D-1: a NUL in the root makes Resolve throw (only the supervisor's launch guard turns that into off) ...
+        var nul = SlotDisk("{\"enabled\":true,\"root\":\"x\\u0000y\"}");
+        Should.Throw<ArgumentException>(() => DirectSlotRunnerSettings.Resolve(nul, DirectSlotRunnerSettings.DefaultPath));
+
+        // ... so the CLI (restart-session-runner) must never call it unguarded before it restarts the runner: no reference at all.
+        var cli = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
+        using var pe = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(cli));
+        var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+        metadata.TypeReferences.Select(handle => metadata.GetString(metadata.GetTypeReference(handle).Name))
+            .ShouldNotContain(nameof(DirectSlotRunnerSettings), "restart-session-runner resolves the settings outside the launch guard");
+    }
+
+    [Test]
     public void C2140_Direct_slot_settings_refuse_each_wrong_value()
     {
         // V-5. Every wrong or missing value keeps the runner starting without slots (only Enabled=false) and names the reason.
