@@ -79,6 +79,7 @@
       "server-card-files",
       "server-expectations",
       "server-post-land-mutation",
+      "server-standing-sessions",
       "operator-cli",
       "desktop",
       "server-stack"

@@ -344,6 +344,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj", "server-card-files"),
             ("tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj", "server-expectations"),
             ("tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj", "server-post-land-mutation"),
+            ("tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj", "server-standing-sessions"),
             ("tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj", "operator-cli"),
             ("tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj", "desktop"),
             ("tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj", "server-stack"),
