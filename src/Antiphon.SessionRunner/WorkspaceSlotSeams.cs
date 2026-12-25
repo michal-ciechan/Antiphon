@@ -311,6 +311,45 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
         return new(sawSelf && complete && !Expired(), paths);
     }
 
+    /// <summary>
+    /// CARD-2688. Field 22 of <c>/proc/&lt;pid&gt;/stat</c> (start time in clock ticks since boot). Null when the
+    /// process is gone (absent or exited); empty when it may exist but its start is unknown, including off Linux.
+    /// </summary>
+    internal static string? StartTime(int pid, string procRoot = "/proc")
+    {
+        if (!OperatingSystem.IsLinux() || pid <= 0)
+            return "";
+        try
+        {
+            var stat = File.ReadAllText(Path.Combine(procRoot, pid.ToString(CultureInfo.InvariantCulture), "stat"));
+            var end = stat.LastIndexOf(')');
+            var fields = end < 0 || end + 2 >= stat.Length ? [] : stat[(end + 2)..].Split(' ');
+            if (fields.Length > 0 && fields[0] is "Z" or "X" or "x")
+                return null;
+            return fields.Length > 19 ? fields[19] : "";
+        }
+        catch (Exception ex) when (ex is DirectoryNotFoundException or FileNotFoundException) { return null; }
+        catch (IOException ex) when (LinuxProcFile.EndedDuringRead(ex)) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    /// <summary>
+    /// CARD-2688. True when the text names at least one holder (<c>pid=N</c>, optionally followed by
+    /// <c>start=T</c>) and every named process is gone: absent, exited, or a reused pid whose start differs.
+    /// A live pid without a recorded start is not gone, and off Linux nothing is.
+    /// </summary>
+    internal static bool NamedProcessesGone(string text, string procRoot = "/proc")
+    {
+        var named = System.Text.RegularExpressions.Regex.Matches(text, @"\bpid=(\d+)(?: start=(\d+))?");
+        return OperatingSystem.IsLinux() && named.Count > 0 && named.All(match =>
+        {
+            if (!int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var pid))
+                return false;
+            var start = StartTime(pid, procRoot);
+            return start is null || match.Groups[2].Success && start.Length > 0 && start != match.Groups[2].Value;
+        });
+    }
+
     private static bool Exited(string entry) =>
         ProcEntryExited(() => File.ReadAllText(Path.Combine(entry, "stat")));
 

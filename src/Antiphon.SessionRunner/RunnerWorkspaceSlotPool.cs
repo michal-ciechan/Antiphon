@@ -1297,7 +1297,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var parts = new List<string>();
         if (!scan.Complete)
             parts.Add("scan incomplete");
-        parts.AddRange(scan.Holders.Select(holder => $"pid={holder.Pid} argv0={holder.Argv0} kind={holder.Kind}"));
+        // CARD-2688: the start time tells a later reader whether that pid is still the same process.
+        parts.AddRange(scan.Holders.Select(holder => ProcWorkspaceSlotProcessProbe.StartTime(holder.Pid) is { Length: > 0 } start
+            ? $"pid={holder.Pid} start={start} argv0={holder.Argv0} kind={holder.Kind}"
+            : $"pid={holder.Pid} argv0={holder.Argv0} kind={holder.Kind}"));
         if (!scan.Complete && scan.Observation is { } observation)
         {
             var exit = observation.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none";
@@ -1437,6 +1440,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     throw new IOException("lingering: " + HolderDetail(scan));
             }
 
+            // CARD-2688: one record of this clean's own unlinks, so the other names of an inode it removed may
+            // show the new ctime and link count, across candidates too. A single-file candidate keeps the strict check.
+            var links = new RunnerWorkspaceNoFollowDelete.LinkRemovals();
             foreach (var candidate in inventory)
             {
                 ct.ThrowIfCancellationRequested();
@@ -1448,7 +1454,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                             RequireCustodiedAncestors(candidate.Path);
                             RequireNoHolder();
                             return Task.CompletedTask;
-                        }, expectedLeaf: candidate.Leaf, protectRepositoriesUnder: path, detachBuildOutput: candidate.Trim);
+                        }, expectedLeaf: candidate.Leaf, protectRepositoriesUnder: path, detachBuildOutput: candidate.Trim,
+                        links: links);
                 else
                 {
                     RequireNoHolder();
@@ -2077,40 +2084,48 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 Attention(state, WorkspaceSlotCodes.QuarantineAutoReleased, entry.SlotId, entry.Path, entry.DirId);
         });
 
-    private static bool IsIncompleteScanWithoutPid(string error) =>
-        error.Contains("scan incomplete", StringComparison.Ordinal) && !error.Contains("pid=", StringComparison.Ordinal);
+    // CARD-2688. `gone`: every process the row names has exited since, so the row counts as naming none.
+    private static bool NamesNoLiveProcess(string error, bool gone) =>
+        gone || !error.Contains("pid=", StringComparison.Ordinal);
+
+    private static bool IsIncompleteScanWithoutPid(string error, bool gone = false) =>
+        error.Contains("scan incomplete", StringComparison.Ordinal) && NamesNoLiveProcess(error, gone);
 
     // CARD-2403/2440. Only incomplete scans and clean refusals naming no process qualify.
-    private static bool IsRecheckableReset(string cls, string reason, string error) =>
+    // CARD-2688. Once every named holder is gone, a lingering refusal qualifies too.
+    private static bool IsRecheckableReset(string cls, string reason, string error, bool gone = false) =>
         cls == "filesystem" && reason == "reset"
-        && (IsIncompleteScanWithoutPid(error) || IsCleanRefusal(error));
+        && (IsIncompleteScanWithoutPid(error, gone) || IsCleanRefusal(error, gone)
+            || gone && error.StartsWith("lingering: ", StringComparison.Ordinal));
 
     // CARD-2440. `clean: <reason>: <path>` from CleanSlotAsync, naming no process.
-    private static bool IsCleanRefusal(string error) =>
-        error.StartsWith("clean: ", StringComparison.Ordinal) && !error.Contains("pid=", StringComparison.Ordinal);
+    private static bool IsCleanRefusal(string error, bool gone = false) =>
+        error.StartsWith("clean: ", StringComparison.Ordinal) && NamesNoLiveProcess(error, gone);
 
     // CARD-2440 (b). A cold reset quarantines a Free slot only after PreflightFreeAsync passed, so a clean refusal
     // leaves ignored output and no task. The recheck proves custody again before any removal; the row grants nothing.
-    private static bool IsColdResetCleanRefusal(QuarantinedDirectoryRecord entry) =>
+    private static bool IsColdResetCleanRefusal(QuarantinedDirectoryRecord entry, bool gone) =>
         entry.Class == "filesystem" && entry.Reason == "cold-reset" && entry.SettledLeaseGeneration is null
-        && IsCleanRefusal(entry.Error);
+        && IsCleanRefusal(entry.Error, gone);
 
     internal static bool IsAutoRecheckable(QuarantinedDirectoryRecord entry)
     {
         if (!entry.IsOpen)
             return false;
-        if (IsColdResetCleanRefusal(entry))
+        // CARD-2688. Read once. The recheck that follows still scans holders and proves custody before any removal.
+        var gone = ProcWorkspaceSlotProcessProbe.NamedProcessesGone(entry.Error);
+        if (IsColdResetCleanRefusal(entry, gone))
             return true;
         if (!entry.TaskId.HasValue || entry.SettledLeaseGeneration is <= 0)
             return false;
 
         // CARD-2627. Recovery may have abandoned an interrupted lease on an incomplete scan.
         if (entry.Class == "custody" && entry.Reason == "lingering")
-            return entry.SettledLeaseGeneration.HasValue || IsIncompleteScanWithoutPid(entry.Error);
+            return entry.SettledLeaseGeneration.HasValue || IsIncompleteScanWithoutPid(entry.Error, gone);
 
         // CARD-2624. A lease-time reset can fail after the new task picked the slot but before
         // it received a lease stamp. Prove the abandoned directory independently of the live task.
-        return IsRecheckableReset(entry.Class, entry.Reason, entry.Error)
+        return IsRecheckableReset(entry.Class, entry.Reason, entry.Error, gone)
             && (entry.SettledLeaseGeneration.HasValue || !entry.Error.StartsWith("residue:", StringComparison.Ordinal));
     }
 
@@ -2364,8 +2379,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 proof = new(owned.AdminDir, adminLeaf, pointer, adminEntries);
             }
             PhaseCut?.Invoke(quarantine is null ? "after-idle-retirement-inventory" : "before-quarantine-removal");
+            // CARD-2688: the other names of an inode this delete removed may show the new ctime and link count.
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.Path, treeLeaf.Identity, entries, null, null, ct,
                 allowLinks: true, metadataOnly: true, expectedLeaf: treeLeaf, protectRepositoriesUnder: owned.Path,
+                links: new RunnerWorkspaceNoFollowDelete.LinkRemovals(),
                 beforeDisposition: async token =>
                 {
                     if (ProveOwnership(slot, requireLease).Owned != owned
