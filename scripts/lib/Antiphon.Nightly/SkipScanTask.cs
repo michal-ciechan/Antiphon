@@ -154,6 +154,19 @@ namespace Antiphon.Nightly
         /// <summary>Get-NightlyExpectedSkipReasonGaps over Get-NightlyReachableSkipTexts' compiled path.</summary>
         private string[] ScanReasonGaps()
         {
+            // Every roster class's files, read ahead together before the walks parse them one by one.
+            var starts = new List<string>();
+            for (var i = 0; i < _tests.Length; i++)
+            {
+                if (!PsEquals(_platforms[i], _platform)) continue;
+                var identity = _tests[i] ?? "";
+                var methodDot = identity.LastIndexOf(".", StringComparison.CurrentCulture);
+                if (methodDot < 1) continue;
+                var head = identity.Substring(0, methodDot);
+                var classDot = head.LastIndexOf(".", StringComparison.CurrentCulture);
+                if (classDot >= 1) starts.Add(head.Substring(classDot + 1));
+            }
+            _index?.PrefetchClasses(starts);
             var gaps = new List<string>();
             for (var i = 0; i < _tests.Length; i++)
             {

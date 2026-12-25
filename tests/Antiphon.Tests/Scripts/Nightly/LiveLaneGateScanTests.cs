@@ -71,8 +71,38 @@ public sealed class LiveLaneGateScanTests
         scan.Gates.Single().Shapes.ShouldBe([HeadedFlag]);
     }
 
-    // Split the name so that the repository scan does not inspect the fixture templates.
+    [Test]
+    public void Scan_reads_only_project_files_that_can_hold_a_gate_in_project_order()
+    {
+        using var fixture = NightlyFixture.Create("live-lane-prefilter");
+        void Write(string relative, string text)
+        {
+            var path = fixture.PathOf(relative.Split('/'));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+        }
+        string Gate(string name) => "namespace Scratch;\n" + ExplicitAttribute + "\npublic class " + name + "\n{\n    [Test]\n    public void Run() { }\n}\n";
+        Write("tests/Antiphon.Herdr.Tests/HerdrGate.cs", Gate("HerdrGate"));
+        Write("tests/Antiphon.Tests/Live/TestsGate.cs", Gate("TestsGate"));
+        Write("tests/Antiphon.Tests/Plain.cs", "namespace Scratch;\n// explicit only in a comment\npublic class Plain\n{\n    [Test]\n    public void Run() { }\n}\n");
+        // Build output and ignored folders are never scanned; neither is a project the scan does not list.
+        Write("tests/Antiphon.Tests/bin/Debug/BinCopy.cs", Gate("BinCopy"));
+        Write("tests/Antiphon.Tests/obj/ObjCopy.cs", Gate("ObjCopy"));
+        Write("tests/Antiphon.Tests/bin-verify/BinVerifyCopy.cs", Gate("BinVerifyCopy"));
+        Write("tests/Antiphon.Tests/.gitignore", "Ignored/\n");
+        Write("tests/Antiphon.Tests/Ignored/IgnoredGate.cs", Gate("IgnoredGate"));
+        Write("tests/Unlisted.Tests/UnlistedGate.cs", Gate("UnlistedGate"));
+
+        var scan = LiveLaneGateScan.Scan(fixture.Root);
+
+        scan.Unresolved.ShouldBe(0);
+        scan.Gates.Select(gate => gate.Project + "|" + gate.Class).ShouldBe(["Antiphon.Tests|TestsGate", "Antiphon.Herdr.Tests|HerdrGate"]);
+        scan.Gates.ShouldAllBe(gate => gate.Shapes.SequenceEqual(new[] { "Explicit" }));
+    }
+
+    // Split the names so that the repository scan does not inspect the fixture templates.
     private const string HeadedFlag = "ANTIPHON_" + "HEADED_TESTS";
+    private const string ExplicitAttribute = "[" + "Explicit]";
 
     private static LiveLaneGateScanResult ScanHeadedGateCases(string methods)
     {

@@ -8,15 +8,19 @@
 //   - char -eq ignores case ('n' also matches 'N' in a string escape);
 //   - -match / -notmatch is a RegexOptions.IgnoreCase regex;
 //   - .StartsWith(string) is the current culture, as PowerShell's method call is.
-// Files are parsed lazily, in the order the walk asks for their classes, as the PowerShell index does: the
-// order of a method's records (and so which targets a budget keeps) depends on that order. One instance lives
-// as long as the PowerShell index did ($script:NightlyCsMethodIndex, once per repository root per script run).
+// The class-to-file map comes from one git grep over tests/ (scripts/lib/SourceGrep.cs) for ClassRx's declarations,
+// so mapping opens no file: reading all of tests/ (about 4,400 files) for it cost about two minutes of Defender
+// first-open scans on a cold checkout. A class's files are in git's path order. Files are parsed lazily, in the
+// order the walk asks for their classes: the order of a method's records (and so which targets a budget keeps)
+// depends on that order. One instance lives as long as the PowerShell index did ($script:NightlyCsMethodIndex,
+// once per repository root per script run).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using Antiphon.SourceSearch;
 
 namespace Antiphon.Nightly
 {
@@ -43,6 +47,9 @@ namespace Antiphon.Nightly
     {
         private const string Modifiers = "public|private|internal|protected|static|async|override|virtual|sealed|new|unsafe|partial|extern|required|file";
         private static readonly Regex ClassRx = new Regex(@"\b(?:class|struct|record)\s+([A-Za-z_][A-Za-z0-9_]*)\b");
+        // ClassRx for git grep -w -o: an extended regular expression on one line, word-bounded by the -w option.
+        private const string ClassDeclaration = "(class|struct|record)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*";
+        private static readonly char[] DeclarationSpace = { ' ', '\t', '\v', '\f' };
         private static readonly Regex NamespaceRx = new Regex(@"\bnamespace\s+([A-Za-z_][A-Za-z0-9_\.]*)");
         private static readonly Regex MethodRx = new Regex(@"(?m)^[ \t]*(?:\[[^\]]*\][ \t\r\n]*)*(?:(?:" + Modifiers + @")[ \t]+)+", RegexOptions.Compiled);
         private static readonly Regex MethodNameRx = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.IgnoreCase);
@@ -72,41 +79,22 @@ namespace Antiphon.Nightly
 
         private static bool IsIdentChar(char c) => char.IsLetterOrDigit(c) || c == '_';
 
-        /// <summary>Update-NightlyCsClassFiles.</summary>
+        /// <summary>Update-NightlyCsClassFiles: every class, struct or record name declared in tests/**/*.cs and its files.</summary>
         public void MapClassFiles()
         {
             if (_mapped) return;
             if (Directory.Exists(_testsRoot))
             {
-                var pending = new Stack<string>();
-                pending.Push(_testsRoot);
-                while (pending.Count > 0)
+                foreach (var declaration in SourceGrep.Matches("git", _testsRoot, SourceGrep.CSharpFiles, ClassDeclaration, wordBounded: true))
                 {
-                    var dir = pending.Pop();
-                    var name = Path.GetFileName(dir);
-                    if (PsEquals(name, "bin", true) || PsEquals(name, "obj", true) || name.StartsWith("bin-", StringComparison.Ordinal)) continue;
-                    foreach (var sub in Directory.EnumerateDirectories(dir)) pending.Push(sub);
-                    foreach (var file in Directory.EnumerateFiles(dir, "*.cs"))
+                    var match = declaration.Value;
+                    var className = match.Substring(match.LastIndexOfAny(DeclarationSpace) + 1);
+                    if (!_classFiles.TryGetValue(className, out var files))
                     {
-                        var text = NightlyTestSources.ReadText(file);
-                        // Kept with the text, as ImportFile's parse is.
-                        if (!ClassNamesByText.TryGetValue(text, out var names))
-                        {
-                            var found = new List<string>();
-                            foreach (Match match in ClassRx.Matches(text)) found.Add(match.Groups[1].Value);
-                            names = found.ToArray();
-                            ClassNamesByText.AddOrUpdate(text, names);
-                        }
-                        foreach (var className in names)
-                        {
-                            if (!_classFiles.TryGetValue(className, out var files))
-                            {
-                                files = new List<string>();
-                                _classFiles[className] = files;
-                            }
-                            if (!files.Contains(file)) files.Add(file);
-                        }
+                        files = new List<string>();
+                        _classFiles[className] = files;
                     }
+                    if (!files.Contains(declaration.Key)) files.Add(declaration.Key);
                 }
             }
             _mapped = true;
@@ -314,6 +302,42 @@ namespace Antiphon.Nightly
             public int End;
         }
 
+        /// <summary>
+        /// Reads ahead the files not parsed yet of every listed class name, so the GetMethods calls that follow parse from
+        /// NightlyTestSources' cache. Nothing is parsed or recorded here: the records and their order are unchanged.
+        /// </summary>
+        public void PrefetchClasses(IEnumerable<string> classNames)
+        {
+            MapClassFiles();
+            var files = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in classNames)
+            {
+                if (name == null || !_classFiles.TryGetValue(name, out var list)) continue;
+                foreach (var file in list)
+                    if (seen.Add(file)) files.Add(file);
+            }
+            Prefetch(files);
+        }
+
+        // Reads files that are not parsed yet into NightlyTestSources' cache, SourceGrep.ReadWidth at a time, so the serial
+        // ImportFile after it (whose order decides the order of the records) does not wait out one Defender first-open scan
+        // per file: the reason walk parses about 420 files, and one name can have many (World: about 120). A read that fails
+        // here is left to ImportFile, which reads the file again and reports it.
+        private void Prefetch(List<string> files)
+        {
+            var pending = new List<string>();
+            foreach (var file in files)
+                if (!_parsed.Contains(file)) pending.Add(file);
+            if (pending.Count < 2) return;
+            SourceGrep.ForEach(pending.Count, i =>
+            {
+                try { NightlyTestSources.ReadText(pending[i]); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            });
+        }
+
         /// <summary>Import-NightlyCsFileMethods.</summary>
         public void ImportFile(string path)
         {
@@ -339,9 +363,6 @@ namespace Antiphon.Nightly
                 list.Add(record);
             }
         }
-
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, string[]> ClassNamesByText =
-            new System.Runtime.CompilerServices.ConditionalWeakTable<string, string[]>();
 
         private sealed class ParsedFile
         {
@@ -526,6 +547,7 @@ namespace Antiphon.Nightly
             MapClassFiles();
             if (_classFiles.TryGetValue(className, out var files))
             {
+                Prefetch(files);
                 foreach (var file in files.ToArray()) ImportFile(file);
             }
             if (!_methods.TryGetValue(className + "." + methodName, out var list)) return NoMethods;
@@ -648,7 +670,19 @@ namespace Antiphon.Nightly
                 if (!visited.Add(visit)) continue;
                 texts.AddRange(SkipLiterals(current.Text, fold));
                 if (item.Depth >= 3) continue;
-                foreach (var call in Calls(current.BodyMask))
+                var calls = Calls(current.BodyMask);
+                // The classes this method can still follow calls into, read ahead together.
+                var targetClasses = new List<string>();
+                foreach (var call in calls)
+                {
+                    var sameClass = string.IsNullOrWhiteSpace(call.Qualifier);
+                    var gate = PsEquals(call.Name, "Resolve", false) || PsEquals(call.Name, "CreateAsync", false)
+                        || call.Name.StartsWith("Require", StringComparison.CurrentCulture);
+                    if (sameClass ? followedSame < 24 : gate ? followedGate < 12 : followedOther < 12)
+                        targetClasses.Add(sameClass ? current.Class : call.Qualifier);
+                }
+                PrefetchClasses(targetClasses);
+                foreach (var call in calls)
                 {
                     var callName = call.Name;
                     var sameClass = string.IsNullOrWhiteSpace(call.Qualifier);

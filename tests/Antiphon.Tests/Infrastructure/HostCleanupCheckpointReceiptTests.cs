@@ -112,11 +112,15 @@ public sealed class HostCleanupCheckpointReceiptTests
             using var source = new CancellationTokenSource();
             var stream = new BlockedReceiptStream();
             f.Io.StreamFactory = () => stream;
-            var read = Task.Run(() => ReceiptJson.Read<RunState>(f.Context, f.StatePath, RunStateStore.Json, source.Token));
+            // Neither the read nor the wait for it may need a thread-pool worker: in a busy test host the pool can stay
+            // saturated for seconds, while the timeout of a WaitAsync fires on time. The read runs on a thread of its own,
+            // and the blocking Wait below is released by the reading thread itself.
+            var read = Task.Factory.StartNew(() => ReceiptJson.Read<RunState>(f.Context, f.StatePath, RunStateStore.Json, source.Token),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             var variant = cancel ? "cancellation" : "deadline";
             try
             {
-                await stream.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                stream.Entered.Task.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue(label + variant + ":read-entered");
                 if (cancel) source.Cancel(); else f.Files.Clock.Advance(CheckpointFileReader.StallDeadline);
                 await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(2)));
                 read.IsCompleted.ShouldBeTrue(label + variant + ":completed-before-release");
