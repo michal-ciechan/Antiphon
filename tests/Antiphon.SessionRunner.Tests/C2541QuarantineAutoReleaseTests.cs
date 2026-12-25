@@ -400,25 +400,53 @@ public sealed class C2541QuarantineAutoReleaseTests
         AssertLeased(pool, b);
     }
 
+    // CARD-2688. A row naming a live holder is never rechecked. Once every named holder is gone the normal
+    // automatic release rechecks it with all its checks. complete=true is the ws-16-d14 shape
+    // (`lingering: pid=2554 argv0=find`); off Linux no holder is proven gone.
     [Test]
-    public async Task Unsettled_reset_row_naming_a_pid_is_never_rechecked(CancellationToken ct)
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    public async Task Unsettled_reset_row_naming_a_pid_is_rechecked_only_once_it_is_gone(bool alive, bool complete,
+        CancellationToken ct)
     {
         using var scratch = Create();
-        var scans = new ResetScan();
+        var scans = new ResetScan
+        {
+            HolderPid = alive ? Environment.ProcessId : OperatingSystem.IsLinux() ? ExitedPid() : 4242,
+            Complete = complete,
+        };
         using var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         var b = await QuarantineDuringLeaseAsync(scratch, pool, scans, a, true, ct);
+        if (OperatingSystem.IsLinux())
+            pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("pid=" + scans.HolderPid);
 
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
 
         AssertLeased(pool, b);
         var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
-        row.IsOpen.ShouldBeTrue();
-        Directory.Exists(a.Path).ShouldBeTrue();
-        row.Error.ShouldContain("pid=4242");
-        row.LastAutoCheckAt.ShouldBeNull();
-        row.Outcome.ShouldBeNull();
+        if (alive || !OperatingSystem.IsLinux())
+        {
+            row.IsOpen.ShouldBeTrue();
+            Directory.Exists(a.Path).ShouldBeTrue();
+            row.Error.ShouldContain("pid=");
+            row.LastAutoCheckAt.ShouldBeNull();
+            row.Outcome.ShouldBeNull();
+            return;
+        }
+        row.Outcome.ShouldBe("removed: automatic settled-task recheck");
+        row.Disposition.ShouldBe("Pushed");
+        row.IsOpen.ShouldBeFalse();
+        Directory.Exists(a.Path).ShouldBeFalse();
+    }
+
+    private static int ExitedPid()
+    {
+        using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("true") { UseShellExecute = false })!;
+        child.WaitForExit();
+        return child.Id;
     }
 
     private static PhoneHomeWorkspaceSlotSettings Bind(Dictionary<string, string?> values)
@@ -477,7 +505,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         var row = AssertReset(pool, a.Path, TaskB);
         row.SettledLeaseGeneration.ShouldBeNull();
         if (OperatingSystem.IsLinux())
-            row.Error.ShouldContain("scan incomplete");
+            row.Error.ShouldContain(scans.Complete ? "lingering: pid=" : "scan incomplete");
         row.Error.Contains("pid=", StringComparison.Ordinal).ShouldBe(namedHolder);
         b.Path.ShouldNotBe(a.Path);
         AssertLeased(pool, b);
@@ -573,12 +601,14 @@ public sealed class C2541QuarantineAutoReleaseTests
         private string? _path;
         private int _calls;
         private bool _namedHolder;
+        public int HolderPid { get; init; } = 4242;
+        public bool Complete { get; init; }
 
         public void Arm(string path, bool namedHolder) => (_path, _calls, _namedHolder) = (path, 0, namedHolder);
         public void Clear() => _path = null;
 
         public HolderScan Scan(string path) => path == _path && ++_calls > 1
-            ? new(false, _namedHolder ? [new WorkspaceSlotHolder(4242, "fixture", "cwd")] : [])
+            ? new(Complete, _namedHolder ? [new WorkspaceSlotHolder(HolderPid, "fixture", "cwd")] : [])
             : new(true, []);
 
         public IReadOnlyList<WorkspaceSlotHolder> Holders(string path) => Scan(path).Holders;
