@@ -27799,9 +27799,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 59,
+      "classes": 60,
       "reason": "cap",
-      "owed": 34,
+      "owed": 35,
       "first": [
         "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
@@ -27824,6 +27824,7 @@
         "DelegateCheckProbeTests",
         "DevAspireTests",
         "DindRunnerContractTests",
+        "EvidenceFolderGitContractTests",
         "FlowApiTests",
         "GitDiffSpikeTests",
         "GitServiceTests",
@@ -62606,6 +62607,13 @@
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests",
         "WorktreeResidueSweepTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Core/TestHelpers/ScratchGitSettings.cs",
+      "classes": [
+        "EvidenceFolderGitContractTests",
+        "ShellFixtureLineEndingContractTests"
       ]
     },
     {
