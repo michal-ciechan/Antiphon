@@ -146,12 +146,14 @@ public sealed partial class PhoneHomeRollingRunnerTests
         saved.Created.ShouldContain("selected=server2-temp");
 
         await world.StampDesktopWorktreeAsync(created.Id);
-        for (var tick = 1; tick <= 5 && world.PeerB.Launches.Count == 0; tick++)
+        for (var tick = 1; tick <= 5 && !world.PeerB.FirstLaunch.IsCompleted; tick++)
         {
             await world.TickAsync();
             await world.WaitForLaunchesAsync(TimeSpan.FromSeconds(3));
         }
 
+        // CARD-2737: the dispatch tick only enqueues the launch; wait for the frame itself, not for a tick count.
+        await world.PeerB.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60));
         world.PeerB.Launches.Count.ShouldBe(1, await world.DiagnoseAsync(created.Id));
         world.PeerA.Launches.Count.ShouldBe(0);
         var launched = await world.ReadTaskAsync(created.Id);

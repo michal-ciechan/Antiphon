@@ -29,9 +29,11 @@ public sealed class ShellFixtureLineEndingContractTests
 
         using var scratch = new ScratchRepository();
         await scratch.Initialize();
-        // CARD-2737: the shared scratch setting reaches the throwaway repository and never the real checkout.
+        // CARD-2737: the shared scratch setting reaches the throwaway repository. The refusal aims at a path
+        // that is never created, outside temp and /dev/shm, so a broken guard still writes nothing.
         File.ReadAllText(Path.Combine(scratch.Root, ".git", "config")).ShouldEndWith(ScratchGitSettings.ConfigText);
-        Should.Throw<InvalidOperationException>(() => ScratchGitSettings.Apply(root));
+        Should.Throw<InvalidOperationException>(() => ScratchGitSettings.Apply(
+            Path.Combine(root, "c2737-not-scratch-" + Guid.NewGuid())));
         var cases = new (string Name, string Attributes, string? Problem)[]
         {
             ("healthy", RequiredRule + "\n", null),
