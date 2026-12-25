@@ -650,7 +650,8 @@ public class AgentTaskServiceIntegrationTests
                 NewRequest("do the remaining epics") with { AutoContinue = true },
                 ManualCaller(workspace.Path),
                 CancellationToken.None));
-        ex.Code.ShouldBe("auto_continue_needs_authority");
+        ex.Code.ShouldBe("auto_continue_not_available");
+        ex.Errors["AutoContinue"].Single().ShouldContain("Omit autoContinue");
     }
 
     [Test]
