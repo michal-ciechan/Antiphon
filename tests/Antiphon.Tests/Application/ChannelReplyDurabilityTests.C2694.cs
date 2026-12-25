@@ -42,6 +42,31 @@ public partial class ChannelReplyDurabilityTests
         await C0374DrainAsync(h);
     }
 
+    /// <summary>
+    /// The relaunch's continue, as <c>EnqueueResumeContinueAsync</c> sends it: a System-origin
+    /// WhenIdle row through the real queue; the fake agent answers the typed prompt.
+    /// </summary>
+    private static async Task C2694ContinueAsync(BridgeQueueHarness h, string answer)
+    {
+        string? typed = null;
+        h.Adapter.OnSubmitted = async submitted =>
+        {
+            typed = submitted;
+            var seq = await h.CurrentTranscriptMaxSequenceAsync();
+            await h.Runtime.PersistTranscriptAsync(h.SessionId,
+            [
+                C2694Event(h, seq + 1, TranscriptKinds.UserPrompt, "user", submitted),
+                C2694Event(h, seq + 2, TranscriptKinds.AssistantText, "assistant", answer),
+                C2694Event(h, seq + 3, TranscriptKinds.TurnEnd, "assistant", null, TranscriptKinds.StopReasons.EndTurn),
+            ]);
+        };
+        await h.Queue.EnqueueAsync(h.SessionId, C2694ContinuePrompt(h), MessageSendMode.WhenIdle,
+            CancellationToken.None, origin: QueuedMessageOrigin.System);
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+        typed.ShouldBe(C2694ContinuePrompt(h), "precondition: the queue typed the continue prompt");
+        await C0374DrainAsync(h);
+    }
+
     [Test]
     [Arguments("answer")]
     [Arguments("old-turn-ends")]
@@ -88,7 +113,7 @@ public partial class ChannelReplyDurabilityTests
             await C2694TurnAsync(h, "what's the weather like", "Sunny all afternoon.");
         }
 
-        await C2694TurnAsync(h, C2694ContinuePrompt(h), C2694Answer);
+        await C2694ContinueAsync(h, C2694Answer);
         await Restarted(h).OnTurnEndAsync(h.SessionId, CancellationToken.None);
         await h.DrainOutboundAsync();
 
