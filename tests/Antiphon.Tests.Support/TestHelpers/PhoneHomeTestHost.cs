@@ -452,6 +452,11 @@ internal sealed class PhoneHomeScriptedPeer : IAsyncDisposable
 
     public List<PhoneHomeFrame> Incoming { get; } = [];
     public List<PhoneHomeFrame> Launches { get; } = [];
+
+    /// <summary>CARD-2737: the first launch request this peer receives. The dispatcher enqueues a launch after its
+    /// committed claim and the launch queue sends it on its own thread, so a tick can return before it arrives.</summary>
+    public Task<PhoneHomeFrame> FirstLaunch => _firstLaunch.Task;
+    private readonly TaskCompletionSource<PhoneHomeFrame> _firstLaunch = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public List<PhoneHomeFrame> Inputs { get; } = [];
     public List<RunnerRetireRequest> Retires { get; } = [];
     public bool AutoReply { get; set; } = true;
@@ -572,7 +577,10 @@ internal sealed class PhoneHomeScriptedPeer : IAsyncDisposable
                 if (frame.Kind != PhoneHomeFrameKind.Request)
                     continue;
                 if (frame.Operation is PhoneHomeOperation.Launch or PhoneHomeOperation.LaunchPlatformConstrained)
+                {
                     Launches.Add(frame);
+                    _firstLaunch.TrySetResult(frame);
+                }
                 if (frame.Operation == PhoneHomeOperation.Input)
                     Inputs.Add(frame);
                 if (frame.Operation == PhoneHomeOperation.Retire && frame.Payload is { } retirement)

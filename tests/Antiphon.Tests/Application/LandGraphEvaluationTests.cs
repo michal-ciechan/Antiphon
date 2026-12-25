@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Antiphon.LandGraphAudit;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -594,8 +595,8 @@ public sealed partial class LandGraphEvaluationTests
             using var process = Process.Start(psi)!;
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
-            // Above the Windows two-pass ceiling (120s + 120s + copy + startup).
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(360));
+            // Past the tool ceiling, so this wait does not end a pass the tool still allows.
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(EvaluationBudget.ToolCeilingSeconds + 30));
             try
             {
                 await process.WaitForExitAsync(cts.Token);

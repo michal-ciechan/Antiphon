@@ -2992,19 +2992,23 @@ real evaluation under the checking host's SDK before accepting, even when the re
 SDK matches that host. This catches docs reached by SDK imports, items or globs, without
 rewriting any approval records. Updating the record still requires successful real
 evaluation and records the SDK used. The evaluator does not restore and does not run a
-target. It evaluates each solution pass on its own clock: twice the loaded Linux pass p95
-measured on server2 at `8004259c` (22.328 s to the first `not-built` line under 8 CPU
-burners, so 45 s), and on Windows at least the 120 s one-pass floor from qualification
+target. It evaluates each solution pass on its own clock: twice the loaded Linux pass
+measured by task `359ea86b` on server2 at load 55-68 on 2026-12-25 (43.7 s, so 88 s),
+and on Windows at least the 120 s one-pass floor from qualification
 `28bbb58e`, which finished a pass and then refused because both passes and the canary copy
 shared one 120 s wait. That Windows 120 s floor is provisional until a Windows pass
-duration is recorded. Every finished phase prints `timing: Antiphon.sln <phase> elapsed <s> s of <budget> s`,
+duration is recorded. The 2026-10-29 sample at `8004259c` (22.328 s, 45 s) is the prior
+Linux pass budget. Every finished phase prints `timing: Antiphon.sln <phase> elapsed <s> s of <budget> s`,
 and a timeout prints `exceeded <budget> s (elapsed <s> s)` (CARD-2498), so a Windows `--check` log records
-the pass duration that floor is waiting for. The canary uses a byte copy. Its 77 s Linux budget is twice the
-copy-phase p95 rounded up. Debug task `9695a5d3` measured the copy inside `--check`
+the pass duration that floor is waiting for. The canary uses a byte copy. Its Linux budget is twice the
+copy-phase p95 rounded up. That copy clock is `EvaluationBudget.MeasuredLinuxCopyP95Milliseconds`;
+it does not follow the pass constant. On 2026-12-25 one copy stopped at 79.0 s of the 77 s
+budget, so the p95 is 79,000 ms and the budget is 158 s (one observation, provisional).
+Debug task `9695a5d3` measured the copy inside `--check`
 on server2 at `77ba2e55` on 2026-11-26, with one-minute start loads of 19.62 to 68.19.
 Of 21 samples, 20 completed and one hit the 90 s diagnostic cutoff. Counting that
-timeout above the completed copies, nearest-rank p95 was 38,305 ms. The earlier
-2026-11-19 measurement at `42d7af1f` had 20 completions, p50 2,315 ms and p95 3,751 ms,
+timeout above the completed copies, nearest-rank p95 was 38,305 ms, which gave the prior 77 s.
+The earlier 2026-11-19 measurement at `42d7af1f` had 20 completions, p50 2,315 ms and p95 3,751 ms,
 which gave the 8 s deadline. The 2026-10-29 samples 1957 ms, 2253 ms and 2249 ms
 remain the Windows multiplier base in `EvaluationBudget.MeasuredCopyP95Milliseconds`.
 The Windows copy budget is PROVISIONAL with three native

@@ -29,6 +29,11 @@ public sealed class ShellFixtureLineEndingContractTests
 
         using var scratch = new ScratchRepository();
         await scratch.Initialize();
+        // CARD-2737: the shared scratch setting reaches the throwaway repository. The refusal aims at a path
+        // that is never created, outside temp and /dev/shm, so a broken guard still writes nothing.
+        File.ReadAllText(Path.Combine(scratch.Root, ".git", "config")).ShouldEndWith(ScratchGitSettings.ConfigText);
+        Should.Throw<InvalidOperationException>(() => ScratchGitSettings.Apply(
+            Path.Combine(root, "c2737-not-scratch-" + Guid.NewGuid())));
         var cases = new (string Name, string Attributes, string? Problem)[]
         {
             ("healthy", RequiredRule + "\n", null),
@@ -182,13 +187,15 @@ public sealed class ShellFixtureLineEndingContractTests
 
     private sealed class ScratchRepository : IDisposable
     {
-        public string Root { get; } = Directory.CreateTempSubdirectory("c1210-shell-").FullName;
+        // CARD-2737: in memory where it exists, with the shared scratch git settings (no fsync, gc or maintenance).
+        public string Root { get; } = ScratchGitSettings.CreateDirectory("c1210-shell-");
 
         public async Task Initialize()
         {
             await Git(Root, "init", "--quiet");
             await Git(Root, "config", "core.safecrlf", "false");
             await Git(Root, "config", "core.hooksPath", Path.Combine(Root, "no-hooks"));
+            ScratchGitSettings.Apply(Root);
         }
 
         public void Dispose()

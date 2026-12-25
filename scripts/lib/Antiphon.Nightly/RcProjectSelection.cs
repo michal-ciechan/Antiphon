@@ -358,11 +358,13 @@ namespace Antiphon.Nightly
                                 inputs.Add(target);
                                 continue;
                             }
-                            // MSBuild takes square brackets literally. Its simple globs match conservatively across directories, in
-                            // bounded time; the expression is anchored and case-sensitive, so only the sorted range of paths that
-                            // start with the glob's literal prefix can match.
+                            // MSBuild takes square brackets literally. Its simple globs match conservatively across directories; the
+                            // expression is anchored and case-sensitive, so only the sorted range of paths that start with the glob's
+                            // literal prefix can match. CARD-2737: the non-backtracking engine matches in time linear in the path, so
+                            // no glob can run away. The former 100 ms wall-clock limit per match guarded only that, and on a busy host
+                            // a descheduled thread or a GC pause alone exceeded it ("glob-timeout" in LiveLaneFingerprintInvariantTests).
                             var pattern = new Regex("^" + Regex.Escape(target).Replace("\\*", ".*").Replace("\\?", ".") + "$",
-                                RegexOptions.CultureInvariant | RegexOptions.Singleline, TimeSpan.FromMilliseconds(100));
+                                RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.NonBacktracking);
                             if (sortedPaths == null)
                             {
                                 sortedPaths = graph.Paths.ToArray();
@@ -371,12 +373,8 @@ namespace Antiphon.Nightly
                             var prefix = target.Substring(0, wild);
                             var at = Array.BinarySearch(sortedPaths, prefix, StringComparer.Ordinal);
                             if (at < 0) at = ~at;
-                            try
-                            {
-                                for (; at < sortedPaths.Length && sortedPaths[at].StartsWith(prefix, StringComparison.Ordinal); at++)
-                                    if (pattern.IsMatch(sortedPaths[at])) inputs.Add(sortedPaths[at]);
-                            }
-                            catch (RegexMatchTimeoutException) { throw new GraphFault("glob-timeout:" + include); }
+                            for (; at < sortedPaths.Length && sortedPaths[at].StartsWith(prefix, StringComparison.Ordinal); at++)
+                                if (pattern.IsMatch(sortedPaths[at])) inputs.Add(sortedPaths[at]);
                         }
                     }
                     catch (Exception e) when (!(e is OutOfMemoryException)) { reasons.Add("graph:" + input + ":" + e.Message); }

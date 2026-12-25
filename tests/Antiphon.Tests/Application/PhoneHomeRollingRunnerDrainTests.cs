@@ -206,12 +206,14 @@ public sealed partial class PhoneHomeRollingRunnerTests
             JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceMirrorResponse(oldPath), PhoneHomeFraming.Json)));
         await world.WaitPrepAsync();
 
-        for (var tick = 0; tick < 6 && world.PeerB.Launches.Count == 0; tick++)
+        for (var tick = 0; tick < 6 && !world.PeerB.FirstLaunch.IsCompleted; tick++)
         {
             await world.TickAsync();
             await world.WaitPrepAsync();
         }
 
+        // CARD-2737: the dispatch tick only enqueues the launch; wait for the frame itself, not for a tick count.
+        await world.PeerB.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60));
         world.PeerA.RequestCount(PhoneHomeOperation.WorkspaceRemove).ShouldBeGreaterThanOrEqualTo(1);
         world.PeerB.RequestCount(PhoneHomeOperation.WorkspaceMirror).ShouldBeGreaterThanOrEqualTo(1);
         world.PeerB.Launches.Count.ShouldBe(1);
@@ -255,12 +257,14 @@ public sealed partial class PhoneHomeRollingRunnerTests
             };
         });
 
-        for (var tick = 0; tick < 6 && world.PeerB.Launches.Count == 0; tick++)
+        for (var tick = 0; tick < 6 && !world.PeerB.FirstLaunch.IsCompleted; tick++)
         {
             await world.TickAsync();
             await world.WaitPrepAsync();
         }
 
+        // CARD-2737: the dispatch tick only enqueues the launch; wait for the frame itself, not for a tick count.
+        await world.PeerB.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60));
         world.PeerA.RequestCount(PhoneHomeOperation.WorkspaceRemove).ShouldBeGreaterThanOrEqualTo(1);
         world.PeerB.Launches.Count.ShouldBe(1);
         var cwd = world.PeerB.Launches[0].Payload?.Deserialize<RunnerLaunchRequest>(PhoneHomeFraming.Json)?.Cwd;
@@ -372,6 +376,12 @@ public sealed partial class PhoneHomeRollingRunnerTests
             await world.TickAsync();
             await world.WaitPrepAsync();
         }
+
+        // CARD-2737: the dispatch tick only enqueues the launches; wait for the frames themselves.
+        await world.PeerB.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60));
+        var secondFrame = DateTime.UtcNow.AddSeconds(60);
+        while (world.PeerB.Launches.Count < 2 && DateTime.UtcNow < secondFrame)
+            await Task.Delay(20);
 
         world.PeerA.RequestCount(PhoneHomeOperation.WorkspaceRemove).ShouldBe(1);
         world.PeerA.Launches.ShouldBeEmpty();
@@ -754,12 +764,14 @@ public sealed partial class PhoneHomeRollingRunnerTests
                 .ExecuteUpdateAsync(s => s.SetProperty(row => row.Status, SessionStatus.Stopped));
         }
 
-        for (var tick = 0; tick < 5 && world.PeerB.Launches.Count == 0; tick++)
+        for (var tick = 0; tick < 5 && !world.PeerB.FirstLaunch.IsCompleted; tick++)
         {
             await world.TickAsync();
             await world.WaitPrepAsync();
         }
 
+        // CARD-2737: the dispatch tick only enqueues the launch; wait for the frame itself, not for a tick count.
+        await world.PeerB.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60));
         world.PeerB.Launches.Count.ShouldBe(1);
     }
 
@@ -783,12 +795,14 @@ public sealed partial class PhoneHomeRollingRunnerTests
             .ShouldBe(1);
 
         clock.Advance(TimeSpan.FromSeconds(31));
-        for (var tick = 0; tick < 5 && world.PeerB.Launches.Count == 0; tick++)
+        for (var tick = 0; tick < 5 && !world.PeerB.FirstLaunch.IsCompleted; tick++)
         {
             await world.TickAsync();
             await world.WaitPrepAsync();
         }
 
+        // CARD-2737: the dispatch tick only enqueues the launch; wait for the frame itself, not for a tick count.
+        await world.PeerB.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60));
         world.PeerB.Launches.Count.ShouldBe(1);
         world.PeerA.RequestCount(PhoneHomeOperation.WorkspaceRemove).ShouldBe(1);
         (await world.EventTextAsync(id)).Count(text => text.Contains("drain_redirect from=server2 to=server2-temp", StringComparison.Ordinal))
@@ -812,12 +826,14 @@ public sealed partial class PhoneHomeRollingRunnerTests
                 world, RollingRunnerSettings.Server2, new DrainBody("remove fails", RollingRunnerSettings.Server2Temp), token: true))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        for (var tick = 0; tick < 5 && world.PeerB.Launches.Count == 0; tick++)
+        for (var tick = 0; tick < 5 && !world.PeerB.FirstLaunch.IsCompleted; tick++)
         {
             await world.TickAsync();
             await world.WaitPrepAsync();
         }
 
+        // CARD-2737: the dispatch tick only enqueues the launch; wait for the frame itself, not for a tick count.
+        await world.PeerB.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60));
         var saved = await world.ReadTaskAsync(id);
         saved.Task.RunnerId.ShouldBe(RollingRunnerSettings.Server2Temp);
         (await world.EventTextAsync(id)).ShouldContain(text => text.Contains(oldPath, StringComparison.Ordinal));

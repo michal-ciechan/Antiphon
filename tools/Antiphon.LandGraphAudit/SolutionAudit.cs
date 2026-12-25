@@ -21,11 +21,29 @@ internal static class SolutionAudit
         // Each pass has its own budget. The old single wait covered both passes and the copy.
         var passBudget = EvaluationBudget.PassTimeout;
         var copyBudget = EvaluationBudget.CopyTimeout;
-        string[]? tracked = null;
         string? artifacts = null;
         EvaluationSnapshot? baseline = null;
         CanaryRepository? canary = null;
         using var diagnostics = new StringWriter();
+
+        // CARD-2737: the expression scan and the file listing run before the pass clocks, like the
+        // pin check in Program. On a busy disk they cost seconds that belong to no evaluation pass.
+        // The process watchdog (EvaluationBudget.ToolCeilingSeconds) still ends a runaway here, and
+        // the listing keeps its own 10 s git limit.
+        // Locator has registered the SDK before this method is entered. Inspect every
+        // repository evaluation expression, including inactive branches and metadata.
+        var scanClock = System.Diagnostics.Stopwatch.StartNew();
+        var expressionRefusals = new SortedSet<string>(StringComparer.Ordinal);
+        EvaluationExpressionPolicy.Check(repo, expressionRefusals);
+        if (expressionRefusals.Count > 0)
+        {
+            foreach (var refusal in expressionRefusals) output.WriteLine(refusal);
+            return Program.Refused;
+        }
+
+        var tracked = BuildInputPolicy.TrackedFiles(repo);
+        output.WriteLine($"timing: {solution} scan elapsed {scanClock.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s (no phase budget)");
+        output.Flush();
         try
         {
             return AuditPhases.Run(
@@ -36,17 +54,6 @@ internal static class SolutionAudit
                 copyBudget,
                 pass1: () =>
                 {
-                    // Locator has registered the SDK before this method is entered. Inspect every
-                    // repository evaluation expression, including inactive branches and metadata.
-                    var expressionRefusals = new SortedSet<string>(StringComparer.Ordinal);
-                    EvaluationExpressionPolicy.Check(repo, expressionRefusals);
-                    if (expressionRefusals.Count > 0)
-                    {
-                        foreach (var refusal in expressionRefusals) output.WriteLine(refusal);
-                        return Program.Refused;
-                    }
-
-                    tracked = BuildInputPolicy.TrackedFiles(repo);
                     artifacts = Path.Combine(Path.GetTempPath(), "antiphon-landgraph-artifacts-" + Guid.NewGuid().ToString("N"));
                     baseline = new EvaluationSnapshot(repo, repo);
                     return RunPass(repo, solution, sdkDirectory, output, tracked, artifacts, baseline);
@@ -60,7 +67,7 @@ internal static class SolutionAudit
                 {
                     output.WriteLine("phase=pass2");
                     output.Flush();
-                    if (canary is null || baseline is null || tracked is null || artifacts is null)
+                    if (canary is null || baseline is null || artifacts is null)
                         return Program.Fail("evaluation produced no baseline");
                     var changed = new EvaluationSnapshot(canary.Root, repo);
                     try

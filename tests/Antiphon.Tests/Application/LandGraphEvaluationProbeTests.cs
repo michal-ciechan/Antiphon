@@ -93,7 +93,7 @@ public sealed partial class LandGraphEvaluationTests
     }
 
     [Test]
-    [Timeout(300_000)]
+    [Timeout(600_000)]
     public async Task C1483_S4_RealRepositoryApproves()
     {
         var run = await AuditRepo.RealRepositoryRunAsync();

@@ -44,8 +44,22 @@ public sealed class EvidenceFolderGitContractTests : CheckpointTestBase
     [Test]
     public void git_snapshot_read_in_process_agrees_with_git()
     {
-        var root = Directory.CreateDirectory(Path.Combine(TempDir(), "repo")).FullName;
+        // CARD-2737: the repository is small, so it lives in memory where it can, with the shared scratch git settings.
+        var root = ScratchGitSettings.CreateDirectory("c2737-snapshot-");
+        try
+        {
+            ReadsAgreeWithGit(root);
+        }
+        finally
+        {
+            ReadOnlyDirectory.Delete(root);
+        }
+    }
+
+    private static void ReadsAgreeWithGit(string root)
+    {
         CheckpointFixtureProcess.Git(root, "init", "-q", "-b", "snap");
+        ScratchGitSettings.Apply(root);
         File.WriteAllText(Path.Combine(root, "tracked.txt"), "one\n");
         CheckpointFixtureProcess.Git(root, "add", "tracked.txt");
         CheckpointFixtureProcess.Git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first subject");
