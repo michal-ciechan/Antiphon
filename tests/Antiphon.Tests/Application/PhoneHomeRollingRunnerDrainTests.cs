@@ -206,12 +206,14 @@ public sealed partial class PhoneHomeRollingRunnerTests
             JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceMirrorResponse(oldPath), PhoneHomeFraming.Json)));
         await world.WaitPrepAsync();
 
-        for (var tick = 0; tick < 6 && world.PeerB.Launches.Count == 0; tick++)
+        for (var tick = 0; tick < 6 && !world.PeerB.FirstLaunch.IsCompleted; tick++)
         {
             await world.TickAsync();
             await world.WaitPrepAsync();
         }
 
+        // CARD-2737: the dispatch tick only enqueues the launch; wait for the frame itself, not for a tick count.
+        await world.PeerB.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60));
         world.PeerA.RequestCount(PhoneHomeOperation.WorkspaceRemove).ShouldBeGreaterThanOrEqualTo(1);
         world.PeerB.RequestCount(PhoneHomeOperation.WorkspaceMirror).ShouldBeGreaterThanOrEqualTo(1);
         world.PeerB.Launches.Count.ShouldBe(1);
