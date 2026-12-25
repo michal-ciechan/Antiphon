@@ -1069,6 +1069,34 @@ public class ApiErrorRecoveryServiceTests
     }
 
     [Test]
+    public async Task A_day_without_a_healthy_turn_gives_up_and_says_so_once()
+    {
+        await using var h = await CreateHarnessAsync();
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await SeedTransientStubAsync(h.SessionId);
+        await SweepAsync(h, time: time);
+
+        time.Advance(TimeSpan.FromHours(25));
+        await SweepAsync(h, time: time);
+        time.Advance(TimeSpan.FromHours(2));
+        await SweepAsync(h, time: time);
+
+        await using var db = CreateContext();
+        var row = await db.ApiErrorRecoveries.SingleAsync(r => r.AgentSessionId == h.SessionId);
+        row.ResolvedReason.ShouldBe(ApiErrorRecoveryReasons.TransientParked);
+        row.NextAttemptAt.ShouldBeNull();
+        (await SupervisionMessagesAsync(h.SessionId)).ShouldBeEmpty();
+        var incident = (await db.AgentIncidents
+                .Where(i => i.AgentId == h.AgentId
+                    && i.Kind == AgentIncidentKind.ApiErrorTurnDied
+                    && i.FailureReason == ApiErrorRecoveryReasons.TransientParked)
+                .ToListAsync())
+            .ShouldHaveSingleItem();
+        incident.Severity.ShouldBe(AlertSeverity.Critical);
+        incident.SessionId.ShouldBe(h.SessionId);
+    }
+
+    [Test]
     public async Task A_taskless_session_is_detected_by_the_sweep()
     {
         await using var h = await CreateHarnessAsync();
