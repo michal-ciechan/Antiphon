@@ -8,7 +8,7 @@ public sealed partial class SessionMessageQueueService
 {
     /// <summary>
     /// CARD-2746: the only place a lost queued delivery pages. Looks at rows that were tried and
-    /// are still Pending, and pages each one that no automatic retry is owed
+    /// are still Pending or typed and never submitted, and pages each one that no automatic retry is owed
     /// (<see cref="DeliveryFailurePage.Owed"/>) exactly once. Runs for one session after every
     /// failed attempt, and for every session on each stranded-queue watchdog tick, which is what
     /// catches a crash on the last try and a session that ends before its retry. Reads only; it
@@ -26,7 +26,8 @@ public sealed partial class SessionMessageQueueService
                 return 0;
 
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-            var missed = DeliveryFailurePage.Missed(UtcNow() - DeliveryFailurePage.Window);
+            var now = UtcNow();
+            var missed = DeliveryFailurePage.Missed(now - DeliveryFailurePage.Window, now - InterruptedAttemptAge);
             var sessionIds = sessionId is Guid one ? [one] : await store.ListDistinctSessionIdsAsync(missed, ct);
             foreach (var sid in sessionIds)
             {
