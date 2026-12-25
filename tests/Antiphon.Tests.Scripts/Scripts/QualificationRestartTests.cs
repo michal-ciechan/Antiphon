@@ -186,6 +186,63 @@ public sealed class QualificationRestartTests
         unknown.Err.ShouldContain("restart-stopped-run-unrecognised");
     }
 
+    // CARD-2741: a passed group is carried when its planned cases at the new commit are exactly the cases it passed,
+    // compared by case identity: each group of a split class and a suite's single classless group alike. COUNTS and what
+    // the executor runs agree; a changed case, a re-split or an unknown case list runs.
+    [Test]
+    public void C2741_Restart_counts_agree_with_the_executor_on_split_and_classless_groups()
+    {
+        using var world = new World();
+        var run = world.StoppedGroups("run1", world.A,
+            ("antiphon", "g-split-1", "Fx.SplitTests", ["Fx.SplitTests.One", "Fx.SplitTests.Two"]),
+            ("antiphon", "g-split-2", "Fx.SplitTests", ["Fx.SplitTests.Three"]),
+            ("antiphon", "g-hit", "Fx.HitTests", ["Fx.HitTests.Run"]),
+            ("messaging", "all", null, ["Fx.MessagingTests.Send", "Fx.MessagingTests.Receive"]));
+        var restart = world.Plan(run, world.A, world.B, world.Impacted("Fx.HitTests"));
+        restart.Code.ShouldBe(0, restart.Err);
+        AssertSummary(restart, "COUNTS failed=0 unrun=0 impacted-passed=1 skipped-passed=3 carried=0");
+        var planned = restart.Restart("run").Count;
+
+        var impact = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(restart.Directory, QualificationRestart.SelectionFile)));
+        static object Node(string uid) => new PlainObject(("Uid", uid), ("ClassName", uid[..uid.LastIndexOf('.')]),
+            ("Method", uid[(uid.LastIndexOf('.') + 1)..]));
+        static object Group(string id, string cls, params string[] uids) =>
+            new PlainObject(("id", id), ("classes", new object[] { cls }), ("nodes", uids.Select(Node).ToArray()));
+        string[] Launched(object[] antiphon, params string[] messaging)
+        {
+            using var fixture = new NightlyChunkWorld();
+            var launched = new List<string>();
+            NightlyDispatch.RunImpact(new NightlyRunState { Host = fixture.Host, LogRoot = fixture.LogRoot }, new NightlyDispatchSteps
+            {
+                Prepare = (id, _) =>
+                {
+                    var state = fixture.Suite(id);
+                    if (id == "antiphon") return new NightlyPreparedSuite(state, antiphon);
+                    state.DiscoveryNodes = messaging.Select(Node).ToArray();
+                    return new NightlyPreparedSuite(state, [NightlyChunkWorld.Chunk()]);
+                },
+                RunChunk = (suite, chunk) => launched.Add(PsValue.Str(PsValue.Prop(suite, "id")) + "/" + PsValue.Str(PsValue.Prop(chunk, "id"))),
+                Complete = _ => { },
+            }, ["antiphon", "messaging"], impact, [], [], "", null, "");
+            return launched.ToArray();
+        }
+
+        // The same cases, one changed case in the impacted group: the executor runs exactly what COUNTS promised.
+        var same = Launched([Group("g-split-1", "Fx.SplitTests", "Fx.SplitTests.Two", "Fx.SplitTests.One"),
+                Group("g-split-2", "Fx.SplitTests", "Fx.SplitTests.Three"), Group("g-hit", "Fx.HitTests", "Fx.HitTests.Run", "Fx.HitTests.Added")],
+            "Fx.MessagingTests.Send", "Fx.MessagingTests.Receive");
+        same.ShouldBe(["antiphon/g-hit"]);
+        same.Length.ShouldBe(planned);
+        // A renamed group with the same cases is still carried; a re-split class and a changed classless suite run.
+        Launched([Group("g-renamed", "Fx.SplitTests", "Fx.SplitTests.One", "Fx.SplitTests.Two"), Group("g-split-2", "Fx.SplitTests", "Fx.SplitTests.Three")],
+            "Fx.MessagingTests.Send", "Fx.MessagingTests.Receive").ShouldBeEmpty();
+        Launched([Group("g-split-1", "Fx.SplitTests", "Fx.SplitTests.One"), Group("g-split-2", "Fx.SplitTests", "Fx.SplitTests.Two", "Fx.SplitTests.Three")],
+            "Fx.MessagingTests.Send").ShouldBe(["antiphon/g-split-1", "antiphon/g-split-2", "messaging/all"]);
+        // Another suite's group with the same cases is not carried.
+        RcImpactSelection.SelectChunks(impact, "tests/Antiphon.SessionRunner.Tests", [Group("g-split-2", "Fx.SplitTests", "Fx.SplitTests.Three")], [],
+            "session-runner").Length.ShouldBe(1);
+    }
+
     [Test]
     public void C6EA_The_Impact_executor_runs_every_chunk_but_the_skipped_ones_matched_by_class()
     {
@@ -1150,6 +1207,40 @@ public sealed class QualificationRestartTests
                     + Stamp(start.AddSeconds(60)) + "\" /><ResultSummary outcome=\"Completed\"><Counters total=\"1\" executed=\"1\" /></ResultSummary>"
                     + "<TestDefinitions><UnitTest id=\"" + chunk + "\"><TestMethod className=\"" + cls + "\" name=\"Run\" /></UnitTest></TestDefinitions>"
                     + "<Results><UnitTestResult testId=\"" + chunk + "\" outcome=\"" + outcome + "\" /></Results></TestRun>");
+            }
+            return dir;
+        }
+
+        /// <summary>A stopped run whose groups all passed: one planned manifest per suite, one TRX result per planned case.</summary>
+        public string StoppedGroups(string name, string sha, params (string Suite, string Chunk, string? Class, string[] Cases)[] groups)
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(Root, "runs", name)).FullName;
+            var started = now.AddHours(-2);
+            foreach (var suite in groups.GroupBy(g => g.Suite))
+                File.WriteAllText(Path.Combine(dir, "groups-planned-" + suite.Key + ".json"), new JsonObject
+                {
+                    ["version"] = 1, ["runId"] = name, ["attempt"] = "1", ["suite"] = suite.Key, ["sourceDigest"] = sha,
+                    ["groups"] = new JsonArray(suite.Select(g => (JsonNode)new JsonObject
+                    {
+                        ["chunk"] = g.Chunk, ["classes"] = g.Class == null ? new JsonArray() : new JsonArray(g.Class),
+                        ["plannedTestIds"] = new JsonArray(g.Cases.Select(c => (JsonNode)c).ToArray()),
+                    }).ToArray()),
+                }.ToJsonString());
+            File.WriteAllText(Path.Combine(dir, "owner.json"),
+                new JsonObject { ["runId"] = name, ["candidateId"] = "rc-fixture", ["sha"] = sha, ["startedAt"] = Stamp(started) }.ToJsonString());
+            for (var i = 0; i < groups.Length; i++)
+            {
+                var (suite, chunk, _, cases) = groups[i];
+                var start = started.AddMinutes(i);
+                string Cls(string uid) => uid[..uid.LastIndexOf('.')];
+                string Method(string uid) => uid[(uid.LastIndexOf('.') + 1)..];
+                File.WriteAllText(Path.Combine(dir, suite + "-" + chunk + ".trx"),
+                    "<TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Times start=\"" + Stamp(start) + "\" finish=\""
+                    + Stamp(start.AddSeconds(60)) + "\" /><ResultSummary outcome=\"Completed\"><Counters total=\"" + cases.Length + "\" executed=\""
+                    + cases.Length + "\" /></ResultSummary><TestDefinitions>"
+                    + string.Concat(cases.Select(c => "<UnitTest id=\"" + c + "\"><TestMethod className=\"" + Cls(c) + "\" name=\"" + Method(c) + "\" /></UnitTest>"))
+                    + "</TestDefinitions><Results>"
+                    + string.Concat(cases.Select(c => "<UnitTestResult testId=\"" + c + "\" outcome=\"Passed\" />")) + "</Results></TestRun>");
             }
             return dir;
         }
