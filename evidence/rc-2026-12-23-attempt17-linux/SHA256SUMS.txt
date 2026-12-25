@@ -1,6 +1,6 @@
 fefbff1c96a45150807b07b24edbd67d0cb1e356fedd9e05ab762bc5ab092fa5  ./FAILURES.md
-d3136d8c5d582f3ddc800c35023bc2e36f5a924cf28404e6b0d1d213dcb3e67d  ./INDEX.md
-84cd00084228e7a088f1ab4239e58efaedeac2888fe41d10b3095739933911ac  ./load-summary.txt
+2376164df40af2cad61d54d96b81d407d95e49be17de63ee40796930b5d2749a  ./INDEX.md
+025fa0b2e67f450bc1239081b17ad36df902f76b924b9f6b75d57ac1cc00c372  ./load-summary.txt
 1b1c19ef5525ab4ad4be426592456e60704aa842d82107f7273548d45bc729bd  ./main-run/CP-merge-subset-tests.console.log.txt
 055b2bb9eb4d9509ed33882b871d895131a993540b9e257c50ded28270a7967e  ./main-run/CP-merge-subset-tests.failures.md
 f4f455ff9db6fdcf5e48b8fd3023d9b5e7ad921f1590fefd1dbda88fc9f1592b  ./main-run/CP-merge-subset-tests.run.trx.xml.txt
@@ -15,7 +15,10 @@ f42fcd8a96af84419eae663b563134442f6aca483e4b6287c5ad7025c2c07580  ./rec1/report.
 5d2cb994ac68b787c05893d23510905c231c42935549d248e39834cf05a8f6f6  ./rec3/report.md
 5a1fd0b319cb1104056c9f2bd1d15dce2efb62e5f1d4c68b0201ab7b0e2c16e3  ./rec4/report.json
 d0616d0d2f97d7337c399e247c0d430844081ae1a27b3db9c0cf78592cd9096f  ./rec4/report.md
+81400e952a246dd5db1896aa03603c29358cf8d12e0e2d25552da2d2ff501172  ./recovery/report.json
+50d097c40ebeac9dc6af4915ae65ab1e0497268801feed0014315ec63dc26922  ./recovery/report.md
 aad0157235bd10bccc4fd80225d35717ed9199848f0eef2fb537d76a4a1e6653  ./rerun/CP-merge-subset-tests.console.log.txt
 158c9042b5b0d4ea3d3d199427376157d26db788f1b33d68a86598c9e5ba266e  ./rerun/report.json
 c8065e70dc36913a8cf7767d9e03b97184fa393eedf2119207ef81245200fa61  ./rerun/report.md
-c49c961d56a113fda47e0cd0de07bf266c82a518250190ba29fa5bff87a28deb  ./rows-table.md
+719a4d5b948e29da5c0c66caa5d6f58a4bdb1af743f227a4b4070539e8ad94a4  ./rows-table.md
+7620b65efc7e30aa84eddeef2fa8a7221010c33daa00493d84e9418ec4307299  ./verify-archive.tsv.txt

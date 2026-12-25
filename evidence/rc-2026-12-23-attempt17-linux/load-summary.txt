@@ -5,3 +5,4 @@ rec1 load1 min=10.69 max=42.50 median=25.655 samples=10
 rec2 load1 min=17.06 max=48.22 median=28.89 samples=10
 rec3 load1 min=17.89 max=50.86 median=30.29 samples=5
 rec4 load1 min=28.20 max=47.33 median=39.185 samples=6
+recovery load1 min=22.36 max=70.17 median=37.66 samples=19
