@@ -359,7 +359,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             h =>
             {
                 // The selector books it under Antiphon.Tests, so no run of that selection dispatches its real suite.
-                using var elsewhere = new World(h) { Elsewhere = true };
+                using var elsewhere = new World(h, elsewhere: true);
                 elsewhere.Settle().CreditKind.ShouldBeEmpty("another project's class");
                 elsewhere.Reason.ShouldBe("impact-selected-class", "its suite did not run");
             },
@@ -975,7 +975,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal readonly Dictionary<string, byte[]> Assets = [];
         internal string Notes = "", Status = "", Origin = NightlyRunOptions.DefaultRemoteUrl;
         internal bool InvalidPack, NonAncestor, StillDraft, RecordFailure, DropUpload;
-        internal bool Decorated, OmitSelected, Invariant, Elsewhere;
+        internal bool Decorated, OmitSelected, Invariant;
         internal string? ViewTag, ViewId, Peel;
         internal string? HeadAnswer;
         internal string Root => Night.Releases;
@@ -1006,11 +1006,11 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal Action<NightlyTestsOptions>? OnHop;
         internal NightlyRunResult? Child;
         private readonly bool _badCold, _wrongRange;
-        private readonly bool _direct, _whole, _windowsExclusions;
+        private readonly bool _direct, _whole, _windowsExclusions, _elsewhere;
 
         internal World(ImpactHistory h, bool impactSource = false, bool direct = false, bool whole = false,
             bool badCold = false, bool wrongRange = false, bool packs = true, bool stopped = false,
-            bool windowsExclusions = false, bool? earlierFailure = null, bool substituteBeforeExport = false)
+            bool windowsExclusions = false, bool? earlierFailure = null, bool substituteBeforeExport = false, bool elsewhere = false)
         {
             _history = h;
             _badCold = badCold;
@@ -1018,6 +1018,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             _direct = direct;
             _whole = whole;
             _windowsExclusions = windowsExclusions;
+            _elsewhere = elsewhere;
             Night.Clock = NightlyRunWorld.At(Now);
             foreach (var file in TestSelection.ContractFiles)
             {
@@ -1482,7 +1483,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             if (args[0] == "merge-base") return new(NonAncestor ? 1 : 0, "");
             if (args[0] == "diff") return new(0, args[1] != "--name-only" ? "" : args[2].StartsWith(_history.A)
                 ? !_direct || _whole ? "Directory.Build.props" : _windowsExclusions ? "windows-direct.txt" : "direct.txt"
-                : _windowsExclusions ? "windows-restart.txt" : Elsewhere ? "elsewhere.txt" : "change.txt");
+                : _windowsExclusions ? "windows-restart.txt" : _elsewhere ? "elsewhere.txt" : "change.txt");
             if (args[0] == "ls-remote" && args[^1] == "refs/heads/" + Line && HeadAnswer != null) return new(HeadAnswer == "error" ? 1 : 0, HeadAnswer);
             var answer = Remote.Run(directory, args);
             if (args[0] == "ls-remote" && args[^1].StartsWith("refs/tags/") && answer.Output.Length > 0)
