@@ -40075,6 +40075,7 @@
         "ChannelBridgeTests",
         "ChannelContractsTests",
         "ChannelMachineTurnMatchTests",
+        "ChannelReplyDurabilityTests",
         "PolicyRefreshDeltaTests"
       ]
     },
@@ -63572,6 +63573,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/AgentSystemPromptLaunchTests.cs",
       "classes": [
+        "ChannelReplyDurabilityTests",
         "StandingResumeReceiptReadinessTests"
       ]
     },
