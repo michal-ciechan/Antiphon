@@ -158,6 +158,23 @@ public static class DirectWorkspaceSlotWire
 
 public sealed record DirectWorkspaceSlotRequest<T>(Guid StoreId, T Request) where T : class;
 
+/// <summary>
+/// CARD-2140 S3b-2. The direct runner's slot ledger as the operator reads it (<c>GET workspaces/slots/ledger</c>): every slot
+/// and the open quarantined directories. <see cref="WorkspaceSlotLedgerSlot.PreparationId"/> and
+/// <see cref="WorkspaceSlotLedgerQuarantine.DirectoryGeneration"/> are the coordinates a direct cold reset and quarantine
+/// release must name.
+/// </summary>
+public sealed record WorkspaceSlotLedgerView(
+    Guid StoreId, IReadOnlyList<WorkspaceSlotLedgerSlot> Slots, IReadOnlyList<WorkspaceSlotLedgerQuarantine> Quarantines);
+
+public sealed record WorkspaceSlotLedgerSlot(
+    string SlotId, string State, int Generation, Guid? PreparationId, Guid? TaskId, string? Branch, string? Sha, string Path,
+    DateTimeOffset? LeasedAt, bool ReleaseRequested, string? Detail);
+
+public sealed record WorkspaceSlotLedgerQuarantine(
+    string DirId, string SlotId, int DirectoryGeneration, string Path, Guid? TaskId, string? Branch, string? Head,
+    string Reason, long Bytes, DateTimeOffset At);
+
 public sealed record DirectWorkspaceSlotPublish(
     Guid StoreId, string SlotId, int Generation, Guid TaskId, PhoneHomeWorkspacePublishRequest Request);
 

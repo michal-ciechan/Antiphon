@@ -856,6 +856,7 @@ GET    /api/projects/{projectId}/dispatch-concurrency/revisions?beforeRevision=&
 GET    /api/session-runners                           desktop plus every configured runner
 GET    /api/hosts                                     local and configured runner budgets, occupancy, availability and revision
 PUT    /api/hosts/{hostId}/budget                     maxInFlight (0–512 or null to clear), reason (required)
+GET    /api/session-runners/desktop/workspace-slots   Operator token. The direct runner's slot ledger (slots, open quarantines).
 POST   /api/session-runners/{runnerId}/workspace-slots/{slotId}/release-terminal
        Operator token. Send taskId, generation, revision, reason and optional requester.
        200 returns the same target and outcome released or quarantined. Invalid input 400,

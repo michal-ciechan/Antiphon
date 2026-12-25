@@ -1293,7 +1293,7 @@ A hot reload works only for the desktop AppHost's `appsettings.Development.json`
 `Delegation__WorkspaceSlotRoles` environment variable shadows it. Confirm a rollback from the next task's
 `WorkspaceSlotDecision` event (`reason=roles_none`).
 
-A Windows runner does not use that global string. `Delegation:WindowsSlotRunnerIds` (default empty) and `Delegation:WindowsSlotRoles` (default `none`) are its allow-list: only a listed id other than the catalogue id `desktop`, with an admitted role, leases. Clearing the id list stops new Windows leases and leaves releases running. The Windows slot root is the short path `C:/Antiphon/slots`.
+The desktop's direct runner (catalogue id `desktop`) is not a named Windows runner: its slots are CARD-2140's, switched on by `Delegation:DesktopWorkspaceSlotsEnabled` and the runner's `C:\Antiphon\direct-slots.json` ([runbook](apphost-runbook.md#desktop-direct-workspace-slots-card-2140)), and need no server2 rollout. A Windows runner does not use that global string. `Delegation:WindowsSlotRunnerIds` (default empty) and `Delegation:WindowsSlotRoles` (default `none`) are its allow-list: only a listed id other than the catalogue id `desktop`, with an admitted role, leases. Clearing the id list stops new Windows leases and leaves releases running. The Windows slot root is the short path `C:/Antiphon/slots`.
 
 #### Workspace-slot activation and retained directories (2026-11-16)
 
