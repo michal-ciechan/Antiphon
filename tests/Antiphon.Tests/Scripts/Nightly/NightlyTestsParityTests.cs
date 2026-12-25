@@ -163,6 +163,47 @@ public sealed class NightlyTestsParityTests
     }
 
     /// <summary>
+    /// The stopped seed lists its evidence sorted by real path (StoppedSeedFiles.ByName: OrdinalIgnoreCase, then
+    /// Ordinal). The journal generation folder is a random Guid("n"), masked as &lt;H32&gt; only after that sort, so its
+    /// rows land before groups-executed.journal\current.json when the generation starts 0-c and after it when it starts
+    /// d-f (3 runs in 16; rc/2026-12-23 Impact run f97c799e, group 120). This writes the recorded seed as the product
+    /// would for a given generation: the comparison must accept either order, and must still see a changed path.
+    /// </summary>
+    [Test]
+    [Arguments("0123456789abcdef0123456789abcdef", true)]
+    [Arguments("cfffffffffffffffffffffffffffffff", true)]
+    [Arguments("d0000000000000000000000000000000", false)]
+    [Arguments("ffffffffffffffffffffffffffffffff", false)]
+    public void Stopped_seed_evidence_matches_whatever_the_journal_generation(string generation, bool recordedOrder)
+    {
+        var recorded = JsonNode.Parse(File.ReadAllText(Path.Combine(Recordings, "stopped-seed.json")))!["files"]!["prior-failures.json"]!.GetValue<string>();
+        var rows = EvidenceRow.Matches(recorded);
+        rows.Count.ShouldBe(13);
+        rows.Count(r => r.Groups["path"].Value.Contains(MaskedH32, StringComparison.Ordinal)).ShouldBe(2);
+        var first = rows[0].Index;
+        var last = rows[^1].Index + rows[^1].Length;
+        recorded[first..last].ShouldBe(string.Join(",", rows.Select(r => r.Value)), "the evidence rows are one contiguous list");
+        var written = recorded[..first] + string.Join(",", rows
+            .OrderBy(r => r.Groups["path"].Value.Replace(MaskedH32, generation, StringComparison.Ordinal), Comparer<string>.Create((a, b) =>
+            {
+                var c = string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+                return c != 0 ? c : string.CompareOrdinal(a, b);
+            }))
+            .Select(r => r.Value)) + recorded[last..];
+
+        (written == recorded).ShouldBe(recordedOrder, "the generation " + generation + " sorts " + (recordedOrder ? "before" : "after") + " current.json");
+        FileDifference(recorded, written).ShouldBeNull();
+        FileDifference(recorded, written.Replace("seal.json", "seal2.json", StringComparison.Ordinal)).ShouldNotBeNull();
+    }
+
+    // <H32> as the canonical seed text escapes it: backslash, u003C, H32, backslash, u003E.
+    private const string MaskedH32 = "\\" + "u003CH32" + "\\" + "u003E";
+
+    // One evidence row as a canonical seed file holds it: inside the payload string, its quotes and brackets escaped.
+    private static readonly Regex EvidenceRow = new(
+        @"\{\\u0022path\\u0022:\\u0022(?<path>[^{}]*?)\\u0022,\\u0022sha256\\u0022:\\u0022\\u003CH64\\u003E\\u0022\}", RegexOptions.CultureInvariant);
+
+    /// <summary>
     /// The recordings name the shipped policy's required suites. The comparison above runs on Windows only, so a policy
     /// change to a profile's required suites (CARD-1729 split checkpoints, antiphon-scripts, server-core, server-persistence
     /// and invariants out of antiphon) left every recording stale until a Windows rc run found it (rc run e4e44164, group 133).
@@ -398,7 +439,49 @@ public sealed class NightlyTestsParityTests
         foreach (var name in files.Keys.Except(seen.Files.Keys)) differences.Add("file only recorded: " + name);
         foreach (var name in seen.Files.Keys.Except(files.Keys)) differences.Add("file only in c#: " + name);
         foreach (var name in files.Keys.Intersect(seen.Files.Keys))
-            if (files[name] != seen.Files[name]) differences.Add("file " + name + " differs: " + FirstDifference(files[name], seen.Files[name]));
+            if (FileDifference(files[name], seen.Files[name]) is { } difference) differences.Add("file " + name + " differs: " + difference);
+    }
+
+    /// <summary>Null when a recorded file and this run's match, else where they first differ.</summary>
+    private static string? FileDifference(string recorded, string observed)
+    {
+        if (recorded == observed) return null;
+        recorded = MaskedOrder(recorded);
+        observed = MaskedOrder(observed);
+        return recorded == observed ? null : FirstDifference(recorded, observed);
+    }
+
+    /// <summary>
+    /// A JSON file with each list of path rows naming a masked random id (&lt;H32&gt;) sorted by its masked path, nested
+    /// JSON strings (the seed's payload) included. The product sorts by the real path, so where the random id falls among
+    /// its siblings is the id's luck (the journal generation against current.json); every other list keeps its order.
+    /// </summary>
+    private static string MaskedOrder(string text)
+    {
+        var trimmed = text.TrimStart();
+        if (!trimmed.StartsWith('{') && !trimmed.StartsWith('[')) return text;
+        try { return Canonical(MaskedOrder(JsonNode.Parse(text))); }
+        catch (JsonException) { return text; }
+    }
+
+    private static JsonNode? MaskedOrder(JsonNode? node)
+    {
+        static string? RowPath(JsonNode? row) => row is JsonObject o && o["path"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        switch (node)
+        {
+            case JsonObject obj:
+                return new JsonObject(obj.Select(p => KeyValuePair.Create(p.Key, MaskedOrder(p.Value))));
+            case JsonArray array:
+                var items = array.Select(item => MaskedOrder(item)).ToArray();
+                if (items.All(i => RowPath(i) != null) && items.Any(i => RowPath(i)!.Contains("<H32>", StringComparison.Ordinal)))
+                    items = items.OrderBy(RowPath, StringComparer.Ordinal).ToArray();
+                return new JsonArray(items);
+            case JsonValue value when value.TryGetValue<string>(out var text) && (text.StartsWith('{') || text.StartsWith('[')):
+                try { return JsonValue.Create(Canonical(MaskedOrder(JsonNode.Parse(text)))); }
+                catch (JsonException) { return node.DeepClone(); }
+            default:
+                return node?.DeepClone();
+        }
     }
 
     private static string Content(string path, string root)
