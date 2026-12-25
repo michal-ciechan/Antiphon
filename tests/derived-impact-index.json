@@ -55677,6 +55677,25 @@
       ]
     },
     {
+      "path": "src/Antiphon.IO.ReadThrough/Antiphon.IO.ReadThrough.csproj",
+      "classes": [
+        "CliLauncherTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.IO.ReadThrough/ReadThroughFileSystem.cs",
+      "classes": [
+        "CheckoutWarmupTests",
+        "ReadThroughFileSystemTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.IO.ReadThrough/ReadThroughOptions.cs",
+      "classes": [
+        "ReadThroughFileSystemTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.IO.WriteBehind/Antiphon.IO.WriteBehind.csproj",
       "classes": [
         "CliLauncherTests"
@@ -68073,6 +68092,7 @@
         "AdditiveMigrationRuleWitnessTests",
         "AgentContextContractTests",
         "BuildSlotClientClockGuardTests",
+        "CheckoutWarmupTests",
         "CheckpointToolProjectContractTests",
         "CodexBoundaryGuardTests",
         "CodexRootExecContractInvariantTests",
@@ -68084,6 +68104,12 @@
         "LinkedTestHelperClosureTests",
         "PostgresConnectionPolicyGuardTests",
         "TestFixtureCleanupGuardTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/CheckoutWarmup.cs",
+      "classes": [
+        "CheckoutWarmupTests"
       ]
     },
     {
@@ -68913,6 +68939,7 @@
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
         "C2622OutputWriterTests",
+        "CheckoutWarmupTests",
         "CheckpointEvidenceContentTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "LinuxOwnedGitProcessTests",
