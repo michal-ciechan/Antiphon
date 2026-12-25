@@ -44734,6 +44734,7 @@
         "C2549TerminalLeaseReleaseTests",
         "C2682PendingSlotReleaseTests",
         "PhoneHomeLaunchTransportTests",
+        "SettingOverridesApiTests",
         "WorkspaceSlotReleaseEligibilityTests"
       ]
     },
