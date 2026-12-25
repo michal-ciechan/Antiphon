@@ -11,7 +11,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
-using static Antiphon.Tests.Application.TaskParkPublicationTests;
+using static Antiphon.Tests.Application.TaskParkPublicationKit;
 
 namespace Antiphon.Tests.Application;
 
