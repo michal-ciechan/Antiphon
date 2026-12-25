@@ -329,7 +329,7 @@ public sealed class WorkspaceSlotReleaseService(
     /// conditional update in the audit event's transaction (CARD-1656 A-1), so a task that changes after the checks keeps its lease.
     /// </summary>
     /// <returns>Null for a named runner (nothing is sent). For a direct slot, Review 90496e19 N-2: what the desktop runner
-    /// answered when asked to free the lease ; a record
+    /// answered when asked to free the lease (<see cref="DirectWorkspaceSlotOperations.FreeRecordedLeaseAsync"/>); a record
     /// already stamped asks it again instead of refusing.</returns>
     internal static async Task<string?> RecordOperatorReleaseAsync(
         IWorkspaceSlotReleaseStore store, IUnitOfWork unitOfWork, ISetBasedWriter writer, TimeProvider clock, string runnerId, string slotId, Guid taskId, int generation, string reason,
@@ -347,6 +347,8 @@ public sealed class WorkspaceSlotReleaseService(
             throw new ConflictException(
                 $"Task {taskId} is not bound to workspace slot {slotId} generation {generation} on runner '{runnerId}'.",
                 "workspace_slot_release_mismatch");
+        if (task.RemoteWorkspaceSlotReleasedAt is not null && direct && Terminal.Contains(task.Status))
+            return await DirectWorkspaceSlotOperations.FreeRecordedLeaseAsync(directSlots, taskId, slotId, generation, ct);
         if (task.RemoteWorkspaceSlotReleasedAt is not null)
             throw new ConflictException($"The release of {SlotText(task)} is already recorded.", "workspace_slot_release_recorded_already");
         if (HoldingLease.Contains(task.Status))
@@ -407,7 +409,7 @@ public sealed class WorkspaceSlotReleaseService(
         });
         await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
-        return null;
+        return direct ? await DirectWorkspaceSlotOperations.FreeRecordedLeaseAsync(directSlots, taskId, slotId, generation, ct) : null;
     }
 
     private enum Custody { Held, Clear, PublishedPending }

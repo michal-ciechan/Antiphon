@@ -57,6 +57,10 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
 
     internal Guid StoreId => _pool?.HasValidStore() == true ? _storeId : Guid.Empty;
 
+    /// <summary>CARD-2140 S3b-2. The operator read of the ledger; null while the slot root is unavailable.</summary>
+    internal WorkspaceSlotLedgerView? Ledger() =>
+        _pool is { } pool && StoreId is var store && store != Guid.Empty ? DirectWorkspaceSlotRoutes.View(store, pool.Ledger()) : null;
+
     private Guid ReadStore()
     {
         try
@@ -180,6 +184,19 @@ internal static class DirectWorkspaceSlotRoutes
             }
             return next(invocation);
         });
+        // CARD-2140 S3b-2. A read of the atomically replaced ledger file: no mutation gate, nothing written.
+        group.MapGet("/ledger", (HttpContext context) =>
+        {
+            try
+            {
+                return context.RequestServices.GetRequiredService<DirectWorkspaceSlotHost>().Ledger() is { } view
+                    ? Results.Ok(view) : Results.NotFound();
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                return Results.Problem(statusCode: 503, type: "workspace_slot_unavailable");
+            }
+        });
         group.MapPost("/lease", (HttpContext context, PhoneHomeWorkspaceMirrorRequest body) =>
             RunAsync(context, (executor, ct) => executor.LeaseAsync(body, ct)));
         group.MapPost("/publish", (HttpContext context, DirectWorkspaceSlotPublish body) =>
@@ -192,7 +209,13 @@ internal static class DirectWorkspaceSlotRoutes
             group, "/quarantine-release", (executor, body, store, ct) => executor.ReleaseQuarantineAsync(body, ct, store));
     }
 
-    internal static WorkspaceSlotLedgerView View(Guid store, WorkspaceSlotLedgerState state) => new(store, [], []);
+    internal static WorkspaceSlotLedgerView View(Guid store, WorkspaceSlotLedgerState state) => new(store,
+        [.. state.Slots.Select(slot => new WorkspaceSlotLedgerSlot(slot.Id, slot.State, slot.LeaseGeneration,
+            slot.PreparationId ?? slot.LastPreparationId, slot.TaskId, slot.Branch, slot.Sha, slot.Path, slot.LeasedAt,
+            slot.ReleaseRequested, slot.Detail))],
+        [.. state.QuarantinedDirectories.Where(entry => entry.IsOpen).Select(entry => new WorkspaceSlotLedgerQuarantine(entry.DirId,
+            entry.SlotId, entry.DirectoryGeneration, entry.Path, entry.TaskId, entry.Branch, entry.Head, entry.Reason, entry.Bytes,
+            entry.At))]);
 
     private static void MapBound<TRequest, TReply>(RouteGroupBuilder group, string path,
         Func<RunnerWorkspaceSlotExecutor, TRequest, Guid, CancellationToken, Task<TReply>> run) where TRequest : class =>
