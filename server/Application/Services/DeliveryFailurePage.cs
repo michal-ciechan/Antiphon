@@ -7,7 +7,7 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// CARD-2746: the one rule for paging a lost delivery. A queued row that was tried and is still
-/// Pending is silent only while an automatic retry of that same row is owed. Once none is owed it
+/// Pending, or typed and never submitted, is silent only while an automatic retry of that same row is owed. Once none is owed it
 /// pages exactly once: the alert id is the message id, so "already paged" reads alerts sent, never
 /// incidents recorded. <see cref="SessionMessageQueueService.PageLostDeliveriesAsync"/> applies it
 /// after every failed attempt and on every stranded-queue watchdog tick. A supervision compact
@@ -33,9 +33,15 @@ internal static class DeliveryFailurePage
     /// </summary>
     internal static readonly TimeSpan Window = TimeSpan.FromHours(24);
 
-    /// <summary>Tried, still undelivered, and not a supervision compact.</summary>
-    internal static Expression<Func<SessionQueuedMessage, bool>> Missed(DateTime triedSince) =>
-        m => m.Status == QueuedMessageStatus.Pending
+    /// <summary>
+    /// Tried, still undelivered, and not a supervision compact: a Pending row, or a row typed and
+    /// never submitted (Sent, no verdict) whose last try started before <paramref name="interruptedBefore"/>,
+    /// the confirm deadline. A row being typed now is younger than that and is not looked at.
+    /// </summary>
+    internal static Expression<Func<SessionQueuedMessage, bool>> Missed(DateTime triedSince, DateTime interruptedBefore) =>
+        m => (m.Status == QueuedMessageStatus.Pending
+                || (m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null
+                    && m.LastDeliveryStartedAt <= interruptedBefore))
             && m.LastDeliveryStartedAt != null
             && m.LastDeliveryStartedAt >= triedSince
             && !(m.Origin == QueuedMessageOrigin.Supervision && m.SourceTaskSupervisionNoticeId == null);
@@ -52,6 +58,10 @@ internal static class DeliveryFailurePage
         var revived = agent is { AlwaysOn: true, Status: not (AgentStatus.Stopped or AgentStatus.Failed) };
         if (SessionEnded(session) && !revived)
             return Reason.SessionEnded;
+        // A typed, unsubmitted row on a live session is still owned by the interrupted-row
+        // recovery, which late-confirms it, presses Enter, or returns it to Pending.
+        if (row.Status == QueuedMessageStatus.Sent)
+            return null;
         if (row.DeliveryAttempts >= maxAttempts)
             return Reason.Parked;
         if (agent is not { AlwaysOn: true } && !QueueAttention.IsMachineOrigin(row))
