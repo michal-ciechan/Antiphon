@@ -113,6 +113,21 @@ internal sealed class InMemoryApiErrorRecoveryStore : IApiErrorRecoveryStore
                 && row.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
             .Select(row => (Guid?)row.Id).FirstOrDefault());
 
+    public Task<IReadOnlyList<ApiErrorParkRow>> LoadParkRowsAsync(Guid sessionId, CancellationToken ct)
+    {
+        var session = Transcript.Snapshot().Where(row => row.AgentSessionId == sessionId
+            && row.Kind == TranscriptKinds.TurnEnd).ToList();
+        var floor = Math.Max(
+            session.Where(row => row.IsApiError != true).Select(row => row.Sequence).DefaultIfEmpty().Max(),
+            Recoveries.Snapshot().Where(row => row.AgentSessionId == sessionId
+                    && row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked)
+                .Select(row => row.StubSequence).DefaultIfEmpty().Max());
+        return Task.FromResult<IReadOnlyList<ApiErrorParkRow>>(Recoveries.Snapshot()
+            .Where(row => row.AgentSessionId == sessionId && row.StubSequence > floor)
+            .OrderBy(row => row.StubSequence)
+            .Select(row => new ApiErrorParkRow(row.StubSequence, row.Classification, row.DetectedAt, row.AttemptCount, row.LastEnqueuedAt)).ToList());
+    }
+
     public async Task<bool> HasOpenTaskAsync(Guid sessionId, CancellationToken ct) =>
         await FindOpenTaskIdAsync(sessionId, ct) is not null;
 
@@ -136,6 +151,6 @@ internal sealed class InMemoryApiErrorRecoveryStore : IApiErrorRecoveryStore
     public Task<AgentTaskStatus?> LoadLatestTaskStatusAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
     public Task<ApiErrorAgentModel?> FindAgentModelAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
     public Task<AgentModelLevel?> LoadLatestTaskModelLevelAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
-    public Task<bool> HasDeadTimeIncidentAsync(Guid sessionId, string reason, CancellationToken ct) => throw new NotSupportedException();
+    public Task<bool> HasDeadTimeIncidentAsync(Guid sessionId, string reason, CancellationToken ct) => Task.FromResult(false);
     public Task<bool> HasChannelAsync(Guid agentId, CancellationToken ct) => throw new NotSupportedException();
 }

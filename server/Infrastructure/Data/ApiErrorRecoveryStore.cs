@@ -84,6 +84,22 @@ public sealed class ApiErrorRecoveryStore(AppDbContext db) : IApiErrorRecoverySt
             .Select(t => (Guid?)t.Id)
             .FirstOrDefaultAsync(ct);
 
+    public async Task<IReadOnlyList<ApiErrorParkRow>> LoadParkRowsAsync(Guid sessionId, CancellationToken ct)
+    {
+        var healthy = await db.TranscriptEntries.AsNoTracking()
+            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.TurnEnd && t.IsApiError != true)
+            .MaxAsync(t => (long?)t.Sequence, ct) ?? 0;
+        var parked = await db.ApiErrorRecoveries.AsNoTracking()
+            .Where(r => r.AgentSessionId == sessionId && r.ResolvedReason == ApiErrorRecoveryReasons.TransientParked)
+            .MaxAsync(r => (long?)r.StubSequence, ct) ?? 0;
+        var floor = Math.Max(healthy, parked);
+        return await db.ApiErrorRecoveries.AsNoTracking()
+            .Where(r => r.AgentSessionId == sessionId && r.StubSequence > floor)
+            .OrderBy(r => r.StubSequence)
+            .Select(r => new ApiErrorParkRow(r.StubSequence, r.Classification, r.DetectedAt, r.AttemptCount, r.LastEnqueuedAt))
+            .ToListAsync(ct);
+    }
+
     public Task<bool> IsQuotaBlockedAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().AnyAsync(t => t.Id == taskId
             && t.Status == AgentTaskStatus.Blocked

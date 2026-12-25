@@ -41,6 +41,12 @@ public interface IApiErrorRecoveryStore
 
     Task<Guid?> FindOpenTaskIdAsync(Guid sessionId, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-0373 S4: the session's recovery rows after both its last healthy TurnEnd and its last
+    /// <see cref="ApiErrorRecoveryReasons.TransientParked"/> stub, in stub order.
+    /// </summary>
+    Task<IReadOnlyList<ApiErrorParkRow>> LoadParkRowsAsync(Guid sessionId, CancellationToken ct);
+
     Task<bool> IsQuotaBlockedAsync(Guid taskId, CancellationToken ct);
 
     Task<int> CountWallDeathsAsync(Guid sessionId, CancellationToken ct);
@@ -81,6 +87,9 @@ public readonly record struct ApiErrorStubRow(
 public sealed record ApiErrorWallTask(Guid Id, AgentTaskStatus Status);
 public sealed record ApiErrorLaterEntry(string Kind, string? Text, bool? IsApiError, string? StopReason, long Sequence);
 public sealed record ApiErrorAgentModel(string? ModelId, AgentModelLevel ModelLevel);
+
+public sealed record ApiErrorParkRow(
+    long StubSequence, ApiErrorClassification Classification, DateTime DetectedAt, int AttemptCount, DateTime? LastEnqueuedAt);
 
 
 public interface IApiErrorRecoveryPromptReader
