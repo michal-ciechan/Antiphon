@@ -154,6 +154,8 @@ public sealed class SlackResilienceTests
         await using var fake = new FakeSlackServer();
         await fake.StartAsync();
         fake.EnqueuePostMessageHang(TimeSpan.FromSeconds(5));   // first send stalls past the client timeout
+        // A busy computer: the retry's answer is slower than the 500 ms client timeout too.
+        fake.EnqueuePostMessageHang(TimeSpan.FromMilliseconds(1500));
 
         var result = await Adapter(fake, Settings(fake), httpTimeout: TimeSpan.FromMilliseconds(500)).SendAsync(
             new ChannelReply { Channel = "slack", ConversationId = "C0ENG", Text = "timeout retry" },

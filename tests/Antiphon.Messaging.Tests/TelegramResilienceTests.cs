@@ -115,6 +115,8 @@ public sealed class TelegramResilienceTests
         await using var fake = new FakeTelegramServer();
         await fake.StartAsync();
         fake.EnqueueSendHang(TimeSpan.FromSeconds(5));   // first send stalls past the client timeout
+        // A busy computer: the retry's answer is slower than the 500 ms client timeout too.
+        fake.EnqueueSendHang(TimeSpan.FromMilliseconds(1500));
 
         var adapter = Adapter(fake, Settings(fake), httpTimeout: TimeSpan.FromMilliseconds(500));
         var result = await adapter.SendAsync(
