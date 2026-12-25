@@ -1,0 +1,1030 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="cc308769-81d5-4f35-86ce-60c95bf69dfc" name="@331702c4d544 2026-12-25 16:32:41.0973761" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-25T16:30:22.1634586Z" queuing="2026-12-25T16:30:22.1634586Z" start="2026-12-25T16:30:22.1634586Z" finish="2026-12-25T16:32:41.1003697Z" />
+  <TestSettings name="default" id="5a238543-d2e6-492a-96a2-108081a4d55a">
+    <Deployment runDeploymentRoot="_331702c4d544_2026-12-25_16_32_41.0973761" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="9f898bed-d43e-42cd-902f-2dba5189514f" testId="ef866917-fbb0-9424-9f97-97d0a2e5250f" testName="C467_V08_RetryAndDestinationMatrix(6, 160)" computerName="331702c4d544" duration="00:00:12.5006091" startTime="2026-12-25T16:30:44.3082400+00:00" endTime="2026-12-25T16:30:56.8088491+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9f898bed-d43e-42cd-902f-2dba5189514f">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+[testcontainers.org 00:00:00.17] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 27.5.1
+  Kernel Version: 4.15.0-213-generic
+  API Version: 1.47
+  Operating System: Debian GNU/Linux 12 (bookworm) (containerized)
+  Total Memory: 125.90 GB
+[testcontainers.org 00:00:02.37] Docker container 08d096190d86 created
+[testcontainers.org 00:00:02.66] Start Docker container 08d096190d86
+[testcontainers.org 00:00:03.48] Wait for Docker container 08d096190d86 to complete readiness checks
+[testcontainers.org 00:00:03.49] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container 08d096190d86
+[testcontainers.org 00:00:04.79] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container 08d096190d86
+[testcontainers.org 00:00:05.01] Docker container 08d096190d86 ready
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_RetryAndDestinationMatrix(System.Int32, System.Int32).6.1.0
+</StdOut>
+        <StdErr>C1420 schema-cache image key=b30e7a9ce48f47d919cafe3715a666bc ms=7321
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0af129c7-7191-4daf-95fc-0cf759fe724b" testId="5163a2ef-95ec-d374-f03a-7119c43bb420" testName="C467_V08_RetryAndDestinationMatrix(3, 20)" computerName="331702c4d544" duration="00:00:00.9429108" startTime="2026-12-25T16:30:56.9432801+00:00" endTime="2026-12-25T16:30:57.8861909+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0af129c7-7191-4daf-95fc-0cf759fe724b">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_RetryAndDestinationMatrix(System.Int32, System.Int32).3.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="9eccbae5-208f-4ac4-84f9-82f6daef13ba" testId="d5184216-e0c6-69fd-150a-2f8990cd7a0e" testName="C467_V08_RetryAndDestinationMatrix(7, 300)" computerName="331702c4d544" duration="00:00:00.9689374" startTime="2026-12-25T16:30:57.8907482+00:00" endTime="2026-12-25T16:30:58.8596856+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9eccbae5-208f-4ac4-84f9-82f6daef13ba">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_RetryAndDestinationMatrix(System.Int32, System.Int32).7.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="60a6bfca-c20b-42ab-8b3d-4ade3decc42d" testId="ce1236d2-eac1-2fb7-ffd0-957ebf6d38c9" testName="C467_V08_RetryAndDestinationMatrix(2, 10)" computerName="331702c4d544" duration="00:00:00.5933063" startTime="2026-12-25T16:30:58.8646007+00:00" endTime="2026-12-25T16:30:59.4579070+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="60a6bfca-c20b-42ab-8b3d-4ade3decc42d">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_RetryAndDestinationMatrix(System.Int32, System.Int32).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a38cd9e1-2dd1-4fa6-b406-a853c82b8a18" testId="2b2e6394-139e-22a1-12c1-ca7e68bf40c0" testName="C1705_HeldQueueLockDoesNotStallOtherCallersNotices" computerName="331702c4d544" duration="00:00:08.1545420" startTime="2026-12-25T16:30:59.4591445+00:00" endTime="2026-12-25T16:31:07.6136865+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a38cd9e1-2dd1-4fa6-b406-a853c82b8a18">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C1705_HeldQueueLockDoesNotStallOtherCallersNotices.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="446f9571-8c91-4fca-923c-2c40f732bef9" testId="f73f7a55-1359-89a4-2e37-51c54d1ae238" testName="C467_V08_RetryAndDestinationMatrix(8, 300)" computerName="331702c4d544" duration="00:00:00.6603786" startTime="2026-12-25T16:31:07.6154006+00:00" endTime="2026-12-25T16:31:08.2757792+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="446f9571-8c91-4fca-923c-2c40f732bef9">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_RetryAndDestinationMatrix(System.Int32, System.Int32).8.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0db98668-97d6-4878-9d68-05bad42d6bd6" testId="ffd75d4d-a970-76a7-c220-2bc362ccfa59" testName="C467_V08_RetryAndDestinationMatrix(5, 80)" computerName="331702c4d544" duration="00:00:00.3422445" startTime="2026-12-25T16:31:08.2771611+00:00" endTime="2026-12-25T16:31:08.6194056+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0db98668-97d6-4878-9d68-05bad42d6bd6">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_RetryAndDestinationMatrix(System.Int32, System.Int32).5.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ad0a8fde-7bd2-4934-aacb-785a8056d2e5" testId="351d6e6a-1d45-ff7a-7d11-7940daa8b2ed" testName="C467_V08_RetryAndDestinationMatrix(4, 40)" computerName="331702c4d544" duration="00:00:00.3122106" startTime="2026-12-25T16:31:08.6207146+00:00" endTime="2026-12-25T16:31:08.9329252+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ad0a8fde-7bd2-4934-aacb-785a8056d2e5">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_RetryAndDestinationMatrix(System.Int32, System.Int32).4.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0e4eabea-2707-4a87-8d62-a0b4fd5d049d" testId="be22902c-ef3e-18f8-b121-41277ac129a0" testName="C550_Keyed_enqueue_returns_the_existing_row_and_records_the_boundary" computerName="331702c4d544" duration="00:00:00.3420618" startTime="2026-12-25T16:31:08.9339046+00:00" endTime="2026-12-25T16:31:09.2759664+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0e4eabea-2707-4a87-8d62-a0b4fd5d049d">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C550_Keyed_enqueue_returns_the_existing_row_and_records_the_boundary.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="bc8070c6-e99d-471a-9c30-a598d4fb3521" testId="a1e34de0-a08c-06cc-12c5-ece03964da9d" testName="C550_Recovery_prelink_records_queue_existing_key_after_the_link_is_saved(False)" computerName="331702c4d544" duration="00:00:00.4494764" startTime="2026-12-25T16:31:09.2769384+00:00" endTime="2026-12-25T16:31:09.7264148+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bc8070c6-e99d-471a-9c30-a598d4fb3521">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C550_Recovery_prelink_records_queue_existing_key_after_the_link_is_saved(System.Boolean).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="cde08198-efc3-4e1d-91cf-fee1711369ea" testId="75ef14dc-36ac-f6ff-3d21-1921258b5d56" testName="C550_Recovery_prelink_records_queue_existing_key_after_the_link_is_saved(True)" computerName="331702c4d544" duration="00:00:00.3392871" startTime="2026-12-25T16:31:09.7277477+00:00" endTime="2026-12-25T16:31:10.0670348+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cde08198-efc3-4e1d-91cf-fee1711369ea">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C550_Recovery_prelink_records_queue_existing_key_after_the_link_is_saved(System.Boolean).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="6990c5aa-391f-4109-8cb7-1565994e0715" testId="b8c6f8b7-f54d-4ad0-0576-337f4ffdecdf" testName="Legacy_captured_scan_isolates_a_poison_row" computerName="331702c4d544" duration="00:00:01.0666796" startTime="2026-12-25T16:31:10.0678637+00:00" endTime="2026-12-25T16:31:11.1345433+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6990c5aa-391f-4109-8cb7-1565994e0715">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_captured_scan_isolates_a_poison_row.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2cc03db3-c450-48af-88b1-01c9df1f02b6" testId="c2c0ea9a-33ff-b414-4b76-11ce7f61b014" testName="Legacy_captured_retry_obeys_its_due_time" computerName="331702c4d544" duration="00:00:00.5972700" startTime="2026-12-25T16:31:11.1354136+00:00" endTime="2026-12-25T16:31:11.7326836+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2cc03db3-c450-48af-88b1-01c9df1f02b6">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_captured_retry_obeys_its_due_time.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ba86c366-072b-4101-842b-122cd26903bf" testId="8872ccc5-cd6f-4d08-536b-f8ecc241b82e" testName="Legacy_captured_pass_excludes_produced_rows" computerName="331702c4d544" duration="00:00:00.3116769" startTime="2026-12-25T16:31:11.7335532+00:00" endTime="2026-12-25T16:31:12.0452301+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ba86c366-072b-4101-842b-122cd26903bf">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_captured_pass_excludes_produced_rows.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0e0041ae-a121-4c5d-941b-8e9a20200140" testId="3ff6bf91-32cf-f335-0e8d-77036a862bb9" testName="Legacy_note_uses_check_origin" computerName="331702c4d544" duration="00:00:00.3706728" startTime="2026-12-25T16:31:12.0462296+00:00" endTime="2026-12-25T16:31:12.4169024+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0e0041ae-a121-4c5d-941b-8e9a20200140">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_note_uses_check_origin.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="766e0dcc-071b-4599-9810-3b44751adc70" testId="c9441235-18f1-ac2b-b006-0c2b0dd754d7" testName="Legacy_note_keeps_the_original_check_conversation" computerName="331702c4d544" duration="00:00:00.2545665" startTime="2026-12-25T16:31:12.4178105+00:00" endTime="2026-12-25T16:31:12.6723770+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="766e0dcc-071b-4599-9810-3b44751adc70">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_note_keeps_the_original_check_conversation.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="faab507b-1c79-4f7b-9688-93e5f92d730f" testId="3822f86b-8099-f602-1231-01acdfc51a14" testName="Legacy_note_never_stamps_task_completion" computerName="331702c4d544" duration="00:00:00.2448431" startTime="2026-12-25T16:31:12.6735224+00:00" endTime="2026-12-25T16:31:12.9183655+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="faab507b-1c79-4f7b-9688-93e5f92d730f">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_note_never_stamps_task_completion.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="654019db-a94f-49e2-84b4-f7605c7bccd1" testId="a04f2638-da62-dafd-5c80-4d2923847195" testName="Legacy_note_keeps_the_checked_task_source" computerName="331702c4d544" duration="00:00:00.2611234" startTime="2026-12-25T16:31:12.9191633+00:00" endTime="2026-12-25T16:31:13.1802867+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="654019db-a94f-49e2-84b4-f7605c7bccd1">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_note_keeps_the_checked_task_source.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="777f4dc7-a5a7-4e7b-8ba9-d778a0bb4b14" testId="aa1effcd-65da-ff96-3e1f-f0bea559fb11" testName="Legacy_parked_note_is_not_woken_by_adoption" computerName="331702c4d544" duration="00:00:00.2719917" startTime="2026-12-25T16:31:13.1810052+00:00" endTime="2026-12-25T16:31:13.4529969+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="777f4dc7-a5a7-4e7b-8ba9-d778a0bb4b14">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_parked_note_is_not_woken_by_adoption.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="25b241b1-ff0e-4d28-94be-e7229506eedd" testId="8122de5e-d4b0-6b6d-0e4d-e024d1dbf24c" testName="Legacy_adopted_note_wakes_an_already_eligible_parent" computerName="331702c4d544" duration="00:00:00.2460342" startTime="2026-12-25T16:31:13.4536861+00:00" endTime="2026-12-25T16:31:13.6997203+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="25b241b1-ff0e-4d28-94be-e7229506eedd">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_adopted_note_wakes_an_already_eligible_parent.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="fbeda631-c32d-43ff-b4ad-dfc8861357eb" testId="e8a113b3-c3a6-bac2-a658-82c79dc6c877" testName="Legacy_note_duplicate_workers_share_one_queue_row" computerName="331702c4d544" duration="00:00:00.3059863" startTime="2026-12-25T16:31:13.7007646+00:00" endTime="2026-12-25T16:31:14.0067509+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fbeda631-c32d-43ff-b4ad-dfc8861357eb">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_note_duplicate_workers_share_one_queue_row.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="7a3a15d7-0240-4c47-85c8-034b38be7c0f" testId="503ff37a-f898-1f55-0368-4f9848852a55" testName="Legacy_unavailable_parent_is_not_redirected" computerName="331702c4d544" duration="00:00:00.4515787" startTime="2026-12-25T16:31:14.0075896+00:00" endTime="2026-12-25T16:31:14.4591683+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7a3a15d7-0240-4c47-85c8-034b38be7c0f">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_unavailable_parent_is_not_redirected.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="59d46015-6676-43ab-8b48-d33337d86f19" testId="8f8f8478-0dc6-d866-5fbb-9a9503c9187c" testName="C467_V08_RetryAndDestinationMatrix(1, 5)" computerName="331702c4d544" duration="00:00:00.4287514" startTime="2026-12-25T16:31:14.4602049+00:00" endTime="2026-12-25T16:31:14.8889563+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="59d46015-6676-43ab-8b48-d33337d86f19">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_RetryAndDestinationMatrix(System.Int32, System.Int32).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="3f4d1aec-0681-4add-b083-b3aae3f0e022" testId="6ac0e2b7-61cd-d479-c53e-4c1605d92648" testName="Legacy_missing_authoritative_queue_row_remains_unresolved" computerName="331702c4d544" duration="00:00:00.3698540" startTime="2026-12-25T16:31:14.8897797+00:00" endTime="2026-12-25T16:31:15.2596337+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3f4d1aec-0681-4add-b083-b3aae3f0e022">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_missing_authoritative_queue_row_remains_unresolved.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="022687b7-68b9-49a7-b1b9-bd5c6782bfbf" testId="38bd6d0e-a3fb-9e6c-2dcd-c046553aab6a" testName="C481_Recovery_rejects_a_keyed_row_with_a_different_digest(Failed)" computerName="331702c4d544" duration="00:00:00.5594651" startTime="2026-12-25T16:31:15.2607622+00:00" endTime="2026-12-25T16:31:15.8202273+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="022687b7-68b9-49a7-b1b9-bd5c6782bfbf">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C481_Recovery_rejects_a_keyed_row_with_a_different_digest(Antiphon.Server.Domain.Enums.SessionStatus).3.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="176c20ac-5a28-4735-9b7a-0b3fb52b5799" testId="19e329c4-4f09-ba45-c6d5-69833149abe0" testName="C481_Recovery_rejects_a_keyed_row_with_a_different_digest(Running)" computerName="331702c4d544" duration="00:00:00.2853581" startTime="2026-12-25T16:31:15.8211821+00:00" endTime="2026-12-25T16:31:16.1065402+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="176c20ac-5a28-4735-9b7a-0b3fb52b5799">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C481_Recovery_rejects_a_keyed_row_with_a_different_digest(Antiphon.Server.Domain.Enums.SessionStatus).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="87b650f4-d401-403c-a598-4e270f4e27ae" testId="d0d62296-5309-e82d-d2bb-6c3ff1512f1c" testName="C1705_HeldQueueLockDoesNotStallTheCapturedPhase" computerName="331702c4d544" duration="00:00:01.6958933" startTime="2026-12-25T16:31:16.1076645+00:00" endTime="2026-12-25T16:31:17.8035578+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="87b650f4-d401-403c-a598-4e270f4e27ae">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C1705_HeldQueueLockDoesNotStallTheCapturedPhase.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ef804af3-01b1-40f8-8de5-0cec93d0aff6" testId="c870cfed-8235-52f9-fad3-02ee619ca5ae" testName="C1705_BusyCallerKeepsNoticeOrderWhenItsLockFreesMidScan" computerName="331702c4d544" duration="00:00:01.7030803" startTime="2026-12-25T16:31:17.8045537+00:00" endTime="2026-12-25T16:31:19.5076340+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ef804af3-01b1-40f8-8de5-0cec93d0aff6">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C1705_BusyCallerKeepsNoticeOrderWhenItsLockFreesMidScan.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="56dbef63-b2c5-4b76-b8d2-b295b5754bf7" testId="5e78d6c9-9c08-4079-c874-ead46b2df811" testName="C1705_BusySkipCoversEveryLaterNoticeOfTheCaller" computerName="331702c4d544" duration="00:00:01.7070640" startTime="2026-12-25T16:31:19.5085571+00:00" endTime="2026-12-25T16:31:21.2156211+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="56dbef63-b2c5-4b76-b8d2-b295b5754bf7">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C1705_BusySkipCoversEveryLaterNoticeOfTheCaller.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="08ab2f8b-4570-41fb-9d54-89988ca484ff" testId="5869115f-64e3-8618-6b56-2634e65d1756" testName="C1705_CapturedPhaseTimeoutSkipsTheCallersLandNoticesInTheSamePass" computerName="331702c4d544" duration="00:00:01.6424478" startTime="2026-12-25T16:31:21.2162998+00:00" endTime="2026-12-25T16:31:22.8587476+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="08ab2f8b-4570-41fb-9d54-89988ca484ff">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C1705_CapturedPhaseTimeoutSkipsTheCallersLandNoticesInTheSamePass.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="01f992bd-7045-4a21-a630-e6326bc89f06" testId="415c7c3f-224b-5232-2597-7ad02cc0ea1b" testName="C1705_ProducerWaitsForAHeldQueueLock" computerName="331702c4d544" duration="00:00:02.0783993" startTime="2026-12-25T16:31:22.8597584+00:00" endTime="2026-12-25T16:31:24.9381577+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="01f992bd-7045-4a21-a630-e6326bc89f06">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C1705_ProducerWaitsForAHeldQueueLock.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="82065556-142a-41e1-8a94-b133d18af6cb" testId="a1b26177-ee1e-2e25-16f7-dca4654e7c35" testName="C488_ApprovalReceiptDestinationImmutable" computerName="331702c4d544" duration="00:00:00.2325363" startTime="2026-12-25T16:31:24.9390579+00:00" endTime="2026-12-25T16:31:25.1715942+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="82065556-142a-41e1-8a94-b133d18af6cb">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C488_ApprovalReceiptDestinationImmutable.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="31543d07-5160-492e-b740-26269d23b49b" testId="cd55f754-da62-cab1-d1bf-00e95372b4af" testName="C488_ApprovalReceiptQueueKeyRequired" computerName="331702c4d544" duration="00:00:38.8419818" startTime="2026-12-25T16:31:25.1723011+00:00" endTime="2026-12-25T16:32:04.0142829+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="31543d07-5160-492e-b740-26269d23b49b">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C488_ApprovalReceiptQueueKeyRequired.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b6641d59-1321-4407-962d-b041e387f0f5" testId="d38aa886-183b-3b29-78bb-63321bd6450e" testName="C488_ApprovalReceiptKeyCollisionRefuses" computerName="331702c4d544" duration="00:00:00.0009310" startTime="2026-12-25T16:32:04.0154877+00:00" endTime="2026-12-25T16:32:04.0164187+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b6641d59-1321-4407-962d-b041e387f0f5">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C488_ApprovalReceiptKeyCollisionRefuses.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="77068265-d633-43dd-a496-df5e11d3b521" testId="158c2818-2e1e-c634-ed68-81f83f8cbfe0" testName="C488_PreOperationReceiptUsesRequest" computerName="331702c4d544" duration="00:00:00.7159328" startTime="2026-12-25T16:32:04.0171382+00:00" endTime="2026-12-25T16:32:04.7330710+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="77068265-d633-43dd-a496-df5e11d3b521">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C488_PreOperationReceiptUsesRequest.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="78cc0dce-0f00-4ca2-8fdc-4042a2c798a5" testId="dcc78aa1-b5ac-ecc0-fe7b-de7a642661b6" testName="C467_V08_DestinationSnapshotsRemainOwed(none)" computerName="331702c4d544" duration="00:00:00.0126866" startTime="2026-12-25T16:32:04.7429180+00:00" endTime="2026-12-25T16:32:04.7556046+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="78cc0dce-0f00-4ca2-8fdc-4042a2c798a5">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_DestinationSnapshotsRemainOwed(System.String).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="6e314150-dfc0-4f6f-ab38-13129965a1ed" testId="4ca68abd-c481-bcc7-5bbc-e9db366ec7f3" testName="C467_V08_DestinationSnapshotsRemainOwed(missing)" computerName="331702c4d544" duration="00:00:00.0060400" startTime="2026-12-25T16:32:04.7566862+00:00" endTime="2026-12-25T16:32:04.7627262+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6e314150-dfc0-4f6f-ab38-13129965a1ed">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_DestinationSnapshotsRemainOwed(System.String).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="69b2ee4d-0eb0-4d48-98aa-8b6d59f9cee0" testId="c2063980-c3b3-80bb-4d64-e2b99d46815b" testName="C467_V08_DestinationSnapshotsRemainOwed(stopped)" computerName="331702c4d544" duration="00:00:00.0015634" startTime="2026-12-25T16:32:04.7635473+00:00" endTime="2026-12-25T16:32:04.7651107+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="69b2ee4d-0eb0-4d48-98aa-8b6d59f9cee0">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_DestinationSnapshotsRemainOwed(System.String).3.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="61eb0499-4689-4244-a2aa-95eaa2c2b1a0" testId="a614f859-7000-d658-507a-6c0d23f4ad45" testName="C467_V08_DestinationSnapshotsRemainOwed(failed)" computerName="331702c4d544" duration="00:00:00.0005090" startTime="2026-12-25T16:32:04.7657857+00:00" endTime="2026-12-25T16:32:04.7662947+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="61eb0499-4689-4244-a2aa-95eaa2c2b1a0">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_DestinationSnapshotsRemainOwed(System.String).4.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c1ae75d1-254a-4025-805c-61f5b7650175" testId="de5c9859-b131-fe04-8e86-1f360259f779" testName="C467_V08_DestinationSnapshotsRemainOwed(deleted)" computerName="331702c4d544" duration="00:00:00.6183635" startTime="2026-12-25T16:32:04.7672268+00:00" endTime="2026-12-25T16:32:05.3855903+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c1ae75d1-254a-4025-805c-61f5b7650175">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_DestinationSnapshotsRemainOwed(System.String).5.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="9ddf4838-267c-4103-af76-5c1ccba7ad78" testId="29787a75-40ec-0c92-501f-803f63d0fb3d" testName="C467_V08_DestinationSnapshotsRemainOwed(destination-edit)" computerName="331702c4d544" duration="00:00:00.3852816" startTime="2026-12-25T16:32:05.3867324+00:00" endTime="2026-12-25T16:32:05.7720140+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9ddf4838-267c-4103-af76-5c1ccba7ad78">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V08_DestinationSnapshotsRemainOwed(System.String).6.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="909549b3-9e95-41e2-9da4-2a66c7a990b1" testId="3142a6be-77b8-baa9-ed26-855edbcfa138" testName="C467_V10_BootScanFairnessAndClearedPending" computerName="331702c4d544" duration="00:00:12.6882680" startTime="2026-12-25T16:32:05.7729714+00:00" endTime="2026-12-25T16:32:18.4612394+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="909549b3-9e95-41e2-9da4-2a66c7a990b1">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V10_BootScanFairnessAndClearedPending.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="08370909-9385-4396-9771-920153e5ba93" testId="3af4c8cc-88bc-d8d6-9324-fbe84468a58f" testName="C467_V14_LandNotesDoNotCountAsReports" computerName="331702c4d544" duration="00:00:04.5552048" startTime="2026-12-25T16:32:18.4632680+00:00" endTime="2026-12-25T16:32:23.0184728+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="08370909-9385-4396-9771-920153e5ba93">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V14_LandNotesDoNotCountAsReports.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="9879c41c-8809-458e-ad27-32f3bbdbdc19" testId="f534f53a-d6fa-f620-ad50-533137e5508b" testName="C467_V09_KeyedQueueRacesAndDistinctEvents" computerName="331702c4d544" duration="00:00:00.0013036" startTime="2026-12-25T16:32:23.0203392+00:00" endTime="2026-12-25T16:32:23.0216428+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9879c41c-8809-458e-ad27-32f3bbdbdc19">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C467_V09_KeyedQueueRacesAndDistinctEvents.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="faebd3d0-c364-4e70-8b29-e23cd574c1ff" testId="9475c093-191a-3c0f-b6cd-6ba6d1cf66d2" testName="C481_Recovery_rejects_a_keyed_row_with_a_different_destination(Running)" computerName="331702c4d544" duration="00:00:01.0885675" startTime="2026-12-25T16:32:23.0225873+00:00" endTime="2026-12-25T16:32:24.1111548+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="faebd3d0-c364-4e70-8b29-e23cd574c1ff">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C481_Recovery_rejects_a_keyed_row_with_a_different_destination(Antiphon.Server.Domain.Enums.SessionStatus).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="7312c319-24c4-4684-badf-8527c342f33e" testId="89fc2041-9615-1bcd-339f-6f1c56687761" testName="C481_Recovery_rejects_a_keyed_row_with_a_different_destination(Stopped)" computerName="331702c4d544" duration="00:00:00.9915465" startTime="2026-12-25T16:32:24.1126286+00:00" endTime="2026-12-25T16:32:25.1041751+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7312c319-24c4-4684-badf-8527c342f33e">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C481_Recovery_rejects_a_keyed_row_with_a_different_destination(Antiphon.Server.Domain.Enums.SessionStatus).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="baa7423b-d43f-4250-8913-8d279c6d0bd0" testId="17096e8e-46d5-b98d-3939-4e6d1522f962" testName="C481_Recovery_rejects_a_keyed_row_with_a_different_destination(Failed)" computerName="331702c4d544" duration="00:00:01.3567903" startTime="2026-12-25T16:32:25.1056290+00:00" endTime="2026-12-25T16:32:26.4624193+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="baa7423b-d43f-4250-8913-8d279c6d0bd0">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C481_Recovery_rejects_a_keyed_row_with_a_different_destination(Antiphon.Server.Domain.Enums.SessionStatus).3.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="00e52a99-932f-412f-bf3d-0c226927d04e" testId="a085ef82-eee7-55ed-9176-9447f546cae7" testName="C481_Recovery_rejects_a_keyed_row_with_a_different_digest(Stopped)" computerName="331702c4d544" duration="00:00:01.1762078" startTime="2026-12-25T16:32:26.4645325+00:00" endTime="2026-12-25T16:32:27.6407403+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="00e52a99-932f-412f-bf3d-0c226927d04e">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.C481_Recovery_rejects_a_keyed_row_with_a_different_digest(Antiphon.Server.Domain.Enums.SessionStatus).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="78c1088a-470b-4aa3-9b01-91850ef7b35c" testId="23e48589-f52a-c2f7-a354-e371e5f9f486" testName="Legacy_captured_scan_reaches_later_pages" computerName="331702c4d544" duration="00:00:06.0569713" startTime="2026-12-25T16:32:27.6432444+00:00" endTime="2026-12-25T16:32:33.7002157+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="78c1088a-470b-4aa3-9b01-91850ef7b35c">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests.1.1.Legacy_captured_scan_reaches_later_pages.1.1.0
+[testcontainers.org 00:02:01.84] Stop Docker container 08d096190d86
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="C467_V08_RetryAndDestinationMatrix(6, 160)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="ef866917-fbb0-9424-9f97-97d0a2e5250f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9f898bed-d43e-42cd-902f-2dba5189514f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_RetryAndDestinationMatrix" />
+    </UnitTest>
+    <UnitTest name="C467_V08_RetryAndDestinationMatrix(3, 20)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5163a2ef-95ec-d374-f03a-7119c43bb420">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0af129c7-7191-4daf-95fc-0cf759fe724b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_RetryAndDestinationMatrix" />
+    </UnitTest>
+    <UnitTest name="C467_V08_RetryAndDestinationMatrix(7, 300)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d5184216-e0c6-69fd-150a-2f8990cd7a0e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9eccbae5-208f-4ac4-84f9-82f6daef13ba" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_RetryAndDestinationMatrix" />
+    </UnitTest>
+    <UnitTest name="C467_V08_RetryAndDestinationMatrix(2, 10)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="ce1236d2-eac1-2fb7-ffd0-957ebf6d38c9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="60a6bfca-c20b-42ab-8b3d-4ade3decc42d" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_RetryAndDestinationMatrix" />
+    </UnitTest>
+    <UnitTest name="C1705_HeldQueueLockDoesNotStallOtherCallersNotices" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="2b2e6394-139e-22a1-12c1-ca7e68bf40c0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="a38cd9e1-2dd1-4fa6-b406-a853c82b8a18" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C1705_HeldQueueLockDoesNotStallOtherCallersNotices" />
+    </UnitTest>
+    <UnitTest name="C467_V08_RetryAndDestinationMatrix(8, 300)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="f73f7a55-1359-89a4-2e37-51c54d1ae238">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="446f9571-8c91-4fca-923c-2c40f732bef9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_RetryAndDestinationMatrix" />
+    </UnitTest>
+    <UnitTest name="C467_V08_RetryAndDestinationMatrix(5, 80)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="ffd75d4d-a970-76a7-c220-2bc362ccfa59">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0db98668-97d6-4878-9d68-05bad42d6bd6" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_RetryAndDestinationMatrix" />
+    </UnitTest>
+    <UnitTest name="C467_V08_RetryAndDestinationMatrix(4, 40)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="351d6e6a-1d45-ff7a-7d11-7940daa8b2ed">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ad0a8fde-7bd2-4934-aacb-785a8056d2e5" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_RetryAndDestinationMatrix" />
+    </UnitTest>
+    <UnitTest name="C550_Keyed_enqueue_returns_the_existing_row_and_records_the_boundary" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="be22902c-ef3e-18f8-b121-41277ac129a0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0e4eabea-2707-4a87-8d62-a0b4fd5d049d" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C550_Keyed_enqueue_returns_the_existing_row_and_records_the_boundary" />
+    </UnitTest>
+    <UnitTest name="C550_Recovery_prelink_records_queue_existing_key_after_the_link_is_saved(False)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a1e34de0-a08c-06cc-12c5-ece03964da9d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="bc8070c6-e99d-471a-9c30-a598d4fb3521" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C550_Recovery_prelink_records_queue_existing_key_after_the_link_is_saved" />
+    </UnitTest>
+    <UnitTest name="C550_Recovery_prelink_records_queue_existing_key_after_the_link_is_saved(True)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="75ef14dc-36ac-f6ff-3d21-1921258b5d56">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="cde08198-efc3-4e1d-91cf-fee1711369ea" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C550_Recovery_prelink_records_queue_existing_key_after_the_link_is_saved" />
+    </UnitTest>
+    <UnitTest name="Legacy_captured_scan_isolates_a_poison_row" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="b8c6f8b7-f54d-4ad0-0576-337f4ffdecdf">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6990c5aa-391f-4109-8cb7-1565994e0715" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_captured_scan_isolates_a_poison_row" />
+    </UnitTest>
+    <UnitTest name="Legacy_captured_retry_obeys_its_due_time" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="c2c0ea9a-33ff-b414-4b76-11ce7f61b014">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="2cc03db3-c450-48af-88b1-01c9df1f02b6" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_captured_retry_obeys_its_due_time" />
+    </UnitTest>
+    <UnitTest name="Legacy_captured_pass_excludes_produced_rows" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="8872ccc5-cd6f-4d08-536b-f8ecc241b82e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ba86c366-072b-4101-842b-122cd26903bf" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_captured_pass_excludes_produced_rows" />
+    </UnitTest>
+    <UnitTest name="Legacy_note_uses_check_origin" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3ff6bf91-32cf-f335-0e8d-77036a862bb9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0e0041ae-a121-4c5d-941b-8e9a20200140" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_note_uses_check_origin" />
+    </UnitTest>
+    <UnitTest name="Legacy_note_keeps_the_original_check_conversation" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="c9441235-18f1-ac2b-b006-0c2b0dd754d7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="766e0dcc-071b-4599-9810-3b44751adc70" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_note_keeps_the_original_check_conversation" />
+    </UnitTest>
+    <UnitTest name="Legacy_note_never_stamps_task_completion" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3822f86b-8099-f602-1231-01acdfc51a14">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="faab507b-1c79-4f7b-9688-93e5f92d730f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_note_never_stamps_task_completion" />
+    </UnitTest>
+    <UnitTest name="Legacy_note_keeps_the_checked_task_source" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a04f2638-da62-dafd-5c80-4d2923847195">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="654019db-a94f-49e2-84b4-f7605c7bccd1" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_note_keeps_the_checked_task_source" />
+    </UnitTest>
+    <UnitTest name="Legacy_parked_note_is_not_woken_by_adoption" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="aa1effcd-65da-ff96-3e1f-f0bea559fb11">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="777f4dc7-a5a7-4e7b-8ba9-d778a0bb4b14" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_parked_note_is_not_woken_by_adoption" />
+    </UnitTest>
+    <UnitTest name="Legacy_adopted_note_wakes_an_already_eligible_parent" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="8122de5e-d4b0-6b6d-0e4d-e024d1dbf24c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="25b241b1-ff0e-4d28-94be-e7229506eedd" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_adopted_note_wakes_an_already_eligible_parent" />
+    </UnitTest>
+    <UnitTest name="Legacy_note_duplicate_workers_share_one_queue_row" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="e8a113b3-c3a6-bac2-a658-82c79dc6c877">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fbeda631-c32d-43ff-b4ad-dfc8861357eb" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_note_duplicate_workers_share_one_queue_row" />
+    </UnitTest>
+    <UnitTest name="Legacy_unavailable_parent_is_not_redirected" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="503ff37a-f898-1f55-0368-4f9848852a55">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="7a3a15d7-0240-4c47-85c8-034b38be7c0f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_unavailable_parent_is_not_redirected" />
+    </UnitTest>
+    <UnitTest name="C467_V08_RetryAndDestinationMatrix(1, 5)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="8f8f8478-0dc6-d866-5fbb-9a9503c9187c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="59d46015-6676-43ab-8b48-d33337d86f19" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_RetryAndDestinationMatrix" />
+    </UnitTest>
+    <UnitTest name="Legacy_missing_authoritative_queue_row_remains_unresolved" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="6ac0e2b7-61cd-d479-c53e-4c1605d92648">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="3f4d1aec-0681-4add-b083-b3aae3f0e022" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_missing_authoritative_queue_row_remains_unresolved" />
+    </UnitTest>
+    <UnitTest name="C481_Recovery_rejects_a_keyed_row_with_a_different_digest(Failed)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="38bd6d0e-a3fb-9e6c-2dcd-c046553aab6a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="022687b7-68b9-49a7-b1b9-bd5c6782bfbf" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C481_Recovery_rejects_a_keyed_row_with_a_different_digest" />
+    </UnitTest>
+    <UnitTest name="C481_Recovery_rejects_a_keyed_row_with_a_different_digest(Running)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="19e329c4-4f09-ba45-c6d5-69833149abe0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="176c20ac-5a28-4735-9b7a-0b3fb52b5799" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C481_Recovery_rejects_a_keyed_row_with_a_different_digest" />
+    </UnitTest>
+    <UnitTest name="C1705_HeldQueueLockDoesNotStallTheCapturedPhase" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d0d62296-5309-e82d-d2bb-6c3ff1512f1c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="87b650f4-d401-403c-a598-4e270f4e27ae" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C1705_HeldQueueLockDoesNotStallTheCapturedPhase" />
+    </UnitTest>
+    <UnitTest name="C1705_BusyCallerKeepsNoticeOrderWhenItsLockFreesMidScan" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="c870cfed-8235-52f9-fad3-02ee619ca5ae">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ef804af3-01b1-40f8-8de5-0cec93d0aff6" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C1705_BusyCallerKeepsNoticeOrderWhenItsLockFreesMidScan" />
+    </UnitTest>
+    <UnitTest name="C1705_BusySkipCoversEveryLaterNoticeOfTheCaller" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5e78d6c9-9c08-4079-c874-ead46b2df811">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="56dbef63-b2c5-4b76-b8d2-b295b5754bf7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C1705_BusySkipCoversEveryLaterNoticeOfTheCaller" />
+    </UnitTest>
+    <UnitTest name="C1705_CapturedPhaseTimeoutSkipsTheCallersLandNoticesInTheSamePass" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5869115f-64e3-8618-6b56-2634e65d1756">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="08ab2f8b-4570-41fb-9d54-89988ca484ff" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C1705_CapturedPhaseTimeoutSkipsTheCallersLandNoticesInTheSamePass" />
+    </UnitTest>
+    <UnitTest name="C1705_ProducerWaitsForAHeldQueueLock" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="415c7c3f-224b-5232-2597-7ad02cc0ea1b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="01f992bd-7045-4a21-a630-e6326bc89f06" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C1705_ProducerWaitsForAHeldQueueLock" />
+    </UnitTest>
+    <UnitTest name="C488_ApprovalReceiptDestinationImmutable" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a1b26177-ee1e-2e25-16f7-dca4654e7c35">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="82065556-142a-41e1-8a94-b133d18af6cb" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C488_ApprovalReceiptDestinationImmutable" />
+    </UnitTest>
+    <UnitTest name="C488_ApprovalReceiptQueueKeyRequired" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="cd55f754-da62-cab1-d1bf-00e95372b4af">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="31543d07-5160-492e-b740-26269d23b49b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C488_ApprovalReceiptQueueKeyRequired" />
+    </UnitTest>
+    <UnitTest name="C488_ApprovalReceiptKeyCollisionRefuses" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d38aa886-183b-3b29-78bb-63321bd6450e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="b6641d59-1321-4407-962d-b041e387f0f5" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C488_ApprovalReceiptKeyCollisionRefuses" />
+    </UnitTest>
+    <UnitTest name="C488_PreOperationReceiptUsesRequest" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="158c2818-2e1e-c634-ed68-81f83f8cbfe0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="77068265-d633-43dd-a496-df5e11d3b521" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C488_PreOperationReceiptUsesRequest" />
+    </UnitTest>
+    <UnitTest name="C467_V08_DestinationSnapshotsRemainOwed(none)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="dcc78aa1-b5ac-ecc0-fe7b-de7a642661b6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="78cc0dce-0f00-4ca2-8fdc-4042a2c798a5" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_DestinationSnapshotsRemainOwed" />
+    </UnitTest>
+    <UnitTest name="C467_V08_DestinationSnapshotsRemainOwed(missing)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="4ca68abd-c481-bcc7-5bbc-e9db366ec7f3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6e314150-dfc0-4f6f-ab38-13129965a1ed" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_DestinationSnapshotsRemainOwed" />
+    </UnitTest>
+    <UnitTest name="C467_V08_DestinationSnapshotsRemainOwed(stopped)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="c2063980-c3b3-80bb-4d64-e2b99d46815b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="69b2ee4d-0eb0-4d48-98aa-8b6d59f9cee0" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_DestinationSnapshotsRemainOwed" />
+    </UnitTest>
+    <UnitTest name="C467_V08_DestinationSnapshotsRemainOwed(failed)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a614f859-7000-d658-507a-6c0d23f4ad45">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="61eb0499-4689-4244-a2aa-95eaa2c2b1a0" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_DestinationSnapshotsRemainOwed" />
+    </UnitTest>
+    <UnitTest name="C467_V08_DestinationSnapshotsRemainOwed(deleted)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="de5c9859-b131-fe04-8e86-1f360259f779">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c1ae75d1-254a-4025-805c-61f5b7650175" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_DestinationSnapshotsRemainOwed" />
+    </UnitTest>
+    <UnitTest name="C467_V08_DestinationSnapshotsRemainOwed(destination-edit)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="29787a75-40ec-0c92-501f-803f63d0fb3d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9ddf4838-267c-4103-af76-5c1ccba7ad78" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V08_DestinationSnapshotsRemainOwed" />
+    </UnitTest>
+    <UnitTest name="C467_V10_BootScanFairnessAndClearedPending" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3142a6be-77b8-baa9-ed26-855edbcfa138">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="909549b3-9e95-41e2-9da4-2a66c7a990b1" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V10_BootScanFairnessAndClearedPending" />
+    </UnitTest>
+    <UnitTest name="C467_V14_LandNotesDoNotCountAsReports" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3af4c8cc-88bc-d8d6-9324-fbe84468a58f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="08370909-9385-4396-9771-920153e5ba93" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V14_LandNotesDoNotCountAsReports" />
+    </UnitTest>
+    <UnitTest name="C467_V09_KeyedQueueRacesAndDistinctEvents" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="f534f53a-d6fa-f620-ad50-533137e5508b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9879c41c-8809-458e-ad27-32f3bbdbdc19" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C467_V09_KeyedQueueRacesAndDistinctEvents" />
+    </UnitTest>
+    <UnitTest name="C481_Recovery_rejects_a_keyed_row_with_a_different_destination(Running)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="9475c093-191a-3c0f-b6cd-6ba6d1cf66d2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="faebd3d0-c364-4e70-8b29-e23cd574c1ff" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C481_Recovery_rejects_a_keyed_row_with_a_different_destination" />
+    </UnitTest>
+    <UnitTest name="C481_Recovery_rejects_a_keyed_row_with_a_different_destination(Stopped)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="89fc2041-9615-1bcd-339f-6f1c56687761">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="7312c319-24c4-4684-badf-8527c342f33e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C481_Recovery_rejects_a_keyed_row_with_a_different_destination" />
+    </UnitTest>
+    <UnitTest name="C481_Recovery_rejects_a_keyed_row_with_a_different_destination(Failed)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="17096e8e-46d5-b98d-3939-4e6d1522f962">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="baa7423b-d43f-4250-8913-8d279c6d0bd0" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C481_Recovery_rejects_a_keyed_row_with_a_different_destination" />
+    </UnitTest>
+    <UnitTest name="C481_Recovery_rejects_a_keyed_row_with_a_different_digest(Stopped)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a085ef82-eee7-55ed-9176-9447f546cae7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="00e52a99-932f-412f-bf3d-0c226927d04e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="C481_Recovery_rejects_a_keyed_row_with_a_different_digest" />
+    </UnitTest>
+    <UnitTest name="Legacy_captured_scan_reaches_later_pages" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="23e48589-f52a-c2f7-a354-e371e5f9f486">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="78c1088a-470b-4aa3-9b01-91850ef7b35c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandNotificationRecoveryTests" name="Legacy_captured_scan_reaches_later_pages" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="ef866917-fbb0-9424-9f97-97d0a2e5250f" executionId="9f898bed-d43e-42cd-902f-2dba5189514f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5163a2ef-95ec-d374-f03a-7119c43bb420" executionId="0af129c7-7191-4daf-95fc-0cf759fe724b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d5184216-e0c6-69fd-150a-2f8990cd7a0e" executionId="9eccbae5-208f-4ac4-84f9-82f6daef13ba" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ce1236d2-eac1-2fb7-ffd0-957ebf6d38c9" executionId="60a6bfca-c20b-42ab-8b3d-4ade3decc42d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2b2e6394-139e-22a1-12c1-ca7e68bf40c0" executionId="a38cd9e1-2dd1-4fa6-b406-a853c82b8a18" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f73f7a55-1359-89a4-2e37-51c54d1ae238" executionId="446f9571-8c91-4fca-923c-2c40f732bef9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ffd75d4d-a970-76a7-c220-2bc362ccfa59" executionId="0db98668-97d6-4878-9d68-05bad42d6bd6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="351d6e6a-1d45-ff7a-7d11-7940daa8b2ed" executionId="ad0a8fde-7bd2-4934-aacb-785a8056d2e5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="be22902c-ef3e-18f8-b121-41277ac129a0" executionId="0e4eabea-2707-4a87-8d62-a0b4fd5d049d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a1e34de0-a08c-06cc-12c5-ece03964da9d" executionId="bc8070c6-e99d-471a-9c30-a598d4fb3521" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="75ef14dc-36ac-f6ff-3d21-1921258b5d56" executionId="cde08198-efc3-4e1d-91cf-fee1711369ea" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b8c6f8b7-f54d-4ad0-0576-337f4ffdecdf" executionId="6990c5aa-391f-4109-8cb7-1565994e0715" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c2c0ea9a-33ff-b414-4b76-11ce7f61b014" executionId="2cc03db3-c450-48af-88b1-01c9df1f02b6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8872ccc5-cd6f-4d08-536b-f8ecc241b82e" executionId="ba86c366-072b-4101-842b-122cd26903bf" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3ff6bf91-32cf-f335-0e8d-77036a862bb9" executionId="0e0041ae-a121-4c5d-941b-8e9a20200140" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c9441235-18f1-ac2b-b006-0c2b0dd754d7" executionId="766e0dcc-071b-4599-9810-3b44751adc70" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3822f86b-8099-f602-1231-01acdfc51a14" executionId="faab507b-1c79-4f7b-9688-93e5f92d730f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a04f2638-da62-dafd-5c80-4d2923847195" executionId="654019db-a94f-49e2-84b4-f7605c7bccd1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="aa1effcd-65da-ff96-3e1f-f0bea559fb11" executionId="777f4dc7-a5a7-4e7b-8ba9-d778a0bb4b14" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8122de5e-d4b0-6b6d-0e4d-e024d1dbf24c" executionId="25b241b1-ff0e-4d28-94be-e7229506eedd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e8a113b3-c3a6-bac2-a658-82c79dc6c877" executionId="fbeda631-c32d-43ff-b4ad-dfc8861357eb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="503ff37a-f898-1f55-0368-4f9848852a55" executionId="7a3a15d7-0240-4c47-85c8-034b38be7c0f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8f8f8478-0dc6-d866-5fbb-9a9503c9187c" executionId="59d46015-6676-43ab-8b48-d33337d86f19" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6ac0e2b7-61cd-d479-c53e-4c1605d92648" executionId="3f4d1aec-0681-4add-b083-b3aae3f0e022" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="38bd6d0e-a3fb-9e6c-2dcd-c046553aab6a" executionId="022687b7-68b9-49a7-b1b9-bd5c6782bfbf" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="19e329c4-4f09-ba45-c6d5-69833149abe0" executionId="176c20ac-5a28-4735-9b7a-0b3fb52b5799" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d0d62296-5309-e82d-d2bb-6c3ff1512f1c" executionId="87b650f4-d401-403c-a598-4e270f4e27ae" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c870cfed-8235-52f9-fad3-02ee619ca5ae" executionId="ef804af3-01b1-40f8-8de5-0cec93d0aff6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5e78d6c9-9c08-4079-c874-ead46b2df811" executionId="56dbef63-b2c5-4b76-b8d2-b295b5754bf7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5869115f-64e3-8618-6b56-2634e65d1756" executionId="08ab2f8b-4570-41fb-9d54-89988ca484ff" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="415c7c3f-224b-5232-2597-7ad02cc0ea1b" executionId="01f992bd-7045-4a21-a630-e6326bc89f06" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a1b26177-ee1e-2e25-16f7-dca4654e7c35" executionId="82065556-142a-41e1-8a94-b133d18af6cb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cd55f754-da62-cab1-d1bf-00e95372b4af" executionId="31543d07-5160-492e-b740-26269d23b49b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d38aa886-183b-3b29-78bb-63321bd6450e" executionId="b6641d59-1321-4407-962d-b041e387f0f5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="158c2818-2e1e-c634-ed68-81f83f8cbfe0" executionId="77068265-d633-43dd-a496-df5e11d3b521" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dcc78aa1-b5ac-ecc0-fe7b-de7a642661b6" executionId="78cc0dce-0f00-4ca2-8fdc-4042a2c798a5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4ca68abd-c481-bcc7-5bbc-e9db366ec7f3" executionId="6e314150-dfc0-4f6f-ab38-13129965a1ed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c2063980-c3b3-80bb-4d64-e2b99d46815b" executionId="69b2ee4d-0eb0-4d48-98aa-8b6d59f9cee0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a614f859-7000-d658-507a-6c0d23f4ad45" executionId="61eb0499-4689-4244-a2aa-95eaa2c2b1a0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="de5c9859-b131-fe04-8e86-1f360259f779" executionId="c1ae75d1-254a-4025-805c-61f5b7650175" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="29787a75-40ec-0c92-501f-803f63d0fb3d" executionId="9ddf4838-267c-4103-af76-5c1ccba7ad78" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3142a6be-77b8-baa9-ed26-855edbcfa138" executionId="909549b3-9e95-41e2-9da4-2a66c7a990b1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3af4c8cc-88bc-d8d6-9324-fbe84468a58f" executionId="08370909-9385-4396-9771-920153e5ba93" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f534f53a-d6fa-f620-ad50-533137e5508b" executionId="9879c41c-8809-458e-ad27-32f3bbdbdc19" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9475c093-191a-3c0f-b6cd-6ba6d1cf66d2" executionId="faebd3d0-c364-4e70-8b29-e23cd574c1ff" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="89fc2041-9615-1bcd-339f-6f1c56687761" executionId="7312c319-24c4-4684-badf-8527c342f33e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="17096e8e-46d5-b98d-3939-4e6d1522f962" executionId="baa7423b-d43f-4250-8913-8d279c6d0bd0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a085ef82-eee7-55ed-9176-9447f546cae7" executionId="00e52a99-932f-412f-bf3d-0c226927d04e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="23e48589-f52a-c2f7-a354-e371e5f9f486" executionId="78c1088a-470b-4aa3-9b01-91850ef7b35c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="49" executed="49" passed="49" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="331702c4d544" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="331702c4d544/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

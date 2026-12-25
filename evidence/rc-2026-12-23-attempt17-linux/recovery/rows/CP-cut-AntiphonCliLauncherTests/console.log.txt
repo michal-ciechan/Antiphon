@@ -1,0 +1,44 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+skipped Kept_launchers_and_restart_entries_parse_and_are_ascii(powershell·exe) (68ms)
+  CARD-1669: Windows PowerShell 5.1 (powershell.exe) exists only on Windows
+  Standard output
+    ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Kept_launchers_and_restart_entries_parse_and_are_ascii(System.String).1.1.0
+    
+skipped Registered_task_actions_run_the_cli_command_and_return_its_exit_code (6ms)
+  the task actions run scripts\antiphon.cmd, a Windows entry
+  Standard output
+    ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Registered_task_actions_run_the_cli_command_and_return_its_exit_code.1.1.0
+    
+skipped The_powershell_entry_hands_every_argument_shape_to_the_cli_and_returns_its_exit_code (4ms)
+  scripts\antiphon.exe is the Windows PowerShell entry
+  Standard output
+    ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.The_powershell_entry_hands_every_argument_shape_to_the_cli_and_returns_its_exit_code.1.1.0
+    
+skipped Installing_over_a_running_entry_renames_it_away_and_removes_it_after_it_exits (7ms)
+  scripts\antiphon.exe is the Windows PowerShell entry
+  Standard output
+    ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Installing_over_a_running_entry_renames_it_away_and_removes_it_after_it_exits.1.1.0
+    
+HTML test report written to: /work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-162513-aab0/rows/CP-cut-AntiphonCliLauncherTests/Antiphon.Tests-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - /work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-162513-aab0/rows/CP-cut-AntiphonCliLauncherTests/Antiphon.Tests-linux-net9.0-report.html
+    - /work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-162513-aab0/rows/CP-cut-AntiphonCliLauncherTests/run.trx
+
+Test run summary: Passed! - /work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll (net9.0|x64)
+  total: 53
+  failed: 0
+  succeeded: 49
+  skipped: 4
+  duration: 3m 02s 052ms

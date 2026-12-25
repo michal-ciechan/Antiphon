@@ -1,0 +1,54 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="c6444677-8414-452e-a382-9ae4e431b8d8" name="@331702c4d544 2026-12-25 16:40:25.8926763" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-25T16:40:10.3893839Z" queuing="2026-12-25T16:40:10.3893839Z" start="2026-12-25T16:40:10.3893839Z" finish="2026-12-25T16:40:25.8938504Z" />
+  <TestSettings name="default" id="15e0dee0-f286-4bbd-bfd7-c4be69531bc2">
+    <Deployment runDeploymentRoot="_331702c4d544_2026-12-25_16_40_25.8926763" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="f4886276-f49b-428b-98d2-d20f17fcdf20" testId="381b0273-e53f-1ca5-ac61-2136edd2a698" testName="C2368_TrackedReferenceFolderReachesSdk" computerName="331702c4d544" duration="00:00:04.6774554" startTime="2026-12-25T16:40:20.8683531+00:00" endTime="2026-12-25T16:40:25.5458085+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f4886276-f49b-428b-98d2-d20f17fcdf20">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.C2368CheckpointSlotLayoutTests.1.1.C2368_TrackedReferenceFolderReachesSdk(System.Threading.CancellationToken).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="C2368_TrackedReferenceFolderReachesSdk" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="381b0273-e53f-1ca5-ac61-2136edd2a698">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f4886276-f49b-428b-98d2-d20f17fcdf20" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.C2368CheckpointSlotLayoutTests" name="C2368_TrackedReferenceFolderReachesSdk" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="381b0273-e53f-1ca5-ac61-2136edd2a698" executionId="f4886276-f49b-428b-98d2-d20f17fcdf20" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="1" executed="1" passed="1" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="331702c4d544" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="331702c4d544/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

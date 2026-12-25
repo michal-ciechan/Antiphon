@@ -1,0 +1,154 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="77247571-0aeb-42f7-95f3-b22f2312c6eb" name="@331702c4d544 2026-12-25 16:43:45.0196496" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-25T16:43:19.4696884Z" queuing="2026-12-25T16:43:19.4696884Z" start="2026-12-25T16:43:19.4696884Z" finish="2026-12-25T16:43:45.0206749Z" />
+  <TestSettings name="default" id="792456fc-bbd9-427c-a903-415a936cd6e5">
+    <Deployment runDeploymentRoot="_331702c4d544_2026-12-25_16_43_45.0196496" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="0fe9fcd6-feab-4728-9db3-8d87021739c1" testId="6eb08f8d-be8c-0f48-c2fa-b5ac4159310b" testName="Only_a_project_the_pinned_policy_lists_as_a_child_with_a_reason_is_outside_the_rc" computerName="331702c4d544" duration="00:00:00.0136448" startTime="2026-12-25T16:43:44.5057619+00:00" endTime="2026-12-25T16:43:44.5194067+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0fe9fcd6-feab-4728-9db3-8d87021739c1">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.RcImpactSelectedClassTests.1.1.Only_a_project_the_pinned_policy_lists_as_a_child_with_a_reason_is_outside_the_rc.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="27abf5bf-dd41-4405-bff7-d80482b5d514" testId="a006cc7a-66e8-3545-6ebf-74731e91673f" testName="Text_that_only_names_the_class_owes_nothing" computerName="331702c4d544" duration="00:00:00.1563436" startTime="2026-12-25T16:43:44.5057532+00:00" endTime="2026-12-25T16:43:44.6620968+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="27abf5bf-dd41-4405-bff7-d80482b5d514">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.RcImpactSelectedClassTests.1.1.Text_that_only_names_the_class_owes_nothing.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d2e39e2f-875f-4eb5-9273-cb65c25fee2a" testId="b7fa064a-02ce-92e3-6747-9468eb8781b4" testName="A_declaration_under_no_project_stays_refused" computerName="331702c4d544" duration="00:00:00.1563783" startTime="2026-12-25T16:43:44.5057593+00:00" endTime="2026-12-25T16:43:44.6621376+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d2e39e2f-875f-4eb5-9273-cb65c25fee2a">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.RcImpactSelectedClassTests.1.1.A_declaration_under_no_project_stays_refused.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="606c2f23-7f8e-40f0-881d-f5e187dd2ce4" testId="03d9732c-b522-90dd-c3d6-bb2350cc2c27" testName="A_class_the_project_itself_declares_stays_refused" computerName="331702c4d544" duration="00:00:00.2122166" startTime="2026-12-25T16:43:44.5057521+00:00" endTime="2026-12-25T16:43:44.7179687+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="606c2f23-7f8e-40f0-881d-f5e187dd2ce4">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.RcImpactSelectedClassTests.1.1.A_class_the_project_itself_declares_stays_refused.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="aae9d44f-231b-4912-8339-aeb15bdb7fc8" testId="b9b7accf-4327-bf8a-07c0-f2578fbbfdbf" testName="A_class_declared_twice_stays_refused" computerName="331702c4d544" duration="00:00:00.2134989" startTime="2026-12-25T16:43:44.5057487+00:00" endTime="2026-12-25T16:43:44.7192476+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="aae9d44f-231b-4912-8339-aeb15bdb7fc8">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.RcImpactSelectedClassTests.1.1.A_class_declared_twice_stays_refused.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d2f7c121-8b7e-4c7f-9274-aa6740668430" testId="79804340-808e-1640-10f2-fabc59f95154" testName="A_linked_declaration_stays_refused_when_it_may_hold_a_test" computerName="331702c4d544" duration="00:00:00.2162635" startTime="2026-12-25T16:43:44.5057848+00:00" endTime="2026-12-25T16:43:44.7220483+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d2f7c121-8b7e-4c7f-9274-aa6740668430">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.RcImpactSelectedClassTests.1.1.A_linked_declaration_stays_refused_when_it_may_hold_a_test.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Only_a_project_the_pinned_policy_lists_as_a_child_with_a_reason_is_outside_the_rc" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="6eb08f8d-be8c-0f48-c2fa-b5ac4159310b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="0fe9fcd6-feab-4728-9db3-8d87021739c1" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RcImpactSelectedClassTests" name="Only_a_project_the_pinned_policy_lists_as_a_child_with_a_reason_is_outside_the_rc" />
+    </UnitTest>
+    <UnitTest name="Text_that_only_names_the_class_owes_nothing" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a006cc7a-66e8-3545-6ebf-74731e91673f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="27abf5bf-dd41-4405-bff7-d80482b5d514" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RcImpactSelectedClassTests" name="Text_that_only_names_the_class_owes_nothing" />
+    </UnitTest>
+    <UnitTest name="A_declaration_under_no_project_stays_refused" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="b7fa064a-02ce-92e3-6747-9468eb8781b4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d2e39e2f-875f-4eb5-9273-cb65c25fee2a" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RcImpactSelectedClassTests" name="A_declaration_under_no_project_stays_refused" />
+    </UnitTest>
+    <UnitTest name="A_class_the_project_itself_declares_stays_refused" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="03d9732c-b522-90dd-c3d6-bb2350cc2c27">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="606c2f23-7f8e-40f0-881d-f5e187dd2ce4" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RcImpactSelectedClassTests" name="A_class_the_project_itself_declares_stays_refused" />
+    </UnitTest>
+    <UnitTest name="A_class_declared_twice_stays_refused" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="b9b7accf-4327-bf8a-07c0-f2578fbbfdbf">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="aae9d44f-231b-4912-8339-aeb15bdb7fc8" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RcImpactSelectedClassTests" name="A_class_declared_twice_stays_refused" />
+    </UnitTest>
+    <UnitTest name="A_linked_declaration_stays_refused_when_it_may_hold_a_test" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="79804340-808e-1640-10f2-fabc59f95154">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d2f7c121-8b7e-4c7f-9274-aa6740668430" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RcImpactSelectedClassTests" name="A_linked_declaration_stays_refused_when_it_may_hold_a_test" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="6eb08f8d-be8c-0f48-c2fa-b5ac4159310b" executionId="0fe9fcd6-feab-4728-9db3-8d87021739c1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a006cc7a-66e8-3545-6ebf-74731e91673f" executionId="27abf5bf-dd41-4405-bff7-d80482b5d514" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b7fa064a-02ce-92e3-6747-9468eb8781b4" executionId="d2e39e2f-875f-4eb5-9273-cb65c25fee2a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="03d9732c-b522-90dd-c3d6-bb2350cc2c27" executionId="606c2f23-7f8e-40f0-881d-f5e187dd2ce4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b9b7accf-4327-bf8a-07c0-f2578fbbfdbf" executionId="aae9d44f-231b-4912-8339-aeb15bdb7fc8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="79804340-808e-1640-10f2-fabc59f95154" executionId="d2f7c121-8b7e-4c7f-9274-aa6740668430" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="6" executed="6" passed="6" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="331702c4d544" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="331702c4d544/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

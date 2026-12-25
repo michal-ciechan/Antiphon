@@ -1,0 +1,1098 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="c2c34745-8683-46c1-8a55-6f83dd9755b9" name="@331702c4d544 2026-12-25 16:37:27.4699036" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-25T16:34:25.5598692Z" queuing="2026-12-25T16:34:25.5598692Z" start="2026-12-25T16:34:25.5598692Z" finish="2026-12-25T16:37:27.4721419Z" />
+  <TestSettings name="default" id="bd55117a-8dbf-4bc5-b34e-66f5b8f301fb">
+    <Deployment runDeploymentRoot="_331702c4d544_2026-12-25_16_37_27.4699036" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="f5fff1e9-b5d6-410a-b957-b6a2fc5e5500" testId="d42255a5-85fa-499d-b85e-19df349272a6" testName="Exit_codes_and_streams_pass_through" computerName="331702c4d544" duration="00:00:09.2020626" startTime="2026-12-25T16:34:36.2459470+00:00" endTime="2026-12-25T16:34:45.4480096+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f5fff1e9-b5d6-410a-b957-b6a2fc5e5500">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Exit_codes_and_streams_pass_through.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="826138ce-4f4c-4ff0-b863-728bf9cbd409" testId="d45b9fe9-73ba-0901-4a71-155f614957e9" testName="Run_daemon_launcher_passes_the_apphost_command_line_and_names_itself_the_supervisor" computerName="331702c4d544" duration="00:00:04.8883246" startTime="2026-12-25T16:34:45.6720986+00:00" endTime="2026-12-25T16:34:50.5604232+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="826138ce-4f4c-4ff0-b863-728bf9cbd409">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Run_daemon_launcher_passes_the_apphost_command_line_and_names_itself_the_supervisor.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="96092d82-8977-4a61-bcbe-d5842c144735" testId="f309e0bd-d0dd-6355-28b2-9519d91204d6" testName="Github_sync_launcher_that_cannot_start_the_cli_exits_9" computerName="331702c4d544" duration="00:00:02.0653960" startTime="2026-12-25T16:34:50.5646975+00:00" endTime="2026-12-25T16:34:52.6300935+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="96092d82-8977-4a61-bcbe-d5842c144735">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Github_sync_launcher_that_cannot_start_the_cli_exits_9.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="9a1d40a9-d645-4495-b89a-95ffbfec4d5e" testId="7d526063-99d7-ca5c-33cc-a3a6a63def0b" testName="Claude_sessions_launcher_runs_the_command_on_a_saved_list_without_credentials_or_network" computerName="331702c4d544" duration="00:00:02.1818120" startTime="2026-12-25T16:34:52.6309006+00:00" endTime="2026-12-25T16:34:54.8127126+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9a1d40a9-d645-4495-b89a-95ffbfec4d5e">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Claude_sessions_launcher_runs_the_command_on_a_saved_list_without_credentials_or_network.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c02fae42-3e6d-42bb-a8c2-e007d9678f5a" testId="2b8a7525-3f62-3f74-bfe7-6d41dd7938fd" testName="Autostart_session_runner_launcher_names_itself_the_supervisor_and_passes_an_explicit_config_only" computerName="331702c4d544" duration="00:00:06.2018540" startTime="2026-12-25T16:34:54.8145563+00:00" endTime="2026-12-25T16:35:01.0164103+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c02fae42-3e6d-42bb-a8c2-e007d9678f5a">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Autostart_session_runner_launcher_names_itself_the_supervisor_and_passes_an_explicit_config_only.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e290551f-9380-4708-a08c-7773b019f7e7" testId="d3d083ff-4b77-6db6-d331-18559efb769b" testName="Run_daemon_launcher_that_cannot_start_the_cli_exits_9" computerName="331702c4d544" duration="00:00:01.7871078" startTime="2026-12-25T16:35:01.0176536+00:00" endTime="2026-12-25T16:35:02.8047614+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e290551f-9380-4708-a08c-7773b019f7e7">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Run_daemon_launcher_that_cannot_start_the_cli_exits_9.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="275a5e78-7ae0-4572-86bf-48244d106359" testId="59fe340a-6ce1-ac34-501d-aba4e32203a8" testName="Test_client_launcher_maps_its_switches_and_forwards_every_vitest_argument" computerName="331702c4d544" duration="00:00:07.6453444" startTime="2026-12-25T16:35:02.8058222+00:00" endTime="2026-12-25T16:35:10.4511666+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="275a5e78-7ae0-4572-86bf-48244d106359">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Test_client_launcher_maps_its_switches_and_forwards_every_vitest_argument.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d406555e-2ecf-4f1e-84f6-7ea1bcaae374" testId="fb845176-990a-c503-8172-ed428147239b" testName="Test_client_launcher_that_cannot_start_the_cli_exits_9" computerName="331702c4d544" duration="00:00:02.1084877" startTime="2026-12-25T16:35:10.4523805+00:00" endTime="2026-12-25T16:35:12.5608682+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d406555e-2ecf-4f1e-84f6-7ea1bcaae374">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Test_client_launcher_that_cannot_start_the_cli_exits_9.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="3acb5110-d532-43b9-910d-6ba8b08b7728" testId="5a251f11-bf7b-3a58-d9d2-b8718b80c77a" testName="Runner_restart_has_no_powershell_entry_left" computerName="331702c4d544" duration="00:00:00.0256467" startTime="2026-12-25T16:35:12.5621879+00:00" endTime="2026-12-25T16:35:12.5878346+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3acb5110-d532-43b9-910d-6ba8b08b7728">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Runner_restart_has_no_powershell_entry_left.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="848ef2ce-4a92-4ba9-a60e-f5355497b81e" testId="116582b4-7a64-cbd2-5b5c-3efc2945cfee" testName="Restart_apphost_launcher_passes_only_the_parameters_given" computerName="331702c4d544" duration="00:00:14.4378021" startTime="2026-12-25T16:35:12.5886971+00:00" endTime="2026-12-25T16:35:27.0264992+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="848ef2ce-4a92-4ba9-a60e-f5355497b81e">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Restart_apphost_launcher_passes_only_the_parameters_given.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="99b2cd6a-396a-4885-ac52-f1084a1ea1f3" testId="ed686e3b-98f5-1ad6-4640-78865c020b5e" testName="Maintenance_launcher_passes_its_switches_and_returns_exit_2" computerName="331702c4d544" duration="00:00:15.5070753" startTime="2026-12-25T16:35:27.0277401+00:00" endTime="2026-12-25T16:35:42.5348154+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="99b2cd6a-396a-4885-ac52-f1084a1ea1f3">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Maintenance_launcher_passes_its_switches_and_returns_exit_2.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b1038ee4-560a-414b-9489-7e09f301bb28" testId="ffbd0fbe-1c8f-99fe-c864-dd3a8b3d9d73" testName="Watchdog_observer_and_autostart_launchers_pass_their_parameters" computerName="331702c4d544" duration="00:00:14.2474619" startTime="2026-12-25T16:35:42.5359726+00:00" endTime="2026-12-25T16:35:56.7834345+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b1038ee4-560a-414b-9489-7e09f301bb28">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Watchdog_observer_and_autostart_launchers_pass_their_parameters.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="552388ac-9b8b-4571-8efe-d175a32b197f" testId="c800133e-9c46-4223-6374-301530fe5e14" testName="Deploy_local_and_its_root_verify_launcher_are_gone_and_the_steps_take_their_flags" computerName="331702c4d544" duration="00:00:00.0148862" startTime="2026-12-25T16:35:56.7847066+00:00" endTime="2026-12-25T16:35:56.7995928+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="552388ac-9b8b-4571-8efe-d175a32b197f">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Deploy_local_and_its_root_verify_launcher_are_gone_and_the_steps_take_their_flags.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="47675d62-bb7b-4763-bf1a-31ace6d0cbd9" testId="ce602f2e-9442-e852-9e71-f58e91120167" testName="Root_dev_stack_launchers_are_gone_and_the_commands_take_their_flags" computerName="331702c4d544" duration="00:00:00.0078623" startTime="2026-12-25T16:35:56.8006174+00:00" endTime="2026-12-25T16:35:56.8084797+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="47675d62-bb7b-4763-bf1a-31ace6d0cbd9">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Root_dev_stack_launchers_are_gone_and_the_commands_take_their_flags.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="76944aee-e3c1-4e8d-8cb7-aa39fe42b5ff" testId="7d18d315-1880-8df4-e007-b44074f5e046" testName="Kept_launchers_and_restart_entries_parse_and_are_ascii(powershell·exe)" computerName="331702c4d544" duration="00:00:00.0689247" startTime="2026-12-25T16:35:56.8112847+00:00" endTime="2026-12-25T16:35:56.8802094+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="NotExecuted" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="76944aee-e3c1-4e8d-8cb7-aa39fe42b5ff">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Kept_launchers_and_restart_entries_parse_and_are_ascii(System.String).1.1.0
+</StdOut>
+        <DebugTrace>Skipped: CARD-1669: Windows PowerShell 5.1 (powershell.exe) exists only on Windows</DebugTrace>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="87da0419-eeed-4025-b8e4-5600095fa1b3" testId="395cd811-8a23-42c9-d412-38d04e0153cb" testName="Kept_launchers_and_restart_entries_parse_and_are_ascii(pwsh)" computerName="331702c4d544" duration="00:00:00.4658700" startTime="2026-12-25T16:35:56.8845645+00:00" endTime="2026-12-25T16:35:57.3504345+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="87da0419-eeed-4025-b8e4-5600095fa1b3">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Kept_launchers_and_restart_entries_parse_and_are_ascii(System.String).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="9856ab6e-9ebe-4ccb-8a07-6da0f52452d3" testId="d3f2ab62-57ef-5611-e50a-7cdda359cfd9" testName="Stack_verifier_launcher_keeps_its_parameters_and_holds_no_head" computerName="331702c4d544" duration="00:00:00.0015097" startTime="2026-12-25T16:35:57.3516690+00:00" endTime="2026-12-25T16:35:57.3531787+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9856ab6e-9ebe-4ccb-8a07-6da0f52452d3">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Stack_verifier_launcher_keeps_its_parameters_and_holds_no_head.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b0bc161c-d872-4566-95f7-baaddcdbaaf2" testId="5e7df246-3e6d-029b-dbfc-2f890cb39106" testName="Retirement_and_cache_check_scripts_are_gone_and_the_commands_take_their_flags" computerName="331702c4d544" duration="00:00:00.0219498" startTime="2026-12-25T16:35:57.3537153+00:00" endTime="2026-12-25T16:35:57.3756651+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b0bc161c-d872-4566-95f7-baaddcdbaaf2">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Retirement_and_cache_check_scripts_are_gone_and_the_commands_take_their_flags.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e836d9b2-a250-4178-85e2-6958df9f96ba" testId="8baa253f-4a4c-ded4-b2af-c3bbeb8373b3" testName="Operator_tools_and_the_phone_home_library_are_gone_and_the_commands_take_their_flags" computerName="331702c4d544" duration="00:00:00.0081089" startTime="2026-12-25T16:35:57.3763209+00:00" endTime="2026-12-25T16:35:57.3844298+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e836d9b2-a250-4178-85e2-6958df9f96ba">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Operator_tools_and_the_phone_home_library_are_gone_and_the_commands_take_their_flags.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d6a90b9f-91d9-4096-b274-854926198a79" testId="52fdcb31-f8d9-83b9-bc0c-af1dc3c827b5" testName="Codex_image_verifier_and_its_fixture_are_gone" computerName="331702c4d544" duration="00:00:00.0004289" startTime="2026-12-25T16:35:57.3851761+00:00" endTime="2026-12-25T16:35:57.3856050+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d6a90b9f-91d9-4096-b274-854926198a79">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Codex_image_verifier_and_its_fixture_are_gone.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c3023456-7698-4ad3-a253-045fc684848b" testId="3dbaa396-7b7b-a132-08dc-9e22bf72a136" testName="Postgres_snapshot_launcher_passes_every_parameter_and_its_strings_verbatim" computerName="331702c4d544" duration="00:00:14.6877974" startTime="2026-12-25T16:35:57.3861472+00:00" endTime="2026-12-25T16:36:12.0739446+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c3023456-7698-4ad3-a253-045fc684848b">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Postgres_snapshot_launcher_passes_every_parameter_and_its_strings_verbatim.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="aa6a7031-702e-450a-9ae7-ec17f76db71b" testId="5ecc4d05-d1b9-5e7b-9ac9-ab59618ac5f4" testName="Snapshot_job_and_stale_launchers_run_their_commands_and_keep_set_snapshot_target" computerName="331702c4d544" duration="00:00:09.0907961" startTime="2026-12-25T16:36:12.0752420+00:00" endTime="2026-12-25T16:36:21.1660381+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="aa6a7031-702e-450a-9ae7-ec17f76db71b">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Snapshot_job_and_stale_launchers_run_their_commands_and_keep_set_snapshot_target.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="be30c3f7-3ffb-4d80-92a6-588a987e9de4" testId="0b0f20e4-6d94-6874-260f-447aab79b0cd" testName="Snapshot_launchers_that_cannot_start_the_cli_exit_9" computerName="331702c4d544" duration="00:00:03.3720652" startTime="2026-12-25T16:36:21.1671065+00:00" endTime="2026-12-25T16:36:24.5391717+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="be30c3f7-3ffb-4d80-92a6-588a987e9de4">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Snapshot_launchers_that_cannot_start_the_cli_exit_9.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="f4910597-3eb1-4040-b6b7-311846a1e625" testId="e4037742-0a0c-ab6e-b61a-d60f58bb043f" testName="Registered_task_actions_run_the_cli_command_and_return_its_exit_code" computerName="331702c4d544" duration="00:00:00.0062177" startTime="2026-12-25T16:36:24.5398040+00:00" endTime="2026-12-25T16:36:24.5460217+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="NotExecuted" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f4910597-3eb1-4040-b6b7-311846a1e625">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Registered_task_actions_run_the_cli_command_and_return_its_exit_code.1.1.0
+</StdOut>
+        <DebugTrace>Skipped: the task actions run scripts\antiphon.cmd, a Windows entry</DebugTrace>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ff0788ba-43ea-4ec4-9390-fb6c821ef3d9" testId="a55b6063-7899-9121-e240-508b2591aa59" testName="Github_sync_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" computerName="331702c4d544" duration="00:00:02.2471190" startTime="2026-12-25T16:36:24.5465421+00:00" endTime="2026-12-25T16:36:26.7936611+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ff0788ba-43ea-4ec4-9390-fb6c821ef3d9">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Github_sync_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0d48c7b1-7266-4be4-9dcd-9ecbe70067ec" testId="58bdf595-411b-5d18-0ffe-41792a8dc85a" testName="The_powershell_entry_hands_every_argument_shape_to_the_cli_and_returns_its_exit_code" computerName="331702c4d544" duration="00:00:00.0043166" startTime="2026-12-25T16:36:26.7945821+00:00" endTime="2026-12-25T16:36:26.7988987+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="NotExecuted" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0d48c7b1-7266-4be4-9dcd-9ecbe70067ec">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.The_powershell_entry_hands_every_argument_shape_to_the_cli_and_returns_its_exit_code.1.1.0
+</StdOut>
+        <DebugTrace>Skipped: scripts\antiphon.exe is the Windows PowerShell entry</DebugTrace>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="85dad1ed-78a7-40e2-9e8e-b8ebd2f861b7" testId="93298d9c-1bbe-9113-3e9d-9fd0d8660bb9" testName="Claude_sessions_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" computerName="331702c4d544" duration="00:00:05.1790767" startTime="2026-12-25T16:36:26.7993569+00:00" endTime="2026-12-25T16:36:31.9784336+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="85dad1ed-78a7-40e2-9e8e-b8ebd2f861b7">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Claude_sessions_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="cae175e7-37ba-4c1f-816c-5feb48b34609" testId="30f4f051-a1c6-50cb-29b6-7ae5b6939189" testName="Build_junk_launcher_runs_the_command_and_leaves_every_output_without_creation_records" computerName="331702c4d544" duration="00:00:00.9019523" startTime="2026-12-25T16:36:31.9792277+00:00" endTime="2026-12-25T16:36:32.8811800+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cae175e7-37ba-4c1f-816c-5feb48b34609">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Build_junk_launcher_runs_the_command_and_leaves_every_output_without_creation_records.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e6c22a82-409c-4cfb-8069-91ba8dfbf30a" testId="e434385e-ae2d-0819-6f76-286eaa01e009" testName="A_missing_dll_exits_9_with_one_stderr_line" computerName="331702c4d544" duration="00:00:01.1504630" startTime="2026-12-25T16:36:32.8817482+00:00" endTime="2026-12-25T16:36:34.0322112+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e6c22a82-409c-4cfb-8069-91ba8dfbf30a">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.A_missing_dll_exits_9_with_one_stderr_line.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="24f6f779-db56-441b-a64a-7627649f30d2" testId="91d9466e-4c70-4fbb-871c-5e97de009dfb" testName="An_empty_value_is_dropped_with_its_flag" computerName="331702c4d544" duration="00:00:01.0229424" startTime="2026-12-25T16:36:34.0330144+00:00" endTime="2026-12-25T16:36:35.0559568+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="24f6f779-db56-441b-a64a-7627649f30d2">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.An_empty_value_is_dropped_with_its_flag.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="eb0f644d-84b5-4473-b298-69f7d1bd1a7c" testId="b9c152d6-06ad-ae2d-4654-719f690cc992" testName="A_trailing_backslash_is_trimmed_and_quoting_survives" computerName="331702c4d544" duration="00:00:01.0929074" startTime="2026-12-25T16:36:35.0569284+00:00" endTime="2026-12-25T16:36:36.1498358+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="eb0f644d-84b5-4473-b298-69f7d1bd1a7c">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.A_trailing_backslash_is_trimmed_and_quoting_survives.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="66d24978-4f82-4bea-8de9-86f10633ba31" testId="3eb2caf8-94ab-a8db-062d-9b9d58de8267" testName="The_result_file_is_passed_after_a_stale_one_is_removed" computerName="331702c4d544" duration="00:00:01.8126158" startTime="2026-12-25T16:36:36.1507507+00:00" endTime="2026-12-25T16:36:37.9633665+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="66d24978-4f82-4bea-8de9-86f10633ba31">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.The_result_file_is_passed_after_a_stale_one_is_removed.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ef419a5b-a9e4-4912-8bce-cd3cceec6ef6" testId="92260575-ffb3-e628-021f-681202e43136" testName="The_published_cli_runs_in_place_and_checks_itself_and_an_override_runs_unchecked" computerName="331702c4d544" duration="00:00:08.2474601" startTime="2026-12-25T16:36:37.9646583+00:00" endTime="2026-12-25T16:36:46.2121184+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ef419a5b-a9e4-4912-8bce-cd3cceec6ef6">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.The_published_cli_runs_in_place_and_checks_itself_and_an_override_runs_unchecked.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="6f502f77-6ead-4872-9a81-d33bc784f3f7" testId="604505f2-910b-fa11-45ce-71b01c02dd36" testName="The_cli_checks_itself_only_when_a_launcher_asks" computerName="331702c4d544" duration="00:00:00.3299859" startTime="2026-12-25T16:36:46.2129290+00:00" endTime="2026-12-25T16:36:46.5429149+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6f502f77-6ead-4872-9a81-d33bc784f3f7">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.The_cli_checks_itself_only_when_a_launcher_asks.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e64d7208-9f62-4ce7-98dc-72f76a84a43d" testId="cb26df56-a0bd-b087-602f-c8732f04f650" testName="Nightly_health_launcher_matches_the_evaluator_for_a_healthy_and_an_unhealthy_state" computerName="331702c4d544" duration="00:00:03.6381462" startTime="2026-12-25T16:36:46.5436817+00:00" endTime="2026-12-25T16:36:50.1818279+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e64d7208-9f62-4ce7-98dc-72f76a84a43d">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Nightly_health_launcher_matches_the_evaluator_for_a_healthy_and_an_unhealthy_state.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="3f0ba985-a7e9-456e-a1d2-e6978c7679c6" testId="00dab879-fb8c-ccb7-cf0f-7dfa1976fa65" testName="Nightly_health_launcher_passthru_reads_the_record_back_and_a_seams_path_refuses" computerName="331702c4d544" duration="00:00:02.1387853" startTime="2026-12-25T16:36:50.1823548+00:00" endTime="2026-12-25T16:36:52.3211401+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3f0ba985-a7e9-456e-a1d2-e6978c7679c6">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Nightly_health_launcher_passthru_reads_the_record_back_and_a_seams_path_refuses.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d81c8ad6-895d-4a0b-bb6b-7c269c3d1cd6" testId="e496b698-6b96-875e-1bdc-c90ef875b07f" testName="Nightly_run_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" computerName="331702c4d544" duration="00:00:06.5056578" startTime="2026-12-25T16:36:52.3217949+00:00" endTime="2026-12-25T16:36:58.8274527+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d81c8ad6-895d-4a0b-bb6b-7c269c3d1cd6">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Nightly_run_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a51f6b17-5dc1-42e3-a5e9-1a050667d03d" testId="15a8003a-f940-db17-d028-1cd2c1e3590b" testName="Nightly_run_launcher_refuses_a_seams_path_and_still_prints_the_record" computerName="331702c4d544" duration="00:00:02.6358596" startTime="2026-12-25T16:36:58.8287334+00:00" endTime="2026-12-25T16:37:01.4645930+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a51f6b17-5dc1-42e3-a5e9-1a050667d03d">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Nightly_run_launcher_refuses_a_seams_path_and_still_prints_the_record.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e6899741-ae68-475a-95c1-9f752e878a9b" testId="bc3cc1b7-7e2e-56de-6f82-e3e24fe1a1dd" testName="Nightly_run_launcher_refuses_an_explicitly_blank_value(-Trigger, blank-trigger)" computerName="331702c4d544" duration="00:00:01.2706426" startTime="2026-12-25T16:37:01.4661456+00:00" endTime="2026-12-25T16:37:02.7367882+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e6899741-ae68-475a-95c1-9f752e878a9b">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Nightly_run_launcher_refuses_an_explicitly_blank_value(System.String, System.String).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ea9ddfdb-8f9f-4183-8858-ebf355367ee0" testId="9732c180-8bf4-fefa-ff10-99438cab4136" testName="Nightly_run_launcher_refuses_an_explicitly_blank_value(-CheckoutRoot, blank-checkout-root)" computerName="331702c4d544" duration="00:00:01.0467607" startTime="2026-12-25T16:37:02.7375957+00:00" endTime="2026-12-25T16:37:03.7843564+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ea9ddfdb-8f9f-4183-8858-ebf355367ee0">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Nightly_run_launcher_refuses_an_explicitly_blank_value(System.String, System.String).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="26ff1baf-3203-4027-b0f5-61c6a4310291" testId="5649b520-2b44-2c89-8bbf-fb0ed7f983d4" testName="Nightly_run_launcher_that_cannot_start_the_cli_exits_9_with_a_record" computerName="331702c4d544" duration="00:00:00.8454967" startTime="2026-12-25T16:37:03.7855026+00:00" endTime="2026-12-25T16:37:04.6309993+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="26ff1baf-3203-4027-b0f5-61c6a4310291">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Nightly_run_launcher_that_cannot_start_the_cli_exits_9_with_a_record.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="323e3e21-3fc8-470f-a5d6-63c48d30394f" testId="a8b9b03d-2770-e88b-a850-5491f4f686b5" testName="Nightly_run_launcher_passthru_serves_release_cut" computerName="331702c4d544" duration="00:00:01.2170979" startTime="2026-12-25T16:37:04.6317095+00:00" endTime="2026-12-25T16:37:05.8488074+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="323e3e21-3fc8-470f-a5d6-63c48d30394f">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Nightly_run_launcher_passthru_serves_release_cut.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ddd99245-dc0e-4519-bc03-3945ea239908" testId="a7d52fee-bdfc-504b-7e54-caba9b72277c" testName="Release_cut_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" computerName="331702c4d544" duration="00:00:03.3512486" startTime="2026-12-25T16:37:05.8495081+00:00" endTime="2026-12-25T16:37:09.2007567+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ddd99245-dc0e-4519-bc03-3945ea239908">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Release_cut_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="f3e85846-5b57-48a2-ba03-175fd430377b" testId="4de2cf1f-ae47-6854-6d0c-b099b62f41dd" testName="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(-SeamsPath, seams·ps1, 3, seams-path-unsupported)" computerName="331702c4d544" duration="00:00:01.2671618" startTime="2026-12-25T16:37:09.2015703+00:00" endTime="2026-12-25T16:37:10.4687321+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f3e85846-5b57-48a2-ba03-175fd430377b">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(System.String, System.String, System.Int32, System.String).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="1948dad6-5597-45de-b604-e6f78bf1d743" testId="07f80a26-9a4b-c45f-6dfe-fd3466ac3921" testName="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(-ReleaseRoot, , 2, blank-release-root)" computerName="331702c4d544" duration="00:00:01.2504469" startTime="2026-12-25T16:37:10.4694858+00:00" endTime="2026-12-25T16:37:11.7199327+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1948dad6-5597-45de-b604-e6f78bf1d743">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(System.String, System.String, System.Int32, System.String).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0c1c4858-9d13-4b7a-832d-0271ccf8dd78" testId="6c4e4059-92b4-72aa-e77d-1c762247bb95" testName="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(-CoordinationRoot, , 2, blank-coordination-root)" computerName="331702c4d544" duration="00:00:00.8451379" startTime="2026-12-25T16:37:11.7204833+00:00" endTime="2026-12-25T16:37:12.5656212+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0c1c4858-9d13-4b7a-832d-0271ccf8dd78">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(System.String, System.String, System.Int32, System.String).3.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="671cd3ca-8fb4-452f-8fde-e4880a4b760a" testId="5ce0cb57-661d-f012-8f57-7d87db92ac26" testName="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(-RemoteUrl, , 2, blank-remote-url)" computerName="331702c4d544" duration="00:00:01.2811140" startTime="2026-12-25T16:37:12.5666835+00:00" endTime="2026-12-25T16:37:13.8477975+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="671cd3ca-8fb4-452f-8fde-e4880a4b760a">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(System.String, System.String, System.Int32, System.String).4.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b6b9221e-9065-461f-9f83-cb0517e6225c" testId="4a015603-045d-2021-9769-f179461e8a60" testName="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(-Repository,  , 2, blank-repository)" computerName="331702c4d544" duration="00:00:01.2649941" startTime="2026-12-25T16:37:13.8486416+00:00" endTime="2026-12-25T16:37:15.1136357+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b6b9221e-9065-461f-9f83-cb0517e6225c">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(System.String, System.String, System.Int32, System.String).5.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0d0c29e7-6295-4eb6-a811-642f93010bf7" testId="9b7ebb3b-6277-e501-2745-aa93583c2928" testName="Release_cut_launcher_runs_the_command_and_passthru_returns_its_record" computerName="331702c4d544" duration="00:00:03.1542226" startTime="2026-12-25T16:37:15.1143852+00:00" endTime="2026-12-25T16:37:18.2686078+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0d0c29e7-6295-4eb6-a811-642f93010bf7">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Release_cut_launcher_runs_the_command_and_passthru_returns_its_record.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="778b4e42-1834-42fe-a579-d4f247308d65" testId="f1f8d45b-3684-5145-8c79-d76873ed0cee" testName="Release_cut_launcher_that_cannot_start_the_cli_exits_9_with_a_record" computerName="331702c4d544" duration="00:00:01.3768491" startTime="2026-12-25T16:37:18.2692352+00:00" endTime="2026-12-25T16:37:19.6460843+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="778b4e42-1834-42fe-a579-d4f247308d65">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Release_cut_launcher_that_cannot_start_the_cli_exits_9_with_a_record.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8a8f2476-7951-4897-9def-3d4990a74487" testId="714ab6f2-82f0-c9cd-cc12-8b38f9c1131e" testName="Build_junk_launcher_passes_its_parameters_keeps_the_defaults_and_refuses_a_cleanup_context" computerName="331702c4d544" duration="00:00:04.4821346" startTime="2026-12-25T16:37:19.6468001+00:00" endTime="2026-12-25T16:37:24.1289347+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8a8f2476-7951-4897-9def-3d4990a74487">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Build_junk_launcher_passes_its_parameters_keeps_the_defaults_and_refuses_a_cleanup_context.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c0542ff1-2b87-4142-aa5d-ba53fd910938" testId="034d3f0b-d602-1e1d-5624-453d0f6c01e9" testName="Codex_residue_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" computerName="331702c4d544" duration="00:00:02.9864894" startTime="2026-12-25T16:37:24.1296413+00:00" endTime="2026-12-25T16:37:27.1161307+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c0542ff1-2b87-4142-aa5d-ba53fd910938">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Codex_residue_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a2690a2c-60d4-4c47-aba7-e78a6c1f6377" testId="de6f4cec-47c6-ef95-2cd4-e5deabe6667f" testName="Installing_over_a_running_entry_renames_it_away_and_removes_it_after_it_exits" computerName="331702c4d544" duration="00:00:00.0071599" startTime="2026-12-25T16:37:27.1169794+00:00" endTime="2026-12-25T16:37:27.1241393+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="NotExecuted" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a2690a2c-60d4-4c47-aba7-e78a6c1f6377">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.1.1.Installing_over_a_running_entry_renames_it_away_and_removes_it_after_it_exits.1.1.0
+</StdOut>
+        <DebugTrace>Skipped: scripts\antiphon.exe is the Windows PowerShell entry</DebugTrace>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Exit_codes_and_streams_pass_through" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d42255a5-85fa-499d-b85e-19df349272a6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f5fff1e9-b5d6-410a-b957-b6a2fc5e5500" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Exit_codes_and_streams_pass_through" />
+    </UnitTest>
+    <UnitTest name="Run_daemon_launcher_passes_the_apphost_command_line_and_names_itself_the_supervisor" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d45b9fe9-73ba-0901-4a71-155f614957e9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="826138ce-4f4c-4ff0-b863-728bf9cbd409" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Run_daemon_launcher_passes_the_apphost_command_line_and_names_itself_the_supervisor" />
+    </UnitTest>
+    <UnitTest name="Github_sync_launcher_that_cannot_start_the_cli_exits_9" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="f309e0bd-d0dd-6355-28b2-9519d91204d6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="96092d82-8977-4a61-bcbe-d5842c144735" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Github_sync_launcher_that_cannot_start_the_cli_exits_9" />
+    </UnitTest>
+    <UnitTest name="Claude_sessions_launcher_runs_the_command_on_a_saved_list_without_credentials_or_network" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="7d526063-99d7-ca5c-33cc-a3a6a63def0b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9a1d40a9-d645-4495-b89a-95ffbfec4d5e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Claude_sessions_launcher_runs_the_command_on_a_saved_list_without_credentials_or_network" />
+    </UnitTest>
+    <UnitTest name="Autostart_session_runner_launcher_names_itself_the_supervisor_and_passes_an_explicit_config_only" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="2b8a7525-3f62-3f74-bfe7-6d41dd7938fd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c02fae42-3e6d-42bb-a8c2-e007d9678f5a" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Autostart_session_runner_launcher_names_itself_the_supervisor_and_passes_an_explicit_config_only" />
+    </UnitTest>
+    <UnitTest name="Run_daemon_launcher_that_cannot_start_the_cli_exits_9" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d3d083ff-4b77-6db6-d331-18559efb769b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e290551f-9380-4708-a08c-7773b019f7e7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Run_daemon_launcher_that_cannot_start_the_cli_exits_9" />
+    </UnitTest>
+    <UnitTest name="Test_client_launcher_maps_its_switches_and_forwards_every_vitest_argument" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="59fe340a-6ce1-ac34-501d-aba4e32203a8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="275a5e78-7ae0-4572-86bf-48244d106359" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Test_client_launcher_maps_its_switches_and_forwards_every_vitest_argument" />
+    </UnitTest>
+    <UnitTest name="Test_client_launcher_that_cannot_start_the_cli_exits_9" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="fb845176-990a-c503-8172-ed428147239b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="d406555e-2ecf-4f1e-84f6-7ea1bcaae374" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Test_client_launcher_that_cannot_start_the_cli_exits_9" />
+    </UnitTest>
+    <UnitTest name="Runner_restart_has_no_powershell_entry_left" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5a251f11-bf7b-3a58-d9d2-b8718b80c77a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="3acb5110-d532-43b9-910d-6ba8b08b7728" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Runner_restart_has_no_powershell_entry_left" />
+    </UnitTest>
+    <UnitTest name="Restart_apphost_launcher_passes_only_the_parameters_given" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="116582b4-7a64-cbd2-5b5c-3efc2945cfee">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="848ef2ce-4a92-4ba9-a60e-f5355497b81e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Restart_apphost_launcher_passes_only_the_parameters_given" />
+    </UnitTest>
+    <UnitTest name="Maintenance_launcher_passes_its_switches_and_returns_exit_2" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="ed686e3b-98f5-1ad6-4640-78865c020b5e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="99b2cd6a-396a-4885-ac52-f1084a1ea1f3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Maintenance_launcher_passes_its_switches_and_returns_exit_2" />
+    </UnitTest>
+    <UnitTest name="Watchdog_observer_and_autostart_launchers_pass_their_parameters" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="ffbd0fbe-1c8f-99fe-c864-dd3a8b3d9d73">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="b1038ee4-560a-414b-9489-7e09f301bb28" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Watchdog_observer_and_autostart_launchers_pass_their_parameters" />
+    </UnitTest>
+    <UnitTest name="Deploy_local_and_its_root_verify_launcher_are_gone_and_the_steps_take_their_flags" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="c800133e-9c46-4223-6374-301530fe5e14">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="552388ac-9b8b-4571-8efe-d175a32b197f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Deploy_local_and_its_root_verify_launcher_are_gone_and_the_steps_take_their_flags" />
+    </UnitTest>
+    <UnitTest name="Root_dev_stack_launchers_are_gone_and_the_commands_take_their_flags" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="ce602f2e-9442-e852-9e71-f58e91120167">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="47675d62-bb7b-4763-bf1a-31ace6d0cbd9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Root_dev_stack_launchers_are_gone_and_the_commands_take_their_flags" />
+    </UnitTest>
+    <UnitTest name="Kept_launchers_and_restart_entries_parse_and_are_ascii(powershell·exe)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="7d18d315-1880-8df4-e007-b44074f5e046">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="76944aee-e3c1-4e8d-8cb7-aa39fe42b5ff" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Kept_launchers_and_restart_entries_parse_and_are_ascii" />
+    </UnitTest>
+    <UnitTest name="Kept_launchers_and_restart_entries_parse_and_are_ascii(pwsh)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="395cd811-8a23-42c9-d412-38d04e0153cb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="87da0419-eeed-4025-b8e4-5600095fa1b3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Kept_launchers_and_restart_entries_parse_and_are_ascii" />
+    </UnitTest>
+    <UnitTest name="Stack_verifier_launcher_keeps_its_parameters_and_holds_no_head" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d3f2ab62-57ef-5611-e50a-7cdda359cfd9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9856ab6e-9ebe-4ccb-8a07-6da0f52452d3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Stack_verifier_launcher_keeps_its_parameters_and_holds_no_head" />
+    </UnitTest>
+    <UnitTest name="Retirement_and_cache_check_scripts_are_gone_and_the_commands_take_their_flags" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5e7df246-3e6d-029b-dbfc-2f890cb39106">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="b0bc161c-d872-4566-95f7-baaddcdbaaf2" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Retirement_and_cache_check_scripts_are_gone_and_the_commands_take_their_flags" />
+    </UnitTest>
+    <UnitTest name="Operator_tools_and_the_phone_home_library_are_gone_and_the_commands_take_their_flags" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="8baa253f-4a4c-ded4-b2af-c3bbeb8373b3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e836d9b2-a250-4178-85e2-6958df9f96ba" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Operator_tools_and_the_phone_home_library_are_gone_and_the_commands_take_their_flags" />
+    </UnitTest>
+    <UnitTest name="Codex_image_verifier_and_its_fixture_are_gone" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="52fdcb31-f8d9-83b9-bc0c-af1dc3c827b5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="d6a90b9f-91d9-4096-b274-854926198a79" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Codex_image_verifier_and_its_fixture_are_gone" />
+    </UnitTest>
+    <UnitTest name="Postgres_snapshot_launcher_passes_every_parameter_and_its_strings_verbatim" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3dbaa396-7b7b-a132-08dc-9e22bf72a136">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c3023456-7698-4ad3-a253-045fc684848b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Postgres_snapshot_launcher_passes_every_parameter_and_its_strings_verbatim" />
+    </UnitTest>
+    <UnitTest name="Snapshot_job_and_stale_launchers_run_their_commands_and_keep_set_snapshot_target" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5ecc4d05-d1b9-5e7b-9ac9-ab59618ac5f4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="aa6a7031-702e-450a-9ae7-ec17f76db71b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Snapshot_job_and_stale_launchers_run_their_commands_and_keep_set_snapshot_target" />
+    </UnitTest>
+    <UnitTest name="Snapshot_launchers_that_cannot_start_the_cli_exit_9" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="0b0f20e4-6d94-6874-260f-447aab79b0cd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="be30c3f7-3ffb-4d80-92a6-588a987e9de4" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Snapshot_launchers_that_cannot_start_the_cli_exit_9" />
+    </UnitTest>
+    <UnitTest name="Registered_task_actions_run_the_cli_command_and_return_its_exit_code" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="e4037742-0a0c-ab6e-b61a-d60f58bb043f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f4910597-3eb1-4040-b6b7-311846a1e625" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Registered_task_actions_run_the_cli_command_and_return_its_exit_code" />
+    </UnitTest>
+    <UnitTest name="Github_sync_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a55b6063-7899-9121-e240-508b2591aa59">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ff0788ba-43ea-4ec4-9390-fb6c821ef3d9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Github_sync_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" />
+    </UnitTest>
+    <UnitTest name="The_powershell_entry_hands_every_argument_shape_to_the_cli_and_returns_its_exit_code" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="58bdf595-411b-5d18-0ffe-41792a8dc85a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0d48c7b1-7266-4be4-9dcd-9ecbe70067ec" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="The_powershell_entry_hands_every_argument_shape_to_the_cli_and_returns_its_exit_code" />
+    </UnitTest>
+    <UnitTest name="Claude_sessions_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="93298d9c-1bbe-9113-3e9d-9fd0d8660bb9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="85dad1ed-78a7-40e2-9e8e-b8ebd2f861b7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Claude_sessions_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" />
+    </UnitTest>
+    <UnitTest name="Build_junk_launcher_runs_the_command_and_leaves_every_output_without_creation_records" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="30f4f051-a1c6-50cb-29b6-7ae5b6939189">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="cae175e7-37ba-4c1f-816c-5feb48b34609" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Build_junk_launcher_runs_the_command_and_leaves_every_output_without_creation_records" />
+    </UnitTest>
+    <UnitTest name="A_missing_dll_exits_9_with_one_stderr_line" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="e434385e-ae2d-0819-6f76-286eaa01e009">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e6c22a82-409c-4cfb-8069-91ba8dfbf30a" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="A_missing_dll_exits_9_with_one_stderr_line" />
+    </UnitTest>
+    <UnitTest name="An_empty_value_is_dropped_with_its_flag" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="91d9466e-4c70-4fbb-871c-5e97de009dfb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="24f6f779-db56-441b-a64a-7627649f30d2" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="An_empty_value_is_dropped_with_its_flag" />
+    </UnitTest>
+    <UnitTest name="A_trailing_backslash_is_trimmed_and_quoting_survives" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="b9c152d6-06ad-ae2d-4654-719f690cc992">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="eb0f644d-84b5-4473-b298-69f7d1bd1a7c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="A_trailing_backslash_is_trimmed_and_quoting_survives" />
+    </UnitTest>
+    <UnitTest name="The_result_file_is_passed_after_a_stale_one_is_removed" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3eb2caf8-94ab-a8db-062d-9b9d58de8267">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="66d24978-4f82-4bea-8de9-86f10633ba31" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="The_result_file_is_passed_after_a_stale_one_is_removed" />
+    </UnitTest>
+    <UnitTest name="The_published_cli_runs_in_place_and_checks_itself_and_an_override_runs_unchecked" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="92260575-ffb3-e628-021f-681202e43136">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ef419a5b-a9e4-4912-8bce-cd3cceec6ef6" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="The_published_cli_runs_in_place_and_checks_itself_and_an_override_runs_unchecked" />
+    </UnitTest>
+    <UnitTest name="The_cli_checks_itself_only_when_a_launcher_asks" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="604505f2-910b-fa11-45ce-71b01c02dd36">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6f502f77-6ead-4872-9a81-d33bc784f3f7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="The_cli_checks_itself_only_when_a_launcher_asks" />
+    </UnitTest>
+    <UnitTest name="Nightly_health_launcher_matches_the_evaluator_for_a_healthy_and_an_unhealthy_state" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="cb26df56-a0bd-b087-602f-c8732f04f650">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e64d7208-9f62-4ce7-98dc-72f76a84a43d" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Nightly_health_launcher_matches_the_evaluator_for_a_healthy_and_an_unhealthy_state" />
+    </UnitTest>
+    <UnitTest name="Nightly_health_launcher_passthru_reads_the_record_back_and_a_seams_path_refuses" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="00dab879-fb8c-ccb7-cf0f-7dfa1976fa65">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="3f0ba985-a7e9-456e-a1d2-e6978c7679c6" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Nightly_health_launcher_passthru_reads_the_record_back_and_a_seams_path_refuses" />
+    </UnitTest>
+    <UnitTest name="Nightly_run_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="e496b698-6b96-875e-1bdc-c90ef875b07f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="d81c8ad6-895d-4a0b-bb6b-7c269c3d1cd6" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Nightly_run_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" />
+    </UnitTest>
+    <UnitTest name="Nightly_run_launcher_refuses_a_seams_path_and_still_prints_the_record" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="15a8003a-f940-db17-d028-1cd2c1e3590b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="a51f6b17-5dc1-42e3-a5e9-1a050667d03d" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Nightly_run_launcher_refuses_a_seams_path_and_still_prints_the_record" />
+    </UnitTest>
+    <UnitTest name="Nightly_run_launcher_refuses_an_explicitly_blank_value(-Trigger, blank-trigger)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="bc3cc1b7-7e2e-56de-6f82-e3e24fe1a1dd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e6899741-ae68-475a-95c1-9f752e878a9b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Nightly_run_launcher_refuses_an_explicitly_blank_value" />
+    </UnitTest>
+    <UnitTest name="Nightly_run_launcher_refuses_an_explicitly_blank_value(-CheckoutRoot, blank-checkout-root)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="9732c180-8bf4-fefa-ff10-99438cab4136">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ea9ddfdb-8f9f-4183-8858-ebf355367ee0" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Nightly_run_launcher_refuses_an_explicitly_blank_value" />
+    </UnitTest>
+    <UnitTest name="Nightly_run_launcher_that_cannot_start_the_cli_exits_9_with_a_record" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5649b520-2b44-2c89-8bbf-fb0ed7f983d4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="26ff1baf-3203-4027-b0f5-61c6a4310291" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Nightly_run_launcher_that_cannot_start_the_cli_exits_9_with_a_record" />
+    </UnitTest>
+    <UnitTest name="Nightly_run_launcher_passthru_serves_release_cut" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a8b9b03d-2770-e88b-a850-5491f4f686b5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="323e3e21-3fc8-470f-a5d6-63c48d30394f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Nightly_run_launcher_passthru_serves_release_cut" />
+    </UnitTest>
+    <UnitTest name="Release_cut_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a7d52fee-bdfc-504b-7e54-caba9b72277c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ddd99245-dc0e-4519-bc03-3945ea239908" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Release_cut_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" />
+    </UnitTest>
+    <UnitTest name="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(-SeamsPath, seams·ps1, 3, seams-path-unsupported)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="4de2cf1f-ae47-6854-6d0c-b099b62f41dd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f3e85846-5b57-48a2-ba03-175fd430377b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record" />
+    </UnitTest>
+    <UnitTest name="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(-ReleaseRoot, , 2, blank-release-root)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="07f80a26-9a4b-c45f-6dfe-fd3466ac3921">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1948dad6-5597-45de-b604-e6f78bf1d743" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record" />
+    </UnitTest>
+    <UnitTest name="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(-CoordinationRoot, , 2, blank-coordination-root)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="6c4e4059-92b4-72aa-e77d-1c762247bb95">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0c1c4858-9d13-4b7a-832d-0271ccf8dd78" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record" />
+    </UnitTest>
+    <UnitTest name="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(-RemoteUrl, , 2, blank-remote-url)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5ce0cb57-661d-f012-8f57-7d87db92ac26">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="671cd3ca-8fb4-452f-8fde-e4880a4b760a" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record" />
+    </UnitTest>
+    <UnitTest name="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record(-Repository,  , 2, blank-repository)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="4a015603-045d-2021-9769-f179461e8a60">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="b6b9221e-9065-461f-9f83-cb0517e6225c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Release_cut_launcher_refuses_seams_and_blank_production_roots_with_a_record" />
+    </UnitTest>
+    <UnitTest name="Release_cut_launcher_runs_the_command_and_passthru_returns_its_record" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="9b7ebb3b-6277-e501-2745-aa93583c2928">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0d0c29e7-6295-4eb6-a811-642f93010bf7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Release_cut_launcher_runs_the_command_and_passthru_returns_its_record" />
+    </UnitTest>
+    <UnitTest name="Release_cut_launcher_that_cannot_start_the_cli_exits_9_with_a_record" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="f1f8d45b-3684-5145-8c79-d76873ed0cee">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="778b4e42-1834-42fe-a579-d4f247308d65" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Release_cut_launcher_that_cannot_start_the_cli_exits_9_with_a_record" />
+    </UnitTest>
+    <UnitTest name="Build_junk_launcher_passes_its_parameters_keeps_the_defaults_and_refuses_a_cleanup_context" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="714ab6f2-82f0-c9cd-cc12-8b38f9c1131e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="8a8f2476-7951-4897-9def-3d4990a74487" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Build_junk_launcher_passes_its_parameters_keeps_the_defaults_and_refuses_a_cleanup_context" />
+    </UnitTest>
+    <UnitTest name="Codex_residue_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="034d3f0b-d602-1e1d-5624-453d0f6c01e9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c0542ff1-2b87-4142-aa5d-ba53fd910938" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Codex_residue_launcher_passes_every_parameter_as_its_flag_and_keeps_the_defaults" />
+    </UnitTest>
+    <UnitTest name="Installing_over_a_running_entry_renames_it_away_and_removes_it_after_it_exits" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="de6f4cec-47c6-ef95-2cd4-e5deabe6667f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="a2690a2c-60d4-4c47-aba7-e78a6c1f6377" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests" name="Installing_over_a_running_entry_renames_it_away_and_removes_it_after_it_exits" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="d42255a5-85fa-499d-b85e-19df349272a6" executionId="f5fff1e9-b5d6-410a-b957-b6a2fc5e5500" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d45b9fe9-73ba-0901-4a71-155f614957e9" executionId="826138ce-4f4c-4ff0-b863-728bf9cbd409" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f309e0bd-d0dd-6355-28b2-9519d91204d6" executionId="96092d82-8977-4a61-bcbe-d5842c144735" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7d526063-99d7-ca5c-33cc-a3a6a63def0b" executionId="9a1d40a9-d645-4495-b89a-95ffbfec4d5e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2b8a7525-3f62-3f74-bfe7-6d41dd7938fd" executionId="c02fae42-3e6d-42bb-a8c2-e007d9678f5a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d3d083ff-4b77-6db6-d331-18559efb769b" executionId="e290551f-9380-4708-a08c-7773b019f7e7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="59fe340a-6ce1-ac34-501d-aba4e32203a8" executionId="275a5e78-7ae0-4572-86bf-48244d106359" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="fb845176-990a-c503-8172-ed428147239b" executionId="d406555e-2ecf-4f1e-84f6-7ea1bcaae374" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5a251f11-bf7b-3a58-d9d2-b8718b80c77a" executionId="3acb5110-d532-43b9-910d-6ba8b08b7728" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="116582b4-7a64-cbd2-5b5c-3efc2945cfee" executionId="848ef2ce-4a92-4ba9-a60e-f5355497b81e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ed686e3b-98f5-1ad6-4640-78865c020b5e" executionId="99b2cd6a-396a-4885-ac52-f1084a1ea1f3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ffbd0fbe-1c8f-99fe-c864-dd3a8b3d9d73" executionId="b1038ee4-560a-414b-9489-7e09f301bb28" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c800133e-9c46-4223-6374-301530fe5e14" executionId="552388ac-9b8b-4571-8efe-d175a32b197f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ce602f2e-9442-e852-9e71-f58e91120167" executionId="47675d62-bb7b-4763-bf1a-31ace6d0cbd9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7d18d315-1880-8df4-e007-b44074f5e046" executionId="76944aee-e3c1-4e8d-8cb7-aa39fe42b5ff" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="395cd811-8a23-42c9-d412-38d04e0153cb" executionId="87da0419-eeed-4025-b8e4-5600095fa1b3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d3f2ab62-57ef-5611-e50a-7cdda359cfd9" executionId="9856ab6e-9ebe-4ccb-8a07-6da0f52452d3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5e7df246-3e6d-029b-dbfc-2f890cb39106" executionId="b0bc161c-d872-4566-95f7-baaddcdbaaf2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8baa253f-4a4c-ded4-b2af-c3bbeb8373b3" executionId="e836d9b2-a250-4178-85e2-6958df9f96ba" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="52fdcb31-f8d9-83b9-bc0c-af1dc3c827b5" executionId="d6a90b9f-91d9-4096-b274-854926198a79" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3dbaa396-7b7b-a132-08dc-9e22bf72a136" executionId="c3023456-7698-4ad3-a253-045fc684848b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5ecc4d05-d1b9-5e7b-9ac9-ab59618ac5f4" executionId="aa6a7031-702e-450a-9ae7-ec17f76db71b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0b0f20e4-6d94-6874-260f-447aab79b0cd" executionId="be30c3f7-3ffb-4d80-92a6-588a987e9de4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e4037742-0a0c-ab6e-b61a-d60f58bb043f" executionId="f4910597-3eb1-4040-b6b7-311846a1e625" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a55b6063-7899-9121-e240-508b2591aa59" executionId="ff0788ba-43ea-4ec4-9390-fb6c821ef3d9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="58bdf595-411b-5d18-0ffe-41792a8dc85a" executionId="0d48c7b1-7266-4be4-9dcd-9ecbe70067ec" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="93298d9c-1bbe-9113-3e9d-9fd0d8660bb9" executionId="85dad1ed-78a7-40e2-9e8e-b8ebd2f861b7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="30f4f051-a1c6-50cb-29b6-7ae5b6939189" executionId="cae175e7-37ba-4c1f-816c-5feb48b34609" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e434385e-ae2d-0819-6f76-286eaa01e009" executionId="e6c22a82-409c-4cfb-8069-91ba8dfbf30a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="91d9466e-4c70-4fbb-871c-5e97de009dfb" executionId="24f6f779-db56-441b-a64a-7627649f30d2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b9c152d6-06ad-ae2d-4654-719f690cc992" executionId="eb0f644d-84b5-4473-b298-69f7d1bd1a7c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3eb2caf8-94ab-a8db-062d-9b9d58de8267" executionId="66d24978-4f82-4bea-8de9-86f10633ba31" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="92260575-ffb3-e628-021f-681202e43136" executionId="ef419a5b-a9e4-4912-8bce-cd3cceec6ef6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="604505f2-910b-fa11-45ce-71b01c02dd36" executionId="6f502f77-6ead-4872-9a81-d33bc784f3f7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cb26df56-a0bd-b087-602f-c8732f04f650" executionId="e64d7208-9f62-4ce7-98dc-72f76a84a43d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="00dab879-fb8c-ccb7-cf0f-7dfa1976fa65" executionId="3f0ba985-a7e9-456e-a1d2-e6978c7679c6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e496b698-6b96-875e-1bdc-c90ef875b07f" executionId="d81c8ad6-895d-4a0b-bb6b-7c269c3d1cd6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="15a8003a-f940-db17-d028-1cd2c1e3590b" executionId="a51f6b17-5dc1-42e3-a5e9-1a050667d03d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="bc3cc1b7-7e2e-56de-6f82-e3e24fe1a1dd" executionId="e6899741-ae68-475a-95c1-9f752e878a9b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9732c180-8bf4-fefa-ff10-99438cab4136" executionId="ea9ddfdb-8f9f-4183-8858-ebf355367ee0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5649b520-2b44-2c89-8bbf-fb0ed7f983d4" executionId="26ff1baf-3203-4027-b0f5-61c6a4310291" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a8b9b03d-2770-e88b-a850-5491f4f686b5" executionId="323e3e21-3fc8-470f-a5d6-63c48d30394f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a7d52fee-bdfc-504b-7e54-caba9b72277c" executionId="ddd99245-dc0e-4519-bc03-3945ea239908" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4de2cf1f-ae47-6854-6d0c-b099b62f41dd" executionId="f3e85846-5b57-48a2-ba03-175fd430377b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="07f80a26-9a4b-c45f-6dfe-fd3466ac3921" executionId="1948dad6-5597-45de-b604-e6f78bf1d743" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6c4e4059-92b4-72aa-e77d-1c762247bb95" executionId="0c1c4858-9d13-4b7a-832d-0271ccf8dd78" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5ce0cb57-661d-f012-8f57-7d87db92ac26" executionId="671cd3ca-8fb4-452f-8fde-e4880a4b760a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4a015603-045d-2021-9769-f179461e8a60" executionId="b6b9221e-9065-461f-9f83-cb0517e6225c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9b7ebb3b-6277-e501-2745-aa93583c2928" executionId="0d0c29e7-6295-4eb6-a811-642f93010bf7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f1f8d45b-3684-5145-8c79-d76873ed0cee" executionId="778b4e42-1834-42fe-a579-d4f247308d65" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="714ab6f2-82f0-c9cd-cc12-8b38f9c1131e" executionId="8a8f2476-7951-4897-9def-3d4990a74487" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="034d3f0b-d602-1e1d-5624-453d0f6c01e9" executionId="c0542ff1-2b87-4142-aa5d-ba53fd910938" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="de6f4cec-47c6-ef95-2cd4-e5deabe6667f" executionId="a2690a2c-60d4-4c47-aba7-e78a6c1f6377" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="53" executed="49" passed="49" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="4" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="331702c4d544" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="331702c4d544/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

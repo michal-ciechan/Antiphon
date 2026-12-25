@@ -1,0 +1,509 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="0e1e35a0-b975-4f1d-a6c8-fd01d910bee8" name="@331702c4d544 2026-12-25 16:43:13.3341561" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-25T16:43:03.3527533Z" queuing="2026-12-25T16:43:03.3527533Z" start="2026-12-25T16:43:03.3527533Z" finish="2026-12-25T16:43:13.3356039Z" />
+  <TestSettings name="default" id="91b03de1-913a-4032-ba69-6482b4037787">
+    <Deployment runDeploymentRoot="_331702c4d544_2026-12-25_16_43_13.3341561" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="c8bbc82e-d180-4c18-b837-9eeb508f5abb" testId="ff9c13c0-da61-b218-3090-bc83e309af0e" testName="Own_output_has_no_nested_helper_copy" computerName="331702c4d544" duration="00:00:00.0950518" startTime="2026-12-25T16:43:12.9165327+00:00" endTime="2026-12-25T16:43:13.0115845+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c8bbc82e-d180-4c18-b837-9eeb508f5abb">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_has_no_nested_helper_copy.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="5d4961eb-d7a5-45ea-98f3-c08916eff83f" testId="0f64ed79-a6d5-1173-319c-02e48b248c85" testName="Own_output_carries_only_current_platform_native_libraries" computerName="331702c4d544" duration="00:00:00.1062146" startTime="2026-12-25T16:43:12.9116977+00:00" endTime="2026-12-25T16:43:13.0179123+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5d4961eb-d7a5-45ea-98f3-c08916eff83f">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_carries_only_current_platform_native_libraries.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="01b7f73a-1138-4592-bf81-a1862cc3c8cc" testId="92baa54e-19aa-2abd-4b57-0f8d353f5483" testName="Finds_foreign_native_directory_beside_current_one" computerName="331702c4d544" duration="00:00:00.0681090" startTime="2026-12-25T16:43:12.9115968+00:00" endTime="2026-12-25T16:43:12.9797058+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="01b7f73a-1138-4592-bf81-a1862cc3c8cc">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Finds_foreign_native_directory_beside_current_one.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="f6033b5c-0e24-4a89-b12a-fb62e7108811" testId="a67d3aec-ebbe-18ef-f66f-a7cdf77a60eb" testName="Own_output_stages_helper_program(antiphon-scripts, Antiphon·Scripts)" computerName="331702c4d544" duration="00:00:00.0063559" startTime="2026-12-25T16:43:12.9169656+00:00" endTime="2026-12-25T16:43:12.9233215+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f6033b5c-0e24-4a89-b12a-fb62e7108811">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).11.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d3244edb-931f-4051-80ff-533b59b451ad" testId="37e8f0af-8c12-129d-9bd2-f2eeeb2bb2f7" testName="Own_output_stays_under_file_ceiling" computerName="331702c4d544" duration="00:00:00.1160565" startTime="2026-12-25T16:43:12.9116172+00:00" endTime="2026-12-25T16:43:13.0276737+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d3244edb-931f-4051-80ff-533b59b451ad">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stays_under_file_ceiling.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="bf56ed8c-2888-4958-888b-b1f8aab16fb3" testId="d6f1f691-2acc-1ba3-6322-99d6f7710824" testName="Own_output_stages_helper_program(fakegrok, fakegrok)" computerName="331702c4d544" duration="00:00:00.0173376" startTime="2026-12-25T16:43:12.9116105+00:00" endTime="2026-12-25T16:43:12.9289481+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bf56ed8c-2888-4958-888b-b1f8aab16fb3">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).10.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="90aed94f-9447-4d5d-8ae5-6360ebee035a" testId="24e9734c-9782-3ec4-839c-97b2abfdbd75" testName="Own_output_stages_helper_program(live-claude-tests, Antiphon·LiveClaude·Tests)" computerName="331702c4d544" duration="00:00:00.0301208" startTime="2026-12-25T16:43:12.9115968+00:00" endTime="2026-12-25T16:43:12.9417176+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="90aed94f-9447-4d5d-8ae5-6360ebee035a">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).12.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="92a870d1-b9f5-47b1-bd08-ccbbfcb3ca3d" testId="ddddfe02-2b11-14ac-dfc8-8db154ccecbd" testName="Own_output_stages_helper_program(checkpoint-filter-host, Antiphon·Checkpoints·FilterHost)" computerName="331702c4d544" duration="00:00:00.0000841" startTime="2026-12-25T16:43:13.0470363+00:00" endTime="2026-12-25T16:43:13.0471204+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="92a870d1-b9f5-47b1-bd08-ccbbfcb3ca3d">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).6.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="cecb4ae5-1286-4e40-8939-33d6839e8fd1" testId="98d689c4-f704-0532-88e5-4eb0b5d5daab" testName="Own_output_stages_helper_program(channel-outbound-probe, Antiphon·ChannelOutbound·Probe)" computerName="331702c4d544" duration="00:00:00.0000621" startTime="2026-12-25T16:43:13.0472211+00:00" endTime="2026-12-25T16:43:13.0472832+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cecb4ae5-1286-4e40-8939-33d6839e8fd1">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).4.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="1bcfb70f-d128-4fe8-8daa-6246c5e2ed6f" testId="752c987b-8f8b-6e07-c127-fd6c8ff7d093" testName="Own_output_stages_helper_program(checkpoint-lifecycle-host, Antiphon·Checkpoints·LifecycleHost)" computerName="331702c4d544" duration="00:00:00.0001258" startTime="2026-12-25T16:43:13.0470571+00:00" endTime="2026-12-25T16:43:13.0471829+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1bcfb70f-d128-4fe8-8daa-6246c5e2ed6f">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).5.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b58ae6aa-68a7-4313-8746-440d1b404e03" testId="cf839427-286d-0f81-34d9-b9159c3f3f0c" testName="Own_output_stages_helper_program(script-harness-host, Antiphon·ScriptHarnessHost)" computerName="331702c4d544" duration="00:00:00.0000836" startTime="2026-12-25T16:43:13.0478532+00:00" endTime="2026-12-25T16:43:13.0479368+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b58ae6aa-68a7-4313-8746-440d1b404e03">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).3.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e4bfc5ee-e5df-4222-9199-552a7ce00a3c" testId="d28a61da-0d76-59ea-62bc-51242ed97723" testName="Own_output_stages_helper_program(nightly-owned-child, OwnedChild)" computerName="331702c4d544" duration="00:00:00.0000488" startTime="2026-12-25T16:43:13.0479252+00:00" endTime="2026-12-25T16:43:13.0479740+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e4bfc5ee-e5df-4222-9199-552a7ce00a3c">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="39a4e922-254a-48bb-82b8-ecf82af57238" testId="7cc33e13-9459-8fd7-10d9-bd8f26551ccd" testName="Own_output_stages_helper_program(custody-child, Antiphon·CustodyTestChild)" computerName="331702c4d544" duration="00:00:00.0000560" startTime="2026-12-25T16:43:13.0478802+00:00" endTime="2026-12-25T16:43:13.0479362+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="39a4e922-254a-48bb-82b8-ecf82af57238">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8b712b13-1a08-4036-b771-0380404e9230" testId="a0f5682e-92a7-ae6c-8781-4a9ddb06af2d" testName="Own_output_stages_helper_program(timing-probe, Antiphon·TestTiming·Probe)" computerName="331702c4d544" duration="00:00:00.0000669" startTime="2026-12-25T16:43:13.0492708+00:00" endTime="2026-12-25T16:43:13.0493377+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8b712b13-1a08-4036-b771-0380404e9230">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).8.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="7c1153b5-4dec-4698-ab16-11c339aeab36" testId="bee7f180-5313-11b3-2cf7-269fdfcf3339" testName="Accepts_helper_folders_side_by_side" computerName="331702c4d544" duration="00:00:00.0015447" startTime="2026-12-25T16:43:13.0485309+00:00" endTime="2026-12-25T16:43:13.0500756+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7c1153b5-4dec-4698-ab16-11c339aeab36">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Accepts_helper_folders_side_by_side.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="70f03f93-a1ae-4b61-bb5a-bba12351a739" testId="387bb074-5951-85a7-b6f1-0f6f98865d16" testName="Finds_test_assembly_and_helper_copied_into_helper_folder" computerName="331702c4d544" duration="00:00:00.0065994" startTime="2026-12-25T16:43:13.0463495+00:00" endTime="2026-12-25T16:43:13.0529489+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="70f03f93-a1ae-4b61-bb5a-bba12351a739">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Finds_test_assembly_and_helper_copied_into_helper_folder.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="61b3325b-c1e9-4449-b39c-dec1f6b3f101" testId="845a2a35-1748-f4ea-8930-d6b14026c173" testName="Own_output_stages_helper_program(checkpoint-repeat-host, Antiphon·Checkpoints·RepeatHost)" computerName="331702c4d544" duration="00:00:00.0000549" startTime="2026-12-25T16:43:13.0480931+00:00" endTime="2026-12-25T16:43:13.0481480+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="61b3325b-c1e9-4449-b39c-dec1f6b3f101">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).7.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="da116243-ca69-43f5-b9a8-68fb20fc4b0a" testId="3ab1473e-8b33-e91e-06af-e35b4b529200" testName="Own_output_stages_helper_program(fakeclaude, fakeclaude)" computerName="331702c4d544" duration="00:00:00.0000541" startTime="2026-12-25T16:43:13.0485951+00:00" endTime="2026-12-25T16:43:13.0486492+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="da116243-ca69-43f5-b9a8-68fb20fc4b0a">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).9.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ccd06412-6bb7-40ad-88f3-2632cba09f44" testId="5f06c2ed-d9d4-d084-8e9d-066d8f7154e6" testName="Own_output_folders_stay_under_size_ceiling" computerName="331702c4d544" duration="00:00:00.1925136" startTime="2026-12-25T16:43:12.9167150+00:00" endTime="2026-12-25T16:43:13.1092286+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ccd06412-6bb7-40ad-88f3-2632cba09f44">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_folders_stay_under_size_ceiling.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Own_output_has_no_nested_helper_copy" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="ff9c13c0-da61-b218-3090-bc83e309af0e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="c8bbc82e-d180-4c18-b837-9eeb508f5abb" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_has_no_nested_helper_copy" />
+    </UnitTest>
+    <UnitTest name="Own_output_carries_only_current_platform_native_libraries" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="0f64ed79-a6d5-1173-319c-02e48b248c85">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="5d4961eb-d7a5-45ea-98f3-c08916eff83f" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_carries_only_current_platform_native_libraries" />
+    </UnitTest>
+    <UnitTest name="Finds_foreign_native_directory_beside_current_one" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="92baa54e-19aa-2abd-4b57-0f8d353f5483">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="01b7f73a-1138-4592-bf81-a1862cc3c8cc" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Finds_foreign_native_directory_beside_current_one" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(antiphon-scripts, Antiphon·Scripts)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a67d3aec-ebbe-18ef-f66f-a7cdf77a60eb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="f6033b5c-0e24-4a89-b12a-fb62e7108811" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_stays_under_file_ceiling" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="37e8f0af-8c12-129d-9bd2-f2eeeb2bb2f7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="d3244edb-931f-4051-80ff-533b59b451ad" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stays_under_file_ceiling" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(fakegrok, fakegrok)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d6f1f691-2acc-1ba3-6322-99d6f7710824">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="bf56ed8c-2888-4958-888b-b1f8aab16fb3" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(live-claude-tests, Antiphon·LiveClaude·Tests)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="24e9734c-9782-3ec4-839c-97b2abfdbd75">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="90aed94f-9447-4d5d-8ae5-6360ebee035a" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(checkpoint-filter-host, Antiphon·Checkpoints·FilterHost)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="ddddfe02-2b11-14ac-dfc8-8db154ccecbd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="92a870d1-b9f5-47b1-bd08-ccbbfcb3ca3d" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(channel-outbound-probe, Antiphon·ChannelOutbound·Probe)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="98d689c4-f704-0532-88e5-4eb0b5d5daab">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="cecb4ae5-1286-4e40-8939-33d6839e8fd1" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(checkpoint-lifecycle-host, Antiphon·Checkpoints·LifecycleHost)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="752c987b-8f8b-6e07-c127-fd6c8ff7d093">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="1bcfb70f-d128-4fe8-8daa-6246c5e2ed6f" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(script-harness-host, Antiphon·ScriptHarnessHost)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="cf839427-286d-0f81-34d9-b9159c3f3f0c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="b58ae6aa-68a7-4313-8746-440d1b404e03" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(nightly-owned-child, OwnedChild)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d28a61da-0d76-59ea-62bc-51242ed97723">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="e4bfc5ee-e5df-4222-9199-552a7ce00a3c" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(custody-child, Antiphon·CustodyTestChild)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="7cc33e13-9459-8fd7-10d9-bd8f26551ccd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="39a4e922-254a-48bb-82b8-ecf82af57238" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(timing-probe, Antiphon·TestTiming·Probe)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a0f5682e-92a7-ae6c-8781-4a9ddb06af2d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="8b712b13-1a08-4036-b771-0380404e9230" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Accepts_helper_folders_side_by_side" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="bee7f180-5313-11b3-2cf7-269fdfcf3339">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="7c1153b5-4dec-4698-ab16-11c339aeab36" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Accepts_helper_folders_side_by_side" />
+    </UnitTest>
+    <UnitTest name="Finds_test_assembly_and_helper_copied_into_helper_folder" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="387bb074-5951-85a7-b6f1-0f6f98865d16">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="70f03f93-a1ae-4b61-bb5a-bba12351a739" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Finds_test_assembly_and_helper_copied_into_helper_folder" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(checkpoint-repeat-host, Antiphon·Checkpoints·RepeatHost)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="845a2a35-1748-f4ea-8930-d6b14026c173">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="61b3325b-c1e9-4449-b39c-dec1f6b3f101" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_stages_helper_program(fakeclaude, fakeclaude)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3ab1473e-8b33-e91e-06af-e35b4b529200">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="da116243-ca69-43f5-b9a8-68fb20fc4b0a" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_stages_helper_program" />
+    </UnitTest>
+    <UnitTest name="Own_output_folders_stay_under_size_ceiling" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5f06c2ed-d9d4-d084-8e9d-066d8f7154e6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="ccd06412-6bb7-40ad-88f3-2632cba09f44" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.BuildOutputNestingTests" name="Own_output_folders_stay_under_size_ceiling" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="ff9c13c0-da61-b218-3090-bc83e309af0e" executionId="c8bbc82e-d180-4c18-b837-9eeb508f5abb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0f64ed79-a6d5-1173-319c-02e48b248c85" executionId="5d4961eb-d7a5-45ea-98f3-c08916eff83f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="92baa54e-19aa-2abd-4b57-0f8d353f5483" executionId="01b7f73a-1138-4592-bf81-a1862cc3c8cc" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a67d3aec-ebbe-18ef-f66f-a7cdf77a60eb" executionId="f6033b5c-0e24-4a89-b12a-fb62e7108811" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="37e8f0af-8c12-129d-9bd2-f2eeeb2bb2f7" executionId="d3244edb-931f-4051-80ff-533b59b451ad" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d6f1f691-2acc-1ba3-6322-99d6f7710824" executionId="bf56ed8c-2888-4958-888b-b1f8aab16fb3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="24e9734c-9782-3ec4-839c-97b2abfdbd75" executionId="90aed94f-9447-4d5d-8ae5-6360ebee035a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ddddfe02-2b11-14ac-dfc8-8db154ccecbd" executionId="92a870d1-b9f5-47b1-bd08-ccbbfcb3ca3d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="98d689c4-f704-0532-88e5-4eb0b5d5daab" executionId="cecb4ae5-1286-4e40-8939-33d6839e8fd1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="752c987b-8f8b-6e07-c127-fd6c8ff7d093" executionId="1bcfb70f-d128-4fe8-8daa-6246c5e2ed6f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cf839427-286d-0f81-34d9-b9159c3f3f0c" executionId="b58ae6aa-68a7-4313-8746-440d1b404e03" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d28a61da-0d76-59ea-62bc-51242ed97723" executionId="e4bfc5ee-e5df-4222-9199-552a7ce00a3c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7cc33e13-9459-8fd7-10d9-bd8f26551ccd" executionId="39a4e922-254a-48bb-82b8-ecf82af57238" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a0f5682e-92a7-ae6c-8781-4a9ddb06af2d" executionId="8b712b13-1a08-4036-b771-0380404e9230" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="bee7f180-5313-11b3-2cf7-269fdfcf3339" executionId="7c1153b5-4dec-4698-ab16-11c339aeab36" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="387bb074-5951-85a7-b6f1-0f6f98865d16" executionId="70f03f93-a1ae-4b61-bb5a-bba12351a739" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="845a2a35-1748-f4ea-8930-d6b14026c173" executionId="61b3325b-c1e9-4449-b39c-dec1f6b3f101" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3ab1473e-8b33-e91e-06af-e35b4b529200" executionId="da116243-ca69-43f5-b9a8-68fb20fc4b0a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5f06c2ed-d9d4-d084-8e9d-066d8f7154e6" executionId="ccd06412-6bb7-40ad-88f3-2632cba09f44" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="19" executed="19" passed="19" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="331702c4d544" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="331702c4d544/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

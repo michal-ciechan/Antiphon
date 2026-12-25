@@ -1,0 +1,29 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+%3|1798216410.754|FAIL|rdkafka#producer-1| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT)
+%3|1798216410.754|ERROR|rdkafka#producer-1| [thrd:localhost:19092/bootstrap]: 1/1 brokers are down
+%3|1798216410.758|ERROR|rdkafka#producer-1| [thrd:app]: rdkafka#producer-1: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT)
+%3|1798216411.755|FAIL|rdkafka#producer-1| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 1 identical error(s) suppressed)
+%3|1798216411.755|ERROR|rdkafka#producer-1| [thrd:app]: rdkafka#producer-1: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 1 identical error(s) suppressed)
+HTML test report written to: /work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-162513-aab0/rows/CP-cut-C2531HeldSyncDebtTests/Antiphon.Tests-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - /work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-162513-aab0/rows/CP-cut-C2531HeldSyncDebtTests/Antiphon.Tests-linux-net9.0-report.html
+    - /work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-162513-aab0/rows/CP-cut-C2531HeldSyncDebtTests/run.trx
+
+Test run summary: Passed! - /work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll (net9.0|x64)
+  total: 8
+  failed: 0
+  succeeded: 8
+  skipped: 0
+  duration: 1m 20s 650ms

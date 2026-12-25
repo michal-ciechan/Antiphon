@@ -1,0 +1,253 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="9f4da18f-932a-4e53-8971-d4735277b640" name="@331702c4d544 2026-12-25 16:41:58.9613429" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-25T16:41:32.8232391Z" queuing="2026-12-25T16:41:32.8232391Z" start="2026-12-25T16:41:32.8232391Z" finish="2026-12-25T16:41:58.9632253Z" />
+  <TestSettings name="default" id="4be34fbe-770a-4e2f-8e6b-311b332e9cff">
+    <Deployment runDeploymentRoot="_331702c4d544_2026-12-25_16_41_58.9613429" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="37719d41-75f9-4a39-85f6-e26b0811e45d" testId="3ccbd2a5-4b67-0cf9-bc15-41fb68d424f8" testName="What_if_journals_nothing_seals_nothing_and_publishes_nothing" computerName="331702c4d544" duration="00:00:00.2622910" startTime="2026-12-25T16:41:44.2444452+00:00" endTime="2026-12-25T16:41:44.5067362+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="37719d41-75f9-4a39-85f6-e26b0811e45d">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseCutTests.1.1.What_if_journals_nothing_seals_nothing_and_publishes_nothing.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="6cbb0a57-0048-401a-8c6c-e4f436df0f7c" testId="c2f4b3dc-5732-8ee0-d2e8-dac55ba8135a" testName="A_candidate_refusal_ends_the_cut_with_the_candidate_s_answer" computerName="331702c4d544" duration="00:00:00.2538201" startTime="2026-12-25T16:41:44.2444051+00:00" endTime="2026-12-25T16:41:44.4982252+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6cbb0a57-0048-401a-8c6c-e4f436df0f7c">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseCutTests.1.1.A_candidate_refusal_ends_the_cut_with_the_candidate_s_answer.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="4405ebc7-030d-40b8-a86e-25e685fdfe77" testId="16cbb3ca-23e8-addd-cd6c-16e05fe3d0da" testName="A_red_or_throwing_run_publishes_nothing_and_keeps_the_run_s_answer" computerName="331702c4d544" duration="00:00:00.3120529" startTime="2026-12-25T16:41:44.2444500+00:00" endTime="2026-12-25T16:41:44.5565029+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4405ebc7-030d-40b8-a86e-25e685fdfe77">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseCutTests.1.1.A_red_or_throwing_run_publishes_nothing_and_keeps_the_run_s_answer.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="3167acf8-79f8-4bf0-aa8f-e818cf61a0a4" testId="477849a1-e7f0-153a-7eb9-b80071179edd" testName="Options_take_every_flag_and_the_record_keeps_the_script_s_keys" computerName="331702c4d544" duration="00:00:00.0378643" startTime="2026-12-25T16:41:44.5417036+00:00" endTime="2026-12-25T16:41:44.5795679+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3167acf8-79f8-4bf0-aa8f-e818cf61a0a4">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseCutTests.1.1.Options_take_every_flag_and_the_record_keeps_the_script_s_keys.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="6b6c712e-72b6-4f99-8191-53cc043a8f07" testId="3dd6b942-df71-f631-4352-75ea518b6d9c" testName="A_failure_while_sealing_the_selection_refuses_before_the_run" computerName="331702c4d544" duration="00:00:00.3965037" startTime="2026-12-25T16:41:44.2443903+00:00" endTime="2026-12-25T16:41:44.6408940+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6b6c712e-72b6-4f99-8191-53cc043a8f07">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseCutTests.1.1.A_failure_while_sealing_the_selection_refuses_before_the_run.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d11e91ab-24eb-4a07-9bad-d76ddb50b217" testId="533a6a55-e290-f6d4-3ec2-cd0ee1e088c0" testName="Refuses_a_ref_that_is_not_a_long_lived_rc_ref_before_anything_is_read" computerName="331702c4d544" duration="00:00:00.5054786" startTime="2026-12-25T16:41:44.2443941+00:00" endTime="2026-12-25T16:41:44.7498727+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d11e91ab-24eb-4a07-9bad-d76ddb50b217">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseCutTests.1.1.Refuses_a_ref_that_is_not_a_long_lived_rc_ref_before_anything_is_read.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b6d31cff-e9ea-4615-8ce4-e319f94fd70f" testId="e5f496f1-628d-25a4-d7cb-38efee4624ad" testName="The_rc_run_gets_the_candidate_its_private_roots_and_the_sealed_selection" computerName="331702c4d544" duration="00:00:00.6932165" startTime="2026-12-25T16:41:44.2482738+00:00" endTime="2026-12-25T16:41:44.9414903+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b6d31cff-e9ea-4615-8ce4-e319f94fd70f">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseCutTests.1.1.The_rc_run_gets_the_candidate_its_private_roots_and_the_sealed_selection(System.Threading.CancellationToken).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="de56b860-676c-4919-8648-471c8d8d00bd" testId="956b97a1-c668-3a76-2f60-6d40c52676d6" testName="C2082_Admitted_cut_binds_the_nightly_tests_process" computerName="331702c4d544" duration="00:00:09.3058634" startTime="2026-12-25T16:41:44.9428399+00:00" endTime="2026-12-25T16:41:54.2487033+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="de56b860-676c-4919-8648-471c8d8d00bd">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseCutTests.1.1.C2082_Admitted_cut_binds_the_nightly_tests_process.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="1c3321a5-6ec9-43ec-8d04-7f886d64e60d" testId="0bea63a9-b820-ab5c-d150-c6e9f6605d23" testName="An_incremental_cut_reconciles_the_roster_and_withholds_publication" computerName="331702c4d544" duration="00:00:03.4959721" startTime="2026-12-25T16:41:54.2515119+00:00" endTime="2026-12-25T16:41:57.7474840+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1c3321a5-6ec9-43ec-8d04-7f886d64e60d">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseCutTests.1.1.An_incremental_cut_reconciles_the_roster_and_withholds_publication(System.Threading.CancellationToken).1.1.0
+PASS s6-gate-closed-full - Full incremental-not-admitted:approval-absent c1,c2,c3,c4,c5 
+PASS s6-gate-admitted-owed-only - c2,c3,c5  
+PASS s6-no-publication - [release-cut] incremental request is qualification-only; publishing nothing (coverageScope Incremental).
+PASS s6-crash-resume - c2,c3,c5 
+PASS s6-explicit-full-publishes - [publish-release] REFUSED: missing /tmp/aslot-2bb87d5b/c1836-full-94eda171666040c6b1aed7a417d85747/release/candidates/rc-2026-10-27-5dd9bc16089b/complete-green.json.
+PASS s6-default-full
+PASS s6-stale-plan-digest - incremental-plan-stale:inventory-digest-mismatch
+PASS s6-hop-mismatch - incremental-hop-mismatch/incremental-hop-mismatch
+PASS s6-age-boundary - incremental-not-admitted:full-sweep-expired / 
+PASS s6-rollback - incremental-not-admitted:approval-withdrawn
+PASS s6-inventory-sha-mismatch - Full incremental-not-admitted:comparison-inventory-sha c1,c2,c3,c4,c5
+PASS s6-comparison-owed-absent - owed-gone-run=Full incremental-not-admitted:comparison-owed-absent launched=c1,c2,c3,c4,c5 carried= | owed-empty-run=Full incremental-not-admitted:comparison-owed-absent launched=c1,c2,c3,c4,c5 carried= | owed-null-run=Full incremental-not-admitted:comparison-owed-absent launched=c1,c2,c3,c4,c5 carried=
+PASS s6-comparison-owed-digest - owed-edit-run=Full incremental-not-admitted:comparison-owed-digest launched=c1,c2,c3,c4,c5 carried= | owed-digest-run=Full incremental-not-admitted:comparison-owed-digest launched=c1,c2,c3,c4,c5 carried=
+PASS s6-later-fail-same-sha -  launched=c2,c3,c4,c5 carried=c1 c4=later-open:later-run:FAIL
+PASS s6-foreign-platform-owed - launched=c1,c2,c3,c5 carried=c4 c1=platform:linux
+PASS s6-foreign-profile-owed - launched=c1,c2,c3,c5 carried=c4 c1=profile:nightly
+PASS s6-cross-source-executes -  launched=c1,c2,c3,c4,c5 carried=
+PASS s6-origin-sha-mismatch -  launched=c1,c2,c3,c5 carried=c4
+PASS s6-full-red-is-red - red=False green=True no-row=False
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2529018d-1343-4465-8560-b447c8d67b33" testId="9c37f225-e08e-d057-b412-6bf6eed2a6e3" testName="Only_a_green_run_reaches_the_publisher_and_it_is_asked_once_for_the_candidate" computerName="331702c4d544" duration="00:00:00.3029053" startTime="2026-12-25T16:41:57.7494856+00:00" endTime="2026-12-25T16:41:58.0523909+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2529018d-1343-4465-8560-b447c8d67b33">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseCutTests.1.1.Only_a_green_run_reaches_the_publisher_and_it_is_asked_once_for_the_candidate(System.Threading.CancellationToken).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="What_if_journals_nothing_seals_nothing_and_publishes_nothing" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3ccbd2a5-4b67-0cf9-bc15-41fb68d424f8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="37719d41-75f9-4a39-85f6-e26b0811e45d" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseCutTests" name="What_if_journals_nothing_seals_nothing_and_publishes_nothing" />
+    </UnitTest>
+    <UnitTest name="A_candidate_refusal_ends_the_cut_with_the_candidate_s_answer" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="c2f4b3dc-5732-8ee0-d2e8-dac55ba8135a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6cbb0a57-0048-401a-8c6c-e4f436df0f7c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseCutTests" name="A_candidate_refusal_ends_the_cut_with_the_candidate_s_answer" />
+    </UnitTest>
+    <UnitTest name="A_red_or_throwing_run_publishes_nothing_and_keeps_the_run_s_answer" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="16cbb3ca-23e8-addd-cd6c-16e05fe3d0da">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="4405ebc7-030d-40b8-a86e-25e685fdfe77" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseCutTests" name="A_red_or_throwing_run_publishes_nothing_and_keeps_the_run_s_answer" />
+    </UnitTest>
+    <UnitTest name="Options_take_every_flag_and_the_record_keeps_the_script_s_keys" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="477849a1-e7f0-153a-7eb9-b80071179edd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="3167acf8-79f8-4bf0-aa8f-e818cf61a0a4" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseCutTests" name="Options_take_every_flag_and_the_record_keeps_the_script_s_keys" />
+    </UnitTest>
+    <UnitTest name="A_failure_while_sealing_the_selection_refuses_before_the_run" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3dd6b942-df71-f631-4352-75ea518b6d9c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6b6c712e-72b6-4f99-8191-53cc043a8f07" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseCutTests" name="A_failure_while_sealing_the_selection_refuses_before_the_run" />
+    </UnitTest>
+    <UnitTest name="Refuses_a_ref_that_is_not_a_long_lived_rc_ref_before_anything_is_read" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="533a6a55-e290-f6d4-3ec2-cd0ee1e088c0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="d11e91ab-24eb-4a07-9bad-d76ddb50b217" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseCutTests" name="Refuses_a_ref_that_is_not_a_long_lived_rc_ref_before_anything_is_read" />
+    </UnitTest>
+    <UnitTest name="The_rc_run_gets_the_candidate_its_private_roots_and_the_sealed_selection" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="e5f496f1-628d-25a4-d7cb-38efee4624ad">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="b6d31cff-e9ea-4615-8ce4-e319f94fd70f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseCutTests" name="The_rc_run_gets_the_candidate_its_private_roots_and_the_sealed_selection" />
+    </UnitTest>
+    <UnitTest name="C2082_Admitted_cut_binds_the_nightly_tests_process" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="956b97a1-c668-3a76-2f60-6d40c52676d6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="de56b860-676c-4919-8648-471c8d8d00bd" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseCutTests" name="C2082_Admitted_cut_binds_the_nightly_tests_process" />
+    </UnitTest>
+    <UnitTest name="An_incremental_cut_reconciles_the_roster_and_withholds_publication" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="0bea63a9-b820-ab5c-d150-c6e9f6605d23">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1c3321a5-6ec9-43ec-8d04-7f886d64e60d" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseCutTests" name="An_incremental_cut_reconciles_the_roster_and_withholds_publication" />
+    </UnitTest>
+    <UnitTest name="Only_a_green_run_reaches_the_publisher_and_it_is_asked_once_for_the_candidate" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="9c37f225-e08e-d057-b412-6bf6eed2a6e3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="2529018d-1343-4465-8560-b447c8d67b33" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseCutTests" name="Only_a_green_run_reaches_the_publisher_and_it_is_asked_once_for_the_candidate" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="3ccbd2a5-4b67-0cf9-bc15-41fb68d424f8" executionId="37719d41-75f9-4a39-85f6-e26b0811e45d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c2f4b3dc-5732-8ee0-d2e8-dac55ba8135a" executionId="6cbb0a57-0048-401a-8c6c-e4f436df0f7c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="16cbb3ca-23e8-addd-cd6c-16e05fe3d0da" executionId="4405ebc7-030d-40b8-a86e-25e685fdfe77" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="477849a1-e7f0-153a-7eb9-b80071179edd" executionId="3167acf8-79f8-4bf0-aa8f-e818cf61a0a4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3dd6b942-df71-f631-4352-75ea518b6d9c" executionId="6b6c712e-72b6-4f99-8191-53cc043a8f07" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="533a6a55-e290-f6d4-3ec2-cd0ee1e088c0" executionId="d11e91ab-24eb-4a07-9bad-d76ddb50b217" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e5f496f1-628d-25a4-d7cb-38efee4624ad" executionId="b6d31cff-e9ea-4615-8ce4-e319f94fd70f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="956b97a1-c668-3a76-2f60-6d40c52676d6" executionId="de56b860-676c-4919-8648-471c8d8d00bd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0bea63a9-b820-ab5c-d150-c6e9f6605d23" executionId="1c3321a5-6ec9-43ec-8d04-7f886d64e60d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9c37f225-e08e-d057-b412-6bf6eed2a6e3" executionId="2529018d-1343-4465-8560-b447c8d67b33" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="10" executed="10" passed="10" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="331702c4d544" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="331702c4d544/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

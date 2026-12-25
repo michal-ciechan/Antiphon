@@ -1,0 +1,394 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="a6aadf78-4abd-4547-aaea-04f2e47fa268" name="@331702c4d544 2026-12-25 16:42:52.6391149" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-25T16:42:12.8040492Z" queuing="2026-12-25T16:42:12.8040492Z" start="2026-12-25T16:42:12.8040492Z" finish="2026-12-25T16:42:52.6407178Z" />
+  <TestSettings name="default" id="b1064a78-1b39-445f-8717-7590b54482a4">
+    <Deployment runDeploymentRoot="_331702c4d544_2026-12-25_16_42_52.6391149" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="5fa9b496-bc22-4265-8e70-e87145965637" testId="fe4100d7-e2ee-a4bf-7dfd-cc2a3cafedc1" testName="PowerShell_census_accepts_the_stamped_forms" computerName="331702c4d544" duration="00:00:00.2074587" startTime="2026-12-25T16:42:23.6370701+00:00" endTime="2026-12-25T16:42:23.8445288+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5fa9b496-bc22-4265-8e70-e87145965637">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.PowerShell_census_accepts_the_stamped_forms.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="cce94d51-aaf1-4644-b58c-2dfb13a73fc5" testId="3ddc2bab-0e23-9298-3790-6427671590b8" testName="Two_heads_produce_identical_assembly_inputs" computerName="331702c4d544" duration="00:00:27.4748284" startTime="2026-12-25T16:42:23.9854344+00:00" endTime="2026-12-25T16:42:51.4602628+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cce94d51-aaf1-4644-b58c-2dfb13a73fc5">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.Two_heads_produce_identical_assembly_inputs.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="db51bf8d-bbd4-48e2-bce5-0173acf40bc6" testId="f9eeddbc-6169-5937-5dd6-ec499c71b82d" testName="PowerShell_census_rejects_stamp_decoys(splat, $buildArgs = @(&quot;build&quot;, &quot;server&quot;); if ($false) { $buildArgs += &quot;-p:SourceRevisionId=$sourceRevision&quot; }; dotnet @buildArgs)" computerName="331702c4d544" duration="00:00:00.0004620" startTime="2026-12-25T16:42:51.4743847+00:00" endTime="2026-12-25T16:42:51.4748467+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="db51bf8d-bbd4-48e2-bce5-0173acf40bc6">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.PowerShell_census_rejects_stamp_decoys(System.String, System.String).8.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="61df4409-eac6-4ce6-947a-af1263637efc" testId="b112afeb-9eda-32ee-edee-95990c9725f8" testName="Selected_nightly_build_is_unstamped" computerName="331702c4d544" duration="00:00:00.6835191" startTime="2026-12-25T16:42:51.4773432+00:00" endTime="2026-12-25T16:42:52.1608623+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="61df4409-eac6-4ce6-947a-af1263637efc">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.Selected_nightly_build_is_unstamped.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="bbc65ced-8642-4021-9866-fad83d321e12" testId="440f8567-f406-303c-579d-ad086b6e0d60" testName="Checkpoint_nightly_and_land_builds_are_unstamped" computerName="331702c4d544" duration="00:00:00.1013430" startTime="2026-12-25T16:42:52.1620908+00:00" endTime="2026-12-25T16:42:52.2634338+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bbc65ced-8642-4021-9866-fad83d321e12">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.Checkpoint_nightly_and_land_builds_are_unstamped.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="4e3d6cfc-86e8-44b0-9338-769c3e0e85ee" testId="4eeb097b-0a7a-4a77-69ba-59057a2928cd" testName="PowerShell_census_rejects_stamp_decoys(literal, dotnet build server '-p:SourceRevisionId=$sourceRevision')" computerName="331702c4d544" duration="00:00:00.0005023" startTime="2026-12-25T16:42:52.2643399+00:00" endTime="2026-12-25T16:42:52.2648422+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4e3d6cfc-86e8-44b0-9338-769c3e0e85ee">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.PowerShell_census_rejects_stamp_decoys(System.String, System.String).7.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="24525249-e691-4ae9-8741-44204045b568" testId="f0ad3706-0cc3-b7cc-c701-8490d318717a" testName="Restart_apphost_refuses_an_unstamped_server" computerName="331702c4d544" duration="00:00:00.0023975" startTime="2026-12-25T16:42:52.2653290+00:00" endTime="2026-12-25T16:42:52.2677265+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="24525249-e691-4ae9-8741-44204045b568">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.Restart_apphost_refuses_an_unstamped_server.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="1a0c3bea-27d7-4773-8824-d5c31dcc59d6" testId="aa3c1525-13ed-19a4-5316-bfd5f6527278" testName="PowerShell_census_refuses_text_it_cannot_read" computerName="331702c4d544" duration="00:00:00.0014581" startTime="2026-12-25T16:42:52.2686176+00:00" endTime="2026-12-25T16:42:52.2700757+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1a0c3bea-27d7-4773-8824-d5c31dcc59d6">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.PowerShell_census_refuses_text_it_cannot_read.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e560264d-44bb-4ce4-a3b0-a49e07908060" testId="9fb6230b-2644-b39d-b7dd-b2a615c65bb6" testName="Docker_and_package_builds_stamp_source_revision" computerName="331702c4d544" duration="00:00:00.0104905" startTime="2026-12-25T16:42:52.2708556+00:00" endTime="2026-12-25T16:42:52.2813461+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e560264d-44bb-4ce4-a3b0-a49e07908060">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.Docker_and_package_builds_stamp_source_revision.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a270c4b3-a4a0-4bac-aad9-09f9016d1554" testId="04bdf31f-9be6-ad91-65a2-d94d4bc3438b" testName="PowerShell_census_rejects_stamp_decoys(logged, dotnet pack server; Write-Host &quot;-p:SourceRevisionId=$sourceRevision&quot;)" computerName="331702c4d544" duration="00:00:00.0002079" startTime="2026-12-25T16:42:52.2829051+00:00" endTime="2026-12-25T16:42:52.2831130+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a270c4b3-a4a0-4bac-aad9-09f9016d1554">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.PowerShell_census_rejects_stamp_decoys(System.String, System.String).6.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ae13c33c-4cf1-4cfb-b5aa-ee6577105f87" testId="a8593471-3088-d20b-be47-211c744a6b63" testName="PowerShell_census_rejects_stamp_decoys(forwarded, &amp; &quot;·/build-slot·ps1&quot; -Label fixture -- dotnet build -p:SourceRevisionId=$sourceRevision)" computerName="331702c4d544" duration="00:00:00.0001555" startTime="2026-12-25T16:42:52.2842280+00:00" endTime="2026-12-25T16:42:52.2843835+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ae13c33c-4cf1-4cfb-b5aa-ee6577105f87">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.PowerShell_census_rejects_stamp_decoys(System.String, System.String).5.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ad3b2d6f-d6e9-471e-991e-0af9cd523a6c" testId="4d430b86-7a15-355b-2304-a3a1fe4d85c3" testName="PowerShell_census_rejects_stamp_decoys(detached, Start-Process dotnet -ArgumentList &quot;publish server&quot;)" computerName="331702c4d544" duration="00:00:00.0004274" startTime="2026-12-25T16:42:52.2852791+00:00" endTime="2026-12-25T16:42:52.2857065+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ad3b2d6f-d6e9-471e-991e-0af9cd523a6c">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.PowerShell_census_rejects_stamp_decoys(System.String, System.String).4.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="7a5a49ef-4473-4b47-af94-a171d7f5e7d7" testId="24b8ead4-3acf-3dd6-8fbf-a8af330bee14" testName="PowerShell_census_rejects_stamp_decoys(child, Start-Process pwsh -ArgumentList &quot;-Command&quot;, &quot;dotnet publish server&quot;)" computerName="331702c4d544" duration="00:00:00.0002460" startTime="2026-12-25T16:42:52.2867325+00:00" endTime="2026-12-25T16:42:52.2869785+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7a5a49ef-4473-4b47-af94-a171d7f5e7d7">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.PowerShell_census_rejects_stamp_decoys(System.String, System.String).3.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d26a5972-9a3a-4364-8d8e-b8d9776a60c9" testId="00393d3c-78e9-43f7-319a-52a1afd089c0" testName="PowerShell_census_rejects_stamp_decoys(quoted, Invoke-Expression &quot;dotnet publish server&quot;)" computerName="331702c4d544" duration="00:00:00.0000966" startTime="2026-12-25T16:42:52.2877226+00:00" endTime="2026-12-25T16:42:52.2878192+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d26a5972-9a3a-4364-8d8e-b8d9776a60c9">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.PowerShell_census_rejects_stamp_decoys(System.String, System.String).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8f604e27-000d-43fb-94ea-0cb54ee3cf14" testId="c73cc2f0-492e-f294-ad02-40c8aeea02fc" testName="PowerShell_census_rejects_stamp_decoys(comment, dotnet build server # -p:SourceRevisionId=$sourceRevision)" computerName="331702c4d544" duration="00:00:00.0000774" startTime="2026-12-25T16:42:52.2884219+00:00" endTime="2026-12-25T16:42:52.2884993+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8f604e27-000d-43fb-94ea-0cb54ee3cf14">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.PowerShell_census_rejects_stamp_decoys(System.String, System.String).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2d297904-b99b-4310-9d7c-464a29c2e2b2" testId="c6912e17-70a8-86f0-5b5a-dbb0a8c21bf1" testName="Deployed_builds_stamp_head" computerName="331702c4d544" duration="00:00:00.0221514" startTime="2026-12-25T16:42:52.2891627+00:00" endTime="2026-12-25T16:42:52.3113141+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2d297904-b99b-4310-9d7c-464a29c2e2b2">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.Deployed_builds_stamp_head.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="70f39ffb-f3a3-46fe-826e-7647af65a1e3" testId="7f5200ca-578d-fbbd-c6cc-9ea349525a54" testName="Cpu_capped_land_build_is_unstamped" computerName="331702c4d544" duration="00:00:00.0596445" startTime="2026-12-25T16:42:52.3129807+00:00" endTime="2026-12-25T16:42:52.3726252+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="70f39ffb-f3a3-46fe-826e-7647af65a1e3">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.Cpu_capped_land_build_is_unstamped.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="1e2f9878-6591-4829-a86b-60481aff0413" testId="d5ef5b42-90e3-75bd-bc3e-522cd01e8cb1" testName="Ordinary_builds_never_read_git_for_the_stamp" computerName="331702c4d544" duration="00:00:00.0090443" startTime="2026-12-25T16:42:52.3735963+00:00" endTime="2026-12-25T16:42:52.3826406+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1e2f9878-6591-4829-a86b-60481aff0413">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests.1.1.Ordinary_builds_never_read_git_for_the_stamp.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="PowerShell_census_accepts_the_stamped_forms" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="fe4100d7-e2ee-a4bf-7dfd-cc2a3cafedc1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="5fa9b496-bc22-4265-8e70-e87145965637" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="PowerShell_census_accepts_the_stamped_forms" />
+    </UnitTest>
+    <UnitTest name="Two_heads_produce_identical_assembly_inputs" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3ddc2bab-0e23-9298-3790-6427671590b8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="cce94d51-aaf1-4644-b58c-2dfb13a73fc5" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="Two_heads_produce_identical_assembly_inputs" />
+    </UnitTest>
+    <UnitTest name="PowerShell_census_rejects_stamp_decoys(splat, $buildArgs = @(&quot;build&quot;, &quot;server&quot;); if ($false) { $buildArgs += &quot;-p:SourceRevisionId=$sourceRevision&quot; }; dotnet @buildArgs)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="f9eeddbc-6169-5937-5dd6-ec499c71b82d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="db51bf8d-bbd4-48e2-bce5-0173acf40bc6" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="PowerShell_census_rejects_stamp_decoys" />
+    </UnitTest>
+    <UnitTest name="Selected_nightly_build_is_unstamped" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="b112afeb-9eda-32ee-edee-95990c9725f8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="61df4409-eac6-4ce6-947a-af1263637efc" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="Selected_nightly_build_is_unstamped" />
+    </UnitTest>
+    <UnitTest name="Checkpoint_nightly_and_land_builds_are_unstamped" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="440f8567-f406-303c-579d-ad086b6e0d60">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="bbc65ced-8642-4021-9866-fad83d321e12" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="Checkpoint_nightly_and_land_builds_are_unstamped" />
+    </UnitTest>
+    <UnitTest name="PowerShell_census_rejects_stamp_decoys(literal, dotnet build server '-p:SourceRevisionId=$sourceRevision')" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="4eeb097b-0a7a-4a77-69ba-59057a2928cd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="4e3d6cfc-86e8-44b0-9338-769c3e0e85ee" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="PowerShell_census_rejects_stamp_decoys" />
+    </UnitTest>
+    <UnitTest name="Restart_apphost_refuses_an_unstamped_server" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="f0ad3706-0cc3-b7cc-c701-8490d318717a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="24525249-e691-4ae9-8741-44204045b568" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="Restart_apphost_refuses_an_unstamped_server" />
+    </UnitTest>
+    <UnitTest name="PowerShell_census_refuses_text_it_cannot_read" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="aa3c1525-13ed-19a4-5316-bfd5f6527278">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="1a0c3bea-27d7-4773-8824-d5c31dcc59d6" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="PowerShell_census_refuses_text_it_cannot_read" />
+    </UnitTest>
+    <UnitTest name="Docker_and_package_builds_stamp_source_revision" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="9fb6230b-2644-b39d-b7dd-b2a615c65bb6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="e560264d-44bb-4ce4-a3b0-a49e07908060" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="Docker_and_package_builds_stamp_source_revision" />
+    </UnitTest>
+    <UnitTest name="PowerShell_census_rejects_stamp_decoys(logged, dotnet pack server; Write-Host &quot;-p:SourceRevisionId=$sourceRevision&quot;)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="04bdf31f-9be6-ad91-65a2-d94d4bc3438b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="a270c4b3-a4a0-4bac-aad9-09f9016d1554" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="PowerShell_census_rejects_stamp_decoys" />
+    </UnitTest>
+    <UnitTest name="PowerShell_census_rejects_stamp_decoys(forwarded, &amp; &quot;·/build-slot·ps1&quot; -Label fixture -- dotnet build -p:SourceRevisionId=$sourceRevision)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a8593471-3088-d20b-be47-211c744a6b63">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ae13c33c-4cf1-4cfb-b5aa-ee6577105f87" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="PowerShell_census_rejects_stamp_decoys" />
+    </UnitTest>
+    <UnitTest name="PowerShell_census_rejects_stamp_decoys(detached, Start-Process dotnet -ArgumentList &quot;publish server&quot;)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="4d430b86-7a15-355b-2304-a3a1fe4d85c3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ad3b2d6f-d6e9-471e-991e-0af9cd523a6c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="PowerShell_census_rejects_stamp_decoys" />
+    </UnitTest>
+    <UnitTest name="PowerShell_census_rejects_stamp_decoys(child, Start-Process pwsh -ArgumentList &quot;-Command&quot;, &quot;dotnet publish server&quot;)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="24b8ead4-3acf-3dd6-8fbf-a8af330bee14">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7a5a49ef-4473-4b47-af94-a171d7f5e7d7" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="PowerShell_census_rejects_stamp_decoys" />
+    </UnitTest>
+    <UnitTest name="PowerShell_census_rejects_stamp_decoys(quoted, Invoke-Expression &quot;dotnet publish server&quot;)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="00393d3c-78e9-43f7-319a-52a1afd089c0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d26a5972-9a3a-4364-8d8e-b8d9776a60c9" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="PowerShell_census_rejects_stamp_decoys" />
+    </UnitTest>
+    <UnitTest name="PowerShell_census_rejects_stamp_decoys(comment, dotnet build server # -p:SourceRevisionId=$sourceRevision)" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="c73cc2f0-492e-f294-ad02-40c8aeea02fc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="8f604e27-000d-43fb-94ea-0cb54ee3cf14" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="PowerShell_census_rejects_stamp_decoys" />
+    </UnitTest>
+    <UnitTest name="Deployed_builds_stamp_head" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="c6912e17-70a8-86f0-5b5a-dbb0a8c21bf1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2d297904-b99b-4310-9d7c-464a29c2e2b2" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="Deployed_builds_stamp_head" />
+    </UnitTest>
+    <UnitTest name="Cpu_capped_land_build_is_unstamped" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="7f5200ca-578d-fbbd-c6cc-9ea349525a54">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="70f39ffb-f3a3-46fe-826e-7647af65a1e3" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="Cpu_capped_land_build_is_unstamped" />
+    </UnitTest>
+    <UnitTest name="Ordinary_builds_never_read_git_for_the_stamp" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d5ef5b42-90e3-75bd-bc3e-522cd01e8cb1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="1e2f9878-6591-4829-a86b-60481aff0413" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests" name="Ordinary_builds_never_read_git_for_the_stamp" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="fe4100d7-e2ee-a4bf-7dfd-cc2a3cafedc1" executionId="5fa9b496-bc22-4265-8e70-e87145965637" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3ddc2bab-0e23-9298-3790-6427671590b8" executionId="cce94d51-aaf1-4644-b58c-2dfb13a73fc5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f9eeddbc-6169-5937-5dd6-ec499c71b82d" executionId="db51bf8d-bbd4-48e2-bce5-0173acf40bc6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b112afeb-9eda-32ee-edee-95990c9725f8" executionId="61df4409-eac6-4ce6-947a-af1263637efc" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="440f8567-f406-303c-579d-ad086b6e0d60" executionId="bbc65ced-8642-4021-9866-fad83d321e12" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4eeb097b-0a7a-4a77-69ba-59057a2928cd" executionId="4e3d6cfc-86e8-44b0-9338-769c3e0e85ee" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f0ad3706-0cc3-b7cc-c701-8490d318717a" executionId="24525249-e691-4ae9-8741-44204045b568" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="aa3c1525-13ed-19a4-5316-bfd5f6527278" executionId="1a0c3bea-27d7-4773-8824-d5c31dcc59d6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9fb6230b-2644-b39d-b7dd-b2a615c65bb6" executionId="e560264d-44bb-4ce4-a3b0-a49e07908060" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="04bdf31f-9be6-ad91-65a2-d94d4bc3438b" executionId="a270c4b3-a4a0-4bac-aad9-09f9016d1554" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a8593471-3088-d20b-be47-211c744a6b63" executionId="ae13c33c-4cf1-4cfb-b5aa-ee6577105f87" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4d430b86-7a15-355b-2304-a3a1fe4d85c3" executionId="ad3b2d6f-d6e9-471e-991e-0af9cd523a6c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="24b8ead4-3acf-3dd6-8fbf-a8af330bee14" executionId="7a5a49ef-4473-4b47-af94-a171d7f5e7d7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="00393d3c-78e9-43f7-319a-52a1afd089c0" executionId="d26a5972-9a3a-4364-8d8e-b8d9776a60c9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c73cc2f0-492e-f294-ad02-40c8aeea02fc" executionId="8f604e27-000d-43fb-94ea-0cb54ee3cf14" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c6912e17-70a8-86f0-5b5a-dbb0a8c21bf1" executionId="2d297904-b99b-4310-9d7c-464a29c2e2b2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7f5200ca-578d-fbbd-c6cc-9ea349525a54" executionId="70f39ffb-f3a3-46fe-826e-7647af65a1e3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d5ef5b42-90e3-75bd-bc3e-522cd01e8cb1" executionId="1e2f9878-6591-4829-a86b-60481aff0413" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="18" executed="18" passed="18" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="331702c4d544" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="331702c4d544/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

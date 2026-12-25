@@ -1,0 +1,109 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="f19c104c-1bbd-485c-8969-103b2229719e" name="@331702c4d544 2026-12-25 16:44:37.5695084" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-25T16:42:53.6405915Z" queuing="2026-12-25T16:42:53.6405915Z" start="2026-12-25T16:42:53.6405915Z" finish="2026-12-25T16:44:37.5704363Z" />
+  <TestSettings name="default" id="880901dc-d020-4599-9cef-758f4a25b1f3">
+    <Deployment runDeploymentRoot="_331702c4d544_2026-12-25_16_44_37.5695084" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="c5239cb3-015f-4b6b-8ba3-c652ab14d1f6" testId="d04f1285-956b-d65f-cae7-ae2a9971035c" testName="C1841_Shared_output_stages_the_files_its_own_output_stages" computerName="331702c4d544" duration="00:00:12.8758782" startTime="2026-12-25T16:43:03.3386483+00:00" endTime="2026-12-25T16:43:16.2145265+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c5239cb3-015f-4b6b-8ba3-c652ab14d1f6">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.TestHelpers.StagedHelperBuildTests.1.1.C1841_Shared_output_stages_the_files_its_own_output_stages(System.Threading.CancellationToken).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8cf8314b-c8a3-4dc7-8fe2-b198474e5fcd" testId="a8ee2d4b-1a04-d258-8c5e-fc238ba444c0" testName="Warm_build_removes_staged_files_its_helper_no_longer_produces" computerName="331702c4d544" duration="00:00:08.6120776" startTime="2026-12-25T16:43:16.2517005+00:00" endTime="2026-12-25T16:43:24.8637781+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8cf8314b-c8a3-4dc7-8fe2-b198474e5fcd">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.TestHelpers.StagedHelperBuildTests.1.1.Warm_build_removes_staged_files_its_helper_no_longer_produces(System.Threading.CancellationToken).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d3ecd605-1293-4c81-9c55-9f6bd3f55b90" testId="3db06e5e-f86e-95b2-90ca-0862f82ba699" testName="C1841_Shared_output_stages_a_helper_without_rebuilding_its_references" computerName="331702c4d544" duration="00:01:12.4637826" startTime="2026-12-25T16:43:24.8647408+00:00" endTime="2026-12-25T16:44:37.3285234+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d3ecd605-1293-4c81-9c55-9f6bd3f55b90">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.TestHelpers.StagedHelperBuildTests.1.1.C1841_Shared_output_stages_a_helper_without_rebuilding_its_references(System.Threading.CancellationToken).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="C1841_Shared_output_stages_the_files_its_own_output_stages" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d04f1285-956b-d65f-cae7-ae2a9971035c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+        <TestCategoryItem TestCategory="Slow" />
+      </TestCategory>
+      <Execution id="c5239cb3-015f-4b6b-8ba3-c652ab14d1f6" />
+      <Properties>
+        <Property>
+          <Key>Slow</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.TestHelpers.StagedHelperBuildTests" name="C1841_Shared_output_stages_the_files_its_own_output_stages" />
+    </UnitTest>
+    <UnitTest name="Warm_build_removes_staged_files_its_helper_no_longer_produces" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a8ee2d4b-1a04-d258-8c5e-fc238ba444c0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+        <TestCategoryItem TestCategory="Slow" />
+      </TestCategory>
+      <Execution id="8cf8314b-c8a3-4dc7-8fe2-b198474e5fcd" />
+      <Properties>
+        <Property>
+          <Key>Slow</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.TestHelpers.StagedHelperBuildTests" name="Warm_build_removes_staged_files_its_helper_no_longer_produces" />
+    </UnitTest>
+    <UnitTest name="C1841_Shared_output_stages_a_helper_without_rebuilding_its_references" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3db06e5e-f86e-95b2-90ca-0862f82ba699">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+        <TestCategoryItem TestCategory="Slow" />
+      </TestCategory>
+      <Execution id="d3ecd605-1293-4c81-9c55-9f6bd3f55b90" />
+      <Properties>
+        <Property>
+          <Key>Slow</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.TestHelpers.StagedHelperBuildTests" name="C1841_Shared_output_stages_a_helper_without_rebuilding_its_references" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="d04f1285-956b-d65f-cae7-ae2a9971035c" executionId="c5239cb3-015f-4b6b-8ba3-c652ab14d1f6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a8ee2d4b-1a04-d258-8c5e-fc238ba444c0" executionId="8cf8314b-c8a3-4dc7-8fe2-b198474e5fcd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3db06e5e-f86e-95b2-90ca-0862f82ba699" executionId="d3ecd605-1293-4c81-9c55-9f6bd3f55b90" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="3" executed="3" passed="3" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="331702c4d544" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="331702c4d544/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

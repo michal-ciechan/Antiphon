@@ -1,0 +1,127 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="6d08cd0c-015e-4a62-8764-1ba7e68a6c50" name="@331702c4d544 2026-12-25 16:41:17.1511247" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-25T16:40:33.0004526Z" queuing="2026-12-25T16:40:33.0004526Z" start="2026-12-25T16:40:33.0004526Z" finish="2026-12-25T16:41:17.1525115Z" />
+  <TestSettings name="default" id="99f80512-054e-46a0-acbd-17c19de6690e">
+    <Deployment runDeploymentRoot="_331702c4d544_2026-12-25_16_41_17.1511247" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="0f8007fe-32db-4027-9d6c-eaf8f528c322" testId="18d70187-1004-abb5-7694-e523991812a8" testName="FullBytesAndCoverageConserved" computerName="331702c4d544" duration="00:00:31.9714065" startTime="2026-12-25T16:40:40.2788605+00:00" endTime="2026-12-25T16:41:12.2502670+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0f8007fe-32db-4027-9d6c-eaf8f528c322">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.RcFailedFirstPlannerTests.1.1.FullBytesAndCoverageConserved.1.1.0
+PASS FF FullBytesAndCoverageConserved.observedPermutation
+PASS FF FullBytesAndCoverageConserved.anchors
+PASS FF FullBytesAndCoverageConserved.canonicalBytes
+PASS FF FullBytesAndCoverageConserved.coverage
+PASS FF FullBytesAndCoverageConserved.keyedObservations
+PASS FF FullBytesAndCoverageConserved.terminalMatrix
+PASS FF FullBytesAndCoverageConserved.prefixState
+PASS FF FullBytesAndCoverageConserved.stickyHeader
+PASS FF FullBytesAndCoverageConserved.settlementOrder
+PASS FF FullBytesAndCoverageConserved.reasonSequence
+PASS FF FullBytesAndCoverageConserved.journalBindings
+PASS FF FullBytesAndCoverageConserved.timelines
+PASS FF FullBytesAndCoverageConserved.phaseSummariesAndIndex
+PASS FF FullBytesAndCoverageConserved.schedulePolicy
+PASS FF FullBytesAndCoverageConserved.phaseBindings
+PASS FF FullBytesAndCoverageConserved.authorityBytes
+PASS FF FullBytesAndCoverageConserved.authorityBinding
+PASS FF FullBytesAndCoverageConserved.originalManifestBytes
+PASS FF FullBytesAndCoverageConserved.artifactSchemas
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c5248019-61e9-4514-a1e1-b7867988ce80" testId="5468fe57-cf99-8165-12b0-0904291e0cda" testName="GlobalReplayPriority" computerName="331702c4d544" duration="00:00:02.9398731" startTime="2026-12-25T16:41:12.3078734+00:00" endTime="2026-12-25T16:41:15.2477465+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c5248019-61e9-4514-a1e1-b7867988ce80">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.RcFailedFirstPlannerTests.1.1.GlobalReplayPriority.1.1.0
+PASS FF GlobalReplayPriority.replay - nodes=19012 chunks=145 required=18837 launched=18837 distinct=18837
+PASS FF GlobalReplayPriority.globalPriority - priority=7 ordinary=144
+PASS FF GlobalReplayPriority.stable
+PASS FF GlobalReplayPriority.permutation - keys=151 canonical=151
+PASS FF GlobalReplayPriority.references
+PASS FF GlobalReplayPriority.crossSuite
+PASS FF GlobalReplayPriority.allSplits
+PASS FF GlobalReplayPriority.canonicalDigest
+PASS FF GlobalReplayPriority.unresolved
+PASS FF GlobalReplayPriority.duplicate - duplicate-canonical-chunk
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="cc621166-ab02-4a4e-8f03-e6b82b1604f9" testId="69dbd645-3038-8384-2c9d-1a7e037a0ab2" testName="PreparationSequencing" computerName="331702c4d544" duration="00:00:01.5755785" startTime="2026-12-25T16:41:15.2640714+00:00" endTime="2026-12-25T16:41:16.8396499+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cc621166-ab02-4a4e-8f03-e6b82b1604f9">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.RcFailedFirstPlannerTests.1.1.PreparationSequencing.1.1.0
+PASS FF PreparationSequencing.lazyPreparation - discovery: absent=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] missing diagnostic discovery log in /tmp/aslot-f048fda4/s13-preparation-4e7f7c097647470191fdd95d5128c2d2/lazy-discovery/session-runner-profile-discovery empty=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] barrier=[prepare-antiphon,prepare-session-runner,fail-session-runner] missing diagnostic discovery log in /tmp/aslot-f048fda4/s13-preparation-4e7f7c097647470191fdd95d5128c2d2/barrier-discovery/session-runner-profile-discovery | timeout: absent=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] discovery list-tests timed out empty=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] barrier=[prepare-antiphon,prepare-session-runner,fail-session-runner] discovery list-tests timed out | e2e: absent=[prepare-antiphon,launch-antiphon,prepare-e2e,fail-e2e,prepare-agents-pty,launch-agents-pty]  empty=[prepare-antiphon,launch-antiphon,prepare-e2e,fail-e2e,prepare-agents-pty,launch-agents-pty] barrier=[prepare-antiphon,prepare-e2e,fail-e2e] dispatch-preparation-incomplete:e2e
+PASS FF PreparationSequencing.preparationBarrier - discovery: absent=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] missing diagnostic discovery log in /tmp/aslot-f048fda4/s13-preparation-4e7f7c097647470191fdd95d5128c2d2/lazy-discovery/session-runner-profile-discovery empty=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] barrier=[prepare-antiphon,prepare-session-runner,fail-session-runner] missing diagnostic discovery log in /tmp/aslot-f048fda4/s13-preparation-4e7f7c097647470191fdd95d5128c2d2/barrier-discovery/session-runner-profile-discovery | timeout: absent=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] discovery list-tests timed out empty=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] barrier=[prepare-antiphon,prepare-session-runner,fail-session-runner] discovery list-tests timed out | e2e: absent=[prepare-antiphon,launch-antiphon,prepare-e2e,fail-e2e,prepare-agents-pty,launch-agents-pty]  empty=[prepare-antiphon,launch-antiphon,prepare-e2e,fail-e2e,prepare-agents-pty,launch-agents-pty] barrier=[prepare-antiphon,prepare-e2e,fail-e2e] dispatch-preparation-incomplete:e2e
+PASS FF PreparationSequencing.e2ePreparation - discovery: absent=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] missing diagnostic discovery log in /tmp/aslot-f048fda4/s13-preparation-4e7f7c097647470191fdd95d5128c2d2/lazy-discovery/session-runner-profile-discovery empty=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] barrier=[prepare-antiphon,prepare-session-runner,fail-session-runner] missing diagnostic discovery log in /tmp/aslot-f048fda4/s13-preparation-4e7f7c097647470191fdd95d5128c2d2/barrier-discovery/session-runner-profile-discovery | timeout: absent=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] discovery list-tests timed out empty=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] barrier=[prepare-antiphon,prepare-session-runner,fail-session-runner] discovery list-tests timed out | e2e: absent=[prepare-antiphon,launch-antiphon,prepare-e2e,fail-e2e,prepare-agents-pty,launch-agents-pty]  empty=[prepare-antiphon,launch-antiphon,prepare-e2e,fail-e2e,prepare-agents-pty,launch-agents-pty] barrier=[prepare-antiphon,prepare-e2e,fail-e2e] dispatch-preparation-incomplete:e2e
+PASS FF PreparationSequencing.diagnosticWriteFailure - discovery: absent=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] missing diagnostic discovery log in /tmp/aslot-f048fda4/s13-preparation-4e7f7c097647470191fdd95d5128c2d2/lazy-discovery/session-runner-profile-discovery empty=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] barrier=[prepare-antiphon,prepare-session-runner,fail-session-runner] missing diagnostic discovery log in /tmp/aslot-f048fda4/s13-preparation-4e7f7c097647470191fdd95d5128c2d2/barrier-discovery/session-runner-profile-discovery | timeout: absent=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] discovery list-tests timed out empty=[prepare-antiphon,launch-antiphon,settle-antiphon,prepare-session-runner,fail-session-runner] barrier=[prepare-antiphon,prepare-session-runner,fail-session-runner] discovery list-tests timed out | e2e: absent=[prepare-antiphon,launch-antiphon,prepare-e2e,fail-e2e,prepare-agents-pty,launch-agents-pty]  empty=[prepare-antiphon,launch-antiphon,prepare-e2e,fail-e2e,prepare-agents-pty,launch-agents-pty] barrier=[prepare-antiphon,prepare-e2e,fail-e2e] dispatch-preparation-incomplete:e2e
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="FullBytesAndCoverageConserved" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="18d70187-1004-abb5-7694-e523991812a8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0f8007fe-32db-4027-9d6c-eaf8f528c322" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RcFailedFirstPlannerTests" name="FullBytesAndCoverageConserved" />
+    </UnitTest>
+    <UnitTest name="GlobalReplayPriority" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5468fe57-cf99-8165-12b0-0904291e0cda">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c5248019-61e9-4514-a1e1-b7867988ce80" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RcFailedFirstPlannerTests" name="GlobalReplayPriority" />
+    </UnitTest>
+    <UnitTest name="PreparationSequencing" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="69dbd645-3038-8384-2c9d-1a7e037a0ab2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="cc621166-ab02-4a4e-8f03-e6b82b1604f9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RcFailedFirstPlannerTests" name="PreparationSequencing" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="18d70187-1004-abb5-7694-e523991812a8" executionId="0f8007fe-32db-4027-9d6c-eaf8f528c322" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5468fe57-cf99-8165-12b0-0904291e0cda" executionId="c5248019-61e9-4514-a1e1-b7867988ce80" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="69dbd645-3038-8384-2c9d-1a7e037a0ab2" executionId="cc621166-ab02-4a4e-8f03-e6b82b1604f9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="3" executed="3" passed="3" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="331702c4d544" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="331702c4d544/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

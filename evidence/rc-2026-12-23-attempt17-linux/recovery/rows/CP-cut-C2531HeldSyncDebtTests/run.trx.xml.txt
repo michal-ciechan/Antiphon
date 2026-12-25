@@ -1,0 +1,377 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="cf6595c8-ebc9-47d0-ab6e-7e0804d58e02" name="@331702c4d544 2026-12-25 16:34:10.3546322" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-25T16:32:49.7653187Z" queuing="2026-12-25T16:32:49.7653187Z" start="2026-12-25T16:32:49.7653187Z" finish="2026-12-25T16:34:10.3558789Z" />
+  <TestSettings name="default" id="107103ab-7967-4376-9758-2a782595a526">
+    <Deployment runDeploymentRoot="_331702c4d544_2026-12-25_16_34_10.3546322" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="bca8b601-67ce-448e-9e4c-e2dcc984a0de" testId="bbf8a728-409e-cbb2-791b-3de5a6e87980" testName="OperatorRequired" computerName="331702c4d544" duration="00:01:02.0229592" startTime="2026-12-25T16:32:54.2585958+00:00" endTime="2026-12-25T16:33:56.2815550+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bca8b601-67ce-448e-9e4c-e2dcc984a0de">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Api.C2531HeldSyncDebtTests(Antiphon.Tests.Api.C2531Factory).1.1.OperatorRequired.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="82139b28-9984-4a3b-92cc-e7c7e4fbb2b2" testId="7cbfe0f5-6a3b-bd2a-e295-077ba8abf123" testName="AuditFailure" computerName="331702c4d544" duration="00:01:02.0783288" startTime="2026-12-25T16:32:54.2585583+00:00" endTime="2026-12-25T16:33:56.3368871+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="82139b28-9984-4a3b-92cc-e7c7e4fbb2b2">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Api.C2531HeldSyncDebtTests(Antiphon.Tests.Api.C2531Factory).1.1.AuditFailure.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="db40ad9f-5ebd-4f95-a2e3-e96ef481eb78" testId="1e94e8a9-62b7-7b56-8953-e3339dc20711" testName="InvalidRequest" computerName="331702c4d544" duration="00:01:02.5349103" startTime="2026-12-25T16:32:54.2585711+00:00" endTime="2026-12-25T16:33:56.7934814+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="db40ad9f-5ebd-4f95-a2e3-e96ef481eb78">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Api.C2531HeldSyncDebtTests(Antiphon.Tests.Api.C2531Factory).1.1.InvalidRequest.1.1.0
+[16:33:56 WRN] C2531 log control {"SourceContext": "Antiphon.Tests.Api.C2531Factory"}
+
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="1e48017f-ed71-4fd1-b024-e416db09c5f1" testId="f25016b9-3cf0-3423-1055-407df59a38ef" testName="IneligibleDebt" computerName="331702c4d544" duration="00:01:02.9187052" startTime="2026-12-25T16:32:54.2585644+00:00" endTime="2026-12-25T16:33:57.1772696+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1e48017f-ed71-4fd1-b024-e416db09c5f1">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Api.C2531HeldSyncDebtTests(Antiphon.Tests.Api.C2531Factory).1.1.IneligibleDebt.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="5d5e5ebf-3675-48cd-a896-e4416b3b4a20" testId="f31abc0b-9281-3d93-5774-68e62d6f882a" testName="CanceledPriorAttempt" computerName="331702c4d544" duration="00:01:03.0825003" startTime="2026-12-25T16:32:54.2585609+00:00" endTime="2026-12-25T16:33:57.3410612+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5d5e5ebf-3675-48cd-a896-e4416b3b4a20">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Api.C2531HeldSyncDebtTests(Antiphon.Tests.Api.C2531Factory).1.1.CanceledPriorAttempt.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="1045deab-e374-46c8-84ac-4591c8a626a6" testId="e63f30ec-47cc-7319-2768-9ddd0dc48a9c" testName="FailedWithAnotherHolder" computerName="331702c4d544" duration="00:01:03.0994342" startTime="2026-12-25T16:32:54.2585827+00:00" endTime="2026-12-25T16:33:57.3580169+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1045deab-e374-46c8-84ac-4591c8a626a6">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Api.C2531HeldSyncDebtTests(Antiphon.Tests.Api.C2531Factory).1.1.FailedWithAnotherHolder.1.1.0
+[16:32:54 INF] LIVE_TIMING run=3f5e25a1739c452580691b440e518e89 phase=fixture-setup operation=config-load elapsedMs=424.0469 outcome=completed
+
+[testcontainers.org 00:00:00.27] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 27.5.1
+  Kernel Version: 4.15.0-213-generic
+  API Version: 1.47
+  Operating System: Debian GNU/Linux 12 (bookworm) (containerized)
+  Total Memory: 125.90 GB
+[testcontainers.org 00:00:01.99] Docker container 8f6091a57765 created
+[testcontainers.org 00:00:02.10] Start Docker container 8f6091a57765
+[testcontainers.org 00:00:03.03] Wait for Docker container 8f6091a57765 to complete readiness checks
+[testcontainers.org 00:00:03.09] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container 8f6091a57765
+[testcontainers.org 00:00:04.34] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container 8f6091a57765
+[testcontainers.org 00:00:04.44] Docker container 8f6091a57765 ready
+[16:33:01 INF] LIVE_TIMING run=3f5e25a1739c452580691b440e518e89 phase=host-startup operation=host-build elapsedMs=6950.9189 outcome=completed {"SourceContext": "Antiphon.Observability.LiveTiming"}
+
+[16:33:01 INF] PostgreSQL source Server application and health check uses Npgsql TCP keepalive True, idle 30s, interval 5s (zero uses OS timers when enabled). Configured PostgreSQL TCP keepalive idle 30s, interval 10s, count 3. Windows PostgreSQL reports tcp_keepalives_count as zero. Session idle-in-transaction timeout 600s, lock timeout 0s {"SourceContext": "Antiphon.Server"}
+
+[16:33:01 INF] PostgreSQL source Server database creation uses Npgsql TCP keepalive True, idle 30s, interval 5s (zero uses OS timers when enabled). Configured PostgreSQL TCP keepalive idle 30s, interval 10s, count 3. Windows PostgreSQL reports tcp_keepalives_count as zero. Session idle-in-transaction timeout 600s, lock timeout 0s {"SourceContext": "Antiphon.Server"}
+
+[16:33:01 INF] PTY delivery ceilings: UnixPty: brief 43,200B, reply 14,400 chars, single write 86,400B (Unix PTY via Porta; Windows backend selectors do not apply card-1224-unixpty) {"SourceContext": "Antiphon.Server.Application.Services.PtyDeliveryProfile"}
+
+[16:33:13 WRN] The 'AgentKind' property 'Kind' on entity type 'Agent' is configured with a database-generated default, but has no configured sentinel value. The database-generated default will always be used for inserts when the property has the value 'Raw', since this is the CLR default for the 'AgentKind' type. Consider using a nullable type, using a nullable backing field, or setting the sentinel value for the property to ensure the database default is used when, and only when, appropriate. See https://aka.ms/efcore-docs-default-values for more information. {"EventId": {"Id": 20601, "Name": "Microsoft.EntityFrameworkCore.Model.Validation.BoolWithDefaultWarning"}, "SourceContext": "Microsoft.EntityFrameworkCore.Model.Validation"}
+
+[16:33:13 WRN] The 'AgentKind' property 'AgentKind' on entity type 'AgentTask' is configured with a database-generated default, but has no configured sentinel value. The database-generated default will always be used for inserts when the property has the value 'Raw', since this is the CLR default for the 'AgentKind' type. Consider using a nullable type, using a nullable backing field, or setting the sentinel value for the property to ensure the database default is used when, and only when, appropriate. See https://aka.ms/efcore-docs-default-values for more information. {"EventId": {"Id": 20601, "Name": "Microsoft.EntityFrameworkCore.Model.Validation.BoolWithDefaultWarning"}, "SourceContext": "Microsoft.EntityFrameworkCore.Model.Validation"}
+
+[16:33:15 INF] LIVE_TIMING run=3f5e25a1739c452580691b440e518e89 phase=fixture-setup operation=database-connect elapsedMs=68.6137 outcome=completed {"SourceContext": "Antiphon.Observability.LiveTiming"}
+
+[16:33:15 INF] LIVE_TIMING run=3f5e25a1739c452580691b440e518e89 phase=db-create operation=create elapsedMs=95.1525 outcome=completed {"SourceContext": "Antiphon.Observability.LiveTiming"}
+
+[16:33:15 INF] PostgreSQL source Server startup migrations uses Npgsql TCP keepalive True, idle 30s, interval 5s (zero uses OS timers when enabled). Configured PostgreSQL TCP keepalive idle 30s, interval 10s, count 3. Windows PostgreSQL reports tcp_keepalives_count as zero. Session idle-in-transaction timeout 600s, lock timeout 0s {"SourceContext": "Antiphon.Server"}
+
+[16:33:23 INF] Acquiring an exclusive lock for migration application. See https://aka.ms/efcore-docs-migrations-lock for more information if this takes too long. {"EventId": {"Id": 20411, "Name": "Microsoft.EntityFrameworkCore.Migrations.AcquiringMigrationLock"}, "SourceContext": "Microsoft.EntityFrameworkCore.Migrations"}
+
+[16:33:23 INF] No migrations were applied. The database is already up to date. {"EventId": {"Id": 20405, "Name": "Microsoft.EntityFrameworkCore.Migrations.MigrationsNotApplied"}, "SourceContext": "Microsoft.EntityFrameworkCore.Migrations"}
+
+[16:33:23 INF] LIVE_TIMING run=3f5e25a1739c452580691b440e518e89 phase=db-migrate operation=migrate elapsedMs=8011.0965 outcome=completed {"SourceContext": "Antiphon.Observability.LiveTiming"}
+
+[16:33:29 INF] LIVE_TIMING run=3f5e25a1739c452580691b440e518e89 phase=fixture-setup operation=seed elapsedMs=2676.7709 outcome=completed {"SourceContext": "Antiphon.Observability.LiveTiming"}
+
+[16:33:29 INF] Agent TUI secret migration finished: 0 profile(s) converted, 0 refused. {"SourceContext": "Antiphon.Server.Application.Services.AgentTuiSecretMigrator"}
+
+[16:33:29 INF] Workspace reservations reconciled: released 0 orphaned Launch rows {"SourceContext": "Antiphon.Server"}
+
+[16:33:29 INF] LIVE_TIMING run=3f5e25a1739c452580691b440e518e89 phase=fixture-setup operation=setup elapsedMs=27390.1317 outcome=completed {"SourceContext": "Antiphon.Observability.LiveTiming"}
+
+[16:33:30 WRN] The WebRootPath was not found: /work/worktrees/ws-25-d9/server/wwwroot. Static files may be unavailable. {"EventId": {"Id": 16, "Name": "WebRootPathNotFound"}, "SourceContext": "Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware"}
+
+[16:33:30 INF] Review sign-in: off; every request acts as the default viewer {}
+
+[16:33:30 INF] Antiphon server starting {}
+
+[16:33:31 ERR] The key ring does not contain a valid default protection key. The data protection system cannot create a new key because auto-generation of keys is disabled. For more information go to http://aka.ms/dataprotectionwarning {"EventId": {"Id": 49, "Name": "KeyRingDoesNotContainValidDefaultKey"}, "SourceContext": "Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider"}
+
+[16:33:31 ERR] An error occurred while reading the key ring. {"EventId": {"Id": 48, "Name": "ErrorOccurredWhileReadingKeyRing"}, "SourceContext": "Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider"}
+System.InvalidOperationException: The key ring does not contain a valid default protection key. The data protection system cannot create a new key because auto-generation of keys is disabled. For more information go to https://aka.ms/aspnet/dataprotectionwarning
+   at Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider.CreateCacheableKeyRingCore(DateTimeOffset now, IKey keyJustAdded)
+   at System.Threading.Tasks.Task`1.InnerInvoke()
+   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)
+--- End of stack trace from previous location ---
+   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)
+   at System.Threading.Tasks.Task.ExecuteWithThreadLocal(Task&amp; currentTaskSlot, Thread threadPoolThread)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider.GetKeyRingFromCompletedTaskUnsynchronized(Task`1 task, DateTime utcNow)
+
+[16:33:31 WRN] Data protection key ring /home/app/.local/share/antiphon/data-protection-keys is not ready (no key protection at rest is available (DataProtection:KeyProtection:Mode Auto)), so no key is created. Stored API keys and agent TUI managed secrets cannot be saved or read until it is. Review sign-in is off. See docs/agent-credentials.md (Key ring in containers). {"SourceContext": "Antiphon.Server.Infrastructure.Security.DataProtectionKeyRingStartupNotice"}
+
+[16:33:31 INF] Store root: /tmp/aslot-955ba238/antiphon-waf/a8821d5671844b2e88f026582f333290/store (writable). {"SourceContext": "Antiphon.Server.Infrastructure.Store.LocalStoreSweeper"}
+
+[16:33:31 INF] Asks are disabled; the ask sweep will not run. {"SourceContext": "Antiphon.Server.Infrastructure.Orchestration.AskSweepHostedService"}
+
+[16:33:32 WRN] pg_stat_statements is not installed; database rate sampling is off and is rechecked every 60 minutes. It needs shared_preload_libraries = pg_stat_statements and CREATE EXTENSION pg_stat_statements {"SourceContext": "Antiphon.Server.Infrastructure.Supervision.DbRateSampler"}
+
+[16:33:32 WRN] Stale Working periodic recovery bound disabled: feature True, transport False {"SourceContext": "Antiphon.Server.Infrastructure.Supervision.StaleWorkingTranscriptHostedService"}
+
+[16:33:32 INF] Review artifact pruning is off (enabled False, store File capture False, prunable False). {"SourceContext": "Antiphon.Server.Application.Review.ReviewArtifactPruner"}
+
+[16:33:32 INF] The review OTLP trace exporter is off (Review:Trace:Otlp:Enabled). {"SourceContext": "Antiphon.Server.Application.Review.ReviewTraceOtlpExporter"}
+
+[16:33:32 INF] GitHub integration is disabled globally. GitHubMonitorService will not run {"SourceContext": "Antiphon.Server.Infrastructure.GitHub.GitHubMonitorService"}
+
+[16:33:32 INF] ChangeDetectionService started with 30s poll interval {"SourceContext": "Antiphon.Server.Infrastructure.ExternalChanges.ChangeDetectionService"}
+
+[16:33:32 INF] WorktreeHealthHostedService started {"SourceContext": "Antiphon.Server.Infrastructure.Git.WorktreeHealthHostedService"}
+
+[16:33:32 INF] Review learn: the scheduled pass is skipped until its prerequisites are in place: Review:Layers is not configured (a learn proposal is a file on a layer bundle; Review:Layers:RepoBundle true reads each repo's .antiphon/review); Review:EvalSuitesPath is not set (the A/B replays the golden set and the learn cases from there); or turn the A/B gate off with Review:Learn:Eval:Enabled false. Review:Learn:IntervalMinutes 0 turns the scheduled pass off. {"SourceContext": "Antiphon.Server.Application.Review.Learn.ReviewLearnScheduler"}
+
+[16:33:32 INF] Subscription usage monitoring disabled by configuration {"SourceContext": "Antiphon.Server.Infrastructure.Supervision.SubscriptionUsageMonitorHostedService"}
+
+[16:33:32 INF] Away digest disabled by configuration {"SourceContext": "Antiphon.Server.Infrastructure.Supervision.AwayDigestHostedService"}
+
+[16:33:32 INF] Review polling is off (Review:Polling:Enabled); POST /api/review-polling/poll still runs a pass. {"SourceContext": "Antiphon.Server.Application.Review.ReviewPoller"}
+
+[16:33:33 INF] Diagnose sweep is disabled; unlabelled cards will not be queued. {"SourceContext": "Antiphon.Server.Infrastructure.Orchestration.DiagnoseSweepHostedService"}
+
+[16:33:33 INF] Output distiller is disabled; the distiller worker will not run. {"SourceContext": "Antiphon.Server.Infrastructure.Orchestration.OutputDistillationHostedService"}
+
+[16:33:33 INF] Diagnose is disabled; the diagnose worker will not run. {"SourceContext": "Antiphon.Server.Infrastructure.Orchestration.DiagnoseHostedService"}
+
+[16:33:33 WRN] Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://+:8080'. {"EventId": {"Id": 15}, "SourceContext": "Microsoft.AspNetCore.Hosting.Diagnostics"}
+
+[16:33:33 WRN] The WebRootPath was not found: /work/worktrees/ws-25-d9/server/wwwroot. Static files may be unavailable. {"EventId": {"Id": 16, "Name": "WebRootPathNotFound"}, "SourceContext": "Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware"}
+
+[16:33:33 WRN] Runner desktop became unavailable to the host stats poll {"SourceContext": "Antiphon.Server.Infrastructure.Agents.SessionRunner.HostStatsPollService"}
+
+[16:33:33 WRN] Runner desktop reported no fresh sample of its watched drive. Worktree dispatch stays open {"SourceContext": "Antiphon.Server.Infrastructure.Agents.SessionRunner.HostStatsPollService"}
+
+[16:33:34 WRN] Resilience retry runner.get-capabilities dependency runner retry 1 of 6 reason socket:ConnectionRefused elapsed 128 remaining 99267 delay 120 {"SourceContext": "Antiphon.Resilience.ResiliencePipelineCache", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/capabilities", "Scope": ["HTTP GET http://127.0.0.1:1/capabilities"]}
+
+[16:33:34 WRN] Resilience retry runner.get-capabilities dependency runner retry 2 of 6 reason socket:ConnectionRefused elapsed 7 remaining 99077 delay 235 {"SourceContext": "Antiphon.Resilience.ResiliencePipelineCache", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/capabilities", "Scope": ["HTTP GET http://127.0.0.1:1/capabilities"]}
+
+[16:33:34 INF] Retention sweep deleted 0 session row(s), 0 transcript row(s), 0 queued message(s), 0 task row(s), 0 audit record(s), 0 subscription-usage sample(s), 0 worktree-residue row(s); task prune 0 batch(es), scan complete True {"SourceContext": "Antiphon.Server.Infrastructure.Supervision.DataRetentionHostedService"}
+
+[16:33:34 WRN] Resilience retry runner.get-capabilities dependency runner retry 3 of 6 reason socket:ConnectionRefused elapsed 1 remaining 98838 delay 483 {"SourceContext": "Antiphon.Resilience.ResiliencePipelineCache", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/capabilities", "Scope": ["HTTP GET http://127.0.0.1:1/capabilities"]}
+
+[16:33:35 WRN] Resilience retry runner.get-capabilities dependency runner retry 4 of 6 reason socket:ConnectionRefused elapsed 1 remaining 98351 delay 1471 {"SourceContext": "Antiphon.Resilience.ResiliencePipelineCache", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/capabilities", "Scope": ["HTTP GET http://127.0.0.1:1/capabilities"]}
+
+[16:33:35 WRN] Resilience outcome runner.get-capabilities dependency runner outcome canceled reason TaskCanceledException elapsed 1721 {"SourceContext": "Antiphon.Resilience.AdmittedReadHandler", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/capabilities", "Scope": ["HTTP GET http://127.0.0.1:1/capabilities"]}
+
+[16:33:35 WRN] LIVE_SLOW_CALL run=3f5e25a1739c452580691b440e518e89 phase=network operation=http elapsedMs=1813.9733 outcome=failed-or-canceled {"SourceContext": "Antiphon.Observability.LiveTiming", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/capabilities", "Scope": ["HTTP GET http://127.0.0.1:1/capabilities"]}
+
+[16:33:35 WRN] Desktop runner capabilities probe failed reason deadline consecutive 2 snapshotAgeSeconds null serving stale {"SourceContext": "Antiphon.Server.Infrastructure.Agents.SessionRunner.PhoneHomeRunnerDirectory"}
+
+[16:33:38 INF] Schedules are enabled; the sweep runs. {"SourceContext": "Antiphon.Server.Infrastructure.Orchestration.ScheduleSweepHostedService"}
+
+[16:33:39 INF] Now listening on: http://+:8080 {"EventId": {"Id": 14, "Name": "ListeningOnAddress"}, "SourceContext": "Microsoft.Hosting.Lifetime"}
+
+[16:33:39 INF] LIVE_TIMING run=3f5e25a1739c452580691b440e518e89 phase=host-startup operation=host-start elapsedMs=9147.9226 outcome=completed {"SourceContext": "Antiphon.Observability.LiveTiming"}
+
+[16:33:39 INF] LIVE_TIMING run=3f5e25a1739c452580691b440e518e89 phase=host-startup operation=listeners-ready elapsedMs=0.0225 outcome=completed {"SourceContext": "Antiphon.Observability.LiveTiming"}
+
+[16:33:43 INF] Capacity obsolete queue scanned 0 detached 0 deferred 0 busy 0 elapsed 182 gateHold 0 {"SourceContext": "Antiphon.Server.Application.Services.CapacityRecoveryService"}
+
+[16:33:43 INF] Capacity obsolete standing scanned 0 superseded 0 deferred 0 busy 0 elapsed 25 {"SourceContext": "Antiphon.Server.Application.Services.CapacityRecoveryService"}
+
+[16:33:47 WRN] Resilience retry runner.list dependency runner retry 1 of 6 reason socket:ConnectionRefused elapsed 2 remaining 2994 delay 325 {"SourceContext": "Antiphon.Resilience.ResiliencePipelineCache", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/sessions", "Scope": ["HTTP GET http://127.0.0.1:1/sessions"]}
+
+[16:33:48 WRN] Resilience retry runner.list dependency runner retry 2 of 6 reason socket:ConnectionRefused elapsed 9 remaining 2652 delay 46 {"SourceContext": "Antiphon.Resilience.ResiliencePipelineCache", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/sessions", "Scope": ["HTTP GET http://127.0.0.1:1/sessions"]}
+
+[16:33:48 WRN] Resilience retry runner.list dependency runner retry 3 of 6 reason socket:ConnectionRefused elapsed 1 remaining 2604 delay 490 {"SourceContext": "Antiphon.Resilience.ResiliencePipelineCache", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/sessions", "Scope": ["HTTP GET http://127.0.0.1:1/sessions"]}
+
+[16:33:48 WRN] Resilience retry runner.list dependency runner retry 4 of 6 reason socket:ConnectionRefused elapsed 2 remaining 2112 delay 1442 {"SourceContext": "Antiphon.Resilience.ResiliencePipelineCache", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/sessions", "Scope": ["HTTP GET http://127.0.0.1:1/sessions"]}
+
+[16:33:50 WRN] Resilience retry runner.list dependency runner retry 5 of 6 reason socket:ConnectionRefused elapsed 2 remaining 667 delay 727 {"SourceContext": "Antiphon.Resilience.ResiliencePipelineCache", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/sessions", "Scope": ["HTTP GET http://127.0.0.1:1/sessions"]}
+
+[16:33:50 WRN] Resilience outcome runner.list dependency runner outcome canceled reason TaskCanceledException elapsed 2928 {"SourceContext": "Antiphon.Resilience.AdmittedReadHandler", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/sessions", "Scope": ["HTTP GET http://127.0.0.1:1/sessions"]}
+
+[16:33:50 WRN] LIVE_SLOW_CALL run=3f5e25a1739c452580691b440e518e89 phase=network operation=http elapsedMs=2929.4106 outcome=failed-or-canceled {"SourceContext": "Antiphon.Observability.LiveTiming", "HttpMethod": "GET", "Uri": "http://127.0.0.1:1/sessions", "Scope": ["HTTP GET http://127.0.0.1:1/sessions"]}
+
+[16:33:50 WRN] Session reconciliation scan failed {"SourceContext": "Antiphon.Server.Infrastructure.Agents.SessionReconciliationHostedService"}
+System.Threading.Tasks.TaskCanceledException: A task was canceled.
+ ---&gt; System.Threading.Tasks.TaskCanceledException: A task was canceled.
+   at Polly.Retry.RetryResilienceStrategy`1.ExecuteCore[TState](Func`3 callback, ResilienceContext context, TState state)
+   at Polly.Outcome`1.GetResultOrRethrow()
+   at Polly.ResiliencePipeline.ExecuteAsync[TResult,TState](Func`3 callback, ResilienceContext context, TState state)
+   at Antiphon.Resilience.AdmittedReadHandler.SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) in /work/worktrees/ws-25-d9/src/Antiphon.Resilience/AdmittedReadHandler.cs:line 69
+   at Antiphon.Observability.LiveTimingHttpHandler.SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) in /work/worktrees/ws-25-d9/src/Antiphon.Observability/LiveTimingHttpHandler.cs:line 9
+   at Microsoft.Extensions.Http.Logging.LoggingScopeHttpMessageHandler.&lt;SendCoreAsync&gt;g__Core|4_0(HttpRequestMessage request, Boolean useAsync, CancellationToken cancellationToken)
+   at System.Net.Http.HttpClient.&lt;SendAsync&gt;g__Core|83_0(HttpRequestMessage request, HttpCompletionOption completionOption, CancellationTokenSource cts, Boolean disposeCts, CancellationTokenSource pendingRequestsCts, CancellationToken originalCancellationToken)
+   --- End of inner exception stack trace ---
+   at System.Net.Http.HttpClient.HandleFailure(Exception e, Boolean telemetryStarted, HttpResponseMessage response, CancellationTokenSource cts, CancellationToken cancellationToken, CancellationTokenSource pendingRequestsCts)
+   at System.Net.Http.HttpClient.&lt;SendAsync&gt;g__Core|83_0(HttpRequestMessage request, HttpCompletionOption completionOption, CancellationTokenSource cts, Boolean disposeCts, CancellationTokenSource pendingRequestsCts, CancellationToken originalCancellationToken)
+   at Antiphon.Server.Infrastructure.Agents.SessionRunner.SessionRunnerHttpClient.SendReadAsync(String relative, String operation, CancellationToken ct, ResilienceBudget budget, String ifNoneMatch) in /work/worktrees/ws-25-d9/server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs:line 240
+   at Antiphon.Server.Infrastructure.Agents.SessionRunner.SessionRunnerHttpClient.ReadJsonAsync[T](String relative, String operation, CancellationToken ct, ResilienceBudget budget) in /work/worktrees/ws-25-d9/server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs:line 266
+   at Antiphon.Server.Infrastructure.Agents.SessionRunner.SessionRunnerHttpClient.ListAsync(CancellationToken ct) in /work/worktrees/ws-25-d9/server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs:line 823
+   at Antiphon.Server.Infrastructure.Agents.SessionRunner.PhoneHomeRunnerDirectory.GetInventoryAsync(String runnerId, CancellationToken ct) in /work/worktrees/ws-25-d9/server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs:line 299
+   at Antiphon.Server.Application.Services.SessionReconciliationService.ScanAsync(CancellationToken ct) in /work/worktrees/ws-25-d9/server/Application/Services/SessionReconciliationService.cs:line 134
+   at Antiphon.Server.Infrastructure.Agents.SessionReconciliationHostedService.ExecuteAsync(CancellationToken stoppingToken) in /work/worktrees/ws-25-d9/server/Infrastructure/Agents/SessionReconciliationHostedService.cs:line 40
+   at Antiphon.Server.Infrastructure.Agents.SessionReconciliationHostedService.ExecuteAsync(CancellationToken stoppingToken) in /work/worktrees/ws-25-d9/server/Infrastructure/Agents/SessionReconciliationHostedService.cs:line 40
+
+[16:33:53 INF] Capacity wait registered 44c47156-c24f-4e9a-944a-90c0b700ce36 consumer task:f06596f7feba4e3aa2fea487f1063ae0 kind ClaudeCode {"SourceContext": "Antiphon.Server.Application.Services.CapacityRecoveryService"}
+
+[16:33:53 INF] Capacity obsolete queue scanned 0 detached 0 deferred 0 busy 0 elapsed 85 gateHold 0 {"SourceContext": "Antiphon.Server.Application.Services.CapacityRecoveryService"}
+
+[16:33:53 INF] Capacity obsolete standing scanned 0 superseded 0 deferred 0 busy 0 elapsed 2 {"SourceContext": "Antiphon.Server.Application.Services.CapacityRecoveryService"}
+
+</StdOut>
+        <StdErr>C1420 schema-cache image key=b30e7a9ce48f47d919cafe3715a666bc ms=6368
+[TUnit] External span cap of 100 reached; subsequent spans will be dropped. Set TUNIT_OTEL_MAX_EXTERNAL_SPANS to raise the limit.
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="49f23088-ab4c-4838-96b7-5dc98eca2422" testId="f463d87f-4427-b640-64b5-96c37070e992" testName="ReleasedSucceeded" computerName="331702c4d544" duration="00:01:03.1001179" startTime="2026-12-25T16:32:54.2585673+00:00" endTime="2026-12-25T16:33:57.3586852+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="49f23088-ab4c-4838-96b7-5dc98eca2422">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Api.C2531HeldSyncDebtTests(Antiphon.Tests.Api.C2531Factory).1.1.ReleasedSucceeded.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="fb11d17e-56c4-4e35-b156-47c1eb38c0b8" testId="dd631843-2790-0886-32a8-97810d8b249c" testName="RacingWriters" computerName="331702c4d544" duration="00:00:00.6069623" startTime="2026-12-25T16:33:57.3650637+00:00" endTime="2026-12-25T16:33:57.9720260+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fb11d17e-56c4-4e35-b156-47c1eb38c0b8">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Api.C2531HeldSyncDebtTests(Antiphon.Tests.Api.C2531Factory).1.1.RacingWriters.1.1.0
+[testcontainers.org 00:01:02.35] Stop Docker container 8f6091a57765
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="OperatorRequired" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="bbf8a728-409e-cbb2-791b-3de5a6e87980">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="bca8b601-67ce-448e-9e4c-e2dcc984a0de" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Api.C2531HeldSyncDebtTests" name="OperatorRequired" />
+    </UnitTest>
+    <UnitTest name="AuditFailure" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="7cbfe0f5-6a3b-bd2a-e295-077ba8abf123">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="82139b28-9984-4a3b-92cc-e7c7e4fbb2b2" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Api.C2531HeldSyncDebtTests" name="AuditFailure" />
+    </UnitTest>
+    <UnitTest name="InvalidRequest" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="1e94e8a9-62b7-7b56-8953-e3339dc20711">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="db40ad9f-5ebd-4f95-a2e3-e96ef481eb78" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Api.C2531HeldSyncDebtTests" name="InvalidRequest" />
+    </UnitTest>
+    <UnitTest name="IneligibleDebt" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="f25016b9-3cf0-3423-1055-407df59a38ef">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1e48017f-ed71-4fd1-b024-e416db09c5f1" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Api.C2531HeldSyncDebtTests" name="IneligibleDebt" />
+    </UnitTest>
+    <UnitTest name="CanceledPriorAttempt" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="f31abc0b-9281-3d93-5774-68e62d6f882a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="5d5e5ebf-3675-48cd-a896-e4416b3b4a20" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Api.C2531HeldSyncDebtTests" name="CanceledPriorAttempt" />
+    </UnitTest>
+    <UnitTest name="FailedWithAnotherHolder" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="e63f30ec-47cc-7319-2768-9ddd0dc48a9c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1045deab-e374-46c8-84ac-4591c8a626a6" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Api.C2531HeldSyncDebtTests" name="FailedWithAnotherHolder" />
+    </UnitTest>
+    <UnitTest name="ReleasedSucceeded" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="f463d87f-4427-b640-64b5-96c37070e992">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="49f23088-ab4c-4838-96b7-5dc98eca2422" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Api.C2531HeldSyncDebtTests" name="ReleasedSucceeded" />
+    </UnitTest>
+    <UnitTest name="RacingWriters" storage="/work/worktrees/ws-25-d9/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="dd631843-2790-0886-32a8-97810d8b249c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fb11d17e-56c4-4e35-b156-47c1eb38c0b8" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-25-d9/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Api.C2531HeldSyncDebtTests" name="RacingWriters" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="bbf8a728-409e-cbb2-791b-3de5a6e87980" executionId="bca8b601-67ce-448e-9e4c-e2dcc984a0de" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7cbfe0f5-6a3b-bd2a-e295-077ba8abf123" executionId="82139b28-9984-4a3b-92cc-e7c7e4fbb2b2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1e94e8a9-62b7-7b56-8953-e3339dc20711" executionId="db40ad9f-5ebd-4f95-a2e3-e96ef481eb78" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f25016b9-3cf0-3423-1055-407df59a38ef" executionId="1e48017f-ed71-4fd1-b024-e416db09c5f1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f31abc0b-9281-3d93-5774-68e62d6f882a" executionId="5d5e5ebf-3675-48cd-a896-e4416b3b4a20" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e63f30ec-47cc-7319-2768-9ddd0dc48a9c" executionId="1045deab-e374-46c8-84ac-4591c8a626a6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f463d87f-4427-b640-64b5-96c37070e992" executionId="49f23088-ab4c-4838-96b7-5dc98eca2422" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dd631843-2790-0886-32a8-97810d8b249c" executionId="fb11d17e-56c4-4e35-b156-47c1eb38c0b8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="8" executed="8" passed="8" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="331702c4d544" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="331702c4d544/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>
