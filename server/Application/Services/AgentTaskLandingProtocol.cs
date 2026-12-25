@@ -328,7 +328,8 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                     else if (await IndexMayBeStaleAsync(op, land, ct))
                     {
                         // CARD-2706: a clean rebase regenerates the index when the landed change moves a builder input.
-                        var regenerated = await RegenerateIndexAsync(op, land, ct);
+                        // CARD-2723: without the toolchain it lands the reviewed commits as they are, with a Warning.
+                        var regenerated = await RegenerateIndexAsync(op, land, ct, clean: true, request?.Id);
                         if (regenerated.Refusal is not null)
                             return regenerated.Refusal;
                         regeneratedHead = regenerated.Head;
@@ -1170,7 +1171,13 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         return DerivedImpactIndexRegen.MakesStale(changes);
     }
 
-    private async Task<RegeneratedIndex> RegenerateIndexAsync(AgentTaskLanding op, string land, CancellationToken ct)
+    /// <summary>
+    /// On the clean path (<paramref name="clean"/>) an unavailable toolchain records a Warning on the landing and keeps
+    /// the rebased head: the release cut's first check and the early-warning lane catch the stale index (CARD-2723 A-1).
+    /// The index-only conflict path still refuses.
+    /// </summary>
+    private async Task<RegeneratedIndex> RegenerateIndexAsync(AgentTaskLanding op, string land, CancellationToken ct,
+        bool clean = false, Guid? requestId = null)
     {
         if (!await WorkingTreeIsCleanAsync(land, ct))
             return new(RefuseRegeneration(op, "dirty-tree"), null);
@@ -1197,6 +1204,19 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         }
         catch (Exception) { }
 
+        if (!regen.Succeeded && regen.ToolchainUnavailable && clean)
+        {
+            store.AddEvent(new AgentTaskEvent
+            {
+                Id = Guid.NewGuid(), AgentTaskId = op.TaskId, Type = AgentTaskEventType.Warning, At = Now(),
+                LandingOperationId = op.Id, LandRequestId = requestId,
+                Detail = $"Skipped regenerating {DerivedImpactIndexRegen.RelativePath} on this land "
+                    + $"({DerivedImpactIndexRegen.UnavailablePrefix}{RegenWhy(regen.Reason)}): this server has no .NET SDK. "
+                    + "The release cut's first check and the early-warning lane catch a stale index; regenerate it with "
+                    + "scripts/antiphon regenerate-derived-impact-index on an SDK-equipped runner and land that.",
+            });
+            return new(null, null);
+        }
         if (!regen.Succeeded)
             return new(RefuseRegeneration(op, regen.Reason, regen.ToolchainUnavailable), null);
 
@@ -1300,8 +1320,12 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         const string conflict = "rebase_conflict";
         var detail = (toolchainUnavailable ? DerivedImpactIndexRegen.UnavailablePrefix : DerivedImpactIndexRegen.FailurePrefix)
             + RegenWhy(why);
-        op.LastReason = toolchainUnavailable ? detail : conflict;
+        // CARD-2723 A-4: a timeout is a plain refusal; a Merge helper's index would only meet the same regeneration.
+        var timeout = DerivedImpactIndexRegen.IsTimeout(RegenWhy(why));
+        op.LastReason = toolchainUnavailable || timeout ? detail : conflict;
         _state.Transition(op, LandPhase.Refused, Now());
+        if (timeout)
+            return new(op, detail, []);
         return new(op, conflict, [DerivedImpactIndexRegen.RelativePath])
         {
             Detail = detail,

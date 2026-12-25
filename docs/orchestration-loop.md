@@ -2310,10 +2310,18 @@ existing operation and evidence.
 ### Landing toolchain recovery and FT-2 rollback (CARD-2022, CARD-2036)
 
 The server Dockerfile ships the ASP.NET runtime and pinned Git. The SDK stays in the
-publish stage. An index-only conflict on that server, or a clean land whose change moves an index input
-(CARD-2706), leaves the request in `NeedsResolution`. Read `landing.reason` or the conflict receipt for
-`index-regen-unavailable:dotnet-sdk` or
-`index-regen-unavailable:toolchain-check-timeout`. The regeneration starts only dotnet
+publish stage. A clean land whose change moves an index input (CARD-2706) on that server lands the
+reviewed commits without the regeneration commit and records a `Warning` on the landing naming
+`index-regen-unavailable:dotnet-sdk` (CARD-2723); the release cut's first check and the early-warning
+lane catch the stale index, and the fix is a regenerated index landed from an SDK-equipped runner.
+An index-only conflict on that server leaves the request in `NeedsResolution`; read `landing.reason`
+or the conflict receipt for `index-regen-unavailable:dotnet-sdk`. With the SDK present, a failed
+regeneration still refuses, and the owner's status names it ("Landing could not regenerate
+tests/derived-impact-index.json (index-regen-failed:<why>)."). A timeout (`timeout`, `slot-timeout`,
+`toolchain-check-timeout`: a `dotnet --version` probe that did not answer is not proof the SDK is
+absent) is a plain `LandRefused` without a Merge helper; land again when the host is less loaded.
+A change to the driver itself (its project folder, the root `Directory.Build.*`, `global.json`) counts
+as an index input. The regeneration starts only dotnet
 (the driver build, then `dotnet run --no-build` of the driver), so it needs no
 PowerShell; a server before unit 41 of the PowerShell-to-C# plan also reported
 `index-regen-unavailable:pwsh`. Use the normal Merge conflict path on an SDK-equipped

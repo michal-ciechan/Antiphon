@@ -53,15 +53,25 @@ internal static class DerivedImpactIndexRegen
     internal static bool MakesStale(IReadOnlyList<(string Status, string Path)> changes) =>
         changes.Any(change => change.Status != "M" || IsInput(change.Path));
 
+    /// <summary>
+    /// The builder's inputs, plus (CARD-2723 A-3) the driver's own: its project folder, the sources its csproj links
+    /// from outside src/, server/ and tests/, the root Directory.Build.* files and global.json.
+    /// </summary>
     internal static bool IsInput(string path)
     {
         path = path.Replace('\\', '/');
         return path is RelativePath or "tests/impacted-classes.json" or "tests/derived-impact-index-known-os-gated.txt"
+                or "global.json" or "tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs"
+            || path.StartsWith("scripts/regenerate-derived-impact-index/", StringComparison.Ordinal)
+            || path.StartsWith("Directory.Build.", StringComparison.Ordinal)
             || path.EndsWith(".cs", StringComparison.Ordinal)
                 && (path.StartsWith("src/", StringComparison.Ordinal)
                     || path.StartsWith("server/", StringComparison.Ordinal)
                     || path.StartsWith("tests/", StringComparison.Ordinal));
     }
+
+    /// <summary>CARD-2723 A-4: a regeneration that ran out of time; a Merge helper's regenerated index cannot help it.</summary>
+    internal static bool IsTimeout(string? reason) => reason is "timeout" or "slot-timeout" or "toolchain-check-timeout";
 
     /// <summary>Exactly one conflict, and it is the derived-impact index. Any other shape stays a rebase conflict.</summary>
     internal static bool IsOnlyIndex(IReadOnlyList<string> paths)
@@ -109,7 +119,8 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                return new(false, false, "toolchain-check-timeout", Elapsed(), ToolchainUnavailable: true);
+                // CARD-2723: a probe that did not answer does not prove the SDK absent; it refuses as a failure.
+                return new(false, false, "toolchain-check-timeout", Elapsed());
             }
         }
         var probeMilliseconds = Elapsed();
