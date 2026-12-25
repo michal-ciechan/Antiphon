@@ -1,5 +1,7 @@
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using System.Collections.Concurrent;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Antiphon.Resilience;
@@ -67,9 +69,11 @@ public sealed class ResilienceAssemblyTests
             File.ReadAllText(file).ShouldContain(ns);
         }
 
-        // A floor, not an exact count: it guards that no test leaves the mirror, and adding a
-        // test must not break it (CARD-2730, as 01ff61a8f4 for the Git mirror).
-        CountTestAttributes(mirror).ShouldBeGreaterThanOrEqualTo(59 + 2);
+        // CARD-2730: which tests, not how many. Every [Test] written in the mirror is a test of this build (none
+        // left out of it, none compiled twice) and none is also a test of Antiphon.Tests. Adding a test needs no edit.
+        var written = DeclaredTestNames.From(mirror);
+        written.ShouldBe(CompiledTestNames());
+        DeclaredTestNames.From(antiphon).Intersect(written, StringComparer.Ordinal).ShouldBeEmpty();
     }
 
     [Test]
@@ -125,20 +129,14 @@ public sealed class ResilienceAssemblyTests
         return files.ToArray();
     }
 
-    private static int CountTestAttributes(IEnumerable<string> files)
-    {
-        var count = 0;
-        foreach (var file in files)
-        {
-            foreach (var line in File.ReadLines(file))
-            {
-                if (line.Trim() == "[Test]")
-                    count++;
-            }
-        }
-
-        return count;
-    }
+    private static string[] CompiledTestNames() =>
+        typeof(ResilienceAssemblyTests).Assembly.GetTypes()
+            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+                | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            .Where(method => method.IsDefined(typeof(TestAttribute), inherit: false))
+            .Select(method => method.Name)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
 
     private static int CountClass(IEnumerable<string> files, string name)
     {

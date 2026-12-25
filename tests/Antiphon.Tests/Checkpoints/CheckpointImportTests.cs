@@ -446,7 +446,9 @@ public sealed class CheckpointImportTests : CheckpointTestBase
         restMethods.ShouldAllBe(name => name.StartsWith("C1008_", StringComparison.Ordinal));
         var selected = censusMethods.Concat(restMethods).Order(StringComparer.Ordinal).ToArray();
         var declared = DeclaredWrapperCensusMethods();
-        declared.Length.ShouldBe(18);
+        // CARD-2730: which methods, not how many. A method added to the class needs no edit; one the rows select must
+        // still be declared, once, or be named retired below.
+        declared.ShouldBe(declared.Distinct(StringComparer.Ordinal).ToArray());
         // The CARD-1087 plan is historical and still names the 23 methods its rows ran. Five of them were retired
         // with the PowerShell they ran (docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md): unit 65 moved
         // the four legacy-roster rows to Server2RollingDriverTests with deploy-server2.ps1, and unit 66 removed the
@@ -460,7 +462,7 @@ public sealed class CheckpointImportTests : CheckpointTestBase
             "C1008_Legacy_rolling_and_jq_rosters_remain_present",
         ];
         declared.Intersect(retired, StringComparer.Ordinal).ShouldBeEmpty();
-        selected.ShouldBe(declared.Concat(retired).Order(StringComparer.Ordinal).ToArray());
+        selected.Except(declared, StringComparer.Ordinal).ToArray().ShouldBe(retired);
         censusMethods.Intersect(restMethods, StringComparer.Ordinal).ShouldBeEmpty();
 
         const string rows = "--rows CP-3,CP-3b,CP-4,CP-5,CP-5b,CP-6,CP-7";

@@ -16,7 +16,7 @@ public sealed class ReapedProcStatIdentityTests
     [Test]
     public void observe_treats_a_vanished_proc_directory_as_dead()
     {
-        var io = new ReapedProcStatIo();
+        var io = new ReapedProcStatIo(new DirectoryNotFoundException(RosterMessage));
         var probe = new ProcessIdentityProbe(new CheckpointCleanupContext(io, new UnusedGit()));
         var observed = probe.Observe(new ProcessIdentity(19323, 1, io.MachineName, io.BootId, io.PidNamespace));
         observed.Verdict.ShouldBe(ProcessVerdict.Dead, observed.Reason);
@@ -26,12 +26,32 @@ public sealed class ReapedProcStatIdentityTests
     [Test]
     public async Task register_drops_a_child_whose_capture_lost_the_proc_directory()
     {
-        var io = new ReapedProcStatIo();
+        var io = new ReapedProcStatIo(new DirectoryNotFoundException(RosterMessage));
         var context = new CheckpointCleanupContext(io, new UnusedGit());
         await using var scope = new CheckpointTestScope(context, Path.GetTempPath(), new ProcessIdentityProbe(context));
         using var process = Process.GetCurrentProcess();
         scope.Register(process);
         await scope.DisposeAsync();
+    }
+
+    [Test]
+    public void observe_keeps_an_unexplained_read_as_unknown()
+    {
+        var io = new ReapedProcStatIo(new IOException("Input/output error", 5));
+        var probe = new ProcessIdentityProbe(new CheckpointCleanupContext(io, new UnusedGit()));
+        var observed = probe.Observe(new ProcessIdentity(19323, 1, io.MachineName, io.BootId, io.PidNamespace));
+        observed.Verdict.ShouldBe(ProcessVerdict.Unknown, observed.Reason);
+        observed.Reason.ShouldBe("identity-unknown:IOException");
+    }
+
+    [Test]
+    public async Task register_does_not_drop_a_child_for_an_unexplained_read()
+    {
+        var io = new ReapedProcStatIo(new IOException("Input/output error", 5));
+        var context = new CheckpointCleanupContext(io, new UnusedGit());
+        await using var scope = new CheckpointTestScope(context, Path.GetTempPath(), new ProcessIdentityProbe(context));
+        using var process = Process.GetCurrentProcess();
+        Should.Throw<IOException>(() => scope.Register(process)).ShouldNotBeOfType<FileNotFoundException>();
     }
 
     private static Exception Unused() => new NotSupportedException("reaped proc stat io");
@@ -41,7 +61,7 @@ public sealed class ReapedProcStatIdentityTests
         public CheckpointGitResult Run(CheckpointGitRequest request) => throw Unused();
     }
 
-    private sealed class ReapedProcStatIo : ICheckpointCleanupIo
+    private sealed class ReapedProcStatIo(Exception process) : ICheckpointCleanupIo
     {
         public int CurrentProcessId => 19323;
         public string MachineName => "reaped-host";
@@ -52,8 +72,7 @@ public sealed class ReapedProcStatIdentityTests
         public CheckpointPlatform Platform => CheckpointPlatform.Linux;
         public uint Owner => 1000;
 
-        public CheckpointProcessSnapshot Process(int pid) =>
-            throw new DirectoryNotFoundException(RosterMessage);
+        public CheckpointProcessSnapshot Process(int pid) => throw process;
 
         public DateTime CreationTimeUtc(string path) => throw Unused();
         public DateTime LastWriteTimeUtc(string path) => throw Unused();

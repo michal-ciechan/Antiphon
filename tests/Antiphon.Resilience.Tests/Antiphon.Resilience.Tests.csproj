@@ -13,6 +13,7 @@
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
     <Compile Include="..\Shared\TestTraceOtlp.cs" Link="TestSupport\TestTraceOtlp.cs" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <PackageReference Include="OpenTelemetry.Exporter.InMemory" Version="1.15.0" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.16.0" />
@@ -26,6 +27,7 @@
     <ProjectReference Include="..\..\src\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\Shared\DeclaredTestNames.cs" Link="TestHelpers\DeclaredTestNames.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\ControlledTimeProvider.cs" Link="TestHelpers\ControlledTimeProvider.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\ProductionRunnerGuard.cs" Link="TestHelpers\ProductionRunnerGuard.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\PtyBackendEnvGuard.cs" Link="TestHelpers\PtyBackendEnvGuard.cs" />
