@@ -154,6 +154,7 @@ public sealed class ChannelReplyDispatcher
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ChannelReplyDispatcher> _logger;
     private readonly IOptions<Settings.SupervisionSettings>? _supervision;
+    private readonly IOptions<Settings.AgentSessionSettings>? _sessions;
 
     /// <summary>CARD-2495: read per use, so a Supervision override applies at once.</summary>
     private TimeSpan _correlationTolerance => TimeSpan.FromSeconds(Math.Max(0,
@@ -165,13 +166,15 @@ public sealed class ChannelReplyDispatcher
         IOptions<Settings.ChannelBridgeSettings> settings,
         TimeProvider timeProvider,
         ILogger<ChannelReplyDispatcher> logger,
-        IOptions<Settings.SupervisionSettings>? supervision = null)
+        IOptions<Settings.SupervisionSettings>? supervision = null,
+        IOptions<Settings.AgentSessionSettings>? sessions = null)
     {
         _scopeFactory = scopeFactory;
         _settings = settings.Value;
         _timeProvider = timeProvider;
         _logger = logger;
         _supervision = supervision;
+        _sessions = sessions;
     }
 
     /// <summary>
@@ -1053,24 +1056,32 @@ public sealed class ChannelReplyDispatcher
     /// <summary>
     /// CARD-0374: the dead turn's prompt when <paramref name="prompt"/> is an API-error resume
     /// (<see cref="ApiErrorRecoveryService.IsResumePrompt"/>) whose newest earlier recovery row names
-    /// a dead turn, and this prompt opened the very next turn; otherwise null. The text check runs
-    /// first, so an ordinary prompt costs no read.
+    /// a dead turn, and this prompt opened the very next turn; otherwise null. CARD-2694: a relaunch
+    /// continue (<see cref="Settings.AgentSessionSettings.ResumeContinuePrompt"/>) links the same way
+    /// through the newest earlier restart boundary, the interrupted turn having no end of its own.
+    /// The text check runs first, so an ordinary prompt costs no read.
     /// </summary>
     private async Task<TranscriptEntry?> FindResumedDeadPromptAsync(
         IChannelReplyStore store, TranscriptEntry prompt, CancellationToken ct)
     {
         var settings = (_supervision?.Value ?? new Settings.SupervisionSettings()).ApiErrorRecovery;
-        if (!ApiErrorRecoveryService.IsResumePrompt(prompt.Text, settings))
-            return null;
         var sessionId = prompt.AgentSessionId;
-        if (await store.FindLatestApiErrorRecoveryStubAsync(sessionId, prompt.Sequence, ct) is not long stub)
+        long? anchor;
+        if (ApiErrorRecoveryService.IsResumePrompt(prompt.Text, settings))
+            anchor = await store.FindLatestApiErrorRecoveryStubAsync(sessionId, prompt.Sequence, ct);
+        else if (ApiErrorRecoveryService.IsResumeText(prompt.Text,
+                     (_sessions?.Value ?? new Settings.AgentSessionSettings()).ResumeContinuePrompt))
+            anchor = await store.FindLatestRestartBoundaryAsync(sessionId, prompt.Sequence, ct);
+        else
             return null;
-        var dead = await store.FindOwningPromptAsync(sessionId, stub, ct);
+        if (anchor is not long anchorSeq)
+            return null;
+        var dead = await store.FindOwningPromptAsync(sessionId, anchorSeq, ct);
         if (dead?.Text is null
             || await store.FindNextTurnOpeningPromptSeqAsync(sessionId, dead.Sequence, ct) != prompt.Sequence)
             return null;
         _logger.LogInformation(
-            "Prompt seq {PromptSeq} on session {SessionId} resumes the API-error turn of prompt seq {DeadPromptSeq}; "
+            "Prompt seq {PromptSeq} on session {SessionId} resumes the interrupted turn of prompt seq {DeadPromptSeq}; "
             + "it owns that turn's channel correlations",
             prompt.Sequence, sessionId, dead.Sequence);
         return dead;

@@ -163,6 +163,12 @@ public sealed class ChannelReplyStore(AppDbContext db) : IChannelReplyStore
             .Where(r => r.AgentSessionId == sessionId && r.StubSequence < beforeSequence)
             .MaxAsync(r => (long?)r.StubSequence, ct);
 
+    public Task<long?> FindLatestRestartBoundaryAsync(Guid sessionId, long beforeSequence, CancellationToken ct) =>
+        db.TranscriptEntries.AsNoTracking()
+            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.SessionRestartBoundary
+                && t.Sequence < beforeSequence)
+            .MaxAsync(t => (long?)t.Sequence, ct);
+
     public Task<long?> FindLastSequenceAsync(Guid sessionId, CancellationToken ct) =>
         db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId)
             .MaxAsync(t => (long?)t.Sequence, ct);

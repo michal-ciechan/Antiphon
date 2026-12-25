@@ -258,7 +258,14 @@ public sealed class ApiErrorRecoveryService
     /// an optional leading <c>[antiphon-task:…]</c> marker, then <see cref="ApiErrorRecoverySettings.TransientPrompt"/>
     /// or <see cref="ApiErrorRecoverySettings.WallPrompt"/>, compared normalised and ordinal.
     /// </summary>
-    internal static bool IsResumePrompt(string? text, ApiErrorRecoverySettings settings)
+    internal static bool IsResumePrompt(string? text, ApiErrorRecoverySettings settings) =>
+        IsResumeText(text, settings.TransientPrompt, settings.WallPrompt);
+
+    /// <summary>
+    /// Whether <paramref name="text"/>, after an optional leading <c>[antiphon-task:…]</c> marker, equals one
+    /// of <paramref name="prompts"/> normalised and ordinal. CARD-2694 also uses it for the relaunch continue.
+    /// </summary>
+    internal static bool IsResumeText(string? text, params string?[] prompts)
     {
         if (string.IsNullOrWhiteSpace(text))
             return false;
@@ -272,10 +279,8 @@ public sealed class ApiErrorRecoveryService
         }
 
         var normalized = PromptSubmissionMatch.Normalize(body);
-        return Same(settings.TransientPrompt) || Same(settings.WallPrompt);
-
-        bool Same(string? prompt) => !string.IsNullOrWhiteSpace(prompt)
-            && string.Equals(normalized, PromptSubmissionMatch.Normalize(prompt), StringComparison.Ordinal);
+        return prompts.Any(prompt => !string.IsNullOrWhiteSpace(prompt)
+            && string.Equals(normalized, PromptSubmissionMatch.Normalize(prompt), StringComparison.Ordinal));
     }
 
     private async Task<bool> FireOneAsync(Guid recoveryId, CancellationToken ct)
