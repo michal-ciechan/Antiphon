@@ -73,9 +73,6 @@ public sealed class C0824WorkspaceSlotServerTests
             var unauthorized = await Should.ThrowAsync<RunnerProblemException>(() => missing.LeaseWorkspaceSlotAsync(leaseRequest, ct));
             unauthorized.StatusCode.ShouldBe(401);
             unauthorized.Code.ShouldBe("workspace_slot_unauthorized");
-            // Review ac67d67a D-1: the operator ledger read goes through the same real client and secret check.
-            var unread = await Should.ThrowAsync<RunnerProblemException>(() => missing.GetWorkspaceSlotLedgerAsync(ct));
-            (unread.StatusCode, unread.Code).ShouldBe((401, "workspace_slot_unauthorized"));
             File.Exists(Path.Combine(root, "workspace-slots", "ledger.json")).ShouldBeFalse();
             var producer = Client(app, baseClient, secretPath, drop);
             await Should.ThrowAsync<HttpRequestException>(() => producer.LeaseWorkspaceSlotAsync(leaseRequest, ct));
@@ -88,12 +85,6 @@ public sealed class C0824WorkspaceSlotServerTests
         var replay = await retry.LeaseWorkspaceSlotAsync(leaseRequest, ct);
         replay.ShouldBe(drop.Receipt);
         File.ReadAllText(Path.Combine(replay.Path, "fixture-owner.txt")).Trim().ShouldBe(task.ToString("N"));
-        // Review ac67d67a D-1: after the replay the real client reads the lease the operator commands act on.
-        var ledger = await retry.GetWorkspaceSlotLedgerAsync(ct);
-        ledger.StoreId.ShouldBe(store);
-        var held = ledger.Slots.Where(slot => slot.SlotId == replay.SlotId).ShouldHaveSingleItem();
-        (held.Generation, held.TaskId, held.State).ShouldBe((replay.Generation!.Value, (Guid?)task, "Leased"));
-        held.PreparationId.ShouldBe(leaseRequest.Binding!.PreparationId);
         var release = new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>(
             Guid.NewGuid(), new(replay.SlotId!, replay.Generation!.Value, task));
         var conflict = await Should.ThrowAsync<ConflictException>(() => retry.ReleaseWorkspaceSlotAsync(release, ct));
@@ -104,12 +95,6 @@ public sealed class C0824WorkspaceSlotServerTests
             () => retry.ReleaseWorkspaceSlotQuarantineAsync(quarantine, operatorToken: null, ct));
         forbidden.StatusCode.ShouldBe(403);
         forbidden.Code.ShouldBe("workspace_slot_operator_required");
-        // Review ac67d67a A-3: a token the server accepted but the runner does not hold names the runner's token file.
-        var mismatch = await Should.ThrowAsync<RunnerProblemException>(
-            () => retry.ReleaseWorkspaceSlotQuarantineAsync(quarantine, operatorToken: "not-the-runner-token", ct));
-        (mismatch.StatusCode, mismatch.Code).ShouldBe((502, "workspace_slot_runner_operator_mismatch"));
-        mismatch.Message.ShouldContain("runner's operator token");
-        mismatch.Message.ShouldNotContain("not-the-runner-token");
         var reset = new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest>(
             Guid.NewGuid(), new(Guid.NewGuid(), ["ws-01"], false, "fixture", "operator check"));
         (await Should.ThrowAsync<RunnerProblemException>(
@@ -152,159 +137,6 @@ public sealed class C0824WorkspaceSlotServerTests
                 {
                     BaseUrl = app.Urls.Single(), WorkspaceSlotSecretPath = secretFile,
                 }));
-    }
-
-    private const string NativeWindowsReason =
-        "CARD-2140 S4 CP-7: the direct Windows slot lifecycle (NTFS junction, long paths, Windows holder scans) runs natively on the desktop.";
-
-    /// <summary>
-    /// CARD-2140 V-4/R-4 (CP-7, native Windows). A private direct runner (its own clone under the slot root) and the server's
-    /// real client against a disposable origin, with the canonical repository as the second, independent clone. Task A leases
-    /// <c>ws-01</c> (the launch cwd: its own checkout at the pinned SHA), commits and publishes; the exact tip is on origin. Its
-    /// settled release frees the leaf without following a junction out of the slot root, and keeps warm long-path output.
-    /// Task B then leases the same leaf at a greater generation. A's stale release (its stored generation) is refused and B
-    /// keeps custody. A late land of A's original SHA from the canonical clone succeeds while B owns the leaf, and B's files
-    /// and ref survive. PC-4: route the release by path or the slot's current generation; B loses custody.
-    /// </summary>
-    [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
-    [Timeout(120_000)]
-    public async Task C2140_Direct_windows_launch_settle_release_and_reuse(CancellationToken ct)
-    {
-        NativeWindowsGate.Require(NativeWindowsReason);
-        var taskA = Guid.NewGuid();
-        var branchA = "feat/card-task-" + taskA.ToString("N")[..8];
-        await using var fixture = new LandingGitFixture(taskId: taskA, sourceBranch: branchA);
-        await fixture.InitializeAsync();
-        var root = Path.Combine(fixture.Root, "desktop-slots");
-        var runnerClone = Path.Combine(root, "repos", "antiphon");
-        Directory.CreateDirectory(Path.GetDirectoryName(runnerClone)!);
-        await fixture.RequiredAsync(fixture.Root, "clone", "--no-hardlinks", "--branch", "master", "--", fixture.Remote, runnerClone);
-        await fixture.RequiredAsync(runnerClone, "config", "--local", "core.longpaths", "true");
-        var store = Guid.NewGuid();
-        File.WriteAllText(Path.Combine(root, "workspace-store-id"), store.ToString("D"));
-        var secretPath = Path.Combine(fixture.Root, "transport-secret");
-        var operatorPath = Path.Combine(fixture.Root, "operator-token");
-        WriteOwnerPrivate(secretPath, Guid.NewGuid().ToString("N"));
-        WriteOwnerPrivate(operatorPath, Guid.NewGuid().ToString("N"));
-        var taskB = Guid.NewGuid();
-        var branchB = "feat/card-task-" + taskB.ToString("N")[..8];
-        await fixture.RequiredAsync(fixture.Repository, "push", "origin", fixture.SeedSha + ":refs/heads/" + branchB);
-        // A junction target outside the slot root: a release or reuse must never delete through it.
-        var outside = Path.Combine(fixture.Root, "outside-sentinel");
-        Directory.CreateDirectory(outside);
-        File.WriteAllText(Path.Combine(outside, "keep.txt"), "outside");
-
-        await using var app = await StartDirectRunnerAsync(root, secretPath, operatorPath, ct);
-        using var transport = new HttpClient();
-        var client = new SessionRunnerHttpClient(transport, new WorkspaceSlotHttpFactory(null),
-            Options.Create(new Antiphon.Server.Application.Settings.SessionRunnerSettings { BaseUrl = app.Urls.Single(), WorkspaceSlotSecretPath = secretPath }));
-        PhoneHomeWorkspaceMirrorRequest Lease(Guid task, string branch) => new(branch, fixture.SeedSha, "task-" + task.ToString("N")[..8],
-            Binding: new(task, 1, Guid.NewGuid(), "desktop", store.ToString("D"), "refs/heads/" + branch), Slot: true);
-
-        // Launch cwd and ownership: A's lease is its own checkout of A's branch at the pinned SHA, inside the slot root.
-        var leaseA = await client.LeaseWorkspaceSlotAsync(Lease(taskA, branchA), ct);
-        var leaf = leaseA.Path;
-        (leaseA.SlotId, Path.GetDirectoryName(leaf)).ShouldBe(("ws-01", Path.Combine(root, "worktrees")));
-        Path.GetFullPath((await fixture.RequiredAsync(leaf, "rev-parse", "--show-toplevel")).Trim()).ShouldBe(Path.GetFullPath(leaf));
-        (await fixture.RequiredAsync(leaf, "rev-parse", "HEAD")).Trim().ShouldBe(fixture.SeedSha);
-        (await fixture.RequiredAsync(leaf, "symbolic-ref", "--short", "HEAD")).Trim().ShouldBe(branchA);
-
-        // A's work: warm output past MAX_PATH and a junction under ignored obj/, then a commit published to origin.
-        var longOutput = Path.Combine(leaf, "obj", "Debug", "net9.0", new string('l', 120), new string('m', 120), "warm.dll");
-        Directory.CreateDirectory(Path.GetDirectoryName(longOutput)!);
-        File.WriteAllText(longOutput, "warm");
-        longOutput.Length.ShouldBeGreaterThan(260);
-        await JunctionAsync(Path.Combine(leaf, "obj", "outside-link"), outside, ct);
-        File.WriteAllText(Path.Combine(leaf, "work-a.txt"), "task A\n");
-        await fixture.RequiredAsync(leaf, "add", "work-a.txt");
-        await fixture.RequiredAsync(leaf, "commit", "-m", "task A");
-        var shaA = (await fixture.RequiredAsync(leaf, "rev-parse", "HEAD")).Trim();
-        await fixture.RequiredAsync(leaf, "push", "origin", "HEAD:refs/heads/" + branchA);
-        (await fixture.RequiredAsync(fixture.Repository, "ls-remote", "origin", "refs/heads/" + branchA)).Split('\t')[0].ShouldBe(shaA,
-            "exact publication: origin holds A's tip");
-
-        // Settlement and occupancy release: the pushed slot is released (a Windows holder scan may defer it briefly).
-        var releaseA = new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>(store, new("ws-01", leaseA.Generation!.Value, taskA, TaskSettled: true));
-        var released = await client.ReleaseWorkspaceSlotAsync(releaseA, ct);
-        for (var attempt = 1; released.Outcome == "deferred" && attempt <= 3; attempt++)
-        {
-            await Task.Delay(TimeSpan.FromSeconds(2), ct);
-            released = await client.ReleaseWorkspaceSlotAsync(releaseA, ct);
-        }
-        released.Outcome.ShouldBe("released", released.Detail);
-        File.Exists(Path.Combine(outside, "keep.txt")).ShouldBeTrue("the release never follows a junction out of the slot root");
-        var free = (await client.GetWorkspaceSlotLedgerAsync(ct)).Slots.Single(slot => slot.SlotId == "ws-01");
-        (free.State, free.TaskId).ShouldBe(("Free", (Guid?)null));
-
-        // Reuse: B leases the same leaf at a greater generation; warm output is kept (D-6).
-        var leaseB = await client.LeaseWorkspaceSlotAsync(Lease(taskB, branchB), ct);
-        (leaseB.SlotId, leaseB.Path).ShouldBe(("ws-01", leaf));
-        leaseB.Generation!.Value.ShouldBeGreaterThan(leaseA.Generation.Value);
-        (await fixture.RequiredAsync(leaf, "symbolic-ref", "--short", "HEAD")).Trim().ShouldBe(branchB);
-        File.Exists(Path.Combine(leaf, "work-a.txt")).ShouldBeFalse("B starts from its own pinned SHA");
-        File.Exists(longOutput).ShouldBeTrue("warm long-path output survives the reuse");
-        File.Exists(Path.Combine(outside, "keep.txt")).ShouldBeTrue();
-        File.WriteAllText(Path.Combine(leaf, "work-b.txt"), "task B\n");
-
-        // A stale release names A's stored generation: refused, and B keeps custody.
-        var stale = await Should.ThrowAsync<ConflictException>(() => client.ReleaseWorkspaceSlotAsync(releaseA, ct));
-        stale.Code.ShouldBe(WorkspaceSlotCodes.GenerationMismatch);
-        var held = (await client.GetWorkspaceSlotLedgerAsync(ct)).Slots.Single(slot => slot.SlotId == "ws-01");
-        (held.State, held.TaskId, held.Generation).ShouldBe(("Leased", (Guid?)taskB, leaseB.Generation.Value));
-
-        // Late land of A's original SHA from the canonical clone while B owns the leaf; B's files and ref survive.
-        await fixture.RequiredAsync(fixture.Repository, "fetch", "origin", "refs/heads/" + branchA);
-        (await fixture.RequiredAsync(fixture.Repository, "rev-parse", "FETCH_HEAD")).Trim().ShouldBe(shaA);
-        await fixture.RequiredAsync(fixture.Repository, "merge", "--ff-only", "FETCH_HEAD");
-        await fixture.RequiredAsync(fixture.Repository, "push", "origin", "HEAD:refs/heads/master");
-        (await fixture.RequiredAsync(fixture.Repository, "ls-remote", "origin", "refs/heads/master")).Split('\t')[0].ShouldBe(shaA);
-        (await fixture.RequiredAsync(leaf, "symbolic-ref", "--short", "HEAD")).Trim().ShouldBe(branchB);
-        (await fixture.RequiredAsync(leaf, "rev-parse", "HEAD")).Trim().ShouldBe(fixture.SeedSha);
-        File.ReadAllText(Path.Combine(leaf, "work-b.txt")).ShouldBe("task B\n");
-    }
-
-    private static async Task<WebApplication> StartDirectRunnerAsync(string root, string secretPath, string operatorPath, CancellationToken ct)
-    {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Test" });
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Logging.ClearProviders();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["DirectWorkspaceSlots:Enabled"] = "true",
-            ["DirectWorkspaceSlots:Root"] = root,
-            // One task seat: the second task must reuse the first task's leaf.
-            ["DirectWorkspaceSlots:TaskCapacity"] = "1",
-            ["PhoneHome:Enabled"] = "false",
-            ["DirectWorkspaceSlots:Pool:ColdResetSchedule"] = "Off",
-            ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
-            ["Operator:TokenPath"] = operatorPath,
-        });
-        builder.AddDirectWorkspaceSlots();
-        var app = builder.Build();
-        app.MapDirectWorkspaceSlots();
-        await app.StartAsync(ct);
-        return app;
-    }
-
-    private static void WriteOwnerPrivate(string path, string value)
-    {
-        using var stream = OwnerPrivateCredentialFile.Create(path);
-        using var writer = new StreamWriter(stream);
-        writer.Write(value);
-    }
-
-    private static async Task JunctionAsync(string link, string target, CancellationToken ct)
-    {
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
-            { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in new[] { "/d", "/c", "mklink", "/J", link, target }) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync(ct);
-        var error = process.StandardError.ReadToEndAsync(ct);
-        await process.WaitForExitAsync(ct);
-        process.ExitCode.ShouldBe(0, await output + await error);
-        File.GetAttributes(link).HasFlag(FileAttributes.ReparsePoint).ShouldBeTrue();
     }
 
     private sealed class WorkspaceSlotHttpFactory(HttpMessageHandler? handler) : IHttpClientFactory

@@ -24,17 +24,6 @@
 // removed the directory, 1 when it refused, failed the removal or the call failed, 2 on a usage error (NightlyUsageException)
 // or an unreadable token file. The requester defaults to "workspace-slots.ps1" (the label the script sent, kept) or
 // "task <ANTIPHON_TASK_ID>". Plain C#: no PowerShell types. ASCII only.
-//
-// CARD-2140 S3b-2, runner desktop (the direct runner): list and inspect read the slot ledger once with
-// GET /api/session-runners/desktop/workspace-slots; cold-reset and release go to the same routes as on server2, and the server
-// forwards them to the direct runner. record calls POST /api/session-runners/{runnerId}/workspace-slots/{slotId}/record-release
-// for a workspace_slot_release_stuck slot; on runner desktop the server then asks the runner to free the lease and the answer is
-// printed as runnerRelease=<outcome> (already_free: freed before; not_held: the slot moved on; unknown (...): run it again).
-//   workspace-slots list --runner desktop
-//   workspace-slots inspect --runner desktop --slot ws-01
-//   workspace-slots record --runner desktop --slot ws-01 --task-id <guid> --generation <n> --reason "why"
-// list and inspect exit 0 when the read answered (inspect: and named a slot of the ledger), 1 otherwise; record exits 0 when the
-// release is recorded and the runner freed the lease or no longer holds it (named runner: when recorded), 1 otherwise.
 #nullable disable
 using System;
 using Antiphon.SessionRunner.Contracts;
@@ -51,7 +40,7 @@ namespace Antiphon.Nightly
     public sealed class WorkspaceSlotsOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "workspace-slots <list|inspect|cold-reset|release|release-terminal|record> (--runner <id> | --all-runners) [--slot <ws-01,ws-02>] [--dir-id <12hex>]"
+        public const string Usage = "workspace-slots <cold-reset|release|release-terminal> (--runner <id> | --all-runners) [--slot <ws-01,ws-02>] [--dir-id <12hex>]"
             + " [--disposition Pushed|AcceptLoss|Removed] [--task-id <guid> --generation <n> --revision <guid>] --reason <why> [--requester <who>]";
 
         /// <summary>The requester when none is given and no task id is set: the label the deleted script sent.</summary>
@@ -105,11 +94,9 @@ namespace Antiphon.Nightly
         public static WorkspaceSlotsOptions Parse(IReadOnlyList<string> arguments, string api, string taskToken, string operatorTokenFile, string taskId)
         {
             var verb = arguments != null && arguments.Count > 0 ? arguments[0] ?? "" : "";
-            if (verb is "list" or "inspect" or "record")
-                return ParseLedgerVerb(verb, arguments, api, taskToken, operatorTokenFile, taskId);
             var terminal = verb == "release-terminal";
             if (!terminal && verb != "cold-reset" && verb != "release")
-                throw new NightlyUsageException("the first argument must be list, inspect, cold-reset, release, release-terminal or record");
+                throw new NightlyUsageException("the first argument must be cold-reset, release or release-terminal");
             var flags = terminal
                 ? NightlyArgs.Parse(arguments.Skip(1).ToArray(), new[] { "--runner", "--slot", "--task-id", "--generation", "--revision", "--reason", "--requester" }, Array.Empty<string>())
                 : NightlyArgs.Parse(arguments.Skip(1).ToArray(), new[] { "--runner", "--slot", "--dir-id", "--disposition", "--reason", "--requester" }, new[] { "--all-runners" });
@@ -170,44 +157,6 @@ namespace Antiphon.Nightly
                 OperatorTokenFile = operatorTokenFile ?? "",
             };
         }
-
-        // list, inspect and record name one runner; list and inspect send no reason, so none is asked for.
-        private static WorkspaceSlotsOptions ParseLedgerVerb(string verb, IReadOnlyList<string> arguments, string api, string taskToken,
-            string operatorTokenFile, string taskId)
-        {
-            var flags = NightlyArgs.Parse(arguments.Skip(1).ToArray(), new[] { "--runner", "--slot", "--task-id", "--generation", "--reason", "--requester" }, Array.Empty<string>());
-            var runner = flags.Value("--runner", "");
-            var slot = flags.Value("--slot", "");
-            var reason = flags.Value("--reason", "");
-            if (string.IsNullOrWhiteSpace(runner) || runner.IndexOfAny(new[] { '*', '?', ',', '/', '\\' }) >= 0)
-                throw new NightlyUsageException("workspace_slots_target: " + verb + " names one runner with --runner.");
-            Guid targetId = default;
-            var generation = 0;
-            if (verb == "inspect" && !TerminalSlotRelease.IsSlotId(slot))
-                throw new NightlyUsageException("workspace_slots_target: inspect needs --slot <ws-NN>.");
-            if (verb == "record" && (!TerminalSlotRelease.IsSlotId(slot) || string.IsNullOrWhiteSpace(reason)
-                || !Guid.TryParse(flags.Value("--task-id"), out targetId) || targetId == Guid.Empty
-                || !int.TryParse(flags.Value("--generation"), System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out generation) || generation <= 0))
-                throw new NightlyUsageException("workspace_slots_target: record requires one runner, slot, task GUID, positive generation and reason.");
-            if (verb == "list" && slot.Length > 0)
-                throw new NightlyUsageException("workspace_slots_target: list reads every slot; use inspect --slot for one.");
-            var requester = flags.Value("--requester", "");
-            if (string.IsNullOrWhiteSpace(requester)) requester = string.IsNullOrWhiteSpace(taskId) ? DefaultRequester : "task " + taskId;
-            return new WorkspaceSlotsOptions
-            {
-                Verb = verb,
-                TargetTaskId = targetId,
-                Generation = generation,
-                Runner = runner,
-                Slots = slot.Length > 0 ? new[] { slot } : Array.Empty<string>(),
-                Reason = reason,
-                Requester = requester,
-                Api = OperatorApi.Base(api),
-                TaskToken = taskToken ?? "",
-                OperatorTokenFile = operatorTokenFile ?? "",
-            };
-        }
     }
 
     /// <summary>The workspace slot cold reset and quarantine release (workspace-slots.ps1).</summary>
@@ -235,10 +184,6 @@ namespace Antiphon.Nightly
 
             if (options.Verb == "release-terminal")
                 return ReleaseTerminal(options, host, http, headers);
-            if (options.Verb is "list" or "inspect")
-                return ReadLedger(options, host, http, headers);
-            if (options.Verb == "record")
-                return Record(options, host, http, headers);
 
             if (options.Verb == "release")
             {
@@ -378,79 +323,6 @@ namespace Antiphon.Nightly
             }
             return pools;
         }
-
-        // CARD-2140 S3b-2. One GET of the ledger. list: one line per slot and per open quarantine; inspect: the named slot's
-        // fields one per line and its open quarantines.
-        private static int ReadLedger(WorkspaceSlotsOptions options, NightlyHost host, NightlyReportHttp http, IReadOnlyDictionary<string, string> headers)
-        {
-            JsonNode ledger;
-            try
-            {
-                var answer = http("GET", options.Api + "/api/session-runners/" + Uri.EscapeDataString(options.Runner) + "/workspace-slots", headers, null);
-                if (!OperatorApi.Succeeded(answer)) throw new InvalidOperationException(OperatorApi.Failure(answer));
-                ledger = JsonNode.Parse(answer.Body);
-            }
-            catch (Exception e)
-            {
-                host.Out.WriteLine("runner=" + options.Runner + " failed: " + e.Message);
-                return 1;
-            }
-            var slots = Items(Field(ledger, "slots"));
-            var quarantines = Items(Field(ledger, "quarantines"));
-            host.Out.WriteLine("runner=" + options.Runner + " store=" + Text(Field(ledger, "storeId")) + " slots=" + slots.Length + " openQuarantines=" + quarantines.Length);
-            if (options.Verb == "inspect")
-            {
-                var slotId = options.Slots[0];
-                var slot = slots.FirstOrDefault(item => Text(Field(item, "slotId")) == slotId);
-                if (slot == null)
-                {
-                    host.Out.WriteLine("  " + slotId + " not in the ledger");
-                    return 1;
-                }
-                foreach (var field in (JsonObject)slot) host.Out.WriteLine("  " + field.Key + "=" + Text(field.Value));
-                quarantines = quarantines.Where(item => Text(Field(item, "slotId")) == slotId).ToArray();
-            }
-            else
-            {
-                foreach (var slot in slots)
-                    host.Out.WriteLine("  " + Text(Field(slot, "slotId")) + " " + Text(Field(slot, "state")) + " generation=" + Text(Field(slot, "generation"))
-                        + " task=" + Text(Field(slot, "taskId")) + " branch=" + Text(Field(slot, "branch"))
-                        + (Field(slot, "releaseRequested") is JsonValue asked && asked.GetValueKind() == JsonValueKind.True ? " releaseRequested" : ""));
-            }
-            foreach (var entry in quarantines)
-                host.Out.WriteLine("  quarantine dir=" + Text(Field(entry, "dirId")) + " slot=" + Text(Field(entry, "slotId"))
-                    + " directoryGeneration=" + Text(Field(entry, "directoryGeneration")) + " task=" + Text(Field(entry, "taskId"))
-                    + " branch=" + Text(Field(entry, "branch")) + " path=" + Text(Field(entry, "path")) + " reason=" + Text(Field(entry, "reason")));
-            return 0;
-        }
-
-        // CARD-2140 S3b-2. Records a stuck slot released; runner desktop also answers whether it freed the lease (Review 90496e19 N-2).
-        private static int Record(WorkspaceSlotsOptions options, NightlyHost host, NightlyReportHttp http, IReadOnlyDictionary<string, string> headers)
-        {
-            var slot = options.Slots[0];
-            var uri = options.Api + "/api/session-runners/" + Uri.EscapeDataString(options.Runner) + "/workspace-slots/" + slot + "/record-release";
-            var body = new JsonObject
-            {
-                ["taskId"] = options.TargetTaskId, ["generation"] = options.Generation, ["reason"] = options.Reason, ["requester"] = options.Requester,
-            };
-            var line = "runner=" + options.Runner + " slot=" + slot + " generation=" + options.Generation + " task=" + options.TargetTaskId;
-            JsonNode answer;
-            try
-            {
-                answer = Post(http, uri, headers, body);
-            }
-            catch (Exception e)
-            {
-                host.Out.WriteLine(line + " failed: " + e.Message);
-                return 1;
-            }
-            var runnerRelease = Text(Field(answer, "runnerRelease"));
-            host.Out.WriteLine(line + " recorded" + (runnerRelease.Length > 0 ? " runnerRelease=" + runnerRelease : ""));
-            return runnerRelease.Length == 0 || runnerRelease == "not_held" || runnerRelease.StartsWith("released", StringComparison.Ordinal)
-                || runnerRelease.StartsWith("already_free", StringComparison.Ordinal) || runnerRelease.StartsWith("quarantined", StringComparison.Ordinal) ? 0 : 1;
-        }
-
-        private static JsonNode[] Items(JsonNode node) => node is JsonArray items ? items.ToArray() : Array.Empty<JsonNode>();
 
         // Invoke-RestMethod: the parsed answer; a non-2xx answer throws with its status and body.
         private static int ReleaseTerminal(WorkspaceSlotsOptions options, NightlyHost host, NightlyReportHttp http,
