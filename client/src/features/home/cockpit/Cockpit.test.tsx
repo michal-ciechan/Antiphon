@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubApi } from '../../../stories/support/stubApi'
 import { CHROME_ROUTES } from '../../../shared/chromeSeed'
-import { renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
+import { MOUNT, renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
 import { HomePage } from '../HomePage'
 import { COCKPIT_ROUTES, keyOfJob } from './cockpitSeed'
 
@@ -29,7 +29,7 @@ const LOCK = /^Open .*: Lock the batch before settling$/
 describe('the cockpit', () => {
   it('lists every job once, folds idle agents, and picks nobody until you choose', async () => {
     show()
-    await screen.findByRole('button', { name: LOCK })
+    await screen.findByRole('button', { name: LOCK }, MOUNT)
     expect(rail().getByTestId('work-NeedsHuman')).toHaveTextContent('Write the refund entries for the 14 merchants')
     expect(rail().getByRole('button', { name: /Idle agents/ })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByTestId('files-panel')).not.toBeInTheDocument()
@@ -37,14 +37,14 @@ describe('the cockpit', () => {
 
   it('answers a question from the overview, beside the hosts', async () => {
     show()
-    const overview = within(await screen.findByTestId('cockpit-overview'))
+    const overview = within(await screen.findByTestId('cockpit-overview', {}, MOUNT))
     expect(await overview.findByRole('button', { name: /send answer/i })).toBeInTheDocument()
     expect(overview.getByRole('region', { name: 'Hosts' })).toBeInTheDocument()
   })
 
   it('opens a job on the page, keeps it in the address, and Back returns', async () => {
     show()
-    await userEvent.click(await screen.findByRole('button', { name: LOCK }))
+    await userEvent.click(await screen.findByRole('button', { name: LOCK }, MOUNT))
     const pane = within(await screen.findByTestId('job-pane'))
     expect(pane.getByTestId('job-head')).toHaveTextContent('Lock the batch before settling')
     expect(new URLSearchParams(window.location.search).get('job')).toBe(keyOfJob(2))

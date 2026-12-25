@@ -50,7 +50,7 @@ describe('GH281 sections on the runs list', () => {
   it('GH281_a_hidden_section_stays_hidden_after_a_reload_and_shows_again_from_the_hidden_line', async () => {
     const user = userEvent.setup()
     const { unmount } = renderWithProviders(<Sections />)
-    const mine = await screen.findByTestId('review-run-section-my-prs')
+    const mine = await screen.findByTestId('review-run-section-my-prs', {}, MOUNT)
 
     await user.click(within(mine).getByTestId('review-run-section-hide'))
 
@@ -59,7 +59,7 @@ describe('GH281 sections on the runs list', () => {
     unmount()
 
     renderWithProviders(<Sections />)
-    const hiddenLine = await screen.findByTestId('review-sections-hidden')
+    const hiddenLine = await screen.findByTestId('review-sections-hidden', {}, MOUNT)
     expect(screen.queryByTestId('review-run-section-my-prs')).not.toBeInTheDocument()
     await user.click(within(hiddenLine).getAllByTestId('review-sections-show').find((b) => b.dataset.key === 'my-prs')!)
 
