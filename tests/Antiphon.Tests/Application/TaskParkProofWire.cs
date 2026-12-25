@@ -116,7 +116,7 @@ internal sealed class TaskParkProofWire : IAsyncDisposable
         if (_app is not null) { await _app.StopAsync(); await _app.DisposeAsync(); }
         if (_runtime is not null) await _runtime.DisposeAsync();
         _lifetime.Dispose();
-        RunnerSettlementSyncTests.SyncWorld.DeleteTree(_root);
+        RunnerSyncKit.SyncWorld.DeleteTree(_root);
     }
 
     private sealed class ClientFactory(Uri address) : IHttpClientFactory

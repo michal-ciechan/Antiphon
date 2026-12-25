@@ -18,7 +18,7 @@ namespace Antiphon.Tests.TestHelpers;
 /// <summary>Real dispatcher/claim/preparer and scratch Git; only the remote transport and launch sink are fake.</summary>
 internal sealed class RefOnlyDispatchFixture : IAsyncDisposable
 {
-    public RunnerSettlementSyncTests.SyncWorld Git { get; private init; } = null!;
+    public RunnerSyncKit.SyncWorld Git { get; private init; } = null!;
     public RemoteWorkspacePreparerFixture.Rig Rig { get; private init; } = null!;
     public MutableMonitor<RefOnlyDesktopSettings> Gate { get; private init; } = null!;
     public PublicationBoundary Boundary { get; private init; } = null!;
@@ -29,14 +29,14 @@ internal sealed class RefOnlyDispatchFixture : IAsyncDisposable
     internal sealed record SharedTransport(FakeTimeProvider Clock, PhoneHomeTestHost Host,
         PhoneHomeScriptedPeer Peer, PhoneHomeLiveConnection Live);
     private static readonly Lazy<Task<SharedTransport>> Shared = new(CreateSharedAsync);
-    private static readonly Lazy<Task<RunnerSettlementSyncTests.SyncWorld>> Seed = new(CreateSeedAsync);
+    private static readonly Lazy<Task<RunnerSyncKit.SyncWorld>> Seed = new(CreateSeedAsync);
 
     internal static async Task<string> SeedOriginAsync() => (await Seed.Value).Origin;
 
-    private static async Task<RunnerSettlementSyncTests.SyncWorld> CreateSeedAsync()
+    private static async Task<RunnerSyncKit.SyncWorld> CreateSeedAsync()
     {
         using var phase = TestTiming.BeginFixturePhase("c0824-producer-seed", TestPhaseKind.FixtureSetup, "seed");
-        return await RunnerSettlementSyncTests.SyncWorld.CreateAsync(pushBranch: false);
+        return await RunnerSyncKit.SyncWorld.CreateAsync(pushBranch: false);
     }
 
     private static async Task<SharedTransport> CreateSharedAsync()
@@ -99,7 +99,7 @@ internal sealed class RefOnlyDispatchFixture : IAsyncDisposable
     public static async Task<RefOnlyDispatchFixture> CreateAsync(bool enabled = true, bool slots = false, int capacity = 1)
     {
         var seed = await Seed.Value;
-        var git = await RunnerSettlementSyncTests.SyncWorld.CreateAsync(pushBranch: false, immutableSeedOrigin: seed.Origin);
+        var git = await RunnerSyncKit.SyncWorld.CreateAsync(pushBranch: false, immutableSeedOrigin: seed.Origin);
         var monitor = new MutableMonitor<RefOnlyDesktopSettings>(new() { Enabled = enabled, Roles = "Plan" });
         var boundary = new PublicationBoundary();
         try

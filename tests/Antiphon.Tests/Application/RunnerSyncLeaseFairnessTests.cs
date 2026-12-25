@@ -12,9 +12,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
-using LeaseBusySignal = Antiphon.Tests.Application.RunnerSettlementSyncTests.LeaseBusySignal;
-using SyncWorld = Antiphon.Tests.Application.RunnerSettlementSyncTests.SyncWorld;
-using UnusedDirectory = Antiphon.Tests.Application.RunnerSettlementSyncTests.UnusedDirectory;
+using LeaseBusySignal = Antiphon.Tests.Application.RunnerSyncKit.LeaseBusySignal;
+using SyncWorld = Antiphon.Tests.Application.RunnerSyncKit.SyncWorld;
+using UnusedDirectory = Antiphon.Tests.Application.RunnerSyncKit.UnusedDirectory;
 
 namespace Antiphon.Tests.Application;
 
@@ -109,7 +109,7 @@ public sealed class RunnerSyncLeaseFairnessTests
         waiter.Since.ShouldBe(clock.GetUtcNow());
 
         clock.Advance(service.LeaseWaitSlice);
-        var result = await sync.WaitAsync(RunnerSettlementSyncTests.SliceReturnGuard);
+        var result = await sync.WaitAsync(RunnerSyncKit.SliceReturnGuard);
         result.State.ShouldBe(RemoteSettlementSyncState.Unavailable);
         result.Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseWaiting);
         waiters.Snapshot(CommonOf(world)).ShouldHaveSingleItem("a still-waiting sync keeps its place").Since.ShouldBe(waiter.Since);
@@ -141,7 +141,7 @@ public sealed class RunnerSyncLeaseFairnessTests
             var sync = service.SyncAsync(w.SyncTask, CancellationToken.None);
             (await Task.WhenAny(busy.First, sync)).ShouldBe(busy.First, row + ": the sync must meet the busy lease");
             w.Clock.Advance(service.LeaseWaitSlice);
-            var result = await sync.WaitAsync(RunnerSettlementSyncTests.SliceReturnGuard);
+            var result = await sync.WaitAsync(RunnerSyncKit.SliceReturnGuard);
             result.State.ShouldBe(RemoteSettlementSyncState.Unavailable, row);
             result.Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseWaiting, row);
         }
@@ -217,7 +217,7 @@ public sealed class RunnerSyncLeaseFairnessTests
                     break;
                 case "exhausted":
                     clock.Advance(service.SyncBudget);
-                    (await sync.WaitAsync(RunnerSettlementSyncTests.SliceReturnGuard)).Reason
+                    (await sync.WaitAsync(RunnerSyncKit.SliceReturnGuard)).Reason
                         .ShouldBe(RemoteSettlementSyncReasons.LeaseBusy, arm);
                     break;
                 case "exception":
@@ -230,13 +230,13 @@ public sealed class RunnerSyncLeaseFairnessTests
                 case "cancellation":
                     cancel.Cancel();
                     var canceled = false;
-                    try { await sync.WaitAsync(RunnerSettlementSyncTests.SliceReturnGuard); }
+                    try { await sync.WaitAsync(RunnerSyncKit.SliceReturnGuard); }
                     catch (OperationCanceledException) { canceled = true; }
                     canceled.ShouldBeTrue(arm + ": the caller's own cancellation propagates out of the wait");
                     break;
                 case "changed-eligibility":
                     clock.Advance(service.LeaseWaitSlice);
-                    (await sync.WaitAsync(RunnerSettlementSyncTests.SliceReturnGuard)).Reason
+                    (await sync.WaitAsync(RunnerSyncKit.SliceReturnGuard)).Reason
                         .ShouldBe(RemoteSettlementSyncReasons.LeaseWaiting, arm);
                     waiters.Any(common).ShouldBeTrue(arm + ": the waiting sync keeps its place for the re-hand");
                     var rehand = await Service(world, waiters, clock)
@@ -273,7 +273,7 @@ public sealed class RunnerSyncLeaseFairnessTests
                 await world.RunAsync(world.Desktop, "fetch", "--no-tags", "origin", world.FullRef);
             var result = await Service(world, waiters, clock, busy.Observe)
                 .SyncSettledAsync(world.Task, debt, CancellationToken.None)
-                .WaitAsync(RunnerSettlementSyncTests.SliceReturnGuard);
+                .WaitAsync(RunnerSyncKit.SliceReturnGuard);
             result.State.ShouldBe(RemoteSettlementSyncState.Unavailable, boundary);
             result.Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseBusy, boundary + ": a busy single attempt returns at once");
             busy.Count.ShouldBe(0, boundary + ": no wait");
@@ -317,7 +317,7 @@ public sealed class RunnerSyncLeaseFairnessTests
         (await Task.WhenAny(busy.First, sync)).ShouldBe(busy.First, "the live window refuses an ordinary sync with R released");
         w.Waiters.Snapshot(w.Common).ShouldHaveSingleItem().Purpose.ShouldBe(RepositoryLeasePurposes.WorktreeSettlement);
         w.Clock.Advance(service.SyncBudget);
-        var refused = await sync.WaitAsync(RunnerSettlementSyncTests.SliceReturnGuard);
+        var refused = await sync.WaitAsync(RunnerSyncKit.SliceReturnGuard);
         refused.State.ShouldBe(RemoteSettlementSyncState.Unavailable);
         refused.Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseBusy);
         (await w.SyncHeadAsync()).ShouldBe(w.Baseline, "no source checkout mutation under a window");
@@ -401,7 +401,7 @@ public sealed class RunnerSyncLeaseFairnessTests
             advanced += service.LeaseRetryInterval;
             await Task.WhenAny(sync, Task.Delay(50));
         }
-        return await sync.WaitAsync(RunnerSettlementSyncTests.SliceReturnGuard);
+        return await sync.WaitAsync(RunnerSyncKit.SliceReturnGuard);
     }
 
     private static AgentTaskSyncDebt DebtFor(SyncWorld world, string source)
@@ -554,7 +554,7 @@ public sealed class RunnerSyncLeaseFairnessTests
                 advanced += service.LeaseRetryInterval;
                 await Task.WhenAny(sync, Task.Delay(50));
             }
-            return await sync.WaitAsync(RunnerSettlementSyncTests.SliceReturnGuard);
+            return await sync.WaitAsync(RunnerSyncKit.SliceReturnGuard);
         }
 
         public async Task<string> SyncHeadAsync() => (await Harness.Fixture.RequiredAsync(SyncWorktree, "rev-parse", "HEAD")).Trim();
