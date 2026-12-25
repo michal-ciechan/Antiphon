@@ -560,12 +560,15 @@ internal static class LinuxProcessFacts
         }
     }
 
-    internal static bool TryWorkingSet(int pid, out long? bytes)
+    internal static bool TryWorkingSet(int pid, out long? bytes) =>
+        TryWorkingSet("/proc/" + pid.ToString() + "/statm", File.ReadAllText, out bytes);
+
+    internal static bool TryWorkingSet(string path, Func<string, string> read, out long? bytes)
     {
         bytes = null;
         try
         {
-            var text = File.ReadAllText("/proc/" + pid.ToString() + "/statm");
+            var text = read(path);
             var span = text.AsSpan().Trim();
             var first = span.IndexOf(' ');
             if (first <= 0) return false;

@@ -311,11 +311,14 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
         return new(sawSelf && complete && !Expired(), paths);
     }
 
-    private static bool Exited(string entry)
+    private static bool Exited(string entry) =>
+        ProcEntryExited(() => File.ReadAllText(Path.Combine(entry, "stat")));
+
+    internal static bool ProcEntryExited(Func<string> readStat)
     {
         try
         {
-            var stat = File.ReadAllText(Path.Combine(entry, "stat"));
+            var stat = readStat();
             var end = stat.LastIndexOf(')');
             return end >= 0 && end + 2 < stat.Length && stat[end + 2] is 'Z' or 'X' or 'x';
         }

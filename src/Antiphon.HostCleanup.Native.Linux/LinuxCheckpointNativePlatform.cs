@@ -18,7 +18,7 @@ public sealed partial class LinuxCheckpointNativePlatform : CheckpointNativePlat
     {
         // /proc starttime is a kernel generation in clock ticks since boot. Unlike
         // Process.StartTime's UTC conversion it is byte-stable across observers.
-        var stat = File.ReadAllText($"/proc/{pid}/stat");
+        var stat = LinuxProcFile.ReadAllText($"/proc/{pid}/stat");
         var endName = stat.LastIndexOf(')');
         if (endName < 0 || endName + 2 >= stat.Length)
             throw new IOException("invalid proc stat");
