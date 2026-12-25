@@ -1394,6 +1394,15 @@
       "measuredRunId": "split-batch1-1",
       "source": "measured serial test-seconds; run split-batch1-1; Antiphon.Server.HostLoad.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 1 nodes; 0.1 serial test-seconds; completed 1 of 1; not a p95."
     },
+    "Antiphon.Tests.Application.C1767ReflessOverlapTests": {
+      "nodes": 2,
+      "seconds": 2.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland",
+      "source": "measured serial test-seconds; run split-batch345-postland; Antiphon.Server.PostLandMutation.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 2.6 serial test-seconds; completed 2 of 2; not a p95."
+    },
     "Antiphon.Tests.Application.C2074IncidentCapIntentTests": {
       "nodes": 6,
       "seconds": 8,
@@ -3228,15 +3237,30 @@
     },
     "Antiphon.Tests.Application.MutationDispatchTests": {
       "nodes": 5,
-      "seconds": 30,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-51; 5 nodes; 30 serial test-seconds; completed 5 of 5 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-79052-268a29e12bfc4fa4a68aafa3cfef7b60.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 33.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland",
+      "source": "measured serial test-seconds; run split-batch345-postland; Antiphon.Server.PostLandMutation.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 5 nodes; 33.8 serial test-seconds; completed 5 of 5; not a p95."
     },
     "Antiphon.Tests.Application.MutationPipelineTests": {
       "nodes": 8,
-      "seconds": 8,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-45; 8 nodes; 8 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-129508-b349bbc3c74949fe8d104594c4958994.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 23.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland",
+      "source": "measured serial test-seconds; run split-batch345-postland; Antiphon.Server.PostLandMutation.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 8 nodes; 23.9 serial test-seconds; completed 8 of 8; not a p95."
+    },
+    "Antiphon.Tests.Application.MutationRoleContractTests": {
+      "nodes": 2,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland",
+      "source": "measured serial test-seconds; run split-batch345-postland; Antiphon.Server.PostLandMutation.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.0 serial test-seconds; completed 2 of 2; not a p95."
     },
     "Antiphon.Tests.Application.OrchestratorInstructionsRefreshTests": {
       "nodes": 50,
@@ -3498,6 +3522,24 @@
       "seconds": 1662,
       "basis": "observed-bound",
       "source": "CARD-1567: maximum available R/P diagnostic table total (minutes x 60), docs/investigations/2026-10-23-rc-5a126f6fc-qualification-groups-15-20-debug.md; denominator is committed c1410 Linux listing, not a fresh Windows full-class measurement. Complete R/P/S3 extracts remain required."
+    },
+    "Antiphon.Tests.Application.PostLandMutationDeliveryWorkerTests": {
+      "nodes": 3,
+      "seconds": 60.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland",
+      "source": "measured serial test-seconds; run split-batch345-postland; Antiphon.Server.PostLandMutation.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 3 nodes; 60.8 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Application.PostLandMutationWorkflowTests": {
+      "nodes": 19,
+      "seconds": 7.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland",
+      "source": "measured serial test-seconds; run split-batch345-postland; Antiphon.Server.PostLandMutation.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 19 nodes; 7.2 serial test-seconds; completed 19 of 19; not a p95."
     },
     "Antiphon.Tests.Application.PostLandMutationWorktreeTests": {
       "nodes": 33,

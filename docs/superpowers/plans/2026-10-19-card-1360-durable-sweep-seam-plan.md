@@ -285,4 +285,4 @@ minute each after the build. Additional runs require an actual failure or a miss
 | CP-2 | S1 | `tests/Antiphon.Tests -> bin-c1360-green/` | lost-flush-sweep | `/*/*/CompletionNoteDurableSweepTests/C1360_DurableSweepRecoversLostFlushOnIdleCaller` | V-1, V-2 | 1 executed, 1 passed, 0 failed/skipped | 1 | 8 |
 | CP-3 | S1 | CP-2 | hint-recovery | `/*/*/PostLandMutationDeliveryTests/(C699_Settlement_event_recovers_failed_publication_without_polling*)\|(C699_Backstop_waits_fifteen_minutes_between_successful_sweeps*)` | R-1 | 2 executed, 2 passed, 0 failed/skipped | 2 | 3 |
 | CP-4 | S1 | CP-2 | completion-drop-cleanup | `/*/*/WorktreeLandingCleanupRetryTests/C459_IdleReceiptRecoversLostFlush` | R-2 | 1 executed, 1 passed, 0 failed/skipped | 1 | 2 |
-| CP-5 | S1 | CP-2 | completion-drop-land | `/*/*/PostLandMutationDeliveryTests/C478_G137_LandWakeup` | R-2 | 1 executed, 1 passed, 0 failed/skipped | 1 | 3 |
+| CP-5 | S1 | `tests/Antiphon.Server.PostLandMutation.Tests -> bin-c1360-postlandmutation-cp-5/` | completion-drop-land | `/*/*/PostLandMutationDeliveryTests/C478_G137_LandWakeup` | R-2 | 1 executed, 1 passed, 0 failed/skipped | 1 | 3 |

@@ -481,7 +481,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(DispatchBaseNotificationTests*)"
         + "|(LandEvidenceWarningDeliveryTests*)"
         + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
-        + "|(PostLandMutationDeliveryTests*)|(PreDispatchFailureDeliveryTests*)"
+        + "|(PreDispatchFailureDeliveryTests*)"
         + "|(ReceiptScanDestinationIntegrationTests*)|(RunnerTaskSettlementTests*)"
         + "|(SessionRuntimeActionRoutingTests*)|(VerificationRoundDeliveryTests*)"
         + "|(WorktreeLandingCleanupRetryTests*)/*";
@@ -614,6 +614,7 @@ public sealed partial class ImpactedClassesSelectorTests
             ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(C0747QueueRowExpiryTests*)|(DataRetentionServiceTests*)/*"),
             ("tests/Antiphon.Server.Expectations.Tests", "/*/*/(ExpectationDebtTests*)/*"),
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
+            ("tests/Antiphon.Server.PostLandMutation.Tests", "/*/*/(PostLandMutationDeliveryTests*)/*"),
             ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
         ]);
