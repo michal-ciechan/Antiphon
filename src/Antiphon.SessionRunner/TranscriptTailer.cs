@@ -742,7 +742,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     /// CARD-2745. Caller must hold _gate. Parses the released entries again from the first
     /// <see cref="_parsedThrough"/> bytes of the bound file, split and numbered as
     /// <see cref="ProcessPending"/> and <see cref="EmitLine"/> did. Null unless those bytes hash to what
-    /// the loop read and give the same count, so a read never shows other entries under these numbers.
+    /// the loop read, so a read never shows other entries under these numbers.
     /// </summary>
     private List<RunnerTranscriptEvent>? ReadReleasedEntries()
     {
@@ -782,7 +782,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                 }
                 line.Write(buffer, start, read - start);
             }
-            return seq == _seq && hash.GetCurrentHash().AsSpan().SequenceEqual(_releasedHash) ? entries : null;
+            return hash.GetCurrentHash().AsSpan().SequenceEqual(_releasedHash) ? entries : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
