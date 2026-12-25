@@ -219,6 +219,42 @@ public sealed class ApiErrorRecoveryPolicyTests
         world.Recoveries.Snapshot().ShouldNotContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
     }
 
+    // CARD-0373 S4 review 2 D-1: a keep-six reminder every 15 minutes whose turn dies too must not
+    // keep a broken session alive for ever.
+    [Test]
+    public async Task Deaths_with_a_reminder_every_15_minutes_are_given_up_after_a_day()
+    {
+        await using var world = new World();
+        world.SeedStub();
+        var start = world.Clock.GetUtcNow();
+
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(23), step: TimeSpan.FromMinutes(5),
+            reminderEvery: TimeSpan.FromMinutes(15));
+        world.Recoveries.Snapshot().ShouldNotContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
+
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(25), step: TimeSpan.FromMinutes(5),
+            reminderEvery: TimeSpan.FromMinutes(15));
+        world.Recoveries.Snapshot().ShouldContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
+    }
+
+    // CARD-0373 S4 review 2 D-2: more than three hours without a death starts a new run, so a
+    // session stopped after its resumes died and prompted a day later gets its first resume.
+    [Test]
+    public async Task A_prompt_a_day_after_the_last_death_starts_a_new_run()
+    {
+        await using var world = new World();
+        world.SeedStub();
+        var start = world.Clock.GetUtcNow();
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(2));
+        world.Deliveries.Count.ShouldBeGreaterThan(1, "resumes died before the session was stopped");
+
+        world.Sessions.Edit(world.SessionId, row => row.Status = SessionStatus.Stopped);
+        world.Clock.Advance(TimeSpan.FromHours(30));
+        world.Sessions.Edit(world.SessionId, row => row.Status = SessionStatus.Running);
+        world.SeedOperatorPrompt("Back again; carry on.");
+        await AssertFirstResumeIsSentAsync(world);
+    }
+
     private static async Task AssertFirstResumeIsSentAsync(World world)
     {
         world.SeedStub();
@@ -287,12 +323,25 @@ public sealed class ApiErrorRecoveryPolicyTests
                 Kind = TranscriptKinds.TurnEnd, StopReason = "end_turn", CreatedAt = Clock.GetUtcNow().UtcDateTime,
             });
 
-        /// <summary>Sweep every ten minutes; every resume that is delivered dies again on a new stub.</summary>
-        public async Task RunOutageAsync(DateTimeOffset until)
+        private DateTimeOffset _lastReminder;
+
+        /// <summary>
+        /// Sweep every <paramref name="step"/> (ten minutes by default); every resume that is delivered
+        /// dies again on a new stub. With <paramref name="reminderEvery"/>, an automatic note arrives
+        /// that often and its turn dies too.
+        /// </summary>
+        public async Task RunOutageAsync(DateTimeOffset until, TimeSpan? step = null, TimeSpan? reminderEvery = null)
         {
             while (Clock.GetUtcNow() < until)
             {
-                Clock.Advance(TimeSpan.FromMinutes(10));
+                Clock.Advance(step ?? TimeSpan.FromMinutes(10));
+                if (reminderEvery is { } every && Clock.GetUtcNow() - _lastReminder >= every)
+                {
+                    _lastReminder = Clock.GetUtcNow();
+                    SeedOperatorPrompt("Keep-six reminder: 2 of 6 seats are idle.");
+                    SeedStub();
+                }
+
                 var before = Deliveries.Count;
                 await SweepAsync();
                 if (Deliveries.Count > before)
