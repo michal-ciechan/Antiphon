@@ -52,9 +52,9 @@ helpers with no red (`QueuedReceiptAssertions.SetWorkingAsync`, `RunnerAlarmDeli
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1464b/` | postland-delivery | `/*/*/PostLandMutationDeliveryTests/(C478_CompletionNote*)\|(C478_CompletionReplayAfterRetention*)\|(C478_G*)\|(C478_V*)\|(C699_*)` | V-1, R-1 | all listed, 0 failed | 66 | 20 |
-| CP-2 | S1 | CP-1 | checknote-handoff | `/*/*/CheckNoteDeliveryHandoffTests/(A_*)\|(An_*)\|(Automatic_*)\|(Legacy_matching*)\|(Legacy_note_receipt*)\|(Legacy_note_requires*)\|(Legacy_pointer*)\|(Legacy_suppressed*)` | V-2, R-1 | all listed, 0 failed | 15 | 6 |
-| CP-3 | S1 | CP-1 | delivery-verification | `/*/*/SessionMessageQueueDeliveryVerificationTests/*` | V-3, R-1 | all listed, 0 failed | 119 | 10 |
+| CP-1 | S1 | `tests/Antiphon.Server.PostLandMutation.Tests -> bin-c1464-postlandmutation/` | postland-delivery | `/*/*/PostLandMutationDeliveryTests/(C478_CompletionNote*)\|(C478_CompletionReplayAfterRetention*)\|(C478_G*)\|(C478_V*)\|(C699_*)` | V-1, R-1 | all listed, 0 failed | 53 | 20 |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c1464b/` | checknote-handoff | `/*/*/CheckNoteDeliveryHandoffTests/(A_*)\|(An_*)\|(Automatic_*)\|(Legacy_matching*)\|(Legacy_note_receipt*)\|(Legacy_note_requires*)\|(Legacy_pointer*)\|(Legacy_suppressed*)` | V-2, R-1 | all listed, 0 failed | 15 | 6 |
+| CP-3 | S1 | CP-2 | delivery-verification | `/*/*/SessionMessageQueueDeliveryVerificationTests/*` | V-3, R-1 | all listed, 0 failed | 119 | 10 |
 
 Amended after run `20261022-122438-fb40` at `3f94e0e4c` (full-class filters: CP-1 66/67, CP-2 17/19,
 CP-3 123/123, receipt `cleanup_refused`). Two exclusions, each with evidence:

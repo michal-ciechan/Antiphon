@@ -12,7 +12,6 @@ internal static class TestWorkerModes
     internal static IReadOnlyList<Mode> All { get; } =
     [
         new(CodexStartupDeliveryWorker.Marker, CodexStartupDeliveryWorker.RunAsync),
-        new(PostLandMutationDeliveryWorker.Marker, PostLandMutationDeliveryWorker.RunAsync),
         new(LandQueueRaceWorker.Marker, LandQueueRaceWorker.RunAsync),
         new(CheckCompactionCrashWorker.Marker, CheckCompactionCrashWorker.RunAsync),
         new(LandingRemovalCrashWorker.Marker, LandingRemovalCrashWorker.RunAsync),

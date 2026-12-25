@@ -1502,6 +1502,13 @@
       "os": "windows",
       "measuredRunId": "split-batch1-1"
     },
+    "Antiphon.Tests.Application.C1767ReflessOverlapTests": {
+      "seconds": 2.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland"
+    },
     "Antiphon.Tests.Application.C2074IncidentCapIntentTests": {
       "seconds": 8,
       "basis": "trx",
@@ -3260,18 +3267,25 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.MutationDispatchTests": {
-      "seconds": 30,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 33.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland"
     },
     "Antiphon.Tests.Application.MutationPipelineTests": {
-      "seconds": 8,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 23.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland"
+    },
+    "Antiphon.Tests.Application.MutationRoleContractTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland"
     },
     "Antiphon.Tests.Application.OrchestratorInstructionsRefreshTests": {
       "seconds": 298,
@@ -3573,6 +3587,20 @@
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.Application.PostLandMutationDeliveryWorkerTests": {
+      "seconds": 60.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland"
+    },
+    "Antiphon.Tests.Application.PostLandMutationWorkflowTests": {
+      "seconds": 7.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-postland"
     },
     "Antiphon.Tests.Application.PostLandMutationWorktreeTests": {
       "seconds": 673,
