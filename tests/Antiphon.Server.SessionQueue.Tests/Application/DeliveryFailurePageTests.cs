@@ -283,12 +283,15 @@ public class DeliveryFailurePageTests
         (await TitlesAsync(h)).ShouldBe([SessionEndedTitle(h, id)]);
     }
 
-    // D-7 control: on a live session the interrupted-row recovery still owns the same row.
+    // D-7 control: on a live session the interrupted-row recovery still owns the same row, also a
+    // human row the watchdog leaves for the next turn end.
     [Test]
-    public async Task A_typed_unsubmitted_row_on_a_live_session_stays_silent()
+    [Arguments(QueuedMessageOrigin.Delegation)]
+    [Arguments(QueuedMessageOrigin.Ui)]
+    public async Task A_typed_unsubmitted_row_on_a_live_session_stays_silent(QueuedMessageOrigin origin)
     {
         await using var h = await OpenAsync();
-        await SeedTypedAsync(h, attempts: 1, startedAgo: TimeSpan.FromMinutes(4));
+        await SeedTypedAsync(h, attempts: 1, startedAgo: TimeSpan.FromMinutes(4), origin);
 
         await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
         await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
@@ -335,10 +338,12 @@ public class DeliveryFailurePageTests
         (await TitlesAsync(h)).ShouldBeEmpty();
     }
 
-    private static Task<Guid> SeedTypedAsync(BridgeQueueHarness h, int attempts, TimeSpan startedAgo) =>
+    private static Task<Guid> SeedTypedAsync(
+        BridgeQueueHarness h, int attempts, TimeSpan startedAgo,
+        QueuedMessageOrigin origin = QueuedMessageOrigin.Delegation) =>
         h.SeedPendingMessageAsync(
             "opening brief", deliveryAttempts: attempts, status: QueuedMessageStatus.Sent,
-            origin: QueuedMessageOrigin.Delegation, createdAtUtc: h.Now - TimeSpan.FromMinutes(10),
+            origin: origin, createdAtUtc: h.Now - TimeSpan.FromMinutes(10),
             lastDeliveryStartedAt: h.Now - startedAgo);
 
     private static async Task<Guid> SeedAsync(
