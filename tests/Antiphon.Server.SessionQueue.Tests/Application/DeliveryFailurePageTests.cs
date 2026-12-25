@@ -1,0 +1,397 @@
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Application;
+
+/// <summary>
+/// CARD-2746: a missed delivery is silent only while an automatic retry of that same row is owed.
+/// Once none is owed (the last try, a crash on the last try, a session that ended with the row
+/// still queued, or a human row that nothing re-types), exactly one page goes out. The page is
+/// counted by alerts sent, never by incidents recorded.
+/// </summary>
+[Category("Integration")]
+[NotInParallel("MessageQueue")]
+public class DeliveryFailurePageTests
+{
+    private static readonly Guid LostBriefTaskId = Guid.Parse("6233c92f-0000-0000-0000-000000000000");
+
+    private static Task<BridgeQueueHarness> OpenAsync(bool alwaysOn = false, double? clockSpeed = null) =>
+        ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        {
+            AlwaysOn = alwaysOn,
+            ClockSpeed = clockSpeed,
+            ConfigureDeliveryVerification = v => v.PostFailureConfirmGraceSeconds = 0,
+        });
+
+    private static string Short(Guid id) => id.ToString("N")[..8];
+
+    private static string ParkedTitle(BridgeQueueHarness h, Guid id, string who = "BridgeQueue", string kind = "task message") =>
+        $"{who}: {kind} {Short(id)} on session {Short(h.SessionId)} parked after 3 tries. "
+        + "Send it now or delete it in the session queue.";
+
+    private static string NoRetryTitle(BridgeQueueHarness h, Guid id) =>
+        $"BridgeQueue: message {Short(id)} on session {Short(h.SessionId)} was not delivered and nothing "
+        + "retries it before the next turn end. Send it now or delete it in the session queue.";
+
+    private static string SessionEndedTitle(BridgeQueueHarness h, Guid id, string who = "BridgeQueue") =>
+        $"{who}: task message {Short(id)} was not delivered before session {Short(h.SessionId)} ended. "
+        + "It stays queued and goes out only if that session resumes; delete it there and resend it "
+        + "where it is still needed.";
+
+    // D-4: the last try alone pages, on a session that is still running. A later session end adds
+    // nothing, because the page is counted by alerts sent.
+    [Test]
+    public async Task The_last_try_on_a_running_session_pages_once()
+    {
+        await using var h = await OpenAsync();
+        var id = await SeedAsync(h, attempts: 3);
+
+        await h.Queue.HandleDeliveryFailureAsync(
+            h.SessionId, [id], DeliveryVerdict.NoTranscriptRecord, CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBe([ParkedTitle(h, id)]);
+        (await RowAsync(h, id)).Status.ShouldBe(QueuedMessageStatus.Pending);
+
+        await SetStatusAsync(h, SessionStatus.Stopped);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBe([ParkedTitle(h, id)], "one message, one page");
+    }
+
+    // D-4 control: a middle try whose retry is owed stays quiet but keeps its incident.
+    [Test]
+    public async Task A_middle_try_with_a_retry_owed_stays_silent()
+    {
+        await using var h = await OpenAsync();
+        var id = await SeedAsync(h, attempts: 2);
+
+        await h.Queue.HandleDeliveryFailureAsync(
+            h.SessionId, [id], DeliveryVerdict.NoTranscriptRecord, CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBeEmpty();
+        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(1);
+        var row = await RowAsync(h, id);
+        row.Status.ShouldBe(QueuedMessageStatus.Pending);
+        row.DeliveryAttempts.ShouldBe(2);
+    }
+
+    // D-1: a human row on a session that is not always-on is never re-typed by the watchdog
+    // (CARD-0003), so its first miss is already the last chance an automatic retry had.
+    [Test]
+    public async Task A_human_row_that_nothing_retypes_pages_on_its_first_miss()
+    {
+        await using var h = await OpenAsync();
+        var id = await SeedAsync(h, attempts: 1, origin: QueuedMessageOrigin.Ui);
+
+        await h.Queue.HandleDeliveryFailureAsync(
+            h.SessionId, [id], DeliveryVerdict.NoTranscriptRecord, CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBe([NoRetryTitle(h, id)]);
+    }
+
+    // D-1 control: on an always-on session the watchdog owes the same row a retry.
+    [Test]
+    public async Task A_human_row_on_an_always_on_session_stays_silent_on_its_first_miss()
+    {
+        await using var h = await OpenAsync(alwaysOn: true);
+        var id = await SeedAsync(h, attempts: 1, origin: QueuedMessageOrigin.Ui);
+
+        await h.Queue.HandleDeliveryFailureAsync(
+            h.SessionId, [id], DeliveryVerdict.NoTranscriptRecord, CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBeEmpty();
+    }
+
+    // D-2 (task f845890f): a refunded pre-first-turn miss records a quiet incident. When the
+    // session then ends before the retry, that incident must not stand in for the page.
+    [Test]
+    public async Task A_refunded_miss_whose_session_ends_pages_once()
+    {
+        await using var h = await OpenAsync();
+        var id = await h.SeedPendingMessageAsync(
+            "opening brief", deliveryAttempts: 1, status: QueuedMessageStatus.Sent,
+            origin: QueuedMessageOrigin.Delegation, createdAtUtc: h.Now - TimeSpan.FromMinutes(1),
+            lastDeliveryStartedAt: h.Now);
+
+        await h.Queue.HandleDeliveryFailureAsync(
+            h.SessionId, [id], DeliveryVerdict.NoComposerEvidence, CancellationToken.None);
+
+        (await RowAsync(h, id)).DeliveryAttempts.ShouldBe(0, "the pre-first-turn shape refunds the attempt");
+        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(1);
+        (await TitlesAsync(h)).ShouldBeEmpty();
+
+        await SetStatusAsync(h, SessionStatus.Stopped);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBe([SessionEndedTitle(h, id)]);
+    }
+
+    // D-3: a crash between the third charge and its failure handler leaves the row Sent at the
+    // cap. Recovery parks it without a verdict; the watchdog pages it once.
+    [Test]
+    public async Task A_crash_on_the_last_try_parks_and_pages_once()
+    {
+        await using var h = await OpenAsync();
+        const string body = "brief typed before the crash";
+        var baseline = await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        var id = await h.SeedPendingMessageAsync(
+            body, deliveryAttempts: 3, baselineSequence: baseline, status: QueuedMessageStatus.Sent,
+            origin: QueuedMessageOrigin.Delegation, lastDeliveryStartedAt: h.Now - TimeSpan.FromMinutes(4));
+        h.Adapter.PrimeComposer(body);
+
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+        var row = await RowAsync(h, id);
+        row.Status.ShouldBe(QueuedMessageStatus.Pending);
+        row.DeliveryVerdict.ShouldBeNull();
+
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBe([ParkedTitle(h, id)]);
+    }
+
+    // D-4: the last try spent by a real flush (type, swallowed Enter, verdict, park) pages once.
+    [Test]
+    public async Task A_real_flush_that_spends_the_last_try_pages_once()
+    {
+        await using var h = await OpenAsync(clockSpeed: 5);
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        var id = await h.SeedPendingMessageAsync(
+            "a brief on its last try", deliveryAttempts: 2, origin: QueuedMessageOrigin.Delegation);
+        h.Adapter.SwallowSubmits = 99;
+
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+
+        var row = await RowAsync(h, id);
+        row.DeliveryAttempts.ShouldBe(3);
+        row.Status.ShouldBe(QueuedMessageStatus.Pending);
+        (await TitlesAsync(h)).ShouldBe([ParkedTitle(h, id)]);
+    }
+
+    // D-5: a transport failure returns the row to the queue with its retry owed. It records the
+    // incident and does not page.
+    [Test]
+    public async Task A_transport_failure_with_a_retry_owed_does_not_page()
+    {
+        await using var h = await OpenAsync();
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        var id = await h.SeedPendingMessageAsync("a brief", origin: QueuedMessageOrigin.Delegation);
+        h.Adapter.ThrowOnSend = new InvalidOperationException("runner refused the write");
+
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+
+        var row = await RowAsync(h, id);
+        row.Status.ShouldBe(QueuedMessageStatus.Pending);
+        row.DeliveryAttempts.ShouldBe(1);
+        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryTransportFailed)).ShouldBe(1);
+        (await TitlesAsync(h)).ShouldBeEmpty();
+    }
+
+    // An always-on agent whose session failed is revived by the supervisor, which then retries
+    // the row. Once that agent is stopped, nothing will, and the row pages.
+    [Test]
+    public async Task An_ended_session_pages_only_when_no_supervisor_revives_it()
+    {
+        await using var h = await OpenAsync(alwaysOn: true);
+        var id = await h.SeedPendingMessageAsync(
+            "a brief", deliveryAttempts: 1, origin: QueuedMessageOrigin.Delegation,
+            deliveryVerdict: DeliveryVerdict.NoTranscriptRecord);
+        await SetStatusAsync(h, SessionStatus.Failed);
+        await SetAgentStatusAsync(h, AgentStatus.Running);
+
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        (await TitlesAsync(h)).ShouldBeEmpty();
+
+        await SetAgentStatusAsync(h, AgentStatus.Stopped);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        (await TitlesAsync(h)).ShouldBe([SessionEndedTitle(h, id)]);
+    }
+
+    [Test]
+    public async Task A_compact_on_a_stopping_session_is_canceled_and_silent()
+    {
+        await using var h = await OpenAsync();
+        await SetStatusAsync(h, SessionStatus.Stopping);
+
+        await h.Queue.EnqueueAsync(
+            h.SessionId, ContextCompactionService.CompactTriggerBody,
+            MessageSendMode.WhenIdle, CancellationToken.None, QueuedMessageOrigin.Supervision);
+
+        await using var db = h.CreateObserverContext();
+        var row = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == h.SessionId);
+        row.Status.ShouldBe(QueuedMessageStatus.Canceled);
+        row.CanceledAt.ShouldNotBeNull();
+        h.Adapter.SubmittedBodies.ShouldBeEmpty();
+        (await db.Alerts.AnyAsync(a => a.SessionId == h.SessionId)).ShouldBeFalse();
+        (await db.AgentIncidents.AnyAsync(i => i.SessionId == h.SessionId)).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task A_lost_brief_without_its_agent_row_pages_with_its_task()
+    {
+        await using var h = await OpenAsync();
+        var id = await SeedAsync(h, attempts: 1, sourceTaskId: LostBriefTaskId);
+        await SetStatusAsync(h, SessionStatus.Stopped);
+        await using (var db = h.CreateObserverContext())
+        {
+            await db.AgentSupervisionStates.Where(s => s.AgentId == h.AgentId).ExecuteDeleteAsync();
+            await db.Agents.Where(a => a.Id == h.AgentId).ExecuteDeleteAsync();
+        }
+
+        await h.Queue.HandleDeliveryFailureAsync(
+            h.SessionId, [id], DeliveryVerdict.NoTranscriptRecord, CancellationToken.None);
+
+        try
+        {
+            await using var db = h.CreateObserverContext();
+            var incident = await db.AgentIncidents.SingleAsync(i =>
+                i.SessionId == h.SessionId && i.Kind == AgentIncidentKind.DeliveryVerificationFailed);
+            incident.AgentId.ShouldBeNull();
+            (await TitlesAsync(h)).ShouldBe([SessionEndedTitle(h, id, who: "task 6233c92f")]);
+        }
+        finally
+        {
+            await using var cleanup = h.CreateObserverContext();
+            await cleanup.Alerts.Where(a => a.SessionId == h.SessionId).ExecuteDeleteAsync();
+            await cleanup.AgentIncidents.Where(i => i.SessionId == h.SessionId && i.AgentId == null)
+                .ExecuteDeleteAsync();
+        }
+    }
+
+    // D-7 (task f845890f): a brief typed and never submitted stays Sent with no verdict. Once its
+    // session has ended and nothing revives it, no recovery will ever settle it, so it pages once.
+    [Test]
+    [Arguments(1)]
+    [Arguments(3)]
+    public async Task A_typed_unsubmitted_row_whose_session_ended_pages_once(int attempts)
+    {
+        await using var h = await OpenAsync();
+        var id = await SeedTypedAsync(h, attempts, startedAgo: TimeSpan.FromMinutes(4));
+        await SetStatusAsync(h, SessionStatus.Stopped);
+
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBe([SessionEndedTitle(h, id)]);
+    }
+
+    // D-7 control: on a live session the interrupted-row recovery still owns the same row, also a
+    // human row the watchdog leaves for the next turn end.
+    [Test]
+    [Arguments(QueuedMessageOrigin.Delegation)]
+    [Arguments(QueuedMessageOrigin.Ui)]
+    public async Task A_typed_unsubmitted_row_on_a_live_session_stays_silent(QueuedMessageOrigin origin)
+    {
+        await using var h = await OpenAsync();
+        await SeedTypedAsync(h, attempts: 1, startedAgo: TimeSpan.FromMinutes(4), origin);
+
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBeEmpty();
+    }
+
+    // D-7 control: a row being typed right now has not had its confirm deadline yet.
+    [Test]
+    public async Task A_row_being_typed_now_on_an_ended_session_stays_silent()
+    {
+        await using var h = await OpenAsync();
+        await SeedTypedAsync(h, attempts: 1, startedAgo: TimeSpan.FromSeconds(5));
+        await SetStatusAsync(h, SessionStatus.Stopped);
+
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBeEmpty();
+    }
+
+    // D-7 control: a row whose UserPrompt arrives late is confirmed before the session ends and
+    // never pages.
+    [Test]
+    public async Task A_typed_row_confirmed_late_before_the_tick_stays_silent()
+    {
+        await using var h = await OpenAsync();
+        const string body = "brief whose prompt arrived late";
+        var baseline = await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        var id = await h.SeedPendingMessageAsync(
+            body, deliveryAttempts: 1, baselineSequence: baseline, status: QueuedMessageStatus.Sent,
+            origin: QueuedMessageOrigin.Delegation, lastDeliveryStartedAt: h.Now - TimeSpan.FromMinutes(4));
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body);
+        // The turn the prompt started has to end, or the flush defers on the working rule.
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+        (await RowAsync(h, id)).DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+
+        await SetStatusAsync(h, SessionStatus.Stopped);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBeEmpty();
+    }
+
+    private static Task<Guid> SeedTypedAsync(
+        BridgeQueueHarness h, int attempts, TimeSpan startedAgo,
+        QueuedMessageOrigin origin = QueuedMessageOrigin.Delegation) =>
+        h.SeedPendingMessageAsync(
+            "opening brief", deliveryAttempts: attempts, status: QueuedMessageStatus.Sent,
+            origin: origin, createdAtUtc: h.Now - TimeSpan.FromMinutes(10),
+            lastDeliveryStartedAt: h.Now - startedAgo);
+
+    private static async Task<Guid> SeedAsync(
+        BridgeQueueHarness h, int attempts, QueuedMessageOrigin origin = QueuedMessageOrigin.Delegation,
+        Guid? sourceTaskId = null)
+    {
+        var id = await h.SeedPendingMessageAsync(
+            "opening brief", deliveryAttempts: attempts, status: QueuedMessageStatus.Sent, origin: origin);
+        if (sourceTaskId is Guid taskId)
+        {
+            await using var db = h.CreateObserverContext();
+            await db.SessionQueuedMessages.Where(m => m.Id == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.SourceTaskId, taskId));
+        }
+
+        return id;
+    }
+
+    private static async Task<List<string>> TitlesAsync(BridgeQueueHarness h)
+    {
+        await using var db = h.CreateObserverContext();
+        return await db.Alerts.Where(a => a.SessionId == h.SessionId)
+            .OrderBy(a => a.CreatedAt).Select(a => a.Title).ToListAsync();
+    }
+
+    private static async Task<int> IncidentCountAsync(BridgeQueueHarness h, AgentIncidentKind kind)
+    {
+        await using var db = h.CreateObserverContext();
+        return await db.AgentIncidents.CountAsync(i => i.SessionId == h.SessionId && i.Kind == kind);
+    }
+
+    private static async Task<SessionQueuedMessage> RowAsync(BridgeQueueHarness h, Guid id)
+    {
+        await using var db = h.CreateObserverContext();
+        return await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == id);
+    }
+
+    private static async Task SetStatusAsync(BridgeQueueHarness h, SessionStatus status)
+    {
+        await using var db = h.CreateObserverContext();
+        await db.AgentSessions.Where(s => s.Id == h.SessionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, status));
+    }
+
+    private static async Task SetAgentStatusAsync(BridgeQueueHarness h, AgentStatus status)
+    {
+        await using var db = h.CreateObserverContext();
+        await db.Agents.Where(a => a.Id == h.AgentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, status));
+    }
+}

@@ -97,12 +97,22 @@ internal static class QueueAttention
     /// </summary>
     public static Expression<Func<SessionQueuedMessage, bool>> MachineOriginNeedsAttention(
         int maxAttempts, DateTime strandedCutoff, DateTime ageFloor, DateTime windowFloor) =>
-        And(m => m.Origin == QueuedMessageOrigin.Delegation
-                || m.Origin == QueuedMessageOrigin.Supervision
-                || m.Origin == QueuedMessageOrigin.Mention
-                || (m.Origin == QueuedMessageOrigin.System && m.RuntimeActionKey != null
-                    && m.RuntimeActionKey.StartsWith(StandingResumeNote.KeyPrefix)),
-            NeedsAttention(maxAttempts, strandedCutoff, ageFloor, windowFloor));
+        And(MachineOrigin, NeedsAttention(maxAttempts, strandedCutoff, ageFloor, windowFloor));
+
+    /// <summary>
+    /// Rows the watchdog re-types on any session: delegation and supervision briefs, mentions and
+    /// standing resume notes. Every other row is re-typed automatically only on an always-on session.
+    /// </summary>
+    public static readonly Expression<Func<SessionQueuedMessage, bool>> MachineOrigin =
+        m => m.Origin == QueuedMessageOrigin.Delegation
+            || m.Origin == QueuedMessageOrigin.Supervision
+            || m.Origin == QueuedMessageOrigin.Mention
+            || (m.Origin == QueuedMessageOrigin.System && m.RuntimeActionKey != null
+                && m.RuntimeActionKey.StartsWith(StandingResumeNote.KeyPrefix));
+
+    private static readonly Func<SessionQueuedMessage, bool> MachineOriginCompiled = MachineOrigin.Compile();
+
+    public static bool IsMachineOrigin(SessionQueuedMessage message) => MachineOriginCompiled(message);
 
     private static Expression<Func<T, bool>> Or<T>(
         Expression<Func<T, bool>> left, Expression<Func<T, bool>> right) =>
