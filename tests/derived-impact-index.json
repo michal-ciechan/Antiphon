@@ -26611,9 +26611,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "CheckpointRecoveryWindowsTests",
         "CheckpointScriptedBuildFidelityTests",
@@ -26644,6 +26644,7 @@
         "EvidenceFolderGitContractTests",
         "EvidenceFolderTests",
         "PlanCoverageHandleTests",
+        "ProcStatVanishedReadTests",
         "ProcessSpawnLimitTests",
         "SafeDeleteProcessBoundaryTests",
         "SafeDeleteTrackedPathDifferentialTests",
@@ -55289,6 +55290,24 @@
       ]
     },
     {
+      "path": "src/Antiphon.HostCleanup.Native.Linux/LinuxCheckpointNativePlatform.Anchored.cs",
+      "classes": [
+        "ProcStatVanishedReadTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.HostCleanup.Native.Linux/LinuxCheckpointNativePlatform.OwnedTree.cs",
+      "classes": [
+        "ProcStatVanishedReadTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.HostCleanup.Native.Linux/LinuxCheckpointNativePlatform.cs",
+      "classes": [
+        "ProcStatVanishedReadTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.HostCleanup.Native/ICheckpointCleanupIo.cs",
       "classes": [
         "AnchoredPathDeleteWitnessTests",
@@ -58446,7 +58465,8 @@
         "C1514HostLoadSpoolTests",
         "C1514SamplerTickCpuTests",
         "HostStatsSamplerTests",
-        "HostTopConsumerTests"
+        "HostTopConsumerTests",
+        "LinuxProcFileTests"
       ]
     },
     {
@@ -59423,7 +59443,8 @@
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
         "C2682PendingSlotReleaseTests",
-        "C2682WarmRetentionTests"
+        "C2682WarmRetentionTests",
+        "LinuxProcFileTests"
       ]
     },
     {
@@ -70056,6 +70077,15 @@
         "CliLauncherTests",
         "LandNonCodeSkipTests",
         "LiveLaneProjectIsolationTests"
+      ]
+    },
+    {
+      "path": "tests/Shared/DeclaredTestNames.cs",
+      "classes": [
+        "DeclaredTestNamesTests",
+        "GitInProcessAssemblyTests",
+        "ResilienceAssemblyTests",
+        "ServerGitAssemblyTests"
       ]
     },
     {
