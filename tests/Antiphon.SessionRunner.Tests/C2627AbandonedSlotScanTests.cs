@@ -91,7 +91,8 @@ public sealed class C2627AbandonedSlotScanTests
         var scans = new AbandonedScan();
         var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
         var abandoned = await InterruptLease(scratch, pool, ct);
-        scans.Queue.Enqueue(new HolderScan(false, [new WorkspaceSlotHolder(4242, "claude", "cwd")]));
+        // CARD-2688: a holder that is gone is rechecked, so the named holder is this live process.
+        scans.Queue.Enqueue(new HolderScan(false, [new WorkspaceSlotHolder(Environment.ProcessId, "claude", "cwd")]));
 
         await pool.RecoverForMirrorAsync(TaskB, ct);
         scans.Default = new HolderScan(true, []);
@@ -101,7 +102,7 @@ public sealed class C2627AbandonedSlotScanTests
         var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         entry.Path.ShouldBe(abandoned);
         entry.IsOpen.ShouldBeTrue();
-        entry.Error.ShouldContain("pid=4242");
+        entry.Error.ShouldContain("pid=" + Environment.ProcessId);
         entry.Outcome.ShouldBeNull();
         Directory.Exists(abandoned).ShouldBeTrue();
         scans.UnlinkScans.ShouldBe(0);
