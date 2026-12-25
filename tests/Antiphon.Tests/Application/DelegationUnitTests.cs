@@ -219,6 +219,126 @@ public class DelegationWorkspaceBoundaryTests
         }
     }
 
+    // ---- CARD-0440: registered project paths as roots -------------------------------------
+
+    [Test]
+    public async Task C0440_a_registered_project_path_admits_a_directory_inside_it()
+    {
+        var resolver = new DelegationWorkspaceResolver(NullLoggerFor<DelegationWorkspaceResolver>());
+        var parent = Directory.CreateTempSubdirectory("antiphon-parent");
+        var project = Directory.CreateTempSubdirectory("antiphon-project");
+        var inside = Directory.CreateDirectory(Path.Combine(project.FullName, "src"));
+        try
+        {
+            var resolved = await resolver.ResolveAsync(
+                inside.FullName, parent.FullName, [], CancellationToken.None, [project.FullName]);
+
+            resolved.WorkingDirectory.ShouldBe(inside.FullName);
+        }
+        finally
+        {
+            parent.Delete(true);
+            project.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task C0440_a_project_path_does_not_admit_a_name_prefix_sibling_or_a_traversal()
+    {
+        var resolver = new DelegationWorkspaceResolver(NullLoggerFor<DelegationWorkspaceResolver>());
+        var outer = Directory.CreateTempSubdirectory("antiphon-outer");
+        var project = Directory.CreateDirectory(Path.Combine(outer.FullName, "repo"));
+        var sibling = Directory.CreateDirectory(Path.Combine(outer.FullName, "repo-evil"));
+        try
+        {
+            foreach (var target in new[] { sibling.FullName, Path.Combine(project.FullName, "..", "repo-evil") })
+            {
+                var ex = await Should.ThrowAsync<DelegationWorkspaceResolver.RejectedException>(
+                    () => resolver.ResolveAsync(target, string.Empty, [], CancellationToken.None, [project.FullName]));
+                ex.Message.ShouldContain("outside the allowed roots");
+            }
+        }
+        finally
+        {
+            outer.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task C0440_a_link_inside_a_project_path_does_not_lead_out_of_it()
+    {
+        var resolver = new DelegationWorkspaceResolver(NullLoggerFor<DelegationWorkspaceResolver>());
+        var project = Directory.CreateTempSubdirectory("antiphon-project");
+        var elsewhere = Directory.CreateTempSubdirectory("antiphon-elsewhere");
+        Directory.CreateDirectory(Path.Combine(elsewhere.FullName, "deeper"));
+        var link = Path.Combine(project.FullName, "escape");
+        try
+        {
+            try { Directory.CreateSymbolicLink(link, elsewhere.FullName); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                Skip.Test("this account cannot create a directory link: " + ex.Message);
+            }
+
+            foreach (var target in new[] { link, Path.Combine(link, "deeper") })
+            {
+                var ex = await Should.ThrowAsync<DelegationWorkspaceResolver.RejectedException>(
+                    () => resolver.ResolveAsync(target, string.Empty, [], CancellationToken.None, [project.FullName]));
+                ex.Message.ShouldContain("outside the allowed roots");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(link)) Directory.Delete(link);
+            project.Delete(true);
+            elsewhere.Delete(true);
+        }
+    }
+
+    [Test]
+    public void C0440_an_empty_relative_or_missing_project_path_adds_nothing()
+    {
+        var project = Directory.CreateTempSubdirectory("antiphon-project");
+        try
+        {
+            var relative = Path.GetRelativePath(Environment.CurrentDirectory, project.FullName);
+            var missing = Path.Combine(project.FullName, "no-such-dir");
+
+            DelegationWorkspaceResolver.UsableProjectRoots(["", "   ", relative, missing, project.FullName])
+                .ShouldBe([project.FullName]);
+            DelegationWorkspaceResolver.UsableProjectRoots(null).ShouldBeEmpty();
+        }
+        finally
+        {
+            project.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task C0440_the_refusal_names_both_ways_to_allow_a_folder_unless_the_caller_gets_no_project_paths()
+    {
+        var resolver = new DelegationWorkspaceResolver(NullLoggerFor<DelegationWorkspaceResolver>());
+        var parent = Directory.CreateTempSubdirectory("antiphon-parent");
+        var stranger = Directory.CreateTempSubdirectory("antiphon-stranger");
+        try
+        {
+            var eligible = await Should.ThrowAsync<DelegationWorkspaceResolver.RejectedException>(
+                () => resolver.ResolveAsync(stranger.FullName, parent.FullName, [], CancellationToken.None, []));
+            eligible.Message.ShouldContain("Delegation:AllowedRoots");
+            eligible.Message.ShouldContain("register an unarchived project whose local repository path contains it");
+
+            var capability = await Should.ThrowAsync<DelegationWorkspaceResolver.RejectedException>(
+                () => resolver.ResolveAsync(stranger.FullName, parent.FullName, [], CancellationToken.None, null));
+            capability.Message.ShouldContain("Delegation:AllowedRoots");
+            capability.Message.ShouldNotContain("register");
+        }
+        finally
+        {
+            parent.Delete(true);
+            stranger.Delete(true);
+        }
+    }
+
     internal static Microsoft.Extensions.Logging.ILogger<T> NullLoggerFor<T>() =>
         Microsoft.Extensions.Logging.Abstractions.NullLogger<T>.Instance;
 }
