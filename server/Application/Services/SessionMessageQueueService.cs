@@ -2382,6 +2382,13 @@ public sealed partial class SessionMessageQueueService
             : message.LastDeliveryStartedAt is { } started
                 && SessionGeneration.Compare(currentGeneration, started) > 0;
 
+    // CARD-2742: a row whose body may stand in the composer. A charged attempt was typed, and so
+    // was a Claude attempt that CARD-0103 refunded after its body went out (the refund keeps
+    // LastDeliveryStartedAt; a pre-byte refund clears it). Codex and Grok keep the charged rule.
+    private static bool WasTyped(SessionQueuedMessage message, AgentKind kind) =>
+        message.DeliveryAttempts > 0
+        || (kind == AgentKind.ClaudeCode && message.LastDeliveryStartedAt is not null);
+
     // True when a Pending row that this flush is NOT going to deliver may still be holding the
     // composer: it was typed at least once, its typing belongs to the CURRENT generation, and the
     // CARD-0650 composer reading says the box is not clear. That is the same reading Enter-only
@@ -2624,6 +2631,18 @@ public sealed partial class SessionMessageQueueService
         {
             if (flushWithhold.ChargeAttempt)
                 await ChargeDurableWithholdAsync(store, sessionId, flushWithhold.Text, ct);
+            // CARD-2742: a typed, unconfirmed row held here past the transcript deadline gets the
+            // same one-per-attempt Error as a composerless kind. No write, no charge, no kill.
+            // The transcript is asked first: a row it confirms is delivered, not stuck.
+            if (await LoadInterruptedSentRunAsync(store, sessionId, ct) is { Count: > 0 } held)
+            {
+                await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+                var heldLate = await LateConfirmAttemptedMessagesAsync(store, sessionId, held, ct);
+                lateConfirmed?.Record(heldLate);
+                var stuck = held.Where(m => m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null).ToList();
+                if (stuck.Count > 0)
+                    await RecordUnknownInputAttentionAsync(sessionId, stuck, ct, flushWithhold.Text);
+            }
             return TemporaryBlock();
         }
 
@@ -2997,8 +3016,9 @@ public sealed partial class SessionMessageQueueService
         if (await RecoverPointerAsync(store, sessionId, run, ceilings, sessionKind, ct) is { } pointerRecovery)
             return pointerRecovery;
 
-        if (run.Any(m => m.DeliveryAttempts > 0)
-            && run.Where(m => m.DeliveryAttempts > 0)
+        // CARD-2742: a refunded attempt is still a typed attempt, so the composer is read first.
+        if (run.Any(m => WasTyped(m, sessionKind))
+            && run.Where(m => WasTyped(m, sessionKind))
                 .All(m => !DeliveryGenerationChanged(m, sessionGeneration)))
         {
             var retryReading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(head.Id, body)], ct);
@@ -3614,7 +3634,7 @@ public sealed partial class SessionMessageQueueService
     }
 
     private async Task RecordUnknownInputAttentionAsync(
-        Guid sessionId, IReadOnlyList<SessionQueuedMessage> remaining, CancellationToken ct)
+        Guid sessionId, IReadOnlyList<SessionQueuedMessage> remaining, CancellationToken ct, string? heldBy = null)
     {
         var started = remaining.Min(m => m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt);
         if (UtcNow() - started < InterruptedAttemptAge) return;
@@ -3629,9 +3649,13 @@ public sealed partial class SessionMessageQueueService
             var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, sessionId, ct);
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
                 owner, sessionId, AgentIncidentKind.DeliveryTransportFailed, AlertSeverity.Error,
-                "Input delivery is still unknown after the transcript confirmation deadline; "
-                + "orchestrator decision required. The attempt is held for a complete UserPrompt "
-                + "or explicit recovery. No automatic Enter, retype, or process stop is authorized.",
+                heldBy is null
+                    ? "Input delivery is still unknown after the transcript confirmation deadline; "
+                        + "orchestrator decision required. The attempt is held for a complete UserPrompt "
+                        + "or explicit recovery. No automatic Enter, retype, or process stop is authorized."
+                    : $"Typed input is still unconfirmed after the transcript deadline: the screen reads '{heldBy}', "
+                        + "so Enter is withheld. Recovery presses Enter only, never retypes, once the composer "
+                        + "reads again. Orchestrator decision required.",
                 failureReason: reason, ct: ct);
             await store.SaveAsync(ct);
             if (owner is Guid agentId)
@@ -4631,13 +4655,17 @@ public sealed partial class SessionMessageQueueService
                 sessionId, ex.Reason);
             return new DeliveryOutcome(DeliveryVerdict.NoComposerEvidence, ex.Reason, SubmitWithheld: true);
         }
-        catch (ProviderDialogInputRefusedException)
+        catch (ProviderDialogInputRefusedException ex)
         {
+            _logger.LogWarning(
+                "Submit Enter for session {SessionId} was refused ({Reason}) after the body was typed; "
+                + "the next pass reads the composer before any re-type",
+                sessionId, ex.Reason);
             // A refused first Enter, and a confirm-loop re-Enter whose sequence has not
             // moved past the pre-Enter baseline, can still leave the body unsubmitted.
             // A StaleObservation re-Enter after that sequence moved stays in the confirm
             // loop and does not reach here. The body has custody even when the refused
-            // write wrote zero bytes. Never refund, Esc or retype it.
+            // write wrote zero bytes. Never Esc or retype it; a refund keeps it a typed attempt (CARD-2742).
             return DeliveryOutcome.Of(DeliveryVerdict.NoComposerEvidence);
         }
         catch (Exception ex) when (IsPreBodyPhoneHomeUnavailable(ex))
@@ -4791,6 +4819,12 @@ public sealed partial class SessionMessageQueueService
                         }
                     }
                 }
+            }
+            else if (!observable && kind == AgentKind.ClaudeCode)
+            {
+                // CARD-2742 S3: without a transcript, a redraw is a submit only once the box no longer
+                // holds the draft. Recomputed every poll (no latch); an unreadable box keeps the advance rule.
+                sawPositiveSubmit = sawSequenceAdvance && await ClaudeBoxHoldsDraftAsync(sessionId, ct) != true;
             }
             else if (!sawPositiveSubmit)
             {
@@ -5646,10 +5680,10 @@ public sealed partial class SessionMessageQueueService
                 // charged, because only an OBSERVED verdict can reach here — and the counter stays
                 // the honest thing every DeliveryAttempts < MaxAttempts predicate reads.
                 //
-                // Why it is safe on this verdict and no other: NoComposerEvidence means the body
-                // never rendered, so the submitting Enter was withheld and nothing can have been
-                // submitted. Why it is right: a session with zero transcript rows at type time has
-                // not taken a single turn yet, and a Claude TUI that is painted but not yet draining
+                // Why it is safe on this verdict and no other: NoComposerEvidence means nothing was
+                // submitted, though the body may have rendered; the next pass reads the composer
+                // before any re-type (CARD-2742). Why it is right: a session with zero transcript
+                // rows at type time has not taken a single turn yet, and a Claude TUI that is painted but not yet draining
                 // stdin was measured deaf for 48-200 seconds (2026-08-20) — long enough to spend all
                 // three attempts on a session that is perfectly healthy and merely still waking.
                 // A session that DID start working and then stalled has a non-null baseline and is

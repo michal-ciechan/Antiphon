@@ -4,3 +4,9 @@ Antiphon.Tests.Application.SessionMessageQueueDeliveryVerificationTests
 Antiphon.Tests.Application.SessionMessageQueueWedgedHeadTests
 # CARD-2488: first BridgeQueue harness starts/migrates PostgreSQL; seven real-timer delivery passes, class 37.8s on server2 at 425e72bd9.
 Antiphon.Tests.Application.SessionMessageQueueUnreadableDialogTests
+# CARD-2742 S0: first BridgeQueue harness starts PostgreSQL; four delivery passes, class 16.9s measured on server2 at d8b2b5265.
+Antiphon.Tests.Application.C2742RefundedTypingTests
+# CARD-2742 S2: first BridgeQueue harness starts PostgreSQL; five held flushes, class 11.9s measured on server2 at bae3621a4.
+Antiphon.Tests.Application.C2742UnconfirmedTypingAlarmTests
+# CARD-2742 S3: first BridgeQueue harness starts PostgreSQL; scaled-clock confirm windows (3s real each), class 37.4s measured on server2 at 00ff363a8.
+Antiphon.Tests.Application.C2742SwallowedEnterTests

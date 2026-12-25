@@ -274,6 +274,14 @@ public sealed partial class SessionMessageQueueService
     private static bool ComposerStillHoldsTypedBody(TypedComposerFinding finding) =>
         finding is TypedComposerFinding.BoxOccupied or TypedComposerFinding.HeadOccupied;
 
+    // CARD-2742 S3: true when Claude's box is readable and not empty, false when readable and
+    // empty, null with no snapshot or no readable box.
+    private async Task<bool?> ClaudeBoxHoldsDraftAsync(Guid sessionId, CancellationToken ct) =>
+        await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snapshot
+        && TryReadComposerRegion(AgentKind.ClaudeCode, snapshot.RenderedScreen, out var composer)
+            ? !ClaudeScreen.ComposerContentIsEmpty(composer)
+            : null;
+
     // Shared CARD-0650 screen judgement: Claude's box must read empty twice; a hidden or
     // unreadable box holds even when a collapsed paste has no visible body head.
     private async Task<bool> TypedBodiesBlockComposerAsync(
