@@ -66912,6 +66912,7 @@
       "path": "tests/Antiphon.Tests/Scripts/QualificationEtaTests.cs",
       "classes": [
         "OperatorStatusTests",
+        "QualificationHistoryTests",
         "WatchQualTests"
       ]
     },
