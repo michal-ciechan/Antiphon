@@ -21291,18 +21291,16 @@
     },
     {
       "path": "server/Infrastructure/Security/OperatorTokenFile.cs",
-      "classes": 30,
+      "classes": 29,
       "reason": "cap",
-      "owed": 5,
+      "owed": 4,
       "first": [
-        "C2531HeldSyncDebtTests",
         "LiveStartupIntegrationTests",
         "PermissionWaitTests",
         "PhoneHomeConnectionTests",
         "SessionQueueAbandonTests"
       ],
       "owedClasses": [
-        "C2531HeldSyncDebtTests",
         "LiveStartupIntegrationTests",
         "PermissionWaitTests",
         "PhoneHomeConnectionTests",
@@ -21664,9 +21662,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PhoneHomeContracts.cs",
-      "classes": 148,
+      "classes": 147,
       "reason": "cap",
-      "owed": 123,
+      "owed": 122,
       "first": [
         "C1677RetentionDispatchTests",
         "DefaultRunnerPinTests",
@@ -21705,7 +21703,6 @@
         "C1964RecoveryPumpStallTests",
         "C2126HeartbeatHostStatsTests",
         "C2126PhoneHomeHostStatsTests",
-        "C2140DesktopWorkspaceSlotRouteTests",
         "C2440WorkspacePoolVisibilityTests",
         "C2541QuarantineAutoReleaseTests",
         "C2549TerminalLeaseReleaseTests",
@@ -21966,16 +21963,14 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/RunnerPlatformWire.cs",
-      "classes": 28,
+      "classes": 27,
       "reason": "cap",
-      "owed": 3,
+      "owed": 2,
       "first": [
-        "SessionRunnerCatalogueUnitTests",
         "TaskPlatformPlacementTests",
         "WindowsGrokRoutingPolicyTests"
       ],
       "owedClasses": [
-        "SessionRunnerCatalogueUnitTests",
         "TaskPlatformPlacementTests",
         "WindowsGrokRoutingPolicyTests"
       ]
@@ -22093,9 +22088,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 545,
+      "classes": 544,
       "reason": "cap",
-      "owed": 520,
+      "owed": 519,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -22189,7 +22184,6 @@
         "C2126HeartbeatHostStatsTests",
         "C2126HostStatsSampleTests",
         "C2126PhoneHomeHostStatsTests",
-        "C2140DesktopWorkspaceSlotRouteTests",
         "C2440WorkspacePoolVisibilityTests",
         "C2456HerdrProfileTests",
         "C2546WorkspaceSlotObservationTests",
@@ -25247,9 +25241,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/PhoneHomeTestHost.cs",
-      "classes": 82,
+      "classes": 81,
       "reason": "cap",
-      "owed": 57,
+      "owed": 56,
       "first": [
         "PhoneHomeDirectoryTests",
         "RemoteWorkspacePreparationUnitTests",
@@ -25257,8 +25251,8 @@
         "SessionMessageQueuePhoneHomeDropTests",
         "C1960QuarantineReleaseRouteTests",
         "C1964RecoveryPumpStallTests",
-        "C2140DesktopWorkspaceSlotRouteTests",
-        "DefaultRunnerPinTests"
+        "DefaultRunnerPinTests",
+        "PhoneHomeDeferredKillTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
@@ -25275,7 +25269,6 @@
         "C1960QuarantineReleaseRouteTests",
         "C1964RecoveryPumpStallTests",
         "C2074IncidentCapIntentTests",
-        "C2140DesktopWorkspaceSlotRouteTests",
         "C2549TerminalLeaseReleaseTests",
         "C2682PendingSlotReleaseTests",
         "ClaudeDialogDeliveryTests",
@@ -26114,21 +26107,20 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeGit.cs",
-      "classes": 43,
+      "classes": 42,
       "reason": "cap",
-      "owed": 18,
+      "owed": 17,
       "first": [
-        "DesktopSlotProvisionTests",
         "KeepSixCommandTests",
         "LandAuditToolResolverTests",
         "LinuxCompilerMeasureTests",
         "MeasureSessionStateCacheScriptTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
-        "PtyHostReaperTests"
+        "PtyHostReaperTests",
+        "QualificationEtaTests"
       ],
       "owedClasses": [
-        "DesktopSlotProvisionTests",
         "KeepSixCommandTests",
         "LandAuditToolResolverTests",
         "LinuxCompilerMeasureTests",
@@ -26150,22 +26142,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeProcessTable.cs",
-      "classes": 44,
+      "classes": 43,
       "reason": "cap",
-      "owed": 19,
+      "owed": 18,
       "first": [
-        "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
         "RcRunEvidenceTests",
-        "ReleaseCutTests"
+        "ReleaseCutTests",
+        "ReleaseGatePlatformTests"
       ],
       "owedClasses": [
         "NightlyTestsParityTests",
-        "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
@@ -26316,9 +26307,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/RecordingLauncher.cs",
-      "classes": 66,
+      "classes": 65,
       "reason": "cap",
-      "owed": 41,
+      "owed": 40,
       "first": [
         "AutostartInstallTests",
         "BootstrapCheckTests",
@@ -26340,7 +26331,6 @@
         "DaemonBuildCheckTests",
         "DelegateWatchScriptTests",
         "DesktopPostgresTests",
-        "DesktopSlotProvisionTests",
         "ExpectedDurationSyncTests",
         "ImpactIndexRegenerationTests",
         "KeepSixCommandTests",
@@ -26375,21 +26365,20 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/RecordingOperatorHttp.cs",
-      "classes": 34,
+      "classes": 33,
       "reason": "cap",
-      "owed": 9,
+      "owed": 8,
       "first": [
         "RegisteredCallerScriptTests",
-        "C2140WorkspaceSlotsDesktopVerbsTests",
         "C2503WorkspaceSlotsColdResetGateTests",
         "C2549TerminalLeaseReleaseTests",
         "OrchestratorWorkspaceCommandTests",
         "ProjectScriptWorkspaceTests",
         "RoutingPinScriptTests",
-        "DelegateScriptInterruptSwitchTests"
+        "DelegateScriptInterruptSwitchTests",
+        "DelegateScriptRunnerSwitchTests"
       ],
       "owedClasses": [
-        "C2140WorkspaceSlotsDesktopVerbsTests",
         "C2503WorkspaceSlotsColdResetGateTests",
         "C2549TerminalLeaseReleaseTests",
         "DelegateScriptInterruptSwitchTests",
@@ -26686,14 +26675,14 @@
       "reason": "cap",
       "owed": 32,
       "first": [
-        "C0824WorkspaceSlotServerTests",
         "C1708ReflogSalvageTests",
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
         "LandingGitBatchingTests",
         "LandingSourceOptionalLockTests",
         "RepositoryLeaseWindowsBoundaryTests",
-        "ReviewEvidenceRebindingTests"
+        "ReviewEvidenceRebindingTests",
+        "ServerGitProcessTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -32630,7 +32619,6 @@
       "classes": [
         "AgentTaskMidTurnRefineTests",
         "AgentTaskReplyIntegrationTests",
-        "C0824WindowsSlotAdmissionTests",
         "C0824WorkspaceSlotServerTests",
         "SessionRunnerGenerationWireTests",
         "SessionRunnerHttpClientHerdrWireTests"
@@ -53838,7 +53826,7 @@
         "C1656RecordReleaseHardeningTests",
         "C1960QuarantineReleaseRouteTests",
         "C2074IncidentCapIntentTests",
-        "C2140DesktopWorkspaceSlotRouteTests",
+        "C2531HeldSyncDebtTests",
         "C2549TerminalLeaseReleaseTests",
         "DelegationCapabilityApiTests",
         "ExpectationHoldReleaseEndpointTests",
@@ -57312,7 +57300,6 @@
         "C1514HostLoadHistoryTests",
         "C1677DiskAlarmTests",
         "C1744G2PlacementTests",
-        "C2140DesktopWorkspaceSlotRouteTests",
         "C2639DesktopDiskFloorTests",
         "C2682PendingSlotReleaseTests",
         "DelegateBundleLaunchTests",
@@ -57328,6 +57315,7 @@
         "RunnerPlatformContractTests",
         "RunnerPlatformLaunchTests",
         "RunnerSeatOrphanSweepTests",
+        "SessionRunnerCatalogueUnitTests",
         "TaskPlatformDispatchTests",
         "UnixPtyArgvAdmissionTests"
       ]
@@ -57520,7 +57508,6 @@
         "C0824WorkspaceSlotServerTests",
         "C1656RecordReleaseHardeningTests",
         "C1960QuarantineReleaseRouteTests",
-        "C2140DesktopWorkspaceSlotRouteTests",
         "C2368CheckpointSlotLayoutTests",
         "C2440WorkspacePoolVisibilityTests",
         "C2541QuarantineAutoReleaseTests",
@@ -66664,13 +66651,13 @@
         "DelegateWatchScriptTests",
         "DeployLocalTests",
         "DesktopPostgresTests",
-        "DesktopSlotProvisionTests",
         "KeepSixCommandTests",
         "LandAuditToolResolverTests",
         "LongPathsCheckoutScriptTests",
         "MeasureSessionStateCacheScriptTests",
         "NightlyRunTests",
         "NightlyScriptsTests",
+        "NightlyVerificationContractTests",
         "QualificationInvariantPreflightTests",
         "ReviewEngineScriptsTests",
         "ToolchainFloorWarningTests"
@@ -69907,7 +69894,6 @@
       "path": "tests/Shared/NativeWindowsGate.cs",
       "classes": [
         "C0824WindowsSlotHolderTests",
-        "C0824WorkspaceSlotServerTests",
         "DesktopAppHostProcessLifetimeTests",
         "HerdrLabelFollowSchedulingTests",
         "NativeWindowsFixtureGateTests",
