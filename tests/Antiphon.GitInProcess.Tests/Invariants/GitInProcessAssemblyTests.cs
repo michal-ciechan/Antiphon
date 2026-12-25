@@ -1,4 +1,6 @@
 using Antiphon.Tests.Infrastructure;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Antiphon.GitInProcess;
 using Shouldly;
@@ -62,12 +64,11 @@ public sealed class GitInProcessAssemblyTests
             File.ReadAllText(file).ShouldContain(ns);
         }
 
-        // A floor, not an exact count: it guards that no test leaves the mirror, and adding a
-        // test must not break it (an exact pin went stale nine times in two days, task 464c5149).
-        CountTestAttributes(mirror).ShouldBeGreaterThanOrEqualTo(
-            6 + 23 + 1 + 9 + 6 // Commands, differential, junction, working tree verdict and worktree list
-            + 11 + 6 + 3 + 3   // Inspection, fetch, push and worktree add
-            + 6 + 4 + 3 + 3);  // Repository contract, tracked index reuse, probe console and this class
+        // CARD-2730: which tests, not how many. Every [Test] written in the mirror is a test of this build (none
+        // left out of it, none compiled twice) and none is also a test of Antiphon.Tests. Adding a test needs no edit.
+        var written = TestNames(mirror);
+        written.ShouldBe(CompiledTestNames());
+        TestNames(antiphon).Intersect(written, StringComparer.Ordinal).ShouldBeEmpty();
     }
 
     [Test]
@@ -151,20 +152,34 @@ public sealed class GitInProcessAssemblyTests
         return files.ToArray();
     }
 
-    private static int CountTestAttributes(IEnumerable<string> files)
+    /// <summary>The name of each method under a <c>[Test]</c> line, in order, with repeats.</summary>
+    private static string[] TestNames(IEnumerable<string> files)
     {
-        var count = 0;
+        var names = new List<string>();
         foreach (var file in files)
         {
-            foreach (var line in File.ReadLines(file))
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
             {
-                if (line.Trim() == "[Test]")
-                    count++;
+                if (lines[i].Trim() != "[Test]")
+                    continue;
+                var signature = lines.Skip(i + 1).Select(line => line.Trim())
+                    .First(line => line.Length > 0 && !line.StartsWith('[') && !line.StartsWith("//", StringComparison.Ordinal));
+                names.Add(Regex.Match(signature, @"(\w+)\s*\(").Groups[1].Value);
             }
         }
 
-        return count;
+        return names.Order(StringComparer.Ordinal).ToArray();
     }
+
+    private static string[] CompiledTestNames() =>
+        typeof(GitInProcessAssemblyTests).Assembly.GetTypes()
+            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+                | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            .Where(method => method.IsDefined(typeof(TestAttribute), inherit: false))
+            .Select(method => method.Name)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
 
     private static int CountClass(IEnumerable<string> files, string name)
     {

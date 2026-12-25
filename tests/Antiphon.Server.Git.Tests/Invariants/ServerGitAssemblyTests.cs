@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Antiphon.Server.Application.Services;
 using Shouldly;
@@ -68,9 +69,9 @@ public sealed class ServerGitAssemblyTests
         CountDeclarations(mirror, witness).ShouldBe(1, witness);
         CountDeclarations(antiphon, witness).ShouldBe(0, witness);
         var movedClasses = mirror.Where(file => Path.GetFileName(file) is "GitIndexLockTests.cs" or "ServerGitAssemblyTests.cs");
-        // A floor, not an exact count: each moved name is pinned above, and adding a test to these
-        // classes must not break it (CARD-2730, as 01ff61a8f4 for the Git mirror).
-        CountTestAttributes(movedClasses).ShouldBeGreaterThanOrEqualTo(MovedMethodNames.Length + 1);
+        // CARD-2730: which tests, not how many. Each moved method and the witness is still a test of these classes,
+        // declared once (above); a test added to them needs no edit here.
+        MovedMethodNames.Append(witness).Except(TestNames(movedClasses), StringComparer.Ordinal).ShouldBeEmpty();
         foreach (var name in StayedMethodNames)
         {
             CountDeclarations(antiphon, name).ShouldBe(1, name);
@@ -124,19 +125,24 @@ public sealed class ServerGitAssemblyTests
         return files.ToArray();
     }
 
-    private static int CountTestAttributes(IEnumerable<string> files)
+    /// <summary>The name of each method under a <c>[Test]</c> line.</summary>
+    private static string[] TestNames(IEnumerable<string> files)
     {
-        var count = 0;
+        var names = new List<string>();
         foreach (var file in files)
         {
-            foreach (var line in File.ReadLines(file))
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
             {
-                if (line.Trim() == "[Test]")
-                    count++;
+                if (lines[i].Trim() != "[Test]")
+                    continue;
+                var signature = lines.Skip(i + 1).Select(line => line.Trim())
+                    .First(line => line.Length > 0 && !line.StartsWith('[') && !line.StartsWith("//", StringComparison.Ordinal));
+                names.Add(Regex.Match(signature, @"(\w+)\s*\(").Groups[1].Value);
             }
         }
 
-        return count;
+        return names.ToArray();
     }
 
     private static int CountDeclarations(IEnumerable<string> files, string name)
