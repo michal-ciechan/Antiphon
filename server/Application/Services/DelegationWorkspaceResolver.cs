@@ -79,7 +79,8 @@ public sealed class DelegationWorkspaceResolver
         if (!string.IsNullOrWhiteSpace(parentDirectory))
             roots.Add(parentDirectory);
 
-        if (!roots.Any(root => IsWithinRoot(full, root)))
+        if (!roots.Any(root => IsWithinRoot(full, root))
+            && !UsableProjectRoots(projectRoots).Any(root => IsWithinRoot(full, root) && !HasLinkBelow(full, root)))
         {
             // WHY the caller has no root of its own matters more than the rule it broke. With a
             // parent directory the ordinary fix is Delegation:AllowedRoots. WITHOUT one — the
@@ -89,7 +90,10 @@ public sealed class DelegationWorkspaceResolver
             var why = string.IsNullOrWhiteSpace(parentDirectory)
                 ? " " + NothingToInherit
                 : string.Empty;
-            var ways = "Add it to Delegation:AllowedRoots to permit it.";
+            var ways = projectRoots is null
+                ? "Add it to Delegation:AllowedRoots to permit it."
+                : "Add it to Delegation:AllowedRoots, or register an unarchived project whose local "
+                    + "repository path contains it, to permit it.";
             throw new RejectedException($"Directory '{full}' is outside the allowed roots. {ways}{why}");
         }
 
