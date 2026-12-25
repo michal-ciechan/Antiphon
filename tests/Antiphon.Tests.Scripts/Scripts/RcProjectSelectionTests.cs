@@ -659,6 +659,31 @@ public sealed class RcProjectSelectionTests
         rows.ShouldAllPass(4);
     }
 
+    /// <summary>
+    /// CARD-2737: a glob is matched in time linear in the path, with no wall-clock timeout. The backtracking matcher had a
+    /// 100 ms match timeout, and on a loaded server2 a descheduled thread ran past it on ordinary globs (the rc cut's
+    /// LiveLaneFingerprintInvariantTests failed with glob-timeout). Ten stars against a 100-character name that cannot match
+    /// is a backtracking worst case no host finishes in 100 ms; the matching file beside it is still a consumed input.
+    /// </summary>
+    [Test]
+    public void C2737_Glob_matching_is_linear_and_untimed()
+    {
+        using var fx = new Repo();
+        fx.Baseline();
+        fx.Put("tests/Runner/Runner.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference Include=\"../../src/Runner/Runner.csproj\" />"
+            + "<Content Include=\"../Server/Fixtures/*a*a*a*a*a*a*a*a*a*a*b.json\" /></ItemGroup></Project>");
+        fx.Put("tests/Server/Fixtures/" + new string('a', 100) + ".json", "{}");
+        fx.Put("tests/Server/Fixtures/aaaaaaaaaab.json", "{}");
+        var cb = fx.Commit();
+        fx.Put("tests/Server/Fixtures/aaaaaaaaaab.json", "{\"changed\":true}");
+        var s = RcProjectSelection.Select(fx.Root, cb, fx.Commit());
+        var rows = new NightlyCaseRows();
+        rows.Check(!Strings(s, "fallbackReasons").Any(r => r.Contains("glob-timeout", StringComparison.Ordinal))
+            && Text(s, "mode") == "Scoped" && Same(BatchProjects(s), "tests/Server/Server.csproj", "tests/Runner/Runner.csproj"),
+            "C2737 linear-glob", string.Join(",", Strings(s, "fallbackReasons")));
+        rows.ShouldAllPass(1);
+    }
+
     /// <summary>The command: the selection's canonical JSON on stdout and once into --output-path; a refusal is exit 2 with one line.</summary>
     [Test]
     public void Command_prints_writes_once_and_refuses()
