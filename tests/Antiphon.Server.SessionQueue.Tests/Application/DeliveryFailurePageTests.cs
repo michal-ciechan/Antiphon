@@ -266,6 +266,79 @@ public class DeliveryFailurePageTests
         }
     }
 
+    // D-7 (task f845890f): a brief typed and never submitted stays Sent with no verdict. Once its
+    // session has ended and nothing revives it, no recovery will ever settle it, so it pages once.
+    [Test]
+    [Arguments(1)]
+    [Arguments(3)]
+    public async Task A_typed_unsubmitted_row_whose_session_ended_pages_once(int attempts)
+    {
+        await using var h = await OpenAsync();
+        var id = await SeedTypedAsync(h, attempts, startedAgo: TimeSpan.FromMinutes(4));
+        await SetStatusAsync(h, SessionStatus.Stopped);
+
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBe([SessionEndedTitle(h, id)]);
+    }
+
+    // D-7 control: on a live session the interrupted-row recovery still owns the same row.
+    [Test]
+    public async Task A_typed_unsubmitted_row_on_a_live_session_stays_silent()
+    {
+        await using var h = await OpenAsync();
+        await SeedTypedAsync(h, attempts: 1, startedAgo: TimeSpan.FromMinutes(4));
+
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBeEmpty();
+    }
+
+    // D-7 control: a row being typed right now has not had its confirm deadline yet.
+    [Test]
+    public async Task A_row_being_typed_now_on_an_ended_session_stays_silent()
+    {
+        await using var h = await OpenAsync();
+        await SeedTypedAsync(h, attempts: 1, startedAgo: TimeSpan.FromSeconds(5));
+        await SetStatusAsync(h, SessionStatus.Stopped);
+
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBeEmpty();
+    }
+
+    // D-7 control: a row whose UserPrompt arrives late is confirmed before the session ends and
+    // never pages.
+    [Test]
+    public async Task A_typed_row_confirmed_late_before_the_tick_stays_silent()
+    {
+        await using var h = await OpenAsync();
+        const string body = "brief whose prompt arrived late";
+        var baseline = await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        var id = await h.SeedPendingMessageAsync(
+            body, deliveryAttempts: 1, baselineSequence: baseline, status: QueuedMessageStatus.Sent,
+            origin: QueuedMessageOrigin.Delegation, lastDeliveryStartedAt: h.Now - TimeSpan.FromMinutes(4));
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body);
+
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+        (await RowAsync(h, id)).DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+
+        await SetStatusAsync(h, SessionStatus.Stopped);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+
+        (await TitlesAsync(h)).ShouldBeEmpty();
+    }
+
+    private static Task<Guid> SeedTypedAsync(BridgeQueueHarness h, int attempts, TimeSpan startedAgo) =>
+        h.SeedPendingMessageAsync(
+            "opening brief", deliveryAttempts: attempts, status: QueuedMessageStatus.Sent,
+            origin: QueuedMessageOrigin.Delegation, createdAtUtc: h.Now - TimeSpan.FromMinutes(10),
+            lastDeliveryStartedAt: h.Now - startedAgo);
+
     private static async Task<Guid> SeedAsync(
         BridgeQueueHarness h, int attempts, QueuedMessageOrigin origin = QueuedMessageOrigin.Delegation,
         Guid? sourceTaskId = null)
