@@ -570,6 +570,49 @@ public sealed class PostLandEarlyWarningTests
         failures.ShouldBeEmpty("elapsedMs=" + elapsed);
     }
 
+    // File.ReadAllTextAsync uses FileShare.Read. An exclusive holder denies that open on Linux and
+    // Windows. A writer that only shares read (the share File.WriteAllText uses) denies it on
+    // Windows and does not on Linux, where every share other than None is one shared lock.
+    [Test]
+    [Timeout(30_000)]
+    public async Task Result_read_rejects_an_exclusive_holder_and_shares_a_writer()
+    {
+        var root = Directory.CreateTempSubdirectory("post-land-lock-read-").FullName;
+        var path = Path.Combine(root, "right.result");
+        try
+        {
+            await File.WriteAllTextAsync(path, "true\n");
+            await using (var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var denied = await Should.ThrowAsync<IOException>(() => File.ReadAllTextAsync(path));
+                denied.Message.ShouldContain("being used by another process");
+            }
+
+            (await ReadChildResultAsync(path)).Trim().ShouldBe("true");
+            if (!OperatingSystem.IsWindows())
+                return;
+
+            await using var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Read);
+            var windowsDenied = await Should.ThrowAsync<IOException>(() => File.ReadAllTextAsync(path));
+            windowsDenied.Message.ShouldContain("being used by another process");
+            (await ReadChildResultAsync(path)).Trim().ShouldBe("true");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); }
+            catch (IOException) { }
+        }
+    }
+
+    private static async Task<string> ReadChildResultAsync(string path)
+    {
+        await using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync();
+    }
+
     private static async Task<(int Wins, string Detail)> PublicationTrialAsync()
     {
         var root = Directory.CreateTempSubdirectory("post-land-lock-").FullName;
@@ -597,12 +640,15 @@ public sealed class PostLandEarlyWarningTests
             if (!await WaitForFilesAsync(left, right, leftResult, rightResult, TimeSpan.FromSeconds(20)))
                 return (0, "result timeout " + await DrainAsync(left, right, leftOut, leftErr, rightOut, rightErr));
 
-            // Both processes are still alive: the loser inspected the winner's live pid.
-            var leftWon = (await File.ReadAllTextAsync(leftResult)).Trim() == "true";
-            var rightWon = (await File.ReadAllTextAsync(rightResult)).Trim() == "true";
-            var wins = (leftWon ? 1 : 0) + (rightWon ? 1 : 0);
+            // Both result files exist while both processes are still running, so both EnterLock
+            // calls have returned and the loser already saw the winner's live pid. Release them
+            // and read only after they exit. File.ReadAllTextAsync opens with FileShare.Read,
+            // which Windows rejects while another handle still has write or delete access.
             File.WriteAllText(releasePath, "release\n");
             await Task.WhenAll(left.WaitForExitAsync(), right.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(20));
+            var leftWon = (await ReadChildResultAsync(leftResult)).Trim() == "true";
+            var rightWon = (await ReadChildResultAsync(rightResult)).Trim() == "true";
+            var wins = (leftWon ? 1 : 0) + (rightWon ? 1 : 0);
             var detail = "left=" + (leftWon ? "true" : "false") + " right=" + (rightWon ? "true" : "false")
                 + " " + await ChildTextAsync(left, leftOut, leftErr)
                 + " | " + await ChildTextAsync(right, rightOut, rightErr);
