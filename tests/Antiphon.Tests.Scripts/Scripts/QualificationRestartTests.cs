@@ -244,29 +244,29 @@ public sealed class QualificationRestartTests
     }
 
     [Test]
-    public void C6EA_The_Impact_executor_runs_every_chunk_but_the_skipped_ones_matched_by_class()
+    public void C6EA_The_Impact_executor_runs_every_chunk_but_the_skipped_ones_matched_by_cases()
     {
         using var world = new World();
         var restart = world.Plan(world.StoppedRun("run1", world.A, Standard), world.A, world.B, world.Impacted("Fx.HitTests"));
         restart.Code.ShouldBe(0, restart.Err);
+        restart.Restart("skip").Select(Id).ShouldBe(["g-cold"]);
 
         var plan = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(restart.Directory, QualificationRestart.SelectionFile)));
-        object Chunk(string id, params string[] classes) => PsValue.Record(("id", id), ("classes", classes.Cast<object>().ToArray()));
-        // CARD-2607 permits a changed chunk id with identical membership. A different namespace
-        // with the same simple class name and a mix of skipped and unrun classes both need work.
+        object Chunk(string id, string cls, params string[] uids) => PsValue.Record(("id", id), ("classes", new object[] { cls }),
+            ("nodes", uids.Select(uid => (object)PsValue.Record(("Uid", uid))).ToArray()));
+        // CARD-2741: g-cold passed with the single case "g-cold". The same case under another id or namesake class is
+        // carried; an added case, a chunk without its case list, a failed or unrun id and a prior failure all run.
         object[] chunks =
         [
-            Chunk("g-fail", "Fx.RedTests"), Chunk("g-hit", "Fx.HitTests"), Chunk("g-cold", "Fx.ColdTests"), Chunk("g-never", "Fx.NeverTests"),
-            Chunk("g-new", "Fx.BrandNewTests"), Chunk("g-moved", "Fx.ColdTests"), Chunk("g-namesake", "Antiphon.Tests.Fx.ColdTests"),
-            Chunk("g-mixed", "Fx.ColdTests", "Fx.NeverTests"),
+            Chunk("g-fail", "Fx.RedTests", "g-fail"), Chunk("g-hit", "Fx.HitTests", "g-hit"), Chunk("g-moved", "Fx.ColdTests", "g-cold"),
+            Chunk("g-never", "Fx.NeverTests", "g-never"), Chunk("g-grown", "Fx.ColdTests", "g-cold", "g-cold-2"), Chunk("g-unknown", "Fx.ColdTests"),
+            Chunk("g-namesake", "Antiphon.Tests.Fx.ColdTests", "g-cold"),
         ];
         var kept = RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", chunks, new HashSet<string>(), "antiphon");
-        kept.Select(chunk => PsValue.Str(PsValue.Prop(chunk, "id"))).ShouldBe(["g-fail", "g-hit", "g-never", "g-new", "g-namesake", "g-mixed"]);
-        var namesake = Chunk("g-moved", "Antiphon.Tests.Fx.ColdTests");
-        RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", [namesake], [], "antiphon").ShouldBe([namesake]);
-        // Another suite's chunk of the same class is not skipped; a prior failure always runs.
-        RcImpactSelection.SelectChunks(plan, "tests/Antiphon.SessionRunner.Tests", [Chunk("g-cold", "Fx.ColdTests")], new HashSet<string>(), "session-runner").Length.ShouldBe(1);
-        RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", [Chunk("g-cold", "Fx.ColdTests")], new HashSet<string> { "g-cold" }, "antiphon").Length.ShouldBe(1);
+        kept.Select(chunk => PsValue.Str(PsValue.Prop(chunk, "id"))).ShouldBe(["g-fail", "g-hit", "g-never", "g-grown", "g-unknown"]);
+        // Another suite's chunk with the same case is not skipped; a prior failure always runs.
+        RcImpactSelection.SelectChunks(plan, "tests/Antiphon.SessionRunner.Tests", [Chunk("g-cold", "Fx.ColdTests", "g-cold")], new HashSet<string>(), "session-runner").Length.ShouldBe(1);
+        RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", [Chunk("g-cold", "Fx.ColdTests", "g-cold")], new HashSet<string> { "g-cold" }, "antiphon").Length.ShouldBe(1);
     }
 
     [Test]
@@ -668,8 +668,8 @@ public sealed class QualificationRestartTests
             .ShouldBe([("g-failed", "failed"), ("g-passed", "unrun"), ("g-carried", "unrun")], plan.Out);
         plan.Restart("skip").ShouldBeEmpty();
         plan.Carry()["chunks"]!.AsArray().ShouldBeEmpty();
+        // CARD-2741: a seed alone names no planned cases, so the carry entry matches no chunk.
         AssertSummary(plan, "COUNTS failed=1 unrun=2 impacted-passed=0 skipped-passed=0 carried=0",
-            "EVIDENCE antiphon/g-carried verdict=UNRUN reason=seed-credit-unverified",
             "EVIDENCE antiphon/g-passed verdict=UNRUN reason=seed-credit-unverified");
     }
 
@@ -867,7 +867,7 @@ public sealed class QualificationRestartTests
             WriteJson(carry, new
             {
                 format = QualificationRestart.CarryFormat, sha = OldSha, sourceRunId = "rc-earlier",
-                chunks = new[] { new { suite = Suite, chunk = "g-earlier", classes = new[] { Class }, passedSha = CarrySha } },
+                chunks = new[] { new { suite = Suite, chunk = "g-earlier", classes = new[] { Class }, passedSha = CarrySha, cases = RcImpactSelection.CaseDigest([Chunk]) } },
             });
             return carry;
         }
