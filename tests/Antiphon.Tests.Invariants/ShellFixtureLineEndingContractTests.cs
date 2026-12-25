@@ -29,6 +29,9 @@ public sealed class ShellFixtureLineEndingContractTests
 
         using var scratch = new ScratchRepository();
         await scratch.Initialize();
+        // CARD-2737: the shared scratch setting reaches the throwaway repository and never the real checkout.
+        File.ReadAllText(Path.Combine(scratch.Root, ".git", "config")).ShouldEndWith(ScratchGitSettings.ConfigText);
+        Should.Throw<InvalidOperationException>(() => ScratchGitSettings.Apply(root));
         var cases = new (string Name, string Attributes, string? Problem)[]
         {
             ("healthy", RequiredRule + "\n", null),
@@ -188,9 +191,9 @@ public sealed class ShellFixtureLineEndingContractTests
         public async Task Initialize()
         {
             await Git(Root, "init", "--quiet");
-            ScratchGitSettings.Apply(Root);
             await Git(Root, "config", "core.safecrlf", "false");
             await Git(Root, "config", "core.hooksPath", Path.Combine(Root, "no-hooks"));
+            ScratchGitSettings.Apply(Root);
         }
 
         public void Dispose()
