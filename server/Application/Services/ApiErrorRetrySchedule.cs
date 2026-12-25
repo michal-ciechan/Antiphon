@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Services;
@@ -57,6 +58,29 @@ public static class ApiErrorRetrySchedule
     /// kills every session at once run through a night without giving any of them up.
     /// </summary>
     public static readonly TimeSpan TransientParkAfter = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// CARD-0373 S4 (review D-1): when the session's current run of passing deaths began, or null
+    /// while none of our own resumes has died inside it. The run is the Transient and Unknown rows
+    /// after the latest of: <see cref="ApiErrorParkWindow.Floor"/> (last healthy turn end or give-up),
+    /// the last prompt that is not our resume, and the last row of another class (a usage-limit
+    /// wall or a sign-in error is a wait, not a passing death). A resume died inside the run when
+    /// one of our resume prompts lies between its first and its latest death.
+    /// </summary>
+    public static DateTime? TransientDeadSince(
+        ApiErrorParkWindow window, IReadOnlyList<(long Sequence, bool IsResume)> prompts)
+    {
+        var anchor = Math.Max(window.Floor, Math.Max(
+            prompts.Where(p => !p.IsResume).Select(p => p.Sequence).DefaultIfEmpty().Max(),
+            window.Rows.Where(r => r.Classification is not (ApiErrorClassification.Transient or ApiErrorClassification.Unknown))
+                .Select(r => r.StubSequence).DefaultIfEmpty().Max()));
+        var run = window.Rows.Where(r => r.StubSequence > anchor).OrderBy(r => r.StubSequence).ToList();
+        if (run.Count == 0)
+            return null;
+        var resumeDied = prompts.Any(p => p.IsResume
+            && p.Sequence > run[0].StubSequence && p.Sequence < run[^1].StubSequence);
+        return resumeDied ? run[0].DetectedAt : null;
+    }
 
     /// <summary>True once the session has been dead since <paramref name="deadSince"/> for a day.</summary>
     public static bool TransientIsParked(DateTime deadSince, DateTime now) =>

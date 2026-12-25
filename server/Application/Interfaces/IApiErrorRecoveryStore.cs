@@ -42,10 +42,11 @@ public interface IApiErrorRecoveryStore
     Task<Guid?> FindOpenTaskIdAsync(Guid sessionId, CancellationToken ct);
 
     /// <summary>
-    /// CARD-0373 S4: CreatedAt of the session's first API-error TurnEnd after both its last healthy
-    /// TurnEnd and its last <see cref="ApiErrorRecoveryReasons.TransientParked"/> stub; null when none.
+    /// CARD-0373 S4: Floor is the later of the session's last healthy TurnEnd and its last
+    /// <see cref="ApiErrorRecoveryReasons.TransientParked"/> stub (0 when neither); Rows are its
+    /// recovery rows after Floor, in stub order.
     /// </summary>
-    Task<DateTime?> LoadDeadSinceAsync(Guid sessionId, CancellationToken ct);
+    Task<ApiErrorParkWindow> LoadParkWindowAsync(Guid sessionId, CancellationToken ct);
 
     Task<bool> IsQuotaBlockedAsync(Guid taskId, CancellationToken ct);
 
@@ -91,10 +92,16 @@ public sealed record ApiErrorAgentModel(string? ModelId, AgentModelLevel ModelLe
 /// <summary>A turn prompt (housekeeping records excluded) of one session, by transcript sequence.</summary>
 public sealed record ApiErrorPromptRow(long Sequence, string? Text);
 
+public sealed record ApiErrorParkRow(long StubSequence, ApiErrorClassification Classification, DateTime DetectedAt);
+public sealed record ApiErrorParkWindow(long Floor, IReadOnlyList<ApiErrorParkRow> Rows);
+
 
 public interface IApiErrorRecoveryPromptReader
 {
     Task<bool> HasTurnPromptAfterAsync(Guid sessionId, long sequence, CancellationToken ct);
+
+    /// <summary>The session's turn prompts after <paramref name="afterSequence"/>, in order.</summary>
+    Task<IReadOnlyList<ApiErrorPromptRow>> LoadTurnPromptsAfterAsync(Guid sessionId, long afterSequence, CancellationToken ct);
 }
 
 /// <summary>Uses the recovery store's scoped unit of work for all capacity operations.</summary>

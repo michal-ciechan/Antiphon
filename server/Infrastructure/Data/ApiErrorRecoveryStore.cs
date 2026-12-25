@@ -84,7 +84,7 @@ public sealed class ApiErrorRecoveryStore(AppDbContext db) : IApiErrorRecoverySt
             .Select(t => (Guid?)t.Id)
             .FirstOrDefaultAsync(ct);
 
-    public async Task<DateTime?> LoadDeadSinceAsync(Guid sessionId, CancellationToken ct)
+    public async Task<ApiErrorParkWindow> LoadParkWindowAsync(Guid sessionId, CancellationToken ct)
     {
         var healthy = await db.TranscriptEntries.AsNoTracking()
             .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.TurnEnd && t.IsApiError != true)
@@ -93,10 +93,12 @@ public sealed class ApiErrorRecoveryStore(AppDbContext db) : IApiErrorRecoverySt
             .Where(r => r.AgentSessionId == sessionId && r.ResolvedReason == ApiErrorRecoveryReasons.TransientParked)
             .MaxAsync(r => (long?)r.StubSequence, ct) ?? 0;
         var floor = Math.Max(healthy, parked);
-        return await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.TurnEnd
-                && t.IsApiError == true && t.Sequence > floor)
-            .MinAsync(t => (DateTime?)t.CreatedAt, ct);
+        var rows = await db.ApiErrorRecoveries.AsNoTracking()
+            .Where(r => r.AgentSessionId == sessionId && r.StubSequence > floor)
+            .OrderBy(r => r.StubSequence)
+            .Select(r => new ApiErrorParkRow(r.StubSequence, r.Classification, r.DetectedAt))
+            .ToListAsync(ct);
+        return new ApiErrorParkWindow(floor, rows);
     }
 
     public Task<bool> IsQuotaBlockedAsync(Guid taskId, CancellationToken ct) =>
