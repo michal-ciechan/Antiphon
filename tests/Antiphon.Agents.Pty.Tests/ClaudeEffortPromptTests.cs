@@ -7,6 +7,9 @@ namespace Antiphon.Agents.Pty.Tests;
 [Category("Unit")]
 public class ClaudeEffortPromptTests
 {
+    internal static readonly ClaudeEffortMenu CapturedMenu = new("Use Fable 5.1 at high effort by default?",
+        "Keep xhigh", "Switch Fable 5.1 to high effort", "xhigh", "high", ClaudeEffortOption.Keep);
+
     [Test, Arguments(0), Arguments(1), Arguments(2)]
     public void Captured_screens_are_effort_choices(int capture)
     {
@@ -15,7 +18,7 @@ public class ClaudeEffortPromptTests
         detected.ShouldNotBeNull();
         detected.Kind.ShouldBe(ClaudeBlockingPromptKind.EffortChoice);
         ClaudeBlockingPromptDetector.IsBlocked(screen).ShouldBeTrue();
-        ClaudeEffortPrompt.Parse(screen).ShouldBe(new("Fable 5.1", "xhigh", "high", ClaudeEffortOption.Keep));
+        ClaudeEffortPrompt.Parse(screen).ShouldBe(CapturedMenu);
     }
 
     [Test, Arguments("marker"), Arguments("CRLF"), Arguments("borders"), Arguments("case-space"), Arguments("wrapped-question"), Arguments("wrapped-switch")]
@@ -33,7 +36,8 @@ public class ClaudeEffortPromptTests
         };
         var menu = ClaudeEffortPrompt.Parse(screen);
         menu.ShouldNotBeNull();
-        menu.ShouldBe(new("Fable 5.1", "xhigh", "high", ClaudeEffortOption.Keep));
+        menu.SameIdentity(CapturedMenu).ShouldBeTrue(menu.ToString());
+        menu.Highlight.ShouldBe(ClaudeEffortOption.Keep);
     }
 
     [Test, Arguments("separate"), Arguments("equals"), Arguments("uppercase"), Arguments("duplicate"), Arguments("absent"), Arguments("prose"), Arguments("terminator")]
@@ -52,7 +56,7 @@ public class ClaudeEffortPromptTests
     [Test, Arguments("low"), Arguments("medium"), Arguments("high"), Arguments("xhigh"), Arguments("max"), Arguments("switch"), Arguments("absent"), Arguments("equal")]
     public void Requested_effort_selects_the_matching_option(string row)
     {
-        var menu = new ClaudeEffortMenu("Nimble 9", row is "switch" or "absent" or "equal" ? "xhigh" : row,
+        var menu = new ClaudeEffortMenu("Nimble 9?", "keep", "switch", row is "switch" or "absent" or "equal" ? "xhigh" : row,
             row == "high" ? "low" : row == "equal" ? "xhigh" : "high", ClaudeEffortOption.Switch);
         menu.Select(new(row == "absent" ? null : row == "switch" ? "high" : row == "equal" ? "xhigh" : row))
             .ShouldBe(row == "switch" ? ClaudeEffortOption.Switch : ClaudeEffortOption.Keep);
@@ -298,8 +302,10 @@ public class ClaudeEffortPromptTests
     public void C0453_built_in_copy_is_an_effort_choice(string order)
     {
         var screen = EffortTestScreen.BuiltIn(order == "cancel-first").Screen;
-        ClaudeBlockingPromptDetector.Detect(screen)?.Kind.ShouldBe(ClaudeBlockingPromptKind.EffortChoice, screen);
-        ClaudeBlockingPromptDetector.Detect(screen)!.Title.ShouldContain("Switch your default effort to high?");
+        var detected = ClaudeBlockingPromptDetector.Detect(screen);
+        detected.ShouldNotBeNull(screen);
+        detected.Kind.ShouldBe(ClaudeBlockingPromptKind.EffortChoice);
+        detected.Title.ShouldContain("Switch your default effort to high?");
         var menu = ClaudeEffortPrompt.Parse(screen);
         menu.ShouldNotBeNull(screen);
         menu.Current.ShouldBe("xhigh");
