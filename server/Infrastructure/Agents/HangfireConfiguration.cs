@@ -169,6 +169,17 @@ internal static class HangfireConfiguration
             new RecurringJobOptions { TimeZone = TimeZoneInfo.FindSystemTimeZoneById(settings.TimeZoneId) });
     }
 
+    /// <summary>CARD-0271. No repository configured removes the recurring row.</summary>
+    public static void RegisterMasterCiSweepJob(IRecurringJobManager manager, MasterCiSweepSettings settings)
+    {
+        if (!settings.IsConfigured())
+        {
+            manager.RemoveIfExists(settings.RecurringJobId);
+            return;
+        }
+        manager.AddOrUpdate<MasterCiSweepJob>(settings.RecurringJobId, job => job.RunAsync(CancellationToken.None), settings.Cron);
+    }
+
     public static void RegisterExpectationWatchdogJob(
         IRecurringJobManager manager, HangfireSettings hangfire, ExpectationWatchdogSettings watchdog)
     {

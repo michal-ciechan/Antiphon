@@ -6690,9 +6690,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Alarms.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6719,6 +6719,7 @@
         "GhostSeatReleaseTests",
         "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
+        "MasterCiAttentionTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
@@ -6740,9 +6741,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.CardPublications.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6769,6 +6770,7 @@
         "GhostSeatReleaseTests",
         "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
+        "MasterCiAttentionTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
@@ -6790,9 +6792,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.ChannelOutbound.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6819,6 +6821,7 @@
         "GhostSeatReleaseTests",
         "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
+        "MasterCiAttentionTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
@@ -6840,9 +6843,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Leaks.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6869,6 +6872,7 @@
         "GhostSeatReleaseTests",
         "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
+        "MasterCiAttentionTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
@@ -6890,9 +6894,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Seats.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6919,6 +6923,7 @@
         "GhostSeatReleaseTests",
         "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
+        "MasterCiAttentionTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
@@ -6940,9 +6945,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Supervision.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6969,6 +6974,7 @@
         "GhostSeatReleaseTests",
         "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
+        "MasterCiAttentionTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
@@ -6990,9 +6996,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.TaskInputs.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -7019,6 +7025,7 @@
         "GhostSeatReleaseTests",
         "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
+        "MasterCiAttentionTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
@@ -7040,9 +7047,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.cs",
-      "classes": 61,
+      "classes": 62,
       "reason": "cap",
-      "owed": 36,
+      "owed": 37,
       "first": [
         "ChannelOutboundDeliveryTests",
         "DecisionCardNotifierTests",
@@ -7071,6 +7078,7 @@
         "HostIoWaitAttentionTests",
         "ImpactedClassesSelectorTests",
         "LandDeliveryFixtureProbeTests",
+        "MasterCiAttentionTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
@@ -14953,6 +14961,7 @@
         "LegacyMigrationChainTests",
         "LinkedUnattemptedQueueWakeTests",
         "LiveStartupIntegrationTests",
+        "MasterCiAttentionTests",
         "MatrixChildReceiptTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
@@ -15497,9 +15506,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AttentionStore.Feed.cs",
-      "classes": 52,
+      "classes": 53,
       "reason": "cap",
-      "owed": 27,
+      "owed": 28,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -15523,6 +15532,7 @@
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
         "HostIoWaitAttentionTests",
+        "MasterCiAttentionTests",
         "Phase9AttentionFeedStoreTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
@@ -15542,9 +15552,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AttentionStore.cs",
-      "classes": 52,
+      "classes": 53,
       "reason": "cap",
-      "owed": 27,
+      "owed": 28,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -15568,6 +15578,7 @@
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
         "HostIoWaitAttentionTests",
+        "MasterCiAttentionTests",
         "Phase9AttentionFeedStoreTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
@@ -16006,6 +16017,7 @@
         "LegacyMigrationChainTests",
         "LinkedUnattemptedQueueWakeTests",
         "LiveStartupIntegrationTests",
+        "MasterCiAttentionTests",
         "MatrixChildReceiptTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
@@ -17459,6 +17471,7 @@
         "LegacyMigrationChainTests",
         "LinkedUnattemptedQueueWakeTests",
         "LiveStartupIntegrationTests",
+        "MasterCiAttentionTests",
         "MatrixChildReceiptTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
@@ -18468,6 +18481,7 @@
         "LegacyMigrationChainTests",
         "LinkedUnattemptedQueueWakeTests",
         "LiveStartupIntegrationTests",
+        "MasterCiAttentionTests",
         "MatrixChildReceiptTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
@@ -19431,6 +19445,7 @@
         "LegacyMigrationChainTests",
         "LinkedUnattemptedQueueWakeTests",
         "LiveStartupIntegrationTests",
+        "MasterCiAttentionTests",
         "MatrixChildReceiptTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
@@ -20724,6 +20739,7 @@
         "LegacyMigrationChainTests",
         "LinkedUnattemptedQueueWakeTests",
         "LiveStartupIntegrationTests",
+        "MasterCiAttentionTests",
         "MatrixChildReceiptTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
@@ -24238,9 +24254,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 857,
+      "classes": 858,
       "reason": "cap",
-      "owed": 832,
+      "owed": 833,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -24686,6 +24702,7 @@
         "LegacyCheckNotePublicationTests",
         "LinuxRunnerCustodyLifecycleTests",
         "MarkdownPdfRendererTests",
+        "MasterCiAttentionTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
         "ModelAvailabilityCreateTests",
@@ -27277,6 +27294,7 @@
         "LegacyCheckNotePublicationTests",
         "LegacyMigrationChainTests",
         "LinkedUnattemptedQueueWakeTests",
+        "MasterCiAttentionTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
         "MeasureSessionStateCacheScriptTests",
@@ -33655,6 +33673,7 @@
     {
       "path": "server/Application/Interfaces/IMasterCiRunReader.cs",
       "classes": [
+        "MasterCiAttentionTests",
         "MasterCiRunReaderTests"
       ]
     },
@@ -42131,6 +42150,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/MasterCiSweep.cs",
+      "classes": [
+        "MasterCiAttentionTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/MentionRouteDiagnostics.cs",
       "classes": [
         "AgentChannelServiceIntegrationTests",
@@ -45306,6 +45331,7 @@
         "HangfirePostgreSqlStorageTests",
         "HangfireStartupSafetyTests",
         "HangfireStorageSelectionTests",
+        "MasterCiAttentionTests",
         "RepositoryGitMaintenanceTests",
         "RunnerSlotRulesTests",
         "WorktreeResidueRegistrationTests"
@@ -45362,6 +45388,12 @@
         "CardFilePrivacyPersistenceTests",
         "DatabaseSeederTests",
         "PostgresRollingStartupTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/MasterCiSweepSettings.cs",
+      "classes": [
+        "MasterCiAttentionTests"
       ]
     },
     {
@@ -48811,6 +48843,7 @@
         "HangfirePostgreSqlStorageTests",
         "HangfireStartupSafetyTests",
         "HangfireStorageSelectionTests",
+        "MasterCiAttentionTests",
         "PostgresConnectionPolicyGuardTests",
         "ProcessSpawnLimitTests",
         "RepositoryGitMaintenanceTests",
@@ -67219,6 +67252,7 @@
       "path": "tests/Antiphon.Tests/Scripts/QualificationEtaTests.cs",
       "classes": [
         "OperatorStatusTests",
+        "QualificationHistoryTests",
         "WatchQualTests"
       ]
     },
