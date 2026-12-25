@@ -80,14 +80,15 @@ public class C2742UnconfirmedTypingAlarmTests
         h.Adapter.Inputs.ShouldBeEmpty();
     }
 
-    // Review 673aab6e D-1: the transcript already proves the held row went in, so the withhold
-    // late-confirms it and records no Error.
+    // Review 673aab6e D-1: the transcript already proves the held row went in (its turn has ended,
+    // so the flush is not gated as Working), so the withhold late-confirms it and records no Error.
     [Test]
     public async Task C2742_A_held_row_the_transcript_confirms_records_nothing()
     {
         await using var h = await CreateAsync();
         await SeedTypedRowAsync(h, TimeSpan.FromSeconds(81));
         await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, Body, timestamp: h.Now);
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
 
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
 
