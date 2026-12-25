@@ -255,6 +255,44 @@ public sealed class ApiErrorRecoveryPolicyTests
         await AssertFirstResumeIsSentAsync(world);
     }
 
+    // CARD-0373 S4 decision B: the three-hour rule applies to the present too, so a server that
+    // was down after resumes had died gives the session a fresh try before any give-up.
+    [Test]
+    public async Task Two_hours_of_deaths_then_a_day_of_silence_get_a_resume_first()
+    {
+        await using var world = new World();
+        world.SeedStub();
+        var start = world.Clock.GetUtcNow();
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(2));
+        await world.SweepAsync();
+        world.Deliveries.Count.ShouldBeGreaterThan(1, "resumes died before the server went down");
+
+        world.Clock.Advance(TimeSpan.FromHours(25));
+        (await world.SweepAsync()).ShouldBe(1, "the first due resume after the silence is sent");
+        world.Recoveries.Snapshot().ShouldNotContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
+    }
+
+    // The last resume sent counts as activity: a row whose hourly resumes never reach the transcript
+    // is not a silence and is still given up after a day.
+    [Test]
+    public async Task A_row_whose_resumes_never_reach_the_transcript_is_still_given_up()
+    {
+        await using var world = new World();
+        world.SeedStub();
+        var start = world.Clock.GetUtcNow();
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(2));
+        await world.SweepAsync();
+
+        world.ResumesReachTranscript = false;
+        var before = world.Deliveries.Count;
+        await world.SweepHourlyAsync(hours: 20);
+        world.Deliveries.Count.ShouldBeGreaterThan(before + 10, "the row keeps sending resumes that never show up");
+        world.Recoveries.Snapshot().ShouldNotContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
+
+        await world.SweepHourlyAsync(hours: 3);
+        world.Recoveries.Snapshot().ShouldContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
+    }
+
     private static async Task AssertFirstResumeIsSentAsync(World world)
     {
         world.SeedStub();
@@ -369,11 +407,15 @@ public sealed class ApiErrorRecoveryPolicyTests
 
         public Task CatchUpTranscriptAsync(Guid sessionId, CancellationToken ct) => Task.CompletedTask;
 
+        /// <summary>When false, a sent resume never shows up in the transcript.</summary>
+        public bool ResumesReachTranscript { get; set; } = true;
+
         /// <summary>A delivered resume lands in the transcript as a prompt, the way production records it.</summary>
         public Task EnqueueAsync(Guid sessionId, string prompt, MessageSendMode mode, QueuedMessageOrigin origin, CancellationToken ct)
         {
             Deliveries.Add(new Delivery(sessionId, prompt, mode, origin));
-            _prompts.Add(++_sequence);
+            if (ResumesReachTranscript)
+                _prompts.Add(++_sequence);
             return Task.CompletedTask;
         }
 
