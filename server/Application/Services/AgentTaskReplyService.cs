@@ -1471,8 +1471,9 @@ public sealed partial class AgentTaskReplyService
         }
 
         // A finished Merge task is what un-blocks the conflicted task it was spawned for.
+        ResolvedOwner? resolvedOwner = null;
         if (task.Status == AgentTaskStatus.Succeeded && task.Role == AgentTaskRole.Merge)
-            await ResolveConflictedParentAsync(services, db, task, now, ct);
+            resolvedOwner = await ResolveConflictedParentAsync(services, db, task, now, ct);
         else if (task.Role == AgentTaskRole.Merge)
             await MergeHelperOutcome.RecordUnresolvedAsync(db.MergeHelpers, task, now, ct);
 
@@ -1592,6 +1593,7 @@ public sealed partial class AgentTaskReplyService
             completion: completion,
             reviewRepair: stageRecording?.Repair,
             questionBlock: questionBlock,
+            resolvedOwner: resolvedOwner,
             afterPersist: async token =>
             {
                 // CARD-1474: before the parent hears the report and before the turn-end flush.
@@ -2640,29 +2642,32 @@ public sealed partial class AgentTaskReplyService
     /// A Merge delegate finishing means its conflicted parent's work has finally landed — flip that
     /// parent from Blocked to Succeeded and release its session, or the row (and its delegate)
     /// dangle forever on a conflict that no longer exists.
+    /// <para>CARD-2720: this only stages the owner. The settlement's save supersedes the request under the owner's
+    /// row lock (<see cref="SupersedeOwnerRequestAsync"/>); the owner's release and publish follow that save.</para>
     /// </summary>
-    private async Task ResolveConflictedParentAsync(
+    private async Task<ResolvedOwner?> ResolveConflictedParentAsync(
         IServiceProvider services, IAgentTaskReplyStore db, AgentTask merge, DateTime now, CancellationToken ct)
     {
         if (merge.ParentTaskId is not Guid parentId)
-            return;
+            return null;
 
         var conflicted = await db.FindBlockedWorktreeTaskTrackedAsync(parentId, ct);
         if (conflicted is null)
-            return;
+            return null;
 
         // A merge helper cannot turn an explicitly reviewed recovery into an ordinary
         // Succeeded landing. Its reviewed source and approval must be requested again.
         if (conflicted.CurrentLandRequestId is Guid currentId
             && await db.LandRequestRecoversAsync(currentId, ct))
-            return;
+            return null;
 
         // CARD-2448 D-4/D-5: a pending NeedsResolution request is superseded only when the fetched destination
         // contains the reviewed SHA as a Preserved publication. Otherwise the owner stays Blocked and says why.
+        // CARD-2720: read untracked; the land monitor restamps the row every few seconds of this git read.
         AgentTaskLandRequest? request = null;
         MergeHelperContainment.Result? containment = null;
         if (conflicted.CurrentLandRequestId is Guid requestId
-            && await db.FindLandRequestTrackedAsync(requestId, ct) is { IsPending: true, State: LandRequestState.NeedsResolution } open)
+            && await db.ReadLandRequestAsync(requestId, ct) is { IsPending: true, State: LandRequestState.NeedsResolution } open)
         {
             request = open;
             containment = await MergeHelperContainment.ReadAsync(services.GetService<ILandingGit>(),
@@ -2670,7 +2675,7 @@ public sealed partial class AgentTaskReplyService
             if (containment.Verdict != MergeHelperContainment.Verdict.Supersede)
             {
                 RecordHelperNotPublished(db, conflicted, open, merge, containment, now);
-                return;
+                return null;
             }
         }
 
@@ -2688,17 +2693,42 @@ public sealed partial class AgentTaskReplyService
                     + $"(published as {containment.Pushed}).", now);
         if (request is not null)
         {
-            request.State = LandRequestState.Superseded;
-            request.IsPending = false;
-            request.TerminalEventId = mergedEvent.Id;
-            LandRequestWriteProvenance.Stamp(request, "merge-supersession", _timeProvider);
             mergedEvent.LandRequestId = request.Id;
             mergedEvent.IsLandTerminal = true;
         }
         db.AddEvent(mergedEvent);
         await StageOutcomeService.AttachMergeResolutionAsync(db.StageOutcomes, merge, ct);
-        await ReleaseDelegateAsync(services, db, conflicted, now, ct);
-        await PublishAsync(conflicted, ct);
+        return new ResolvedOwner(conflicted, request?.Id, request?.Attempt ?? 0, mergedEvent);
+    }
+
+    /// <summary>CARD-2720: the owner a finished Merge helper resolved, and the request attempt its containment read.</summary>
+    private sealed record ResolvedOwner(AgentTask Owner, Guid? RequestId, int Attempt, AgentTaskEvent Merged);
+
+    /// <summary>
+    /// CARD-2720: inside the settlement's save transaction, take the owner-task row lock the land monitor takes,
+    /// reload the request and recheck it is the same pending NeedsResolution attempt, then supersede it. Any other
+    /// state is a real writer: return the reason, and the settlement gives way for a later pass.
+    /// </summary>
+    private async Task<Exception?> SupersedeOwnerRequestAsync(IAgentTaskReplyStore db, ResolvedOwner resolved,
+        CancellationToken ct)
+    {
+        if (resolved.RequestId is not Guid requestId)
+            return null;
+        await db.RowLocks.LockAsync<AgentTask>(resolved.Owner.Id, ct);
+        var request = await db.FindLandRequestTrackedAsync(requestId, ct);
+        if (request is not null)
+            await db.ReloadAsync(request, ct);
+        if (request is not { IsPending: true, State: LandRequestState.NeedsResolution }
+            || request.Attempt != resolved.Attempt)
+            return new InvalidOperationException(
+                $"Land request {requestId:N} changed before the merge supersession saved "
+                + $"({request?.State.ToString() ?? "missing"}, attempt {request?.Attempt}, last writer "
+                + $"{request?.LastWriterOperation}); the settlement gives way.");
+        request.State = LandRequestState.Superseded;
+        request.IsPending = false;
+        request.TerminalEventId = resolved.Merged.Id;
+        LandRequestWriteProvenance.Stamp(request, "merge-supersession", _timeProvider);
+        return null;
     }
 
     /// <summary>
@@ -2741,7 +2771,8 @@ public sealed partial class AgentTaskReplyService
         Func<CancellationToken, Task>? afterPersist = null,
         AgentTaskLandNotification? completion = null,
         ReviewSettlementRepair? reviewRepair = null,
-        RetainedQuestionBlock? questionBlock = null)
+        RetainedQuestionBlock? questionBlock = null,
+        ResolvedOwner? resolvedOwner = null)
     {
         // Reuse the durable outbox (also used by dispatch warnings). Its immutable body and
         // source event commit with settlement and any spawned child, before queue insertion.
@@ -2778,9 +2809,10 @@ public sealed partial class AgentTaskReplyService
             "settlement.save", task.Id))
         {
             var boundary = services.GetService<LandDeliveryBoundary>();
-            if (task.Role == AgentTaskRole.Review)
+            if (task.Role == AgentTaskRole.Review || resolvedOwner?.RequestId is not null)
             {
                 // Keep the Review verdict, evidence and completion obligation in one transaction.
+                // CARD-2720: a land child's owner supersession commits in the same transaction as its settlement.
                 // The second boundary observes saved but still uncommitted rows on this connection.
                 // A concurrency conflict leaves the transaction uncommitted so dispose rolls it back.
                 await using var transaction = await db.BeginAsync(ct);
@@ -2793,7 +2825,9 @@ public sealed partial class AgentTaskReplyService
                 }
                 if (boundary is not null)
                     await boundary.ReachedAsync("settlement-before-save", task.Id, task.Id, ct);
-                conflict = await db.SaveCatchingConcurrencyAsync(ct);
+                if (resolvedOwner is not null)
+                    conflict = await SupersedeOwnerRequestAsync(db, resolvedOwner, ct);
+                conflict ??= await db.SaveCatchingConcurrencyAsync(ct);
                 if (conflict is null)
                 {
                     if (boundary is not null)
@@ -2810,6 +2844,8 @@ public sealed partial class AgentTaskReplyService
             if (conflict is null)
                 observation.Completed();
         }
+        // CARD-2720: the owner is released and published only after this settlement saved its supersession.
+        var ownerSaved = conflict is null ? resolvedOwner?.Owner : null;
         if (conflict is not null)
         {
             if (!await TaskAlreadyPersistedAsync(task, ct, completion))
@@ -2853,6 +2889,21 @@ public sealed partial class AgentTaskReplyService
         finally
         {
             services.GetService<SessionMessageQueueService>()?.CompletionSettled(task);
+        }
+
+        if (ownerSaved is not null)
+        {
+            try
+            {
+                await ReleaseDelegateAsync(services, db, ownerSaved, now, ct);
+                await db.SaveAsync(ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Could not persist the delegate release of resolved owner {OwnerId} after task {ShortId} "
+                    + "settled (CARD-0319)", DelegationReportFormatter.Short(ownerSaved.Id), DelegationReportFormatter.Short(task.Id));
+            }
+            await PublishAsync(ownerSaved, ct);
         }
 
         if (!release)
@@ -3993,7 +4044,7 @@ public sealed partial class AgentTaskReplyService
         if (!AgentTaskService.IsLandResolverChild(task)
             || await db.FindBlockedWorktreeTaskTrackedAsync(task.ParentTaskId!.Value, ct) is not { } owner
             || owner.CurrentLandRequestId is not Guid requestId
-            || await db.FindLandRequestTrackedAsync(requestId, ct)
+            || await db.ReadLandRequestAsync(requestId, ct)
                 is not { IsPending: true, State: LandRequestState.NeedsResolution } request)
             return null;
         var containment = await MergeHelperContainment.ReadAsync(services.GetService<ILandingGit>(),
