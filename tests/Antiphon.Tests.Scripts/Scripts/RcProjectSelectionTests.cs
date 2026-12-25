@@ -42,20 +42,18 @@ public sealed class RcProjectSelectionTests
     public void EndpointProofsPreserveIndependentReadersAndAddedConsumers(CancellationToken cancellationToken) =>
         CheckEndpointProofs(cancellationToken, ProofScenario.Readers);
 
-    // Debug d6e592bc measured 10.878 s p95 across five completed native Windows runs.
-    // Round twice that p95 up to 22 s and retain the server2-calibrated 7 s on Linux.
-    internal sealed class ReadersTimeoutAttribute()
-        : TimeoutAttribute(OperatingSystem.IsWindows() ? 22_000 : 7_000);
+    // Debug d6e592bc measured 10.878 s p95 across five completed native Windows runs; twice that, rounded up.
+    internal sealed class ReadersTimeoutAttribute() : TimeoutAttribute(22_000);
 
     // Debug 3edc7fb0, five native Windows runs of this class, each in a fresh process: the
     // IndependentEndpoints case peaked at 8.66 s and Caps at 6.24 s, both red on the first run after
-    // the build ("Release graph ... canceled after graph production"). Twice the observed peak,
-    // rounded up, on Windows; the server2-calibrated 8 s and 6 s stay on Linux.
-    internal sealed class BothEndpointsTimeoutAttribute()
-        : TimeoutAttribute(OperatingSystem.IsWindows() ? 18_000 : 8_000);
+    // the build ("Release graph ... canceled after graph production"). Twice the observed peak, rounded up.
+    // CARD-2737: Linux uses the same limits. The work is in-process compilation with no product clock;
+    // alone on server2 at load 33 Caps took 1.0 s and Readers 2.1 s, but the 6 s Linux cap expired in the
+    // 2026-12-25 cut on a busy server2 before Caps reached its third graph ("canceled before compiler manifest").
+    internal sealed class BothEndpointsTimeoutAttribute() : TimeoutAttribute(18_000);
 
-    internal sealed class CapsTimeoutAttribute()
-        : TimeoutAttribute(OperatingSystem.IsWindows() ? 13_000 : 6_000);
+    internal sealed class CapsTimeoutAttribute() : TimeoutAttribute(13_000);
 
     public enum ProofScenario { Composition, RosterAndIdentity, IndependentEndpoints, Caps, Readers }
 

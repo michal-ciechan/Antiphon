@@ -768,8 +768,8 @@ API and is fully commented in place. The fields that change behaviour most: `rol
 (`Worker` / `Orchestrator`), `modelLevel`, `agentKind` (ClaudeCode / Grok / Codex — see
 [agent-kinds.md](agent-kinds.md)), `workspace`, `workingDirectory`, `scope`, `followUpOnTask`,
 `expectedMinutes`, `envOverride`, `ignoreSubscriptionQuota`, `ignoreModelDisabled`,
-`ignoreRoutingPin`, `ignoreConcurrencyLimit` (CARD-0147; omits the create-time project/role cap for this request only), `commitOnSettle` (`Never`/`Always`/`Agent`; omitted inherits project then `Delegation:CommitOnSettle`; `--no-commit` sends Never), `authority` (CARD-0294 standing authority, ≤ 2000 chars; `autoContinue`
-without it is 422 `auto_continue_needs_authority`). `mergeTargetRef` is the landing target, never a
+`ignoreRoutingPin`, `ignoreConcurrencyLimit` (CARD-0147; omits the create-time project/role cap for this request only), `commitOnSettle` (`Never`/`Always`/`Agent`; omitted inherits project then `Delegation:CommitOnSettle`; `--no-commit` sends Never), `authority` (CARD-0294 standing authority, ≤ 2000 chars; `autoContinue: true`
+is 422 `auto_continue_not_available` and is not stored — when the task blocks on a question, use continue or reply). `mergeTargetRef` is the landing target, never a
 worktree base. Fresh card-bound Worktrees default to `requestedWorktreeBaseMode: Auto`:
 creation returns `worktreeBase` with the observed decision, source task/branch/full SHA,
 warnings and inspection counts. `worktreeBaseTask` selects a same-card source task;

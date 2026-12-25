@@ -174,6 +174,58 @@ public sealed class HostStatsPollServiceTests
         }
     }
 
+    // CARD-2737: the disk alert phase deadline (5 s) runs on the service's clock, so a slow database on a
+    // busy host does not end a phase in a test whose clock has not moved. Production keeps 5 s of real time.
+    [Test]
+    public async Task C2737_Disk_alert_phase_deadline_follows_the_service_clock()
+    {
+        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        {
+            var held = new HeldDiskAlertStore();
+            await using var services = new ServiceCollection().AddSingleton<IWorkspaceDiskAlertStore>(held).BuildServiceProvider();
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+            {
+                Runners = new() { [host.AllowedRunnerId] = "/work" },
+                WarnFreeGiB = 60,
+            }), time);
+            using var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+            peer.Reply = frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.HostStats)
+                    return null;
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                return Reply(frame, sample with { Current = sample.Current! with { Disks = [new("/work", 50L << 30, 200L << 30)] } });
+            };
+
+            var tick = poll.TickOnceAsync();
+            var capture = await held.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            capture.IsCancellationRequested.ShouldBeFalse();
+            time.Advance(TimeSpan.FromSeconds(5));
+            capture.IsCancellationRequested.ShouldBeTrue("the capture phase deadline is 5 s on the service clock");
+            await tick.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+    }
+
+    private sealed class HeldDiskAlertStore : IWorkspaceDiskAlertStore
+    {
+        public TaskCompletionSource<CancellationToken> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<IReadOnlyList<Antiphon.Server.Domain.Entities.Alert>> CaptureAsync(
+            WorkspaceDiskAlertObservation observation, DateTime now, CancellationToken ct)
+        {
+            Entered.TrySetResult(ct);
+            await Task.Delay(Timeout.Infinite, ct);
+            return [];
+        }
+        public Task<IReadOnlyList<WorkspaceDiskAlertClaim>> ClaimDueAsync(DateTime now, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<WorkspaceDiskAlertClaim>>([]);
+        public Task<int> SettleAsync(WorkspaceDiskAlertClaim claim, bool accepted, DateTime now, CancellationToken ct) => Task.FromResult(0);
+        public Task<int> PruneRetiredAsync(IReadOnlyList<WorkspaceDiskAlertVolume> watched, CancellationToken ct) => Task.FromResult(0);
+    }
+
     private static ServiceProvider DiskAlertServices(DbContextOptions<AppDbContext> options, TimeProvider time,
         DiskAlertIntake intake) => new ServiceCollection()
         .AddScoped(_ => new AppDbContext(options))

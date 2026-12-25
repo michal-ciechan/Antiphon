@@ -54,6 +54,15 @@ public partial class SessionMessageQueueDeliveryVerificationTests
                 : null,
         });
 
+    // CARD-2742: after the submitting Enter the screen shows no readable Claude box, so the
+    // unobservable confirm keeps the advance-based screen rule.
+    private static void HideClaudeBoxAfterEnter(BridgeQueueHarness h) =>
+        h.Adapter.ConditionalInputWritten = request =>
+        {
+            if (request.Input == "\r")
+                h.Adapter.RenderedScreenOverride = "a Claude redraw with no composer box on screen";
+        };
+
     // "No incident" assertions go through this so a failure names the incident instead of
     // reading "True should be False" (CARD-0201 spent a build cycle learning it was kind 36).
     private static async Task<List<string>> IncidentsOfAsync(AppDbContext db, Guid agentId) =>
@@ -725,11 +734,14 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     // Degrade, never fail, when ground truth is absent (the echo-probe lesson). A session with NO
     // transcript rows is either not bound yet — a fresh session's launch note is queued before its
     // JSONL exists (CARD-0006) — or its bind failed. Those keep the legacy screen-only verdict.
+    // CARD-2742: only while Claude's box cannot be read; a readable box holding the draft is
+    // re-pressed instead (C2742SwallowedEnterTests).
     [Test]
     public async Task A_session_with_no_transcript_entries_keeps_the_legacy_screen_only_verdict()
     {
         await using var h = await CreateHarnessAsync(alwaysOn: true);
         h.Adapter.SwallowSubmits = 99; // would fail transcript confirmation outright
+        HideClaudeBoxAfterEnter(h);
 
         await h.Queue.EnqueueAsync(
             h.SessionId, "the launch note, before any transcript exists",
@@ -834,6 +846,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     {
         await using var h = await CreateHarnessAsync(alwaysOn: true);
         h.Adapter.SwallowSubmits = 99;
+        HideClaudeBoxAfterEnter(h); // CARD-2742: the advance rule applies only to an unreadable box
         h.Adapter.SubmitAck = "\nclaude submit redraw";
         h.Adapter.ComposerFramesAfterEvidence = [" body frame one", " body frame two", " body frame three"];
 

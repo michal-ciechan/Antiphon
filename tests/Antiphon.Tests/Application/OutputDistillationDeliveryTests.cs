@@ -99,7 +99,7 @@ public class OutputDistillationDeliveryTests
     {
         await using var f = await DeliveryFixture.CreateAsync(mode: mode, enabled: enabled);
         var seed = await f.SettleAsync(ReportOfLength(5500), failed: failed);
-        seed.Task.ResultFilePath.ShouldBe(f.Workspace.Expected(seed.Task));
+        seed.Task.ResultFilePath.ShouldBe(f.Workspace.Expected(seed.Task), f.ReportStorageLog(seed.Task.Id));
         seed.Task.Status.ShouldBe(failed ? AgentTaskStatus.Failed : AgentTaskStatus.Succeeded);
         if (enabled) (await f.RunDistillerAsync(seed, Summary)).Outcome.ShouldBe(
             mode == OutputDistillerMode.Apply ? DistillationOutcome.Applied : DistillationOutcome.Shadowed);
@@ -732,6 +732,10 @@ public class OutputDistillationDeliveryTests
             }, ConnectionString);
             UseCustodyIoBudget(Provider);
         }
+        // CARD-2737: the store's own outcome line (phase and reason) for an unexpected missing report file.
+        public string ReportStorageLog(Guid taskId) => string.Join(" | ", _logs.Entries
+            .Where(e => e.Message.Contains("Report storage task " + taskId.ToString("D"), StringComparison.Ordinal))
+            .Select(e => e.Message));
         // Report writes in this fixture are not the production two-second IO bound.
         private static void UseCustodyIoBudget(IServiceProvider provider)
         {

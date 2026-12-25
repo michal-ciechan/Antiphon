@@ -8,7 +8,8 @@
 // exactly once. Task 4996c6f8, the executor: SelectChunks maps the selection onto the rc schedule's chunks (each suite's
 // prepared chunks, by test project and class) and NightlyDispatch.RunImpact runs the prior failures, then those chunks; an
 // incomplete selection (complete false) runs every selected suite whole. Task 6ea4dc38: a restart selection (mode restart,
-// from qualification-plan-restart) carries run and skip rows of a stopped run; every chunk but a skipped one runs. Plain C#.
+// from qualification-plan-restart) carries run and skip rows of a stopped run; every chunk but a skipped one runs. CARD-2741:
+// a chunk is skipped by case identity (CaseDigest of its planned test UIDs), whatever its id or classes. Plain C#.
 // ASCII only.
 #nullable disable
 using System;
@@ -60,6 +61,8 @@ namespace Antiphon.Nightly
         public string Suite { get; set; } = "";
         public string Chunk { get; set; } = "";
         public string[] Classes { get; set; } = Array.Empty<string>();
+        /// <summary>CARD-2741: a skip row's CaseDigest of the planned cases the group passed with; "" when not known.</summary>
+        public string Cases { get; set; } = "";
     }
 
     /// <summary>A restart selection: the stopped run's chunks to run (failed, unrun, impacted) and the passed ones it skips.</summary>
@@ -209,12 +212,13 @@ namespace Antiphon.Nightly
         /// project (client, scripts) always runs. A restart selection (suiteId names the suite) keeps what
         /// RestartChunks keeps.
         /// </summary>
-        public static object[] SelectChunks(RcImpactPlan plan, string suiteProject, object[] chunks, ICollection<string> priorChunkIds, string suiteId = "")
+        public static object[] SelectChunks(RcImpactPlan plan, string suiteProject, object[] chunks, ICollection<string> priorChunkIds, string suiteId = "",
+            object suite = null)
         {
             chunks = chunks ?? Array.Empty<object>();
             if (plan == null) throw new NightlyRefusal(SelectionRequired);
             if (suiteId is "client" or "scripts") return chunks;
-            if (plan.Restart != null) return RestartChunks(plan.Restart, suiteId ?? "", chunks, priorChunkIds);
+            if (plan.Restart != null) return RestartChunks(plan.Restart, suiteId ?? "", chunks, priorChunkIds, suite);
             if (plan.Whole) return chunks;
             var project = ProjectDirectory(suiteProject);
             var names = new HashSet<string>(plan.Entries
@@ -232,27 +236,47 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Task 6ea4dc38, a restart selection (qualification-plan-restart): the recut re-plans its chunks, so its ids need not
-        /// match the stopped run's. Of the suite's chunks every one runs except a skipped one: a chunk that is no prior failure
-        /// and no run row's id, whose classes (by simple name) are all classes of the suite's skip rows that no run row holds;
-        /// a chunk naming no class is skipped only by its own id. A new or re-planned class therefore always runs.
+        /// match the stopped run's. CARD-2741: of the suite's chunks every one runs except a skipped one: a chunk that is no
+        /// prior failure and no run row's id, whose planned cases (CaseDigest of PlannedCases) are exactly the cases of one of
+        /// the suite's skip rows. A changed, added, removed or re-split case, or a skip row without its cases, runs.
         /// </summary>
-        private static object[] RestartChunks(RcRestartSet restart, string suiteId, object[] chunks, ICollection<string> priorChunkIds)
+        private static object[] RestartChunks(RcRestartSet restart, string suiteId, object[] chunks, ICollection<string> priorChunkIds, object suite)
         {
             bool Mine(RcRestartChunk row) => string.Equals(row.Suite, suiteId, StringComparison.OrdinalIgnoreCase);
             var runIds = new HashSet<string>(restart.Run.Where(Mine).Select(row => row.Chunk), StringComparer.Ordinal);
-            var skip = restart.Skip.Where(Mine).ToArray();
-            var runClasses = restart.Run.Where(Mine).SelectMany(row => row.Classes).Select(SimpleName).ToHashSet(StringComparer.Ordinal);
+            var passed = restart.Skip.Where(Mine).Select(row => row.Cases).Where(cases => cases.Length > 0).ToHashSet(StringComparer.Ordinal);
             return chunks.Where(chunk =>
             {
                 var id = PsValue.Str(PsValue.Prop(chunk, "id"));
                 if ((priorChunkIds != null && priorChunkIds.Contains(id)) || runIds.Contains(id)) return true;
-                var held = PsValue.Prop(chunk, "classes");
-                var classes = (held == null ? Array.Empty<object>() : PsValue.AsArray(held)).Select(PsValue.Str).Where(c => c.Length > 0).ToArray();
-                // A renamed group can inherit a single unchanged membership. A namesake,
-                // split, merge or unknown class is work, even when the group ID survived.
-                return classes.Length == 0 || classes.Any(c => runClasses.Contains(SimpleName(c)))
-                    || skip.Count(row => row.Classes.Length == classes.Length && row.Classes.ToHashSet(StringComparer.Ordinal).SetEquals(classes)) != 1;
+                var cases = CaseDigest(PlannedCases(chunk, suite));
+                return cases.Length == 0 || !passed.Contains(cases);
             }).ToArray();
+        }
+
+        /// <summary>
+        /// The test UIDs a chunk plans, as TestPhaseManifests.WritePlanned records them: its carried nodes, else the required
+        /// UIDs of its classes in the suite's discovery (every required UID for a chunk naming no class).
+        /// </summary>
+        internal static IEnumerable<string> PlannedCases(object chunk, object suite)
+        {
+            var held = PsValue.Prop(chunk, "nodes");
+            var nodes = held == null ? Array.Empty<object>() : PsValue.AsArray(held);
+            if (nodes.Length > 0) return nodes.Select(node => PsValue.Str(PsValue.Prop(node, "Uid")));
+            if (suite == null) return Array.Empty<string>();
+            var classes = PsValue.AsArray(PsValue.Prop(chunk, "classes") ?? Array.Empty<object>()).Select(PsValue.Str).Where(c => c.Length > 0).ToArray();
+            var prepared = PsValue.BaseObject(suite) as NightlyPreparedSuite;
+            var discovery = prepared != null ? prepared.Nodes : PsValue.Prop(suite, "nodes") is object listed ? PsValue.AsArray(listed) : null;
+            return NightlyCensus.RequiredUids(discovery ?? Array.Empty<object>(), classes, prepared?.Exclusions ?? PsValue.Prop(suite, "exclusions"), true)
+                .Select(PsValue.Str);
+        }
+
+        /// <summary>CARD-2741, a group's case identity: SHA-256 of its distinct test UIDs, ordinal order, one per line; "" for none.</summary>
+        public static string CaseDigest(IEnumerable<string> uids)
+        {
+            var list = (uids ?? Enumerable.Empty<string>()).Where(uid => !string.IsNullOrEmpty(uid)).Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal).ToArray();
+            return list.Length == 0 ? "" : ReleaseAuthority.Sha256Text(string.Join("\n", list));
         }
 
         private static RcRestartChunk[] RestartRows(JsonNode node) =>
@@ -262,6 +286,7 @@ namespace Antiphon.Nightly
                     Failed = Text(row["why"]) == "failed",
                     Suite = Text(row["suite"]), Chunk = Text(row["chunk"]),
                     Classes = (row["classes"] as JsonArray ?? new JsonArray()).Select(Text).Where(c => c.Length > 0).ToArray(),
+                    Cases = Text(row["cases"]),
                 }
                 : throw new NightlyRefusal(SelectionInvalid)).ToArray();
 

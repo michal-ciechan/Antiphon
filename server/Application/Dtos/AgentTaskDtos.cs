@@ -139,9 +139,8 @@ public sealed partial record CreateAgentTaskRequest(
     /// </summary>
     string? Authority = null,
     /// <summary>
-    /// CARD-0294 S3's switch, accepted at create so the column is filled. Requires
-    /// <see cref="Authority"/>. The fire-once auto-continue is a follow-on; a 422
-    /// <c>auto_continue_needs_authority</c> refuses the flag without authority.
+    /// CARD-0369. Refused. <c>true</c> is 422 <c>auto_continue_not_available</c>.
+    /// The flag is not stored. When a task blocks on a question, use continue or reply.
     /// </summary>
     bool AutoContinue = false,
     /// <summary>
@@ -478,7 +477,7 @@ public sealed partial record AgentTaskDetailDto(
     BlockedContextDto? Blocked = null,
     /// <summary>CARD-0294 S1. The caller's standing authority, or null when none was given.</summary>
     string? StandingAuthority = null,
-    /// <summary>CARD-0294 S3's stored switch. The fire-once auto-continue is a follow-on.</summary>
+    /// <summary>CARD-0294 S3 column. Create leaves this false. Historical rows may still be true; nothing continues a task from it.</summary>
     bool AutoContinueOnWait = false,
     /// <summary>
     /// CARD-0146: the parsed <c>next:</c> token. Null when the block was missing or unrecognised.
@@ -615,7 +614,7 @@ public sealed record BlockedContextDto(
     string? Authority = null,
     /// <summary>CARD-0294 S1. True when this is a question the parent can answer with <c>-Continue</c>.</summary>
     bool CanContinue = false,
-    /// <summary>CARD-0294 S3. When auto-continue already fired, so a later Block shows it was used.</summary>
+    /// <summary>CARD-0294 S3. Historical once-only stamp, when a row has one. The server does not set it.</summary>
     DateTime? AutoContinuedAt = null);
 
 /// <summary>POST /api/agent-tasks/{id}/continue (CARD-0294 S1).</summary>

@@ -36,7 +36,6 @@ public sealed class AgentTaskInternalDecisionLifecycleTests
             {
                 ModelLevel = AgentModelLevel.Low,
                 Authority = "start the remaining epics one after another",
-                AutoContinue = true,
                 InternalDecisionPolicy = InternalDecisionFixtures.Sample(),
             },
             ManualCaller(workspace.Path),
@@ -49,8 +48,11 @@ public sealed class AgentTaskInternalDecisionLifecycleTests
         json.ShouldNotBeNull();
         hash.ShouldNotBeNull();
         original.StandingAuthority.ShouldBe("start the remaining epics one after another");
-        original.AutoContinueOnWait.ShouldBeTrue();
+        original.AutoContinueOnWait.ShouldBeFalse();
         original.AutoContinuedAt.ShouldBeNull();
+        // A row created before the refusal can still carry the column. Retry must leave it, and must not stamp a fire.
+        original.AutoContinueOnWait = true;
+        await db.SaveChangesAsync();
         original.InternalDecisionAuditBaselineJson.ShouldBeNull();
         InternalDecisionPolicy.ReadStored(json!).GrantedBy.Kind.ShouldBe("manual");
 
@@ -192,7 +194,6 @@ public sealed class AgentTaskInternalDecisionLifecycleTests
                 Role: AgentTaskRole.Code, Workspace: WorkspaceMode.Shared) with
             {
                 Authority = "start the remaining epics one after another",
-                AutoContinue = true,
                 InternalDecisionPolicy = InternalDecisionFixtures.Sample(),
             },
             ManualCaller(workspace.Path),

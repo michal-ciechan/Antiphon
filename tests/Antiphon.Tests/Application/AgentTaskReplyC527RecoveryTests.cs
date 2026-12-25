@@ -299,7 +299,15 @@ public partial class AgentTaskReplyIntegrationTests
         await File.WriteAllTextAsync(Path.Combine(repo.Path, "remaining.md"), "remaining");
         await SeedTurnAsync(seeded.SessionId, DelegationReportFormatter.TaskMarker(seeded.Task.Id), "Wrote `remaining.md`.");
         await CreateService(factory).OnTurnEndAsync(seeded.SessionId, CancellationToken.None);
-        (await repo.GitReadAsync("rev-parse", "HEAD")).Trim().ShouldNotBe(previous);
+        var head = (await repo.GitReadAsync("rev-parse", "HEAD")).Trim();
+        if (head == previous)
+        {
+            // CARD-2737: a skipped settlement commit records why in the task's events.
+            await using var db = CreateContext();
+            var events = await db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == seeded.Task.Id)
+                .OrderBy(e => e.At).Select(e => e.Type + ": " + e.Detail).ToListAsync();
+            head.ShouldNotBe(previous, "settlement did not commit; task events: " + string.Join(" | ", events));
+        }
         (await repo.GitReadAsync("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")).Trim().ShouldBe("remaining.md");
         (await repo.GitReadAsync("status", "--porcelain")).ShouldBeEmpty();
         (await repo.GitReadAsync("log", "-1", "--format=%B")).ShouldContain("antiphon-settlement:");
