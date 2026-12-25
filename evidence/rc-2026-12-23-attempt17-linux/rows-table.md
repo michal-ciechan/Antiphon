@@ -1,64 +1,64 @@
-| # | Row | Project | Group | Run | State | exec | pass | fail | skip | wall s | Validation |
-|---|---|---|---|---|---|---:|---:|---:|---:|---:|---|
-| 1 | CP-merge-subset-tests | Antiphon.Tests | main | 20261225-142300-2089 | red | 1229 | 1227 | 2 | 0 | 645.5 | INVALID(report_failed) |
-| 1r | CP-merge-subset-tests (rerun alone) | Antiphon.Tests | rerun | 20261225-152929-a60a | green | 1229 | 1229 | 0 | 0 | 630.7 | VALID |
-| 2 | CP-invariants-tests | Antiphon.Tests | main | 20261225-142300-2089 | green | 365 | 365 | 0 | 0 | 211.9 | INVALID(report_failed) |
-| 3 | CP-merge-subset-tests-land-2 | Antiphon.Tests | main | 20261225-142300-2089 | green | 232 | 232 | 0 | 0 | 773.0 | INVALID(report_failed) |
-| 4 | CP-merge-subset-tests-land-1 | Antiphon.Tests | main | 20261225-142300-2089 | green | 49 | 49 | 0 | 0 | 215.6 | INVALID(report_failed) |
-| 5 | CP-cut-C2531HeldSyncDebtTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 8 | 8 | 0 | 0 | 110.9 | INVALID(report_failed) |
-| 6 | CP-cut-AntiphonCliLauncherTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 49 | 49 | 0 | 4 | 113.6 | INVALID(report_failed) |
-| 7 | CP-cut-LandNonCodeSkipTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 130 | 130 | 0 | 0 | 227.0 | INVALID(report_failed) |
-| 8 | CP-cut-C2607ImpactReleaseTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 6 | 6 | 0 | 0 | 120.8 | INVALID(report_failed) |
-| 9 | CP-merge-subset-ReleaseGatePlatformTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 3 | 3 | 0 | 0 | 97.2 | INVALID(report_failed) |
-| 10 | CP-cut-BootStallAttentionTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 7 | 7 | 0 | 0 | 144.3 | INVALID(report_failed) |
-| 11 | CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot | Antiphon.Tests | main | 20261225-142300-2089 | green | 1 | 1 | 0 | 0 | 127.0 | INVALID(report_failed) |
-| 12 | CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault | Antiphon.Tests | main | 20261225-142300-2089 | green | 1 | 1 | 0 | 0 | 98.0 | INVALID(report_failed) |
-| 13 | CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk | Antiphon.Tests | main | 20261225-142300-2089 | green | 1 | 1 | 0 | 0 | 38.3 | INVALID(report_failed) |
-| 14 | CP-cut-companion-C495_VersionAdvertisesLandV2 | Antiphon.Tests | main | 20261225-142300-2089 | green | 1 | 1 | 0 | 0 | 70.0 | INVALID(report_failed) |
-| 15 | CP-cut-RcFailedFirstPlannerTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 3 | 3 | 0 | 0 | 56.9 | INVALID(report_failed) |
-| 16 | CP-cut-ReleaseCutTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 10 | 10 | 0 | 0 | 17.8 | INVALID(report_failed) |
-| 17 | CP-cut-SourceRevisionStampContractTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 18 | 18 | 0 | 0 | 22.3 | INVALID(report_failed) |
-| 18 | CP-cut-StagedHelperBuildTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 3 | 3 | 0 | 0 | 34.8 | INVALID(report_failed) |
-| 19 | CP-cut-BuildOutputNestingTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 19 | 19 | 0 | 0 | 14.4 | INVALID(report_failed) |
-| 20 | CP-cut-RcImpactSelectedClassTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 6 | 6 | 0 | 0 | 22.2 | INVALID(report_failed) |
-| 21 | CP-cut-ExpectedPlatformSkipRosterTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 3 | 3 | 0 | 0 | 17.2 | INVALID(report_failed) |
-| 22 | CP-merge-subset-e2e | Antiphon.E2E | other | 20261225-150530-aac2 | green | 8 | 8 | 0 | 0 | 131.7 | VALID |
-| 23 | CP-merge-subset-antiphon.migrations.tests | Antiphon.Migrations.Tests | other | 20261225-150530-aac2 | green | 31 | 31 | 0 | 0 | 116.6 | VALID |
-| 24 | CP-merge-subset-antiphon.server.persistence.tests | Antiphon.Server.Persistence.Tests | other | 20261225-150530-aac2 | green | 36 | 36 | 0 | 0 | 96.6 | VALID |
-| 25 | CP-merge-subset-antiphon.tests.checkpoints.contracts | Antiphon.Tests.Checkpoints.Contracts | other | 20261225-150530-aac2 | green | 213 | 213 | 0 | 4 | 149.6 | VALID |
-| 26 | CP-invariants-antiphon.tests.invariants | Antiphon.Tests.Invariants | other | 20261225-150530-aac2 | green | 296 | 296 | 0 | 0 | 134.1 | VALID |
-| 27 | CP-cut-C0824WorkspaceSlotResetTests | Antiphon.SessionRunner.Tests | other | 20261225-150530-aac2 | green | 48 | 48 | 0 | 0 | 39.4 | VALID |
-| 28 | CP-merge-subset-antiphon.server.hosting.tests | Antiphon.Server.Hosting.Tests | other | 20261225-150530-aac2 | green | 22 | 22 | 0 | 0 | 73.5 | VALID |
-| 29 | CP-merge-subset-antiphon.server.phonehome.tests | Antiphon.Server.PhoneHome.Tests | other | 20261225-150530-aac2 | green | 8 | 8 | 0 | 0 | 93.6 | VALID |
-| 30 | CP-merge-subset-antiphon.server.sessionqueue.tests | Antiphon.Server.SessionQueue.Tests | other | 20261225-150530-aac2 | green | 5 | 5 | 0 | 0 | 53.2 | VALID |
-| 31 | CP-merge-subset-antiphon.agents.pty.tests | Antiphon.Agents.Pty.Tests | other | 20261225-150530-aac2 | green | 1 | 1 | 0 | 0 | 10.6 | VALID |
-| 32 | CP-merge-subset-messaging | Antiphon.Messaging.Tests | other | 20261225-150530-aac2 | green | 2 | 2 | 0 | 0 | 49.8 | VALID |
-| 33 | CP-merge-subset-antiphon.resilience.tests | Antiphon.Resilience.Tests | other | 20261225-150530-aac2 | green | 60 | 60 | 0 | 0 | 85.7 | VALID |
-| 34 | CP-merge-subset-antiphon.server.agenttui.tests | Antiphon.Server.AgentTui.Tests | other | 20261225-150530-aac2 | green | 3 | 3 | 0 | 0 | 32.5 | VALID |
-| 35 | CP-merge-subset-antiphon.server.git.tests | Antiphon.Server.Git.Tests | other | 20261225-150530-aac2 | green | 11 | 11 | 0 | 0 | 23.3 | VALID |
-| 36 | CP-merge-subset-antiphon.server.receiptscan.tests | Antiphon.Server.ReceiptScan.Tests | other | 20261225-150530-aac2 | green | 119 | 119 | 0 | 0 | 33.0 | VALID |
-| 37 | CP-merge-subset-antiphon.server.taskprogress.tests | Antiphon.Server.TaskProgress.Tests | other | 20261225-150530-aac2 | green | 82 | 82 | 0 | 0 | 12.4 | VALID |
-| 38 | CP-merge-subset-sessionrunner | Antiphon.SessionRunner.Tests | other | 20261225-150530-aac2 | green | 85 | 85 | 0 | 0 | 42.2 | VALID |
-| 39 | CP-merge-subset-antiphon.tests.scripts | Antiphon.Tests.Scripts | other | 20261225-150530-aac2 | green | 35 | 35 | 0 | 0 | 18.0 | VALID |
-| 40 | CP-merge-subset-antiphon.gitinprocess.tests | Antiphon.GitInProcess.Tests | other | 20261225-150530-aac2 | green | 126 | 126 | 0 | 0 | 24.5 | VALID |
-| 41 | CP-merge-subset-antiphon.server.landdelivery.tests-land-1 | Antiphon.Server.LandDelivery.Tests | other | 20261225-150530-aac2 | green | 32 | 32 | 0 | 0 | 86.1 | VALID |
-| 42 | CP-merge-subset-antiphon.server.landdelivery.tests-land-2 | Antiphon.Server.LandDelivery.Tests | other | 20261225-150530-aac2 | green | 55 | 55 | 0 | 0 | 91.4 | VALID |
-| 43 | CP-merge-subset-antiphon.server.landdelivery.tests-land-3 | Antiphon.Server.LandDelivery.Tests | other | 20261225-150530-aac2 | green | 42 | 42 | 0 | 0 | 52.0 | VALID |
-| 44 | CP-cut-DelegateWatchScriptTests | Antiphon.Tests.Scripts | other | 20261225-150530-aac2 | green | 44 | 44 | 0 | 0 | 14.7 | VALID |
-| 45 | CP-cut-C0824WorkspaceSlotRehomeTests | Antiphon.SessionRunner.Tests | other | 20261225-150530-aac2 | green | 36 | 36 | 0 | 0 | 38.9 | VALID |
-| 46 | CP-cut-SettingOverridesApiTests | Antiphon.Server.ApiSettings.Tests | other | 20261225-150530-aac2 | green | 15 | 15 | 0 | 0 | 57.7 | VALID |
-| 47 | CP-invariants-antiphon.agents.pty.tests | Antiphon.Agents.Pty.Tests | other | 20261225-150530-aac2 | green | 16 | 16 | 0 | 0 | 20.3 | VALID |
-| 48 | CP-invariants-e2e | Antiphon.E2E | other | 20261225-150530-aac2 | green | 2 | 2 | 0 | 0 | 47.9 | VALID |
-| 49 | CP-invariants-antiphon.gitinprocess.tests | Antiphon.GitInProcess.Tests | other | 20261225-150530-aac2 | green | 3 | 3 | 0 | 0 | 12.1 | VALID |
-| 50 | CP-invariants-antiphon.markdownpdf.tests | Antiphon.MarkdownPdf.Tests | other | 20261225-150530-aac2 | green | 1 | 1 | 0 | 0 | 9.7 | VALID |
-| 51 | CP-invariants-messaging | Antiphon.Messaging.Tests | other | 20261225-150530-aac2 | green | 3 | 3 | 0 | 0 | 8.8 | VALID |
-| 52 | CP-invariants-antiphon.ptyhost.tests | Antiphon.PtyHost.Tests | other | 20261225-150530-aac2 | green | 4 | 4 | 0 | 0 | 8.9 | VALID |
-| 53 | CP-invariants-antiphon.resilience.tests | Antiphon.Resilience.Tests | other | 20261225-150530-aac2 | green | 2 | 2 | 0 | 0 | 11.1 | VALID |
-| 54 | CP-invariants-antiphon.server.git.tests | Antiphon.Server.Git.Tests | other | 20261225-150530-aac2 | green | 3 | 3 | 0 | 0 | 14.8 | VALID |
-| 55 | CP-invariants-sessionrunner | Antiphon.SessionRunner.Tests | other | 20261225-150530-aac2 | green | 91 | 91 | 0 | 0 | 9.2 | VALID |
-| 56 | CP-merge-subset-antiphon.tests.checkpoints | Antiphon.Tests.Checkpoints | other | 20261225-150530-aac2 | green | 12 | 12 | 0 | 0 | 26.0 | VALID |
-| 57 | CP-cut-CheckpointContractDependencyTests | Antiphon.Tests.Checkpoints.Contracts | other | 20261225-150530-aac2 | green | 1 | 1 | 0 | 0 | 15.7 | VALID |
-| 58 | CP-cut-RcFailureHistoryTests | Antiphon.Tests.Scripts | other | 20261225-150530-aac2 | green | 4 | 4 | 0 | 0 | 10.5 | VALID |
-| 59 | CP-cut-AntiphonAppFixtureHostPathTests | Antiphon.E2E | other | 20261225-150530-aac2 | green | 4 | 4 | 0 | 0 | 81.6 | VALID |
-| 60 | CP-cut-SlackResilienceTests | Antiphon.Messaging.Tests | other | 20261225-150530-aac2 | green | 14 | 14 | 0 | 0 | 9.7 | VALID |
-| 61 | CP-cut-TelegramResilienceTests | Antiphon.Messaging.Tests | other | 20261225-150530-aac2 | green | 8 | 8 | 0 | 0 | 7.5 | VALID |
+| # | Row | Project | Group | Run | State | exec | pass | fail | skip | wall s | Validation | Valid receipt run |
+|---|---|---|---|---|---|---:|---:|---:|---:|---:|---|---|
+| 1 | CP-merge-subset-tests | Antiphon.Tests | main | 20261225-142300-2089 | red | 1229 | 1227 | 2 | 0 | 645.5 | INVALID(report_failed) | 20261225-152929-a60a |
+| 1r | CP-merge-subset-tests (rerun alone) | Antiphon.Tests | rerun | 20261225-152929-a60a | green | 1229 | 1229 | 0 | 0 | 630.7 | VALID | 20261225-152929-a60a |
+| 2 | CP-invariants-tests | Antiphon.Tests | main | 20261225-142300-2089 | green | 365 | 365 | 0 | 0 | 211.9 | INVALID(report_failed) | 20261225-154808-8b19 |
+| 3 | CP-merge-subset-tests-land-2 | Antiphon.Tests | main | 20261225-142300-2089 | green | 232 | 232 | 0 | 0 | 773.0 | INVALID(report_failed) | 20261225-154808-8b19 |
+| 4 | CP-merge-subset-tests-land-1 | Antiphon.Tests | main | 20261225-142300-2089 | green | 49 | 49 | 0 | 0 | 215.6 | INVALID(report_failed) | 20261225-155749-e239 |
+| 5 | CP-cut-C2531HeldSyncDebtTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 8 | 8 | 0 | 0 | 110.9 | INVALID(report_failed) | 20261225-155749-e239 |
+| 6 | CP-cut-AntiphonCliLauncherTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 49 | 49 | 0 | 4 | 113.6 | INVALID(report_failed) | 20261225-155749-e239 |
+| 7 | CP-cut-LandNonCodeSkipTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 130 | 130 | 0 | 0 | 227.0 | INVALID(report_failed) | 20261225-155749-e239 |
+| 8 | CP-cut-C2607ImpactReleaseTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 6 | 6 | 0 | 0 | 120.8 | INVALID(report_failed) | 20261225-155749-e239 |
+| 9 | CP-merge-subset-ReleaseGatePlatformTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 3 | 3 | 0 | 0 | 97.2 | INVALID(report_failed) | 20261225-160801-c833 |
+| 10 | CP-cut-BootStallAttentionTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 7 | 7 | 0 | 0 | 144.3 | INVALID(report_failed) | 20261225-160801-c833 |
+| 11 | CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot | Antiphon.Tests | main | 20261225-142300-2089 | green | 1 | 1 | 0 | 0 | 127.0 | INVALID(report_failed) | 20261225-160801-c833 |
+| 12 | CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault | Antiphon.Tests | main | 20261225-142300-2089 | green | 1 | 1 | 0 | 0 | 98.0 | INVALID(report_failed) | 20261225-160801-c833 |
+| 13 | CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk | Antiphon.Tests | main | 20261225-142300-2089 | green | 1 | 1 | 0 | 0 | 38.3 | INVALID(report_failed) | 20261225-160801-c833 |
+| 14 | CP-cut-companion-C495_VersionAdvertisesLandV2 | Antiphon.Tests | main | 20261225-142300-2089 | green | 1 | 1 | 0 | 0 | 70.0 | INVALID(report_failed) | 20261225-160801-c833 |
+| 15 | CP-cut-RcFailedFirstPlannerTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 3 | 3 | 0 | 0 | 56.9 | INVALID(report_failed) | 20261225-161317-0d7a |
+| 16 | CP-cut-ReleaseCutTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 10 | 10 | 0 | 0 | 17.8 | INVALID(report_failed) | 20261225-161317-0d7a |
+| 17 | CP-cut-SourceRevisionStampContractTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 18 | 18 | 0 | 0 | 22.3 | INVALID(report_failed) | 20261225-161317-0d7a |
+| 18 | CP-cut-StagedHelperBuildTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 3 | 3 | 0 | 0 | 34.8 | INVALID(report_failed) | 20261225-161317-0d7a |
+| 19 | CP-cut-BuildOutputNestingTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 19 | 19 | 0 | 0 | 14.4 | INVALID(report_failed) | 20261225-161317-0d7a |
+| 20 | CP-cut-RcImpactSelectedClassTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 6 | 6 | 0 | 0 | 22.2 | INVALID(report_failed) | 20261225-161317-0d7a |
+| 21 | CP-cut-ExpectedPlatformSkipRosterTests | Antiphon.Tests | main | 20261225-142300-2089 | green | 3 | 3 | 0 | 0 | 17.2 | INVALID(report_failed) | 20261225-161317-0d7a |
+| 22 | CP-merge-subset-e2e | Antiphon.E2E | other | 20261225-150530-aac2 | green | 8 | 8 | 0 | 0 | 131.7 | VALID | 20261225-150530-aac2 |
+| 23 | CP-merge-subset-antiphon.migrations.tests | Antiphon.Migrations.Tests | other | 20261225-150530-aac2 | green | 31 | 31 | 0 | 0 | 116.6 | VALID | 20261225-150530-aac2 |
+| 24 | CP-merge-subset-antiphon.server.persistence.tests | Antiphon.Server.Persistence.Tests | other | 20261225-150530-aac2 | green | 36 | 36 | 0 | 0 | 96.6 | VALID | 20261225-150530-aac2 |
+| 25 | CP-merge-subset-antiphon.tests.checkpoints.contracts | Antiphon.Tests.Checkpoints.Contracts | other | 20261225-150530-aac2 | green | 213 | 213 | 0 | 4 | 149.6 | VALID | 20261225-150530-aac2 |
+| 26 | CP-invariants-antiphon.tests.invariants | Antiphon.Tests.Invariants | other | 20261225-150530-aac2 | green | 296 | 296 | 0 | 0 | 134.1 | VALID | 20261225-150530-aac2 |
+| 27 | CP-cut-C0824WorkspaceSlotResetTests | Antiphon.SessionRunner.Tests | other | 20261225-150530-aac2 | green | 48 | 48 | 0 | 0 | 39.4 | VALID | 20261225-150530-aac2 |
+| 28 | CP-merge-subset-antiphon.server.hosting.tests | Antiphon.Server.Hosting.Tests | other | 20261225-150530-aac2 | green | 22 | 22 | 0 | 0 | 73.5 | VALID | 20261225-150530-aac2 |
+| 29 | CP-merge-subset-antiphon.server.phonehome.tests | Antiphon.Server.PhoneHome.Tests | other | 20261225-150530-aac2 | green | 8 | 8 | 0 | 0 | 93.6 | VALID | 20261225-150530-aac2 |
+| 30 | CP-merge-subset-antiphon.server.sessionqueue.tests | Antiphon.Server.SessionQueue.Tests | other | 20261225-150530-aac2 | green | 5 | 5 | 0 | 0 | 53.2 | VALID | 20261225-150530-aac2 |
+| 31 | CP-merge-subset-antiphon.agents.pty.tests | Antiphon.Agents.Pty.Tests | other | 20261225-150530-aac2 | green | 1 | 1 | 0 | 0 | 10.6 | VALID | 20261225-150530-aac2 |
+| 32 | CP-merge-subset-messaging | Antiphon.Messaging.Tests | other | 20261225-150530-aac2 | green | 2 | 2 | 0 | 0 | 49.8 | VALID | 20261225-150530-aac2 |
+| 33 | CP-merge-subset-antiphon.resilience.tests | Antiphon.Resilience.Tests | other | 20261225-150530-aac2 | green | 60 | 60 | 0 | 0 | 85.7 | VALID | 20261225-150530-aac2 |
+| 34 | CP-merge-subset-antiphon.server.agenttui.tests | Antiphon.Server.AgentTui.Tests | other | 20261225-150530-aac2 | green | 3 | 3 | 0 | 0 | 32.5 | VALID | 20261225-150530-aac2 |
+| 35 | CP-merge-subset-antiphon.server.git.tests | Antiphon.Server.Git.Tests | other | 20261225-150530-aac2 | green | 11 | 11 | 0 | 0 | 23.3 | VALID | 20261225-150530-aac2 |
+| 36 | CP-merge-subset-antiphon.server.receiptscan.tests | Antiphon.Server.ReceiptScan.Tests | other | 20261225-150530-aac2 | green | 119 | 119 | 0 | 0 | 33.0 | VALID | 20261225-150530-aac2 |
+| 37 | CP-merge-subset-antiphon.server.taskprogress.tests | Antiphon.Server.TaskProgress.Tests | other | 20261225-150530-aac2 | green | 82 | 82 | 0 | 0 | 12.4 | VALID | 20261225-150530-aac2 |
+| 38 | CP-merge-subset-sessionrunner | Antiphon.SessionRunner.Tests | other | 20261225-150530-aac2 | green | 85 | 85 | 0 | 0 | 42.2 | VALID | 20261225-150530-aac2 |
+| 39 | CP-merge-subset-antiphon.tests.scripts | Antiphon.Tests.Scripts | other | 20261225-150530-aac2 | green | 35 | 35 | 0 | 0 | 18.0 | VALID | 20261225-150530-aac2 |
+| 40 | CP-merge-subset-antiphon.gitinprocess.tests | Antiphon.GitInProcess.Tests | other | 20261225-150530-aac2 | green | 126 | 126 | 0 | 0 | 24.5 | VALID | 20261225-150530-aac2 |
+| 41 | CP-merge-subset-antiphon.server.landdelivery.tests-land-1 | Antiphon.Server.LandDelivery.Tests | other | 20261225-150530-aac2 | green | 32 | 32 | 0 | 0 | 86.1 | VALID | 20261225-150530-aac2 |
+| 42 | CP-merge-subset-antiphon.server.landdelivery.tests-land-2 | Antiphon.Server.LandDelivery.Tests | other | 20261225-150530-aac2 | green | 55 | 55 | 0 | 0 | 91.4 | VALID | 20261225-150530-aac2 |
+| 43 | CP-merge-subset-antiphon.server.landdelivery.tests-land-3 | Antiphon.Server.LandDelivery.Tests | other | 20261225-150530-aac2 | green | 42 | 42 | 0 | 0 | 52.0 | VALID | 20261225-150530-aac2 |
+| 44 | CP-cut-DelegateWatchScriptTests | Antiphon.Tests.Scripts | other | 20261225-150530-aac2 | green | 44 | 44 | 0 | 0 | 14.7 | VALID | 20261225-150530-aac2 |
+| 45 | CP-cut-C0824WorkspaceSlotRehomeTests | Antiphon.SessionRunner.Tests | other | 20261225-150530-aac2 | green | 36 | 36 | 0 | 0 | 38.9 | VALID | 20261225-150530-aac2 |
+| 46 | CP-cut-SettingOverridesApiTests | Antiphon.Server.ApiSettings.Tests | other | 20261225-150530-aac2 | green | 15 | 15 | 0 | 0 | 57.7 | VALID | 20261225-150530-aac2 |
+| 47 | CP-invariants-antiphon.agents.pty.tests | Antiphon.Agents.Pty.Tests | other | 20261225-150530-aac2 | green | 16 | 16 | 0 | 0 | 20.3 | VALID | 20261225-150530-aac2 |
+| 48 | CP-invariants-e2e | Antiphon.E2E | other | 20261225-150530-aac2 | green | 2 | 2 | 0 | 0 | 47.9 | VALID | 20261225-150530-aac2 |
+| 49 | CP-invariants-antiphon.gitinprocess.tests | Antiphon.GitInProcess.Tests | other | 20261225-150530-aac2 | green | 3 | 3 | 0 | 0 | 12.1 | VALID | 20261225-150530-aac2 |
+| 50 | CP-invariants-antiphon.markdownpdf.tests | Antiphon.MarkdownPdf.Tests | other | 20261225-150530-aac2 | green | 1 | 1 | 0 | 0 | 9.7 | VALID | 20261225-150530-aac2 |
+| 51 | CP-invariants-messaging | Antiphon.Messaging.Tests | other | 20261225-150530-aac2 | green | 3 | 3 | 0 | 0 | 8.8 | VALID | 20261225-150530-aac2 |
+| 52 | CP-invariants-antiphon.ptyhost.tests | Antiphon.PtyHost.Tests | other | 20261225-150530-aac2 | green | 4 | 4 | 0 | 0 | 8.9 | VALID | 20261225-150530-aac2 |
+| 53 | CP-invariants-antiphon.resilience.tests | Antiphon.Resilience.Tests | other | 20261225-150530-aac2 | green | 2 | 2 | 0 | 0 | 11.1 | VALID | 20261225-150530-aac2 |
+| 54 | CP-invariants-antiphon.server.git.tests | Antiphon.Server.Git.Tests | other | 20261225-150530-aac2 | green | 3 | 3 | 0 | 0 | 14.8 | VALID | 20261225-150530-aac2 |
+| 55 | CP-invariants-sessionrunner | Antiphon.SessionRunner.Tests | other | 20261225-150530-aac2 | green | 91 | 91 | 0 | 0 | 9.2 | VALID | 20261225-150530-aac2 |
+| 56 | CP-merge-subset-antiphon.tests.checkpoints | Antiphon.Tests.Checkpoints | other | 20261225-150530-aac2 | green | 12 | 12 | 0 | 0 | 26.0 | VALID | 20261225-150530-aac2 |
+| 57 | CP-cut-CheckpointContractDependencyTests | Antiphon.Tests.Checkpoints.Contracts | other | 20261225-150530-aac2 | green | 1 | 1 | 0 | 0 | 15.7 | VALID | 20261225-150530-aac2 |
+| 58 | CP-cut-RcFailureHistoryTests | Antiphon.Tests.Scripts | other | 20261225-150530-aac2 | green | 4 | 4 | 0 | 0 | 10.5 | VALID | 20261225-150530-aac2 |
+| 59 | CP-cut-AntiphonAppFixtureHostPathTests | Antiphon.E2E | other | 20261225-150530-aac2 | green | 4 | 4 | 0 | 0 | 81.6 | VALID | 20261225-150530-aac2 |
+| 60 | CP-cut-SlackResilienceTests | Antiphon.Messaging.Tests | other | 20261225-150530-aac2 | green | 14 | 14 | 0 | 0 | 9.7 | VALID | 20261225-150530-aac2 |
+| 61 | CP-cut-TelegramResilienceTests | Antiphon.Messaging.Tests | other | 20261225-150530-aac2 | green | 8 | 8 | 0 | 0 | 7.5 | VALID | 20261225-150530-aac2 |

@@ -1,0 +1,30 @@
+antiphon-checkpoints 20261225-160801-c833
+--- checkpoint report ---
+run: 20261225-160801-c833   manifest: /work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-160801-c833/manifest.resolved.yaml
+commit: ac430b2136b95d525827fead9a718a3127a83e21  branch: feat/card-task-a654f1d4  worktree: /work/worktrees/ws-25-d9  host: Debian GNU/Linux 12 (bookworm) cores=24
+source: ac430b2136b95d525827fead9a718a3127a83e21 state=clean buildSource=verified sourceMode=strict
+CHECKPOINT CP-merge-subset-ReleaseGatePlatformTests commit=ac430b2136b95d525827fead9a718a3127a83e21 build=ok filter=/*/*/ReleaseGatePlatformTests/(C1686_LinuxOnlyCensus*)|(LinuxOnlyWindowsExclusionPolicy*) executed=3 passed=3 failed=0 skipped=0 trx=/work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-160801-c833/rows/CP-merge-subset-ReleaseGatePlatformTests/run.trx slot=granted waited=0s dirty=0 source=ac430b2136b95d525827fead9a718a3127a83e21 sourceState=clean buildSource=verified sourceMode=strict trxSha256=37242dc1e053e0fb20d6e69d358add67100fef503da3b946629b3f0ae6e28acf
+CHECKPOINT-TIMING CP-merge-subset-ReleaseGatePlatformTests waited=0s executed=27.265s wall=27.425s
+PHASES CP-merge-subset-ReleaseGatePlatformTests slotWait=0s build=39.6107947s startup=9.5376815s testsWall=10.7367514s teardown=0.4586222s hostWall=20.7330519s
+CHECKPOINT CP-cut-BootStallAttentionTests commit=ac430b2136b95d525827fead9a718a3127a83e21 build=reused filter=/*/*/BootStallAttentionTests/* executed=7 passed=7 failed=0 skipped=0 trx=/work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-160801-c833/rows/CP-cut-BootStallAttentionTests/run.trx slot=granted waited=0s dirty=0 source=ac430b2136b95d525827fead9a718a3127a83e21 sourceState=clean buildSource=verified sourceMode=strict trxSha256=aff6149693cb8c4b3a80719cd0e8191aa8f13cd3fdff919c6b1411276c950f53
+CHECKPOINT-TIMING CP-cut-BootStallAttentionTests waited=0s executed=53.699s wall=53.850s
+PHASES CP-cut-BootStallAttentionTests slotWait=0s build=0s startup=23.7741994s testsWall=14.2022315s teardown=8.9481569s hostWall=46.9245876s
+SLOW CLASS Antiphon.Tests.Application.BootStallAttentionTests 94s tests=7 (CP-cut-BootStallAttentionTests)
+CHECKPOINT CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault commit=ac430b2136b95d525827fead9a718a3127a83e21 build=reused filter=/*/*/C2368CheckpointSlotLayoutTests/C2368_ReferenceFolderIsATrackedLinuxDefault executed=1 passed=1 failed=0 skipped=0 trx=/work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-160801-c833/rows/CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault/run.trx slot=granted waited=50s dirty=0 source=ac430b2136b95d525827fead9a718a3127a83e21 sourceState=clean buildSource=verified sourceMode=strict trxSha256=dff868f1fab2c8d1f7d81d0f3a635ceb0d6e12403567bda93faa76dcdfe47dc0
+CHECKPOINT-TIMING CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault waited=50s executed=18.069s wall=68.139s
+PHASES CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault slotWait=50s build=0s startup=13.3921846s testsWall=0.0332823s teardown=0.8512559s hostWall=14.2767226s
+CHECKPOINT CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot commit=ac430b2136b95d525827fead9a718a3127a83e21 build=reused filter=/*/*/C2368CheckpointSlotLayoutTests/C2368_CheckpointOutputReleasesAndReusesSlot executed=1 passed=1 failed=0 skipped=0 trx=/work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-160801-c833/rows/CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot/run.trx slot=granted waited=53s dirty=0 source=ac430b2136b95d525827fead9a718a3127a83e21 sourceState=clean buildSource=verified sourceMode=strict trxSha256=1ea7ff59bdfbad09b8f9dd0e5117fd56335f635ea2beb429b2c9511f34f47f96
+CHECKPOINT-TIMING CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot waited=53s executed=43.214s wall=96.343s
+PHASES CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot slotWait=53s build=0s startup=17.0674816s testsWall=22.1952402s teardown=0.4150573s hostWall=39.677779s
+CHECKPOINT CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk commit=ac430b2136b95d525827fead9a718a3127a83e21 build=reused filter=/*/*/C2368CheckpointSlotLayoutTests/C2368_TrackedReferenceFolderReachesSdk executed=1 passed=1 failed=0 skipped=0 trx=/work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-160801-c833/rows/CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk/run.trx slot=granted waited=38s dirty=0 source=ac430b2136b95d525827fead9a718a3127a83e21 sourceState=clean buildSource=verified sourceMode=strict trxSha256=a8bb4392e6e491ce3cca40b2603fd6594b9ae7a2700771aa1a474ff3a3b8ea16
+CHECKPOINT-TIMING CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk waited=38s executed=15.228s wall=53.273s
+PHASES CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk slotWait=38s build=0s startup=9.1958046s testsWall=2.8022409s teardown=0.565425s hostWall=12.5634705s
+CHECKPOINT CP-cut-companion-C495_VersionAdvertisesLandV2 commit=ac430b2136b95d525827fead9a718a3127a83e21 build=reused filter=/*/*/HealthEndpointTests/C495_VersionAdvertisesLandV2 executed=1 passed=1 failed=0 skipped=0 trx=/work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-160801-c833/rows/CP-cut-companion-C495_VersionAdvertisesLandV2/run.trx slot=granted waited=52s dirty=0 source=ac430b2136b95d525827fead9a718a3127a83e21 sourceState=clean buildSource=verified sourceMode=strict trxSha256=18dc4ef9cfbf87c3da8b11eae6a69c4033844719d10c6fdf8b870eb571476e28
+CHECKPOINT-TIMING CP-cut-companion-C495_VersionAdvertisesLandV2 waited=52s executed=62.433s wall=114.504s
+PHASES CP-cut-companion-C495_VersionAdvertisesLandV2 slotWait=52s build=0s startup=40.7610101s testsWall=4.8375211s teardown=11.8196548s hostWall=57.418186s
+BUDGET wall=283.351s execution=219.726s admissionOnly=63.625s
+unlisted: none (the tool ran no other build or test command)
+wall: 4m43s  sequential-equivalent: 6m53s  builds: 24  max-concurrent-builds: 1  rows: 6 green 0 red 0 skipped
+outputs: none
+evidence: /work/worktrees/ws-25-d9/.antiphon/checkpoints/20261225-160801-c833/report.md
+verdict: GREEN exit=0
