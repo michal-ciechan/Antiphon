@@ -10,7 +10,7 @@
 // (taskkill /PID /T /F), a detached child this CLI's run copy (AppHostCli.RunCopy, unit 37) started by the host's
 // QualificationOs.Start (its own hidden console, output in its files), the
 // Scheduled Tasks the Task Scheduler's COM service (root folder), the Event Log advapi32's ReportEvent under the
-// Antiphon-Watchdog source. Tests bind a fake (tests/Antiphon.Tests/Scripts/AppHostWorld.cs). Plain C#: no PowerShell types.
+// Antiphon-Watchdog source. Tests bind a fake (tests/Antiphon.Tests.Support.Scripts/Scripts/AppHostWorld.cs). Plain C#: no PowerShell types.
 // ASCII only.
 #nullable disable
 using System;

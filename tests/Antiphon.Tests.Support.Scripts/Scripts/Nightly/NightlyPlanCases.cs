@@ -36,7 +36,7 @@ public sealed class NightlyCaseRows
 internal static class NightlyPlanCases
 {
     /// <summary>The repository root.</summary>
-    public static string Repo { get; } = Antiphon.Tests.TestHelpers.C1514Support.RepoRoot();
+    public static string Repo { get; } = Antiphon.Tests.Infrastructure.DockerStackDocuments.RepoRoot;
 
     /// <summary>scripts/lib/nightly-class-costs.json.</summary>
     public static string CostPath { get; } = Path.Combine(Repo, "scripts", "lib", "nightly-class-costs.json");

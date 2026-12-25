@@ -106,7 +106,7 @@ public sealed class QualificationHistoryTests
         Trx(earlier, "group-2", 3600, 1800, ("N.B", 1800));
         var clock = new FakeTimeProvider(NowUtc);
         using var output = new StringWriter();
-        var host = QualificationEtaTests.Host(output, output, clock, slept =>
+        var host = QualificationEtaHost.Create(output, output, clock, slept =>
         {
             clock.Advance(slept);
             if (!_files.File.Exists(_files.Path.Combine(_live, "suite-group-1.trx"))) Trx(_live, "group-1", 0, 3600, ("N.A", 3600));
@@ -131,7 +131,7 @@ public sealed class QualificationHistoryTests
         using var error = new StringWriter();
         _files.Directory.CreateDirectory(Timing("live"));
         QualificationEta.Run(QualificationEtaOptions.Parse(["--timing-root", Timing("live"), "--run-log-dir", _live]),
-            QualificationEtaTests.Host(output, error, new FakeTimeProvider(NowUtc)), _files).ShouldBe(0, error.ToString());
+            QualificationEtaHost.Create(output, error, new FakeTimeProvider(NowUtc)), _files).ShouldBe(0, error.ToString());
         return output.ToString().Trim().Split(Environment.NewLine);
     }
 

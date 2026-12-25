@@ -80,11 +80,11 @@ public sealed class OperatorStatusTests
 
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var host = QualificationEtaTests.Host(output, error, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Now));
+        var host = QualificationEtaHost.Create(output, error, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Now));
         QualificationEta.Run(QualificationEtaOptions.Parse(["--timing-root", world.Timing]), host, new FileSystem()).ShouldBe(0, error.ToString());
         output.ToString().Trim().Split(Environment.NewLine).ShouldBe([
             "ETA outstanding=1 running=1 completed=2 unpriced=1 pointSeconds=40.952 p50=2026-11-26T12:00:40.952Z p95=unavailable confidence=provisional lowerBound=true"
-                + QualificationEtaTests.SequentialNote,
+                + QualificationEtaHost.SequentialNote,
             "UNVERIFIED rc ETA is a lower bound: no previous timing for 1 remaining chunk(s): suite-newWaiting.",
         ]);
     }
@@ -127,7 +127,7 @@ public sealed class OperatorStatusTests
 
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var host = QualificationEtaTests.Host(output, error, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Now));
+        var host = QualificationEtaHost.Create(output, error, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Now));
         var files = new FileSystem();
         QualificationEta.Run(QualificationEtaOptions.Parse(["--timing-root", world.Timing]), host, files)
             .ShouldBe(1, output.ToString());
@@ -166,7 +166,7 @@ public sealed class OperatorStatusTests
 
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var host = QualificationEtaTests.Host(output, error, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Now));
+        var host = QualificationEtaHost.Create(output, error, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Now));
         QualificationEta.Run(QualificationEtaOptions.Parse(["--timing-root", world.Timing]), host, new FileSystem()).ShouldBe(0, error.ToString());
         WatchQual.Run(new WatchQualOptions
         {
@@ -192,7 +192,7 @@ public sealed class OperatorStatusTests
 
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var host = QualificationEtaTests.Host(output, error, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(observedAt));
+        var host = QualificationEtaHost.Create(output, error, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(observedAt));
         QualificationEta.Run(QualificationEtaOptions.Parse(["--timing-root", world.Timing]), host, new FileSystem()).ShouldBe(0, error.ToString());
         output.ToString().ShouldContain("p50=2026-11-26T12:01:01.429Z");
         finish.ShouldBe(Now.AddMilliseconds(61429));
@@ -480,7 +480,7 @@ public sealed class OperatorStatusTests
             Action<StatusSnapshotOptions>? tune = null, DateTimeOffset? observedAt = null)
         {
             using var output = new StringWriter();
-            var host = QualificationEtaTests.Host(output, output, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(observedAt ?? Now));
+            var host = QualificationEtaHost.Create(output, output, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(observedAt ?? Now));
             var args = new List<string> { "--json", "--project-id", Project };
             if (autoDiscover || !includeRc) args.AddRange(["--rc-release-root", autoDiscover ? _root : Path.Combine(_root, "absent")]);
             else args.AddRange(["--rc-run-log-dir", Live, "--rc-state-dir", State, "--rc-heartbeat-path", Heartbeat]);

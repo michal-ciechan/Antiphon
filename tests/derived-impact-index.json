@@ -919,7 +919,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 455,
+      "classes": 454,
       "reason": "allowlist"
     },
     {
@@ -22938,9 +22938,9 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 91,
+      "classes": 90,
       "reason": "cap",
-      "owed": 66,
+      "owed": 65,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
@@ -23013,7 +23013,6 @@
         "ScriptProjectDependencyTests",
         "ServerGitProcessTests",
         "ServerImagePushCredentialTests",
-        "ServerStackProjectDependencyTests",
         "TestTraceSummaryTests",
         "WorktreeGuardedCleanupTests",
         "WorktreeManagerGitIntegrationTests",
@@ -25580,9 +25579,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/FakeGit.cs",
-      "classes": 44,
+      "classes": 43,
       "reason": "cap",
-      "owed": 19,
+      "owed": 18,
       "first": [
         "DesktopSlotProvisionTests",
         "KeepSixCommandTests",
@@ -25602,7 +25601,6 @@
         "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
-        "QualificationEtaTests",
         "QualificationInvariantPreflightTests",
         "QualificationRefusalLinesTests",
         "RcStoppedRunSeedTests",
@@ -25617,18 +25615,18 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/FakeProcessTable.cs",
-      "classes": 45,
+      "classes": 44,
       "reason": "cap",
-      "owed": 20,
+      "owed": 19,
       "first": [
         "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
-        "QualificationEtaTests",
         "QualificationRefusalLinesTests",
-        "RcRunEvidenceTests"
+        "RcRunEvidenceTests",
+        "ReleaseCutTests"
       ],
       "owedClasses": [
         "NightlyTestsParityTests",
@@ -25637,7 +25635,6 @@
         "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
-        "QualificationEtaTests",
         "QualificationRefusalLinesTests",
         "RcRunEvidenceTests",
         "ReleaseCutTests",
@@ -25655,9 +25652,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 81,
+      "classes": 80,
       "reason": "cap",
-      "owed": 56,
+      "owed": 55,
       "first": [
         "ClientChecksTests",
         "ClientInstallReuseTests",
@@ -25672,7 +25669,6 @@
         "AwayDigestSendTests",
         "BuildSlotLauncherTests",
         "C1733AllocatorFixtureTests",
-        "C1744G3PhoneHomeSupervisionTests",
         "C487ReadOnlyCleanupWitnessTests",
         "C599SnapshotTests",
         "Card2687HotfixCheckTests",
@@ -25728,13 +25724,70 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/RecordingLauncher.cs",
-      "classes": 67,
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/NightlyPlanCases.cs",
+      "classes": 64,
       "reason": "cap",
-      "owed": 42,
+      "owed": 39,
       "first": [
-        "AutostartInstallTests",
+        "ExpectedPlatformSkipRosterTests",
+        "NightlyPrerequisiteTests",
+        "QualificationStopTests",
+        "RcFailedFirstPlannerTests",
+        "ReleaseGateRegistrationTests",
+        "ReleaseImpactEnvelopeTests",
+        "ChangeAwareReleaseTests",
+        "LongPathsCheckoutScriptTests"
+      ],
+      "owedClasses": [
+        "AwayDigestSendInvariantTests",
+        "C1733AllocatorFixtureTests",
+        "C599SnapshotTests",
+        "ChangeAwareReleaseTests",
+        "DaemonBuildCheckTests",
+        "ExpectedPlatformSkipRosterTests",
+        "IncrementalSelectionSoundnessTests",
+        "LongPathsCheckoutScriptTests",
+        "MechanicalPcRehearsalTests",
+        "NightlyPrerequisiteTests",
+        "NightlyRunParityTests",
+        "NightlyScriptsTests",
+        "NightlyTestsPlanTests",
+        "OsWitnessCheckTests",
+        "QualificationStopTests",
+        "QualificationTimingCaptureTests",
+        "RcCoverageAdmissionTests",
+        "RcDirtyOrderCSharpTests",
+        "RcFailedFirstPlannerTests",
+        "RcForcedFullTests",
+        "RcFullWatchdogTests",
+        "RcQualificationStatusTests",
+        "RcRosterRepairTests",
+        "ReleaseCandidateGitTests",
+        "ReleaseCandidateTests",
+        "ReleaseCutTests",
+        "ReleaseGateAuthorityContractTests",
+        "ReleaseGateFollowupTests",
+        "ReleaseGateLibraryTests",
+        "ReleaseGateRegistrationTests",
+        "ReleaseGateStatusTests",
+        "ReleaseImpactEnvelopeTests",
+        "ReleasePromoteTests",
+        "ReleaseSelectionAttemptTests",
+        "ReleaseSelectionHopSeedTests",
+        "ReleaseStatusTests",
+        "TestTraceSummaryTests",
+        "ToolchainFloorWarningTests",
+        "WindowsUnitPlatformAdmissionInvariantTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/RecordingLauncher.cs",
+      "classes": 66,
+      "reason": "cap",
+      "owed": 41,
+      "first": [
         "BootstrapCheckTests",
+        "C1744G3PhoneHomeSupervisionTests",
         "CheckpointToolCommandTests",
         "ClassCostMeasurementTests",
         "ClaudeSessionCleanupTests",
@@ -25743,8 +25796,8 @@
         "DaemonBuildCheckTests"
       ],
       "owedClasses": [
-        "AutostartInstallTests",
         "BootstrapCheckTests",
+        "C1744G3PhoneHomeSupervisionTests",
         "CheckpointToolCommandTests",
         "ClassCostMeasurementTests",
         "ClaudeSessionCleanupTests",
@@ -25769,7 +25822,6 @@
         "OrchestrationWatcherTests",
         "OrchestratorWorkspaceCommandTests",
         "PtyHostReaperTests",
-        "QualificationEtaTests",
         "QualificationInvariantPreflightTests",
         "QualificationRefusalLinesTests",
         "QualificationSupervisorTests",
@@ -25785,6 +25837,34 @@
         "VerifyPhoneHomeGrokScriptTests",
         "WatchedTestRunTests",
         "ZombieAgentReaperTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/RecordingOperatorHttp.cs",
+      "classes": 35,
+      "reason": "cap",
+      "owed": 10,
+      "first": [
+        "HangfireDashboardCommandTests",
+        "RegisteredCallerScriptTests",
+        "C2140WorkspaceSlotsDesktopVerbsTests",
+        "C2503WorkspaceSlotsColdResetGateTests",
+        "C2549TerminalLeaseReleaseTests",
+        "OrchestratorWorkspaceCommandTests",
+        "ProjectScriptWorkspaceTests",
+        "RoutingPinScriptTests"
+      ],
+      "owedClasses": [
+        "C2140WorkspaceSlotsDesktopVerbsTests",
+        "C2503WorkspaceSlotsColdResetGateTests",
+        "C2549TerminalLeaseReleaseTests",
+        "DelegateScriptInterruptSwitchTests",
+        "DelegateScriptRunnerSwitchTests",
+        "HangfireDashboardCommandTests",
+        "OrchestratorWorkspaceCommandTests",
+        "ProjectScriptWorkspaceTests",
+        "RegisteredCallerScriptTests",
+        "RoutingPinScriptTests"
       ]
     },
     {
@@ -27985,9 +28065,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 147,
+      "classes": 146,
       "reason": "cap",
-      "owed": 122,
+      "owed": 121,
       "first": [
         "RunnerLinuxCompilerPolicyTests",
         "ScheduleCardActionTests",
@@ -28102,7 +28182,6 @@
         "Server2ServerDeployTests",
         "Server2StagingDeployTests",
         "ServerRepositoryMirrorsInvariantTests",
-        "ServerStackProjectDependencyTests",
         "ServerStackScriptLaneTests",
         "SessionRunnerGrokLineEndingContractTests",
         "ShellFixtureLineEndingContractTests",
@@ -28197,91 +28276,6 @@
         "ReviewWorkflowScopedSaveApiTests",
         "ScreensApiTests",
         "ScriptedCodeHostTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyPlanCases.cs",
-      "classes": 64,
-      "reason": "cap",
-      "owed": 39,
-      "first": [
-        "ExpectedPlatformSkipRosterTests",
-        "NightlyPrerequisiteTests",
-        "QualificationStopTests",
-        "RcFailedFirstPlannerTests",
-        "ReleaseGateRegistrationTests",
-        "ReleaseImpactEnvelopeTests",
-        "ChangeAwareReleaseTests",
-        "LongPathsCheckoutScriptTests"
-      ],
-      "owedClasses": [
-        "AwayDigestSendInvariantTests",
-        "C1733AllocatorFixtureTests",
-        "C599SnapshotTests",
-        "ChangeAwareReleaseTests",
-        "DaemonBuildCheckTests",
-        "ExpectedPlatformSkipRosterTests",
-        "IncrementalSelectionSoundnessTests",
-        "LongPathsCheckoutScriptTests",
-        "MechanicalPcRehearsalTests",
-        "NightlyPrerequisiteTests",
-        "NightlyRunParityTests",
-        "NightlyScriptsTests",
-        "NightlyTestsPlanTests",
-        "OsWitnessCheckTests",
-        "QualificationStopTests",
-        "QualificationTimingCaptureTests",
-        "RcCoverageAdmissionTests",
-        "RcDirtyOrderCSharpTests",
-        "RcFailedFirstPlannerTests",
-        "RcForcedFullTests",
-        "RcFullWatchdogTests",
-        "RcQualificationStatusTests",
-        "RcRosterRepairTests",
-        "ReleaseCandidateGitTests",
-        "ReleaseCandidateTests",
-        "ReleaseCutTests",
-        "ReleaseGateAuthorityContractTests",
-        "ReleaseGateFollowupTests",
-        "ReleaseGateLibraryTests",
-        "ReleaseGateRegistrationTests",
-        "ReleaseGateStatusTests",
-        "ReleaseImpactEnvelopeTests",
-        "ReleasePromoteTests",
-        "ReleaseSelectionAttemptTests",
-        "ReleaseSelectionHopSeedTests",
-        "ReleaseStatusTests",
-        "TestTraceSummaryTests",
-        "ToolchainFloorWarningTests",
-        "WindowsUnitPlatformAdmissionInvariantTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/RecordingOperatorHttp.cs",
-      "classes": 35,
-      "reason": "cap",
-      "owed": 10,
-      "first": [
-        "HangfireDashboardCommandTests",
-        "RegisteredCallerScriptTests",
-        "C2140WorkspaceSlotsDesktopVerbsTests",
-        "C2503WorkspaceSlotsColdResetGateTests",
-        "C2549TerminalLeaseReleaseTests",
-        "OrchestratorWorkspaceCommandTests",
-        "ProjectScriptWorkspaceTests",
-        "RoutingPinScriptTests"
-      ],
-      "owedClasses": [
-        "C2140WorkspaceSlotsDesktopVerbsTests",
-        "C2503WorkspaceSlotsColdResetGateTests",
-        "C2549TerminalLeaseReleaseTests",
-        "DelegateScriptInterruptSwitchTests",
-        "DelegateScriptRunnerSwitchTests",
-        "HangfireDashboardCommandTests",
-        "OrchestratorWorkspaceCommandTests",
-        "ProjectScriptWorkspaceTests",
-        "RegisteredCallerScriptTests",
-        "RoutingPinScriptTests"
       ]
     },
     {
@@ -65427,6 +65421,25 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/AppHostWorld.cs",
+      "classes": [
+        "AlwaysOnRecoveryCommandTests",
+        "AppHostCommonTests",
+        "AppHostRestartTaskHandoffTests",
+        "AppHostRestartTests",
+        "AppHostWatchdogStateObserverScriptTests",
+        "AppHostWatchdogTests",
+        "AppHostWorktreeGuardTests",
+        "DeployLocalTests",
+        "DesktopAppHostIngressTests",
+        "DevAspireTests",
+        "DevRestartTests",
+        "DevStackTests",
+        "ToolchainFloorWarningTests",
+        "VerifyDevStackSmokeTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C1008ComposeSeed.cs",
       "classes": [
         "RollingProductionMountInvariantTests"
@@ -65607,6 +65620,16 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/LoopbackHttpStub.cs",
+      "classes": [
+        "AntiphonCliLauncherTests",
+        "CapabilityScriptTests",
+        "NightlyHealthTests",
+        "NightlyReportTests",
+        "RunnerRestartOsTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/NightlyFixture.cs",
       "classes": [
         "AntiphonCliLauncherTests",
@@ -65637,6 +65660,36 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/NightlyPlanCases.cs",
+      "classes": [
+        "C1514LandingSplitBudgetTests",
+        "ClassCostMeasurementTests",
+        "ExpectedPlatformSkipRosterInvariantTests",
+        "NightlyChunkRunnerTests",
+        "NightlyDiscoveryParserTests",
+        "NightlyExecutionDiagnosticTests",
+        "NightlyRunTests",
+        "NightlyTestsParityTests",
+        "NightlyTestsRunTests",
+        "NightlyVerificationContractTests",
+        "QualificationGraphTests",
+        "QualificationSupervisorTests",
+        "QualificationTimingTests",
+        "RcBoundaryPackTests",
+        "RcFailedFirstExecutionTests",
+        "RcFailureHistoryTests",
+        "RcProjectSelectionTests",
+        "RcStoppedRunSeedTests",
+        "ReleaseGateE2EEvidenceTests",
+        "ReleaseGatePlatformTests",
+        "ReleaseGatePolicyTests",
+        "ReleaseGatePublicationAuthorityTests",
+        "ReleaseGateRunTests",
+        "ReleasePublishTests",
+        "ReleaseTagAllocatorTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/RecordingLauncher.cs",
       "classes": [
         "AgentTuiSmokeScriptTests",
@@ -65644,7 +65697,7 @@
         "AntiphonCliLauncherTests",
         "AntiphonLogsTests",
         "AppHostWorktreeGuardTests",
-        "C1744G3PhoneHomeSupervisionTests",
+        "AutostartInstallTests",
         "Card0490BootDiskTests",
         "DaemonSupervisorTests",
         "DeployLocalTests",
@@ -65667,11 +65720,82 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/OperatorToolWorld.cs",
+      "classes": [
+        "DesktopSlotProvisionGitTests",
+        "DesktopSlotProvisionTests",
+        "DesktopWinAclOsTests",
+        "DesktopWinPhase1SecretsTests",
+        "RefreshGithubTokenScriptTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/OuterRowBuildStamp.cs",
       "classes": [
         "C1008PlatformContractTests",
         "OuterRowBuildStampTests",
         "WindowsUnitPlatformAdmissionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/PhoneHomeStartStage.cs",
+      "classes": [
+        "C1744G3PhoneHomeSupervisionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/QualificationEtaHost.cs",
+      "classes": [
+        "OperatorStatusTests",
+        "QualificationEtaTests",
+        "QualificationHistoryTests",
+        "WatchQualTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/QualificationTestWorld.cs",
+      "classes": [
+        "QualificationStopTests",
+        "QualificationSupervisorTests",
+        "RcQualificationStatusTests",
+        "RunnerRestartOsTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/RecordingOperatorHttp.cs",
+      "classes": [
+        "AntiphonLogsTests",
+        "C1960WorkspaceSlotsScriptTests",
+        "CapabilityScriptTests",
+        "CardCommandTests",
+        "CheckpointTaskScriptTests",
+        "ClientModeTests",
+        "CommitOnSettleScriptTests",
+        "DelegateCommandTests",
+        "DelegateInboxCommandTests",
+        "DispatchConcurrencyScriptTests",
+        "DistillerCommandTests",
+        "GithubSyncScriptTests",
+        "KeepSixCommandTests",
+        "ModelAvailabilityScriptTests",
+        "OrchestrationWatcherTests",
+        "PipelineDefinitionScriptTests",
+        "ProjectCommandTests",
+        "ReviewEngineScriptsTests",
+        "RunnerDrainScriptTests",
+        "RunnerRestartOsTests",
+        "RunnerSlotsCommandTests",
+        "ScheduleCommandTests",
+        "StageValueReportTests",
+        "TestDataPruneCommandTests",
+        "WorktreeResidueScriptTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/RecordingTasks.cs",
+      "classes": [
+        "AntiphonCliLauncherTests",
+        "AutostartInstallTests"
       ]
     },
     {
@@ -65681,6 +65805,15 @@
         "RetireRunnerVolumesTests",
         "VolumeRetirementCloseExemptionTests",
         "VolumeRetirementWrapperTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/RunnerRestartWorld.cs",
+      "classes": [
+        "DaemonSupervisorTests",
+        "RunnerMilestoneReaderTests",
+        "RunnerRestartHealthTests",
+        "ToolchainFloorWarningTests"
       ]
     },
     {
@@ -65739,6 +65872,12 @@
       "classes": [
         "ProcessSpawnLimitTests",
         "ServerStackScriptLaneTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/ServerFreeProjectRules.cs",
+      "classes": [
+        "ServerStackProjectDependencyTests"
       ]
     },
     {
@@ -69858,31 +69997,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/AppHostWorld.cs",
-      "classes": [
-        "AlwaysOnRecoveryCommandTests",
-        "AppHostCommonTests",
-        "AppHostRestartTaskHandoffTests",
-        "AppHostRestartTests",
-        "AppHostWatchdogStateObserverScriptTests",
-        "AppHostWatchdogTests",
-        "AppHostWorktreeGuardTests",
-        "DeployLocalTests",
-        "DesktopAppHostIngressTests",
-        "DevAspireTests",
-        "DevRestartTests",
-        "DevStackTests",
-        "ToolchainFloorWarningTests",
-        "VerifyDevStackSmokeTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/AutostartInstallTests.cs",
-      "classes": [
-        "AntiphonCliLauncherTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/BoardCommandRun.cs",
       "classes": [
         "CapabilityScriptTests",
@@ -70153,16 +70267,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/Nightly/LoopbackHttpStub.cs",
-      "classes": [
-        "AntiphonCliLauncherTests",
-        "CapabilityScriptTests",
-        "NightlyHealthTests",
-        "NightlyReportTests",
-        "RunnerRestartOsTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyChunkWorld.cs",
       "classes": [
         "C2607ImpactReleaseTests",
@@ -70199,36 +70303,6 @@
         "NightlyLockFormatTests",
         "NightlyReclaimRaceTests",
         "QualificationInvariantPreflightTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyPlanCases.cs",
-      "classes": [
-        "C1514LandingSplitBudgetTests",
-        "ClassCostMeasurementTests",
-        "ExpectedPlatformSkipRosterInvariantTests",
-        "NightlyChunkRunnerTests",
-        "NightlyDiscoveryParserTests",
-        "NightlyExecutionDiagnosticTests",
-        "NightlyRunTests",
-        "NightlyTestsParityTests",
-        "NightlyTestsRunTests",
-        "NightlyVerificationContractTests",
-        "QualificationGraphTests",
-        "QualificationSupervisorTests",
-        "QualificationTimingTests",
-        "RcBoundaryPackTests",
-        "RcFailedFirstExecutionTests",
-        "RcFailureHistoryTests",
-        "RcProjectSelectionTests",
-        "RcStoppedRunSeedTests",
-        "ReleaseGateE2EEvidenceTests",
-        "ReleaseGatePlatformTests",
-        "ReleaseGatePolicyTests",
-        "ReleaseGatePublicationAuthorityTests",
-        "ReleaseGateRunTests",
-        "ReleasePublishTests",
-        "ReleaseTagAllocatorTests"
       ]
     },
     {
@@ -70336,16 +70410,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/OperatorToolWorld.cs",
-      "classes": [
-        "DesktopSlotProvisionGitTests",
-        "DesktopSlotProvisionTests",
-        "DesktopWinAclOsTests",
-        "DesktopWinPhase1SecretsTests",
-        "RefreshGithubTokenScriptTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/PosixHarnessToolTests.cs",
       "classes": [
         "RcCoverageAdmissionTests"
@@ -70379,7 +70443,6 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/QualificationEtaTests.cs",
       "classes": [
-        "OperatorStatusTests",
         "QualificationHistoryTests",
         "WatchQualTests"
       ]
@@ -70408,15 +70471,6 @@
         "HostCleanupReceiptTests",
         "RunnerWorktreeRetentionServiceUnitTests",
         "VerifyPhoneHomeGrokScriptTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/QualificationTestWorld.cs",
-      "classes": [
-        "QualificationStopTests",
-        "QualificationSupervisorTests",
-        "RcQualificationStatusTests",
-        "RunnerRestartOsTests"
       ]
     },
     {
@@ -70502,36 +70556,6 @@
         "RcDirtyOrderCSharpTests",
         "RcShadowDirtyDifferentialTests",
         "RcShadowSampleCSharpTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/RecordingOperatorHttp.cs",
-      "classes": [
-        "AntiphonLogsTests",
-        "C1960WorkspaceSlotsScriptTests",
-        "CapabilityScriptTests",
-        "CardCommandTests",
-        "CheckpointTaskScriptTests",
-        "ClientModeTests",
-        "CommitOnSettleScriptTests",
-        "DelegateCommandTests",
-        "DelegateInboxCommandTests",
-        "DispatchConcurrencyScriptTests",
-        "DistillerCommandTests",
-        "GithubSyncScriptTests",
-        "KeepSixCommandTests",
-        "ModelAvailabilityScriptTests",
-        "OrchestrationWatcherTests",
-        "PipelineDefinitionScriptTests",
-        "ProjectCommandTests",
-        "ReviewEngineScriptsTests",
-        "RunnerDrainScriptTests",
-        "RunnerRestartOsTests",
-        "RunnerSlotsCommandTests",
-        "ScheduleCommandTests",
-        "StageValueReportTests",
-        "TestDataPruneCommandTests",
-        "WorktreeResidueScriptTests"
       ]
     },
     {
@@ -70628,15 +70652,6 @@
       "path": "tests/Antiphon.Tests/Scripts/RunCheckpointSourceScriptTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/RunnerRestartWorld.cs",
-      "classes": [
-        "DaemonSupervisorTests",
-        "RunnerMilestoneReaderTests",
-        "RunnerRestartHealthTests",
-        "ToolchainFloorWarningTests"
       ]
     },
     {
@@ -73245,7 +73260,6 @@
         "ReviewLayerReviewerCountTests",
         "RunnerChildIsolationTests",
         "ScriptProjectDependencyTests",
-        "ServerStackProjectDependencyTests",
         "TestTraceSummaryTests"
       ]
     },
@@ -73270,7 +73284,6 @@
         "ReviewLayerReviewerCountTests",
         "RunnerChildIsolationTests",
         "ScriptProjectDependencyTests",
-        "ServerStackProjectDependencyTests",
         "TestTraceSummaryTests"
       ]
     },

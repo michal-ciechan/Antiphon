@@ -1633,7 +1633,7 @@ public sealed class AntiphonCliLauncherTests
         File.Copy(Path.Combine(Path.GetDirectoryName(StagedEcho)!, "Antiphon.ScriptHarnessHost.runtimeconfig.json"), Path.Combine(folder, "Antiphon.Scripts.runtimeconfig.json"));
         File.WriteAllText(Path.Combine(root, "bin-launcher", "antiphon-scripts", "current"), published);
 
-        var tasks = new AutostartInstallTests.RecordingTasks();
+        var tasks = new RecordingTasks();
         static string? OnPath(string name) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .SelectMany(directory => new[] { Path.Combine(directory, name), Path.Combine(directory, name + ".exe") }).FirstOrDefault(File.Exists);
         // Docker answers "not running": the compose step is skipped and the tasks are still registered.

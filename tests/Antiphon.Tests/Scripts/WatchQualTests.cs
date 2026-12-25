@@ -107,7 +107,7 @@ public sealed class WatchQualTests
         {
             Out = new StringWriter();
             Error = new StringWriter();
-            var host = QualificationEtaTests.Host(Out, Error, Clock, span =>
+            var host = QualificationEtaHost.Create(Out, Error, Clock, span =>
             {
                 Sleeps.Add(span);
                 OnSleep?.Invoke(Sleeps.Count);
@@ -178,7 +178,7 @@ public sealed class WatchQualTests
         exit.ShouldBe(0);
         lines.ShouldBe([
             "ETA outstanding=2 running=0 completed=1 unpriced=0 pointSeconds=300 p50=2026-11-10T12:05:00.000Z p95=unavailable confidence=provisional lowerBound=false"
-                + QualificationEtaTests.SequentialNote,
+                + QualificationEtaHost.SequentialNote,
             "watch-qual window ended; re-arm",
         ]);
         QualificationEtaTests.TreeStamp(world.Files, root).ShouldBe(before, "timing root changed");

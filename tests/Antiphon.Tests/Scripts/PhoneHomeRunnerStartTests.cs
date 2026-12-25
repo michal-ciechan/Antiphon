@@ -1,7 +1,7 @@
 using Antiphon.Nightly;
 using Shouldly;
 using TUnit.Core;
-using Stage = Antiphon.Tests.Scripts.C1744G3PhoneHomeSupervisionTests.StartStage;
+using Stage = Antiphon.Tests.Scripts.PhoneHomeStartStage;
 
 namespace Antiphon.Tests.Scripts;
 

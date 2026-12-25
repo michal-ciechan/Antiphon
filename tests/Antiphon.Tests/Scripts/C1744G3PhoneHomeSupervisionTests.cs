@@ -98,7 +98,7 @@ public sealed class C1744G3PhoneHomeSupervisionTests
         Env(Plan(PhoneJson()), "SessionRunner__HostStats__HistoryEnabled").ShouldBe("false", "phase2-history");
 
         // The start command hands the runner exactly this table (the start script called the helper, not an inline table).
-        using var stage = new StartStage();
+        using var stage = new PhoneHomeStartStage();
         var run = stage.Run("--runner-id", "laptop", "--root", stage.RunnerRoot, "--no-build");
         run.Exit.ShouldBe(0, run.Text);
         var expected = WindowsPhoneHome.RunnerEnvironment(new WindowsPhoneHomeRunner("laptop", stage.RunnerRoot, 17214, 2, Origin,
@@ -378,70 +378,13 @@ public sealed class C1744G3PhoneHomeSupervisionTests
     {
         var runnerAssembly = typeof(RunnerBuildIdentity).Assembly.Location;
         FileVersionInfo.GetVersionInfo(runnerAssembly).ProductVersion.ShouldNotBeNull().ShouldEndWith("+unknown");
-        using var stage = new StartStage { Version = PhoneHomeRunnerStart.ProductVersion(runnerAssembly), Exit = 2 };
+        using var stage = new PhoneHomeStartStage { Version = PhoneHomeRunnerStart.ProductVersion(runnerAssembly), Exit = 2 };
         var run = stage.Run("--runner-id", "stamp-fixture", "--root", stage.RunnerRoot, "--server-origin", "http://127.0.0.1:1", "--no-build");
         (run.Text.Contains("Phone-home runner 'stamp-fixture'", StringComparison.Ordinal) && run.Exit == 2).ShouldBeTrue("no-build-stamp.launch: " + run.Text);
         run.Text.ShouldMatch("WARNING:.*--no-build.*unknown", "no-build-stamp.warning");
         stage.Started.ShouldHaveSingleItem().Arguments.ShouldBe(["--urls", "http://localhost:17214"]);
 
-        using var stamped = new StartStage { Version = "1.0.0+" + new string('a', 40) };
+        using var stamped = new PhoneHomeStartStage { Version = "1.0.0+" + new string('a', 40) };
         stamped.Run("--runner-id", "stamp-fixture", "--root", stamped.RunnerRoot, "--no-build").Text.ShouldNotContain("WARNING:");
-    }
-
-    /// <summary>
-    /// A start-windows-phone-home-runner run on a temporary checkout (an empty runner executable) and runner root (the secret
-    /// present): Windows, pwsh and claude on PATH, the build slot and the foreground run recorded.
-    /// </summary>
-    internal sealed class StartStage : IDisposable
-    {
-        private readonly NightlyFixture _fixture = NightlyFixture.Create("c1744g3-start");
-
-        public StartStage()
-        {
-            var bin = _fixture.PathOf("checkout", "src", "Antiphon.SessionRunner", "bin", "Debug", "net9.0");
-            Directory.CreateDirectory(bin);
-            File.WriteAllText(Path.Combine(bin, "Antiphon.SessionRunner.exe"), "");
-            Directory.CreateDirectory(Path.Combine(RunnerRoot, "secrets"));
-            File.WriteAllText(Path.Combine(RunnerRoot, "secrets", "phone-home"), "offline fixture");
-        }
-
-        public string Checkout => _fixture.PathOf("checkout");
-        public string RunnerRoot => _fixture.PathOf("runner");
-        public string Home => _fixture.PathOf("home");
-        public string PwshPath => _fixture.PathOf("tools", "pwsh.exe");
-        public string ClaudePath => _fixture.PathOf("tools", "claude.exe");
-        public bool Windows { get; init; } = true;
-        public string? Version { get; init; } = "1.0.0+unknown";
-        public int Exit { get; init; }
-        public int BuildExit { get; init; }
-        public FakeGit Git { get; } = new FakeGit("0123456789abcdef0123456789abcdef01234567\n");
-        public Dictionary<string, string> Vars { get; } = [];
-        public List<BuildSlotOptions> Builds { get; } = [];
-        public List<PhoneHomeRunnerProcess> Started { get; } = [];
-
-        public (int Exit, string Text) Run(params string[] arguments)
-        {
-            var output = new StringWriter();
-            var host = new NightlyHost
-            {
-                Clock = new FakeTimeProvider(NightlyFixture.DefaultNow), Git = Git.Run, Launcher = new RecordingLauncher(), Processes = new FakeProcessTable(),
-                Probe = new FakeHostProbe(), Out = output, Error = output, Trace = TextWriter.Null, Variables = name => Vars.GetValueOrDefault(name)!,
-            };
-            var machine = new PhoneHomeRunnerMachine(new FileSystem(), Windows, name => name == "pwsh" ? PwshPath : name == "claude" ? ClaudePath : null, Home,
-                (options, capture) =>
-                {
-                    Builds.Add(options);
-                    return BuildExit;
-                },
-                _ => Version, start =>
-                {
-                    Started.Add(start);
-                    return Exit;
-                });
-            var exit = PhoneHomeRunnerStart.Run(PhoneHomeRunnerStartOptions.Parse(arguments, Checkout), host, machine);
-            return (exit, output.ToString());
-        }
-
-        public void Dispose() => _fixture.Dispose();
     }
 }

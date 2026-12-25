@@ -12,7 +12,6 @@ namespace Antiphon.Tests.Scripts;
 public sealed class QualificationEtaTests
 {
     private static readonly DateTime NowUtc = new(2026, 11, 10, 12, 0, 0, DateTimeKind.Utc);
-    internal const string SequentialNote = " Sequential test time only. Build and startup overhead are outside the projection.";
 
     [Test]
     public void Scheduled_trx_history_gives_the_hand_calculated_point_and_percentiles()
@@ -40,14 +39,14 @@ public sealed class QualificationEtaTests
         using var output = new StringWriter();
         using var error = new StringWriter();
         var options = QualificationEtaOptions.Parse(["--timing-root", root]);
-        QualificationEta.Run(options, Host(output, error, new FakeTimeProvider(NowUtc)), files).ShouldBe(0, error.ToString());
+        QualificationEta.Run(options, QualificationEtaHost.Create(output, error, new FakeTimeProvider(NowUtc)), files).ShouldBe(0, error.ToString());
         error.ToString().ShouldBeEmpty();
         var lines = output.ToString().Trim().Split(Environment.NewLine);
         // Raw scale 400/200 = 2. With 20 matches and 20 prior matches at scale 1, the scale is 1.5.
         // The standard error of the 20 equal-weight ratios (ten 1s and ten 3s) is 1/sqrt(19).
         // The known 100 seconds therefore project 150 seconds and 150 + 164.5/sqrt(19) = 187.739 seconds.
         lines[0].ShouldBe("ETA outstanding=2 running=0 completed=20 unpriced=1 pointSeconds=150 "
-            + "p50=2026-11-10T12:02:30.000Z p95=2026-11-10T12:03:07.739Z confidence=matched lowerBound=true" + SequentialNote);
+            + "p50=2026-11-10T12:02:30.000Z p95=2026-11-10T12:03:07.739Z confidence=matched lowerBound=true" + QualificationEtaHost.SequentialNote);
         lines.Length.ShouldBe(2, "the lower bound must carry its missing-chunk warning");
         lines[1].ShouldBe("UNVERIFIED rc ETA is a lower bound: no previous timing for 1 remaining chunk(s): suite-unknown.");
     }
@@ -75,20 +74,6 @@ public sealed class QualificationEtaTests
             </TestRun>
             """);
     }
-
-    /// <summary>A host over fakes with these writers and clock; a sleep it was not given fails the test.</summary>
-    internal static NightlyHost Host(StringWriter output, StringWriter error, TimeProvider clock, Action<TimeSpan>? sleep = null) => new()
-    {
-        Clock = clock,
-        Git = new FakeGit().Run,
-        Launcher = new RecordingLauncher(),
-        Processes = new FakeProcessTable(),
-        Probe = new FakeHostProbe(),
-        Out = output,
-        Error = error,
-        Trace = TextWriter.Null,
-        Sleep = sleep ?? (_ => throw new InvalidOperationException("no sleep expected")),
-    };
 
     /// <summary>A fresh timing root in the file system.</summary>
     internal static string NewRoot(MockFileSystem files)
@@ -124,14 +109,14 @@ public sealed class QualificationEtaTests
         files.File.WriteAllText(active, """{"runId":"fixture","state":"Active","suite":"suite","chunk":"a"}""");
 
         Observe(files, ["--timing-root", root, "--previous-run-log-dir", previous]).ShouldBe([
-            "ETA outstanding=1 running=1 completed=0 unpriced=0 pointSeconds=60 p50=2026-11-10T12:01:00.000Z p95=unavailable confidence=provisional lowerBound=false" + SequentialNote,
+            "ETA outstanding=1 running=1 completed=0 unpriced=0 pointSeconds=60 p50=2026-11-10T12:01:00.000Z p95=unavailable confidence=provisional lowerBound=false" + QualificationEtaHost.SequentialNote,
         ]);
 
         WriteFixtureTrx(files, root, "a", 30);
         var before = TreeStamp(files, root);
         // A raw ratio of 1.5 receives 1/21 of the weight. The stale active record refers to a finished chunk.
         Observe(files, ["--timing-root", root, "--previous-run-log-dir", previous]).ShouldBe([
-            "ETA outstanding=1 running=0 completed=1 unpriced=0 pointSeconds=40.952 p50=2026-11-10T12:00:40.952Z p95=unavailable confidence=provisional lowerBound=false" + SequentialNote,
+            "ETA outstanding=1 running=0 completed=1 unpriced=0 pointSeconds=40.952 p50=2026-11-10T12:00:40.952Z p95=unavailable confidence=provisional lowerBound=false" + QualificationEtaHost.SequentialNote,
         ]);
         TreeStamp(files, root).ShouldBe(before);
     }
@@ -155,7 +140,7 @@ public sealed class QualificationEtaTests
         WriteFixtureSchedule(files, previous, "earlier", [.. shortChunks, "dominant", "b"]);
 
         Observe(files, ["--timing-root", root, "--previous-run-log-dir", previous]).ShouldBe([
-            "ETA outstanding=1 running=0 completed=21 unpriced=0 pointSeconds=60 p50=2026-11-10T12:01:00.000Z p95=unavailable confidence=provisional lowerBound=false" + SequentialNote,
+            "ETA outstanding=1 running=0 completed=21 unpriced=0 pointSeconds=60 p50=2026-11-10T12:01:00.000Z p95=unavailable confidence=provisional lowerBound=false" + QualificationEtaHost.SequentialNote,
         ]);
     }
 
@@ -179,7 +164,7 @@ public sealed class QualificationEtaTests
 
         Observe(files, ["--timing-root", root, "--previous-run-log-dir", previous]).ShouldBe([
             "ETA outstanding=1 running=0 completed=21 unpriced=0 pointSeconds=104.997 p50=2026-11-10T12:01:44.997Z "
-            + "p95=2026-11-10T12:02:02.281Z confidence=matched lowerBound=false" + SequentialNote,
+            + "p95=2026-11-10T12:02:02.281Z confidence=matched lowerBound=false" + QualificationEtaHost.SequentialNote,
         ]);
     }
 
@@ -331,7 +316,7 @@ public sealed class QualificationEtaTests
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var host = Host(output, error, new FakeTimeProvider(DateTimeOffset.UnixEpoch));
+        var host = QualificationEtaHost.Create(output, error, new FakeTimeProvider(DateTimeOffset.UnixEpoch));
         QualificationEta.Run(QualificationEtaOptions.Parse([..args, "--now-utc", "2026-11-10T12:00:00Z"]), host, files).ShouldBe(0, error.ToString());
         error.ToString().ShouldBeEmpty();
         return output.ToString().Trim().Split(Environment.NewLine);
@@ -341,7 +326,7 @@ public sealed class QualificationEtaTests
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
-        QualificationEta.Run(QualificationEtaOptions.Parse(args), Host(output, error, new FakeTimeProvider(NowUtc)), files).ShouldBe(1);
+        QualificationEta.Run(QualificationEtaOptions.Parse(args), QualificationEtaHost.Create(output, error, new FakeTimeProvider(NowUtc)), files).ShouldBe(1);
         output.ToString().ShouldBeEmpty();
         return error.ToString().Trim().Split(Environment.NewLine).ShouldHaveSingleItem();
     }
