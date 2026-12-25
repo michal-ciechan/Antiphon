@@ -49,6 +49,9 @@ public static class ManifestLoader
         manifest.Baseline ??= new BaselineDefaults();
         manifest.Builds ??= [];
         manifest.Checkpoints ??= [];
+        // outputPath repeats the build's name; it is no path since 2026-12-21, so a manifest may leave it out.
+        foreach (var build in manifest.Builds.Where(build => string.IsNullOrEmpty(build.OutputPath) && !string.IsNullOrWhiteSpace(build.Id)))
+            build.OutputPath = build.Id + "/";
         manifest.Rerun.KnownFlaky ??= [];
         manifest.Build.Properties ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (string.IsNullOrWhiteSpace(manifest.ResultsRoot))

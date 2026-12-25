@@ -122,7 +122,7 @@ layers can run without the real CLI:
 | **S21** | Cost ceiling | Crossing `MaxCostUsdPerRoot` stops further dispatch for that root and marks it `Blocked`; tasks already in flight are left alone and still report |
 | **S22** | Depth backstop | A task at `MaxDepth` is rejected with a message naming the limit; the tree below it is untouched |
 
-Run: `dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-ptyhost\ --treenode-filter "/*/*/AgentTask*/*"`
+Run: `dotnet run --project tests/Antiphon.Tests -- --treenode-filter "/*/*/AgentTask*/*"`
 
 > **As built:** S10 is `AgentTaskStallEscalationTests` (auto-bump pins the shipped Debug policy;
 > transcript progress resets the clock; no-target and at-target tasks untouched) plus the

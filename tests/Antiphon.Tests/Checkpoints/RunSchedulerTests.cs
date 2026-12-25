@@ -942,18 +942,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         otherAfter.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1, "a different After reuses the project's build");
         otherAfter.Result.Rows.Single(row => row.Id == "CP-2").BuildState.ShouldBe("reused");
 
-        var otherRepeat = await ScheduleRows(Pair("tests/Antiphon.Tests", "tests/Antiphon.Tests", ["S1"], ["S1"], repeatB: 2), root =>
-        {
-            var project = Path.Combine(root, "tests", "Antiphon.Tests");
-            Directory.CreateDirectory(project);
-            File.WriteAllText(Path.Combine(project, "Antiphon.Tests.csproj"), """
-                <Project Sdk="Microsoft.NET.Sdk">
-                  <ItemGroup>
-                    <PackageReference Include="TUnit" Version="0.0.0" />
-                  </ItemGroup>
-                </Project>
-                """);
-        });
+        var otherRepeat = await ScheduleRows(Pair("tests/Antiphon.Tests", "tests/Antiphon.Tests", ["S1"], ["S1"], repeatB: 2), WriteTUnitProject);
         otherRepeat.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2, "a different Repeat is a second build");
         otherRepeat.Driver.Calls.Where(CheckpointFixtures.IsBuild).SelectMany(call => call.Arguments)
             .ShouldContain("--property:AntiphonCheckpointRepeat=2");
@@ -971,6 +960,44 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var failedAlias = failed.Rows.Single(row => row.Id == "CP-2");
         failedAlias.BuildState.ShouldNotBe("reused");
         failedAlias.Line.ShouldNotContain("build=reused");
+    }
+
+    // A repeat build needs one real TUnit project file.
+    private static void WriteTUnitProject(string root)
+    {
+        var project = Path.Combine(root, "tests", "Antiphon.Tests");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, "Antiphon.Tests.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <PackageReference Include="TUnit" Version="0.0.0" />
+              </ItemGroup>
+            </Project>
+            """);
+    }
+
+    // Both builds write the project's one output: the repeat build starts only after the plain build's row has ended.
+    [Test]
+    public async Task A_second_build_of_a_project_waits_for_the_first_builds_rows()
+    {
+        var order = new List<string>();
+        var driver = new FakeDriver();
+        driver.When(CheckpointFixtures.IsBuild, (request, _) =>
+        {
+            lock (order) order.Add(request.Arguments.Contains("--property:AntiphonCheckpointRepeat=2") ? "build-repeat" : "build");
+            return Task.FromResult(new DriverResult(0, "", ""));
+        });
+        driver.When(CheckpointFixtures.IsRun, async (request, token) =>
+        {
+            lock (order) order.Add("run");
+            await Task.Delay(50, token);
+            lock (order) order.Add("ended");
+            CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("Antiphon.Tests.Sample.alpha", "Passed"));
+            return new DriverResult(0, "", "");
+        });
+        var manifest = Pair("tests/Antiphon.Tests", "tests/Antiphon.Tests", ["S1"], ["S1"], repeatB: 2);
+        await Schedule(driver, manifest, manifest.Checkpoints, width: 2, prepare: WriteTUnitProject);
+        order.Take(4).ShouldBe(["build", "run", "ended", "build-repeat"]);
     }
 
     private static CheckpointManifest Pair(string projectA, string projectB, string[] afterA, string[] afterB, int repeatB = 1)

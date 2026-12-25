@@ -42,7 +42,7 @@ Per-PC evidence uses a new attempt directory: `baseline/`, `mutant/`, and `resto
 
 ## Tokens
 
-Instantiation may substitute only these tokens: `snapshotRoot`, `evidenceRoot`, `taskId`, `runId`, `pcId`, `phase`. Repository paths in the pack use `/`. Expanded Windows filesystem paths use backslashes. An alternate `OutputPath` argument still ends in a forward slash. Unknown tokens, a missing value, an empty results path, or a path containing `..` refuse before any attempt directory is created. Selecting a project, a filter, a symbol, or an environment value is not instantiation.
+Instantiation may substitute only these tokens: `snapshotRoot`, `evidenceRoot`, `taskId`, `runId`, `pcId`, `phase`. Repository paths in the pack use `/`. Expanded Windows filesystem paths use backslashes. A pack names no build output: a custom one is refused. Unknown tokens, a missing value, an empty results path, or a path containing `..` refuse before any attempt directory is created. Selecting a project, a filter, a symbol, or an environment value is not instantiation.
 
 ## Reasons
 

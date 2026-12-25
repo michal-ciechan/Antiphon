@@ -225,12 +225,16 @@ public static class PlanTableImporter
             }
             else
             {
+                // '-> bin-x/' only names the build; it was a path until 2026-12-21 and older plans keep it.
                 var match = Regex.Match(buildCell, @"^(?<project>.+?)\s*->\s*(?<output>bin-[A-Za-z0-9._-]+/)\s*$");
-                if (!match.Success)
-                    return Fail($"refused: manifest-identity: {id}: Build '{buildCell}' is not '<project> -> <bin-x/>', CP-n, or n/a");
-                var output = match.Groups["output"].Value;
+                var alone = !match.Success && ProjectAlone.IsMatch(buildCell);
+                if (!match.Success && !alone)
+                    return Fail($"refused: manifest-identity: {id}: Build '{buildCell}' is not '<project>', CP-n, or n/a");
+                var project = alone ? buildCell : match.Groups["project"].Value.Trim().Trim('`');
+                var output = alone
+                    ? LabelFor(manifest, definedBuilds, project, string.Join(",", after), row.Repeat)
+                    : match.Groups["output"].Value;
                 var buildId = output.TrimEnd('/');
-                var project = match.Groups["project"].Value.Trim().Trim('`');
                 var existingBuild = manifest.Builds.FirstOrDefault(b => b.Id == buildId);
                 if (existingBuild is not null && existingBuild.Project != project)
                     return Fail($"{id}: Build '{buildId}' conflicts with project '{existingBuild.Project}' versus '{project}'");
@@ -265,10 +269,10 @@ public static class PlanTableImporter
             {
                 var priorRepeat = manifest.Checkpoints.FirstOrDefault(previous => previous.Build == row.Build);
                 if (priorRepeat is not null && priorRepeat.Repeat != row.Repeat)
-                    return Fail($"{id}: reused build '{row.Build}' has a different Repeat; use a distinct isolated output");
+                    return Fail($"{id}: reused build '{row.Build}' has a different Repeat; name a separate build");
                 var priorBuild = rowBuilds.Values.FirstOrDefault(value => value.BuildId == row.Build);
                 if (priorBuild.BuildId is not null && priorBuild.AfterKey != string.Join(",", after))
-                    return Fail($"{id}: After differs for build '{row.Build}'; use a fresh build output");
+                    return Fail($"{id}: After differs for build '{row.Build}'; name a separate build");
                 rowBuilds[id] = (row.Build, string.Join(",", after));
             }
             manifest.Checkpoints.Add(row);
@@ -298,6 +302,20 @@ public static class PlanTableImporter
         try { ConditionalSkipContract.ValidateCombinations(manifest); }
         catch (ManifestValidationException ex) { return Fail(ex.Message); }
         return new ImportResult { Manifest = manifest, Warnings = warnings, ExitCode = ExitCodes.Green };
+    }
+
+    // A project path without a build name: a folder or project file below the repository root.
+    private static readonly Regex ProjectAlone = new(@"^(?!bin-|[nN]/[aA]$)[A-Za-z0-9_.-]+(?:[/\\][A-Za-z0-9_.-]+)+$", RegexOptions.CultureInvariant);
+
+    // Rows with the same project, After and Repeat share one build; any other row gets a name of its own.
+    private static string LabelFor(CheckpointManifest manifest,
+        List<(string BuildId, string Project, string AfterKey, int Repeat, string RowId)> defined, string project, string afterKey, int repeat)
+    {
+        var normalized = NormalizeProject(project);
+        var same = defined.FirstOrDefault(prior => string.Equals(prior.Project, normalized, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(prior.AfterKey, afterKey, StringComparison.Ordinal) && prior.Repeat == repeat
+            && manifest.Builds.Any(build => build.Id == prior.BuildId && build.Project == project));
+        return (same.BuildId ?? BuildLabel.For(project, id => manifest.Builds.Any(build => build.Id == id))) + "/";
     }
 
     private readonly record struct BudgetDirective(int? Minutes, string? Reason, string? Error);

@@ -5,8 +5,8 @@
     IncrementalClean reads $(IntermediateOutputPath)$(CleanFile), i.e. obj/.../(Project).csproj.FileListAbsolute.txt,
     the list of every file any previous build of this project wrote; filters it (FindUnderPath twice); and
     rewrites it, on EVERY build, and it only ever prunes entries under the CURRENT $(OutDir). Every
-    OutputPath=bin-(name)/ build (the way delegates build while the daemons hold bin/) shares this one
-    obj/ and appends its own output paths, which no later build ever removes; and before CARD-0110's
+    OutputPath=bin-(name)/ build (refused since 2026-12-25, see AntiphonRefuseCustomBuildOutput) shared this one
+    obj/ and appended its own output paths, which no later build ever removed; and before CARD-0110's
     bin-*/** exclude (2026-08-21) a bin-X build also swallowed every sibling bin-Y tree as content,
     recursively. Measured 2026-08-28: Antiphon.SessionRunner's ledger was 228 MB / 770,706 lines and
     Antiphon.Tests' 97 MB / 520,713 lines; a build of tests/Antiphon.Tests took 21m31s at near-zero CPU,
@@ -36,6 +36,21 @@
              Text="CARD-0222: $(IntermediateOutputPath)$(CleanFile) is $(_AntiphonCleanFileChars) chars (limit $(AntiphonCleanFileMaxBytes)); deleting it so IncrementalClean does not spend minutes reading it. Set AntiphonCleanFileMaxBytes=0 to keep it." />
     <Delete Condition="$(_AntiphonCleanFileChars) &gt; $(AntiphonCleanFileMaxBytes)"
             Files="$(IntermediateOutputPath)$(CleanFile)" />
+  </Target>
+  <!-- Operator, 2026-12-25: a build in this repository writes each project's default output, bin/<Configuration>/<TFM>/
+       (with the RID for a RID-specific build). A custom OutputPath, OutDir, BaseOutputPath, -o or artifacts path is an
+       error. A publish directory (dotnet publish -o) is not a build output and stays. The names below are the only
+       exceptions; CustomBuildOutputGuardTests lists who builds there and why:
+       bin-launcher and bin-land-audit hold installed tools, built aside and published by content, because the running
+       tool cannot overwrite itself; land-verify, antiphon-land-verify- and antiphon-land-cold- hold the landing
+       server's outputs, kept outside the land worktree because it is deleted after each land; ptyhost-native and
+       fake-native- are native executables a test project builds into a folder of its own default output on Linux.
+       The names are matched in the path, not passed as a switch: an older server builds newer worktrees.
+       Guard: CustomBuildOutputRefusalTests. -->
+  <Target Name="AntiphonRefuseCustomBuildOutput" BeforeTargets="PrepareForBuild"
+          Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(OutDir)', '^bin[^A-Za-z0-9._-]'))">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(OutDir)', '[^A-Za-z0-9._-](bin-launcher|bin-land-audit|land-verify|ptyhost-native|fake-native-[a-z]+)[^A-Za-z0-9._-]|[^A-Za-z0-9._-]antiphon-land-(verify|cold)-'))"
+           Text="$(MSBuildProjectName) would be built into '$(OutDir)'. Custom build outputs are not allowed in this repository: build without -o, --output, --artifacts-path, OutputPath, OutDir or BaseOutputPath, one build at a time per worktree (docs/testing-and-build.md, Build slots)." />
   </Target>
   <!-- CARD-2707: a build without a RuntimeIdentifier copied every package's runtimes/<rid>/native files for all
        platforms into every output (TreeSitter.DotNet alone: nine RIDs of 28 libraries, about 0.65 GB per output folder,

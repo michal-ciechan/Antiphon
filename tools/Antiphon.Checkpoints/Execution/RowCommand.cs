@@ -12,7 +12,7 @@ namespace Antiphon.Checkpoints;
 /// docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md scripts/run-checkpoint.ps1 is its thin launcher, so this
 /// verb holds that script's contract (docs/testing-and-build.md, "Checkpoint manifest (CARD-0585)"):
 /// <list type="bullet">
-/// <item>Input checks before any directory, source read or slot: the bin-&lt;name&gt;/ output path (CARD-0448), a positive
+/// <item>Input checks before any directory, source read or slot: a positive
 /// repeat whose product with --min-executed fits an integer, Name=Value properties that set neither the output path nor
 /// the reserved repeat properties (CARD-0671), one TUnit csproj for a repeat (CARD-0885) and a full object id for
 /// --expected-source-sha. Each refusal is <c>CHECKPOINT &lt;name&gt; invalid input: ...</c>, exit 2.</item>
@@ -58,11 +58,14 @@ internal static class RowCommand
         var time = runtime.TimeProvider ?? TimeProvider.System;
         var row = new Receipt(console, name, Required(options, "filter"), time, runtime.ReportHost);
         var project = Required(options, "project");
-        var outputPath = Required(options, "output-path");
+        // --output-path named the output folder until 2026-12-21. Older plans and command lines still pass it: a well-formed
+        // value names the build, anything else is dropped, and the row says once that no build goes there.
+        var given = options.Get("output-path");
+        var outputPath = given is not null && OutputPathGuard.IsMatch(given) ? given : BuildLabel.For(project) + "/";
         repo = Path.GetFullPath(repo);
 
         // (1) Inputs. Nothing is created, read or waited for before they pass.
-        var invalid = ReadInputs(options, name, repo, project, outputPath, out var input);
+        var invalid = ReadInputs(options, name, repo, project, out var input);
         if (invalid is not null)
             return row.Invalid(invalid);
         row.Analyzers = AnalyzerPolicy.State(input.Properties);
@@ -182,6 +185,12 @@ internal static class RowCommand
         if (!guard.Observe())
             return new Outcome(ExitCodes.Invalid, guard.Reason);
 
+        // The worktree's one output, before the host slot: a row that waits for it holds no slot.
+        using var output = await WorktreeOutputLock.AcquireAsync(repo, exclusive: !input.NoBuild, TimeSpan.FromMinutes(input.SlotWaitMinutes),
+            runtime.EnvironmentLookup, console.WriteLine, cancellationToken).ConfigureAwait(false);
+        if (output is null)
+            return new Outcome(ExitCodes.SlotTimeout, "output_busy");
+
         var observation = options.Has("observe-builds")
             ? new CheckpointBuildObservation(results, row.RunId, runtime.EnvironmentLookup("ANTIPHON_TASK_ID"),
                 runtime.EnvironmentLookup("ANTIPHON_SESSION_ID"), time)
@@ -204,6 +213,8 @@ internal static class RowCommand
 
         // (4) The host build slot (CARD-0589), after every input check so an invalid row never waits.
         await using var lease = await AcquireLeaseAsync(project, input, row, runtime).ConfigureAwait(false);
+        if (options.Get("output-path") is { } ignored)
+            console.WriteLine($"OUTPUT PATH {ignored} ignored: the build uses the project's default bin/ and obj/");
         if (observed is not null)
             observed.RecordLease(lease);
         RowRunResult? observedResult = null;
@@ -243,6 +254,7 @@ internal static class RowCommand
                 ProducingBuildId = outputPath,
                 ChildOutput = console.WriteLine,
                 ClearedEnvironmentPrefixes = [PhaseEnvironmentPrefix],
+                OutputLock = output.Handover,
             };
             var runner = new RowRunner(runtime.Driver ?? new ProcessDriver { DotnetShim = input.DotnetShim },
                 platform, time, runtime.CleanupContext);
@@ -294,26 +306,22 @@ internal static class RowCommand
         TimeSpan? RowTimeout, string? TimingRoot, string? DotnetShim,
         bool AnalyzersDefaulted = false);
 
-    private static string? ReadInputs(Program.ArgSet options, string name, string repo, string project, string outputPath,
-        out Inputs input)
+    private static string? ReadInputs(Program.ArgSet options, string name, string repo, string project, out Inputs input)
     {
         input = null!;
-        // CARD-0448: a trailing backslash loses itself to Windows argv quoting and leaves a directory whose name ends in a space.
-        if (!OutputPathGuard.IsMatch(outputPath))
-            return $"OutputPath '{outputPath}' must be bin-<name>/ with a forward slash and no trailing space (CARD-0448 argv hazard: a trailing backslash creates a directory whose name ends in a space)";
         if (!Integer(options.Get("repeat"), 1, out var repeat) || !Integer(options.Get("min-executed"), 1, out var minimum)
             || repeat < 1 || (long)repeat * minimum > int.MaxValue)
             return "Repeat must be a positive integer and Repeat x MinExecuted must fit an integer";
 
         // CARD-0671: one comma-separated value carries several (pwsh -File binds every argument as a string); a value that
-        // needs a comma writes MSBuild's %2C. The output path stays owned by --output-path.
+        // needs a comma writes MSBuild's %2C. No property may move the build out of the default output.
         var properties = new List<KeyValuePair<string, string>>();
         foreach (var token in Tokens(options.GetAll("msbuild-property")))
         {
             if (!PropertyShape.IsMatch(token))
                 return $"MsBuildProperty '{token}' must be Name=Value";
             if (OutputKeys.IsMatch(token))
-                return $"MsBuildProperty '{token}' may not set the output path; use -OutputPath";
+                return $"MsBuildProperty '{token}' may not set the output path; every build uses the project's default output";
             if (RepeatKeys.IsMatch(token))
                 return $"MsBuildProperty '{token}' may not set reserved repeat properties";
             var equals = token.IndexOf('=');

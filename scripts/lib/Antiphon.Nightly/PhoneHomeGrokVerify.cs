@@ -16,7 +16,7 @@
 // (PHONE_HOME_SERVER_ORIGIN: host.docker.internal for local-docker, the desktop's Tailscale IPv4 for server2), the runner is
 // held until dispatchEligible, and one canary turn (PHONE_HOME_OK_<nonce>) is proven from the transcript into
 // <evidence>/v7-turn.json. Everything this run started is stopped and removed at the end (the compose project, the processes,
-// the Postgres container, the server2 firewall rule, every bin-card0490-v7* output). Exit 0 done, 2 blockers remain, 1 a
+// the Postgres container, the server2 firewall rule, every bin-card0490-v7* output of an older run). Exit 0 done, 2 blockers remain, 1 a
 // failure (one stderr line). Plain C#: no PowerShell types. ASCII only.
 #nullable disable
 using System;
@@ -526,9 +526,9 @@ namespace Antiphon.Nightly
                     }
                     if (!ready) throw new Failure("Isolated Postgres did not become ready.");
 
-                    var runnerOutDir = Repo("src", "Antiphon.SessionRunner", "bin-card0490-v7-runner");
-                    Out.WriteLine("Building isolated Antiphon.SessionRunner to " + runnerOutDir);
-                    if (_platform.Run("dotnet", new[] { "build", Repo("src", "Antiphon.SessionRunner", "Antiphon.SessionRunner.csproj"), "--property:OutputPath=bin-card0490-v7-runner/", "--nologo" },
+                    var runnerOutDir = Repo("src", "Antiphon.SessionRunner", "bin", "Debug", "net9.0");
+                    Out.WriteLine("Building Antiphon.SessionRunner in " + runnerOutDir);
+                    if (_platform.Run("dotnet", new[] { "build", Repo("src", "Antiphon.SessionRunner", "Antiphon.SessionRunner.csproj"), "--nologo" },
                             null, capture: false).ExitCode != 0)
                         throw new Failure("Isolated local runner build failed.");
                     var runnerDll = _files.Path.Combine(runnerOutDir, "Antiphon.SessionRunner.dll");
@@ -546,9 +546,9 @@ namespace Antiphon.Nightly
                     WaitHealth(S("localRunnerOrigin") + "/health", _runner, 30, "Isolated local SessionRunner");
                     Out.WriteLine("Isolated local SessionRunner healthy: " + S("localRunnerOrigin") + "/health");
 
-                    _serverOutDir = Repo("server", "bin-card0490-v7");
-                    Out.WriteLine("Building isolated Antiphon.Server to " + _serverOutDir);
-                    if (_platform.Run("dotnet", new[] { "build", Repo("server", "Antiphon.Server.csproj"), "--property:OutputPath=bin-card0490-v7/", "--nologo" }, null, capture: false).ExitCode != 0)
+                    _serverOutDir = Repo("server", "bin", "Debug", "net9.0");
+                    Out.WriteLine("Building Antiphon.Server in " + _serverOutDir);
+                    if (_platform.Run("dotnet", new[] { "build", Repo("server", "Antiphon.Server.csproj"), "--nologo" }, null, capture: false).ExitCode != 0)
                         throw new Failure("Isolated server build failed.");
                     _serverDll = _files.Path.Combine(_serverOutDir, "Antiphon.Server.dll");
                     StartServer();
@@ -959,7 +959,7 @@ namespace Antiphon.Nightly
             }
 
             // Everything this run started goes: the compose project (once its variables were set), the isolated processes, the
-            // Postgres container, the server2 firewall rule and every bin-card0490-v7* build output under the checkout.
+            // Postgres container, the server2 firewall rule and the bin-card0490-v7* build outputs that older versions of this command left.
             private void CleanUp(string pgName, bool pgStarted)
             {
                 if (_composeEnvironment.Count > 0)

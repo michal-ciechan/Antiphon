@@ -5576,6 +5576,13 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.TestHelpers.CustomBuildOutputRefusalTests": {
+      "seconds": 11.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-ban-land"
+    },
     "Antiphon.Tests.TestHelpers.DelegationHarnessCensusTests": {
       "seconds": 8,
       "basis": "measured",

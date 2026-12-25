@@ -27,7 +27,7 @@ public sealed class RowVerbTests : CheckpointTestBase
     {
         public StorageCase? Storage { get; init; }
         public required string Repo { get; init; }
-        public string Output { get; init; } = "bin-c585-" + Guid.NewGuid().ToString("N")[..8] + "/";
+        public string? Output { get; init; } = "bin-c585-" + Guid.NewGuid().ToString("N")[..8] + "/";
         public List<string> Timeline { get; } = [];
         public List<string> Labels { get; } = [];
         public string? Trx { get; set; } = "c585-green.trx";
@@ -76,9 +76,10 @@ public sealed class RowVerbTests : CheckpointTestBase
         var output = new StringWriter();
         var arguments = new List<string>
         {
-            "row", "--repo-root", fixture.Repo, "--name", "CP-1", "--project", fixture.Storage?.Project ?? "tests/Antiphon.Tests", "--output-path", fixture.Output,
+            "row", "--repo-root", fixture.Repo, "--name", "CP-1", "--project", fixture.Storage?.Project ?? "tests/Antiphon.Tests",
             "--filter", Filter, "--results-root", fixture.Storage?.Results ?? "results",
         };
+        if (fixture.Output is not null) arguments.AddRange(["--output-path", fixture.Output]);
         arguments.AddRange(flags);
         var exit = await Antiphon.Checkpoints.Program.RunAsync(arguments.ToArray(), new CheckpointApp.Runtime
         {
@@ -257,16 +258,28 @@ public sealed class RowVerbTests : CheckpointTestBase
     [Arguments("bin-x\\")]
     [Arguments("bin-x/ ")]
     [Arguments("x/")]
-    public async Task C585_bad_output_path_is_refused_before_any_dotnet_call(string output)
+    [Arguments("bin-c585/")]
+    public async Task An_output_path_is_ignored_and_reported_in_one_line(string output)
     {
         var fixture = new Fixture { Repo = New().Repo, Output = output };
         var row = await Row(fixture, "--no-slot");
-        row.Exit.ShouldBe(2, row.Text);
-        row.Text.ShouldContain("forward slash");
-        row.Text.ShouldContain("CARD-0448");
-        row.Driver.Calls.ShouldBeEmpty();
-        Directory.Exists(Path.Combine(fixture.Repo, "results")).ShouldBeFalse("nothing is created before the inputs pass");
-        row.Lines[^1].ShouldBe("CHECKPOINT CP-1 EXIT CODE: 2");
+        row.Exit.ShouldBe(0, row.Text);
+        row.Lines.Where(line => line.StartsWith("OUTPUT PATH ", StringComparison.Ordinal))
+            .ShouldBe([$"OUTPUT PATH {output} ignored: the build uses the project's default bin/ and obj/"]);
+        row.Builds.Single().ShouldBe(ExpectedBuild(fixture, NoAnalyzers) + " --nologo");
+        row.Builds.Single().ShouldNotContain("bin-");
+    }
+
+    [Test]
+    public async Task A_row_without_an_output_path_builds_and_reuses_the_default_output()
+    {
+        var fixture = new Fixture { Repo = New().Repo, Output = null };
+        var built = await Row(fixture, "--no-slot");
+        built.Exit.ShouldBe(0, built.Text);
+        built.Text.ShouldNotContain("OUTPUT PATH");
+        var reused = await Row(fixture, "--no-slot", "--no-build");
+        reused.Exit.ShouldBe(0, reused.Text);
+        reused.Line.ShouldContain("buildSource=verified");
     }
 
     [Test]
@@ -414,8 +427,8 @@ public sealed class RowVerbTests : CheckpointTestBase
 
     [Test]
     [Arguments("NotAProperty", "must be Name=Value")]
-    [Arguments("OutputPath=bin-y/", "use -OutputPath")]
-    [Arguments("UseAppHost=false;OutDir=x/", "use -OutputPath")]
+    [Arguments("OutputPath=bin-y/", "default output")]
+    [Arguments("UseAppHost=false;OutDir=x/", "default output")]
     [Arguments("AntiphonCheckpointRepeat=3", "reserved repeat properties")]
     public async Task C671_an_invalid_property_is_refused_before_any_dotnet_call(string property, string message)
     {
@@ -591,7 +604,7 @@ public sealed class RowVerbTests : CheckpointTestBase
         });
         var exit = await Antiphon.Checkpoints.Program.RunAsync(
         [
-            "row", "--repo-root", fixture.Repo, "--name", "CP-1", "--project", "tests/Antiphon.Tests", "--output-path", fixture.Output,
+            "row", "--repo-root", fixture.Repo, "--name", "CP-1", "--project", "tests/Antiphon.Tests", "--output-path", fixture.Output!,
             "--filter", Filter, "--no-slot",
         ], new CheckpointApp.Runtime
         {
@@ -622,7 +635,7 @@ public sealed class RowVerbTests : CheckpointTestBase
         var output = new StringWriter();
         var exit = await Antiphon.Checkpoints.Program.RunAsync(
         [
-            "row", "--repo-root", fixture.Repo, "--name", "CP-1", "--project", "tests/Antiphon.Tests", "--output-path", fixture.Output,
+            "row", "--repo-root", fixture.Repo, "--name", "CP-1", "--project", "tests/Antiphon.Tests", "--output-path", fixture.Output!,
             "--filter", "/*/*/*/alpha", "--no-slot", "--repeat", "2", "--results-root", "results",
         ], new CheckpointApp.Runtime
         {

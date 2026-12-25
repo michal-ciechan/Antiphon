@@ -213,7 +213,7 @@ public class DelegateBundleLaunchTests
         append.ShouldStartWith($"[bundle:stage-code v{stage.Version}]");
         append.ShouldContain($"[bundle:delegate-basics v{basics.Version}]");
         append.ShouldContain("RUN EVERY COMMAND IN THE FOREGROUND");
-        append.ShouldContain("FORWARD slash");
+        append.ShouldContain("A custom output is an MSBuild error");
         append.ShouldNotContain("[bundle:orchestrator", customMessage:
             "a worker is not an orchestrator — the role map is what decides, not the launch path");
     }

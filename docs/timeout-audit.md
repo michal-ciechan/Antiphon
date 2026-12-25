@@ -5,8 +5,8 @@ A timeout detects a hang; it is not an execution estimate. R5 in
 Use the read-only `tools/Antiphon.TimeoutAudit` lint before tightening a test or row:
 
 ```sh
-pwsh -NoProfile -File scripts/build-slot.ps1 -Label timeout-audit -- dotnet build tools/Antiphon.TimeoutAudit --property:OutputPath=bin-timeout-audit/
-dotnet tools/Antiphon.TimeoutAudit/bin-timeout-audit/Antiphon.TimeoutAudit.dll --repo . --receipts .antiphon/checkpoints --output .antiphon/timeout-audit.json --check
+pwsh -NoProfile -File scripts/build-slot.ps1 -Label timeout-audit -- dotnet build tools/Antiphon.TimeoutAudit
+dotnet tools/Antiphon.TimeoutAudit/bin/Debug/net9.0/Antiphon.TimeoutAudit.dll --repo . --receipts .antiphon/checkpoints --output .antiphon/timeout-audit.json --check
 ```
 
 `--receipts` may occur repeatedly, naming explicit retained checkpoint roots from other

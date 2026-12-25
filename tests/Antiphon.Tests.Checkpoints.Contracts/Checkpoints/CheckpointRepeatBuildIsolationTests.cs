@@ -104,7 +104,12 @@ public sealed class CheckpointRepeatBuildIsolationTests : CheckpointTestBase
         var output = new StringWriter();
         var exitCode = await Antiphon.Checkpoints.Program.RunAsync(
             [.. Arguments("CP-repeat-real", CheckpointFixtures.RepoRoot, "tests/Antiphon.Checkpoints.FilterHost", outputName, results, repeat, "/*/*/FilterHostTests*/*")],
-            new CheckpointApp.Runtime { Output = output, EnvironmentLookup = _ => null, CancellationToken = cancellationToken });
+            new CheckpointApp.Runtime
+            {
+                // In a checkpoint row this row runs in the checkout whose output the outer row holds, so it needs that row's hold.
+                Output = output, EnvironmentLookup = name => name == WorktreeOutputLock.Variable ? Environment.GetEnvironmentVariable(name) : null,
+                CancellationToken = cancellationToken,
+            });
         File.Exists(assembly).ShouldBeTrue($"assembly witness: {output}");
         exitCode.ShouldBe(0, $"real-repeat-2: {output}");
         AssertReceipt(output.ToString(), results, "CP-repeat-real", repeat, 4, "real-repeat-2");

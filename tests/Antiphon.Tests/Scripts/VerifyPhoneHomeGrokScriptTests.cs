@@ -296,7 +296,7 @@ public sealed class VerifyPhoneHomeGrokScriptTests
         // The isolated runner (never 17204, never the dead port 1) and the server pointed at it.
         world.Dlls.Count.ShouldBe(2);
         var runner = world.Dlls[0];
-        runner.Dll.ShouldBe(Path.Combine(world.Checkout, "src", "Antiphon.SessionRunner", "bin-card0490-v7-runner", "Antiphon.SessionRunner.dll"));
+        runner.Dll.ShouldBe(Path.Combine(world.Checkout, "src", "Antiphon.SessionRunner", "bin", "Debug", "net9.0", "Antiphon.SessionRunner.dll"));
         runner.Environment["ASPNETCORE_URLS"].ShouldBe(runnerOrigin);
         runner.Environment["PhoneHome__Enabled"].ShouldBe("false");
         runnerOrigin.ShouldNotEndWith(":17204");
@@ -328,7 +328,7 @@ public sealed class VerifyPhoneHomeGrokScriptTests
         world.Runs.ShouldContain(run => run.Arguments.Contains("down") && run.Arguments.Contains("--remove-orphans"));
         world.Runs.ShouldContain(run => run.Arguments.SequenceEqual(new[] { "rm", "-f", "antiphon-card0490-pg-" + json.GetProperty("runId").GetString() }));
         world.Dlls.ShouldAllBe(dll => dll.Child.Stopped);
-        Directory.Exists(Path.Combine(world.Checkout, "src", "Antiphon.Shared", "bin-card0490-v7-runner")).ShouldBeFalse("every bin-card0490-v7* output goes");
+        Directory.Exists(Path.Combine(world.Checkout, "src", "Antiphon.Shared", "bin-card0490-v7-runner")).ShouldBeFalse("the outputs of older versions go");
         world.Runs.ShouldNotContain(run => run.File == "netsh", "local-docker opens no firewall rule");
     }
 

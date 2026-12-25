@@ -548,8 +548,8 @@
       "reason": "cap",
       "owed": 253,
       "first": [
+        "PostLandMutationContractTests",
         "ProjectWorkerWorkspaceDefaultTests",
-        "StableBuildOutputDocumentationTests",
         "StandingSessionSelectionTests",
         "BlockedTaskParkProjectionTests",
         "ChannelContractsTests",
@@ -724,6 +724,7 @@
         "PoolClaudeEffortTests",
         "PoolProviderProjectionStampTests",
         "PostClaimCallerNoteTests",
+        "PostLandMutationContractTests",
         "PostLandMutationWorkflowTests",
         "PostLandMutationWorktreeTests",
         "PostLandRetrospectiveContractTests",
@@ -790,7 +791,6 @@
         "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
-        "StableBuildOutputDocumentationTests",
         "StandingBootAttentionTests",
         "StandingContinuityAttentionTests",
         "StandingRestartAccountingTests",
@@ -815,7 +815,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 448,
+      "classes": 450,
       "reason": "allowlist"
     },
     {
@@ -1062,12 +1062,12 @@
     },
     {
       "path": "Directory.Build.props",
-      "classes": 39,
+      "classes": 40,
       "reason": "allowlist"
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 22,
+      "classes": 24,
       "reason": "allowlist"
     },
     {
@@ -6318,9 +6318,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandService.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "AgentTaskWorktreeLockOutcomeTests",
         "C0824RefOnlyProducerLifecycleTests",
@@ -6341,6 +6341,7 @@
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
         "CheckpointSourceApprovalTests",
+        "CustomBuildOutputGuardTests",
         "DispatchHeldAttentionTests",
         "LandRestartReplayTests",
         "RepositoryLeaseWaitersWiringTests",
@@ -13404,9 +13405,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 232,
+      "classes": 233,
       "reason": "cap",
-      "owed": 207,
+      "owed": 208,
       "first": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
@@ -13510,6 +13511,7 @@
         "CheckpointSourceApprovalTests",
         "CheckpointToolCommandTests",
         "ClosedCardSweepTests",
+        "CustomBuildOutputGuardTests",
         "DecisionCardNotifierTests",
         "DefaultRunnerPinTests",
         "DelegateCheckProbeTests",
@@ -26356,18 +26358,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 67,
+      "classes": 68,
       "reason": "cap",
-      "owed": 42,
+      "owed": 43,
       "first": [
+        "ProjectReportTests",
         "RowRedirectTests",
         "CheckpointCleanSourceTests",
         "PlanCoverageCommandTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
         "CheckpointLaunchCleanupTests",
-        "PlanCoverageCensusTests",
-        "CheckpointToolCopyCleanupTests"
+        "PlanCoverageCensusTests"
       ],
       "owedClasses": [
         "C2368CheckpointSlotLayoutTests",
@@ -26404,6 +26406,7 @@
         "PlanCoverageCommandTests",
         "PlanCoverageGoldenTests",
         "ProcessSpawnLimitTests",
+        "ProjectReportTests",
         "RerunFilterHostTests",
         "RowRedirectTests",
         "RowStreamingTests",
@@ -28406,6 +28409,12 @@
       ]
     },
     {
+      "path": ".github/workflows/publish-nuget.yml",
+      "classes": [
+        "CustomBuildOutputGuardTests"
+      ]
+    },
+    {
       "path": ".gitignore",
       "classes": [
         "AgentReportStoreTests",
@@ -28457,10 +28466,10 @@
         "OrchestratorWorkspaceWarningTests",
         "PolicyRefreshContractTests",
         "PolicyRefreshServiceTests",
-        "PostLandMutationContractTests",
         "ProjectReadinessTests",
         "ProjectScriptWorkspaceTests",
         "ReviewVerifyUnitsTests",
+        "StableBuildOutputDocumentationTests",
         "StandingPipelinePolicyDocumentationTests",
         "StandingSpecialistSeatTests"
       ]
@@ -28555,6 +28564,7 @@
         "AmServiceDeployReadinessTests",
         "ChannelOutboundIsolatedTests",
         "CustodyNamespaceBootstrapTests",
+        "CustomBuildOutputGuardTests",
         "DeployAmServiceTests",
         "DockerStackContractTests",
         "IncrementalSelectionSoundnessInvariantTests",
@@ -29474,6 +29484,7 @@
         "AdvisoryChangePolicyTests",
         "AgentContextContractTests",
         "CheckpointManifestDocumentationTests",
+        "CustomBuildOutputGuardTests",
         "DockerStackDocumentationTests",
         "ExpectedDurationSyncTests",
         "GrokRunnerImageContractTests",
@@ -29502,12 +29513,14 @@
     {
       "path": "scripts/antiphon",
       "classes": [
+        "CustomBuildOutputGuardTests",
         "ReviewFileConventionsTests"
       ]
     },
     {
       "path": "scripts/antiphon.cmd",
       "classes": [
+        "CustomBuildOutputGuardTests",
         "RepoCommandsFileTests"
       ]
     },
@@ -29790,9 +29803,21 @@
       ]
     },
     {
+      "path": "scripts/lib/Antiphon.CliLauncher/CliEntry.cs",
+      "classes": [
+        "CustomBuildOutputGuardTests"
+      ]
+    },
+    {
       "path": "scripts/lib/Antiphon.CliLauncher/CliGate.cs",
       "classes": [
         "CliLauncherTests"
+      ]
+    },
+    {
+      "path": "scripts/lib/Antiphon.CliLauncher/CliPublisher.cs",
+      "classes": [
+        "CustomBuildOutputGuardTests"
       ]
     },
     {
@@ -30001,6 +30026,7 @@
     {
       "path": "scripts/lib/Antiphon.Nightly/LandAuditTool.cs",
       "classes": [
+        "CustomBuildOutputGuardTests",
         "LandGraphCommandTests"
       ]
     },
@@ -30491,6 +30517,7 @@
       "path": "scripts/lib/antiphon-cli.ps1",
       "classes": [
         "AntiphonCliLauncherTests",
+        "CustomBuildOutputGuardTests",
         "ReleaseImpactScriptTests",
         "RunnerLinuxCompilerPolicyTests",
         "SourceRevisionStampContractTests",
@@ -54622,7 +54649,8 @@
     {
       "path": "server/Infrastructure/Verification/CheckpointValidatorCommand.cs",
       "classes": [
-        "CheckpointValidatorCommandTests"
+        "CheckpointValidatorCommandTests",
+        "CustomBuildOutputGuardTests"
       ]
     },
     {
@@ -55829,6 +55857,7 @@
     {
       "path": "src/Antiphon.HostCleanup/Checkpoints/CheckpointOutputNames.cs",
       "classes": [
+        "BuildLabelTests",
         "HostCleanupCheckpointExtractionTests"
       ]
     },
@@ -59895,6 +59924,7 @@
     {
       "path": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
       "classes": [
+        "CustomBuildOutputGuardTests",
         "TestSelectionCatalogTests"
       ]
     },
@@ -59988,6 +60018,7 @@
     {
       "path": "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
       "classes": [
+        "CustomBuildOutputGuardTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "PlanCoverageBindingInvariantTests",
         "RcInputOwnersMapTests"
@@ -60599,6 +60630,7 @@
     {
       "path": "tests/Antiphon.E2E/Antiphon.E2E.csproj",
       "classes": [
+        "CustomBuildOutputGuardTests",
         "E2ECopyOwnedPtyHostAppHostContractTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "NightlyPolicyTests",
@@ -61271,6 +61303,7 @@
     {
       "path": "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
       "classes": [
+        "CustomBuildOutputGuardTests",
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
@@ -61597,6 +61630,7 @@
     {
       "path": "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
       "classes": [
+        "CustomBuildOutputGuardTests",
         "TestSelectionCatalogTests"
       ]
     },
@@ -62292,6 +62326,7 @@
       "path": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
       "classes": [
         "CheckpointColdBuildTests",
+        "CustomBuildOutputGuardTests",
         "ExpectedPlatformSkipRosterInvariantTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphEvaluationTests",
@@ -64462,7 +64497,9 @@
       "path": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
       "classes": [
         "AntiphonTestsProjectReferenceGuardTests",
+        "BuildLabelTests",
         "CheckpointToolProjectContractTests",
+        "CustomBuildOutputGuardTests",
         "ImpactedClassesSelectorTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphAuditProjectInstanceTests",
@@ -66658,7 +66695,8 @@
         "CheckpointRepeatBuildIsolationTests",
         "CheckpointSourceExecutionTests",
         "RowVerbTests",
-        "RunCheckpointRepeatScriptTests"
+        "RunCheckpointRepeatScriptTests",
+        "WorktreeOutputLockTests"
       ]
     },
     {
@@ -66768,14 +66806,14 @@
         "CheckpointTaskOwnershipTests",
         "OutputCleanupTests",
         "PhaseJournalKillDiagnosticTests",
-        "ProjectReportTests",
         "RerunPolicyTests",
         "RowRunnerTests",
         "RowVerbTests",
         "RunSchedulerTests",
         "TestSetTimingTests",
         "TimeoutTests",
-        "TimingJournalTests"
+        "TimingJournalTests",
+        "WorktreeOutputLockTests"
       ]
     },
     {
@@ -66830,7 +66868,8 @@
         "CheckpointSourceExecutionTests",
         "EvidenceFolderTests",
         "OutputCleanupContractTests",
-        "OutputCleanupTests"
+        "OutputCleanupTests",
+        "WorktreeOutputLockTests"
       ]
     },
     {
@@ -68554,8 +68593,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/BuildOutputNesting.cs",
       "classes": [
-        "BuildOutputNestingTests",
-        "StagedHelperBuildTests"
+        "BuildOutputNestingTests"
       ]
     },
     {
@@ -70854,6 +70892,7 @@
     {
       "path": "tests/Shared/OwnedPtyHost.targets",
       "classes": [
+        "CustomBuildOutputGuardTests",
         "LandNonCodeSkipTests",
         "WarmBuildReuseTests"
       ]

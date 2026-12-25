@@ -515,6 +515,33 @@ public sealed class CheckpointImportTests : CheckpointTestBase
         imported.Manifest.ShouldNotBeNull().Builds.Count.ShouldBe(5);
     }
 
+    // The build name is optional: it was an output path until 2026-12-21 and names nothing but the build since.
+    [Test]
+    public void A_build_cell_may_name_the_project_alone()
+    {
+        var imported = PlanTableImporter.ImportMarkdown(Table("| Repeat",
+            FilterRow("CP-1", "`tests/Antiphon.Tests`", "S1", "| 1"),
+            FilterRow("CP-2", "tests/Antiphon.Tests", "S1", "| 1"),
+            FilterRow("CP-3", "`tests/Antiphon.Tests`", "S2", "| 1"),
+            FilterRow("CP-4", "`tests/Antiphon.Tests`", "S1", "| 3"),
+            FilterRow("CP-5", "`tests/Antiphon.Tests -> bin-older/`", "S3", "| 1"),
+            FilterRow("CP-6", "`tests/Antiphon.Tests`", "S3", "| 1"),
+            FilterRow("CP-7", "`tests/Antiphon.Tests/Antiphon.Tests.csproj`", "S1", "| 1")));
+
+        imported.ExitCode.ShouldBe(0, imported.Error);
+        var manifest = imported.Manifest.ShouldNotBeNull();
+        manifest.Checkpoints.Select(row => row.Build).ShouldBe(["bin-antiphon.tests", "bin-antiphon.tests", "bin-antiphon.tests-2",
+            "bin-antiphon.tests-3", "bin-older", "bin-older", "bin-antiphon.tests-4"], "one name per project, After and Repeat");
+        Should.NotThrow(() => ManifestLoader.LoadYaml(ManifestLoader.ToYaml(manifest), TempDir()));
+
+        foreach (var cell in new[] { "n/a", "bin-x/", "`tests/Antiphon.Tests -> out/`", "server2", "tests/A tests/B" })
+        {
+            var refused = PlanTableImporter.ImportMarkdown(Table("", FilterRow("CP-1", cell)));
+            refused.ExitCode.ShouldBe(2, cell);
+            refused.Error.ShouldNotBeNull().ShouldContain("is not '<project>', CP-n, or n/a");
+        }
+    }
+
     [Test]
     public async Task C1493_warning_keeps_import_exit_and_output()
     {

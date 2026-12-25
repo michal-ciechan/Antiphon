@@ -113,10 +113,9 @@ jobs:
             echo "attempt $i/20 — not yet restorable from nuget.org (fresh IDs index in <15 min, worst case ~1 hr); retrying in 180s"
             sleep 180
           done
-          PROOF_OUT="$RUNNER_TEMP/nuget-proof/out"
           dotnet build samples/EchoGateway -c Release \
             -p:UsePublishedPackages=true \
             -p:AntiphonMessagingVersion="$VERSION" \
-            --no-restore \
-            -o "$PROOF_OUT"
-          dotnet "$PROOF_OUT/EchoGateway.dll" --self-test
+            --no-restore
+          PROOF_DLL=$(dotnet msbuild samples/EchoGateway -p:Configuration=Release -getProperty:TargetPath)
+          dotnet "$PROOF_DLL" --self-test

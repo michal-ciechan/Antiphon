@@ -1,6 +1,6 @@
 // CARD-1375: antiphon-scripts nightly-probe-capture --probe-directory <dir> --results-directory <dir>
 // --probe-build-source-sha <40 hex>. Captures TimeoutProbe and CancelledProbe of a built c1375-probe directory
-// (bin-c1375-probe, obj/project.assets.json) into a fresh results directory, one CAPTURE line per probe
+// (bin, obj/project.assets.json) into a fresh results directory, one CAPTURE line per probe
 // (Antiphon.Nightly.NightlyProbeSupervisor.Capture). Linux only. Exit 0 captured, 1 refused (one stderr line), 2 usage.
 using System;
 using Antiphon.Nightly;

@@ -186,12 +186,22 @@ public static class CheckpointApp
                 holders: new ProcessLeaseHolderSource(runtime.SlotStartTimeReader),
                 sensitiveToken: runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN"), timeProvider: runtime.TimeProvider,
                 owner: (owner.TaskId, owner.SessionId), guessedAddress: BuildSlotClient.IsGuessedAddress(OperatingSystem.IsWindows())));
+        // The run's builds and test hosts use the worktree's one output. Waiting comes before the run's budget starts.
+        var beforeOutput = context.Time.GetUtcNow();
+        using var outputLock = entryAdmitted
+            ? await WorktreeOutputLock.AcquireAsync(repo, exclusive: true, TimeSpan.FromMinutes(manifest.Build.SlotWaitMinutes),
+                runtime.EnvironmentLookup, Note, cancellationToken).ConfigureAwait(false)
+            : null;
+        var outputBusy = entryAdmitted && outputLock is null;
+        var outputWait = context.Time.GetUtcNow() - beforeOutput;
         var platform = runtime.Platform ?? new RuntimePlatform();
         var width = request.Parallel is > 0 ? request.Parallel.Value : manifest.EffectiveMaxRows(platform.IsWindows);
         if (request.Serial)
             width = 1;
         var totalMinutes = TotalMinutes(request, manifest, selected);
         state.TotalTimeoutAt = state.StartedAt.AddMinutes(totalMinutes);
+        if (outputWait >= TimeSpan.FromSeconds(1))
+            state.TotalTimeoutAt += outputWait;
         Note($"execute rows={selected.Count} width={width} total={totalMinutes}m");
         foreach (var line in (manifest.Redirects ?? []).SelectMany(RowRedirects.Lines))
             Note(line);
@@ -235,7 +245,7 @@ public static class CheckpointApp
         {
         try
         {
-            var admitted = entryAdmitted && await owner.EnsureLiveAsync(OwnerCheck.Admission, cancellationToken).ConfigureAwait(false)
+            var admitted = entryAdmitted && !outputBusy && await owner.EnsureLiveAsync(OwnerCheck.Admission, cancellationToken).ConfigureAwait(false)
                 && sourceGuard.Observe();
             if (admitted)
             {
@@ -263,8 +273,20 @@ public static class CheckpointApp
                 SourceGuard = sourceGuard,
                 ExpectedSourceSha = request.ExpectedSourceSha,
                 TimingRoot = Environment.GetEnvironmentVariable("ANTIPHON_TEST_TIMING_ROOT"),
+                OutputLock = outputLock?.Handover,
                 BuildObservation = buildObservation,
             }, workCancel.Token).ConfigureAwait(false);
+            }
+            else if (outputBusy)
+            {
+                state.Reason = "output_busy";
+                state.Rows = selected.Select(row => new RowProgress { Id = row.Id, State = state.Reason, ExitCode = ExitCodes.SlotTimeout }).ToList();
+                result = new SchedulerResult
+                {
+                    ExitCode = ExitCodes.SlotTimeout,
+                    Rows = selected.Select(row => new RowRunResult { Id = row.Id, State = state.Reason, ExitCode = ExitCodes.SlotTimeout, Source = sourceGuard.Copy("unknown") }).ToList(),
+                    State = state,
+                };
             }
             else if (sourceGuard.Reason is not null)
             {
@@ -818,6 +840,7 @@ public static class CheckpointApp
             {
                 Id = build.Id,
                 Project = manifest.Builds.FirstOrDefault(item => item.Id == build.Id)?.Project ?? "",
+                Output = BuildLabel.DefaultOutput(manifest.Builds.FirstOrDefault(item => item.Id == build.Id)?.Project),
                 State = build.State,
                 Seconds = build.Seconds,
                 Slot = build.Slot,

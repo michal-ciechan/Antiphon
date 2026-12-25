@@ -69,7 +69,7 @@ run through `GetAllAsync`, so they cover it automatically), and add:
 The always-on session-runner/dev server lock `bin/` — build to an alternate output:
 
 ```powershell
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0001\ `
+dotnet run --project tests/Antiphon.Tests `
   -- --treenode-filter "/*/*/AgentServiceIntegrationTests/*"
 ```
 

@@ -5,71 +5,13 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.TestHelpers;
 
-// CARD-1841: under one absolute OutputPath (the checkpoint tool's layout until 2026-12-21, still any build that
-// passes one), CopyStagedHelpers builds each helper
-// into its own folder (CARD-1238). The OutDir it passes reached the helper's ProjectReferences too,
-// so Antiphon.Server compiled again into host-load-probe/ and channel-outbound-probe/ (168 s of a
-// 455 s build). These build a Lib <- Helper <- Consumer fixture that runs the real target.
+// Builds a Lib <- Helper <- Consumer fixture that runs the real CopyStagedHelpers target. The two cases for one absolute
+// OutputPath (CARD-1841) went with that layout: Directory.Build.targets refuses it (CustomBuildOutputRefusalTests).
 [Category("Integration")]
 [Category("Slow")]
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class StagedHelperBuildTests
 {
-    [Test]
-    [Timeout(180_000)]
-    public async Task C1841_Shared_output_stages_a_helper_without_rebuilding_its_references(CancellationToken cancellationToken)
-    {
-        var root = CreateFixture();
-        try
-        {
-            var output = Path.Combine(root, "out") + Path.DirectorySeparatorChar;
-            var build = await BuildAsync(root, SharedLayout(output), cancellationToken);
-            build.Exit.ShouldBe(0, build.Text);
-
-            // One Lib build, into the shared output; none into the staged helper folder.
-            var libBuilds = build.Text.Split('\n').Select(line => line.Trim())
-                .Where(line => line.StartsWith("Lib -> ", StringComparison.Ordinal)).ToList();
-            libBuilds.ShouldBe([$"Lib -> {Path.Combine(output, "Lib.dll")}"], build.Text);
-
-            var staged = Path.Combine(output, "helper");
-            foreach (var name in new[] { "Helper.dll", "Helper.runtimeconfig.json", "Helper.deps.json", "Lib.dll" })
-                File.Exists(Path.Combine(staged, name)).ShouldBeTrue(name);
-            BuildOutputNesting.Find(output, ["helper"]).ShouldBeEmpty();
-
-            var run = await RunAsync(root, "dotnet", [Path.Combine(staged, "Helper.dll")], cancellationToken);
-            run.Exit.ShouldBe(0, run.Text);
-            run.Text.Trim().ShouldBe("1841");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Test]
-    [Timeout(180_000)]
-    public async Task C1841_Shared_output_stages_the_files_its_own_output_stages(CancellationToken cancellationToken)
-    {
-        var sharedRoot = CreateFixture();
-        var nativeRoot = CreateFixture();
-        try
-        {
-            var output = Path.Combine(sharedRoot, "out") + Path.DirectorySeparatorChar;
-            var shared = await BuildAsync(sharedRoot, SharedLayout(output), cancellationToken);
-            shared.Exit.ShouldBe(0, shared.Text);
-            var native = await BuildAsync(nativeRoot, [], cancellationToken);
-            native.Exit.ShouldBe(0, native.Text);
-
-            var nativeStaged = Path.Combine(nativeRoot, "Consumer", "bin", "Debug", "net9.0", "helper");
-            Inventory(Path.Combine(output, "helper")).ShouldBe(Inventory(nativeStaged));
-        }
-        finally
-        {
-            Directory.Delete(sharedRoot, recursive: true);
-            Directory.Delete(nativeRoot, recursive: true);
-        }
-    }
-
     // A reused worktree kept other platforms' native libraries in every staged copy after CARD-2707 had removed
     // them from the helpers' own outputs: the copy only added files. A warm build now drops what its source no
     // longer has, inside the staged folder and its glob only.
@@ -112,14 +54,6 @@ public sealed class StagedHelperBuildTests
             Directory.Delete(root, recursive: true);
         }
     }
-
-    // One absolute OutputPath and artifacts below it (the checkpoint tool's former layout).
-    private static string[] SharedLayout(string output) =>
-    [
-        "--property:OutputPath=" + output,
-        "--property:ArtifactsPath=" + Path.Combine(output, "artifacts"),
-        "--property:UseArtifactsOutput=true",
-    ];
 
     private static List<string> Inventory(string dir)
     {

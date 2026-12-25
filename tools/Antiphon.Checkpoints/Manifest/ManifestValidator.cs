@@ -4,7 +4,8 @@ namespace Antiphon.Checkpoints;
 
 public static class ManifestValidator
 {
-    // CARD-0448: a trailing backslash or space must not pass. PC-1 widens this pattern.
+    // The shape of a build's name (BuildLabel); no build writes to it. CARD-0448: a trailing backslash or space must not
+    // pass. PC-1 widens this pattern.
     public const string OutputPathPattern = @"^bin-[A-Za-z0-9._-]+/$";
 
     private static readonly Regex OutputPathGuard = new(OutputPathPattern, RegexOptions.CultureInvariant);
@@ -89,7 +90,7 @@ public static class ManifestValidator
                         $"{row.Id} reuses build '{row.Build}' across a different after (CARD-0585 reuse rule)");
                 firstAfter.TryAdd(row.Build!, afterKey);
                 if (firstRepeat.TryGetValue(row.Build!, out var repeat) && repeat != row.Repeat)
-                    throw new ManifestValidationException("repeat", $"{row.Id}: reused build '{row.Build}' has a different repeat; use a distinct isolated output");
+                    throw new ManifestValidationException("repeat", $"{row.Id}: reused build '{row.Build}' has a different repeat; name a separate build");
                 firstRepeat.TryAdd(row.Build!, row.Repeat);
             }
             ValidateEnvironment(row);

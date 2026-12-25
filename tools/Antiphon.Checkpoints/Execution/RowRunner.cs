@@ -9,7 +9,10 @@ public sealed class RowRequest
     public string? ExpectedSourceSha { get; init; }
     public string Name { get; init; } = "";
     public string? Project { get; init; }
+    /// <summary>The build's name (BuildLabel), never a path.</summary>
     public string? OutputPath { get; init; }
+    /// <summary>The hold on the worktree output that every child of this row runs under (WorktreeOutputLock.Handover).</summary>
+    public string? OutputLock { get; init; }
     public string? Filter { get; init; }
     public string? Command { get; init; }
     public string ResultsDirectory { get; init; } = "";
@@ -250,7 +253,7 @@ public sealed class RowRunner
                     && buildText.Contains("refused: restore-failed", StringComparison.Ordinal)
                     ? ExitCodes.RestoreFailed
                     : ExitCodes.Invalid;
-                combined.WriteLine($"CHECKPOINT {request.Name} build=failed project={request.Project} outputPath={request.OutputPath} exit={built.ExitCode} slot={request.Slot} waited={request.WaitedSeconds}s" + (request.SlotReason is null ? "" : " slot-reason=" + request.SlotReason));
+                combined.WriteLine($"CHECKPOINT {request.Name} build=failed project={request.Project} exit={built.ExitCode} slot={request.Slot} waited={request.WaitedSeconds}s" + (request.SlotReason is null ? "" : " slot-reason=" + request.SlotReason));
                 combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: {code}");
                 return WithTiming(Finish(code, "failed", "", buffer, 0, [], null, null, false, "build-failed"), BuildOutcome(code, buildSeconds, false));
             }
@@ -520,11 +523,20 @@ public sealed class RowRunner
     }
 
     private DriverRequest Child(RowRequest request, string fileName, IReadOnlyList<string> arguments, string log,
-        IReadOnlyDictionary<string, string>? environment) =>
-        new(fileName, arguments, request.WorkingDirectory, Path.Combine(request.ResultsDirectory, log), request.ChildOutput, environment)
+        IReadOnlyDictionary<string, string>? environment)
+    {
+        // A row that this child starts in the same worktree runs under this row's hold of the output.
+        if (request.OutputLock is not null)
+        {
+            var held = environment?.ToDictionary(pair => pair.Key, pair => pair.Value) ?? [];
+            held[WorktreeOutputLock.Variable] = request.OutputLock;
+            environment = held;
+        }
+        return new(fileName, arguments, request.WorkingDirectory, Path.Combine(request.ResultsDirectory, log), request.ChildOutput, environment)
         {
             ClearedEnvironmentPrefixes = request.ClearedEnvironmentPrefixes,
         };
+    }
 
     private static string? JournalDiagnosticFor(RowRequest request, IReadOnlyDictionary<string, string>? environment)
     {

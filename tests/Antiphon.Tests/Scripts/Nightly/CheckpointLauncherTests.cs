@@ -94,11 +94,11 @@ public sealed class CheckpointLauncherTests
     {
         using var fixture = Checkout();
         var run = await Start(fixture.PathOf("scripts", "run-checkpoint.ps1"),
-            ["-Name", "CP-1", "-Project", "p", "-OutputPath", "bin-a/", "-Filter", "/*/*/C/*", "-ExpectedSourceSha", "", "-DotnetShim", ""], fixture.Root);
+            ["-Name", "CP-1", "-Project", "p", "-Filter", "/*/*/C/*", "-ExpectedSourceSha", "", "-DotnetShim", ""], fixture.Root);
         run.Exit.ShouldBe(0, run.Stderr);
         run.Arguments().ShouldBe(new[]
         {
-            "row", "--name", "CP-1", "--project", "p", "--output-path", "bin-a/", "--filter", "/*/*/C/*",
+            "row", "--name", "CP-1", "--project", "p", "--filter", "/*/*/C/*",
             "--results-root", Path.Combine(fixture.Root, ".antiphon", "checkpoints"), "--repeat", "1", "--min-executed", "1",
             "--slot-wait-minutes", "45",
         });
@@ -108,7 +108,7 @@ public sealed class CheckpointLauncherTests
     public async Task The_verbs_exit_code_is_the_launchers_and_a_cli_that_cannot_start_is_9()
     {
         using var fixture = Checkout();
-        string[] row = ["-Name", "CP-1", "-Project", "p", "-OutputPath", "bin-a/", "-Filter", "f"];
+        string[] row = ["-Name", "CP-1", "-Project", "p", "-Filter", "f"];
         foreach (var code in new[] { 1, 2, 3, 4 })
         {
             var run = await Start(fixture.PathOf("scripts", "run-checkpoint.ps1"), row, fixture.Root,

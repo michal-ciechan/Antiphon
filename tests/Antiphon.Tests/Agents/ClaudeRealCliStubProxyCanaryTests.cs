@@ -17,7 +17,7 @@ namespace Antiphon.Tests.Agents;
 /// Oracle is stub receipt of a per-run nonce — never the CLI exit code alone.
 ///
 /// Run one cell:
-/// <c>$env:ANTIPHON_REAL_CLI_STUB_TESTS=1; dotnet run --project tests/Antiphon.Tests --treenode-filter "/*/ClaudeRealCliStubProxyCanaryTests/*" --property:OutputPath=bin-fakellm/</c>
+/// <c>$env:ANTIPHON_REAL_CLI_STUB_TESTS=1; dotnet run --project tests/Antiphon.Tests --treenode-filter "/*/ClaudeRealCliStubProxyCanaryTests/*"</c>
 /// </summary>
 [Explicit]
 [Category("RealCliStubProxy")]

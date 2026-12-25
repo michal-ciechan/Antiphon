@@ -10,8 +10,8 @@ namespace Antiphon.Tests.Invariants;
 /// OutputPath. A new output name per build recompiled 97% of a cold build (docs/investigations
 /// 2026-10-31), and the native output is already stable per worktree. The standing guidance must not
 /// ask for a fresh output per build, must not teach a custom output for ordinary direct builds, and
-/// must state the native-output and one-build-at-a-time rules. Checkpoint and land verification
-/// builds keep their own cold outputs.
+/// must state the native-output and one-build-at-a-time rules. Since 2026-12-25 (operator) a custom
+/// output is an MSBuild error, for checkpoint rows too, and the guidance says so.
 /// </summary>
 [Category("RepositoryInvariant")]
 [Category("Unit")]
@@ -22,8 +22,8 @@ public class StableBuildOutputDocumentationTests
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // A custom output taught for ordinary direct builds: the retired -StableOutput helper and its
-    // per-task bin-<task>/ name, or the old "alternate output path" bullet. Checkpoint rows keep
-    // their own bin-<id>/ outputs, so a bare bin-< placeholder is not itself a defect.
+    // per-task bin-<task>/ name, or the old "alternate output path" bullet. A checkpoint row may still
+    // name its build bin-<id>/, so a bare bin-< placeholder is not itself a defect.
     private static readonly Regex CustomDirectBuildOutput = new(
         @"StableOutput|OutputSuffix|bin-<task|alternate\s+output\s+path",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -120,7 +120,7 @@ public class StableBuildOutputDocumentationTests
                      "NATIVE default output",
                      "no -o, --output or OutputPath",
                      "one build at a time per worktree",
-                     "Checkpoint runs and land verification keep their own cold outputs.",
+                     "A custom output is an MSBuild error",
                  })
             text.ShouldContain(phrase, Case.Sensitive, "antiphon-orchestrator SKILL BUILD-SLOT RULE");
     }
@@ -135,12 +135,19 @@ public class StableBuildOutputDocumentationTests
                      "native default output",
                      "one build at a time per worktree",
                      "UseAppHost=false",
-                     "checkpoint tool and land verification stay cold",
+                     "A custom output is refused (operator, 2026-12-25)",
+                     "AntiphonRefuseCustomBuildOutput",
                      "LastWriteTime",
-                     "forward slash",
                  })
             text.ShouldContain(phrase, Case.Sensitive, "docs/testing-and-build.md");
     }
+
+    [Test]
+    [Arguments("AGENTS.md")]
+    [Arguments("server/Bundles/delegate-basics.md")]
+    [Arguments(".claude/skills/antiphon-orchestrator/SKILL.md")]
+    public void Standing_guidance_says_a_custom_output_is_an_error(string relative) =>
+        Collapse(Read(relative)).Replace("> ", "").ShouldContain("a custom output is an MSBuild error", Case.Insensitive, relative);
 
     [Test]
     public void C1629_owner_recipes_build_in_the_native_output()
@@ -152,6 +159,8 @@ public class StableBuildOutputDocumentationTests
                      "Ordinary Code/Review uses `OutputPath=",
                      "OutputPath=bin-c475/",
                      "OutputPath=bin-coverage-tool/",
+                     "-OutputPath bin-",
+                     "--output-path bin-",
                  })
             text.ShouldNotContain(retired, Case.Sensitive, "docs/testing-and-build.md ordinary-build recipe");
         text.ShouldContain("Build once in the worktree's native default output", Case.Sensitive, "docs/testing-and-build.md");

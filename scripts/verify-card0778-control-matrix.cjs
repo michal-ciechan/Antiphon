@@ -183,7 +183,7 @@ async function runs(label, loaded, count) {
     }
     for(let i=1;i<=count;i++) {
       const filter = `/*/*/${control.method.split('/')[0]}*/${control.method.split('/')[1]}`;
-      const result = await command(['dotnet','exec','tests/Antiphon.Tests/bin-c778-control/Antiphon.Tests.dll',
+      const result = await command(['dotnet','exec','tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll',
         '--treenode-filter',filter],`${label}-${i}.log`);
       const additionalInfo = [...result.text.matchAll(/^\s*Additional Info:\s*\r?\n\s+([^\r\n]+)/gm)]
         .map(match => match[1].trim());
@@ -212,7 +212,7 @@ async function main() {
     sourceMutated = true;
     fs.writeFileSync(source,mutated);
     const build=await command(['dotnet','build','tests/Antiphon.Tests','--no-restore',
-    '--property:OutputPath=bin-c778-control/','--property:UseAppHost=false','--nologo','-v:q'], 'build.log');
+    '--property:UseAppHost=false','--nologo','-v:q'], 'build.log');
     console.log(`BUILD ${selected} exit=${build.code} log=${scratch}/build.log`);
     if(build.code!==0) throw Error('Mutant did not compile');
     await runs('idle',false,5);

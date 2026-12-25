@@ -670,7 +670,7 @@ public class InstructionBundleTests
         text.ShouldContain("COMMIT AND PUSH EACH MEANINGFUL SLICE OR FIX");
         text.ShouldContain("IS the explicit request");
         text.ShouldContain("never a \"next step\" to offer");
-        text.ShouldContain("FORWARD slash");
+        text.ShouldContain("A custom output is an MSBuild error");
         text.ShouldContain("PRE-EXISTING RED");
 
         // The line between a rule and today's state, which is the reason this directory exists: a

@@ -3,8 +3,8 @@
     Keep MSBuild's default item globs (and NuGet restore's project evaluation) from crawling
     runtime/output directories that live inside project folders. The SDK only auto-excludes
     bin/ and obj/ — without this, the session-runner's workspace/ (session logs + pty-host
-    shadow copies) and the alternate build outputs (bin-verify/, bin-ptyhost/, bin-<name>/, used
-    to build while the daemons hold bin/ locked) get enumerated on EVERY evaluation. That once
+    shadow copies) and old alternate build outputs (bin-verify/, bin-ptyhost/, bin-<name>/; new ones are refused
+    since 2026-12-25, AntiphonRefuseCustomBuildOutput) get enumerated on EVERY evaluation. That once
     nested recursively (shadow copies swallowing sibling output dirs) and drove restore+build of
     Antiphon.SessionRunner past 10 minutes. A general bin-*/** glob replaces the four
     hand-maintained prefixes (bin-verify/**, bin-ptyhost/**, bin-profile*/**, bin-c37*/**) that

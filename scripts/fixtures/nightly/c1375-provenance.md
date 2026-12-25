@@ -29,7 +29,8 @@ Capture command (as run at the capture driver source above; that PowerShell driv
 ```sh
 pwsh -NoProfile -File scripts/build-slot.ps1 -Label c1375-probe-capture -SlotWaitMinutes 1 -- pwsh -NoProfile -File scripts/capture-nightly-probe.ps1 -ProbeDirectory scripts/fixtures/nightly/c1375-probe -ResultsDirectory .antiphon/c1375-evidence/producer-validated -ProbeBuildSourceSha eff6639ac191a555f76bdaf9e404a5eb52134132
 ```
-To capture again, use a fresh results directory and the probe build's source SHA:
+To capture again, build the probe with the command above but without its `OutputPath` property (the capture reads
+`bin/`), then use a fresh results directory and the probe build's source SHA:
 ```sh
 pwsh -NoProfile -File scripts/build-slot.ps1 -Label c1375-probe-capture -SlotWaitMinutes 1 -- dotnet run --project scripts/lib/Antiphon.Scripts -- nightly-probe-capture --probe-directory scripts/fixtures/nightly/c1375-probe --results-directory .antiphon/c1375-evidence/<fresh> --probe-build-source-sha <probe-build-sha>
 ```

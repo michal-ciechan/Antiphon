@@ -56,8 +56,11 @@ public sealed class ReportHost
 public sealed class ReportBuild
 {
     public SourceEvidence Source { get; set; } = new();
+    /// <summary>The build's name (BuildLabel). Receipts from before 2026-12-21 were built in a folder of this name.</summary>
     public string Id { get; set; } = "";
     public string Project { get; set; } = "";
+    /// <summary>The folder the build wrote, below the worktree; null in receipts from before 2026-12-25.</summary>
+    public string? Output { get; set; }
     public string State { get; set; } = "";
     public double Seconds { get; set; }
     public string Slot { get; set; } = "";

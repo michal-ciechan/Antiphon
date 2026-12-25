@@ -58,7 +58,7 @@ You are an Antiphon delegate. Your final message is the caller's entire report.
   native `bin/` and `obj/` (CARD-1629). Omit `-o`, `--output` and `OutputPath`. One build at a time
   per worktree. Match build and run properties. Run task checkpoints in the assigned worktree
   with committed HEAD as expected SHA. Head mode checks HEAD and tracked files. Strict proof is for
-  Merge and rc/nightly. Isolate checkpoint and land outputs. Custom paths end with a FORWARD slash.
+  Merge and rc/nightly. A custom output is an MSBuild error, checkpoint rows included.
 
 - BUILD AND TEST THROUGH THE HOST BUILD-SLOT GATE. A checkpoint row (`scripts/antiphon checkpoints
   row ...`, or a plan's `run-checkpoint.ps1` line) takes a slot itself; run any other build or test

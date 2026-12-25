@@ -43,7 +43,8 @@ out/
 .perfmon/
 /\[\]
 
-# Alternate build output dirs used while daemons lock bin/ (see CLAUDE.md gotchas).
+# Alternate build output dirs from before 2026-12-25, when Directory.Build.targets began to refuse them, and the installed
+# tools (bin-launcher, bin-land-audit).
 # Deliberately a wildcard: this was an enumerated list of one-off names, and the first
 # --property:OutputPath=bin-orch/ that nobody had thought of got committed by a git add -A.
 bin-*/

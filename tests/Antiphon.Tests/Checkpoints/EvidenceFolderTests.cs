@@ -108,7 +108,7 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
             result.Stdout.Split('\0').ShouldBe(new[]
             {
                 "run", "--project", "tools/Antiphon.Checkpoints", "--", "row", "--name", "CP-2",
-                "--project", "tests/Antiphon.Tests", "--output-path", "bin-a/", "--filter", "/*/*/Sample/alpha",
+                "--project", "tests/Antiphon.Tests", "--filter", "/*/*/Sample/alpha",
                 "--no-build", "--msbuild-property", "Label=" + label, "--msbuild-property", "UseAppHost=false", "",
             }, $"{shell} must pass each producing property as a single literal native argument");
         }

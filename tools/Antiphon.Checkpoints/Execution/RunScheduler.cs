@@ -29,6 +29,8 @@ public sealed class SchedulerRequest
     public SourceRunGuard? SourceGuard { get; init; }
     public string? ExpectedSourceSha { get; init; }
     public string? TimingRoot { get; init; }
+    /// <summary>The hold on the worktree output that the rows' children run under (WorktreeOutputLock.Handover).</summary>
+    public string? OutputLock { get; init; }
     internal CheckpointBuildObservation? BuildObservation { get; init; }
     internal Func<CheckpointBuildBinding, CancellationToken, Task>? BeforeBuildReceiptWrite { get; init; }
 }
@@ -253,7 +255,8 @@ public sealed class RunScheduler
                 if (buildTask is null && !exclusiveRunning && !readyExclusive)
                 {
                     var nextBuild = pending.FirstOrDefault(row => !row.IsCommand &&
-                        buildStates.TryGetValue(row.Build ?? "", out var progress) && progress.State == "pending");
+                        buildStates.TryGetValue(row.Build ?? "", out var progress) && progress.State == "pending"
+                        && !OutputInUse(row, pending, running.Select(item => item.Spec), request, buildStates));
                     if (nextBuild is not null)
                     {
                         var buildSpec = request.Manifest.Builds.First(build => build.Id == nextBuild.Build);
@@ -802,6 +805,7 @@ public sealed class RunScheduler
             Deadline = TimeSpan.FromMinutes(minutes),
             BeforeLaunch = request.BeforeLaunch,
             Environment = spec.Environment,
+            OutputLock = request.OutputLock,
             TimingRoot = request.TimingRoot,
             TimingRunId = Path.GetFileName(request.RunDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
             TimingProducer = "tool",
@@ -904,6 +908,19 @@ public sealed class RunScheduler
 
         return null;
     }
+
+    // A project has one output. Another build of the same project (a different repeat) would overwrite the files that a
+    // running row has loaded, or that a row still to run needs, so it waits until the earlier build's rows have finished.
+    private static bool OutputInUse(CheckpointSpec next, IEnumerable<CheckpointSpec> pending, IEnumerable<CheckpointSpec> running,
+        SchedulerRequest request, Dictionary<string, BuildProgress> builds)
+    {
+        var project = ProjectOf(next, request);
+        return running.Concat(pending.Where(row => builds.TryGetValue(row.Build ?? "", out var build) && build.State == "ok"))
+            .Any(row => !row.IsCommand && row.Build != next.Build && ProjectOf(row, request) == project);
+    }
+
+    private static string ProjectOf(CheckpointSpec row, SchedulerRequest request) =>
+        NormalizeProject(request.Manifest.Builds.FirstOrDefault(build => build.Id == row.Build)?.Project ?? "");
 
     // One producing build per project and repeat: every row of the run is at the same source, so later rows run it.
     private static void AliasEquivalentBuilds(SchedulerRequest request)

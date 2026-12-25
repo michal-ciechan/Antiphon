@@ -3,7 +3,7 @@
 .SYNOPSIS
     CARD-0585 D-7: run ONE row of a plan's "### Checkpoints" table and print its report line.
 
-    pwsh -NoProfile -File scripts/run-checkpoint.ps1 -Name CP-1 -Project tests/Antiphon.Tests -OutputPath bin-x/ `
+    pwsh -NoProfile -File scripts/run-checkpoint.ps1 -Name CP-1 -Project tests/Antiphon.Tests `
         -Filter '/*/*/ExampleSurfaceTests/*' -MinExecuted 3 -Expect ExampleSurfaceTests
 
     Thin launcher of the checkpoint tool's row verb (tools/Antiphon.Checkpoints/Execution/RowCommand.cs), unit 20 of
@@ -13,8 +13,8 @@
     tool built from this checkout, then run in the caller's directory). A relative -ResultsRoot is this location's, as
     before. The first row in a checkout builds the CLI and the tool (about a minute); later rows start in a few seconds.
 
-    One warm build in the project's standard bin/ and obj/ (unless -NoBuild; -OutputPath only names the build) plus one
-    exact filter into a fresh results directory, under a host build slot
+    One warm build in the project's default bin/ and obj/ (unless -NoBuild) plus one exact filter into a fresh results
+    directory, under a host build slot. -OutputPath is accepted from older plans and ignored; the row says so once
     (CARD-0589: BUILD SLOT lines, FIFO wait, -maxcpucount from the grant, an unreachable runner falls back to an unleased
     run at -maxcpucount:4 after 60 s; -NoSlot is for an operator shell only), then the CHECKPOINT line, the FAILED and
     EXECUTED roster and a `CHECKPOINT <Name> EXIT CODE: <n>` trailer, and report.json/report.md in the results directory.
@@ -32,7 +32,7 @@
 param(
     [Parameter(Mandatory = $true)] [string]$Name,
     [Parameter(Mandatory = $true)] [string]$Project,
-    [Parameter(Mandatory = $true)] [string]$OutputPath,
+    [string]$OutputPath,
     [Parameter(Mandatory = $true)] [string]$Filter,
     [string]$ResultsRoot = '.antiphon/checkpoints',
     [switch]$NoBuild,
@@ -59,7 +59,9 @@ $invariant = [Globalization.CultureInfo]::InvariantCulture
 $results = $location
 if (-not [string]::IsNullOrEmpty($ResultsRoot)) { $results = [IO.Path]::GetFullPath($ResultsRoot, $location) }
 $row = New-Object System.Collections.Generic.List[string]
-$row.AddRange([string[]]@('row', '--name', $Name, '--project', $Project, '--output-path', $OutputPath, '--filter', $Filter,
+$row.AddRange([string[]]@('row', '--name', $Name, '--project', $Project))
+if ($PSBoundParameters.ContainsKey('OutputPath')) { $row.Add('--output-path'); $row.Add($OutputPath) }
+$row.AddRange([string[]]@('--filter', $Filter,
     '--results-root', $results, '--repeat', $Repeat.ToString($invariant), '--min-executed', $MinExecuted.ToString($invariant),
     '--slot-wait-minutes', $SlotWaitMinutes.ToString($invariant)))
 if ($NoBuild) { $row.Add('--no-build') }

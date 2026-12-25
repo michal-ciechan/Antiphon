@@ -104,7 +104,6 @@ public static class EvidenceFolder
             command.Append("& { $PSNativeCommandArgumentPassing = 'Standard'; ");
         command.Append("dotnet run --project tools/Antiphon.Checkpoints -- row --name ")
             .Append(Quote(row.Id)).Append(" --project ").Append(Quote(ProjectOf(model, row)))
-            .Append(" --output-path ").Append(Quote(OutputOf(model, row)))
             .Append(" --filter ").Append(Quote(FilterOf(failureName))).Append(" --no-build");
         if (row.Source.Start is { CaptureStatus: "known", DirtyFiles: 0, Commit: { } commit })
             command.Append(" --expected-source-sha ").Append(Quote(commit));
@@ -145,12 +144,6 @@ public static class EvidenceFolder
 
     private static string ProjectOf(ReportModel model, ReportRow row) =>
         model.Builds.FirstOrDefault(build => build.Id == row.Build)?.Project ?? "tests/Antiphon.Tests";
-
-    private static string OutputOf(ReportModel model, ReportRow row)
-    {
-        var id = row.Build ?? "bin-out";
-        return id.EndsWith('/') ? id : id + "/";
-    }
 
     private static string Cap(string? text)
     {

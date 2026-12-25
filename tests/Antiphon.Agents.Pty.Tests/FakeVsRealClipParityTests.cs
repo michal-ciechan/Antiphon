@@ -38,7 +38,7 @@ namespace Antiphon.Agents.Pty.Tests;
 /// clip-model test starts looking wrong:</para>
 /// <code>
 /// $env:ANTIPHON_HEADED_TESTS=1
-/// dotnet run --project tests/Antiphon.Agents.Pty.Tests --property:OutputPath=bin-fake/ `
+/// dotnet run --project tests/Antiphon.Agents.Pty.Tests `
 ///   -- --treenode-filter "/*/*/FakeVsRealClipParityTests/*"
 /// </code>
 /// </summary>

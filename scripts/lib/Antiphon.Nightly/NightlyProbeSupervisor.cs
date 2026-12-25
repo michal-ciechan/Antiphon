@@ -351,10 +351,10 @@ namespace Antiphon.Nightly
             if (!Directory.Exists(probe) && !File.Exists(probe)) throw NotFound(probe);
             var results = Guard(() => Path.GetFullPath(resultsDirectory));
             if (Directory.Exists(results) || File.Exists(results)) throw new NightlyProbeRefusal("Capture requires a fresh results directory.");
-            var bin = Path.Combine(probe, "bin-c1375-probe");
+            var bin = Path.Combine(probe, "bin");
             if (!Directory.Exists(bin)) throw NotFound(bin);
             var dlls = Guard(() => Directory.EnumerateFiles(bin, "Probe.dll", Visible(recurse: true)).ToArray());
-            if (dlls.Length != 1) throw new NightlyProbeRefusal("Expected exactly one built Probe.dll in bin-c1375-probe.");
+            if (dlls.Length != 1) throw new NightlyProbeRefusal("Expected exactly one built Probe.dll in bin.");
             var dll = dlls[0];
             RequirePinnedPackages(Path.Combine(probe, "obj", "project.assets.json"));
             var versions = new JsonObject();
