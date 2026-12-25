@@ -1283,7 +1283,11 @@ new capabilities. During native unlink the probe omits the runner's own descript
 because the delete already pins the entry there. Its cwd and other processes still count.
 A thread's cwd read that fails with `ENOENT` or `ESRCH` because the thread is exiting counts as
 gone (CARD-2623), and an incomplete exit writes one stderr line with the first failing site, pid,
-tid, errno and the failure count, which appears in the quarantine detail.
+tid, errno and the failure count, which appears in the quarantine detail. The probe reads each
+process's descriptor table once (CARD-2695). It reads a thread's table separately only when that
+thread has its own table, or when sharing cannot be shown; an unproven or failed read stays
+incomplete. The fresh check immediately before each delete is unchanged. The running binary is the
+one in the runner image, so this reaches a host only with the next staged runner rollout.
 
 The server chooses which roles lease with `Delegation:WorkspaceSlotRoles` (CARD-0824 S1c; a single string:
 `*`, `none` or `Plan,Docs`; an array is refused at startup, and `none`, not `[]`, is the soft rollback).
