@@ -24234,6 +24234,7 @@
         "PreDispatchFailureDeliveryTests",
         "ProviderQuotaRefusalAcceptanceTests",
         "ReadyGateFailureNoticeDeliveryTests",
+        "RemoteControlMaintenanceQueueTests",
         "RemoteWorkspacePreparerTests",
         "RepairSourceSettlementTests",
         "RolePolicyToolBundleDispatchTests",
@@ -61389,6 +61390,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.RemoteControl.Tests/Application/RemoteControlModalPersistenceTests.cs",
+      "classes": [
+        "EntityScalarSnapshotConsumerGuardTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -62921,6 +62934,15 @@
         "CheckNoteDeliveryHandoffTests",
         "SessionMessageQueueDeliveredSpillRecoveryTests",
         "SessionMessageQueueDeliveredSpillTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/EntityScalarSnapshot.cs",
+      "classes": [
+        "CardFilePrivacySyncAcceptanceTests",
+        "EntityScalarSnapshotTests",
+        "RemoteControlModalPersistenceTests",
+        "ReviewEvidenceRecoveryTests"
       ]
     },
     {
@@ -65466,8 +65488,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/PermissionWaitFixture.cs",
       "classes": [
-        "PermissionWaitTests",
-        "RemoteControlMaintenanceQueueTests"
+        "PermissionWaitTests"
       ]
     },
     {
@@ -65591,12 +65612,6 @@
         "HomeTaskServiceUnitTests",
         "HostCleanupAttentionUnitTests",
         "NightlyNativeOwnershipTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/RemoteControlModalPersistenceTests.cs",
-      "classes": [
-        "EntityScalarSnapshotConsumerGuardTests"
       ]
     },
     {
@@ -68446,15 +68461,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/EffortFixtureEvidence.cs",
       "classes": [
         "ClaudeAdapterEffortPromptTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/EntityScalarSnapshot.cs",
-      "classes": [
-        "CardFilePrivacySyncAcceptanceTests",
-        "EntityScalarSnapshotTests",
-        "RemoteControlModalPersistenceTests",
-        "ReviewEvidenceRecoveryTests"
       ]
     },
     {

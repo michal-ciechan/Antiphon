@@ -330,6 +330,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj", "server-landprotocol"),
             ("tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj", "server-landcleanup"),
             ("tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj", "server-projects"),
+            ("tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj", "server-remotecontrol"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

@@ -1,0 +1,6 @@
+# CARD-0514: isolated-schema clone for episode/arm uniqueness and receipt persistence.
+Antiphon.Tests.Application.RemoteControlModalPersistenceTests
+# CARD-0514: maintenance fault/reconcile under the production queue graph.
+Antiphon.Tests.Application.RemoteControlMaintenanceQueueTests
+# CARD-0514: named V-2 gate class; create/PATCH HTTP factory cost.
+Antiphon.Tests.Application.AgentRemoteControlGateTests

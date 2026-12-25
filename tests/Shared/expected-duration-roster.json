@@ -537,11 +537,11 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.AgentRemoteControlGateTests": {
-      "seconds": 17,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 2.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
     },
     "Antiphon.Tests.Application.AgentReplyStyleEndpointTests": {
       "seconds": 5,
@@ -1901,6 +1901,13 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.ClaudeRemoteControlLaunchArgsTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
+    },
     "Antiphon.Tests.Application.ClosedCardSweepTests": {
       "seconds": 8,
       "basis": "measured",
@@ -3224,26 +3231,54 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.RemoteControlMaintenanceQueueTests": {
+      "seconds": 13.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
+    },
+    "Antiphon.Tests.Application.RemoteControlMenuScreenTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
+    },
     "Antiphon.Tests.Application.RemoteControlModalAttentionTests": {
-      "seconds": 11,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 1.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
     },
     "Antiphon.Tests.Application.RemoteControlModalPersistenceTests": {
-      "seconds": 65,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 4.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
+    },
+    "Antiphon.Tests.Application.RemoteControlModalWatchServiceUnitTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
     },
     "Antiphon.Tests.Application.RemoteControlModalWatchTests": {
-      "seconds": 11,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 3.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
+    },
+    "Antiphon.Tests.Application.RemoteControlPolicyTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
     },
     "Antiphon.Tests.Application.RemoteControlRecoveryPtyIntegrationTests": {
       "seconds": 58,
@@ -3252,12 +3287,19 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.RemoteControlRecoveryServiceUnitTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
+    },
     "Antiphon.Tests.Application.RemoteControlRecoveryTests": {
-      "seconds": 31,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 37.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land"
     },
     "Antiphon.Tests.Application.RemotePoolFollowUpAdmissionTests": {
       "seconds": 16,

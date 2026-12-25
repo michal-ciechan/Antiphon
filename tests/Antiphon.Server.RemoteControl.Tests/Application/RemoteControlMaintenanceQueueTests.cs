@@ -368,7 +368,7 @@ public class RemoteControlMaintenanceQueueTests
             {
                 triggered = true;
                 h.Adapter.SnapshotSequence++;
-                h.Adapter.RenderedScreenOverride = PermissionWaitFixture.CapturedFrame;
+                h.Adapter.RenderedScreenOverride = ClaudeDialogFixture.CapturedPermissionFrame;
             }
             return Task.FromResult(snapshot);
         };

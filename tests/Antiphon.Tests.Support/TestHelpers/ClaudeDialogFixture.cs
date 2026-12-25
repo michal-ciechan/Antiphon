@@ -10,6 +10,12 @@ namespace Antiphon.Tests.TestHelpers;
 /// <summary>Explicit supported-Claude fixture setup; the default fake still supplies no observation.</summary>
 internal static class ClaudeDialogFixture
 {
+    /// <summary>CARD-1518: the refusal line of a real permission dialog. Diagnostic input, never a command.</summary>
+    public const string CapturedPermissionRefusal =
+        "Compound command contains cd with write operation - manual approval required to prevent path resolution bypass";
+    /// <summary>The complete captured permission dialog.</summary>
+    public const string CapturedPermissionFrame = CapturedPermissionRefusal + "\nDo you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel · Tab to amend";
+
     public static AgentLaunchSpec WithNativeClaudeDialog(this AgentLaunchSpec spec) => spec with
     {
         Env = new Dictionary<string, string>(spec.Env) { ["ANTIPHON_FAKE_CLAUDE_COMPOSER"] = "1" },

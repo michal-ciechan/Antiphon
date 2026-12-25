@@ -67,7 +67,8 @@
       "server-landdelivery",
       "server-landprotocol",
       "server-landcleanup",
-      "server-projects"
+      "server-projects",
+      "server-remotecontrol"
     ]
   },
   "trace": [

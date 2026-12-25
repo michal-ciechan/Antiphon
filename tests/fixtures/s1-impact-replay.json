@@ -91,7 +91,7 @@
       "tests/Antiphon.Tests/Application/DelegationAllowedRootsFileTests.cs": "",
       "tests/Antiphon.Tests/Application/DelegationCapabilityContractTests.cs": "",
       "tests/Antiphon.Tests/Application/DelegationCapabilityTests.cs": "",
-      "tests/Antiphon.Tests/Application/RemoteControlPolicyTests.cs": "",
+      "tests/Antiphon.Server.RemoteControl.Tests/Application/RemoteControlPolicyTests.cs": "",
       "tests/Antiphon.Tests/Scripts/CapabilityScriptTests.cs": "ParallelLimiter<\nProtectedData",
       "tests/Antiphon.Tests/Scripts/RoutingPinScriptTests.cs": ""
     }

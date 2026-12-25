@@ -29,7 +29,7 @@ public sealed class EntityScalarSnapshotConsumerGuardTests
         ("tests/Antiphon.Tests/Application/ReviewEvidenceRecoveryTests.cs", 6),
         ("tests/Antiphon.Tests/Application/CardFilePrivacySyncAcceptanceTests.cs", 4),
         // CARD-1158: one receipts comparison of the episode list. No Allowed token.
-        ("tests/Antiphon.Tests/Application/RemoteControlModalPersistenceTests.cs", 1),
+        ("tests/Antiphon.Server.RemoteControl.Tests/Application/RemoteControlModalPersistenceTests.cs", 1),
     ];
 
     /// <summary>Exact serialization tokens (whitespace collapsed) a consumer may keep.</summary>

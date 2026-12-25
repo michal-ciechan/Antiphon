@@ -461,6 +461,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.RemoteControl\\.Tests/.*$",
+      "sets": [
+        "server.remotecontrol"
+      ],
+      "full": false,
+      "id": "P-SERVER-REMOTECONTROL"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4811,6 +4820,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5an selects Claude remote control tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.remotecontrol",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5459,7 +5496,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "b2827e10d025ff0737baf96a93eecdfef2f979df64d5d09443207e03b2c43e98",
+  "catalogHash": "94af5558a8e043db1ba2a640bcd6a5ba79c07e69e37c9ad688e9f7def22558d8",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

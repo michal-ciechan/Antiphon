@@ -478,9 +478,12 @@
     },
     "Antiphon.Tests.Application.AgentRemoteControlGateTests": {
       "nodes": 5,
-      "seconds": 17,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-38; 5 nodes; 17 serial test-seconds; completed 5 of 5 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269196-146c0f1b70994382a5e81d75776daf93.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 2.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 5 nodes; 2.9 serial test-seconds; completed 5 of 5; not a p95."
     },
     "Antiphon.Tests.Application.AgentReplyStyleEndpointTests": {
       "nodes": 3,
@@ -1676,6 +1679,15 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-52; 2 nodes; 17 serial test-seconds; completed 2 of 2 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-423640-e1bafdf2efd74c24b37a46421b27dfa4.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.ClaudeRemoteControlLaunchArgsTests": {
+      "nodes": 11,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 11 nodes; 0.0 serial test-seconds; completed 11 of 11; not a p95."
+    },
     "Antiphon.Tests.Application.ClosedCardSweepTests": {
       "nodes": 2,
       "seconds": 8,
@@ -2809,23 +2821,68 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-44; 9 nodes; 62 serial test-seconds; completed 9 of 9 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-239152-437649f9f3f14e668b1a9fa8837e21ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.RemoteControlMaintenanceQueueTests": {
+      "nodes": 32,
+      "seconds": 13.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 32 nodes; 13.1 serial test-seconds; completed 32 of 32; not a p95."
+    },
+    "Antiphon.Tests.Application.RemoteControlMenuScreenTests": {
+      "nodes": 17,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 17 nodes; 0.0 serial test-seconds; completed 17 of 17; not a p95."
+    },
     "Antiphon.Tests.Application.RemoteControlModalAttentionTests": {
       "nodes": 4,
-      "seconds": 11,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-53; 4 nodes; 11 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-110588-0f81af2f1b554656865ff0aa28d5957b.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 1.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 4 nodes; 1.8 serial test-seconds; completed 4 of 4; not a p95."
     },
     "Antiphon.Tests.Application.RemoteControlModalPersistenceTests": {
       "nodes": 11,
-      "seconds": 65,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-32; 11 nodes; 65 serial test-seconds; completed 11 of 11 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-143596-f5ae8bde8dee4c0e957e8a71466fa925.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 4.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 11 nodes; 4.4 serial test-seconds; completed 11 of 11; not a p95."
+    },
+    "Antiphon.Tests.Application.RemoteControlModalWatchServiceUnitTests": {
+      "nodes": 3,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 3 nodes; 0.0 serial test-seconds; completed 3 of 3; not a p95."
     },
     "Antiphon.Tests.Application.RemoteControlModalWatchTests": {
       "nodes": 8,
-      "seconds": 11,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-45; 8 nodes; 11 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-129508-b349bbc3c74949fe8d104594c4958994.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 3.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 8 nodes; 3.2 serial test-seconds; completed 8 of 8; not a p95."
+    },
+    "Antiphon.Tests.Application.RemoteControlPolicyTests": {
+      "nodes": 5,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 5 nodes; 0.0 serial test-seconds; completed 5 of 5; not a p95."
     },
     "Antiphon.Tests.Application.RemoteControlRecoveryPtyIntegrationTests": {
       "nodes": 8,
@@ -2833,11 +2890,23 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-35; 8 nodes; 58 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-375728-4d382cfaa2564af0aeb04ff1de6c7490.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 2 failed tests in this run can end early."
     },
+    "Antiphon.Tests.Application.RemoteControlRecoveryServiceUnitTests": {
+      "nodes": 6,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 6 nodes; 0.0 serial test-seconds; completed 6 of 6; not a p95."
+    },
     "Antiphon.Tests.Application.RemoteControlRecoveryTests": {
-      "nodes": 17,
-      "seconds": 31,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-37; 17 nodes; 31 serial test-seconds; completed 17 of 17 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-223944-ff13a3fdc149440ba1eaf07e98d7b684.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "nodes": 20,
+      "seconds": 37.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5an-land",
+      "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 20 nodes; 37.6 serial test-seconds; completed 20 of 20; not a p95."
     },
     "Antiphon.Tests.Application.RemotePoolFollowUpAdmissionTests": {
       "nodes": 3,

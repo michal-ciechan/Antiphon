@@ -23,9 +23,8 @@ namespace Antiphon.Tests.Application;
 /// </summary>
 internal sealed class PermissionWaitFixture : IAsyncDisposable
 {
-    internal const string CapturedRefusal =
-        "Compound command contains cd with write operation - manual approval required to prevent path resolution bypass";
-    internal const string CapturedFrame = CapturedRefusal + "\nDo you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel · Tab to amend";
+    internal const string CapturedRefusal = ClaudeDialogFixture.CapturedPermissionRefusal;
+    internal const string CapturedFrame = ClaudeDialogFixture.CapturedPermissionFrame;
     internal const string Refinement = "Preserve the incident evidence and report the permission decision needed.";
     internal const string SourceContents = "CARD-1518: uncommitted delegate work must survive a diagnostic and deadline.\n";
 

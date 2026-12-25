@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "c95ab352cb94ac22442d9b3da0ebd090c4800e397f26e7243f9abe02321125fa",
+  "policyHash": "2c98d853418691cfe54eb801f94b46381b27bcd1984ba951210725ca66d2f94c",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -63,7 +63,8 @@
     "server-landdelivery",
     "server-landprotocol",
     "server-landcleanup",
-    "server-projects"
+    "server-projects",
+    "server-remotecontrol"
   ],
   "profiles": {
     "nightly": {
@@ -129,7 +130,8 @@
         "server-landdelivery",
         "server-landprotocol",
         "server-landcleanup",
-        "server-projects"
+        "server-projects",
+        "server-remotecontrol"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -200,7 +202,8 @@
         "server-landdelivery",
         "server-landprotocol",
         "server-landcleanup",
-        "server-projects"
+        "server-projects",
+        "server-remotecontrol"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2288,7 +2291,8 @@
     "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
     "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
     "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
-    "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj"
+    "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj",
+    "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2773,6 +2777,13 @@
       "name": "Antiphon.Server.Projects.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Projects.Tests",
+      "mode": "unattended"
+    },
+    "server-remotecontrol": {
+      "project": "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
+      "name": "Antiphon.Server.RemoteControl.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.RemoteControl.Tests",
       "mode": "unattended"
     }
   },
@@ -3297,10 +3308,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj",
       "reason": "Smaller builds step 5am gives project setup, readiness, settings and deletion tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
+      "reason": "Smaller builds step 5an gives Claude remote control tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "b2827e10d025ff0737baf96a93eecdfef2f979df64d5d09443207e03b2c43e98",
+    "hash": "94af5558a8e043db1ba2a640bcd6a5ba79c07e69e37c9ad688e9f7def22558d8",
     "path": "tests/test-selection-policy.json"
   }
 }

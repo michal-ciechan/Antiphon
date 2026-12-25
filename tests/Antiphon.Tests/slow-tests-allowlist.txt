@@ -147,16 +147,10 @@ Antiphon.Tests.Application.RepairSourceDispatchTests
 Antiphon.Tests.Application.RepairSourceSettlementTests
 # CARD-0603: real RepairSource settlement through reviewed owner recovery and remote publication.
 Antiphon.Tests.Application.RepairSourceRecoveryLandingTests
-# CARD-0514: isolated-schema clone for episode/arm uniqueness and receipt persistence.
-Antiphon.Tests.Application.RemoteControlModalPersistenceTests
-# CARD-0514: maintenance fault/reconcile under the production queue graph.
-Antiphon.Tests.Application.RemoteControlMaintenanceQueueTests
 # CARD-0514: recovery harness busy/idle health request.
 Antiphon.Tests.Application.RemoteControlRecoveryPtyIntegrationTests
 # CARD-0514: named V-2/V-7 launch-failure class includes boot RC and deferred-work cases.
 Antiphon.Tests.Application.AgentSessionLaunchFailureTests
-# CARD-0514: named V-2 gate class; create/PATCH HTTP factory cost.
-Antiphon.Tests.Application.AgentRemoteControlGateTests
 # CARD-0443: isolated PostgreSQL journal commits/reloads; measured 36.7-38.5s including shared cold setup.
 Antiphon.Tests.Application.WorktreeCleanupJournalTests
 # CARD-0443: real receipt publication, Git authority/content checks and isolated store; measured 114-117s.
