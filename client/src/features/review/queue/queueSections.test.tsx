@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
-import { renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
+import { MOUNT, renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
 import { forceReviewApiMode } from '../reviewApi'
 import { ReviewRunsPage } from '../ReviewRunsPage'
 import { EMPTY_RUNS_FILTERS, useReviewUiStore } from '../useReviewUiStore'
@@ -69,7 +69,7 @@ describe('GH281 sections on the runs list', () => {
 
   it('GH281_collapsing_a_section_is_kept_in_the_url', async () => {
     renderWithProviders(<ReviewRunsPage />)
-    const me = await screen.findByTestId('review-run-section-me', {}, { timeout: 8000 })
+    const me = await screen.findByTestId('review-run-section-me', {}, MOUNT)
 
     await userEvent.setup().click(within(me).getByRole('button', { name: /^Mine: waiting for me/ }))
 

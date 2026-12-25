@@ -1,12 +1,14 @@
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { server } from '../../../test/mocks/server'
-import { act, renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
+import { act, MOUNT, renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
+import { FAKE_DEFAULT_VIEWER_LOGIN } from '../fake/fakeViewer'
 import { forceReviewApiMode } from '../reviewApi'
 import { ReviewRunsPage } from '../ReviewRunsPage'
+import { useReviewMe, useReviewRuns } from '../useReview'
 import { EMPTY_RUNS_FILTERS, useReviewUiStore } from '../useReviewUiStore'
 import type { QueueItemDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
-import { BUILT_IN_SECTIONS, type SectionView } from '../queue/queueSections'
+import { BUILT_IN_SECTIONS, useSectionView, type SectionView } from '../queue/queueSections'
 import { RunLinesContext } from './runLineModel'
 import { RUN_SECTIONS_STORAGE_KEY, sectionRuns } from './runSectionModel'
 import { RunSectionsView } from './RunSections'
@@ -36,7 +38,7 @@ describe('GH226 run sections', () => {
   it('GH226_sections_are_the_default_with_everything_else_collapsed_and_counts_match_the_rows', async () => {
     renderWithProviders(<ReviewRunsPage />)
 
-    const sections = await screen.findByTestId('review-run-sections', {}, { timeout: 8000 })
+    const sections = await screen.findByTestId('review-run-sections', {}, MOUNT)
     expect(within(sections).getByText('Mine: waiting for me')).toBeInTheDocument()
     expect(within(sections).getByText('Unauthored or unowned')).toBeInTheDocument()
     expect(within(screen.getByTestId('review-run-section-rest')).getByRole('button', { name: /^Everything else/ })).toHaveAttribute('aria-expanded', 'false')
@@ -44,25 +46,31 @@ describe('GH226 run sections', () => {
 
     // The filters apply inside every section: counts still match the rows shown.
     act(() => useReviewUiStore.getState().patchRunsFilters({ humans: true }))
-    await waitFor(() => expectCountsMatchRows(), { timeout: 8000 })
+    await waitFor(() => expectCountsMatchRows(), MOUNT)
   })
 
-  it('GH226_the_flat_list_is_remembered_per_person', async () => {
-    const { unmount } = renderWithProviders(<ReviewRunsPage />)
-    await screen.findByTestId('review-run-sections', {}, { timeout: 8000 })
+  // The flat list is remembered for the viewer in this browser, exactly as below; the next test opens the page from that alone. One page
+  // mount each: the two mounts in one test took 9.2 s alone and 21.1 s in a full run, over the 20 s limit.
+  const rememberedFlat = { [FAKE_DEFAULT_VIEWER_LOGIN]: { flat: true } }
+
+  it('GH226_choosing_the_list_puts_it_in_the_url_and_remembers_it_for_this_person', async () => {
+    renderWithProviders(<ReviewRunsPage />)
+    await screen.findByTestId('review-run-sections', {}, MOUNT)
 
     await userEvent.setup().click(screen.getByRole('radio', { name: 'List' }))
 
     await waitFor(() => expect(screen.queryByTestId('review-run-sections')).not.toBeInTheDocument(), { timeout: 8000 })
     expect(new URLSearchParams(window.location.search).get('group')).toBe('flat')
-    const stored = JSON.parse(window.localStorage.getItem(RUN_SECTIONS_STORAGE_KEY) ?? '{}') as Record<string, { flat: boolean }>
-    expect(Object.values(stored).map((p) => p.flat)).toEqual([true])
-    unmount()
+    expect(JSON.parse(window.localStorage.getItem(RUN_SECTIONS_STORAGE_KEY) ?? '{}')).toEqual(rememberedFlat)
+  })
 
-    window.history.replaceState(null, '', '/reviews')
+  it('GH226_the_remembered_list_opens_without_the_url', async () => {
+    window.localStorage.setItem(RUN_SECTIONS_STORAGE_KEY, JSON.stringify(rememberedFlat))
     renderWithProviders(<ReviewRunsPage />)
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'List' })).toBeChecked(), { timeout: 8000 })
+
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'List' })).toBeChecked(), MOUNT)
     expect(screen.queryByTestId('review-run-sections')).not.toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get('group')).toBeNull()
   })
 })
 
@@ -225,9 +233,23 @@ describe('GH344 ignored PRs', () => {
     expect(within(anyone).getByTestId('review-run-section-count').textContent).toBe('1')
   })
 
+  /** The viewer's sections over the fake API's runs, with the real section view, ignore and its cache patch, without the rest of the page. */
+  function LiveSections() {
+    const me = useReviewMe().data
+    const runs = useReviewRuns({ active: true }).data
+    const view = useSectionView()
+    if (!me || !runs) return null
+    return (
+      <div data-testid="review-run-sections">
+        <RunSectionsView builtIn={sectionRuns(runs.items, { login: me.login, teams: me.teams ?? [] })} view={view} login={me.login} />
+      </div>
+    )
+  }
+
+  // The sections alone: the whole page took 7.7 s alone and 19.2 s in a full run. The page shows the same sections (GH226 above).
   it('GH344_ignoring_a_row_takes_it_out_of_the_viewers_section_at_once_and_bulk_un_ignore_brings_it_back', async () => {
-    renderWithProviders(<ReviewRunsPage />)
-    await screen.findByTestId('review-run-sections', {}, { timeout: 8000 })
+    renderWithProviders(<LiveSections />)
+    await screen.findByTestId('review-run-sections', {}, MOUNT)
     const section = screen
       .getAllByTestId(/^review-run-section-(me|anyone|team)$/)
       .find((s) => within(s).queryAllByTestId('review-run-section-row').length > 0)!
