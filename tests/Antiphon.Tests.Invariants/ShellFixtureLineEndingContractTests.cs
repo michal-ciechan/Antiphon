@@ -182,11 +182,13 @@ public sealed class ShellFixtureLineEndingContractTests
 
     private sealed class ScratchRepository : IDisposable
     {
-        public string Root { get; } = Directory.CreateTempSubdirectory("c1210-shell-").FullName;
+        // CARD-2737: in memory where it exists, with the shared scratch git settings (no fsync, gc or maintenance).
+        public string Root { get; } = ScratchGitSettings.CreateDirectory("c1210-shell-");
 
         public async Task Initialize()
         {
             await Git(Root, "init", "--quiet");
+            ScratchGitSettings.Apply(Root);
             await Git(Root, "config", "core.safecrlf", "false");
             await Git(Root, "config", "core.hooksPath", Path.Combine(Root, "no-hooks"));
         }
