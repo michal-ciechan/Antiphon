@@ -1261,13 +1261,14 @@ public sealed class C0824WorkspaceSlotResetTests
         var scans = new ScriptedResetScan();
         var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
-        scans.Arm(new HolderScan(true, []), new HolderScan(false, [new WorkspaceSlotHolder(4242, "sleep", "cwd")]));
+        // CARD-2688: a holder that is gone is rechecked, so the named holder is this live process.
+        scans.Arm(new HolderScan(true, []), new HolderScan(false, [new WorkspaceSlotHolder(Environment.ProcessId, "sleep", "cwd")]));
 
         var outcome = await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct);
 
         outcome.Outcome.ShouldBe("quarantined");
         Directory.Exists(lease.Path).ShouldBeTrue();
-        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("pid=4242");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("pid=" + Environment.ProcessId);
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
         pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
