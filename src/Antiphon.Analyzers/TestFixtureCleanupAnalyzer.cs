@@ -76,7 +76,7 @@ public sealed class TestFixtureCleanupAnalyzer : DiagnosticAnalyzer
         new("tests/Antiphon.Server.StandingSessions.Tests/Application/AgentTaskStandingAgentDispatchTests.cs", "worktreeRoot", 1, "Empty worktree parent and plain workspace."),
         new("tests/Antiphon.Server.StandingSessions.Tests/Application/AgentTaskStandingAgentDispatchTests.cs", "Path", 1, "Empty worktree parent and plain workspace."),
         new("tests/Antiphon.Tests/Application/AgentTaskWorktreeBaseCreateTests.cs", "temporaryPath", 1, "Plain rejected caller directory or empty provider home."),
-        new("tests/Antiphon.Tests/Application/BlockedTaskParkResumeTests.cs", "f.SourcePath", 2, "Removes a linked checkout to exercise parked source disappearance."),
+        new("tests/Antiphon.Server.TaskParking.Tests/Application/BlockedTaskParkResumeTests.cs", "f.SourcePath", 2, "Removes a linked checkout to exercise parked source disappearance."),
         new("tests/Antiphon.Tests/Application/CapacityAdmissionLifecycleTests.cs", "Path", 1, "Plain workspace for capacity admission."),
         new("tests/Antiphon.Server.CardFiles.Tests/Application/CardTaskFileServiceTests.cs", "world.BoardDir(repo, \"removed-board\")", 1, "Board files and non-repository scratch. Repositories are disposed separately."),
         new("tests/Antiphon.Server.CardFiles.Tests/Application/CardTaskFileServiceTests.cs", "dir", 1, "Board files and non-repository scratch. Repositories are disposed separately."),

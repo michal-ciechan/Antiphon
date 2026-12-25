@@ -39,6 +39,7 @@ namespace Antiphon.Tests.Application;
 /// </summary>
 [Category("Integration")]
 [NotInParallel]
+[ParallelLimiter<ProcessSpawnLimit>]
 public class AgentTaskOverdueDeadlineTests
 {
     /// <summary>Minutes. Far past anything any other suite seeds; the preview gate alone is 80 000.</summary>

@@ -1,0 +1,20 @@
+# CARD-1610: real queue/runtime receipt round trips and isolated failure-writer restart cuts.
+Antiphon.Tests.Application.TaskSupervisionReceiptTests
+# CARD-1065 S9: legacy reclaim pages real Git and isolated PostgreSQL, including restart and cold resume.
+Antiphon.Tests.Application.BlockedTaskParkReclaimTests
+# CARD-1065 S5: real Git, isolated PostgreSQL, caller delivery persistence cuts and runner release.
+Antiphon.Tests.Application.BlockedTaskParkReleaseTests
+# CARD-1065 S7: real Git resume, isolated PostgreSQL, admission holds and exact-SHA mirror recreate.
+Antiphon.Tests.Application.BlockedTaskParkResumeTests
+# CARD-1065 S8: parked continuation UserPrompt receipts, follow-up guidance, and review successor binding.
+Antiphon.Tests.Application.BlockedTaskParkDeliveryTests
+# CARD-1103: real confirmed park, mark-read, and remote-pool follow-up admission on isolated PostgreSQL.
+Antiphon.Tests.Application.BlockedTaskParkReplyAdmissionTests
+# CARD-0992: isolated PostgreSQL weak-arm boundary comparison against the frozen base loader.
+Antiphon.Tests.Application.TaskInputWeakArmBoundaryTests
+# CARD-1065: real Git publication, isolated PostgreSQL and local/remote park custody boundaries.
+Antiphon.Tests.Application.TaskParkPublicationTests
+# CARD-1065 S4c: isolated PostgreSQL, owned Git children and loopback HTTP/WebSocket proof transport.
+Antiphon.Tests.Application.TaskParkRunnerIdentityTests
+# CARD-1065 S6: real Git, repository lease contention, durable PostgreSQL sync and release recovery.
+Antiphon.Tests.Application.BlockedTaskSyncRecoveryTests
