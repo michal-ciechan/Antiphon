@@ -364,8 +364,22 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or OperationCanceledException
             or NotSupportedException or AggregateException)
         {
-            _logger.LogWarning("Standing Codex quota child exit could not be confirmed ({FailureType})", ex.GetType().Name);
-            return false;
+            // CARD-2737: JoinBudget stays two seconds. A cancelled wait whose process has already
+            // exited is a confirmed exit (the continuation was late). A child still running is retained.
+            var exited = false;
+            try { exited = child.Process.HasExited; }
+            catch (Exception query) when (query is InvalidOperationException or Win32Exception or NotSupportedException) { }
+            if (!exited)
+            {
+                _logger.LogWarning(
+                    "Standing Codex quota child exit could not be confirmed ({FailureType}) exited=false",
+                    ex.GetType().Name);
+                return false;
+            }
+
+            _logger.LogWarning(
+                "Standing Codex quota child had already exited when the join ended ({FailureType})",
+                ex.GetType().Name);
         }
 
         try { await Task.WhenAll(child.PendingStdout, child.Stderr).WaitAsync(deadline.Token); }

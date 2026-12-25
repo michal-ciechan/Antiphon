@@ -99,8 +99,10 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         var next = await fixture.DispatchAsync(fixture.Request, ct);
 
         killAttempts.ShouldBe(2, "the next probe must retry termination with the retained process handle");
-        firstChild.HasExited.ShouldBeTrue();
-        next.Status.ShouldBe(CodexQuotaReadStatus.Observed);
+        firstChild.HasExited.ShouldBeTrue(
+            $"C2737 retained child after the next probe killAttempts={killAttempts} logs={ProbeTail(fixture)}");
+        next.Status.ShouldBe(CodexQuotaReadStatus.Observed,
+            $"C2737 next probe status={next.Status} killAttempts={killAttempts} firstExited={firstChild.HasExited} logs={ProbeTail(fixture)}");
         fixture.Child.ShouldNotBeSameAs(firstChild);
     }
 
@@ -127,8 +129,10 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             fixture.Scenario = "verified";
             var next = await fixture.DispatchAsync(request, ct);
 
-            retained.HasExited.ShouldBeTrue("a request for the new generation must reap the previous child");
-            next.Status.ShouldBe(CodexQuotaReadStatus.Observed);
+            retained.HasExited.ShouldBeTrue(
+                $"C2737 generation {generation} retained child killAttempts={killAttempts} logs={ProbeTail(fixture)}");
+            next.Status.ShouldBe(CodexQuotaReadStatus.Observed,
+                $"C2737 generation {generation} status={next.Status} killAttempts={killAttempts} retainedExited={retained.HasExited} logs={ProbeTail(fixture)}");
             killAttempts.ShouldBe(2 * generation);
         }
     }
@@ -607,6 +611,12 @@ public sealed partial class CodexSubscriptionUsageProbeTests
                 retired.TrySetResult();
             }
         }
+    }
+
+    private static string ProbeTail(Replay fixture)
+    {
+        var logs = string.Join(" | ", fixture.Logs);
+        return logs.Length <= 400 ? logs : logs[^400..];
     }
 
     private sealed class Replay : IAsyncDisposable
