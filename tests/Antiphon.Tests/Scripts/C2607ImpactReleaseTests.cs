@@ -180,10 +180,12 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     "scripts" or "client" => ["all"],
                     _ => [id.Replace("-", "")]
                 };
-                var nodes = names.Select(n => new PlainObject(("Uid", n), ("ClassName", "Cases." + n + "Tests"), ("Method", "Run"))).ToArray();
+                // The stopped world planned K and its K-B case (CARD-2741 carries by case identity), so the seam plans both.
+                var planned = names.Select(n => (n == "K" ? new[] { "K", "K-B" } : [n])
+                    .Select(uid => new PlainObject(("Uid", uid), ("ClassName", "Cases." + n + "Tests"), ("Method", "Run"))).ToArray()).ToArray();
                 var chunks = names.Select((n, i) => new PlainObject(("id", n is "F" or "K" ? n + "2" : n),
-                    ("classes", new[] { "Cases." + n + "Tests" }), ("nodes", new[] { nodes[i] }))).ToArray();
-                return new PlainObject(("id", id), ("nodes", nodes), ("chunks", chunks));
+                    ("classes", new[] { "Cases." + n + "Tests" }), ("nodes", planned[i]))).ToArray();
+                return new PlainObject(("id", id), ("nodes", planned.SelectMany(x => x).ToArray()), ("chunks", chunks));
             },
             RunChunk = (suite, chunk) =>
             {
@@ -598,7 +600,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         }
         var native = history.Policy.RequiredSuites.Where(s => s is not ("client" or "scripts")).ToArray();
         var skip = native.OrderBy(s => "groups-planned-" + s + ".json", StringComparer.OrdinalIgnoreCase).Select(s => (suite: s, chunk: s == "antiphon" ? "K" : s.Replace("-", "")))
-            .Select(p => new { p.suite, p.chunk, classes = new[] { "Cases." + p.chunk + "Tests" }, passedSha = history.B }).ToArray();
+            .Select(p => new { p.suite, p.chunk, classes = new[] { "Cases." + p.chunk + "Tests" }, passedSha = history.B,
+                cases = RcImpactSelection.CaseDigest(p.chunk == "K" ? ["K", "K-B"] : [p.chunk]) }).ToArray();
         var run = new[] { ("F", "failed"), ("U", "unrun"), ("H", "impacted") }.Select(p =>
             new { suite = "antiphon", chunk = p.Item1, classes = new[] { "Cases." + p.Item1 + "Tests" }, why = p.Item2 }).ToArray();
         var empty = Array.Empty<string>();
