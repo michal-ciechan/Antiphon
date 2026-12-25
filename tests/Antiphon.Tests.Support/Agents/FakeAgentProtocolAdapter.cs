@@ -422,6 +422,16 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
     /// </summary>
     public Func<int, Exception?>? ObserveDialogFailure { get; set; }
 
+    /// <summary>
+    /// CARD-2742 S1. The runner's screen reader, for both the dialog read and the conditional-input
+    /// guard. Null is this build's <see cref="ClaudeDialogObservation.Observe"/>; a test sets an
+    /// older runner's reader to prove a mixed server and runner rollout.
+    /// </summary>
+    public Func<string, ClaudeDialogObservation>? RunnerDialogObserver { get; set; }
+
+    private ClaudeDialogObservation ObserveRunnerDialog(string screen) =>
+        RunnerDialogObserver?.Invoke(screen) ?? ClaudeDialogObservation.Observe(screen);
+
     public Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -429,7 +439,7 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
         if (ObserveDialogFailure?.Invoke(ObserveDialogCalls) is { } failure)
             return Task.FromException<ProviderDialogObservation?>(failure);
         if (!DialogGuardEnabled) return Task.FromResult<ProviderDialogObservation?>(null);
-        var observed = ClaudeDialogObservation.Observe(SnapshotRenderedScreen());
+        var observed = ObserveRunnerDialog(SnapshotRenderedScreen());
         var classified = observed.State switch
         {
             ClaudeDialogState.Clear => ProviderDialogState.Clear,
@@ -492,7 +502,7 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
             if (request.ExpectedInputRevision != _dialogInputRevision || request.ExpectedRuntimeEpoch != _dialogEpoch)
                 return new(Guid.Empty, ConditionalInputOutcomes.StaleObservation);
             var screen = SnapshotRenderedScreen();
-            var state = ClaudeDialogObservation.Observe(screen).State;
+            var state = ObserveRunnerDialog(screen).State;
             var allowed = request.DialogIntent switch
             {
                 ClaudeDialogInputIntent.None => state == ClaudeDialogState.Clear,

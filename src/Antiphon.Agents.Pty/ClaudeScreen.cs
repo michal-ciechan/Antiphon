@@ -148,6 +148,13 @@ public static partial class ClaudeScreen
         return true;
     }
 
+    /// <summary>CARD-2742 S1 red: not yet read.</summary>
+    public static bool TryReadOverflowedComposer(string screen, out string tail)
+    {
+        tail = string.Empty;
+        return false;
+    }
+
     /// <summary>
     /// True when <see cref="TryReadComposer"/>'s content holds no input: blank, or only Claude's
     /// idle suggestion (<c>Try "how do I log an error?"</c>).
