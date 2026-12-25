@@ -53530,6 +53530,7 @@
       "classes": [
         "C1729LayeringGuardTests",
         "DatabaseReadResilienceTests",
+        "DatabaseUnavailableResponseTests",
         "Phase9LlmProviderStoreTests",
         "Phase9WorkflowTemplateStoreTests",
         "ProcessSpawnLimitTests",
@@ -56141,6 +56142,7 @@
       "path": "src/Antiphon.Resilience/DatabaseAttemptExecutor.cs",
       "classes": [
         "DatabaseReadResilienceTests",
+        "DatabaseUnavailableResponseTests",
         "Phase9LlmProviderStoreTests",
         "Phase9WorkflowTemplateStoreTests",
         "ResilienceCircuitTests"
@@ -56163,6 +56165,7 @@
       "path": "src/Antiphon.Resilience/ResilienceNames.cs",
       "classes": [
         "DatabaseReadResilienceTests",
+        "DatabaseUnavailableResponseTests",
         "HttpReadResilienceTests",
         "HttpResilienceRegistrationTests",
         "ResilienceBudgetTests",
@@ -56205,6 +56208,7 @@
       "path": "src/Antiphon.Resilience/ResilienceSettings.cs",
       "classes": [
         "DatabaseReadResilienceTests",
+        "DatabaseUnavailableResponseTests",
         "HttpReadResilienceTests",
         "HttpResilienceRegistrationTests",
         "Phase9LlmProviderStoreTests",
