@@ -200,6 +200,8 @@ public sealed class C0824WindowsSlotCheckoutTests
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
             Task.FromResult<RunnerCapabilitiesDto?>(new RunnerCapabilitiesDto("ModernConPty", "ModernConPty", "test", false,
                 Features: features, Platform: RunnerPlatformWire.Windows) { WorkspaceStoreId = store });
+        public Task<WorkspaceSlotLedgerView> GetWorkspaceSlotLedgerAsync(CancellationToken ct) =>
+            throw new NotSupportedException("admission never reads the ledger");
         public Task<PhoneHomeWorkspaceMirrorResponse> LeaseWorkspaceSlotAsync(PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct) =>
             throw new NotSupportedException("admission never leases");
         public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>

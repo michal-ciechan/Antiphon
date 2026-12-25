@@ -532,6 +532,17 @@ eligibility and cleanup policy are unchanged.
   retry the **same coordinates**, including revision. A conflicting revision requires
   inspecting the new owner. Never substitute the DB-only stamp for an unknown result.
   The CLI allows six minutes for the five-minute runner operation.
+- `GET /api/session-runners/desktop/workspace-slots` (operator token; CARD-2140 S3b-2) reads the direct runner's slot
+  ledger once: `{ storeId, slots: [{ slotId, state, generation, preparationId, taskId, branch, sha, path, leasedAt,
+  releaseRequested, detail }], quarantines: [{ dirId, slotId, directoryGeneration, path, taskId, branch, head, reason,
+  bytes, at }] }` (open quarantines only). `409 workspace_slot_runner_unavailable` when the desktop runner does not
+  advertise `workspaceSlotV1` or its ledger names another store; any other runner is `409
+  workspace_slot_ledger_desktop_only` (read a phone-home pool from `GET /api/session-runners`). On runner `desktop`
+  the cold-reset and quarantine-release routes below build the direct request from this read (each slot's lease
+  generation and preparation; the directory generation) and forward the presented operator token; the
+  record-release route also asks the runner to free the lease. Front doors: `scripts/antiphon workspace-slots list
+  --runner desktop`, `inspect --runner desktop --slot ws-NN`, `record --runner desktop --slot ws-NN --task-id <guid>
+  --generation <n> --reason "<why>"`.
 - `POST /api/session-runners/{runnerId}/workspace-slots/cold-reset` (operator token) with
   `{ "slots": ["ws-03", "ws-01"], "all": false, "reason": "...", "requester": "..." }` or
   `{ "all": true, ... }` forwards the list unchanged to the runner's `WorkspaceSlotColdReset`
@@ -560,7 +571,16 @@ eligibility and cleanup policy are unchanged.
   (default `operator`, at most 64 UTF-16 code units, so a character outside the Basic Multilingual Plane counts as
   two (CARD-1670), none of them a control, format, line or paragraph separator
   character, and never the token in any letter case; CARD-1656 A-3, A-4) is recorded in the audit event (A-2).
-  Nothing is sent to the runner; a held drain rebind moves on the next tick.
+  Nothing is sent to a named runner; a held drain rebind moves on the next tick. On runner `desktop` (a direct slot,
+  CARD-2140 S3b-2, Review 90496e19 N-2) the route then asks the runner to free that lease (task, slot, generation) and
+  answers `{ "runnerRelease": "<outcome>" }`. The runner's own owner check decides (Review ac67d67a A-1): `released`,
+  `deferred` or `quarantined: ...` (its preservation check keeps unpushed work); `already_free` once it has freed that
+  lease; `not_held` when the slot moved on to another generation or task (the runner refused it, nothing was freed);
+  `unknown (<code>)` when the ask did not complete. A desktop record already stamped asks again instead of refusing,
+  so rerun the same command until it answers `released`, `already_free` or `quarantined`. A runner that refuses the
+  operator token the server accepted answers 502 `workspace_slot_runner_operator_mismatch` on the desktop cold-reset and
+  quarantine-release routes (Review ac67d67a A-3): the runner's `Operator:TokenPath` names a different token file than
+  the server's.
 - `POST /api/session-runners/{runnerId}/workspace-slots/quarantine/{dirId}/release` (operator token; CARD-1960) with
   `{ "disposition": "Pushed", "reason": "...", "requester": "..." }` sends the runner's
   `WorkspaceSlotQuarantineRelease` for one open quarantined directory (`dirId` from the ledger's
@@ -571,8 +591,8 @@ eligibility and cleanup policy are unchanged.
   (CARD-2689). Use `Pushed` for published residue. A quarantine whose identity is broken is cleared by repairing the
   identity or by an operator-only `AcceptLoss`. A dirId that is not 12 lower-case hex digits, a disposition other
   than exactly those three, a reason outside 1 to 200 printable characters, a requester the record-release rule refuses, or the token in the reason or
-  requester is `400 workspace_slot_quarantine_release_invalid` and nothing is sent; a desktop runner is
-  `409 workspace_slot_runner_not_phone_home`. The requester (default `operator`) is folded into the recorded reason
+  requester is `400 workspace_slot_quarantine_release_invalid` and nothing is sent; runner `desktop` is forwarded
+  to the direct runner (above) and a directory that is not open there is `409` with nothing sent. The requester (default `operator`) is folded into the recorded reason
   as `<reason> (by <requester>)`. Front door: `scripts\antiphon.cmd workspace-slots release`.
 - Runner phone-home operations (no HTTP route on the runner yet): `WorkspaceSlotRelease`
   (`{slotId, generation, taskId}`; `slot_generation_mismatch` and `slot_task_mismatch` refuse),

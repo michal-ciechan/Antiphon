@@ -666,6 +666,16 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   next task's `WorkspaceSlotDecision` event (`reason=roles_none`) confirms a rollback.
 - Windows slot allow-list (CARD-0824 S3). A Windows runner leases only when `Delegation:WindowsSlotRunnerIds` contains its id and `Delegation:WindowsSlotRoles` admits the role. The id list defaults to empty and the role string defaults to `none` (decision reason `windows_roles_none`). The catalogue id `desktop` never leases, even when it is listed. server2 ignores both keys and keeps `Delegation:WorkspaceSlotRoles`. Clearing `WindowsSlotRunnerIds` is the soft rollback: no new Windows leases, and releases continue. The Windows slot root is the short path `C:/Antiphon/slots` (`C:/Antiphon/slots/worktrees/ws-NN`). `PhoneHome:WorkspaceSlots:RcFencePath` defaults empty, so cold and scheduled wipes are not fenced; the desktop environment sets the qualification lock in S4.
 
+### Desktop direct runner slots (CARD-2140)
+
+The desktop's direct runner (17204, session `RunnerId` null) serves the same pool over its loopback slot route behind the
+transport secret, with its own clone and store under a host-local slot root. Both halves are off by default:
+`Delegation:DesktopWorkspaceSlotsEnabled` (server, read live at admission) and the runner settings file
+`C:\Antiphon\direct-slots.json`, which the supervisor checks before every runner launch; any wrong value starts the
+runner without slots and logs why. Direct slots are never trimmed, the CARD-2689 check quarantines unpushed work, and a
+task never runs in a slot it does not hold. Provision, switch on, canary, switch off and stuck slots:
+[apphost runbook](apphost-runbook.md#desktop-direct-workspace-slots-card-2140).
+
 ## Workspace admission contention
 
 PostgreSQL transaction advisory key `(1017,459)` serializes workspace consumers with retirement

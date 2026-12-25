@@ -4377,6 +4377,9 @@ public partial class AgentTaskReplyIntegrationTests
         var events = await verify.AgentTaskEvents.Where(e => e.AgentTaskId == task.Id).ToListAsync();
         events.ShouldNotContain(e => e.Detail != null && e.Detail.Contains("progress=unavailable"), "no checkout to probe");
         events.ShouldNotContain(e => e.Detail != null && e.Detail.Contains("Merge-back failed"), "no checkout to merge back");
+        // Review 3de30407 A-1: the work is not forgotten; the caller is told the branch is left for review.
+        var note = await verify.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == parentSessionId);
+        (note.NoteHeader + "\n" + note.Body).ShouldContain("branch feat/card-task-c2140n1 left for review");
     }
 
     [Test]
