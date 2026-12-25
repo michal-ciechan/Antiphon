@@ -184,7 +184,7 @@ public sealed class BlockedTaskSyncRecoveryTests
     {
         foreach (var scenario in new[] { "valid", "advanced", "endpoint", "endpoint-race", "unknown-endpoint", "dirty", "sequencer", "diverged", "missing", "changed-episode" })
         {
-            await using var w = await TaskParkPublicationTests.PublicationWorld.CreateAsync(remote: true);
+            await using var w = await TaskParkPublicationKit.PublicationWorld.CreateAsync(remote: true);
             var sha = await w.CommitAsync("recovery.txt");
             (await w.PrepareAsync()).Evidence.ShouldNotBeNull();
             var park = await w.RowAsync();
@@ -271,7 +271,7 @@ public sealed class BlockedTaskSyncRecoveryTests
 
         // The production repository lock stays held across recreated services. Each pass makes
         // one attempt, persists 1/2/4/5/5 minutes, and performs no in-memory sleep loop.
-        await using (var w = await TaskParkPublicationTests.PublicationWorld.CreateAsync(remote: true))
+        await using (var w = await TaskParkPublicationKit.PublicationWorld.CreateAsync(remote: true))
         {
             await w.CommitAsync("backoff.txt");
             (await w.PrepareAsync()).Evidence.ShouldNotBeNull();
@@ -299,7 +299,7 @@ public sealed class BlockedTaskSyncRecoveryTests
 
         foreach (var cut in new[] { "claimed", "synced", "saved" })
         {
-            await using var w = await TaskParkPublicationTests.PublicationWorld.CreateAsync(remote: true);
+            await using var w = await TaskParkPublicationKit.PublicationWorld.CreateAsync(remote: true);
             var sha = await w.CommitAsync("crash.txt");
             (await w.PrepareAsync()).Evidence.ShouldNotBeNull();
             var before = await HistoryAsync(w);
@@ -321,7 +321,7 @@ public sealed class BlockedTaskSyncRecoveryTests
         }
 
         // An old malformed obligation sorts before the valid debt in the same database/pass.
-        await using (var w = await TaskParkPublicationTests.PublicationWorld.CreateAsync(remote: true))
+        await using (var w = await TaskParkPublicationKit.PublicationWorld.CreateAsync(remote: true))
         {
             await w.CommitAsync("neighbor.txt");
             (await w.PrepareAsync()).Evidence.ShouldNotBeNull();
@@ -346,7 +346,7 @@ public sealed class BlockedTaskSyncRecoveryTests
     [Test]
     public async Task C1088_RemoteNoSourceChangeStoresNoSyncDebt()
     {
-        await using var w = await TaskParkPublicationTests.PublicationWorld.CreateAsync(remote: true);
+        await using var w = await TaskParkPublicationKit.PublicationWorld.CreateAsync(remote: true);
         w.Directory.Client.Replace = command =>
         {
             if (command.Verify is { } prior)
@@ -385,7 +385,7 @@ public sealed class BlockedTaskSyncRecoveryTests
     public async Task C1089_OtherWriterClaimStaysPendingThenBecomesReady()
     {
         // PC-1: collapsing park_other_writer back to Held (null next attempt) fails this claim.
-        await using var w = await TaskParkPublicationTests.PublicationWorld.CreateAsync(remote: true);
+        await using var w = await TaskParkPublicationKit.PublicationWorld.CreateAsync(remote: true);
         var sha = await w.CommitAsync("other-writer.txt");
         (await w.PrepareAsync()).Evidence.ShouldNotBeNull();
         var park = await w.RowAsync();
@@ -424,7 +424,7 @@ public sealed class BlockedTaskSyncRecoveryTests
         (await w.GitTextAsync(w.LocalPath, "rev-parse", "HEAD")).ShouldBe(sha);
     }
 
-    private static async Task<int> RecoverAsync(TaskParkPublicationTests.PublicationWorld w, FakeTimeProvider clock,
+    private static async Task<int> RecoverAsync(TaskParkPublicationKit.PublicationWorld w, FakeTimeProvider clock,
         SyncEvents bus, Func<string, CancellationToken, Task>? boundary = null,
         ParkGit? git = null)
     {
@@ -438,7 +438,7 @@ public sealed class BlockedTaskSyncRecoveryTests
         return await service.SweepAsync(default);
     }
 
-    private static async Task<string> HistoryAsync(TaskParkPublicationTests.PublicationWorld w)
+    private static async Task<string> HistoryAsync(TaskParkPublicationKit.PublicationWorld w)
     {
         await using var db = w.Fixture.Db();
         return JsonSerializer.Serialize(new {
