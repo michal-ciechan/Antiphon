@@ -198,6 +198,64 @@ public class LandGeneratedArtifactTests
             && e.Type == AgentTaskEventType.Conflicted);
         conflict.Detail.ShouldContain("index-regen-failed:nonzero");
         (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim().ShouldBe(target);
+        // CARD-2723 A-4: the owner's status says what failed, not "Landing rebase conflicted.".
+        (await world.Db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == world.Task.Id)).FailureReason
+            .ShouldBe("Landing could not regenerate tests/derived-impact-index.json (index-regen-failed:nonzero).");
+    }
+
+    // CARD-2723 A-1: a clean land on a server without the SDK lands the reviewed commits without the regeneration
+    // commit and records a Warning on the landing; it is never refused for ever.
+    [Test]
+    public async Task Clean_rebase_without_the_sdk_lands_unregenerated_with_a_warning()
+    {
+        await using var world = await World.CreateAsync("clean-no-sdk", new DerivedImpactIndexRegenerator(null),
+            seedUnavailableSdk: true);
+        await AddTestClassAsync(world);
+        var (request, sourceSha, _, _, sourceFullRef) = await PublishAndRequestAsync(world.Land, world.Task);
+
+        (await world.Land.RunAsync(world.Task.Id, null, CancellationToken.None)).ShouldBe(LandRunResult.Complete);
+
+        var operation = await AssertBoundOperationAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef);
+        operation.Publication.ShouldBe(LandPublicationOutcome.Landed);
+        operation.RebasedSourceSha.ShouldBe(sourceSha);
+        (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim().ShouldBe(sourceSha);
+        (await RequiredGitAsync(world.Remote.Path, "show", sourceSha + ":tests/derived-impact-index.json")).ShouldBe("base-index\n");
+        var warning = await world.Db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.AgentTaskId == world.Task.Id
+            && e.Type == AgentTaskEventType.Warning && e.LandingOperationId == operation.Id);
+        warning.Detail.ShouldContain("index-regen-unavailable:dotnet-sdk");
+        warning.Detail.ShouldContain(DerivedImpactIndexRegen.RelativePath);
+        warning.LandRequestId.ShouldBe(request.RequestId);
+        (await world.Db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == world.Task.Id
+            && e.Type == AgentTaskEventType.Conflicted)).ShouldBe(0);
+    }
+
+    // CARD-2723 A-4: a timed-out regeneration refuses the land without a Merge helper; a helper's regenerated index
+    // would only send the next land into the same regeneration.
+    [Test]
+    public async Task Clean_rebase_regeneration_timeout_refuses_without_a_merge_helper()
+    {
+        var regenerator = new FailingRegenerator("timeout");
+        await using var world = await World.CreateAsync("clean-timeout", regenerator);
+        await AddTestClassAsync(world);
+        var target = (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim();
+        var (request, sourceSha, _, _, sourceFullRef) = await PublishAndRequestAsync(world.Land, world.Task);
+
+        (await world.Land.RunAsync(world.Task.Id, null, CancellationToken.None)).ShouldBe(LandRunResult.Complete);
+
+        regenerator.Calls.ShouldBe(1);
+        var operation = await AssertBoundOperationAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef);
+        operation.Phase.ShouldBe(LandPhase.Refused);
+        operation.Publication.ShouldNotBe(LandPublicationOutcome.Landed);
+        operation.LastReason.ShouldBe("index-regen-failed:timeout");
+        (await AssertRequestAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef)).State
+            .ShouldNotBe(LandRequestState.NeedsResolution);
+        (await world.Db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == world.Task.Id
+            && e.Type == AgentTaskEventType.Conflicted)).ShouldBe(0);
+        (await world.Db.AgentTasks.AsNoTracking().CountAsync(t => t.Role == AgentTaskRole.Merge)).ShouldBe(0);
+        var refused = await world.Db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.AgentTaskId == world.Task.Id
+            && e.Type == AgentTaskEventType.LandRefused);
+        refused.Detail.ShouldContain("index-regen-failed:timeout");
+        (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim().ShouldBe(target);
     }
 
     // A change that moves no builder input (a modified non-C# file) keeps today's clean path: no regeneration child.
@@ -241,6 +299,15 @@ public class LandGeneratedArtifactTests
     [Arguments("M", "docs/orchestration-loop.md", false)]
     [Arguments("M", "scripts/lib/Antiphon.Nightly/Z.cs", false)]
     [Arguments("M", "client/src/app.ts", false)]
+    // CARD-2723 A-3: the driver's own inputs can change its output.
+    [Arguments("M", "scripts/regenerate-derived-impact-index/Program.cs", true)]
+    [Arguments("M", "scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj", true)]
+    [Arguments("M", "tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs", true)]
+    [Arguments("M", "Directory.Build.props", true)]
+    [Arguments("M", "Directory.Build.targets", true)]
+    [Arguments("M", "global.json", true)]
+    [Arguments("M", "tests/Directory.Build.props", false)]
+    [Arguments("M", "tools/Antiphon.LandGraphAudit/Other.cs", false)]
     public async Task Staleness_rule_follows_the_builder_inputs(string status, string path, bool stale)
     {
         DerivedImpactIndexRegen.MakesStale([(status, path)]).ShouldBe(stale);
@@ -288,6 +355,25 @@ public class LandGeneratedArtifactTests
 
         (result.Succeeded, result.Changed, result.Reason).ShouldBe((false, false, reason));
         children.Lines.Count(line => line.StartsWith("dotnet run ", StringComparison.Ordinal)).ShouldBe(runs);
+    }
+
+    // CARD-2723 A-1: a probe that did not answer does not prove the SDK absent, so it is a failure (refused), never
+    // the unavailable toolchain that lets a clean land go ahead without the regeneration.
+    [Test]
+    public async Task Regenerator_probe_timeout_is_a_failure_not_an_unavailable_toolchain()
+    {
+        using var land = new TemporaryDirectory("antiphon-ft5-probe");
+        SeedDriverProject(land.Path);
+        var runs = 0;
+
+        var result = await new DerivedImpactIndexRegenerator(new GrantingSlots(), (_, _, _, _) =>
+        {
+            runs++;
+            throw new OperationCanceledException();
+        }).RegenerateAsync(land.Path, CancellationToken.None);
+
+        (result.Succeeded, result.Reason, result.ToolchainUnavailable).ShouldBe((false, "toolchain-check-timeout", false));
+        runs.ShouldBe(1);
     }
 
     [Test]
@@ -363,14 +449,14 @@ public class LandGeneratedArtifactTests
         }
     }
 
-    private sealed class FailingRegenerator : IDerivedImpactIndexRegenerator
+    private sealed class FailingRegenerator(string reason = "nonzero") : IDerivedImpactIndexRegenerator
     {
         public int Calls { get; private set; }
 
         public Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, CancellationToken ct)
         {
             Calls++;
-            return Task.FromResult(new DerivedImpactRegenResult(false, false, "nonzero", 1));
+            return Task.FromResult(new DerivedImpactRegenResult(false, false, reason, 1));
         }
     }
 
