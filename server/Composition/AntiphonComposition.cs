@@ -784,6 +784,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IDispatchModelAliasStore, DispatchModelAliasStore>();
         builder.Services.AddScoped<ICommitRecoveryObligationsStore, CommitRecoveryObligationsStore>();
         builder.Services.AddScoped<IAgentTaskStore, AgentTaskStore>();
+        builder.Services.AddScoped<IRegisteredProjectRootStore, RegisteredProjectRootStore>();
         builder.Services.AddScoped<AgentTaskService>();
         builder.Services.Configure<TerminalRunnerSeatReleaseOptions>(
             builder.Configuration.GetSection(TerminalRunnerSeatReleaseOptions.SectionName));
