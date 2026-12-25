@@ -199,6 +199,11 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.DelegateWatchScriptTests.Releases_the_state_lock_while_a_forked_child_still_holds_a_copy_of_its_descriptor",
+      "reasonPrefix": "The inherited-descriptor witness reads Linux /proc/self/fd."
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Scripts.ScriptHarnessHandleProbeTests.Early_exit_reports_process_and_receipt_evidence",
       "reasonPrefix": "This fake child uses a Linux shell."
     },
