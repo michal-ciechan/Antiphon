@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -300,6 +301,84 @@ public class AgentPinPublicationTests
         }
         Receipt(await f.Apply(first), first, f, "first pins\n");
     }
+
+    [Test]
+    public async Task C2729_Pin_lock_is_released_while_a_forked_child_holds_a_descriptor_copy()
+    {
+        // CARD-2729: flock belongs to the open file description. A child the runner forks keeps a
+        // copy of the lock descriptor until it execs; dup() makes the same copy deterministically.
+        using var f = new Fixture();
+        var first = f.Request();
+        var lockPath = Path.Combine(f.Journal, Hash(f.Target) + ".lock");
+        var copy = -1;
+        try
+        {
+            Receipt(await f.Apply(first, phase =>
+            {
+                if (phase == "intent" && copy < 0) copy = DupDescriptorOf(lockPath);
+                return Task.CompletedTask;
+            }), first, f, "first pins\n");
+            copy.ShouldBeGreaterThanOrEqualTo(0, "dup must copy the lock descriptor");
+            Receipt(await f.Apply(first), first, f, "first pins\n");
+        }
+        finally
+        {
+            if (copy >= 0) Close(copy);
+        }
+    }
+
+    [Test]
+    public void C2729_Credential_read_lock_is_released_while_a_forked_child_holds_a_descriptor_copy()
+    {
+        // CARD-2729: the shared read lock must not delay an exclusive writer after the reader closes.
+        // The test writes its own owner-private file; no real credential is read.
+        var path = Path.Combine(Path.GetTempPath(), "c2729-credential-" + Guid.NewGuid().ToString("N"));
+        var copy = -1;
+        try
+        {
+            using (var created = OwnerPrivateCredentialFile.Create(path))
+                created.Write("test-only"u8);
+            using (var stream = OwnerPrivateCredentialFile.OpenRead(path).ShouldNotBeNull())
+                copy = DupDescriptorOf(path);
+            copy.ShouldBeGreaterThanOrEqualTo(0, "dup must copy the lock descriptor");
+            using var writer = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            Flock(writer, 2 | 4 /* LOCK_EX|LOCK_NB */).ShouldBe(0, "the closed reader must not leave its shared lock to the copy");
+        }
+        finally
+        {
+            if (copy >= 0) Close(copy);
+            File.Delete(path);
+        }
+    }
+
+    private static int DupDescriptorOf(string path)
+    {
+        var fd = Directory.GetFiles("/proc/self/fd").Single(link => FdLinkTargetOrNull(link) == path);
+        return Dup(int.Parse(Path.GetFileName(fd)));
+    }
+
+    // Another test running in parallel can close a descriptor between the directory listing and
+    // readlink (CARD-2726). Such a vanished entry cannot be the lock descriptor this test holds open.
+    private static string? FdLinkTargetOrNull(string link)
+    {
+        try
+        {
+            return new FileInfo(link).LinkTarget;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "dup")]
+    private static extern int Dup(int fd);
+
+    [DllImport("libc", EntryPoint = "close")]
+    private static extern int Close(int fd);
+
+    [DllImport("libc", EntryPoint = "flock")]
+    private static extern int Flock(SafeHandle file, int operation);
 
     private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
