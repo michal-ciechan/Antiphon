@@ -40,7 +40,10 @@ public sealed class QualificationRefusalLinesTests
         var logs = files.Path.Combine(files.Path.GetTempPath(), "logs");
         files.Directory.CreateDirectory(logs);
         files.File.WriteAllText(files.Path.Combine(logs, "summary.json"), Summary(Red, Roster).ToJsonString());
-        files.File.WriteAllText(files.Path.Combine(logs, "chunk.trx"), Trx);
+        var trx = files.Path.Combine(logs, "chunk.trx");
+        files.File.WriteAllText(trx, Trx);
+        // The fake clock is noon. A just-written file is stamped with wall-clock now, which is later, so age it.
+        files.File.SetLastWriteTimeUtc(trx, Now.UtcDateTime.AddSeconds(-60));
         var output = new StringWriter();
         var host = Host(output);
         WatchQual.Run(new WatchQualOptions
@@ -85,6 +88,74 @@ public sealed class QualificationRefusalLinesTests
         lines.ShouldContain("REFUSAL later reasons are unknown");
         lines.ShouldNotContain(line => line.Contains("unexecuted-outcome:", StringComparison.Ordinal));
         lines.ShouldContain("RUN-ENDED summary.json present in " + logs);
+    }
+
+    [Test]
+    public void Credit_names_the_red_flags_and_the_roster_gap_then_stops()
+    {
+        var red = RcImpactCredit.CollectEarly(Candidate, Run, Repository, Journal(), Facts(false, true));
+        red.ShouldBe(string.Join("; ", new[]
+        {
+            "impact-flag:coverageComplete",
+            "impact-flag:testsPassed",
+            "impact-flag:succeeded",
+            "impact-exit:testExit",
+            "impact-exit:exitCode",
+            Red,
+            Roster,
+            "later reasons are unknown",
+        }));
+        RcImpactCredit.CollectEarly(Candidate, Run, Repository, Journal(), Facts(true, true)).ShouldBeNull();
+        var bare = RcImpactCredit.CollectEarly(Candidate, Run, Repository, Journal(), Facts(false, false));
+        bare.ShouldNotContain("unexecuted-outcome:");
+        bare.ShouldEndWith("later reasons are unknown");
+        bare.Split("; ", StringSplitOptions.None)[0].ShouldBe("impact-flag:coverageComplete");
+    }
+
+    const string Sha = "0123456789abcdef0123456789abcdef01234567";
+    const string Ref = "rc/2026-12-23";
+    const string Candidate = "rc-2026-12-23-0123456789ab";
+    const string Run = "f97c799e";
+    const string Repository = "acme/antiphon";
+
+    static JsonObject Journal() => new()
+    {
+        ["candidateId"] = Candidate,
+        ["sha"] = Sha,
+        ["ref"] = Ref,
+        ["schemaVersion"] = 1,
+        ["sourceRef"] = Ref,
+        ["pushed"] = false,
+        ["remoteUrl"] = "https://github.com/acme/antiphon.git",
+    };
+
+    static JsonObject Facts(bool green, bool reasons)
+    {
+        var facts = new JsonObject
+        {
+            ["sha"] = Sha,
+            ["ref"] = Ref,
+            ["candidateId"] = Candidate,
+            ["runId"] = Run,
+            ["expectedSha"] = Sha,
+            ["phase"] = "final",
+            ["profile"] = "rc",
+            ["trigger"] = "rc",
+            ["selectionMode"] = "Impact",
+            ["coverageScope"] = "Impact",
+            ["platform"] = "windows",
+            ["requestedSelectionMode"] = "",
+            ["coverageComplete"] = green,
+            ["testsPassed"] = green,
+            ["reportDelivered"] = true,
+            ["succeeded"] = green,
+            ["testExit"] = green ? 0 : 1,
+            ["reportExit"] = 0,
+            ["exitCode"] = green ? 0 : 1,
+        };
+        if (reasons)
+            facts["reasons"] = new JsonArray(JsonValue.Create(Red), JsonValue.Create(Roster));
+        return facts;
     }
 
     static JsonObject Summary(params string[] reasons)

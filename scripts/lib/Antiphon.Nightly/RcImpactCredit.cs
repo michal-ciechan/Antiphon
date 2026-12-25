@@ -139,25 +139,23 @@ internal sealed class RcImpactCredit
         ReleaseSelectionAttempt.Component(candidate);
         ReleaseSelectionAttempt.Component(run);
         var root = ReleaseGateCredit.CandidateRoot(_release, candidate);
-        var journal = Read(root, "candidate.json", "missing-evidence");
-        var dir = PathIn(root, Path.Combine("attempts", run));
-        _facts = Read(dir, "impact-run.json", "impact-run-missing");
+        JsonObject journal;
+        try
+        {
+            journal = Read(root, "candidate.json", "missing-evidence");
+            var dir = PathIn(root, Path.Combine("attempts", run));
+            _facts = Read(dir, "impact-run.json", "impact-run-missing");
+        }
+        catch (NightlyRefusal refused)
+        {
+            throw new NightlyRefusal(RefusalLines.WithUnknown(refused.Message));
+        }
         var sha = S(_facts, "sha");
         _line = Line(S(_facts, "ref"));
-        Require(ReleaseGateCredit.FullSha(sha) && ReleaseGateCredit.RcLine(_line) && ReleaseGateCredit.Candidate(_line, sha).CandidateId == candidate
-            && S(_facts, "candidateId") == candidate && S(_facts, "runId") == run && S(_facts, "expectedSha") == sha, "impact-run-identity");
-        Require(S(journal, "candidateId") == candidate && S(journal, "sha") == sha && Line(S(journal, "ref")) == _line
-            && Number(journal, "schemaVersion") == 1 && Line(S(journal, "sourceRef")) == _line
-            && Is(journal, "pushed", false) && ReleaseAuthority.RepositoryName(S(journal, "remoteUrl")) == _repository, "impact-journal-pin");
-        Require(S(_facts, "phase") == "final" && S(_facts, "profile") == "rc" && S(_facts, "trigger") == "rc"
-            && S(_facts, "selectionMode") == "Impact" && S(_facts, "coverageScope") == "Impact" && S(_facts, "platform") == "windows"
-            && S(_facts, "requestedSelectionMode") is "" or "Impact", "impact-scope");
-        foreach (var key in new[] { "diagnostic", "seamed", "noReport", "partial" })
-            Require(!_facts.ContainsKey(key) || Is(_facts, key, false), "impact-" + key);
-        foreach (var key in new[] { "coverageComplete", "testsPassed", "reportDelivered", "succeeded" })
-            Require(Is(_facts, key, true), "impact-flag:" + key);
-        foreach (var key in new[] { "testExit", "reportExit", "exitCode" })
-            Require(Number(_facts, key) == 0, "impact-exit:" + key);
+        // These reads do not depend on each other. A failure here stops before the file walk, so every one of them is
+        // named, then the reasons the run already recorded, then that anything later is unknown.
+        var early = CollectEarly(candidate, run, _repository, journal, _facts);
+        if (early != null) throw new NightlyRefusal(early);
         var start = ReleaseGateCredit.Utc(S(_facts, "startedAt"));
         var end = ReleaseGateCredit.Utc(S(_facts, "completedAt"));
         Require(start != null && end >= start && end <= _now.AddSeconds(120), "impact-time");
@@ -175,6 +173,41 @@ internal sealed class RcImpactCredit
         Require(_run.Policy.PolicyHash == S(_facts, "policyHash"), "policy-hash-mismatch");
         Linux(PathIn(root, "linux"), tools);
         Digest = ReleaseAuthority.Sha256Text(string.Join("\n", _evidence));
+    }
+
+    /// <summary>
+    /// Independent checks that used to stop at the first refusal. Null when all of them pass, so admission continues
+    /// unchanged. Otherwise today's reasons, in the same order, then any reason the run already recorded, then that
+    /// anything past this point was not read.
+    /// </summary>
+    internal static string CollectEarly(string candidate, string run, string repository, JsonObject journal, JsonObject facts)
+    {
+        var found = new List<string>();
+        void Note(bool ok, string reason)
+        {
+            if (!ok && !found.Contains(reason)) found.Add(reason);
+        }
+        var sha = S(facts, "sha");
+        var line = Line(S(facts, "ref"));
+        Note(ReleaseGateCredit.FullSha(sha) && ReleaseGateCredit.RcLine(line) && ReleaseGateCredit.Candidate(line, sha).CandidateId == candidate
+            && S(facts, "candidateId") == candidate && S(facts, "runId") == run && S(facts, "expectedSha") == sha, "impact-run-identity");
+        Note(S(journal, "candidateId") == candidate && S(journal, "sha") == sha && Line(S(journal, "ref")) == line
+            && Number(journal, "schemaVersion") == 1 && Line(S(journal, "sourceRef")) == line
+            && Is(journal, "pushed", false) && ReleaseAuthority.RepositoryName(S(journal, "remoteUrl")) == repository, "impact-journal-pin");
+        Note(S(facts, "phase") == "final" && S(facts, "profile") == "rc" && S(facts, "trigger") == "rc"
+            && S(facts, "selectionMode") == "Impact" && S(facts, "coverageScope") == "Impact" && S(facts, "platform") == "windows"
+            && S(facts, "requestedSelectionMode") is "" or "Impact", "impact-scope");
+        foreach (var key in new[] { "diagnostic", "seamed", "noReport", "partial" })
+            Note(!facts.ContainsKey(key) || Is(facts, key, false), "impact-" + key);
+        foreach (var key in new[] { "coverageComplete", "testsPassed", "reportDelivered", "succeeded" })
+            Note(Is(facts, key, true), "impact-flag:" + key);
+        foreach (var key in new[] { "testExit", "reportExit", "exitCode" })
+            Note(Number(facts, key) == 0, "impact-exit:" + key);
+        if (found.Count == 0) return null;
+        foreach (var reason in RefusalLines.From(facts))
+            if (!found.Contains(reason)) found.Add(reason);
+        if (!found.Contains(RefusalLines.UnknownLater)) found.Add(RefusalLines.UnknownLater);
+        return string.Join("; ", found);
     }
 
     private readonly record struct Key(string Suite, string Chunk);
