@@ -29,7 +29,7 @@ public sealed partial class AgentTaskDispatcher
     private Task<bool> TryHoldCeilingAsync(AgentTask task, DateTime generation, TimeSpan paused, CancellationToken ct) =>
         _replies is null ? HoldCeilingLockedAsync(task, generation, paused, ct)
             : _replies.WithSessionSettlementAsync(task.AgentSessionId!.Value,
-                () => HoldCeilingLockedAsync(task, generation, paused, ct), ct);
+                () => HoldCeilingLockedAsync(task, generation, paused, ct), ct, "ceiling-hold");
 
     private async Task<bool> HoldCeilingLockedAsync(AgentTask task, DateTime generation, TimeSpan paused, CancellationToken ct)
     {

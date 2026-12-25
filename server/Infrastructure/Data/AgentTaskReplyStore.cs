@@ -348,6 +348,9 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
     public Task<AgentTaskLandRequest?> FindLandRequestTrackedAsync(Guid requestId, CancellationToken ct) =>
         db.AgentTaskLandRequests.SingleOrDefaultAsync(r => r.Id == requestId, ct);
 
+    public Task<AgentTaskLandRequest?> ReadLandRequestAsync(Guid requestId, CancellationToken ct) =>
+        db.AgentTaskLandRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == requestId, ct);
+
     public Task<Agent?> FindAgentTrackedAsync(Guid agentId, CancellationToken ct) =>
         db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
 
