@@ -80,6 +80,7 @@
       "server-expectations",
       "server-post-land-mutation",
       "server-standing-sessions",
+      "server-task-parking",
       "operator-cli",
       "desktop",
       "server-stack"

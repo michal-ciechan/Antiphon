@@ -446,7 +446,8 @@ co-scheduled; CP-6 and CP-7 run sequentially on Windows.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c691a/` | reply-release | `/*/*/AgentTaskReplyIntegrationTests/*` | V-1, R-1 | all listed, 0 failed | 125 | 14 |
-| CP-2 | S1 | CP-1 | task-service-fail-paths | `/*/*/(AgentTaskServiceIntegrationTests*)\|(AgentTaskOverdueDeadlineTests*)\|(AgentTaskDeadSessionReconciliationTests*)/*` | V-2, R-1 | all listed, 0 failed | 135 | 12 |
+| CP-2 | S1 | CP-1 | task-service-fail-paths | `/*/*/(AgentTaskServiceIntegrationTests*)\|(AgentTaskDeadSessionReconciliationTests*)/*` | V-2, R-1 | Combined with CP-2-taskparking, all listed, 0 failed | 135 | 12 |
+| CP-2-taskparking | S1 | `tests/Antiphon.Server.TaskParking.Tests -> bin-c0691-taskparking-cp-2/` | task-service-fail-paths-taskparking | `/*/*/AgentTaskOverdueDeadlineTests*/*` | V-2, R-1 | Run all selected cases. Apply the combined expectation in CP-2. | 36 | 12 |
 | CP-3 | S2 | CP-1 | pool-sweep | `/*/*/(AgentTaskPoolTests*)\|(AgentTaskSettlementRaceTests*)\|(CodexDelegateDispatchTests*)\|(GrokDelegateDispatchTests*)/*` | V-3, R-1 | all listed, 0 failed | 85 | 10 |
 | CP-4 | S3 | CP-1 | stopping-retry | `/*/*/(SessionReconciliationServiceTests*)\|(AgentSessionServiceIntegrationTests*)\|(PhoneHomeDeferredKillTests*)\|(PhoneHomeReconciliationTests*)\|(AgentSessionRuntimeTests*)/*` | V-4, R-1 | all listed, 0 failed | 98 | 9 |
 | CP-5 | S4 | CP-1 | agent-delete | `/*/*/AgentServiceIntegrationTests/*` | V-5, R-1 | all listed, 0 failed | 50 | 4 |

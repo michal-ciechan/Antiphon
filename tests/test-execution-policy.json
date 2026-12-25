@@ -76,6 +76,7 @@
     "server-expectations",
     "server-post-land-mutation",
     "server-standing-sessions",
+    "server-task-parking",
     "operator-cli",
     "desktop",
     "server-stack"
@@ -157,6 +158,7 @@
         "server-expectations",
         "server-post-land-mutation",
         "server-standing-sessions",
+        "server-task-parking",
         "operator-cli",
         "desktop",
         "server-stack"
@@ -243,6 +245,7 @@
         "server-expectations",
         "server-post-land-mutation",
         "server-standing-sessions",
+        "server-task-parking",
         "operator-cli",
         "desktop",
         "server-stack"
@@ -2490,6 +2493,7 @@
     "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj",
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
+    "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
     "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj",
     "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj",
     "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj"
@@ -3061,6 +3065,13 @@
       "name": "Antiphon.Server.StandingSessions.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.StandingSessions.Tests",
+      "mode": "unattended"
+    },
+    "server-task-parking": {
+      "project": "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+      "name": "Antiphon.Server.TaskParking.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.TaskParking.Tests",
       "mode": "unattended"
     },
     "operator-cli": {
@@ -3678,6 +3689,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
       "reason": "Smaller builds step 5ba gives the tests of standing sessions and specialist seats their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+      "reason": "Smaller builds step 5bb gives the tests of blocked task parking and task ceilings their own nightly and rc suite."
     },
     {
       "role": "primary",
