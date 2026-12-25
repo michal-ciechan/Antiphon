@@ -2298,7 +2298,7 @@
     },
     {
       "path": "global.json",
-      "classes": 53,
+      "classes": 54,
       "reason": "allowlist"
     },
     {
@@ -66734,6 +66734,12 @@
         "QualificationRestartTests",
         "RcFullWatchdogTests",
         "ReleaseGateE2EEvidenceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyClientCheckout.cs",
+      "classes": [
+        "RcManifestIntegrationTests"
       ]
     },
     {
