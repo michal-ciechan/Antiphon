@@ -25,23 +25,20 @@ public static class ClaudeStartupReadiness
     /// dialog the probe could not get past), each capped, so the failure names what was showing
     /// without a diagnostic build and without copying a secret (D-2): every unbroken run of 16 or
     /// more characters is redacted, and when a full-width row ends in a run (a token the terminal
-    /// may have cut), that run and the run that starts the next row are redacted too. A box border
-    /// is not text: width and fullness are measured without a row's right border (CARD-2735).
+    /// may have cut), that run and the run that starts the next row are redacted too.
     /// </summary>
     internal static string ScreenHead(string? screen)
     {
         static string Redact(Match m) => $"<redacted {m.Length} chars>";
         var lines = (screen ?? "").ReplaceLineEndings("\n").Split('\n').Select(r => r.TrimEnd()).ToArray();
-        // A box's right border is not text: every boxed row reaches it, so width and fullness are
-        // measured without it (CARD-2735), or every boxed row would lose its last and first word.
-        var width = lines.Max(l => l.TrimEnd('│', '┃', '║').TrimEnd().Length);
+        var width = lines.Max(l => l.Length);
         var rows = new List<string>();
         var cut = false;
         foreach (var line in lines)
         {
             var row = Regex.Replace(line.Trim(' ', '\t', '│', '┃', '║'), "[─━═]{2,}", "─").Trim();
             var continues = cut;
-            cut = line.TrimEnd('│', '┃', '║').TrimEnd().Length == width && Regex.IsMatch(row, @"\S*[\p{L}\p{N}]\S*$");
+            cut = line.Length == width && Regex.IsMatch(row, @"\S*[\p{L}\p{N}]\S*$");
             if (row.Length == 0 || row == "─") continue;
             if (continues) row = Regex.Replace(row, @"^\S+", Redact);
             if (cut) row = Regex.Replace(row, @"\S+$", Redact);
