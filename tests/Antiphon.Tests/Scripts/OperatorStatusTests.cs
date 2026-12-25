@@ -100,7 +100,7 @@ public sealed class OperatorStatusTests
         state["coverageScope"] = "Full";
         state["platform"] = "linux";
         File.WriteAllText(statePath, state.ToJsonString());
-        const string reason = "rc historical ETA requires a sequential Windows Full run.";
+        const string reason = "rc historical ETA requires a sequential Windows Full or Impact run.";
         var (_, report) = world.Run();
         report["rc"]!["eta"]!["projectedRemainingSeconds"].ShouldBeNull();
         report["errors"]!.AsArray().Select(error => (string?)error).ShouldContain(reason);
@@ -124,6 +124,39 @@ public sealed class OperatorStatusTests
         }, host, files).ShouldBe(0);
         output.ToString().ShouldContain("ETA-ERROR " + reason);
         output.ToString().ShouldNotContain("pointSeconds=");
+    }
+
+    [Test]
+    public void A_windows_impact_run_has_the_same_eta_in_status_cli_and_watcher()
+    {
+        using var world = new Fixture();
+        world.CompletePrevious();
+        world.Trx(world.Live, "suite-a", 30);
+        var statePath = Path.Combine(world.State, "last-run.json");
+        var state = JsonNode.Parse(File.ReadAllText(statePath))!.AsObject();
+        // What nightly-run records at the launch of an Impact run.
+        state["coverageScope"] = "Impact";
+        state["platform"] = "windows";
+        File.WriteAllText(statePath, state.ToJsonString());
+
+        var (_, report) = world.Run();
+        var eta = report["rc"]!["eta"]!;
+        ((string)eta["projectedFinishUtc"]!).ShouldBe("2026-11-26T12:01:01.4290000+00:00");
+        ((int)eta["timingSources"]!.AsArray().ShouldHaveSingleItem()!["chunks"]!).ShouldBe(4);
+
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var host = QualificationEtaTests.Host(output, error, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Now));
+        QualificationEta.Run(QualificationEtaOptions.Parse(["--timing-root", world.Timing]), host, new FileSystem()).ShouldBe(0, error.ToString());
+        WatchQual.Run(new WatchQualOptions
+        {
+            LogDir = world.Live,
+            TimingRoot = world.Timing,
+            StateFile = Path.Combine(world.State, "watch-seen.txt"),
+            Heartbeat = world.Heartbeat,
+            Once = true,
+        }, host, new FileSystem()).ShouldBe(0);
+        output.ToString().Split(Environment.NewLine).Count(line => line.StartsWith("ETA ") && line.Contains("p50=2026-11-26T12:01:01.429Z")).ShouldBe(2);
     }
 
     [Test]
@@ -238,6 +271,7 @@ public sealed class OperatorStatusTests
         "status", "previousRunLogDir", "ratio", "matchedFinished", "knownRemaining", "unknownRemaining", "unknownRemainingChunks",
         "finishedWithoutBaseline", "baselineRemainingSeconds", "projectedRemainingSeconds", "projectedFinishUtc", "lowerBound",
         "p95FinishUtc", "confidence", "observedStartupSeconds", "startupOverheadNote", "biggestRemaining",
+        "secondsBetweenChunks", "timingSources",
     ];
 
     [Test]

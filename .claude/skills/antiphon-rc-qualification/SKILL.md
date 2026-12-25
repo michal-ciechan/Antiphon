@@ -75,7 +75,8 @@ These directions override the cited standing rules in
    `FAILURES` per completed TRX, parse errors, suspected hangs, stale/missing heartbeats
    and run completion; with `--timing-root` each poll also prints the read-only `ETA`
    line (`scripts\antiphon.cmd qualification-eta --timing-root '<timing-root>'` prints it
-   once). Read each task's full report after an event; a watcher line
+   once). Every progress message to the operator, the hourly one included, gives the ETA
+   from a fresh call and what it moved from. Never repeat the launch estimate. Read each task's full report after an event; a watcher line
    is a prompt to investigate, not a verdict. Heartbeat stalls are a detection and
    decision state, never automatic stop authority. `watch-master` observes the
    remote master ref with `git ls-remote`, without fetching or changing a checkout.

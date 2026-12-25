@@ -39,9 +39,13 @@ attention feed a shorter one), inside one overall budget; a read that misses it 
 `UNVERIFIED` line, never a stall. Unknown remaining chunks make the ETA a lower
 bound (`lowerBound`, an `UNVERIFIED` line naming them). The previous run is the
 newest earlier attempt with terminal evidence for each entry in its
-`dispatch-schedule.json`. Native chunks use complete TRXs. The `client/all` and
-`scripts/all` chunks use terminal timing sidecars. The estimate prices native TRX
-durations and treats any unpriced unfinished chunks as unknown work.
+`dispatch-schedule.json`. Chunks it cannot price are priced from other earlier runs, by
+the classes they hold (`timingSources` counts the chunks per run). Native chunks use
+complete TRXs. The `client/all` and `scripts/all` chunks use terminal timing sidecars.
+`secondsBetweenChunks` is this run's own mean and is included. Any chunk still
+unpriced is unknown work.
+Give the ETA from this call in every update, with what it moved from; never repeat
+the launch estimate.
 
 `--json` always carries every key below, `null` when the fact is unknown:
 - top level: `observedAtUtc`, `projectId`, `runner`, `counts`, `pipeline`,
@@ -57,7 +61,8 @@ durations and treats any unpriced unfinished chunks as unknown work.
   `finishedWithoutBaseline`, `baselineRemainingSeconds`,
   `projectedRemainingSeconds`, `projectedFinishUtc`, `lowerBound`,
   `p95FinishUtc`, `confidence`,
-  `observedStartupSeconds`, `startupOverheadNote`, `biggestRemaining`.
+  `observedStartupSeconds`, `startupOverheadNote`, `biggestRemaining`,
+  `secondsBetweenChunks`, `timingSources`.
 
 Use a task's parsed next-stage and handoff fields. A task absent from the
 snapshot can still matter to an earlier update. Consult its status if needed.

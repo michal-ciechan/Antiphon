@@ -46,14 +46,17 @@ namespace Antiphon.Nightly
         int Outstanding, int Running, int Completed, string[] UnknownRemaining,
         (string Chunk, double Seconds)[] KnownRemaining, int FinishedWithoutBaseline, int MatchedFinished,
         string PreviousRunLogDir, double Ratio, double BaselineSeconds, double? PointSeconds, DateTimeOffset? P50Utc,
-        DateTimeOffset? P95Utc, string Confidence)
+        DateTimeOffset? P95Utc, string Confidence, double? SecondsBetweenChunks, IReadOnlyDictionary<string, int> TimingSources)
     {
+        internal string OverheadNote => SecondsBetweenChunks == null ? OperatorStatusShape.OverheadNote
+            : FormattableString.Invariant($"Includes {SecondsBetweenChunks:0.#} s between chunks, the mean of this run so far.");
+
         internal bool LowerBound => UnknownRemaining.Length > 0;
 
         internal void Write(TextWriter output)
         {
             var point = PointSeconds?.ToString("0.###", CultureInfo.InvariantCulture) ?? "unavailable";
-            var assumption = PointSeconds.HasValue ? " " + OperatorStatusShape.OverheadNote : "";
+            var assumption = PointSeconds.HasValue ? " " + OverheadNote : "";
             output.WriteLine(FormattableString.Invariant(
                 $"ETA outstanding={Outstanding} running={Running} completed={Completed} unpriced={UnknownRemaining.Length} pointSeconds={point} p50={FormatUtc(P50Utc)} p95={FormatUtc(P95Utc)} confidence={Confidence} lowerBound={(LowerBound ? "true" : "false")}{assumption}"));
         }
@@ -73,7 +76,8 @@ namespace Antiphon.Nightly
             return 1;
         }
 
-        internal static bool TryWrite(QualificationEtaOptions options, NightlyHost host, IFileSystem files, out string error)
+        internal static bool TryWrite(QualificationEtaOptions options, NightlyHost host, IFileSystem files, out string error,
+            QualificationHistory history = null)
         {
             ArgumentNullException.ThrowIfNull(options);
             ArgumentNullException.ThrowIfNull(host);
@@ -87,7 +91,8 @@ namespace Antiphon.Nightly
                 {
                     var observed = OperatorTrxStatus.Read(files, input.LogDir, input.Schedule, input.Active,
                         (options.NowUtc ?? host.UtcNow).ToUniversalTime(), null, completed: false, state: null,
-                        options.PreviousRunLogDir, issues, reportFailures: false);
+                        options.PreviousRunLogDir, issues, reportFailures: false,
+                        timingRoot: options.TimingRoot, history: history);
                     if (observed?.Eta != null)
                     {
                         observed.Eta.Write(host.Out);

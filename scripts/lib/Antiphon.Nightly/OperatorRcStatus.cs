@@ -146,7 +146,7 @@ namespace Antiphon.Nightly
                 if (!string.IsNullOrEmpty(logDir))
                     OperatorTrxStatus.PopulateReport(report, OperatorTrxStatus.Read(files, logDir, schedule,
                         report["activeChunk"] as JsonObject, now, started, completed.HasValue, state,
-                        options.RcPreviousRunLogDir, errors, reportFailures: true));
+                        options.RcPreviousRunLogDir, errors, reportFailures: true, timingRoot: timingRoot));
 
                 if (string.IsNullOrEmpty(heartbeatPath))
                     errors.Add("rc supervisor heartbeat path unavailable.");
@@ -161,17 +161,18 @@ namespace Antiphon.Nightly
             return report;
         }
 
+        // Windows runs its chunks one at a time, in a Full and in an Impact run. Elsewhere they overlap.
         internal static bool IsEtaEligible(IFileSystem files, string logDir, JsonObject schedule, JsonObject state, List<string> errors)
         {
-            static bool SupportsSequentialFull(JsonObject record)
+            static bool RunsInSequence(JsonObject record)
             {
                 var scope = Text(record, "coverageScope");
                 var platform = Text(record, "platform");
-                return (scope == null || scope == "Full") &&
+                return scope is null or "Full" or "Impact" &&
                     (platform == null || platform.Equals("windows", StringComparison.OrdinalIgnoreCase));
             }
 
-            if (!SupportsSequentialFull(schedule) || !SupportsSequentialFull(state)) return false;
+            if (!RunsInSequence(schedule) || !RunsInSequence(state)) return false;
             if (state != null) return true;
 
             // CLI and watcher have no explicit state directory. Bind release records by full run ID and log path.
@@ -180,13 +181,13 @@ namespace Antiphon.Nightly
             if (root == null || runId == null) return true;
             var states = RcStates(files, root, errors)
                 .Where(item => MatchesRun(files, item.State, runId, logDir)).ToArray();
-            if (states.Length > 0) return states.All(item => SupportsSequentialFull(item.State));
+            if (states.Length > 0) return states.All(item => RunsInSequence(item.State));
 
             var heartbeat = FindHeartbeat(files, root, null, runId, errors);
             if (heartbeat == null) return true;
             var taskDir = files.Path.GetDirectoryName(heartbeat);
             var copy = ReadRecord(files, files.Path.Combine(taskDir, "own-last-run.json"), errors, required: false);
-            return !MatchesRun(files, copy, runId, logDir) || SupportsSequentialFull(copy);
+            return !MatchesRun(files, copy, runId, logDir) || RunsInSequence(copy);
         }
 
         private static IEnumerable<(string Dir, JsonObject State)> RcStates(IFileSystem files, string root, List<string> errors) =>
