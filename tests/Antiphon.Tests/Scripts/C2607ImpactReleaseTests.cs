@@ -20,7 +20,7 @@ public sealed class ImpactHistory : IDisposable
 
     internal readonly Dictionary<string, string> Files;
     internal readonly PinnedBlob Blob;
-    internal readonly string Direct, Whole, WindowsDirect;
+    internal readonly string Direct, Whole, WindowsDirect, Elsewhere;
 
     public ImpactHistory()
     {
@@ -32,7 +32,7 @@ public sealed class ImpactHistory : IDisposable
         Repo.Put("tests/impacted-classes.json", """
             {"schema":1,"kinds":[
               {"id":"hit","globs":["change.txt","windows-restart.txt"],"classes":["HTests","PhantomTests","TimingProbeTests"]},
-              {"id":"elsewhere","globs":["elsewhere.txt"],"classes":["HTests","markdownpdfTests"]},
+              {"id":"elsewhere","globs":["elsewhere.txt"],"classes":["KTests","markdownpdfTests"]},
               {"id":"first","globs":["direct.txt","windows-direct.txt"],"classes":["KTests"]},
               {"id":"excluded","globs":["windows-direct.txt","windows-restart.txt"],"classes":["C1981LeaseTempDriverTests","Card0168InteractiveProbeTests"]}]}
             """);
@@ -79,6 +79,7 @@ public sealed class ImpactHistory : IDisposable
         }
         Direct = Select("direct.txt");
         WindowsDirect = Select("windows-direct.txt");
+        Elsewhere = Select("elsewhere.txt");
         Whole = Select("Directory.Build.props");
     }
 
@@ -358,8 +359,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             },
             h =>
             {
-                // The selector books it under Antiphon.Tests, so no run of that selection dispatches its real suite.
-                using var elsewhere = new World(h, elsewhere: true);
+                // The selector books it under Antiphon.Tests, so a first cut never dispatches its real suite.
+                using var elsewhere = new World(h, direct: true, elsewhere: true);
                 elsewhere.Settle().CreditKind.ShouldBeEmpty("another project's class");
                 elsewhere.Reason.ShouldBe("impact-selected-class", "its suite did not run");
             },
@@ -1032,7 +1033,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             if (direct)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Selection)!);
-                File.WriteAllText(Selection, whole ? h.Whole : windowsExclusions ? h.WindowsDirect : h.Direct);
+                File.WriteAllText(Selection, whole ? h.Whole : windowsExclusions ? h.WindowsDirect : elsewhere ? h.Elsewhere : h.Direct);
                 return;
             }
             var timing = Path.Combine(Night.Logs, "timing-" + Source);
@@ -1482,8 +1483,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             if (args[0] == "status") return new(0, Status);
             if (args[0] == "merge-base") return new(NonAncestor ? 1 : 0, "");
             if (args[0] == "diff") return new(0, args[1] != "--name-only" ? "" : args[2].StartsWith(_history.A)
-                ? !_direct || _whole ? "Directory.Build.props" : _windowsExclusions ? "windows-direct.txt" : "direct.txt"
-                : _windowsExclusions ? "windows-restart.txt" : _elsewhere ? "elsewhere.txt" : "change.txt");
+                ? !_direct || _whole ? "Directory.Build.props" : _windowsExclusions ? "windows-direct.txt" : _elsewhere ? "elsewhere.txt" : "direct.txt"
+                : _windowsExclusions ? "windows-restart.txt" : "change.txt");
             if (args[0] == "ls-remote" && args[^1] == "refs/heads/" + Line && HeadAnswer != null) return new(HeadAnswer == "error" ? 1 : 0, HeadAnswer);
             var answer = Remote.Run(directory, args);
             if (args[0] == "ls-remote" && args[^1].StartsWith("refs/tags/") && answer.Output.Length > 0)
