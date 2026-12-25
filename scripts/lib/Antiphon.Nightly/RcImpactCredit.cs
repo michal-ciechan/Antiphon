@@ -530,6 +530,11 @@ internal sealed class RcImpactCredit
         Require(!current || r.Elsewhere.Count == 0, RcImpactSelectedClass.Refusal);
     }
 
+    // The platform's TRX writer spells each UTF-16 unit that XML cannot hold as \uXXXX; the diagnostic keeps it raw.
+    private static string TrxText(string display) => string.Concat(display.Select(c =>
+        c is '\t' or '\n' or '\r' or >= ' ' and <= '\uD7FF' or >= '\uE000' and <= '\uFFFD' ? c.ToString()
+            : "\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture)));
+
     private void Dispatch(Run r, bool current)
     {
         var schedule = r.Schedule = Read(r.Log, "dispatch-schedule.json", "impact-schedule-missing");
@@ -647,7 +652,7 @@ internal sealed class RcImpactCredit
             var cls = NightlyCensus.BareClassIdentity(Value(node, "ClassName"));
             var method = Value(node, "Method");
             Require(cls == NightlyCensus.BareClassIdentity(Value(expected, "ClassName")) && method == Value(expected, "Method"), "impact-terminal-identity");
-            var display = Value(node, "DisplayName");
+            var display = TrxText(Value(node, "DisplayName"));
             Require(!string.IsNullOrWhiteSpace(display), "impact-terminal-case");
             outcomes.Add((cls + "." + method, display, NightlyClassNames.NormalizedOutcome(Value(node, "Outcome"))));
         }
