@@ -40,7 +40,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
     public async Task Settlement_publishes_unpushed_mirror_through_operation_32_and_runner_dispatcher()
     {
         await using var rolling = await RollingWorld.StartAsync();
-        await using var git = await RunnerSettlementSyncTests.SyncWorld.CreateAsync();
+        await using var git = await RunnerSyncKit.SyncWorld.CreateAsync();
         var mirror = await CreatePublishMirrorAsync(git);
         File.WriteAllText(Path.Combine(mirror, "publish.txt"), "runner work");
         await git.RunAsync(mirror, "add", "publish.txt");
@@ -76,7 +76,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
     public async Task Runner_without_publish_feature_never_receives_operation_32()
     {
         await using var rolling = await RollingWorld.StartAsync(new RollingOptions { PeerBWorkspacePublish = false });
-        await using var git = await RunnerSettlementSyncTests.SyncWorld.CreateAsync();
+        await using var git = await RunnerSyncKit.SyncWorld.CreateAsync();
         var mirror = await CreatePublishMirrorAsync(git);
         File.WriteAllText(Path.Combine(mirror, "unpublished.txt"), "runner work");
         await git.RunAsync(mirror, "add", "unpublished.txt");
@@ -91,7 +91,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         (await git.HeadAsync()).ShouldBe(git.Baseline);
     }
 
-    private static async Task<string> CreatePublishMirrorAsync(RunnerSettlementSyncTests.SyncWorld git)
+    private static async Task<string> CreatePublishMirrorAsync(RunnerSyncKit.SyncWorld git)
     {
         await git.EnsureRunnerAsync();
         await git.RunAsync(git.Runner, "checkout", "-b", "runner-repository", "origin/master");
@@ -101,7 +101,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         return mirror;
     }
 
-    private static PhoneHomeCommandDispatcher PublishDispatcher(RunnerSettlementSyncTests.SyncWorld git) =>
+    private static PhoneHomeCommandDispatcher PublishDispatcher(RunnerSyncKit.SyncWorld git) =>
         new(new PublishRuntime(), new PhoneHomeSettings
         {
             AllowedCwd = git.Root,
@@ -111,7 +111,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         });
 
     private static RemoteWorkspaceService PublishSync(
-        RunnerSettlementSyncTests.SyncWorld git, ISessionRunnerDirectory directory) =>
+        RunnerSyncKit.SyncWorld git, ISessionRunnerDirectory directory) =>
         new(directory, git.Git, NullLogger<RemoteWorkspaceService>.Instance, git.Git, git.Leases,
             mirrorPublisher: new PhoneHomeRunnerMirrorPublisher(directory));
 

@@ -705,7 +705,7 @@ public sealed class RunnerTaskSettlementTests
         var s = await world.Git.RunnerPushAsync("work.txt", "work retained on the owned branch");
         await world.SeedReportAsync(RunnerSettlementWorld.Report(body));
         var budget = TimeSpan.FromSeconds(new DelegationSettings().RunnerSyncBudgetSeconds);
-        using var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard);
+        using var guard = new CancellationTokenSource(RunnerSyncKit.SliceReturnGuard);
         var ct = guard.Token;
         await using var holder = new NpgsqlConnection(world.Schema.ConnectionString);
         await holder.OpenAsync(ct);
@@ -881,7 +881,7 @@ public sealed class RunnerTaskSettlementTests
         var body = (embeddedToken ? $"Earlier report:\n{token}\n" : "") + ReviewReport(world, subject, s);
         var report = body + token;
         await world.SeedReportAsync(report);
-        using (var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard))
+        using (var guard = new CancellationTokenSource(RunnerSyncKit.SliceReturnGuard))
             await ExpireAdmissionAsync(world, probe, guard.Token);
 
         world.Task.Status.ShouldBe(AgentTaskStatus.Blocked, "repair-status");
@@ -1012,13 +1012,13 @@ public sealed class RunnerTaskSettlementTests
             git.AddCommit(rewrittenTip);
             git.AddCommit(world.Git.Baseline, rewrite == RemoteSettlementSyncReasons.Rewound ? [rewrittenTip] : []);
             services.AddScoped<IRemoteSettlementSync>(sp => new RemoteWorkspaceService(
-                new RunnerSettlementSyncTests.UnusedDirectory(), world.Git.Git, NullLogger<RemoteWorkspaceService>.Instance,
+                new RunnerSyncKit.UnusedDirectory(), world.Git.Git, NullLogger<RemoteWorkspaceService>.Instance,
                 git, world.Git.Leases, sp.GetRequiredService<IWorkspaceReservationJournal>(),
                 workspaceContexts: sp.GetRequiredService<TaskWorkspaceContextResolver>()) { Clock = world.SyncClock! });
         };
         await world.RestartServicesAsync();
         await world.SeedReportAsync(RunnerSettlementWorld.Report(body));
-        using var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard);
+        using var guard = new CancellationTokenSource(RunnerSyncKit.SliceReturnGuard);
         var ct = guard.Token;
         await ExpireAdmissionAsync(world, probe, ct);
 
@@ -1293,7 +1293,7 @@ public sealed class RunnerTaskSettlementTests
             (await System.Threading.Tasks.Task.WhenAny(busy, sweep)).ShouldBe(busy,
                 row + ": the sweep must re-hand the runner report into the busy lease");
             world.SyncClock!.Advance(wait);
-            await sweep.WaitAsync(RunnerSettlementSyncTests.SliceReturnGuard);
+            await sweep.WaitAsync(RunnerSyncKit.SliceReturnGuard);
         }
 
         async System.Threading.Tasks.Task StillOpenAsync(string row)

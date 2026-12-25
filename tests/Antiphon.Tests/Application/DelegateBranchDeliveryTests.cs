@@ -44,7 +44,7 @@ public sealed class DelegateBranchDeliveryTests
     [Timeout(180_000)]
     public async Task C1558_WireRegistersReportedPlatform(string? reportedPlatform, CancellationToken ct)
     {
-        await using var world = await RunnerSettlementSyncTests.SyncWorld.CreateAsync();
+        await using var world = await RunnerSyncKit.SyncWorld.CreateAsync();
         await using var wire = await Wire.CreateAsync(world, false, ct, reportedPlatform);
         var expected = reportedPlatform ?? (OperatingSystem.IsWindows() ? "windows" : "linux");
         wire.Surface.Capabilities().Platform.ShouldBe(expected);
@@ -76,7 +76,7 @@ public sealed class DelegateBranchDeliveryTests
         // Each case builds its own world, schema and wire, so the two run side by side.
         await Worlds.InParallelAsync(new[] { false, true }, o => $"old={o}", ct, async old =>
         {
-            await using var world = await RunnerSettlementSyncTests.SyncWorld.CreateAsync();
+            await using var world = await RunnerSyncKit.SyncWorld.CreateAsync();
             await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             await using var wire = await Wire.CreateAsync(world, old, ct);
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -112,7 +112,7 @@ public sealed class DelegateBranchDeliveryTests
             c => $"modern={c.modern}/busy={c.busy}", ct, async c =>
         {
             var (modern, busy) = c;
-            await using var world = await RunnerSettlementSyncTests.SyncWorld.CreateAsync(cardBranch: modern);
+            await using var world = await RunnerSyncKit.SyncWorld.CreateAsync(cardBranch: modern);
             await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             await using var wire = await Wire.CreateAsync(world, false, ct);
             world.Task.RunnerId = wire.Host.AllowedRunnerId; world.Task.Attempt = 1;
@@ -172,7 +172,7 @@ public sealed class DelegateBranchDeliveryTests
             c => $"modern={c.modern}/cut={c.cut}", ct, async c =>
         {
             var (modern, cut) = c;
-            await using var world = await RunnerSettlementSyncTests.SyncWorld.CreateAsync(cardBranch: modern);
+            await using var world = await RunnerSyncKit.SyncWorld.CreateAsync(cardBranch: modern);
             await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             await using var wire = await Wire.CreateAsync(world, false, ct);
             world.Task.RunnerId = wire.Host.AllowedRunnerId; world.Task.Attempt = 1;
@@ -321,7 +321,7 @@ public sealed class DelegateBranchDeliveryTests
         finally { wire.Surface.Release.TrySetResult(); await occupying; await pending; }
     }
 
-    private static async Task PrepareAsync(RunnerSettlementSyncTests.SyncWorld world, Wire wire, IsolatedTestSchema schema, Guid taskId, CancellationToken ct)
+    private static async Task PrepareAsync(RunnerSyncKit.SyncWorld world, Wire wire, IsolatedTestSchema schema, Guid taskId, CancellationToken ct)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(schema.ConnectionString));
@@ -395,7 +395,7 @@ public sealed class DelegateBranchDeliveryTests
         public int GitCalls;
         private Wire(string root, string repository, string allowed, string origin, Guid store, bool old, string? reportedPlatform = null)
         { _reportedPlatform = reportedPlatform; _root = root; _repository = repository; _allowed = allowed; _origin = origin; _store = store; _old = old; }
-        public static async Task<Wire> CreateAsync(RunnerSettlementSyncTests.SyncWorld world, bool old, CancellationToken ct, string? reportedPlatform = null)
+        public static async Task<Wire> CreateAsync(RunnerSyncKit.SyncWorld world, bool old, CancellationToken ct, string? reportedPlatform = null)
         {
             var repo = Path.Combine(world.Root, "recipient-repo");
             // The recipient's clone of origin with its identity, made in process (LibGit2Sharp) instead of three git
