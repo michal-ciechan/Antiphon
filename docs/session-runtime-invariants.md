@@ -1802,8 +1802,7 @@ when its last non-blank row is one of the parsed option labels (or a label's wra
 no wording of its own. Remnants include the parsed dialog's own title and labels. A failed
 composer probe (`ProbeFailed`) appends `; screen: <first 10 non-blank rows>`, each capped, to its
 detail; every unbroken run of 16 or more characters is redacted, and a run ending a full-width
-row also redacts the run that starts the next row (a wrapped secret). A box's right border is
-not text: width and fullness are measured without it, so a boxed dialog keeps its words (CARD-2735).
+row also redacts the run that starts the next row (a wrapped secret).
 
 **CARD-2735:** the composer probe token (`ComposerInputProbe.TokenFor`) is `zz` plus the session
 id's first eight hex digits, each mapped to one of sixteen lowercase letters that no agent CLI
