@@ -243,8 +243,8 @@ public sealed class ExpectedDurationSyncTests
             .Where(path => !Path.GetRelativePath(RepoRoot, path).Replace('\\', '/').Split('/').Any(segment =>
                 segment is "bin" or "obj" or "node_modules" or ".antiphon" or "TestOutput" || segment.StartsWith("bin-", StringComparison.Ordinal)))
             .ToArray();
-        // One walk in a long-lived host: read many at a time and keep nothing (CheckoutText).
-        var texts = CheckoutText.ReadAll(paths, keep: false);
+        // Read many at a time through the process-wide read-through cache (CheckoutText).
+        var texts = CheckoutText.ReadAll(paths);
         for (var index = 0; index < paths.Length; index++)
         {
             token.ThrowIfCancellationRequested();

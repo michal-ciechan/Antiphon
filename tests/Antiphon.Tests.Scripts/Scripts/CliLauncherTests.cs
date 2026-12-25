@@ -157,7 +157,8 @@ public sealed class CliLauncherTests
             "scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj", "scripts/lib/Antiphon.Scripts/Program.cs",
             "scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj", "scripts/lib/Antiphon.LiveLane/Antiphon.LiveLane.csproj",
             "scripts/lib/Antiphon.CliLauncher/Antiphon.CliLauncher.csproj", "scripts/lib/Antiphon.CliLauncher/CliGate.cs",
-            "src/Antiphon.IO.WriteBehind/Antiphon.IO.WriteBehind.csproj", "scripts/lib/CheckpointProcessRunner.cs",
+            "src/Antiphon.IO.WriteBehind/Antiphon.IO.WriteBehind.csproj", "src/Antiphon.IO.ReadThrough/Antiphon.IO.ReadThrough.csproj",
+            "scripts/lib/CheckpointProcessRunner.cs",
             "scripts/lib/BuildDriverEnvironment.cs", "scripts/lib/LeaseTempDirectory.cs", "Directory.Build.props", "Directory.Build.targets",
             "Directory.Build.rsp", "global.json", ".editorconfig", "tests/Shared/CheckpointRepeat.targets",
         })

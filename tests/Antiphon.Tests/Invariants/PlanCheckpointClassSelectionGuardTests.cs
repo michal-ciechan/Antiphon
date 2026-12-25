@@ -348,8 +348,8 @@ internal static partial class PlanCheckpointClassAudit
             ? Directory.EnumerateFiles(plansDirectory, "*.md", SearchOption.AllDirectories)
                 .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList()
             : [];
-        // Thousands of plans, read once: many at a time and kept by nobody (CheckoutText).
-        var planTexts = CheckoutText.ReadAll(planFiles.Select(plan => Path.Combine(root, plan)), keep: false);
+        // Thousands of plans: many at a time, through the process-wide read-through cache (CheckoutText).
+        var planTexts = CheckoutText.ReadAll(planFiles.Select(plan => Path.Combine(root, plan)));
         foreach (var (plan, planText) in planFiles.Zip(planTexts))
         {
             seenPlans.Add(plan);

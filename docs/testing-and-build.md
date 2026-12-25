@@ -1564,7 +1564,7 @@ Pins follow the latest-stable policy and are bumped deliberately, not frozen: li
 
 ### Test projects and the solution (CARD-2207)
 
-Every committed test project (`IsTestProject` true, the same census `tests/test-execution-policy.json` accounts for) is an `Antiphon.sln` member, or it has a reason in `tests/solution-test-project-exclusions.json`. `TestProjectSolutionMembershipTests` (Antiphon.Tests.Invariants) fails on any other one, and on a stale exclusion. A project outside the solution is never compiled by the rc Full build and shows as `not-built` in `land-graph-audit`. Solution membership is not a suite: a child project whose sources a primary suite already compiles (`Antiphon.IO.WriteBehind.Tests`, `Antiphon.TimeoutAudit.Tests`, compiled into Antiphon.Tests) is built by the solution and runs only through its consumer. A new primary test project still needs its suite and policy rows.
+Every committed test project (`IsTestProject` true, the same census `tests/test-execution-policy.json` accounts for) is an `Antiphon.sln` member, or it has a reason in `tests/solution-test-project-exclusions.json`. `TestProjectSolutionMembershipTests` (Antiphon.Tests.Invariants) fails on any other one, and on a stale exclusion. A project outside the solution is never compiled by the rc Full build and shows as `not-built` in `land-graph-audit`. Solution membership is not a suite: a child project whose sources a primary suite already compiles (`Antiphon.IO.WriteBehind.Tests`, `Antiphon.IO.ReadThrough.Tests`, `Antiphon.TimeoutAudit.Tests`, compiled into Antiphon.Tests) is built by the solution and runs only through its consumer. A new primary test project still needs its suite and policy rows.
 
 ### Host stats (CARD-0718)
 
@@ -1635,8 +1635,8 @@ pass through untouched. Exit 9 with one stderr line (`antiphon-cli: ...`) means 
   nightly that holds its dll for hours keeps its folder, and the next build publishes beside it.
 - **Identity**: SHA-256 over the build recipe, the OS and every build input's name and bytes. The inputs are read from
   the disk, tracked, dirty and untracked alike:
-  - the project graph from `Antiphon.Scripts.csproj` (Antiphon.Nightly, Antiphon.LiveLane, Antiphon.CliLauncher and
-    `src/Antiphon.IO.WriteBehind`): every file in each project folder except the top-level `bin`, `obj`, `bin-*` and
+  - the project graph from `Antiphon.Scripts.csproj` (Antiphon.Nightly, Antiphon.LiveLane, Antiphon.CliLauncher,
+    `src/Antiphon.IO.WriteBehind` and `src/Antiphon.IO.ReadThrough`): every file in each project folder except the top-level `bin`, `obj`, `bin-*` and
     `workspace` and dot-folders;
   - the files the project and build files name (Compile links, imports);
   - `Directory.Build.*`, `Directory.Packages.props`, `global.json`, `NuGet.config`, `.editorconfig` and `.globalconfig` in

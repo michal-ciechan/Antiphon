@@ -2,7 +2,8 @@
 // untracked alike; git is not asked). Unit 59: the same rules list another product's inputs from its own entry project
 // (CliProduct; the checkpoint tool's tools/Antiphon.Checkpoints). The inputs are:
 //  - the project graph from scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj through every ProjectReference
-//    (Antiphon.Nightly, Antiphon.LiveLane, Antiphon.CliLauncher, src/Antiphon.IO.WriteBehind today): every file under
+//    (Antiphon.Nightly, Antiphon.LiveLane, Antiphon.CliLauncher, src/Antiphon.IO.WriteBehind and
+//    src/Antiphon.IO.ReadThrough today): every file under
 //    each project's folder, except what the SDK's default globs leave out there (the top-level bin, obj, bin-* and
 //    workspace folders, Directory.Build.props' DefaultItemExcludes, and any folder whose name starts with a dot);
 //  - every existing file a project or build file names in an Include or Project attribute (a Compile link such as
