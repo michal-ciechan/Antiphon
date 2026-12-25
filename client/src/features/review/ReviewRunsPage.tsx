@@ -283,8 +283,10 @@ export function ReviewRunsPage() {
       {/* GitHub #303: a reached automatic-review cap (or a warning), its reset time and the PRs it skipped. */}
       <CapBanner />
       <RunsTop
-        summary={all.data
-          ? [`${allRuns.length} ${showFinished ? 'reviews' : 'active'}`, allFinishedHidden > 0 && `${allFinishedHidden} finished hidden`, 'live']
+        // While the list for a new toggle loads, the previous list is a placeholder: its count and "finished hidden" are
+        // not this view's, so the line waits for the answer instead of saying "reviews" over the hidden count (GitHub #116).
+        summary={all.data && !all.isPlaceholderData
+          ? [`${allRuns.length} ${active ? 'active' : 'reviews'}`, allFinishedHidden > 0 && `${allFinishedHidden} finished hidden`, 'live']
             .filter(Boolean).join(' · ')
           : null}
         kpis={kpis.data}

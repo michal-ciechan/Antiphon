@@ -5,7 +5,7 @@ import type { RolePolicyDto, RolePolicyRowDto } from '../../api/rolePolicy'
 import type { RoutingPinDto } from '../../api/routingPins'
 import { ROLE_POLICY_FIXTURE } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
-import { renderWithProviders, screen, within } from '../../test/utils'
+import { MOUNT, renderWithProviders, screen, within } from '../../test/utils'
 import { RolePolicySection } from './RolePolicySection'
 
 function serveRolePolicy(dto: RolePolicyDto) {
@@ -73,7 +73,7 @@ describe('RolePolicySection', () => {
     serveRolePolicy({ ...ROLE_POLICY_FIXTURE, roles: [...ROLE_POLICY_FIXTURE.roles, futureRow] })
     renderWithProviders(<RolePolicySection />)
 
-    const mutation = await screen.findByTestId('role-policy-row-Mutation')
+    const mutation = await screen.findByTestId('role-policy-row-Mutation', {}, MOUNT)
     expect(screen.getAllByTestId(/^role-policy-row-/)).toHaveLength(15)
     expect(mutation).toHaveTextContent('ClaudeCode/Low (haiku)')
     expect(mutation).not.toHaveTextContent('Frontier')
@@ -104,7 +104,7 @@ describe('RolePolicySection', () => {
     })
     renderWithProviders(<RolePolicySection />)
 
-    const plan = await screen.findByTestId('role-policy-row-Plan')
+    const plan = await screen.findByTestId('role-policy-row-Plan', {}, MOUNT)
     expect(within(plan).getByText('Required Human pin')).toBeInTheDocument()
     expect(within(plan).getByText('1. Codex/Frontier (gpt-6-astra)')).toBeInTheDocument()
     expect(within(plan).getByText('held until 2026-10-14T00:00:00Z (manual)')).toBeInTheDocument()
@@ -114,6 +114,7 @@ describe('RolePolicySection', () => {
     expect((await screen.findByText(
       'Required Human pin → ClaudeCode/Frontier (fable), skipping held gpt-6-astra',
       { selector: '[data-testid="role-policy-next-worker-Plan"]' },
+      MOUNT,
     )).textContent).toBe(
       'Required Human pin → ClaudeCode/Frontier (fable), skipping held gpt-6-astra',
     )
@@ -152,7 +153,7 @@ describe('RolePolicySection', () => {
     )
     renderWithProviders(<RolePolicySection />)
 
-    const worker = await screen.findByText('Hard row → ClaudeCode/High (opus), skipping held gpt-6-astra')
+    const worker = await screen.findByText('Hard row → ClaudeCode/High (opus), skipping held gpt-6-astra', {}, MOUNT)
     expect(worker).toHaveAttribute('data-testid', 'role-policy-next-worker-Code')
     expect(screen.getByTestId('role-policy-next-orchestrator-Code').textContent).toBe('default → ClaudeCode/Frontier (fable); availability depends on the server')
     expect(screen.getByTestId('role-policy-next-worker-Docs').textContent).toBe('default → ClaudeCode/Medium (sonnet); availability depends on the server')

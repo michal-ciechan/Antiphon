@@ -382,7 +382,7 @@ public sealed partial class AgentTaskDispatcher
         // CARD-1478: queued, pre-claim. The task still waits for a fresh sample at or above the floor.
         DesktopMemory,
         WorkspaceAdmission,
-        // CARD-2140 S3a D-1: a direct slot task whose current attempt holds no unreleased lease.
+        // CARD-2140 S3a D-1, S3b-1: a direct slot task whose slot is released or whose release has been asked.
         DirectSlotRearm,
     }
 
@@ -1547,13 +1547,19 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task<(HoldKind Kind, string Detail)?> RemoteHoldForAsync(AgentTask task, CancellationToken ct)
     {
-        // CARD-2140 S3a D-1: the launch boundary for a direct slot. Only the attempt that leased the slot launches in
-        // it, and only while that lease is unreleased. A retry or Reply after settlement (a new attempt) is held: the
-        // release pass may have freed the slot for the next lease, or retired the path to the released marker.
-        if (WindowsSlotCheckout.IsDirectSlot(task) && (task.RemoteWorkspaceSlotReleasedAt is not null
-                || !await _store.HasWorkspaceSlotLeaseAsync(task.Id, WindowsSlotCheckout.DirectLeasePrefix(task), ct)))
+        // CARD-2140 S3a D-1, S3b-1 (d): the launch boundary for a direct slot. Any attempt of the task launches in its slot
+        // while the slot is unreleased and unclaimed (the runner still holds the lease for the task). Once the release pass
+        // has claimed it the runner may free it at any time, so a requeued attempt waits for the pass to return it to the
+        // pending sentinel, which then leases a new slot.
+        // Review 84f428f4 D-2: a requeue saved after the pass stamped the release owes the pass nothing, so the re-arm is made
+        // here from the database state; the next tick leases a new slot.
+        if (WindowsSlotCheckout.IsDirectSlot(task) && !WindowsSlotCheckout.DirectSlotHeld(task))
+        {
+            if (task.Status == AgentTaskStatus.Queued && task.RemoteWorkspaceSlotReleasedAt is not null)
+                await _store.WorkspaceSlots.RearmStampedAsync(task, WindowsSlotCheckout.Pending(task.Id), ct);
             return (HoldKind.DirectSlotRearm, DispatchHoldDetails.DirectSlotRearm(
                 task.RemoteWorkspaceSlotId!, task.RemoteWorkspaceSlotGeneration ?? 0, task.RemoteWorkspaceSlotReleasedAt is not null));
+        }
         // CARD-2140 S2: a direct slot preparation in flight holds like a runner mirror does.
         if (string.IsNullOrEmpty(task.RunnerId) && WindowsSlotCheckout.IsPending(task.WorktreePath)
             && _remotePrep is not null && _remotePrep.IsInFlight(task.Id, out var directSince))
@@ -8205,13 +8211,18 @@ public sealed partial class AgentTaskDispatcher
         var repo = await _progressGit.CanonicalDirectoryAsync(task.RepoPath, ct);
         var common = await _progressGit.CommonDirectoryAsync(repo, ct);
         var primaryRef = TaskCompletionProgressService.FullRef(task.WorktreeBranch);
-        var primarySha = await _progressGit.RevParseCommitAsync(task.WorktreePath, "HEAD", ct);
+        // CARD-2140 S3b-3: a direct slot task has no checkout before its slot is leased. Its baseline is the branch the
+        // admission minted in the repository, with no registered checkout; completion reads its pushed tip.
+        var directSlot = WindowsSlotCheckout.IsDirectPending(task);
+        var primarySha = directSlot
+            ? await _progressGit.RevParseCommitAsync(repo, primaryRef, ct)
+            : await _progressGit.RevParseCommitAsync(task.WorktreePath, "HEAD", ct);
         if (!primarySha.Succeeded || primarySha.Sha is null)
             return new(null, null, "repair_source_identity_unavailable");
 
         var primaryRemote = await ObserveRemoteForBaselineAsync(repo, primaryRef, task.Id, ct);
         var primary = new ProgressSourceBaseline(
-            repo, common, task.Id, task.WorktreePath, primaryRef, primarySha.Sha, primaryRemote);
+            repo, common, task.Id, directSlot ? null : task.WorktreePath, primaryRef, primarySha.Sha, primaryRemote);
 
         ProgressSourceBaseline? repair = null;
         string? warning = null;

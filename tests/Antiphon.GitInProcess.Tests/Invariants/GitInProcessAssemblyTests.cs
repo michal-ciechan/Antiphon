@@ -62,8 +62,10 @@ public sealed class GitInProcessAssemblyTests
             File.ReadAllText(file).ShouldContain(ns);
         }
 
-        CountTestAttributes(mirror).ShouldBe(
-            5 + 23 + 1 + 9 + 6 // Commands, differential, junction, working tree verdict and worktree list
+        // A floor, not an exact count: it guards that no test leaves the mirror, and adding a
+        // test must not break it (an exact pin went stale nine times in two days, task 464c5149).
+        CountTestAttributes(mirror).ShouldBeGreaterThanOrEqualTo(
+            6 + 23 + 1 + 9 + 6 // Commands, differential, junction, working tree verdict and worktree list
             + 11 + 6 + 3 + 3   // Inspection, fetch, push and worktree add
             + 6 + 4 + 3 + 3);  // Repository contract, tracked index reuse, probe console and this class
     }

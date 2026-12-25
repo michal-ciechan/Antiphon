@@ -104,17 +104,6 @@ public partial class GitWorkspaceService : IGitWorkspace
         return code == 0 && stdout.Trim() == "true";
     }
 
-    /// <summary>Distinguishes Git's explicit negative from a failed prerequisite inspection.</summary>
-    public async Task<RepositoryInspection> InspectRepositoryAsync(string workingDirectory, CancellationToken ct)
-    {
-        var (code, stdout, stderr) = await RunAsync(workingDirectory, ct, "rev-parse", "--is-inside-work-tree");
-        if (code == 0 && stdout.Trim() == "true") return RepositoryInspection.Worktree;
-        if (code == 0 && stdout.Trim() == "false") return RepositoryInspection.NotWorktree;
-        if (code == 128 && stderr.Trim() == "fatal: not a git repository (or any of the parent directories): .git")
-            return RepositoryInspection.NotWorktree;
-        return RepositoryInspection.Unavailable;
-    }
-
     /// <summary>The checkout root for a directory, or null when git cannot resolve one.</summary>
     public async Task<string?> GetRepoToplevelAsync(string workingDirectory, CancellationToken ct)
     {

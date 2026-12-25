@@ -209,7 +209,7 @@ public class ClaudeEffortDismissalReplayTests
 
         var text = screen.GetScreenText();
         ClaudeEffortPrompt.Parse(text)
-            .ShouldBe(new("Fable 5.1", "xhigh", "high", ClaudeEffortOption.Keep));
+            .ShouldBe(ClaudeEffortPromptTests.CapturedMenu);
         ClaudeEffortPrompt.HasRemnant(text).ShouldBeTrue("a live dialog is a remnant by definition");
         ShouldBeChunkInvariant(screen, dialog, mode);
     }

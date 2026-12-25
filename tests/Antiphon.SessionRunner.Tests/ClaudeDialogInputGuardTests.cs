@@ -366,6 +366,71 @@ public class ClaudeDialogInputGuardTests
         f.Child.Inputs.ShouldBe(["\x1b[B", "\r"], "every refused arrangement leaves zero bytes");
     }
 
+    // CARD-0453 D-1: the runner's key gate reads the same parsed effort dialog as the answerer.
+    // Claude Code 2.1.327's built-in copy ends on whichever option the served cancelFirst flag
+    // puts last, never on a "Switch " row; each key the adapter may send must pass here.
+    private const string EffortTitle = "Switch your default effort to high?\n\n";
+    private const string BuiltInKeep = "No, keep xhigh", BuiltInSwitch = "Yes, use high effort by default";
+
+    private static string BuiltInEffortScreen(bool cancelFirst, bool onKeep)
+    {
+        var keep = (onKeep ? "> " : "  ") + BuiltInKeep;
+        var change = (onKeep ? "  " : "> ") + BuiltInSwitch;
+        return EffortTitle + (cancelFirst ? keep + "\n" + change : change + "\n" + keep);
+    }
+
+    [Test, Arguments(true, true), Arguments(true, false), Arguments(false, true), Arguments(false, false)]
+    public async Task C0453_runner_gate_admits_the_built_in_effort_keys(bool cancelFirst, bool onKeep)
+    {
+        await using var f = new Fixture();
+        async Task<string> SendEffortAsync(string input, ClaudeDialogInputIntent intent)
+        {
+            var request = await f.RequestAsync(input);
+            return (await f.Runtime.SendConditionalInputAsync(f.Id, request with { DialogIntent = intent }, CancellationToken.None)).Outcome;
+        }
+        string Expect(bool allowed) => allowed ? ConditionalInputOutcomes.Written : ConditionalInputOutcomes.ModalBlocked;
+
+        var screen = BuiltInEffortScreen(cancelFirst, onKeep);
+        f.Session.RenderDialogScreenForTest(screen);
+        (await SendEffortAsync("\r", ClaudeDialogInputIntent.StartupEffortKeep)).ShouldBe(Expect(onKeep), screen);
+        (await SendEffortAsync("\r", ClaudeDialogInputIntent.StartupEffortSwitch)).ShouldBe(Expect(!onKeep), screen);
+        (await SendEffortAsync("j", ClaudeDialogInputIntent.StartupEffortKeep)).ShouldBe(Expect(!onKeep), screen);
+        (await SendEffortAsync("j", ClaudeDialogInputIntent.StartupEffortSwitch)).ShouldBe(Expect(onKeep), screen);
+        f.Child.Inputs.ShouldBe(["\r", "j"], screen);
+
+        // The CARD-0449 (Claude Code 2.1.263) wording keeps passing the same gate.
+        f.Session.RenderDialogScreenForTest("Use Fable 5.1 at high effort by default?\n\n"
+            + (onKeep ? "> Keep xhigh\n  Switch Fable 5.1 to high effort" : "  Keep xhigh\n> Switch Fable 5.1 to high effort"));
+        (await SendEffortAsync("\r", onKeep ? ClaudeDialogInputIntent.StartupEffortKeep : ClaudeDialogInputIntent.StartupEffortSwitch))
+            .ShouldBe(ConditionalInputOutcomes.Written);
+        f.Child.Inputs.ShouldBe(["\r", "j", "\r"]);
+    }
+
+    [Test, Arguments("one-option"), Arguments("cut-label"), Arguments("row-below"), Arguments("no-marker"),
+     Arguments("model-default"), Arguments("title-without-effort")]
+    public async Task C0453_runner_gate_refuses_effort_look_alikes_and_half_drawn_dialogs(string row)
+    {
+        await using var f = new Fixture();
+        var screen = row switch
+        {
+            "one-option" => EffortTitle + "> " + BuiltInKeep,
+            "cut-label" => EffortTitle + "> " + BuiltInKeep + "\n  Yes, use",
+            "row-below" => BuiltInEffortScreen(cancelFirst: true, onKeep: true) + "\n\n  Loading",
+            "no-marker" => EffortTitle + "  " + BuiltInKeep + "\n  " + BuiltInSwitch,
+            "model-default" => "Switch your default model to Fable 5.1?\n\n> No, keep Opus 5\n  Yes, use Fable 5.1 by default",
+            _ => "Change your defaults?\n\n> " + BuiltInKeep + "\n  " + BuiltInSwitch
+        };
+        f.Session.RenderDialogScreenForTest(screen);
+        foreach (var intent in new[] { ClaudeDialogInputIntent.StartupEffortKeep, ClaudeDialogInputIntent.StartupEffortSwitch })
+            foreach (var key in new[] { "\r", "j" })
+            {
+                var request = await f.RequestAsync(key);
+                (await f.Runtime.SendConditionalInputAsync(f.Id, request with { DialogIntent = intent }, CancellationToken.None))
+                    .Outcome.ShouldBe(ConditionalInputOutcomes.ModalBlocked, $"{intent} {key}: {screen}");
+            }
+        f.Child.Inputs.ShouldBeEmpty();
+    }
+
     private static string BypassScreen(bool onYes) =>
         new string('─', 100) + "\n"
         + "  WARNING: Claude Code running in Bypass Permissions mode\n\n"

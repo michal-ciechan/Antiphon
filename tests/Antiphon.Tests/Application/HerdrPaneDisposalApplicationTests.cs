@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -141,6 +142,7 @@ public sealed class HerdrPaneDisposalApplicationTests
             (await second.Agents.SingleAsync(a => a.Id == f.Agent.Id)).PersistentSessionId.ShouldBe(f.B.Id.ToString("D"));
         };
         using var response = await h.Http.PostAsJsonAsync("/api/herdr/pane-disposals", h.Runner.Request(p)); response.EnsureSuccessStatusCode();
+        h.Runner.Backend.Closes.ShouldBe(1); // the BeforeClose checks above ran
     }
     private static async Task HistoryAndRowless(bool rowless)
     {
@@ -153,6 +155,7 @@ public sealed class HerdrPaneDisposalApplicationTests
         await h.StartAsync(); h.Runner.Backend.Transform = o => o with { Claims = [new(id, "last-pane", "attached", false)] };
         var p = await h.Runner.Service.PreviewAsync(new(h.Runner.PaneId, id), default);
         using var response = await h.Http.PostAsJsonAsync("/api/herdr/pane-disposals", h.Runner.Request(p)); response.EnsureSuccessStatusCode();
+        h.Runner.Backend.Closes.ShouldBe(1); // the pane was disposed, so the unchanged rows below are evidence
         (await db.AgentSessions.CountAsync(s => s.Id == id)).ShouldBe(count);
         var after = await db.AgentSessions.AsNoTracking().Where(s => s.Id == id).ToArrayAsync();
         System.Text.Json.JsonSerializer.Serialize(after).ShouldBe(System.Text.Json.JsonSerializer.Serialize(initial));
@@ -165,12 +168,21 @@ public sealed class HerdrPaneDisposalApplicationTests
     [Test] [Arguments(false)] [Arguments(true)] public Task Disposes_detached_exited_and_rowless_targets(bool rowless) => HistoryAndRowless(rowless);
     [Test] public async Task C461_G111_Explicit_disposal_only()
     {
-        await using var f = new StandingRecoveryFixture(); await f.SeedAsync();
-        // Stop/tick run on the standing harness. The disposal fixture is only the dispatch counter;
-        // starting its unused HTTP/herdr stack waits on an unconnected named-pipe accept.
+        await using var f = new StandingRecoveryFixture(); await f.SeedAsync(); await using var db = f.Db();
         await using var h = new HerdrDisposalHttpFixture();
+        h.Ownership = new HerdrPaneDisposalOwnership(db, f.Harness.Provider.GetRequiredService<SessionMessageQueueService>(), f.Harness.LaunchQueue);
+        await h.StartAsync(); h.Runner.Backend.Transform = o => o with { Claims = [new(f.B.Id, "last-pane", "launched", false)] };
+        // CARD-0526: the standing harness's runner client dispatches disposal to the same counted runner.
+        f.Harness.Runner.HerdrDisposal = h.ServerApp.Services.GetRequiredService<ISessionRunnerClient>();
+        f.Harness.Runner.ExtraFeatures = [HerdrPaneDisposalCodes.BestEffortCapability];
         await f.Harness.Control.StopAsync(f.Agent.Id, default);
-        await f.IdleAsync(); h.Runner.Backend.Closes.ShouldBe(0);
-        await using var db = f.Db(); (await db.AgentSupervisionStates.SingleAsync(s => s.AgentId == f.Agent.Id)).Suspended.ShouldBeTrue();
+        await f.IdleAsync();
+        h.RunnerDisposalRequests.ShouldBe(0); h.Runner.Backend.Closes.ShouldBe(0);
+        (await db.AgentSupervisionStates.AsNoTracking().SingleAsync(s => s.AgentId == f.Agent.Id)).Suspended.ShouldBeTrue();
+        // Control: an explicit disposal through that same harness client reaches the runner and closes.
+        var explicitDisposal = new HerdrPaneDisposalService(f.Harness.Runner, h.Ownership);
+        var p = await explicitDisposal.PreviewAsync(new(h.Runner.PaneId, f.B.Id), default);
+        await explicitDisposal.ExecuteAsync(h.Runner.Request(p), default);
+        h.RunnerDisposalRequests.ShouldBeGreaterThan(0); h.Runner.Backend.Closes.ShouldBe(1);
     }
 }

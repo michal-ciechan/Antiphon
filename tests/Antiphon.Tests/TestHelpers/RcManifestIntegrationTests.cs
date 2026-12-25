@@ -402,7 +402,7 @@ public sealed class RcManifestIntegrationTests
             };
             var exit = run.Run(new NightlyTestsOptions
             {
-                RepoRoot = C1514Support.RepoRoot(), LogRoot = log, TimingRoot = timing, Suites = suites, Profile = "nightly", Sha = Sha40,
+                RepoRoot = NightlyClientCheckout.Create(work), LogRoot = log, TimingRoot = timing, Suites = suites, Profile = "nightly", Sha = Sha40,
                 GitRef = "origin/master", RunId = "mp-" + name, Attempt = 1, Trigger = "manual", PolicyPath = policy, AllowSharedTree = true,
             }).ExitCode;
             ran = (exit, run.Output.ToString());

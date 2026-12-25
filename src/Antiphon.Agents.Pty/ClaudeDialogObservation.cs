@@ -62,7 +62,7 @@ public sealed record ClaudeDialogObservation(
         var bottomChoice = last.Trim('│', ' ', '❯', '>').StartsWith("2.", StringComparison.Ordinal)
             || last.All(c => char.IsWhiteSpace(c) || "╰╯─".Contains(c))
             || prompt.Kind == ClaudeBlockingPromptKind.EffortChoice
-                && last.Trim('│', ' ', '❯', '>').StartsWith("Switch ", StringComparison.OrdinalIgnoreCase);
+                && ClaudeEffortPrompt.Parse(screen) is { } effort && ClaudeEffortPrompt.EndsScreen(screen, effort);
         if (!bottomChoice && !footer.Contains("enterto") && !footer.Contains("escto")
             && !footer.Contains("spacetoselect")) return new(ClaudeDialogState.Unknown);
         return new(ClaudeDialogState.Blocked, prompt.Kind,

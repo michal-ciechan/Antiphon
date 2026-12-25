@@ -299,6 +299,8 @@ internal static class FailedFirstLoopCases
         policy["policyHash"] = NightlyPolicy.HashText(policy.ToJsonString());
         var policyFile = System.IO.Path.Combine(dir, "policy.json");
         File.WriteAllText(policyFile, policy.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+        // CARD-2728: the run installs its client in a checkout of its own, never the real checkout's client/node_modules.
+        var checkout = NightlyClientCheckout.Create(root);
         var seam = new LoopSeam(fx, variant, timing);
         var run = new SeamedNightlyRun
         {
@@ -307,7 +309,7 @@ internal static class FailedFirstLoopCases
         };
         var options = new NightlyTestsOptions
         {
-            RepoRoot = H.Repo, LogRoot = dir, TimingRoot = timing, RunId = "actual-run", Attempt = 1, Sha = new string('a', 40), GitRef = "origin/rc/2026-10-27",
+            RepoRoot = checkout, LogRoot = dir, TimingRoot = timing, RunId = "actual-run", Attempt = 1, Sha = new string('a', 40), GitRef = "origin/rc/2026-10-27",
             Profile = "rc", PolicyPath = policyFile, AllowSharedTree = true,
         };
         if (historyPath != null)
@@ -318,6 +320,8 @@ internal static class FailedFirstLoopCases
         var (result, _) = run.Run(options);
         var output = run.Output.ToString();
         if (result is null) throw new InvalidOperationException("the nightly tests run wrote no result (" + name + "):\n" + output);
+        if (!File.Exists(System.IO.Path.Combine(checkout, "client", "node_modules", ClientInstallReuse.StampName)))
+            throw new InvalidOperationException("the nightly tests run (" + name + ") did not install its client in its own checkout:\n" + output);
         var trace = seam.Trace;
         var summaryPath = System.IO.Path.Combine(dir, "summary.json");
         var prepared = fx.Suites.Select(s =>

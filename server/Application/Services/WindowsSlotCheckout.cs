@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
@@ -32,11 +33,35 @@ public static class WindowsSlotCheckout
         string.IsNullOrEmpty(task.RunnerId) && task.RemoteWorkspaceSlotId is not null;
 
     /// <summary>
-    /// CARD-2140 S3a D-1. The start of the <c>WorkspaceSlotLeased</c> event detail that records the task's current
-    /// attempt as the holder of its current direct slot and generation (the format <see cref="RemoteWorkspaceReadiness"/> writes).
+    /// CARD-2140 S3b-1 (b). Whether a direct task's canonical branch may still be behind its pushed work: its slot is unreleased
+    /// (the release pass moves the branch first), or it is pending and can still lease. Review 84f428f4 D-3: a finished task on
+    /// the pending sentinel never leases again, so its canonical branch is already its source.
     /// </summary>
-    public static string DirectLeasePrefix(AgentTask task) =>
-        $"slot {task.RemoteWorkspaceSlotId} generation {task.RemoteWorkspaceSlotGeneration ?? 0} task attempt {task.Attempt} on runner '{RunnerPlatformWire.DesktopId}' preparation ";
+    public static bool DirectBranchUnsettled(AgentTask task) =>
+        IsDirectSlot(task) && task.RemoteWorkspaceSlotReleasedAt is null
+        || IsDirectPending(task) && task.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled);
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (d). Whether a direct slot task may launch in its recorded slot: the slot is unreleased and no release
+    /// has been asked. The release pass claims a direct slot by clearing <see cref="AgentTask.RemoteWorktreePath"/> in a
+    /// conditional update before it sends the release, because after a release request the runner may free the slot by
+    /// itself. Until then the runner still holds the lease for this task, so any attempt of the task may run there.
+    /// </summary>
+    public static bool DirectSlotHeld(AgentTask task) =>
+        task.RemoteWorkspaceSlotReleasedAt is null && !string.IsNullOrEmpty(task.RemoteWorktreePath);
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (d). Returns a requeued direct slot task whose slot is released to the pending sentinel, so the S2
+    /// hand-off leases a new slot from its pushed branch. The slot coordinates go; the events keep the history.
+    /// </summary>
+    public static void RearmPending(AgentTask task)
+    {
+        task.WorktreePath = Pending(task.Id);
+        task.RemoteWorktreePath = null;
+        task.RemoteWorkspaceSlotId = null;
+        task.RemoteWorkspaceSlotGeneration = null;
+        task.RemoteWorkspaceSlotReleasedAt = null;
+    }
 
     /// <summary>CARD-2140 S3a. The value a released direct slot task's <see cref="AgentTask.WorktreePath"/> is retired to.</summary>
     public static string Released(Guid taskId) => DirectSlotLandSource.For(taskId);

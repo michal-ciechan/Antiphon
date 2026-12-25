@@ -22,7 +22,7 @@
 //    again, the server identity unchanged, the validated archive (bin, obj and bin-* excluded), the managed override persisted
 //    (a marked existing one backed up first) and its merge verified, the upload, the remote replacement, build and recreate (the
 //    previous build/src kept as a backup; no rollback), the technical verification (the container, /api/channels with five
-//    attempts, the migration history, a redacted startup-log scan), the monitor readiness and sampled offsets, a new image, the
+//    attempts, the migration history, a redacted startup-log scan), the monitor readiness (polled) and sampled offsets, a new image, the
 //    server identity unchanged; the transient archives are removed. It ends with its own verdict line.
 //
 // The last line is always "REMOTE DEPLOY VERDICT: ok" (exit 0) or "REMOTE DEPLOY VERDICT: failed <first failure, whitespace runs
@@ -75,7 +75,7 @@ namespace Antiphon.Nightly
         /// <summary>With Deploy: do not ask (-Confirm:$false); only for an explicitly authorized deployment.</summary>
         public bool NoConfirm { get; init; }
 
-        /// <summary>How long the verification waits for the container to run, in seconds (10-3600).</summary>
+        /// <summary>How long the verification waits for the container to run, and then for the monitor to be Ready, in seconds (10-3600).</summary>
         public int TimeoutSec { get; init; } = 180;
 
         /// <summary>The checkout whose src/ and server/ are deployed and read.</summary>
@@ -566,6 +566,10 @@ namespace Antiphon.Nightly
         /// <summary>The monitor readiness read: the body, then the HTTP status on the last line.</summary>
         public const string MonitorCommand = "curl -sS --max-time 15 -w '\\n%{http_code}' http://localhost:18090/health/inbound-unconsumed";
 
+        // CARD-0414: the pause between monitor readiness reads, and how often the wait says it is still waiting.
+        private static readonly TimeSpan MonitorPause = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan MonitorProgressEvery = TimeSpan.FromSeconds(30);
+
         /// <summary>The read-only group offsets (never a consume).</summary>
         public static string GroupDescribeCommand(string group) =>
             "cd " + RemoteRoot + " && docker compose exec -T redpanda rpk group describe " + group + " 2>/dev/null";
@@ -958,7 +962,7 @@ namespace Antiphon.Nightly
                     if (missing.Count > 0) throw new InvalidOperationException("Remote am-postgres migration history is missing: " + string.Join(", ", missing));
                     result.MigrationCount = remoteMigrations.Count;
                     result.AdapterNames = names;
-                    Monitor(identity);
+                    Monitor(identity, pollTimeoutSec);
                     var running = Ssh(RunningCommand, "running image identity").ToList();
                     if (running.Count > 0) running[0] = ContainerFact(running[0].Trim());
                     if (running.Count == 0 || string.Equals(Field(running[0], 1), Field(result.PreviousContainer, 1), StringComparison.OrdinalIgnoreCase))
@@ -1118,26 +1122,33 @@ namespace Antiphon.Nightly
             }
 
             // Assert-AmServiceMonitor: the readiness route Ready for the server's group and topic, fresh, with committed offsets that
-            // the broker's sampled current offsets are not behind.
-            private void Monitor(Identity identity)
+            // the broker's sampled current offsets are not behind. CARD-0414: a monitor that is still starting is read again every two
+            // seconds until pollTimeoutSec has passed, with a progress line every 30 seconds; an answer that can never become ready (ssh
+            // refused, the route missing, an unparseable body, the wrong group or topic) stops at once. The timeout names the last answer.
+            private void Monitor(Identity identity, int pollTimeoutSec)
             {
-                var lines = Ssh(MonitorCommand, "monitor readiness read");
-                if (lines.Count < 2 || !string.Equals(lines[lines.Count - 1], "200", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("Monitor readiness requires HTTP 200 (missing/degraded route).");
+                var started = _host.UtcNow;
+                var deadline = started.AddSeconds(pollTimeoutSec);
+                var progress = started;
+                var reads = 0;
                 JsonNode body;
-                try { body = Json(string.Join("\n", lines.Take(lines.Count - 1))); }
-                catch (Exception e) when (IsJsonFailure(e)) { throw new InvalidOperationException("Monitor readiness is not parseable."); }
-                if (!string.Equals(Str(Prop(body, "state")), "Ready", StringComparison.Ordinal)) throw new InvalidOperationException("Monitor readiness state is not Ready.");
-                if (!string.Equals(Str(Prop(body, "watchedGroup")), identity.ConsumerGroup, StringComparison.Ordinal)
-                    || !string.Equals(Str(Prop(body, "expectedGroup")), identity.ConsumerGroup, StringComparison.Ordinal))
-                    throw new InvalidOperationException("Monitor readiness group mismatch.");
-                if (!string.Equals(Str(Prop(body, "topic")), identity.InboundTopic, StringComparison.Ordinal)) throw new InvalidOperationException("Monitor readiness topic mismatch.");
+                while (true)
+                {
+                    reads++;
+                    var notReady = MonitorRead(identity, out body);
+                    if (notReady == null) break;
+                    var now = _host.UtcNow;
+                    var waited = Number((int)(now - started).TotalSeconds);
+                    if (now >= deadline) throw new InvalidOperationException(notReady + " Not ready after waiting " + waited + " s (" + Number(reads) + " reads).");
+                    if (now - progress >= MonitorProgressEvery)
+                    {
+                        Say("Monitor readiness not confirmed yet after " + waited + " s: " + notReady);
+                        progress = now;
+                    }
+                    _host.Sleep(deadline - now < MonitorPause ? deadline - now : MonitorPause);
+                }
                 var age = Prop(body, "ageSeconds");
-                if (!IsNumber(age) || Double(age) < 0 || Double(age) > 130) throw new InvalidOperationException("Monitor readiness observation is stale or missing ageSeconds.");
                 var partitions = Items(Prop(body, "partitions"));
-                if (partitions.Count == 0 || partitions.Any(partition => !string.Equals(Str(Prop(partition, "status")), "CommittedOffset", StringComparison.Ordinal)
-                    || !(Long(Prop(partition, "committedNextOffset")) >= 0)))
-                    throw new InvalidOperationException("Monitor readiness contains unknown offsets.");
                 var raw = string.Join("\n", Ssh(GroupDescribeCommand(identity.ConsumerGroup), "read-only group offsets"));
                 // rpk's table: TOPIC PARTITION CURRENT-OFFSET LOG-START-OFFSET LOG-END-OFFSET LAG ...
                 foreach (var partition in partitions)
@@ -1149,6 +1160,38 @@ namespace Antiphon.Nightly
                         throw new InvalidOperationException("Broker sampled offset is behind monitor evidence.");
                 }
                 Say("Monitor build marker verified: readiness route Ready; sampled offsets numeric; ageSeconds=" + Str(age) + ".");
+            }
+
+            // One readiness read: null with the body when Ready, else why not yet; throws on an answer that can never become ready.
+            private string MonitorRead(Identity identity, out JsonNode body)
+            {
+                body = null;
+                var result = Native(_host, _seams, "ssh", new[] { _target, MonitorCommand }, "");
+                // 255 is ssh's own failure (refused sign-in, unreachable host); any other exit is curl not reaching the monitor yet.
+                if (result.ExitCode == 255) throw new InvalidOperationException("monitor readiness read failed (exit 255).");
+                if (result.ExitCode != 0) return "monitor readiness read failed (exit " + Number(result.ExitCode) + ").";
+                var lines = result.Lines;
+                var status = lines.Count > 0 ? lines[lines.Count - 1] : "";
+                if (lines.Count < 2 || !string.Equals(status, "200", StringComparison.OrdinalIgnoreCase))
+                {
+                    const string degraded = "Monitor readiness requires HTTP 200 (missing/degraded route).";
+                    if (lines.Count < 2 || status == "404") throw new InvalidOperationException(degraded);
+                    return degraded;
+                }
+                try { body = Json(string.Join("\n", lines.Take(lines.Count - 1))); }
+                catch (Exception e) when (IsJsonFailure(e)) { throw new InvalidOperationException("Monitor readiness is not parseable."); }
+                if (!string.Equals(Str(Prop(body, "state")), "Ready", StringComparison.Ordinal)) return "Monitor readiness state is not Ready.";
+                if (!string.Equals(Str(Prop(body, "watchedGroup")), identity.ConsumerGroup, StringComparison.Ordinal)
+                    || !string.Equals(Str(Prop(body, "expectedGroup")), identity.ConsumerGroup, StringComparison.Ordinal))
+                    throw new InvalidOperationException("Monitor readiness group mismatch.");
+                if (!string.Equals(Str(Prop(body, "topic")), identity.InboundTopic, StringComparison.Ordinal)) throw new InvalidOperationException("Monitor readiness topic mismatch.");
+                var age = Prop(body, "ageSeconds");
+                if (!IsNumber(age) || Double(age) < 0 || Double(age) > 130) return "Monitor readiness observation is stale or missing ageSeconds.";
+                var partitions = Items(Prop(body, "partitions"));
+                if (partitions.Count == 0 || partitions.Any(partition => !string.Equals(Str(Prop(partition, "status")), "CommittedOffset", StringComparison.Ordinal)
+                    || !(Long(Prop(partition, "committedNextOffset")) >= 0)))
+                    return "Monitor readiness contains unknown offsets.";
+                return null;
             }
         }
     }

@@ -444,6 +444,13 @@ public enum AttentionKind
     /// Warning. The headline says what to do; nothing deletes the lock. Key <c>repository-git-maintenance:{repo}</c>.
     /// </summary>
     RepositoryMaintenanceNeeded = 76,
+
+    /// <summary>
+    /// CARD-0271: the latest finished CI push run on master failed, timed out or failed to start. Error. One row
+    /// for the repository; a later green run clears it. Read only: nothing is rerun or written to GitHub. Key
+    /// <c>master-ci:{repository}:{workflowId}:master</c>.
+    /// </summary>
+    MasterCiFailed = 77,
 }
 
 public sealed record CardPublicationDto(Guid BoardId, Guid CardId, string Identifier, CardStatus Status,

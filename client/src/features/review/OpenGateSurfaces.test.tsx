@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReviewRunDetailDto, ReviewRunSummaryDto } from '../../api/reviewEngine'
-import { renderWithProviders, screen, userEvent, waitFor } from '../../test/utils'
+import { MOUNT, renderWithProviders, screen, userEvent, waitFor } from '../../test/utils'
 import { createFakeReviewApi } from './fake/fakeReviewApi'
 import { runIdFor } from './fake/seed'
 import { ReviewRunsPage } from './ReviewRunsPage'
@@ -59,7 +59,7 @@ describe('GH90 open gate surfaces', () => {
   it('GH90_the_number_waiting_for_people_names_the_open_gates', async () => {
     forceReviewApiMode('fake')
     renderWithProviders(<ReviewRunsPage />)
-    await userEvent.setup().hover(await screen.findByRole('button', { name: /Waiting for people/ }))
+    await userEvent.setup().hover(await screen.findByRole('button', { name: /Waiting for people/ }, MOUNT))
     expect(await screen.findByText(/\d+ (approval|review|merge).*Click to filter\./)).toBeInTheDocument()
   })
 
