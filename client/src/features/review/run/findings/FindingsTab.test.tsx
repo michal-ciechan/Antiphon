@@ -45,24 +45,33 @@ test('GH59_finding_query_selects_that_finding', async () => {
   expect(scrolled.mock.contexts).toContain(item)
 })
 
-test('GH265_selecting_a_finding_writes_it_to_the_url', async () => {
+// GitHub #265 in two page mounts, one per test: both in one test took 13.7 s in a full run, the file's first mount among them.
+const gh265 = (() => {
   const defaultKey = groupByMeaning(run.items, run.r.subject.host === 'Local').groups[0].items[0].key
   const others = run.items.filter((f) => f.key !== defaultKey)
-  expect(others.length).toBeGreaterThan(0)
-  const [linked, picked] = [others[0], others[1] ?? run.items.find((f) => f.key === defaultKey)!]
+  return { others, linked: others[0], picked: others[1] ?? run.items.find((f) => f.key === defaultKey)! }
+})()
+/** The address selecting the linked finding writes: the first test checks it exactly, the second opens it. */
+const linkedAddress = () => [['tab', 'findings'], ['finding', gh265.linked.key]]
+const openFindingsPage = () => {
   server.use(
     http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: [] })),
     http.get('/api/review-runs/:id', () => HttpResponse.json(run.r)),
     http.get('/api/review-runs/:id/findings', () => HttpResponse.json({ items: run.items, total: run.items.length })),
   )
-  const page = (
+  return renderWithProviders(
     <Routes>
       <Route path="/reviews/:runId" element={<ReviewRunPage />} />
-    </Routes>
+    </Routes>,
   )
+}
+
+test('GH265_selecting_a_finding_writes_it_to_the_url', async () => {
+  const { linked } = gh265
+  expect(gh265.others.length).toBeGreaterThan(0)
   window.history.replaceState(null, '', `/reviews/${run.r.id}?tab=findings`)
-  const first = renderWithProviders(page)
-  await settleQueries(first.queryClient)
+  const { queryClient } = openFindingsPage()
+  await settleQueries(queryClient)
   const historyLength = window.history.length
 
   // Selecting a finding writes its key to the address, replacing the history entry and keeping the other parameters.
@@ -70,13 +79,18 @@ test('GH265_selecting_a_finding_writes_it_to_the_url', async () => {
   const params = new URLSearchParams(window.location.search)
   expect(params.get('finding')).toBe(linked.key)
   expect(params.get('tab')).toBe('findings')
+  expect([...params]).toEqual(linkedAddress())
   expect(window.history.length).toBe(historyLength)
-  first.unmount()
+})
+
+test('GH265_a_reload_of_that_address_shows_the_finding_and_picking_another_does_not_scroll', async () => {
+  const { linked, picked } = gh265
+  window.history.replaceState(null, '', `/reviews/${run.r.id}?${new URLSearchParams(linkedAddress())}`)
 
   // A reload of that address shows the same finding; picking another from a linked page selects it without scrolling to it.
   const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
-  const second = renderWithProviders(page)
-  await settleQueries(second.queryClient)
+  const { queryClient } = openFindingsPage()
+  await settleQueries(queryClient)
   expect(screen.getByTestId(`review-finding-${linked.key}`)).toHaveAttribute('aria-current', 'true')
   const scrolls = scrolled.mock.calls.length
   await userEvent.click(screen.getByTestId(`review-finding-${picked.key}`))
