@@ -428,9 +428,6 @@ public sealed partial class SessionRunnerRuntime
 
             _clientReady.TrySetResult(false);
             _exited.TrySetResult();
-            // CARD-2745: as on the pty-host exit paths, the transcript loop may sleep and the buffer packs.
-            _tailer?.NotifyChildExited();
-            PackLiveBuffer();
             _events.Publish(
                 SessionRunnerEventNames.SessionExited,
                 ExitEnvelope(exit.ExitCode, exit.Reason, 0, exit.ExitSignal, exit.ExitStopIntent));
@@ -1573,7 +1570,6 @@ public sealed partial class SessionRunnerRuntime
 
         internal void OutputForTest(long sequence, string chunk = "fixture output") => HandleOutput(sequence, chunk);
         internal void ExitForTest(ExitedMessage exited) => HandleExited(exited);
-        internal void PaneExitForTest(ChildExit exit) => HandlePaneChildExited(exit);
 
         // Controlled child I/O plus rendered bytes; no eligibility verdict is injected.
         internal void BindDialogChildForTest(ISessionChild child, DateTime generation, string screen, bool adopted = false)
