@@ -70,6 +70,7 @@ public sealed class DaemonSupervisorTests
         public string Log => Fixture.PathOf("svc.log");
         public string State => Fixture.PathOf("svc.state");
         public string Pid => Fixture.PathOf("svc.pid");
+        public string SlotSettings => Fixture.PathOf("direct-slots.json");
 
         public int Run(string name, bool build, params string[] extra)
         {
@@ -148,6 +149,8 @@ public sealed class DaemonSupervisorTests
                 start.Environment["ANTIPHON_STARTUP_ATTEMPT"].ShouldBe(launch.GetProperty("attemptId").GetString());
                 start.Environment["ANTIPHON_STARTUP_SUPERVISOR_PID"].ShouldBe(Supervisor.ToString());
                 start.Environment["ANTIPHON_STARTUP_SUPERVISOR_START"].ShouldBe("2026-09-07T09:58:00.0000000Z");
+                // D-2 (Review 4ca8bcb0): the fixture's own settings path, never the operator's real file; absent is off.
+                start.Environment[DirectSlotRunnerSettings.EnabledKey].ShouldBe("false");
             }
             else
             {
@@ -161,6 +164,9 @@ public sealed class DaemonSupervisorTests
             w.Lines.ShouldContain(l => l.EndsWith("[session-runner] [ERR] Build failed (exit 17). Retrying in 5 s...", StringComparison.Ordinal));
         }
         if (runs == 2) records.Single(r => Event(r) == "retry-scheduled").GetProperty("elapsedMs").GetDouble().ShouldBe(3000);
+        if (build)
+            w.Lines.Count(l => l.EndsWith("[session-runner] Direct workspace slots off: not-configured (" + w.SlotSettings + " absent)", StringComparison.Ordinal))
+                .ShouldBe(runs, "the fixture's settings path is resolved before each launch");
         if (build) w.Lines.Count(l => l == "synthetic build output").ShouldBe(w.Slots.Count, "each build's output is appended to the log");
         Event(records[^1]).ShouldBe("supervisor-stopping");
         File.Exists(w.Pid).ShouldBeFalse("the service PID file is removed once the service exits");

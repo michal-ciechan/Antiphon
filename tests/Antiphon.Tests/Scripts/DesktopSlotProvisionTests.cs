@@ -503,6 +503,55 @@ public sealed class DesktopSlotProvisionTests
         named.Environment["PhoneHome__Enabled"].ShouldBe("true");
         named.Environment.Keys.ShouldNotContain(key => key.StartsWith("DirectWorkspaceSlots__", StringComparison.Ordinal));
         phoneHome.Log.ShouldNotContain("Direct workspace slots");
+
+        // D-1 (Review 4ca8bcb0): whatever resolving the settings throws, even OutOfMemoryException, the runner starts with slots off.
+        foreach (var (row, failure, name) in new (string, Exception, string)[]
+                 {
+                     ("out-of-memory", new OutOfMemoryException(), "OutOfMemoryException"),
+                     ("locked", new IOException("locked"), "IOException"),
+                 })
+        {
+            var thrown = Autostart(new ThrowingDisk(DirectSlotRunnerSettings.DefaultPath, failure));
+            var started = thrown.Starts.ShouldHaveSingleItem(row);
+            AssertDirectMode(started, row);
+            started.Environment[DirectSlotRunnerSettings.EnabledKey].ShouldBe("false", row);
+            thrown.Log.ShouldContain("Direct workspace slots off: settings-unreadable (" + name + ")", Case.Sensitive, row);
+        }
+    }
+
+    /// <summary>A mock disk whose every file call naming one path throws the given exception.</summary>
+    private sealed class ThrowingDisk : MockFileSystem
+    {
+        private readonly IFile _file;
+
+        public ThrowingDisk(string path, Exception failure)
+        {
+            AddFile(path, new MockFileData("{}"));
+            _file = System.Reflection.DispatchProxy.Create<IFile, ThrowingFile>();
+            ((ThrowingFile)(object)_file).Arm(base.File, path, failure);
+        }
+
+        public override IFile File => _file;
+    }
+
+    public class ThrowingFile : System.Reflection.DispatchProxy
+    {
+        private IFile _inner = null!;
+        private string _path = "";
+        private Exception _failure = null!;
+
+        internal void Arm(IFile inner, string path, Exception failure) => (_inner, _path, _failure) = (inner, path, failure);
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            if (args is { Length: > 0 } && args[0] is string path && string.Equals(path, _path, StringComparison.Ordinal)) throw _failure;
+            try { return method!.Invoke(_inner, args); }
+            catch (System.Reflection.TargetInvocationException e) when (e.InnerException != null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerException);
+                throw;
+            }
+        }
     }
 
     [Test]
@@ -531,6 +580,9 @@ public sealed class DesktopSlotProvisionTests
                      ("secret-relative", SlotSettings(secret: "workspace-slot-secret"), null, "secret-missing"),
                      ("token-absent", SlotSettings(token: @"C:\Users\operator\missing-token"), null, "operator-token-missing"),
                      ("token-is-secret", SlotSettings(token: SlotSecret), null, "secret-is-operator-token"),
+                     // D-1: the sizes are checked before anything is read (a valid file padded past 64 KiB, a valid id past 1 KiB).
+                     ("settings-too-large", SlotSettings() + new string(' ', 64 * 1024), null, "settings-too-large"),
+                     ("store-id-too-large", SlotSettings(), files => files.File.AppendAllText(files.Path.Combine(SlotRoot, "workspace-store-id"), new string(' ', 1024)), "store-id-missing"),
                  })
         {
             var files = SlotDisk(settings);
@@ -541,10 +593,23 @@ public sealed class DesktopSlotProvisionTests
             plan.Summary.ShouldBe("Direct workspace slots off: " + reason, row);
         }
 
-        // An unreadable settings file is off too; nothing throws.
-        var broken = new MockFileSystem();
-        broken.AddFile(DirectSlotRunnerSettings.DefaultPath, new MockFileData("{}") { AllowedFileShare = FileShare.None });
-        DirectSlotRunnerSettings.Resolve(broken, DirectSlotRunnerSettings.DefaultPath).Reason.ShouldStartWith("settings-unreadable (");
+        // A-1: a root or credential not on a fixed local drive is off before that path is touched (the drive check is the seam).
+        foreach (var (row, refused, reason) in new[]
+                 {
+                     ("root-not-fixed", SlotRoot, "root-not-fixed-drive"),
+                     ("secret-not-fixed", SlotSecret, "secret-missing"),
+                     ("token-not-fixed", SlotToken, "operator-token-missing"),
+                 })
+        {
+            var asked = new List<string>();
+            var plan = DirectSlotRunnerSettings.Resolve(SlotDisk(SlotSettings()), DirectSlotRunnerSettings.DefaultPath, path =>
+            {
+                asked.Add(path);
+                return path != refused;
+            });
+            (plan.On, plan.Reason).ShouldBe((false, reason), row);
+            asked.ShouldContain(refused, row);
+        }
     }
 
     [Test]

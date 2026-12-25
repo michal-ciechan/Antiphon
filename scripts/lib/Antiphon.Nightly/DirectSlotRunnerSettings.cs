@@ -49,7 +49,7 @@ namespace Antiphon.Nightly
         private static readonly JsonDocumentOptions Reading = new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
         /// <summary>Reads and checks the settings once; any failure is off with its reason.</summary>
-        public static DirectSlotRunnerPlan Resolve(IFileSystem files, string path)
+        public static DirectSlotRunnerPlan Resolve(IFileSystem files, string path, Func<string, bool> fixedDrive = null)
         {
             try
             {
