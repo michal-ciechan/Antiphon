@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -129,6 +130,16 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     // CARD-2738: both set while the bound loop sleeps, and guarded by _gate.
     private TaskCompletionSource? _wake;
     private RunnerTranscriptReadiness? _asleepAt;
+    // CARD-2745: _entries from this index on, numbered after _fileSeqBase, were parsed from the bound
+    // file, whose first bytes up to _parsedThrough the loop hashed into _fileHash (loop thread only).
+    // While the loop sleeps those entries are dropped and _releasedHash holds that hash; a read parses
+    // them again from the file. If the file no longer gives the same bytes they are lost for good:
+    // _entriesLost then keeps every answer Unknown and incomplete. All but _fileHash are guarded by _gate.
+    private int _fileEntryStart;
+    private long _fileSeqBase;
+    private readonly IncrementalHash _fileHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    private byte[]? _releasedHash;
+    private bool _entriesLost;
 
     /// <summary>CARD-2738: how long after the exit, and after the last change, the bound loop falls asleep.</summary>
     internal TimeSpan ExitedSleepAfter { get; init; } = DefaultExitedSleepAfter;
@@ -289,11 +300,20 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         {
             // Before completion is read: a sleeping loop has not looked at the file since it fell asleep.
             var readiness = ObserveReadiness();
+            IReadOnlyList<RunnerTranscriptEvent> entries = _entries;
+            // CARD-2745: released entries are parsed again only when the read wants some of them.
+            if (_releasedHash is not null && since < _seq)
+            {
+                if (ReadReleasedEntries() is { } released)
+                    entries = [.. _entries, .. released];
+                else
+                    readiness = readiness with { Status = "Unknown", Reason = "released_entries_unavailable" };
+            }
             WakeIfChanged(readiness);
             var metadata = new RunnerTranscriptDto(_sessionId, [], _seq,
-                _completion.IsComplete && !_claimRevoked, Readiness: readiness);
-            return paged ? TranscriptEntries.Page(metadata, _entries, since, format)
-                : metadata with { Entries = TranscriptEntries.After(_entries, since) };
+                _completion.IsComplete && !_claimRevoked && !_entriesLost, Readiness: readiness);
+            return paged ? TranscriptEntries.Page(metadata, entries, since, format)
+                : metadata with { Entries = TranscriptEntries.After(entries, since) };
         }
     }
 
@@ -307,6 +327,8 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         if (path is null || _claimRevoked
             || (_claims is not null && _claims.OwnerOf(path)?.Owner != _sessionId))
             return Result("Unknown", 0, "unbound_or_revoked");
+        if (_entriesLost)
+            return Result("Unknown", 0, "released_entries_unavailable");
         try
         {
             var file = new FileInfo(path);
@@ -576,6 +598,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                                 {
                                     grew = true;
                                     if (ReadinessAfterRead is { } afterRead) await afterRead(ct);
+                                    _fileHash.AppendData(buffer, 0, read);
                                     offset += read;
                                     TerminalObservation.RecordConsumed(offset);
                                     pending.AddRange(read == buffer.Length ? buffer : buffer[..read]);
@@ -611,6 +634,8 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                     }
                     await sleep.WaitAsync(ct);
                     _lastBoundChangeUtc = UtcNow;
+                    // Before anything is appended: whatever woke the loop, the released entries come first.
+                    lock (_gate) RestoreReleasedEntries();
                 }
 
                 if (!dropped)
@@ -683,10 +708,86 @@ internal sealed class TranscriptTailer : ITranscriptTailer
             _asleepAt = readiness;
             _wake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             wake = _wake.Task;
+            // CARD-2745: only a whole, current, complete file can give its entries back.
+            if (readiness.Status == "Ready" && _entries.Count > _fileEntryStart)
+            {
+                _releasedHash = _fileHash.GetCurrentHash();
+                _entries.RemoveRange(_fileEntryStart, _entries.Count - _fileEntryStart);
+                _entries.TrimExcess();
+            }
         }
         _probes.Clear();
         _probes.TrimExcess();
         return wake;
+    }
+
+    // Caller must hold _gate. Puts the released entries back for the woken loop to append to.
+    private void RestoreReleasedEntries()
+    {
+        if (_releasedHash is null)
+            return;
+        var released = ReadReleasedEntries();
+        _releasedHash = null;
+        if (released is null)
+        {
+            _entriesLost = true;
+            _logger.LogWarning("Session {SessionId}: transcript {Path} changed or went away while its entries were "
+                + "released; they cannot be read again", _sessionId, BoundTranscriptPath);
+            return;
+        }
+        _entries.AddRange(released);
+    }
+
+    /// <summary>
+    /// CARD-2745. Caller must hold _gate. Parses the released entries again from the first
+    /// <see cref="_parsedThrough"/> bytes of the bound file, split and numbered as
+    /// <see cref="ProcessPending"/> and <see cref="EmitLine"/> did. Null unless those bytes hash to what
+    /// the loop read and give the same count, so a read never shows other entries under these numbers.
+    /// </summary>
+    private List<RunnerTranscriptEvent>? ReadReleasedEntries()
+    {
+        if (BoundTranscriptPath is not { } path || _releasedHash is null)
+            return null;
+        var entries = new List<RunnerTranscriptEvent>((int)(_seq - _fileSeqBase));
+        var seq = _fileSeqBase;
+        try
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var buffer = new byte[64 * 1024];
+            var line = new MemoryStream();
+            for (var remaining = _parsedThrough; remaining > 0;)
+            {
+                var read = fs.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+                if (read <= 0)
+                    return null;
+                hash.AppendData(buffer, 0, read);
+                remaining -= read;
+                var start = 0;
+                for (var i = 0; i < read; i++)
+                {
+                    if (buffer[i] != (byte)'\n')
+                        continue;
+                    line.Write(buffer, start, i - start);
+                    start = i + 1;
+                    if (line.Length == 0)
+                        continue;
+                    var text = Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length).TrimEnd('\r');
+                    line.SetLength(0);
+                    IReadOnlyList<TranscriptPart> parts;
+                    try { parts = TranscriptNormalizer.Normalize(text); }
+                    catch (Exception) { continue; }
+                    foreach (var p in parts)
+                        entries.Add(ToEvent(p, ++seq));
+                }
+                line.Write(buffer, start, read - start);
+            }
+            return seq == _seq && hash.GetCurrentHash().AsSpan().SequenceEqual(_releasedHash) ? entries : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     // Caller must hold _gate. Completion is withdrawn until the woken loop has read the file again.
@@ -782,6 +883,13 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         pending.TrimExcess();
     }
 
+    private RunnerTranscriptEvent ToEvent(TranscriptPart p, long seq) => new(
+        _sessionId, seq, p.Kind, p.Uuid, p.ParentUuid, p.Timestamp,
+        p.Role, p.Text, p.ToolName, p.ToolInput, p.ToolUseId, p.ToolIsError, p.StopReason,
+        p.ApiCallId, p.InputTokens, p.OutputTokens, p.CacheReadTokens, p.CacheCreationTokens,
+        p.IsApiError, p.ApiErrorClass, p.ApiErrorStatus, p.Model, p.ModelCalls,
+        p.ApiErrorTimeZoneId);
+
     private void EmitLine(string line)
     {
         _completion.ObserveLine(line);
@@ -810,12 +918,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
             RunnerTranscriptEvent evt;
             lock (_gate)
             {
-                evt = new RunnerTranscriptEvent(
-                    _sessionId, ++_seq, p.Kind, p.Uuid, p.ParentUuid, p.Timestamp,
-                    p.Role, p.Text, p.ToolName, p.ToolInput, p.ToolUseId, p.ToolIsError, p.StopReason,
-                    p.ApiCallId, p.InputTokens, p.OutputTokens, p.CacheReadTokens, p.CacheCreationTokens,
-                    p.IsApiError, p.ApiErrorClass, p.ApiErrorStatus, p.Model, p.ModelCalls,
-                    p.ApiErrorTimeZoneId);
+                evt = ToEvent(p, ++_seq);
                 _entries.Add(evt);
                 _working.Observe(evt);
             }
@@ -1048,6 +1151,11 @@ internal sealed class TranscriptTailer : ITranscriptTailer
             _readinessParseFailed = false;
             _readinessBindingInvalidated = false;
             _reading = true;
+            // CARD-2745: the loop reads a newly bound file from offset 0. Bound only while it runs, so
+            // nothing is released here.
+            _fileEntryStart = _entries.Count;
+            _fileSeqBase = _seq;
+            _fileHash.GetHashAndReset();
         }
         try { _onBound?.Invoke(path, how); }
         catch (Exception ex) { _logger.LogDebug(ex, "Recording the transcript binding for session {SessionId} failed", _sessionId); }
@@ -1654,5 +1762,6 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         }
         _claims?.ReleaseAll(_sessionId);
         _cts.Dispose();
+        _fileHash.Dispose();
     }
 }

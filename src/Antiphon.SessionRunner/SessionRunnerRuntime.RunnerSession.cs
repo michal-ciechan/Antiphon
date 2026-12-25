@@ -428,6 +428,9 @@ public sealed partial class SessionRunnerRuntime
 
             _clientReady.TrySetResult(false);
             _exited.TrySetResult();
+            // CARD-2745: as on the pty-host exit paths, the transcript loop may sleep and the buffer packs.
+            _tailer?.NotifyChildExited();
+            PackLiveBuffer();
             _events.Publish(
                 SessionRunnerEventNames.SessionExited,
                 ExitEnvelope(exit.ExitCode, exit.Reason, 0, exit.ExitSignal, exit.ExitStopIntent));
