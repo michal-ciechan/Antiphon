@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -106,7 +105,7 @@ public sealed class QualificationJobTests
         supervisor.Arguments[0].ShouldBe("qualification-supervise");
         supervisor.Arguments.TakeLast(4).ShouldBe(new[] { "--detach", "win32-process-create", QualificationEnvironmentCarry.Flag, pipe });
         supervisor.Arguments.Count(a => a == QualificationEnvironmentCarry.Flag).ShouldBe(1);
-        supervisor.Environment.ShouldNotBeNull().Keys.ShouldBe(new[] { RcPrerequisiteBuild.Variable }, "the additions ride the pipe with this environment, never argv");
+        supervisor.Environment.ShouldNotBeNull().Keys.ShouldBe(new[] { RcPrerequisiteBuild.Variable }, customMessage: "the additions ride the pipe with this environment, never argv");
         supervisor.StandardOutput.ShouldBe(Path.Combine(start.Task, "supervisor-stdout.log"));
         Proof(start.Record()).ShouldBe("win32-process-create " + starterJob + " none outside");
     }
@@ -217,7 +216,7 @@ public sealed class QualificationJobTests
 
         var calls = new List<string>();
         QualificationEnvironmentCarry.Apply(new Dictionary<string, string> { ["B"] = "2", ["PATH"] = "p", ["C"] = "3" }, ["A", "B", "PATH"], (n, v) => calls.Add(n + "=" + (v ?? "<removed>")));
-        calls.ShouldBe(new[] { "A=<removed>", "B=2", "PATH=p", "C=3" }, "the carried environment replaces the default one");
+        string.Join(",", calls).ShouldBe("A=<removed>,B=2,PATH=p,C=3", "the carried environment replaces the default one");
     }
 
     // The native witness (Windows only): the staged CLI's starter runs inside a real kill-on-close job. Either it leaves the
@@ -279,14 +278,14 @@ public sealed class QualificationJobTests
         public static NativeJob KillOnClose()
         {
             var handle = CreateJobObjectW(IntPtr.Zero, null);
-            if (handle == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateJobObject");
+            if (handle == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "CreateJobObject");
             var size = IntPtr.Size == 8 ? 144 : 112;
             var buffer = Marshal.AllocHGlobal(size);
             try
             {
                 for (var i = 0; i < size; i++) Marshal.WriteByte(buffer, i, 0);
                 Marshal.WriteInt32(buffer, 16, unchecked((int)QualificationJob.KillOnCloseFlag));
-                if (!SetInformationJobObject(handle, 9, buffer, (uint)size)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetInformationJobObject");
+                if (!SetInformationJobObject(handle, 9, buffer, (uint)size)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "SetInformationJobObject");
             }
             finally
             {
@@ -302,15 +301,15 @@ public sealed class QualificationJobTests
             var startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>() };
             if (file != null)
             {
-                if (!SetHandleInformation(file.DangerousGetHandle(), 1, 1)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetHandleInformation");
+                if (!SetHandleInformation(file.DangerousGetHandle(), 1, 1)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "SetHandleInformation");
                 startup.flags = 0x100;
                 startup.stdout = startup.stderr = file.DangerousGetHandle();
             }
             if (!CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, file != null, 0x4 | 0x08000000, IntPtr.Zero, directory, ref startup, out var info))
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcess " + commandLine);
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "CreateProcess " + commandLine);
             try
             {
-                if (!AssignProcessToJobObject(_handle, info.Process)) throw new Win32Exception(Marshal.GetLastWin32Error(), "AssignProcessToJobObject");
+                if (!AssignProcessToJobObject(_handle, info.Process)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "AssignProcessToJobObject");
                 ResumeThread(info.Thread);
             }
             catch
@@ -336,7 +335,7 @@ public sealed class QualificationJobTests
         {
             public bool Wait(TimeSpan timeout) => WaitForSingleObject(process, (uint)timeout.TotalMilliseconds) == 0;
 
-            public int ExitCode => GetExitCodeProcess(process, out var code) ? unchecked((int)code) : throw new Win32Exception(Marshal.GetLastWin32Error(), "GetExitCodeProcess");
+            public int ExitCode => GetExitCodeProcess(process, out var code) ? unchecked((int)code) : throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "GetExitCodeProcess");
 
             public void Dispose()
             {
