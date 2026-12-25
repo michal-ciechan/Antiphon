@@ -231,8 +231,10 @@ public sealed class HostStatsPollService : BackgroundService
 
     private async Task RunDiskAlertPhaseAsync(string phase, Func<CancellationToken, Task> run, CancellationToken ct)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        // The 5 s phase bound runs on the service clock (real time in production), so a test's
+        // clock decides it rather than the host's speed (CARD-2737).
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(5), _time);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, bound.Token);
         try { await run(deadline.Token); }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

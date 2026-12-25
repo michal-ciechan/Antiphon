@@ -34409,6 +34409,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IWorkspaceDiskAlertStore.cs",
+      "classes": [
+        "HostStatsPollServiceTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IWorkspaceHookRunner.cs",
       "classes": [
         "AgentSessionCancelledTurnTests",
@@ -47075,6 +47081,7 @@
         "C2693DeafSessionTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundFailurePolicyTests",
+        "HostStatsPollServiceTests",
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9ContextCompactionStoreTests",
