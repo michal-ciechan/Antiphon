@@ -388,6 +388,14 @@ public sealed class CodexCliObservationGapTests
         retry.RunnerId.ShouldBe(original.RunnerId); retry.Workspace.ShouldBe(WorkspaceMode.Worktree);
         var retryObservation = ObserveFile(w, retry);
         w.Launch(); await w.JoinLaunchAsync();
+        await using (var db = w.Context())
+            if (!await db.SessionQueuedMessages.AnyAsync(q => q.ExecutionTaskId == id || q.SourceTaskId == id))
+            {
+                // CARD-2737: the settled retry launch wrote no handoff; name what the launch recorded.
+                var launched = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == retry.AgentSessionId.Value);
+                Console.WriteLine($"C1029 GROK RETRY no handoff status={launched.Status} failure={launched.FailureReason} "
+                    + $"rules={launched.GrokRulesState} rulesFailure={launched.GrokRulesFailure}");
+            }
         if (busy) { await w.EligibleAsync(retry.AgentSessionId.Value); await w.FlushAsync(retry.AgentSessionId.Value); }
         await AssertReceiptAsync(w, retry, retryObservation, $"grok-preinsert-retry/remote={remote}/busy={busy}");
     }
