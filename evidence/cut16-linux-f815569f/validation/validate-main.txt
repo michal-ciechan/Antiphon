@@ -1,0 +1,76 @@
+=== CP-merge-subset-tests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-merge-subset-tests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-invariants-tests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-invariants-tests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-merge-subset-tests-land-2 original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-merge-subset-tests-land-2 pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-merge-subset-tests-land-1 original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-merge-subset-tests-land-1 pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-C2531HeldSyncDebtTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-C2531HeldSyncDebtTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-AntiphonCliLauncherTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-AntiphonCliLauncherTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-LandNonCodeSkipTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-LandNonCodeSkipTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-NightlyTestsParityTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-NightlyTestsParityTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-merge-subset-ReleaseGatePlatformTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-merge-subset-ReleaseGatePlatformTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-BootStallAttentionTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-BootStallAttentionTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-companion-C495_VersionAdvertisesLandV2 original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-companion-C495_VersionAdvertisesLandV2 pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-RcFailedFirstPlannerTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-RcFailedFirstPlannerTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-ReleaseCutTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-ReleaseCutTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-SourceRevisionStampContractTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-SourceRevisionStampContractTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-StagedHelperBuildTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-StagedHelperBuildTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-BuildOutputNestingTests original exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+=== CP-cut-BuildOutputNestingTests pack exit=2
+CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict

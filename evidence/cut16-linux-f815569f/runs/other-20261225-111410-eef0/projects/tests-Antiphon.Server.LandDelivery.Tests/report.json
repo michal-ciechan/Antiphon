@@ -1,0 +1,348 @@
+{
+  "toolOwner": "antiphon-checkpoints",
+  "markdownSha256": "809F02B6EC595087A97B14E3BFF4BE821A866FFE35CA1D046F4C087BD73E1B91",
+  "schemaVersion": 2,
+  "budget": {
+    "budgetWallSeconds": 2224.7946093,
+    "admissionOnlySeconds": 175.1605789,
+    "executionSeconds": 2049.6339997,
+    "executionLimitSeconds": 24480,
+    "hardWallLimitSeconds": 27180,
+    "admissionLimitSeconds": 2700,
+    "remainingExecutionSeconds": 22430.3660003,
+    "terminalReason": null,
+    "finalizationSeconds": 0.4613208
+  },
+  "attempts": [],
+  "source": {
+    "version": 1,
+    "sourceMode": "strict",
+    "start": {
+      "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+      "dirtyFiles": 0,
+      "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+      "observedAtUtc": "2026-12-25T11:14:13.0104509+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-29-d7"
+    },
+    "end": {
+      "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+      "dirtyFiles": 0,
+      "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+      "observedAtUtc": "2026-12-25T11:51:20.0804963+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-29-d7"
+    },
+    "state": "clean",
+    "buildSource": "verified"
+  },
+  "runId": "20261225-111410-eef0",
+  "manifestPath": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/manifest.resolved.yaml",
+  "manifestHash": "f95c9c3611554f3c4e9407e07657a99ca2da10b37f94901a537f698778d16154",
+  "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+  "branch": "feat/card-task-f815569f",
+  "worktree": "/work/worktrees/ws-29-d7",
+  "analyzers": "on",
+  "host": {
+    "os": "Debian GNU/Linux 12 (bookworm)",
+    "cores": 24,
+    "memAvailableMb": 64546,
+    "loadAvg": "30.11 40.34 44.96 34/3642 21551"
+  },
+  "startedAt": "2026-12-25T11:14:15.843525+00:00",
+  "endedAt": "2026-12-25T11:51:20.6946251+00:00",
+  "wallSeconds": 2224.8511001,
+  "sequentialEquivalentSeconds": 996.1849577999999,
+  "exitCode": 0,
+  "reason": null,
+  "verdict": "GREEN",
+  "builds": [
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:14:13.0104509+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "end": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:36:41.6850212+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "bin-cut16-antiphon-server-landdelivery-tests",
+      "project": "tests/Antiphon.Server.LandDelivery.Tests",
+      "state": "ok",
+      "seconds": 48.3401498,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 10,
+      "executedSeconds": 49.7261667,
+      "wallSeconds": 59.8563373,
+      "terminalReason": null,
+      "deadlineMinutes": 15
+    }
+  ],
+  "rows": [
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:14:13.0104509+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "end": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:42:21.9835538+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "CP-merge-subset-antiphon.server.landdelivery.tests-land-1",
+      "group": "other",
+      "filter": "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)|(AgentTaskLandNotificationReconcileLoadTests*)/*",
+      "command": null,
+      "build": "bin-cut16-antiphon-server-landdelivery-tests",
+      "state": "green",
+      "exitCode": 0,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": 340.2488251,
+      "wallSeconds": 340.2670282,
+      "terminalReason": null,
+      "executed": 32,
+      "passed": 32,
+      "failed": 0,
+      "skipped": 0,
+      "reruns": 0,
+      "trx": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-merge-subset-antiphon.server.landdelivery.tests-land-1/run.trx",
+      "seconds": 340.2670265,
+      "line": "CHECKPOINT CP-merge-subset-antiphon.server.landdelivery.tests-land-1 commit=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 build=ok filter=/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)|(AgentTaskLandNotificationReconcileLoadTests*)/* executed=32 passed=32 failed=0 skipped=0 trx=/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-merge-subset-antiphon.server.landdelivery.tests-land-1/run.trx slot=granted waited=0s dirty=0 source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 sourceState=clean buildSource=verified sourceMode=strict trxSha256=3270c3304a9a50ad10cbf68946dec270a05b26198002a093b7c677b193f59f16",
+      "failures": [],
+      "rerunLines": [],
+      "slowClasses": [
+        {
+          "className": "Antiphon.Tests.Application.AgentTaskLandHeldNotificationTests",
+          "seconds": 804.0034952000001,
+          "tests": 11
+        },
+        {
+          "className": "Antiphon.Tests.Application.AgentTaskLandNotificationPersistenceTests",
+          "seconds": 287.9748815999999,
+          "tests": 11
+        },
+        {
+          "className": "Antiphon.Tests.Application.AgentTaskLandNotificationParkFollowUpTests",
+          "seconds": 4.7072750999999995,
+          "tests": 6
+        },
+        {
+          "className": "Antiphon.Tests.Application.AgentTaskLandNotificationReconcileLoadTests",
+          "seconds": 3.9195515,
+          "tests": 4
+        }
+      ],
+      "attempt": 1,
+      "repeat": null,
+      "timings": {
+        "slotWaitSeconds": 10,
+        "buildSlotWaitSeconds": 10,
+        "rowSlotWaitSeconds": 0,
+        "buildSeconds": 48.3401498,
+        "producingBuild": "bin-cut16-antiphon-server-landdelivery-tests",
+        "startupSeconds": 21.798398,
+        "testsWallSeconds": 307.3329537,
+        "teardownSeconds": 4.7855572,
+        "testHostWallSeconds": 333.9169095,
+        "method": "utc-trx-and-monotonic-host",
+        "unavailableReason": null
+      }
+    },
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:14:13.0104509+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "end": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:44:51.0766351+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "CP-merge-subset-antiphon.server.landdelivery.tests-land-2",
+      "group": "other",
+      "filter": "/*/*/(AgentTaskLandNotificationRescanTests*)|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)/*",
+      "command": null,
+      "build": "bin-cut16-antiphon-server-landdelivery-tests",
+      "state": "green",
+      "exitCode": 0,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 388,
+      "executedSeconds": 101.0140132,
+      "wallSeconds": 489.2892891,
+      "terminalReason": null,
+      "executed": 55,
+      "passed": 55,
+      "failed": 0,
+      "skipped": 0,
+      "reruns": 0,
+      "trx": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-merge-subset-antiphon.server.landdelivery.tests-land-2/run.trx",
+      "seconds": 489.2892875,
+      "line": "CHECKPOINT CP-merge-subset-antiphon.server.landdelivery.tests-land-2 commit=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 build=reused filter=/*/*/(AgentTaskLandNotificationRescanTests*)|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)/* executed=55 passed=55 failed=0 skipped=0 trx=/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-merge-subset-antiphon.server.landdelivery.tests-land-2/run.trx slot=granted waited=388s dirty=0 source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 sourceState=clean buildSource=verified sourceMode=strict trxSha256=52f393c1bb09f548fb4876b476ac7fb158e5b765d1b1c31526c75fe283172886",
+      "failures": [],
+      "rerunLines": [],
+      "slowClasses": [
+        {
+          "className": "Antiphon.Tests.Application.AgentTaskLandReceiptWatermarkSafetyTests",
+          "seconds": 223.34816250000003,
+          "tests": 18
+        },
+        {
+          "className": "Antiphon.Tests.Application.AgentTaskLandReceiptWatermarkTests",
+          "seconds": 69.3954068,
+          "tests": 36
+        },
+        {
+          "className": "Antiphon.Tests.Application.AgentTaskLandNotificationRescanTests",
+          "seconds": 13.2273904,
+          "tests": 1
+        }
+      ],
+      "attempt": 1,
+      "repeat": null,
+      "timings": {
+        "slotWaitSeconds": 388,
+        "buildSlotWaitSeconds": 0,
+        "rowSlotWaitSeconds": 388,
+        "buildSeconds": 0,
+        "producingBuild": "bin-cut16-antiphon-server-landdelivery-tests",
+        "startupSeconds": 20.2127985,
+        "testsWallSeconds": 64.9425847,
+        "teardownSeconds": 10.7522652,
+        "testHostWallSeconds": 95.9076482,
+        "method": "utc-trx-and-monotonic-host",
+        "unavailableReason": null
+      }
+    },
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:14:13.0104509+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "end": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:45:08.7298783+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "CP-merge-subset-antiphon.server.landdelivery.tests-land-3",
+      "group": "other",
+      "filter": "/*/*/(AgentTaskLandReceiptTests*)/*",
+      "command": null,
+      "build": "bin-cut16-antiphon-server-landdelivery-tests",
+      "state": "green",
+      "exitCode": 0,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 114,
+      "executedSeconds": 52.4104982,
+      "wallSeconds": 166.6286452,
+      "terminalReason": null,
+      "executed": 42,
+      "passed": 42,
+      "failed": 0,
+      "skipped": 0,
+      "reruns": 0,
+      "trx": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-merge-subset-antiphon.server.landdelivery.tests-land-3/run.trx",
+      "seconds": 166.6286438,
+      "line": "CHECKPOINT CP-merge-subset-antiphon.server.landdelivery.tests-land-3 commit=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 build=reused filter=/*/*/(AgentTaskLandReceiptTests*)/* executed=42 passed=42 failed=0 skipped=0 trx=/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-merge-subset-antiphon.server.landdelivery.tests-land-3/run.trx slot=granted waited=114s dirty=0 source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 sourceState=clean buildSource=verified sourceMode=strict trxSha256=81c10edfb39ca904e28bbfa76f69e46f2998c2f16bedc0caab2023453b2c4f85",
+      "failures": [],
+      "rerunLines": [],
+      "slowClasses": [
+        {
+          "className": "Antiphon.Tests.Application.AgentTaskLandReceiptTests",
+          "seconds": 172.71271339999998,
+          "tests": 42
+        }
+      ],
+      "attempt": 1,
+      "repeat": null,
+      "timings": {
+        "slotWaitSeconds": 114,
+        "buildSlotWaitSeconds": 0,
+        "rowSlotWaitSeconds": 114,
+        "buildSeconds": 0,
+        "producingBuild": "bin-cut16-antiphon-server-landdelivery-tests",
+        "startupSeconds": 17.7488864,
+        "testsWallSeconds": 22.0772966,
+        "teardownSeconds": 6.7875467,
+        "testHostWallSeconds": 46.6137299,
+        "method": "utc-trx-and-monotonic-host",
+        "unavailableReason": null
+      }
+    }
+  ],
+  "unlisted": [],
+  "evidence": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/projects/tests-Antiphon.Server.LandDelivery.Tests/report.md",
+  "cleanedOutputs": false,
+  "cleanupRefusals": [],
+  "outputNames": [],
+  "outputPaths": [],
+  "maxConcurrentRows": 2,
+  "maxConcurrentBuilds": 1
+}

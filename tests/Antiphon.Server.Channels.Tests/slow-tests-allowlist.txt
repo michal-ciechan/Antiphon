@@ -1,5 +1,0 @@
-# CARD-0593: isolated migrated database, wake deadline and recovery boundaries.
-Antiphon.Tests.Application.ChannelInboundRecoveryTests
-
-# CARD-1591: isolated PostgreSQL channel producer, incident, lock-contention and 340-row backlog witnesses.
-Antiphon.Tests.Application.ChannelInputWithheldIncidentTests

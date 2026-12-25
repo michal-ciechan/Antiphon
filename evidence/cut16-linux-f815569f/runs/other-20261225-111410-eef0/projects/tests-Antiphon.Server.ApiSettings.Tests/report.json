@@ -1,0 +1,181 @@
+{
+  "toolOwner": "antiphon-checkpoints",
+  "markdownSha256": "DD17070CB08851DA01EC2B7A52C14B6E246A12AFADC116F0FE8E0E4CF2943DCA",
+  "schemaVersion": 2,
+  "budget": {
+    "budgetWallSeconds": 2224.7946093,
+    "admissionOnlySeconds": 175.1605789,
+    "executionSeconds": 2049.6339997,
+    "executionLimitSeconds": 24480,
+    "hardWallLimitSeconds": 27180,
+    "admissionLimitSeconds": 2700,
+    "remainingExecutionSeconds": 22430.3660003,
+    "terminalReason": null,
+    "finalizationSeconds": 0.4613208
+  },
+  "attempts": [],
+  "source": {
+    "version": 1,
+    "sourceMode": "strict",
+    "start": {
+      "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+      "dirtyFiles": 0,
+      "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+      "observedAtUtc": "2026-12-25T11:14:13.0104509+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-29-d7"
+    },
+    "end": {
+      "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+      "dirtyFiles": 0,
+      "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+      "observedAtUtc": "2026-12-25T11:51:20.0804963+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-29-d7"
+    },
+    "state": "clean",
+    "buildSource": "verified"
+  },
+  "runId": "20261225-111410-eef0",
+  "manifestPath": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/manifest.resolved.yaml",
+  "manifestHash": "f95c9c3611554f3c4e9407e07657a99ca2da10b37f94901a537f698778d16154",
+  "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+  "branch": "feat/card-task-f815569f",
+  "worktree": "/work/worktrees/ws-29-d7",
+  "analyzers": "on",
+  "host": {
+    "os": "Debian GNU/Linux 12 (bookworm)",
+    "cores": 24,
+    "memAvailableMb": 64546,
+    "loadAvg": "30.11 40.34 44.96 34/3642 21551"
+  },
+  "startedAt": "2026-12-25T11:14:15.843525+00:00",
+  "endedAt": "2026-12-25T11:51:20.6946251+00:00",
+  "wallSeconds": 2224.8511001,
+  "sequentialEquivalentSeconds": 154.6877182,
+  "exitCode": 0,
+  "reason": null,
+  "verdict": "GREEN",
+  "builds": [
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:14:13.0104509+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "end": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:43:09.9819339+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "bin-cut16-antiphon-server-apisettings-tests",
+      "project": "tests/Antiphon.Server.ApiSettings.Tests",
+      "state": "ok",
+      "seconds": 45.4737763,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 340,
+      "executedSeconds": 47.7422645,
+      "wallSeconds": 388.2768693,
+      "terminalReason": null,
+      "deadlineMinutes": 15
+    }
+  ],
+  "rows": [
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:14:13.0104509+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "end": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T11:47:25.9821457+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "CP-cut-SettingOverridesApiTests",
+      "group": "other",
+      "filter": "/*/*/SettingOverridesApiTests/*",
+      "command": null,
+      "build": "bin-cut16-antiphon-server-apisettings-tests",
+      "state": "green",
+      "exitCode": 0,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 96,
+      "executedSeconds": 58.5920503,
+      "wallSeconds": 154.6877193,
+      "terminalReason": null,
+      "executed": 15,
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "reruns": 0,
+      "trx": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-cut-SettingOverridesApiTests/run.trx",
+      "seconds": 154.6877182,
+      "line": "CHECKPOINT CP-cut-SettingOverridesApiTests commit=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 build=ok filter=/*/*/SettingOverridesApiTests/* executed=15 passed=15 failed=0 skipped=0 trx=/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-cut-SettingOverridesApiTests/run.trx slot=granted waited=96s dirty=0 source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 sourceState=clean buildSource=verified sourceMode=strict trxSha256=1c0438001e2c9c458f71f21c0cc9246105a60ce1d6e92b1b29653de2e31f92eb",
+      "failures": [],
+      "rerunLines": [],
+      "slowClasses": [
+        {
+          "className": "Antiphon.Tests.Api.SettingOverridesApiTests",
+          "seconds": 43.434110999999994,
+          "tests": 15
+        }
+      ],
+      "attempt": 1,
+      "repeat": null,
+      "timings": {
+        "slotWaitSeconds": 436,
+        "buildSlotWaitSeconds": 340,
+        "rowSlotWaitSeconds": 96,
+        "buildSeconds": 45.4737763,
+        "producingBuild": "bin-cut16-antiphon-server-apisettings-tests",
+        "startupSeconds": 1.9471585,
+        "testsWallSeconds": 43.4748049,
+        "teardownSeconds": 9.2911006,
+        "testHostWallSeconds": 54.7130639,
+        "method": "utc-trx-and-monotonic-host",
+        "unavailableReason": null
+      }
+    }
+  ],
+  "unlisted": [],
+  "evidence": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/projects/tests-Antiphon.Server.ApiSettings.Tests/report.md",
+  "cleanedOutputs": false,
+  "cleanupRefusals": [],
+  "outputNames": [],
+  "outputPaths": [],
+  "maxConcurrentRows": 2,
+  "maxConcurrentBuilds": 1
+}

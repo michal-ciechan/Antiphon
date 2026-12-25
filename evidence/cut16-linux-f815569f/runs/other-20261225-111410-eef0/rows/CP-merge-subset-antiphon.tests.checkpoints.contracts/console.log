@@ -1,0 +1,45 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+skipped windows_sharing_violation_retries_then_adopts (52ms)
+  CARD-1318 Windows custody hardening
+skipped windows_copied_old_change_time_is_adopted (5ms)
+  CARD-1318 Windows copy change time
+skipped windows_set_clock_and_foreign_dacl_are_not_adopted (2ms)
+  CARD-1318 Windows custody hardening
+failed git_snapshot_read_in_process_agrees_with_git (31s 074ms)
+  TUnit.Engine.Exceptions.TestFailedException: [Test Failure] TimeoutException: git fixture step exceeded 30000 ms (exit and output drains)
+    at Antiphon.Tests.Checkpoints.CheckpointFixtureProcess.Run(ProcessStartInfo start, Int32 timeoutMs, CancellationToken cancellationToken) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs:35
+    at Antiphon.Tests.Checkpoints.CheckpointFixtureProcess.Run(ProcessStartInfo start, Int32 timeoutMs) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs:23
+    at Antiphon.Tests.Checkpoints.CheckpointFixtureProcess.Git(String root, IReadOnlyDictionary`2 environment, String[] args) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs:88
+    at Antiphon.Tests.Checkpoints.CheckpointFixtureProcess.Git(String root, String[] args) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs:83
+    at Antiphon.Tests.Checkpoints.EvidenceFolderGitContractTests.git_snapshot_read_in_process_agrees_with_git() in /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/EvidenceFolderGitContractTests.cs:48
+    at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+       --- TUnit internals omitted (run with --detailed-stacktrace for full trace) ---
+skipped windows_seal_adopts_an_overwrite_before_exit_and_keeps_a_later_write (6ms)
+  CARD-1310 Windows output custody
+checkpoint executor failed: refused: unrecorded-existing
+canceled: caller-requested
+canceled: caller-requested
+HTML test report written to: /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/Antiphon.Tests.Checkpoints.Contracts-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/Antiphon.Tests.Checkpoints.Contracts-linux-net9.0-report.html
+    - /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/run.trx
+
+Test run summary: Failed! - /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Checkpoints.Contracts/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.Contracts.dll (net9.0|x64)
+  total: 217
+  failed: 1
+  succeeded: 212
+  skipped: 4
+  duration: 3m 20s 318ms

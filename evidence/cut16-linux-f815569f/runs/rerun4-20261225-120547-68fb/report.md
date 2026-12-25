@@ -1,0 +1,15 @@
+antiphon-checkpoints 20261225-120547-68fb
+--- checkpoint report ---
+run: 20261225-120547-68fb   manifest: /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120547-68fb/manifest.resolved.yaml
+commit: 5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0  branch: feat/card-task-f815569f  worktree: /work/worktrees/ws-29-d7  host: Debian GNU/Linux 12 (bookworm) cores=24
+source: 5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 state=clean buildSource=verified sourceMode=strict
+CHECKPOINT CP-merge-subset-antiphon.tests.checkpoints.contracts commit=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 build=ok filter=/*/*/(AnchoredPathDeleteWitnessTests*)|(C1981LeaseTempDriverTests*)|(CheckpointAdmissionGitContractTests*)|(CheckpointBoundedReaderTests*)|(CheckpointCleanSourceBuildContractTests*)|(CheckpointColdBuildTests*)|(CheckpointCrossShaParityTests*)|(CheckpointFixtureGitEnvironmentTests*)|(CheckpointFixtureProcessTests*)|(CheckpointGitExecutableTests*)|(CheckpointGitFidelityTests*)|(CheckpointHeadSourceInProcessTests*)|(CheckpointHeldHandleTests*)|(CheckpointLargeStampTests*)|(CheckpointOwnedOutputTests*)|(CheckpointRecoveryFixtureTests*)|(CheckpointRecoveryLinuxTests*)|(CheckpointRepeatBuildIsolationTests*)|(CheckpointRepeatHostTests*)|(CheckpointScriptedBuildFidelityTests*)|(CheckpointShadowCustodyTests*)|(CheckpointSourceGitBoundsTests*)|(CheckpointSourceStateTests*)|(CheckpointStatePublicationTests*)|(CheckpointStepDeadlineProcessContractTests*)|(CheckpointTempLifecycleTests*)|(CheckpointTerminalReceiptTests*)|(CheckpointTrackedBaselineBuildContractTests*)|(CheckpointWindowsReadModeTests*)|(DetachedLauncherTests*)|(EvidenceFolderGitContractTests*)|(OutputCleanupContractTests*)|(RerunFilterHostTests*)|(SafeDeleteProcessBoundaryTests*)|(SafeDeleteTrackedPathDifferentialTests*)|(TempRootSweepAnchoredDeleteTests*)|(UnsafeDeleteRecoveryTests*)/* executed=213 passed=212 failed=1 skipped=4 trx=/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120547-68fb/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/run.trx slot=granted waited=0s dirty=0 source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 sourceState=clean buildSource=verified sourceMode=strict trxSha256=10b2a9a63e3dbefdcc1fe1b089df2534c1f03c2ed2473c5798ca1641194bb1c6
+CHECKPOINT-TIMING CP-merge-subset-antiphon.tests.checkpoints.contracts waited=0s executed=147.505s wall=147.525s
+PHASES CP-merge-subset-antiphon.tests.checkpoints.contracts slotWait=0s build=20.6022491s startup=6.9043348s testsWall=133.9605596s teardown=0.442589s hostWall=141.307483s
+FAILED Antiphon.Tests.Checkpoints.CheckpointOwnedOutputTests.changed_inventory_is_refused (CP-merge-subset-antiphon.tests.checkpoints.contracts) IOException: No such process : '/proc/15704/stat' -> rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/failures.md
+BUDGET wall=176.006s execution=176.006s admissionOnly=0.000s
+unlisted: none (the tool ran no other build or test command)
+wall: 2m56s  sequential-equivalent: 2m27s  builds: 24  max-concurrent-builds: 1  rows: 0 green 1 red 0 skipped
+outputs: none
+evidence: /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120547-68fb/report.md
+verdict: RED exit=1

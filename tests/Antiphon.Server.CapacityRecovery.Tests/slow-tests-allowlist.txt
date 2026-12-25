@@ -1,4 +1,0 @@
-# CARD-0487: historical allowance, API error recovery.
-Antiphon.Tests.Application.ApiErrorRecoveryServiceTests
-# CARD-1603: real PostgreSQL queue flush, cancellation and capacity reconcile on an isolated schema.
-Antiphon.Tests.Application.CapacityObsoleteQueueTests

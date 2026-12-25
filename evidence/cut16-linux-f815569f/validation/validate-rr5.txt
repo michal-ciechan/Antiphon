@@ -1,0 +1,4 @@
+CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+orig exit=0
+CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+pack exit=0

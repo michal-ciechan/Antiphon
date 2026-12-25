@@ -1,0 +1,117 @@
+CP-merge-subset-tests [M 20261225-101458-da4d] DelegationDispatchRecoveryBoundaryTests: discovered=392 trx=392 passed=392 failed=0 skipped=0
+   - C1153_Final_certificate_is_revalidated_under_lock: C1153_Final_certificate_is_revalidated_under_lock(expired-proof)=Passed 00:00:00.9405462; C1153_Final_certificate_is_revalidated_under_lock(store-or-epoch-change)=Passed 00:00:01.0168621; C1153_Final_certificate_is_revalidated_under_lock(changed-generation)=Passed 00:00:00.9263494
+   - C1153 cases: C1153_Final_certificate_is_revalidated_under_lock(expired-proof)=Passed; C1153_Final_certificate_is_revalidated_under_lock(store-or-epoch-change)=Passed; C1153_Final_certificate_is_revalidated_under_lock(changed-generation)=Passed
+CP-merge-subset-tests [rr6 20261225-121534-0315] DelegationDispatchRecoveryBoundaryTests: discovered=392 trx=392 passed=392 failed=0 skipped=0
+   - C1153_Final_certificate_is_revalidated_under_lock: C1153_Final_certificate_is_revalidated_under_lock(expired-proof)=Passed 00:00:00.7225886; C1153_Final_certificate_is_revalidated_under_lock(changed-generation)=Passed 00:00:00.8101794; C1153_Final_certificate_is_revalidated_under_lock(store-or-epoch-change)=Passed 00:00:01.1175911
+   - C1153 cases: C1153_Final_certificate_is_revalidated_under_lock(expired-proof)=Passed; C1153_Final_certificate_is_revalidated_under_lock(changed-generation)=Passed; C1153_Final_certificate_is_revalidated_under_lock(store-or-epoch-change)=Passed
+CP-cut-C2531HeldSyncDebtTests [M 20261225-101458-da4d] C2531HeldSyncDebtTests: discovered=8 trx=8 passed=8 failed=0 skipped=0
+   - InvalidRequest: InvalidRequest=Passed 00:00:44.8719006
+CP-cut-BootStallAttentionTests [M 20261225-101458-da4d] BootStallAttentionTests: discovered=7 trx=7 passed=7 failed=0 skipped=0
+   - C1151_Attention_describes_detection_and_resolution(past-ceiling): C1151_Attention_describes_detection_and_resolution(past-ceiling)=Passed 00:00:07.7666067
+CP-merge-subset-tests [M 20261225-101458-da4d] TestTimingOperationLabelTests: discovered=2 trx=2 passed=2 failed=0 skipped=0
+   - C1620_EveryCallSiteOperationLabelIsKept: C1620_EveryCallSiteOperationLabelIsKept=Passed 00:00:00.3708470
+CP-merge-subset-tests [rr6 20261225-121534-0315] TestTimingOperationLabelTests: discovered=2 trx=2 passed=2 failed=0 skipped=0
+   - C1620_EveryCallSiteOperationLabelIsKept: C1620_EveryCallSiteOperationLabelIsKept=Passed 00:00:00.4250956
+CP-invariants-antiphon.tests.invariants [O 20261225-111410-eef0] AgentContextContractTests: discovered=10 trx=10 passed=10 failed=0 skipped=0
+   - task_checkpoint_guides_use_the_assigned_worktree: task_checkpoint_guides_use_the_assigned_worktree=Passed 00:00:10.7608806
+CP-invariants-antiphon.tests.invariants [rr3 20261225-120256-4173] AgentContextContractTests: discovered=10 trx=10 passed=10 failed=0 skipped=0
+   - task_checkpoint_guides_use_the_assigned_worktree: task_checkpoint_guides_use_the_assigned_worktree=Passed 00:00:27.2539810
+CP-merge-subset-antiphon.tests.scripts [O 20261225-111410-eef0] AppHostRestartTests: discovered=n/d trx=35 passed=35 failed=0 skipped=0
+   - An_apphost_that_died_with_nothing_on_17202_ends_the_wait_at_once: An_apphost_that_died_with_nothing_on_17202_ends_the_wait_at_once=Passed 00:00:00.0171876
+CP-invariants-tests [M 20261225-101458-da4d] DerivedImpactIndexInvariantTests: discovered=3 trx=3 passed=3 failed=0 skipped=0
+   - committed_index_matches_the_builder: committed_index_matches_the_builder=Passed 00:00:16.2390631
+CP-invariants-tests [rr2 20261225-115659-eb27] DerivedImpactIndexInvariantTests: discovered=3 trx=3 passed=3 failed=0 skipped=0
+   - committed_index_matches_the_builder: committed_index_matches_the_builder=Passed 00:00:12.8775875
+CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot [M 20261225-101458-da4d] C2368CheckpointSlotLayoutTests: discovered=3 trx=1 passed=1 failed=0 skipped=0
+   - C2368_CheckpointOutputReleasesAndReusesSlot: C2368_CheckpointOutputReleasesAndReusesSlot=Passed 00:01:06.3618278
+CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault [M 20261225-101458-da4d] C2368CheckpointSlotLayoutTests: discovered=3 trx=1 passed=1 failed=0 skipped=0
+   - C2368_ReferenceFolderIsATrackedLinuxDefault: C2368_ReferenceFolderIsATrackedLinuxDefault=Passed 00:00:00.0178986
+CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk [M 20261225-101458-da4d] C2368CheckpointSlotLayoutTests: discovered=3 trx=1 passed=1 failed=0 skipped=0
+   - C2368_TrackedReferenceFolderReachesSdk: C2368_TrackedReferenceFolderReachesSdk=Passed 00:00:02.5999944
+CP-cut-companion-C495_VersionAdvertisesLandV2 [M 20261225-101458-da4d] HealthEndpointTests: discovered=6 trx=1 passed=1 failed=0 skipped=0
+   - C495_VersionAdvertisesLandV2: C495_VersionAdvertisesLandV2=Passed 00:00:02.3186548
+CP-merge-subset-antiphon.resilience.tests [O 20261225-111410-eef0] ResilienceOptionsAndTelemetryTests: discovered=10 trx=10 passed=10 failed=0 skipped=0
+   - Retry_terminal_and_circuit_signals_are_exported_once: Retry_terminal_and_circuit_signals_are_exported_once=Passed 00:00:00.1060159
+CP-invariants-antiphon.gitinprocess.tests [O 20261225-111410-eef0] GitInProcessAssemblyTests: discovered=3 trx=3 passed=3 failed=0 skipped=0
+   - Mirror_holds_the_gitinprocess_tests: Mirror_holds_the_gitinprocess_tests=Passed 00:00:04.4368787
+CP-cut-C0824WorkspaceSlotRehomeTests [O 20261225-111410-eef0] C0824WorkspaceSlotRehomeTests: discovered=36 trx=36 passed=36 failed=0 skipped=0
+CP-cut-C0824WorkspaceSlotResetTests [O 20261225-111410-eef0] C0824WorkspaceSlotResetTests: discovered=48 trx=48 passed=48 failed=0 skipped=0
+CP-cut-RcFailedFirstPlannerTests [M 20261225-101458-da4d] RcFailedFirstPlannerTests: discovered=3 trx=3 passed=3 failed=0 skipped=0
+CP-cut-ReleaseCutTests [M 20261225-101458-da4d] ReleaseCutTests: discovered=10 trx=10 passed=10 failed=0 skipped=0
+CP-cut-SourceRevisionStampContractTests [M 20261225-101458-da4d] SourceRevisionStampContractTests: discovered=18 trx=18 passed=18 failed=0 skipped=0
+CP-cut-AntiphonCliLauncherTests [M 20261225-101458-da4d] AntiphonCliLauncherTests: discovered=53 trx=53 passed=49 failed=0 skipped=4
+   skipped: Kept_launchers_and_restart_entries_parse_and_are_ascii(powershell·exe) ""; Registered_task_actions_run_the_cli_command_and_return_its_exit_code ""; The_powershell_entry_hands_every_argument_shape_to_the_cli_and_returns_its_exit_code ""; Installing_over_a_running_entry_renames_it_away_and_removes_it_after_it_exits ""
+CP-cut-StagedHelperBuildTests [M 20261225-101458-da4d] StagedHelperBuildTests: discovered=3 trx=3 passed=3 failed=0 skipped=0
+CP-cut-BuildOutputNestingTests [M 20261225-101458-da4d] BuildOutputNestingTests: discovered=19 trx=19 passed=19 failed=0 skipped=0
+   stdout: ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stays_under_file_ceiling.1.1.0 
+CP-cut-NightlyTestsParityTests [M 20261225-101458-da4d] NightlyTestsParityTests: discovered=8 trx=8 passed=7 failed=0 skipped=1
+   skipped: CSharp_runs_match_the_recorded_entry_on_the_C487_scenarios ""
+CP-cut-NightlyTestsParityTests [rr1 undefined] NightlyTestsParityTests: NO TRX
+CP-cut-LandNonCodeSkipTests [M 20261225-101458-da4d] LandNonCodeSkipTests: NO TRX
+CP-cut-LandNonCodeSkipTests [rr5 20261225-120920-7e83] LandNonCodeSkipTests: discovered=130 trx=130 passed=130 failed=0 skipped=0
+CP-cut-DelegateWatchScriptTests [O 20261225-111410-eef0] DelegateWatchScriptTests: discovered=n/d trx=44 passed=44 failed=0 skipped=0
+CP-cut-RcFailureHistoryTests [O 20261225-111410-eef0] RcFailureHistoryTests: discovered=n/d trx=4 passed=4 failed=0 skipped=0
+CP-cut-AntiphonAppFixtureHostPathTests [O 20261225-111410-eef0] AntiphonAppFixtureHostPathTests: discovered=4 trx=4 passed=4 failed=0 skipped=0
+CP-cut-SlackResilienceTests [O 20261225-111410-eef0] SlackResilienceTests: discovered=14 trx=14 passed=14 failed=0 skipped=0
+CP-cut-TelegramResilienceTests [O 20261225-111410-eef0] TelegramResilienceTests: discovered=8 trx=8 passed=8 failed=0 skipped=0
+CP-cut-SettingOverridesApiTests [O 20261225-111410-eef0] SettingOverridesApiTests: discovered=n/d trx=15 passed=15 failed=0 skipped=0
+CP-cut-CheckpointContractDependencyTests [O 20261225-111410-eef0] CheckpointContractDependencyTests: discovered=1 trx=1 passed=1 failed=0 skipped=0
+   - Contracts_keep_only_the_required_hosts: Contracts_keep_only_the_required_hosts=Passed 00:00:00.0380918
+CP-merge-subset-antiphon.tests.checkpoints.contracts [O 20261225-111410-eef0] CheckpointBoundedReaderTests: discovered=3 trx=3 passed=3 failed=0 skipped=0
+   - C1381_Project_read_budget_excludes_startup_delay: C1381_Project_read_budget_excludes_startup_delay=Passed 00:00:05.6522698
+CP-merge-subset-antiphon.tests.checkpoints.contracts [rr4 20261225-120547-68fb] CheckpointBoundedReaderTests: discovered=3 trx=3 passed=3 failed=0 skipped=0
+   - C1381_Project_read_budget_excludes_startup_delay: C1381_Project_read_budget_excludes_startup_delay=Passed 00:00:05.7917305
+CP-merge-subset-antiphon.tests.checkpoints.contracts [O 20261225-111410-eef0] CheckpointSourceStateTests: discovered=13 trx=13 passed=13 failed=0 skipped=0
+   - untracked_non_utf8_name_is_never_read: untracked_non_utf8_name_is_never_read=Passed 00:00:00.0506249
+CP-merge-subset-antiphon.tests.checkpoints.contracts [rr4 20261225-120547-68fb] CheckpointSourceStateTests: discovered=13 trx=13 passed=13 failed=0 skipped=0
+   - untracked_non_utf8_name_is_never_read: untracked_non_utf8_name_is_never_read=Passed 00:00:00.0435676
+CP-merge-subset-antiphon.tests.checkpoints.contracts [O 20261225-111410-eef0] CheckpointTempLifecycleTests: discovered=7 trx=7 passed=7 failed=0 skipped=0
+   - setup_failure_runs_teardown: setup_failure_runs_teardown=Passed 00:00:02.0602581
+CP-merge-subset-antiphon.tests.checkpoints.contracts [rr4 20261225-120547-68fb] CheckpointTempLifecycleTests: discovered=7 trx=7 passed=7 failed=0 skipped=0
+   - setup_failure_runs_teardown: setup_failure_runs_teardown=Passed 00:00:03.0423367
+CP-invariants-tests [M 20261225-101458-da4d] PlanCheckpointClassSelectionGuardTests: discovered=6 trx=6 passed=6 failed=0 skipped=0
+   - C2082_Repository_readers_belong_to_the_invariant_namespace: C2082_Repository_readers_belong_to_the_invariant_namespace=Passed 00:01:29.6619603
+CP-invariants-tests [rr2 20261225-115659-eb27] PlanCheckpointClassSelectionGuardTests: discovered=6 trx=6 passed=6 failed=0 skipped=0
+   - C2082_Repository_readers_belong_to_the_invariant_namespace: C2082_Repository_readers_belong_to_the_invariant_namespace=Passed 00:01:59.7850780
+CP-invariants-tests [M 20261225-101458-da4d] BuildOutputNestingTests: discovered=19 trx=19 passed=19 failed=0 skipped=0
+   - Own_output_stays_under_file_ceiling: Own_output_stays_under_file_ceiling=Passed 00:00:00.2694293
+   stdout: ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).10.1.0 
+CP-invariants-tests [rr2 20261225-115659-eb27] BuildOutputNestingTests: discovered=19 trx=19 passed=19 failed=0 skipped=0
+   - Own_output_stays_under_file_ceiling: Own_output_stays_under_file_ceiling=Passed 00:00:00.2428667
+   stdout: ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.BuildOutputNestingTests.1.1.Own_output_stages_helper_program(System.String, System.String).10.1.0 
+CP-invariants-tests [M 20261225-101458-da4d] LandNonCodeSkipInvariantTests: discovered=1 trx=1 passed=1 failed=0 skipped=0
+   - C1385_RegistryMatchesNarrowGraph: C1385_RegistryMatchesNarrowGraph=Passed 00:00:02.1976484
+CP-invariants-tests [rr2 20261225-115659-eb27] LandNonCodeSkipInvariantTests: discovered=1 trx=1 passed=1 failed=0 skipped=0
+   - C1385_RegistryMatchesNarrowGraph: C1385_RegistryMatchesNarrowGraph=Passed 00:00:08.9091199
+CP-invariants-tests [M 20261225-101458-da4d] TestLaneCategoryGuardTests: discovered=2 trx=2 passed=2 failed=0 skipped=0
+   - every_test_class_is_tagged_unit_xor_integration: every_test_class_is_tagged_unit_xor_integration=Passed 00:00:09.4880742
+   - source_census_reports_the_real_untagged_class_among_fixture_text: source_census_reports_the_real_untagged_class_among_fixture_text=Passed 00:00:00.0055408
+CP-invariants-tests [rr2 20261225-115659-eb27] TestLaneCategoryGuardTests: discovered=2 trx=2 passed=2 failed=0 skipped=0
+   - every_test_class_is_tagged_unit_xor_integration: every_test_class_is_tagged_unit_xor_integration=Passed 00:00:10.9703455
+   - source_census_reports_the_real_untagged_class_among_fixture_text: source_census_reports_the_real_untagged_class_among_fixture_text=Passed 00:00:00.0065658
+CP-invariants-tests [M 20261225-101458-da4d] LiveLaneFingerprintInvariantTests: discovered=n/d trx=1 passed=0 failed=1 skipped=0
+   - Stable_checkout_inputs: Stable_checkout_inputs=Failed 00:00:27.8516054
+   FAILED: Stable_checkout_inputs
+CP-invariants-tests [rr2 20261225-115659-eb27] LiveLaneFingerprintInvariantTests: discovered=n/d trx=1 passed=1 failed=0 skipped=0
+   - Stable_checkout_inputs: Stable_checkout_inputs=Passed 00:00:17.4111176
+CP-merge-subset-tests [M 20261225-101458-da4d] PhoneHomeRollingRunnerTests: discovered=n/d trx=34 passed=33 failed=1 skipped=0
+   - A_drain_during_an_in_flight_mirror: A_drain_during_an_in_flight_mirror_prepares_the_redirect_and_removes_the_old_mirror=Failed 00:00:03.2656666
+   FAILED: A_drain_during_an_in_flight_mirror_prepares_the_redirect_and_removes_the_old_mirror
+CP-merge-subset-tests [rr6 20261225-121534-0315] PhoneHomeRollingRunnerTests: discovered=n/d trx=34 passed=34 failed=0 skipped=0
+   - A_drain_during_an_in_flight_mirror: A_drain_during_an_in_flight_mirror_prepares_the_redirect_and_removes_the_old_mirror=Passed 00:00:02.4380421
+CP-invariants-antiphon.tests.invariants [O 20261225-111410-eef0] ShellFixtureLineEndingContractTests: discovered=n/d trx=2 passed=1 failed=1 skipped=0
+   - Shell_scripts_are_forced_lf_by_gitattributes: Shell_scripts_are_forced_lf_by_gitattributes=Failed 00:00:55.3523978
+   FAILED: Shell_scripts_are_forced_lf_by_gitattributes
+CP-invariants-antiphon.tests.invariants [rr3 20261225-120256-4173] ShellFixtureLineEndingContractTests: discovered=n/d trx=2 passed=2 failed=0 skipped=0
+   - Shell_scripts_are_forced_lf_by_gitattributes: Shell_scripts_are_forced_lf_by_gitattributes=Passed 00:00:00.4282477
+CP-merge-subset-antiphon.tests.checkpoints.contracts [O 20261225-111410-eef0] EvidenceFolderGitContractTests: discovered=n/d trx=2 passed=1 failed=1 skipped=0
+   - git_snapshot_read_in_process_agrees_with_git: git_snapshot_read_in_process_agrees_with_git=Failed 00:00:31.0745852
+   FAILED: git_snapshot_read_in_process_agrees_with_git
+CP-merge-subset-antiphon.tests.checkpoints.contracts [rr4 20261225-120547-68fb] EvidenceFolderGitContractTests: discovered=n/d trx=2 passed=2 failed=0 skipped=0
+   - git_snapshot_read_in_process_agrees_with_git: git_snapshot_read_in_process_agrees_with_git=Passed 00:00:00.7275974
+CP-merge-subset-antiphon.tests.checkpoints.contracts [O 20261225-111410-eef0] CheckpointOwnedOutputTests: discovered=n/d trx=15 passed=15 failed=0 skipped=0
+   - changed_inventory_is_refused: changed_inventory_is_refused(swapped)=Passed 00:00:00.0304345; changed_inventory_is_refused(reused)=Passed 00:00:00.0352731; changed_inventory_is_refused(truncated)=Passed 00:00:00.0492809; changed_inventory_is_refused(appended)=Passed 00:00:00.0480593; changed_inventory_is_refused(link)=Passed 00:00:00.0184191; changed_inventory_is_refused(file)=Passed 00:00:00.0354292; changed_inventory_is_refused(changed)=Passed 00:00:00.0323418; changed_inventory_is_refused(directory)=Passed 00:00:00.0196859
+CP-merge-subset-antiphon.tests.checkpoints.contracts [rr4 20261225-120547-68fb] CheckpointOwnedOutputTests: discovered=n/d trx=15 passed=14 failed=1 skipped=0
+   - changed_inventory_is_refused: changed_inventory_is_refused(reused)=Failed 00:00:00.0625839; changed_inventory_is_refused(swapped)=Passed 00:00:00.0373464; changed_inventory_is_refused(truncated)=Passed 00:00:00.0596454; changed_inventory_is_refused(appended)=Passed 00:00:00.0611579; changed_inventory_is_refused(link)=Passed 00:00:00.0296656; changed_inventory_is_refused(file)=Passed 00:00:00.0377026; changed_inventory_is_refused(changed)=Passed 00:00:00.0291079; changed_inventory_is_refused(directory)=Passed 00:00:00.0390481
+   FAILED: changed_inventory_is_refused(reused)
+CP-merge-subset-antiphon.migrations.tests [O 20261225-111410-eef0] *: discovered=- trx=31 passed=31 failed=0 skipped=0

@@ -1,2 +1,0 @@
-# CARD-2118: real row lock held beyond the former 20-second session timeout.
-Antiphon.Tests.Infrastructure.PostgresIdleTransactionTests

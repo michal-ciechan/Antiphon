@@ -1,2 +1,0 @@
-# CARD-2118: real server startup against an empty database and a held seed lock.
-Antiphon.Tests.Infrastructure.PostgresStartupSafetyTests

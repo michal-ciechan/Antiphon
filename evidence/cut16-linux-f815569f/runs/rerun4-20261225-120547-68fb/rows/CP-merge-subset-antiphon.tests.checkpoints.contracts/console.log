@@ -1,0 +1,50 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+failed changed_inventory_is_refused(reused) (62ms)
+  TUnit.Engine.Exceptions.TestFailedException: [Test Failure] IOException: No such process : '/proc/15704/stat'
+    at System.IO.Strategies.BufferedFileStreamStrategy.ReadSpan(Span`1 destination, ArraySegment`1 arraySegment)
+    at System.IO.StreamReader.ReadBuffer()
+    at System.IO.File.ReadAllText(String path, Encoding encoding)
+    at Antiphon.HostCleanup.Checkpoints.LinuxCheckpointNativePlatform.StartToken(Int32 pid, Process process) in /work/worktrees/ws-29-d7/src/Antiphon.HostCleanup.Native.Linux/LinuxCheckpointNativePlatform.cs:21
+    at Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo.Process(Int32 pid) in /work/worktrees/ws-29-d7/src/Antiphon.HostCleanup/Checkpoints/CheckpointNativeIo.cs:28
+    at Antiphon.Checkpoints.ProcessIdentityProbe.Capture(Int32 pid) in /work/worktrees/ws-29-d7/src/Antiphon.HostCleanup/Checkpoints/ProcessIdentity.cs:22
+    at Antiphon.Tests.Checkpoints.CheckpointTestScope.Register(Process process) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs:104
+    at Antiphon.Tests.Checkpoints.CheckpointTestBase.RegisterCheckpointChild(Process child) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs:488
+    at Antiphon.Tests.Checkpoints.CheckpointOwnedOutputTests.InitRepo() in /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/CheckpointOwnedOutputTests.cs:66
+    at Antiphon.Tests.Checkpoints.CheckpointOwnedOutputTests.changed_inventory_is_refused(String variant) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/CheckpointOwnedOutputTests.cs:86
+    at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+       --- TUnit internals omitted (run with --detailed-stacktrace for full trace) ---
+skipped windows_sharing_violation_retries_then_adopts (16ms)
+  CARD-1318 Windows custody hardening
+skipped windows_copied_old_change_time_is_adopted (3ms)
+  CARD-1318 Windows copy change time
+skipped windows_set_clock_and_foreign_dacl_are_not_adopted (2ms)
+  CARD-1318 Windows custody hardening
+skipped windows_seal_adopts_an_overwrite_before_exit_and_keeps_a_later_write (15ms)
+  CARD-1310 Windows output custody
+checkpoint executor failed: refused: unrecorded-existing
+canceled: caller-requested
+canceled: caller-requested
+HTML test report written to: /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120547-68fb/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/Antiphon.Tests.Checkpoints.Contracts-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120547-68fb/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/Antiphon.Tests.Checkpoints.Contracts-linux-net9.0-report.html
+    - /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120547-68fb/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/run.trx
+
+Test run summary: Failed! - /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Checkpoints.Contracts/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.Contracts.dll (net9.0|x64)
+  total: 217
+  failed: 1
+  succeeded: 212
+  skipped: 4
+  duration: 2m 16s 315ms

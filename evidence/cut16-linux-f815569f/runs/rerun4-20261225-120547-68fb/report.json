@@ -1,0 +1,991 @@
+{
+  "toolOwner": "antiphon-checkpoints",
+  "markdownSha256": "9E1AC4393F6B9443AAD11DE1CC08C34C73A260B64370B0B8EF22DD8D3D6B62DE",
+  "schemaVersion": 2,
+  "budget": {
+    "budgetWallSeconds": 176.005691,
+    "admissionOnlySeconds": 0,
+    "executionSeconds": 176.005689,
+    "executionLimitSeconds": 1800,
+    "hardWallLimitSeconds": 4500,
+    "admissionLimitSeconds": 2700,
+    "remainingExecutionSeconds": 1623.994311,
+    "terminalReason": null,
+    "finalizationSeconds": 0.1389099
+  },
+  "attempts": [],
+  "source": {
+    "version": 1,
+    "sourceMode": "strict",
+    "start": {
+      "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+      "dirtyFiles": 0,
+      "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+      "observedAtUtc": "2026-12-25T12:05:50.9638658+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-29-d7"
+    },
+    "end": {
+      "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+      "dirtyFiles": 0,
+      "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+      "observedAtUtc": "2026-12-25T12:08:51.0522698+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-29-d7"
+    },
+    "state": "clean",
+    "buildSource": "verified"
+  },
+  "runId": "20261225-120547-68fb",
+  "manifestPath": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120547-68fb/manifest.resolved.yaml",
+  "manifestHash": "f95c9c3611554f3c4e9407e07657a99ca2da10b37f94901a537f698778d16154",
+  "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+  "branch": "feat/card-task-f815569f",
+  "worktree": "/work/worktrees/ws-29-d7",
+  "analyzers": "on",
+  "host": {
+    "os": "Debian GNU/Linux 12 (bookworm)",
+    "cores": 24,
+    "memAvailableMb": 65981,
+    "loadAvg": "54.41 46.03 44.83 35/3631 20956"
+  },
+  "startedAt": "2026-12-25T12:05:55.2001003+00:00",
+  "endedAt": "2026-12-25T12:08:51.2866909+00:00",
+  "wallSeconds": 176.0865906,
+  "sequentialEquivalentSeconds": 147.5250339,
+  "exitCode": 1,
+  "reason": null,
+  "verdict": "RED",
+  "builds": [
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.951487+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-tests",
+      "project": "tests/Antiphon.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.951609+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-e2e",
+      "project": "tests/Antiphon.E2E",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516099+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-migrations-tests",
+      "project": "tests/Antiphon.Migrations.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516105+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-server-persistence-tests",
+      "project": "tests/Antiphon.Server.Persistence.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T12:05:50.9638658+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "end": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T12:06:21.0139832+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "bin-cut16-antiphon-tests-checkpoints-contracts",
+      "project": "tests/Antiphon.Tests.Checkpoints.Contracts",
+      "state": "ok",
+      "seconds": 20.6022491,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": 22.9157993,
+      "wallSeconds": 23.0276632,
+      "terminalReason": null,
+      "deadlineMinutes": 30
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516118+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-tests-invariants",
+      "project": "tests/Antiphon.Tests.Invariants",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516123+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-sessionrunner-tests",
+      "project": "tests/Antiphon.SessionRunner.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516127+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-server-hosting-tests",
+      "project": "tests/Antiphon.Server.Hosting.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516132+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-server-phonehome-tests",
+      "project": "tests/Antiphon.Server.PhoneHome.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516139+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-server-sessionqueue-tests",
+      "project": "tests/Antiphon.Server.SessionQueue.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516144+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-agents-pty-tests",
+      "project": "tests/Antiphon.Agents.Pty.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516149+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-messaging-tests",
+      "project": "tests/Antiphon.Messaging.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516154+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-resilience-tests",
+      "project": "tests/Antiphon.Resilience.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.951616+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-server-agenttui-tests",
+      "project": "tests/Antiphon.Server.AgentTui.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516166+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-server-git-tests",
+      "project": "tests/Antiphon.Server.Git.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516182+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-server-receiptscan-tests",
+      "project": "tests/Antiphon.Server.ReceiptScan.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516189+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-server-taskprogress-tests",
+      "project": "tests/Antiphon.Server.TaskProgress.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516195+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-tests-scripts",
+      "project": "tests/Antiphon.Tests.Scripts",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516199+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-gitinprocess-tests",
+      "project": "tests/Antiphon.GitInProcess.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516204+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-server-landdelivery-tests",
+      "project": "tests/Antiphon.Server.LandDelivery.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516236+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-server-apisettings-tests",
+      "project": "tests/Antiphon.Server.ApiSettings.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516242+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-markdownpdf-tests",
+      "project": "tests/Antiphon.MarkdownPdf.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.9516254+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-ptyhost-tests",
+      "project": "tests/Antiphon.PtyHost.Tests",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    },
+    {
+      "source": {
+        "version": 1,
+        "start": {
+          "commit": null,
+          "dirtyFiles": null,
+          "fingerprint": null,
+          "observedAtUtc": "2026-12-25T12:05:57.951627+00:00",
+          "captureStatus": "unknown",
+          "errorCode": "not_observed"
+        },
+        "end": null,
+        "state": "unknown",
+        "buildSource": "unknown"
+      },
+      "id": "bin-cut16-antiphon-tests-checkpoints",
+      "project": "tests/Antiphon.Tests.Checkpoints",
+      "state": "unused",
+      "seconds": 0,
+      "slot": "",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": null,
+      "wallSeconds": null,
+      "terminalReason": null,
+      "deadlineMinutes": 0
+    }
+  ],
+  "rows": [
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T12:05:50.9638658+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "end": {
+          "commit": "5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0",
+          "dirtyFiles": 0,
+          "fingerprint": "fe096a548756803a617fe49ce154b1ab93ad8079a9ba6cef0864a6f5f1b49f93",
+          "observedAtUtc": "2026-12-25T12:08:48.441612+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-29-d7"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "CP-merge-subset-antiphon.tests.checkpoints.contracts",
+      "group": "other",
+      "filter": "/*/*/(AnchoredPathDeleteWitnessTests*)|(C1981LeaseTempDriverTests*)|(CheckpointAdmissionGitContractTests*)|(CheckpointBoundedReaderTests*)|(CheckpointCleanSourceBuildContractTests*)|(CheckpointColdBuildTests*)|(CheckpointCrossShaParityTests*)|(CheckpointFixtureGitEnvironmentTests*)|(CheckpointFixtureProcessTests*)|(CheckpointGitExecutableTests*)|(CheckpointGitFidelityTests*)|(CheckpointHeadSourceInProcessTests*)|(CheckpointHeldHandleTests*)|(CheckpointLargeStampTests*)|(CheckpointOwnedOutputTests*)|(CheckpointRecoveryFixtureTests*)|(CheckpointRecoveryLinuxTests*)|(CheckpointRepeatBuildIsolationTests*)|(CheckpointRepeatHostTests*)|(CheckpointScriptedBuildFidelityTests*)|(CheckpointShadowCustodyTests*)|(CheckpointSourceGitBoundsTests*)|(CheckpointSourceStateTests*)|(CheckpointStatePublicationTests*)|(CheckpointStepDeadlineProcessContractTests*)|(CheckpointTempLifecycleTests*)|(CheckpointTerminalReceiptTests*)|(CheckpointTrackedBaselineBuildContractTests*)|(CheckpointWindowsReadModeTests*)|(DetachedLauncherTests*)|(EvidenceFolderGitContractTests*)|(OutputCleanupContractTests*)|(RerunFilterHostTests*)|(SafeDeleteProcessBoundaryTests*)|(SafeDeleteTrackedPathDifferentialTests*)|(TempRootSweepAnchoredDeleteTests*)|(UnsafeDeleteRecoveryTests*)/*",
+      "command": null,
+      "build": "bin-cut16-antiphon-tests-checkpoints-contracts",
+      "state": "red",
+      "exitCode": 1,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": 147.5049521,
+      "wallSeconds": 147.5252412,
+      "terminalReason": null,
+      "executed": 213,
+      "passed": 212,
+      "failed": 1,
+      "skipped": 4,
+      "reruns": 0,
+      "trx": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120547-68fb/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/run.trx",
+      "seconds": 147.5250339,
+      "line": "CHECKPOINT CP-merge-subset-antiphon.tests.checkpoints.contracts commit=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 build=ok filter=/*/*/(AnchoredPathDeleteWitnessTests*)|(C1981LeaseTempDriverTests*)|(CheckpointAdmissionGitContractTests*)|(CheckpointBoundedReaderTests*)|(CheckpointCleanSourceBuildContractTests*)|(CheckpointColdBuildTests*)|(CheckpointCrossShaParityTests*)|(CheckpointFixtureGitEnvironmentTests*)|(CheckpointFixtureProcessTests*)|(CheckpointGitExecutableTests*)|(CheckpointGitFidelityTests*)|(CheckpointHeadSourceInProcessTests*)|(CheckpointHeldHandleTests*)|(CheckpointLargeStampTests*)|(CheckpointOwnedOutputTests*)|(CheckpointRecoveryFixtureTests*)|(CheckpointRecoveryLinuxTests*)|(CheckpointRepeatBuildIsolationTests*)|(CheckpointRepeatHostTests*)|(CheckpointScriptedBuildFidelityTests*)|(CheckpointShadowCustodyTests*)|(CheckpointSourceGitBoundsTests*)|(CheckpointSourceStateTests*)|(CheckpointStatePublicationTests*)|(CheckpointStepDeadlineProcessContractTests*)|(CheckpointTempLifecycleTests*)|(CheckpointTerminalReceiptTests*)|(CheckpointTrackedBaselineBuildContractTests*)|(CheckpointWindowsReadModeTests*)|(DetachedLauncherTests*)|(EvidenceFolderGitContractTests*)|(OutputCleanupContractTests*)|(RerunFilterHostTests*)|(SafeDeleteProcessBoundaryTests*)|(SafeDeleteTrackedPathDifferentialTests*)|(TempRootSweepAnchoredDeleteTests*)|(UnsafeDeleteRecoveryTests*)/* executed=213 passed=212 failed=1 skipped=4 trx=/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120547-68fb/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/run.trx slot=granted waited=0s dirty=0 source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 sourceState=clean buildSource=verified sourceMode=strict trxSha256=10b2a9a63e3dbefdcc1fe1b089df2534c1f03c2ed2473c5798ca1641194bb1c6",
+      "failures": [
+        {
+          "name": "Antiphon.Tests.Checkpoints.CheckpointOwnedOutputTests.changed_inventory_is_refused",
+          "message": "IOException: No such process : \u0027/proc/15704/stat\u0027",
+          "stackTrace": "   at System.IO.Strategies.BufferedFileStreamStrategy.ReadSpan(Span\u00601 destination, ArraySegment\u00601 arraySegment)\n   at System.IO.StreamReader.ReadBuffer()\n   at System.IO.File.ReadAllText(String path, Encoding encoding)\n   at Antiphon.HostCleanup.Checkpoints.LinuxCheckpointNativePlatform.StartToken(Int32 pid, Process process) in /work/worktrees/ws-29-d7/src/Antiphon.HostCleanup.Native.Linux/LinuxCheckpointNativePlatform.cs:line 21\n   at Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo.Process(Int32 pid) in /work/worktrees/ws-29-d7/src/Antiphon.HostCleanup/Checkpoints/CheckpointNativeIo.cs:line 28\n   at Antiphon.Checkpoints.ProcessIdentityProbe.Capture(Int32 pid) in /work/worktrees/ws-29-d7/src/Antiphon.HostCleanup/Checkpoints/ProcessIdentity.cs:line 22\n   at Antiphon.Tests.Checkpoints.CheckpointTestScope.Register(Process process) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs:line 104\n   at Antiphon.Tests.Checkpoints.CheckpointTestBase.RegisterCheckpointChild(Process child) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs:line 488\n   at Antiphon.Tests.Checkpoints.CheckpointOwnedOutputTests.InitRepo() in /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/CheckpointOwnedOutputTests.cs:line 66\n   at Antiphon.Tests.Checkpoints.CheckpointOwnedOutputTests.changed_inventory_is_refused(String variant) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/CheckpointOwnedOutputTests.cs:line 86\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span\u00601 copyOfArgs, BindingFlags invokeAttr)\n   --- TUnit internals omitted (run with --detailed-stacktrace for full trace) ---",
+          "stdOut": "",
+          "baseline": null,
+          "durationSeconds": 0.0625839
+        }
+      ],
+      "rerunLines": [],
+      "slowClasses": [
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointCrossShaParityTests",
+          "seconds": 56.0346314,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointTerminalReceiptTests",
+          "seconds": 52.3007303,
+          "tests": 11
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineBuildContractTests",
+          "seconds": 36.6190065,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointRepeatBuildIsolationTests",
+          "seconds": 34.0132789,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointLargeStampTests",
+          "seconds": 29.7964153,
+          "tests": 5
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointHeadSourceInProcessTests",
+          "seconds": 23.150526000000003,
+          "tests": 14
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointTempLifecycleTests",
+          "seconds": 21.1435521,
+          "tests": 7
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointCleanSourceBuildContractTests",
+          "seconds": 17.6967034,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointFixtureGitEnvironmentTests",
+          "seconds": 14.7444713,
+          "tests": 6
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointRepeatHostTests",
+          "seconds": 12.0910317,
+          "tests": 3
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointScriptedBuildFidelityTests",
+          "seconds": 11.6159171,
+          "tests": 3
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.SafeDeleteTrackedPathDifferentialTests",
+          "seconds": 9.9874665,
+          "tests": 9
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointAdmissionGitContractTests",
+          "seconds": 8.1880623,
+          "tests": 11
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointBoundedReaderTests",
+          "seconds": 7.1598682,
+          "tests": 3
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointSourceStateTests",
+          "seconds": 5.783031,
+          "tests": 13
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointShadowCustodyTests",
+          "seconds": 5.782959700000001,
+          "tests": 12
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointGitFidelityTests",
+          "seconds": 5.5298523,
+          "tests": 15
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointRecoveryLinuxTests",
+          "seconds": 5.3905986,
+          "tests": 10
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointFixtureProcessTests",
+          "seconds": 4.2342328,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.C1981LeaseTempDriverTests",
+          "seconds": 3.3711753,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointStatePublicationTests",
+          "seconds": 3.3565613,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointColdBuildTests",
+          "seconds": 3.1717485,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointStepDeadlineProcessContractTests",
+          "seconds": 3.0947786,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.RerunFilterHostTests",
+          "seconds": 2.7868396,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.SafeDeleteProcessBoundaryTests",
+          "seconds": 2.6925529,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.DetachedLauncherTests",
+          "seconds": 2.1502468,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointSourceGitBoundsTests",
+          "seconds": 2.0997017,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.AnchoredPathDeleteWitnessTests",
+          "seconds": 1.0909502,
+          "tests": 12
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.EvidenceFolderGitContractTests",
+          "seconds": 0.9871158,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointWindowsReadModeTests",
+          "seconds": 0.7376294,
+          "tests": 10
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointOwnedOutputTests",
+          "seconds": 0.6769705,
+          "tests": 15
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.TempRootSweepAnchoredDeleteTests",
+          "seconds": 0.26000179999999995,
+          "tests": 9
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.UnsafeDeleteRecoveryTests",
+          "seconds": 0.150012,
+          "tests": 5
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointHeldHandleTests",
+          "seconds": 0.1310532,
+          "tests": 10
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointRecoveryFixtureTests",
+          "seconds": 0.0841432,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.OutputCleanupContractTests",
+          "seconds": 0.0376358,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Checkpoints.CheckpointGitExecutableTests",
+          "seconds": 0.0023212000000000003,
+          "tests": 5
+        }
+      ],
+      "attempt": 1,
+      "repeat": null,
+      "timings": {
+        "slotWaitSeconds": 0,
+        "buildSlotWaitSeconds": 0,
+        "rowSlotWaitSeconds": 0,
+        "buildSeconds": 20.6022491,
+        "producingBuild": "bin-cut16-antiphon-tests-checkpoints-contracts",
+        "startupSeconds": 6.9043348,
+        "testsWallSeconds": 133.9605596,
+        "teardownSeconds": 0.442589,
+        "testHostWallSeconds": 141.307483,
+        "method": "utc-trx-and-monotonic-host",
+        "unavailableReason": null
+      }
+    }
+  ],
+  "unlisted": [],
+  "evidence": "/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120547-68fb/report.md",
+  "cleanedOutputs": false,
+  "cleanupRefusals": [],
+  "outputNames": [],
+  "outputPaths": [],
+  "maxConcurrentRows": 1,
+  "maxConcurrentBuilds": 1
+}

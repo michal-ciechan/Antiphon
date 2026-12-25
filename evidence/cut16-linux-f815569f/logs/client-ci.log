@@ -1,0 +1,20 @@
+BUILD SLOT waiting label=cut16-client-ci position=1 occupied=4/4 elapsed=0m
+BUILD SLOT granted lease=fb81d53f-6fec-4f90-a03a-46224d4f203e waited=10s maxcpucount=6
+BUILD SLOT warning: maxcpucount=6 is not applied to npm: a dotnet build inside it runs at the default node count unless it passes -maxcpucount:$ANTIPHON_BUILD_SLOT_MAXCPUCOUNT; lease each build separately, never one lease around a loop
+
+added 771 packages, and audited 772 packages in 45s
+
+250 packages are looking for funding
+  run `npm fund` for details
+
+45 vulnerabilities (3 low, 15 moderate, 24 high, 3 critical)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+BUILD SLOT released lease=fb81d53f-6fec-4f90-a03a-46224d4f203e held=46s
+rc=0

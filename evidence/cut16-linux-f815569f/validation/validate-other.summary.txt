@@ -1,0 +1,160 @@
+CP-merge-subset-e2e                                                    group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-e2e                                                    group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-e2e                                                    project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-e2e                                                    project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.migrations.tests                              group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.migrations.tests                              group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.migrations.tests                              project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.migrations.tests                              project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.persistence.tests                      group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.persistence.tests                      group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.persistence.tests                      project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.persistence.tests                      project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.tests.checkpoints.contracts                   group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.tests.checkpoints.contracts                   group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.tests.checkpoints.contracts                   project       exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.tests.checkpoints.contracts                   project-pack  exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.tests.invariants                                group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.tests.invariants                                group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.tests.invariants                                project       exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.tests.invariants                                project-pack  exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-C0824WorkspaceSlotResetTests                                    group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-C0824WorkspaceSlotResetTests                                    group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-C0824WorkspaceSlotResetTests                                    project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-C0824WorkspaceSlotResetTests                                    project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.hosting.tests                          group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.hosting.tests                          group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.hosting.tests                          project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.hosting.tests                          project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.phonehome.tests                        group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.phonehome.tests                        group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.phonehome.tests                        project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.phonehome.tests                        project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.sessionqueue.tests                     group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.sessionqueue.tests                     group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.sessionqueue.tests                     project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.sessionqueue.tests                     project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.agents.pty.tests                              group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.agents.pty.tests                              group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.agents.pty.tests                              project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.agents.pty.tests                              project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-messaging                                              group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-messaging                                              group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-messaging                                              project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-messaging                                              project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.resilience.tests                              group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.resilience.tests                              group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.resilience.tests                              project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.resilience.tests                              project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.agenttui.tests                         group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.agenttui.tests                         group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.agenttui.tests                         project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.agenttui.tests                         project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.git.tests                              group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.git.tests                              group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.git.tests                              project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.git.tests                              project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.receiptscan.tests                      group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.receiptscan.tests                      group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.receiptscan.tests                      project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.receiptscan.tests                      project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.taskprogress.tests                     group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.taskprogress.tests                     group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.taskprogress.tests                     project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.taskprogress.tests                     project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-sessionrunner                                          group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-sessionrunner                                          group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-sessionrunner                                          project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-sessionrunner                                          project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.tests.scripts                                 group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.tests.scripts                                 group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.tests.scripts                                 project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.tests.scripts                                 project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.gitinprocess.tests                            group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.gitinprocess.tests                            group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.gitinprocess.tests                            project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.gitinprocess.tests                            project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-1              group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-1              group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-1              project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-1              project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-2              group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-2              group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-2              project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-2              project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-3              group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-3              group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-3              project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.server.landdelivery.tests-land-3              project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-DelegateWatchScriptTests                                        group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-DelegateWatchScriptTests                                        group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-DelegateWatchScriptTests                                        project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-DelegateWatchScriptTests                                        project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-C0824WorkspaceSlotRehomeTests                                   group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-C0824WorkspaceSlotRehomeTests                                   group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-C0824WorkspaceSlotRehomeTests                                   project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-C0824WorkspaceSlotRehomeTests                                   project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-SettingOverridesApiTests                                        group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-SettingOverridesApiTests                                        group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-SettingOverridesApiTests                                        project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-SettingOverridesApiTests                                        project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.agents.pty.tests                                group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.agents.pty.tests                                group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.agents.pty.tests                                project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.agents.pty.tests                                project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-e2e                                                      group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-e2e                                                      group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-e2e                                                      project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-e2e                                                      project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.gitinprocess.tests                              group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.gitinprocess.tests                              group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.gitinprocess.tests                              project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.gitinprocess.tests                              project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.markdownpdf.tests                               group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.markdownpdf.tests                               group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.markdownpdf.tests                               project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.markdownpdf.tests                               project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-messaging                                                group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-messaging                                                group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-messaging                                                project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-messaging                                                project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.ptyhost.tests                                   group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.ptyhost.tests                                   group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.ptyhost.tests                                   project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.ptyhost.tests                                   project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.resilience.tests                                group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.resilience.tests                                group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.resilience.tests                                project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.resilience.tests                                project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.server.git.tests                                group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.server.git.tests                                group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-antiphon.server.git.tests                                project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-antiphon.server.git.tests                                project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-sessionrunner                                            group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-sessionrunner                                            group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-invariants-sessionrunner                                            project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-invariants-sessionrunner                                            project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.tests.checkpoints                             group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.tests.checkpoints                             group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-merge-subset-antiphon.tests.checkpoints                             project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-merge-subset-antiphon.tests.checkpoints                             project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-CheckpointContractDependencyTests                               group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-CheckpointContractDependencyTests                               group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-CheckpointContractDependencyTests                               project       exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-CheckpointContractDependencyTests                               project-pack  exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-RcFailureHistoryTests                                           group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-RcFailureHistoryTests                                           group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-RcFailureHistoryTests                                           project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-RcFailureHistoryTests                                           project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-AntiphonAppFixtureHostPathTests                                 group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-AntiphonAppFixtureHostPathTests                                 group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-AntiphonAppFixtureHostPathTests                                 project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-AntiphonAppFixtureHostPathTests                                 project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-SlackResilienceTests                                            group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-SlackResilienceTests                                            group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-SlackResilienceTests                                            project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-SlackResilienceTests                                            project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-TelegramResilienceTests                                         group         exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-TelegramResilienceTests                                         group-pack    exit=2 CHECKPOINT SOURCE INVALID reason=report_failed sourceMode=strict
+CP-cut-TelegramResilienceTests                                         project       exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict
+CP-cut-TelegramResilienceTests                                         project-pack  exit=0 CHECKPOINT SOURCE VALID source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 rows=1 sourceMode=strict

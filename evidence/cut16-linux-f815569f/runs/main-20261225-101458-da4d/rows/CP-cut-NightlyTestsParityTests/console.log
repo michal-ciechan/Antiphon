@@ -1,0 +1,29 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+skipped CSharp_runs_match_the_recorded_entry_on_the_C487_scenarios (239ms)
+  the recorded expectations are the Windows entry's (paths, the npm launch through ComSpec)
+  Standard output
+    ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.Nightly.NightlyTestsParityTests.1.1.CSharp_runs_match_the_recorded_entry_on_the_C487_scenarios.1.1.0
+    
+HTML test report written to: /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-101458-da4d/rows/CP-cut-NightlyTestsParityTests/Antiphon.Tests-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-101458-da4d/rows/CP-cut-NightlyTestsParityTests/Antiphon.Tests-linux-net9.0-report.html
+    - /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-101458-da4d/rows/CP-cut-NightlyTestsParityTests/run.trx
+
+Test run summary: Passed! - /work/worktrees/ws-29-d7/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll (net9.0|x64)
+  total: 8
+  failed: 0
+  succeeded: 7
+  skipped: 1
+  duration: 10s 485ms

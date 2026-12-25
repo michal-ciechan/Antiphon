@@ -1,0 +1,54 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+failed Stable_checkout_inputs (27s 851ms)
+  TUnit.Engine.Exceptions.TestFailedException: [Test Failure] ShouldAssertException: _failed
+      should be empty but had
+  1
+      item and was
+  ["C1545 StableCanonicalInputs/real-declaration reasons=graph:src/Antiphon.Server.Core/Antiphon.Server.Core.csproj:glob-timeout:..\..\server\Application\Interfaces\**\*.cs,namespace-outside-inputs:tests/Antiphon.Tests/Invariants/GitRepositoryProbeBoundaryTests.cs,namespace-outside-inputs:tests/Antiphon.Tests/Scripts/DerivedImpactIndexTests.cs,namespace-outside-inputs:tools/Antiphon.NativeLinuxMigrationAudit/NativeLinuxWindowsReasonAudit.cs optInOutside=True closure= tooling="]
+  
+  Additional Info:
+      C1545 StableCanonicalInputs/real-declaration reasons=graph:src/Antiphon.Server.Core/Antiphon.Server.Core.csproj:glob-timeout:..\..\server\Application\Interfaces\**\*.cs,namespace-outside-inputs:tests/Antiphon.Tests/Invariants/GitRepositoryProbeBoundaryTests.cs,namespace-outside-inputs:tests/Antiphon.Tests/Scripts/DerivedImpactIndexTests.cs,namespace-outside-inputs:tools/Antiphon.NativeLinuxMigrationAudit/NativeLinuxWindowsReasonAudit.cs optInOutside=True closure= tooling=
+    at Antiphon.Tests.Scripts.C1545Cases.Complete(String[] expected) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Scripts/LiveLaneFixtures.cs:27
+    at Antiphon.Tests.Scripts.LiveLaneFingerprintTests.Run(String method, Action`1 body, String[] expected) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Scripts/LiveLaneFingerprintTests.cs:520
+    at Antiphon.Tests.Scripts.LiveLaneFingerprintTests.CheckTrackedInputs() in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Scripts/LiveLaneFingerprintTests.cs:70
+    at Antiphon.Tests.Invariants.LiveLaneFingerprintInvariantTests.Stable_checkout_inputs() in /work/worktrees/ws-29-d7/tests/Antiphon.Tests/Invariants/LiveLaneFingerprintInvariantTests.cs:13
+    at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+    --- End of stack trace from previous location ---
+    at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+    at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+    at System.Runtime.CompilerServices.TaskAwaiter.ThrowForNonSuccess(Task task)
+    at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task, ConfigureAwaitOptions options)
+    at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+    at System.Runtime.CompilerServices.TaskAwaiter.ThrowForNonSuccess(Task task)
+    at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task, ConfigureAwaitOptions options)
+    at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+    at System.Runtime.CompilerServices.TaskAwaiter.ThrowForNonSuccess(Task task)
+    at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task, ConfigureAwaitOptions options)
+       --- TUnit internals omitted (run with --detailed-stacktrace for full trace) ---
+  Standard output
+    ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Invariants.LiveLaneFingerprintInvariantTests.1.1.Stable_checkout_inputs.1.1.0
+    
+HTML test report written to: /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-101458-da4d/rows/CP-invariants-tests/Antiphon.Tests-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-101458-da4d/rows/CP-invariants-tests/Antiphon.Tests-linux-net9.0-report.html
+    - /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-101458-da4d/rows/CP-invariants-tests/run.trx
+
+Test run summary: Failed! - /work/worktrees/ws-29-d7/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll (net9.0|x64)
+  total: 365
+  failed: 1
+  succeeded: 364
+  skipped: 0
+  duration: 4m 10s 892ms

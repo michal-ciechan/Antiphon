@@ -1,2 +1,0 @@
-# CARD-0487: historical allowance, process probe cost.
-Antiphon.Tests.AgentTui.RunnerProcessProbeTests

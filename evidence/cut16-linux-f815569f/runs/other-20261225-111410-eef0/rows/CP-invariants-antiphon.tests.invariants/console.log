@@ -1,0 +1,32 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+failed Shell_scripts_are_forced_lf_by_gitattributes (55s 352ms)
+  TUnit.Engine.Exceptions.TestFailedException: [Test Failure] TaskCanceledException: A task was canceled.
+    at System.Diagnostics.Process.WaitForExitAsync(CancellationToken cancellationToken)
+    at Antiphon.Tests.Invariants.ShellFixtureLineEndingContractTests.Git(String root, String[] arguments) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Invariants/ShellFixtureLineEndingContractTests.cs:170
+    at Antiphon.Tests.Invariants.ShellFixtureLineEndingContractTests.Git(String root, String[] arguments) in /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Invariants/ShellFixtureLineEndingContractTests.cs:178
+    at Antiphon.Tests.Invariants.ShellFixtureLineEndingContractTests.ScratchRepository.Initialize() in /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Invariants/ShellFixtureLineEndingContractTests.cs:189
+    at Antiphon.Tests.Invariants.ShellFixtureLineEndingContractTests.Shell_scripts_are_forced_lf_by_gitattributes() in /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Invariants/ShellFixtureLineEndingContractTests.cs:31
+       --- TUnit internals omitted (run with --detailed-stacktrace for full trace) ---
+HTML test report written to: /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-invariants-antiphon.tests.invariants/Antiphon.Tests.Invariants-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-invariants-antiphon.tests.invariants/Antiphon.Tests.Invariants-linux-net9.0-report.html
+    - /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-111410-eef0/rows/CP-invariants-antiphon.tests.invariants/run.trx
+
+Test run summary: Failed! - /work/worktrees/ws-29-d7/tests/Antiphon.Tests.Invariants/bin/Debug/net9.0/Antiphon.Tests.Invariants.dll (net9.0|x64)
+  total: 296
+  failed: 1
+  succeeded: 295
+  skipped: 0
+  duration: 2m 10s 928ms

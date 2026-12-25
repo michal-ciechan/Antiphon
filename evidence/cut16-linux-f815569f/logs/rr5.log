@@ -1,0 +1,38 @@
+ANALYZERS on
+RUN 20261225-120920-7e83 started rows=1 executor=21707
+HEARTBEAT run=20261225-120920-7e83 elapsed=0m57s | CP-cut-LandNonCodeSkipTests running 0m00s last-output 0m00s ago
+HEARTBEAT run=20261225-120920-7e83 elapsed=0m57s | CP-cut-LandNonCodeSkipTests running 0m00s last-output 0m00s ago
+STILL RUNNING exit=75
+HEARTBEAT run=20261225-120920-7e83 elapsed=0m58s | CP-cut-LandNonCodeSkipTests running 0m02s last-output 0m02s ago
+HEARTBEAT run=20261225-120920-7e83 elapsed=1m58s | CP-cut-LandNonCodeSkipTests running 1m02s last-output 1m02s ago
+HEARTBEAT run=20261225-120920-7e83 elapsed=1m58s | CP-cut-LandNonCodeSkipTests running 1m02s last-output 1m02s ago
+STILL RUNNING exit=75
+HEARTBEAT run=20261225-120920-7e83 elapsed=2m00s | CP-cut-LandNonCodeSkipTests running 1m03s last-output 1m03s ago
+HEARTBEAT run=20261225-120920-7e83 elapsed=3m00s | CP-cut-LandNonCodeSkipTests running 2m03s last-output 2m03s ago
+HEARTBEAT run=20261225-120920-7e83 elapsed=3m00s | CP-cut-LandNonCodeSkipTests running 2m03s last-output 2m03s ago
+STILL RUNNING exit=75
+HEARTBEAT run=20261225-120920-7e83 elapsed=3m02s | CP-cut-LandNonCodeSkipTests running 2m05s last-output 2m05s ago
+HEARTBEAT run=20261225-120920-7e83 elapsed=4m02s | CP-cut-LandNonCodeSkipTests running 3m05s last-output 3m05s ago
+HEARTBEAT run=20261225-120920-7e83 elapsed=4m02s | CP-cut-LandNonCodeSkipTests running 3m05s last-output 3m05s ago
+STILL RUNNING exit=75
+HEARTBEAT run=20261225-120920-7e83 elapsed=4m03s | CP-cut-LandNonCodeSkipTests running 3m06s last-output 3m06s ago
+HEARTBEAT run=20261225-120920-7e83 elapsed=5m03s | CP-cut-LandNonCodeSkipTests running 4m06s last-output 4m06s ago
+HEARTBEAT run=20261225-120920-7e83 elapsed=5m03s | CP-cut-LandNonCodeSkipTests running 4m06s last-output 4m06s ago
+STILL RUNNING exit=75
+HEARTBEAT run=20261225-120920-7e83 elapsed=5m05s | CP-cut-LandNonCodeSkipTests running 4m08s last-output 4m08s ago
+TOOL CLEANUP Removed path=/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120920-7e83/tool reason=identity-dead
+antiphon-checkpoints 20261225-120920-7e83
+--- checkpoint report ---
+run: 20261225-120920-7e83   manifest: /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120920-7e83/manifest.resolved.yaml
+commit: 5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0  branch: feat/card-task-f815569f  worktree: /work/worktrees/ws-29-d7  host: Debian GNU/Linux 12 (bookworm) cores=24
+source: 5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 state=clean buildSource=verified sourceMode=strict
+CHECKPOINT CP-cut-LandNonCodeSkipTests commit=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 build=ok filter=/*/*/LandNonCodeSkipTests/* executed=130 passed=130 failed=0 skipped=0 trx=/work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120920-7e83/rows/CP-cut-LandNonCodeSkipTests/run.trx slot=granted waited=0s dirty=0 source=5e425c31706ea94f9b7a6c8b13304d8bac7e2ec0 sourceState=clean buildSource=verified sourceMode=strict trxSha256=841782b7c1abc5b4be6d9de96e868458f13efc5ecf0e6e2ee107ce8eff433ed2
+CHECKPOINT-TIMING CP-cut-LandNonCodeSkipTests waited=0s executed=293.686s wall=293.697s
+PHASES CP-cut-LandNonCodeSkipTests slotWait=0s build=52.2008203s startup=34.1800591s testsWall=246.1014214s teardown=7.0799556s hostWall=287.3614355s
+SLOW CLASS Antiphon.Tests.Application.LandNonCodeSkipTests 245s tests=130 (CP-cut-LandNonCodeSkipTests)
+BUDGET wall=352.584s execution=352.583s admissionOnly=0.000s
+unlisted: none (the tool ran no other build or test command)
+wall: 5m52s  sequential-equivalent: 4m53s  builds: 24  max-concurrent-builds: 1  rows: 1 green 0 red 0 skipped
+outputs: none
+evidence: /work/worktrees/ws-29-d7/.antiphon/checkpoints/20261225-120920-7e83/report.md
+verdict: GREEN exit=0
