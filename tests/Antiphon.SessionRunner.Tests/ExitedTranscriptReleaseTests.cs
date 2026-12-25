@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -41,7 +42,9 @@ public class ExitedTranscriptReleaseTests
         var read = world.Tailer.Snapshot();
         read.TerminalComplete.ShouldBeTrue();
         read.Readiness!.Status.ShouldBe("Ready");
-        world.Tailer.HeldEntries.ShouldBe(0, "a read does not keep what it parsed");
+        world.Tailer.HeldEntries.ShouldBe(count, "readers share what a read parsed for a short while");
+        world.Time.Advance(world.Tailer.ReleasedReadHold);
+        world.Tailer.HeldEntries.ShouldBe(0, "and then nobody holds it");
         world.Tailer.IsAsleep.ShouldBeTrue("reading an unchanged file does not wake the loop");
     }
 
@@ -97,6 +100,8 @@ public class ExitedTranscriptReleaseTests
         SkipWithoutFileIdentity();
         await using var world = await World.ReleasedAsync(Lines(5, textChars: 30));
         var before = world.Tailer.Snapshot().Entries.ToArray();
+        // Within the hold a read answers from the entries it shares, as every read did before CARD-2745.
+        world.Time.Advance(world.Tailer.ReleasedReadHold);
         switch (change)
         {
             case "deleted":
@@ -129,6 +134,99 @@ public class ExitedTranscriptReleaseTests
             foreach (var entry in read.Entries)
                 entry.ShouldBe(original[entry.Sequence - 1], "no entry may differ from the one first read under its number");
         }
+    }
+
+    [Test]
+    public async Task Snapshot_route_of_an_exited_session_with_a_submitted_prompt_parses_no_transcript()
+    {
+        SkipWithoutFileIdentity();
+        await using var world = World.Start(Lines(200, textChars: 200));
+        await world.PumpUntil(() => world.Tailer.SnapshotAfter(long.MaxValue).Readiness?.Status == "Ready", "the whole file");
+        await using var runner = new Runner(world.Tailer);
+        // The normal delivery: a whole body, then a separate Enter, on a settled empty composer.
+        await runner.Runtime.GetSnapshotAsync(runner.Id, CancellationToken.None);
+        runner.Clock.Advance(TimeSpan.FromMilliseconds(500));
+        await runner.Runtime.GetSnapshotAsync(runner.Id, CancellationToken.None);
+        (await runner.SendAsync(new string('a', 220) + " a prompt long enough to be custody")).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        (await runner.SendAsync("\r")).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        var reads = world.Tailer.SnapshotCount;
+        await runner.Runtime.GetSnapshotAsync(runner.Id, CancellationToken.None);
+        world.Tailer.SnapshotCount.ShouldBeGreaterThan(reads, "the submitted capture makes a live snapshot read the transcript");
+
+        runner.Session.ExitForTest(new(0, "Exited", 0));
+        await world.PumpUntil(() => world.Tailer.IsAsleep, "the loop to fall asleep");
+        world.Tailer.HeldEntries.ShouldBe(0);
+
+        for (var i = 0; i < 3; i++)
+        {
+            (await runner.Runtime.ReadSnapshotAsync(runner.Id, null, CancellationToken.None)).Body.ShouldNotBeNull();
+            await runner.Runtime.GetSnapshotAsync(runner.Id, CancellationToken.None);
+        }
+        world.Tailer.ReleasedParses.ShouldBe(0, "an exited session takes no input, so a snapshot poll needs no transcript");
+        world.Tailer.HeldEntries.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task Transcript_page_walk_and_many_readers_of_an_exited_session_share_one_parse_for_a_while()
+    {
+        SkipWithoutFileIdentity();
+        await using var world = await World.ReleasedAsync(Lines(700, textChars: 100));
+        await using var runner = new Runner(world.Tailer);
+
+        var pages = 0;
+        var walked = new List<RunnerTranscriptEvent>();
+        RunnerTranscriptDto page;
+        string? stream = null;
+        do
+        {
+            page = runner.Runtime.GetTranscript(runner.Id, walked.Count == 0 ? 0 : walked[^1].Sequence, stream, paged: true);
+            stream = page.Stream;
+            walked.AddRange(page.Entries);
+            pages++;
+        } while (page.Entries.Count > 0 && walked[^1].Sequence < page.LastSequence);
+        pages.ShouldBeGreaterThanOrEqualTo(3, "1400 entries are several pages");
+        walked.Select(e => e.Sequence).ShouldBe(Enumerable.Range(1, 1400).Select(i => (long)i));
+        world.Tailer.ReleasedParses.ShouldBe(1, "one page walk parses the file once");
+
+        var readers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => runner.Runtime.GetTranscript(runner.Id))));
+        foreach (var read in readers)
+            read.Entries.ShouldBe(walked);
+        world.Tailer.ReleasedParses.ShouldBe(1, "readers at once share the entries parsed for the first");
+        world.Tailer.HeldEntries.ShouldBe(1400, "the parsed entries stay shared for a short while");
+
+        world.Time.Advance(world.Tailer.ReleasedReadHold);
+        world.Tailer.HeldEntries.ShouldBe(0, "and then nobody holds them");
+        world.Tailer.IsAsleep.ShouldBeTrue();
+        runner.Runtime.GetTranscript(runner.Id).Entries.ShouldBe(walked);
+        world.Tailer.ReleasedParses.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task Passing_read_fault_keeps_the_entries_released_and_a_later_read_gets_them()
+    {
+        SkipWithoutFileIdentity();
+        await using var world = await World.ReleasedAsync(Lines(5, textChars: 30));
+        var before = world.Tailer.Snapshot().Entries.ToArray();
+        world.Time.Advance(world.Tailer.ReleasedReadHold);
+        var faults = 0;
+        world.Tailer.ReleasedReadFault = () =>
+        {
+            Interlocked.Increment(ref faults);
+            throw new IOException("a passing sharing violation");
+        };
+
+        var faulted = world.Tailer.Snapshot();
+        faulted.TerminalComplete.ShouldBeFalse();
+        faulted.Readiness!.Status.ShouldBe("Unknown");
+        faulted.Entries.ShouldBeEmpty();
+        await world.PumpUntil(() => Volatile.Read(ref faults) >= 2, "the woken loop to meet the fault too");
+
+        world.Tailer.ReleasedReadFault = null;
+        await world.PumpUntil(() => world.Tailer.IsAsleep, "the loop to fall asleep again");
+        var read = world.Tailer.Snapshot();
+        read.Entries.ShouldBe(before, "a passing fault loses nothing");
+        read.TerminalComplete.ShouldBeTrue();
+        read.Readiness!.Status.ShouldBe("Ready");
     }
 
     private static void SkipWithoutFileIdentity() =>
@@ -168,6 +266,61 @@ public class ExitedTranscriptReleaseTests
             },
         },
     }) + "\n";
+
+    /// <summary>A runner session tracked by its runtime, bound to the world's tailer.</summary>
+    private sealed class Runner : IAsyncDisposable
+    {
+        private const string Clear = "────────────────────\n❯ \n────────────────────\n? for shortcuts";
+        private readonly string _root = Directory.CreateTempSubdirectory("antiphon-release-runner-").FullName;
+
+        public Runner(TranscriptTailer tailer)
+        {
+            var settings = new SessionRunnerSettings { SessionLogPath = _root, CpuWatchdogEnabled = false };
+            Runtime = new(Options.Create(settings), NullLogger<SessionRunnerRuntime>.Instance, timeProvider: Clock);
+            Session = new(Id, settings, new SessionRunnerEventHub(), NullLogger.Instance);
+            Session.BindDialogChildForTest(Child, Generation, Clear);
+            Session.BindChildForTest(Child, tailer, Generation);
+            Runtime.Track(Session);
+        }
+
+        public Guid Id { get; } = Guid.NewGuid();
+        public DateTime Generation { get; } = SessionGeneration.Normalize(DateTime.UtcNow);
+        public FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
+        public SessionRunnerRuntime Runtime { get; }
+        public SessionRunnerRuntime.RunnerSession Session { get; }
+        public InputChild Child { get; } = new();
+
+        public async Task<RunnerConditionalInputResult> SendAsync(string input)
+        {
+            var s = await Runtime.GetSnapshotAsync(Id, CancellationToken.None);
+            return await Runtime.SendConditionalInputAsync(Id,
+                new(Generation, s.LastSequence, input, true, s.Dialog?.InputRevision ?? 0, s.Dialog?.RuntimeEpoch),
+                CancellationToken.None);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Runtime.DisposeAsync();
+            try { Directory.Delete(_root, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private sealed class InputChild : ISessionChild
+    {
+        public List<string> Inputs { get; } = [];
+        public Task WriteAsync(string input, CancellationToken ct)
+        {
+            Inputs.Add(input);
+            return Task.CompletedTask;
+        }
+        public Task<ChildStarted> LaunchAsync(RunnerLaunchRequest request, CancellationToken ct) => throw new NotSupportedException();
+        public Task ResizeAsync(int cols, int rows, CancellationToken ct) => Task.CompletedTask;
+        public Task<bool> KillAsync(CancellationToken ct) => Task.FromResult(false);
+        public Task<ChildScreen?> ReadScreenAsync(CancellationToken ct) => Task.FromResult<ChildScreen?>(null);
+        public event Action<ChildExit>? Exited { add { } remove { } }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
 
     private sealed class World : IAsyncDisposable
     {
