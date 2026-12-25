@@ -103,7 +103,7 @@ internal static class WindowsSkipRoster
 /// <summary>The syntax read: each test's Windows skip reasons (null: not a literal or const) and the calls it does not follow.</summary>
 internal sealed class SkipSource
 {
-    private const string NativeLinuxOnly = "Native" + "LinuxOnly"; // split so LinuxOnlyCensus does not read it as a marker
+    private const string MarkerAttribute = "Native" + "LinuxOnly"; // the Linux-only skip attribute, named so LinuxOnlyCensus reads no marker here
     private sealed record TypeFacts(string Identity, string Name, List<string> Bases, List<MethodDeclarationSyntax> Methods, List<AttributeSyntax> Attributes,
         Dictionary<string, ExpressionSyntax> Constants, HashSet<string> Mentions);
     // A reason is a text, a parameter of the method that holds it (Parameter >= 0), or unknown (neither).
@@ -135,11 +135,11 @@ internal sealed class SkipSource
 
         foreach (var type in read._types.Values)
         {
-            var attributed = type.Attributes.Select(a => read.NativeLinuxOnlyReason(a, type)).OfType<Reason>().ToList();
+            var attributed = type.Attributes.Select(a => read.MarkerReason(a, type)).OfType<Reason>().ToList();
             foreach (var method in type.Methods.Where(m => m.AttributeLists.SelectMany(l => l.Attributes).Any(a => Named(a, "Test"))))
             {
                 var test = type.Identity + "." + method.Identifier.Text;
-                var own = method.AttributeLists.SelectMany(l => l.Attributes).Select(a => read.NativeLinuxOnlyReason(a, type)).OfType<Reason>();
+                var own = method.AttributeLists.SelectMany(l => l.Attributes).Select(a => read.MarkerReason(a, type)).OfType<Reason>();
                 // A test the attribute skips never runs its body on Windows, so its body is not read.
                 var reasons = attributed.Concat(own).ToList();
                 if (reasons.Count == 0)
@@ -348,8 +348,8 @@ internal sealed class SkipSource
         }
     }
 
-    private Reason? NativeLinuxOnlyReason(AttributeSyntax attribute, TypeFacts type) =>
-        Named(attribute, NativeLinuxOnly) ? Resolve(attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression, null, type) : null;
+    private Reason? MarkerReason(AttributeSyntax attribute, TypeFacts type) =>
+        Named(attribute, MarkerAttribute) ? Resolve(attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression, null, type) : null;
 
     private static bool Named(AttributeSyntax attribute, string name)
     {
