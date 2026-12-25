@@ -198,7 +198,7 @@ public sealed class C0824WorkspaceSlotServerTests
         await using var app = await StartDirectRunnerAsync(root, secretPath, operatorPath, ct);
         using var transport = new HttpClient();
         var client = new SessionRunnerHttpClient(transport, new WorkspaceSlotHttpFactory(null),
-            Options.Create(new SessionRunnerSettings { BaseUrl = app.Urls.Single(), WorkspaceSlotSecretPath = secretPath }));
+            Options.Create(new Antiphon.Server.Application.Settings.SessionRunnerSettings { BaseUrl = app.Urls.Single(), WorkspaceSlotSecretPath = secretPath }));
         PhoneHomeWorkspaceMirrorRequest Lease(Guid task, string branch) => new(branch, fixture.SeedSha, "task-" + task.ToString("N")[..8],
             Binding: new(task, 1, Guid.NewGuid(), "desktop", store.ToString("D"), "refs/heads/" + branch), Slot: true);
 
