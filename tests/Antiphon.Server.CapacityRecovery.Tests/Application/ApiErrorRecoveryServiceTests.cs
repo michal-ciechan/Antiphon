@@ -1072,8 +1072,18 @@ public class ApiErrorRecoveryServiceTests
     public async Task A_day_without_a_healthy_turn_gives_up_and_says_so_once()
     {
         await using var h = await CreateHarnessAsync();
+        // The resume is typed and its turn dies on the same passing error (review D-1: a give-up
+        // needs at least one of our own resumes to have died inside the day).
+        h.Adapter.OnSubmitted = async submitted =>
+        {
+            await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, submitted);
+            await h.InsertApiErrorStubAsync("API Error: 529 Overloaded.", "server_error", 529);
+        };
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await SeedTransientStubAsync(h.SessionId);
+        await SweepAsync(h, time: time);
+        time.Advance(TimeSpan.FromMinutes(1));
+        await SweepAsync(h, time: time);
         await SweepAsync(h, time: time);
 
         time.Advance(TimeSpan.FromHours(25));
@@ -1082,10 +1092,14 @@ public class ApiErrorRecoveryServiceTests
         await SweepAsync(h, time: time);
 
         await using var db = CreateContext();
-        var row = await db.ApiErrorRecoveries.SingleAsync(r => r.AgentSessionId == h.SessionId);
+        var rows = await db.ApiErrorRecoveries.Where(r => r.AgentSessionId == h.SessionId)
+            .OrderBy(r => r.StubSequence).ToListAsync();
+        rows.Count.ShouldBe(2);
+        rows[0].ResolvedReason.ShouldBe(ApiErrorRecoveryReasons.Replaced);
+        var row = rows[1];
         row.ResolvedReason.ShouldBe(ApiErrorRecoveryReasons.TransientParked);
         row.NextAttemptAt.ShouldBeNull();
-        (await SupervisionMessagesAsync(h.SessionId)).ShouldBeEmpty();
+        (await SupervisionMessagesAsync(h.SessionId)).ShouldHaveSingleItem("only the resume that died was sent");
         var incident = (await db.AgentIncidents
                 .Where(i => i.AgentId == h.AgentId
                     && i.Kind == AgentIncidentKind.ApiErrorTurnDied

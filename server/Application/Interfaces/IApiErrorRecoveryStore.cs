@@ -88,6 +88,9 @@ public sealed record ApiErrorWallTask(Guid Id, AgentTaskStatus Status);
 public sealed record ApiErrorLaterEntry(string Kind, string? Text, bool? IsApiError, string? StopReason, long Sequence);
 public sealed record ApiErrorAgentModel(string? ModelId, AgentModelLevel ModelLevel);
 
+/// <summary>A turn prompt (housekeeping records excluded) of one session, by transcript sequence.</summary>
+public sealed record ApiErrorPromptRow(long Sequence, string? Text);
+
 
 public interface IApiErrorRecoveryPromptReader
 {
