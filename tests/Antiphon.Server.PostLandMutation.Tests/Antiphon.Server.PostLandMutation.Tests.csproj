@@ -29,6 +29,7 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/PostLandWorldSnapshot.Copy.cs" Link="TestHelpers/PostLandWorldSnapshot.Copy.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/PostLandWorldSnapshot.cs" Link="TestHelpers/PostLandWorldSnapshot.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TestOwnedPtyHost.cs" Link="TestHelpers/TestOwnedPtyHost.cs" />

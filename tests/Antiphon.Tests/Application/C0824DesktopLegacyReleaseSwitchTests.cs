@@ -1114,7 +1114,7 @@ public sealed class C0824DesktopLegacyReleaseSwitchTests
         var mirror = Path.Combine(w.Fixture.Root, "c0824-ref-only-mirror");
         var a = await w.AddTaskAsync(seed: t => { t.RunnerId = phone.AllowedRunnerId; t.RemoteWorktreePath = mirror; });
         var sha = (await w.ReadAsync(a.Path, "rev-parse", "HEAD")).Trim();
-        var bound = await C0824RefOnlyCleanupTests.BindAsync(w.Host, a.Id, removeAuthoring: true);
+        var bound = await RefOnlyTaskBinding.BindAsync(w.Host, a.Id, removeAuthoring: true);
         Guid releaseId;
         await using (var db = w.Db())
         {
