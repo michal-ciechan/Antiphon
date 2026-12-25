@@ -1,0 +1,3 @@
+main load1 min=9.54 max=53.15 median=31.91 samples=27
+other load1 min=11.79 max=75.43 median=27.43 samples=18
+rerun1 load1 min=26.88 max=49.66 median=35.63 samples=11
