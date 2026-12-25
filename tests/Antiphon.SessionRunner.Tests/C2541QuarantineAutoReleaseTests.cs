@@ -421,6 +421,11 @@ public sealed class C2541QuarantineAutoReleaseTests
         var b = await QuarantineDuringLeaseAsync(scratch, pool, scans, a, true, ct);
         if (OperatingSystem.IsLinux())
             pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("pid=" + scans.HolderPid);
+        // The removal deletes both names of an inode it inventoried itself (the esbuild pair of ws-16-d14).
+        const string first = "client/node_modules/@esbuild/linux-x64/bin/esbuild";
+        Plant(a.Path, first);
+        Directory.CreateDirectory(a.Path + "/client/node_modules/esbuild/bin");
+        Antiphon.Tests.TestHelpers.NativeHardLink.Create(a.Path + "/client/node_modules/esbuild/bin/esbuild", a.Path + "/" + first);
 
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
