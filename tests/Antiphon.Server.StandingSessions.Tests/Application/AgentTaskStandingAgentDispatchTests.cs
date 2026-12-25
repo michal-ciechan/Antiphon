@@ -43,6 +43,7 @@ namespace Antiphon.Tests.Application;
 /// </summary>
 [Category("Integration")]
 [NotInParallel("AgentQueue")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public class AgentTaskStandingAgentDispatchTests
 {
     // ---- a live standing agent takes the work ------------------------------------------------

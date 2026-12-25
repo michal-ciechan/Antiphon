@@ -52,19 +52,6 @@ public class SpecialistRoutingScriptTests
         revalidate.Error.Trim().ShouldBe("Declare a routing chain before requesting revalidation.");
     }
 
-    [Test]
-    public void Card0415_V18_helper_usage_errors_and_ascii_source()
-    {
-        File.ReadAllBytes(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Nightly", "SpecialistRoutingCli.cs")).ShouldAllBe(b => b < 128);
-        var agent = Guid.NewGuid().ToString("D");
-        Should.Throw<NightlyUsageException>(() => SpecialistRoutingCliOptions.Parse(["inspect"], null, null)).Message.ShouldBe("--agent is required and must be a GUID");
-        Should.Throw<NightlyUsageException>(() => SpecialistRoutingCliOptions.Parse(["inspect", "--agent", agent, "--disable"], null, null)).Message
-            .ShouldBe("--candidates and --disable apply only to set");
-        Should.Throw<NightlyUsageException>(() => SpecialistRoutingCliOptions.Parse(["set", "--agent", agent], null, null)).Message
-            .ShouldBe("set requires --candidates Kind/Level,... or --disable");
-        SpecialistRoutingCliOptions.Parse(["--agent", agent], null, null).Verb.ShouldBe("inspect");
-    }
-
     private static BoardCommandRun.Result Run(StandingSpecialistRoutingHttpTests.Harness h, params string[] arguments) =>
         BoardCommandRun.Run(host => SpecialistRoutingCli.Run(
             SpecialistRoutingCliOptions.Parse([.. arguments, "--agent", h.AgentId.ToString("D")], h.Client.BaseAddress!.ToString(), null),
