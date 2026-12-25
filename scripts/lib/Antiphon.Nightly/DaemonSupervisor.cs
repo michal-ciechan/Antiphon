@@ -107,7 +107,7 @@ namespace Antiphon.Nightly
             var flags = NightlyArgs.Parse(arguments, new[]
             {
                 "--name", "--work-dir", "--exe", "--exe-args", "--log-file", "--service-pid-file", "--state-file", "--build-project-dir",
-                "--log-max-mb", "--log-retain-days", "--log-retain-count", "--supervisor-pid",
+                "--log-max-mb", "--log-retain-days", "--log-retain-count", "--supervisor-pid", "--direct-slot-settings-path",
             }, Array.Empty<string>());
             int? supervisor = null;
             if (flags.Has("--supervisor-pid"))
@@ -129,6 +129,7 @@ namespace Antiphon.Nightly
                 LogRetainDays = flags.Int("--log-retain-days", 5),
                 LogRetainCount = flags.Int("--log-retain-count", 10),
                 SupervisorPid = supervisor,
+                DirectSlotSettingsPath = flags.Value("--direct-slot-settings-path", DirectSlotRunnerSettings.DefaultPath),
             };
         }
     }
@@ -339,7 +340,10 @@ namespace Antiphon.Nightly
                     // a phone-home runner (CARD-1744) never takes them. Off unless the settings file is valid.
                     if (!environment.ContainsKey("PhoneHome__Enabled"))
                     {
-                        var slots = DirectSlotRunnerSettings.Resolve(_files, _options.DirectSlotSettingsPath);
+                        // The one guard (D-1): whatever resolving throws, the runner still starts, with slots off.
+                        DirectSlotRunnerPlan slots;
+                        try { slots = DirectSlotRunnerSettings.Resolve(_files, _options.DirectSlotSettingsPath); }
+                        catch (Exception e) { slots = DirectSlotRunnerSettings.Unreadable(e); }
                         WriteLog(slots.Summary);
                         foreach (var pair in slots.Environment) environment[pair.Key] = pair.Value;
                     }

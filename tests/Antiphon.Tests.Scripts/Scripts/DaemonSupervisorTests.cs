@@ -75,7 +75,9 @@ public sealed class DaemonSupervisorTests
         public int Run(string name, bool build, params string[] extra)
         {
             var arguments = new List<string> { "--name", name, "--work-dir", Fixture.Root, "--exe", Fixture.PathOf("svc.cmd"), "--log-file", Log,
-                "--service-pid-file", Pid, "--state-file", State, "--supervisor-pid", Supervisor.ToString() };
+                "--service-pid-file", Pid, "--state-file", State, "--supervisor-pid", Supervisor.ToString(),
+                // D-2: the fixture's own (absent) settings file, never the operator's C:\Antiphon\direct-slots.json.
+                "--direct-slot-settings-path", SlotSettings };
             if (build) arguments.AddRange(["--build-project-dir", "fixture-only"]);
             arguments.AddRange(extra);
             var host = new NightlyHost
@@ -301,6 +303,8 @@ public sealed class DaemonSupervisorTests
         (options.LogMaxMb, options.LogRetainDays, options.LogRetainCount, options.SupervisorPid, options.BuildProjectDir)
             .ShouldBe((20, 5, 10, (int?)null, ""));
         options.ExeArgList.ShouldBeEmpty();
+        (options.DirectSlotSettingsPath, DaemonSupervisorOptions.Parse([.. every, "--direct-slot-settings-path", "s.json"]).DirectSlotSettingsPath)
+            .ShouldBe((DirectSlotRunnerSettings.DefaultPath, "s.json"));
         DaemonSupervisorOptions.Parse([.. every, "--exe-args", " --urls\thttp://localhost:17204 "]).ExeArgList.ShouldBe(["--urls", "http://localhost:17204"]);
         foreach (var flag in new[] { "--name", "--work-dir", "--exe", "--log-file", "--service-pid-file", "--state-file" })
         {
