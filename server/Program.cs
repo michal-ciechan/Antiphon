@@ -352,6 +352,8 @@ try
             HangfireConfiguration.RegisterWorktreeResidueJob(recurringJobManager, residue);
             HangfireConfiguration.RegisterRepositoryGitMaintenanceJob(recurringJobManager,
                 scope.ServiceProvider.GetRequiredService<IOptions<RepositoryGitMaintenanceSettings>>().Value);
+            HangfireConfiguration.RegisterMasterCiSweepJob(recurringJobManager,
+                scope.ServiceProvider.GetRequiredService<IOptions<MasterCiSweepSettings>>().Value);
             var retention = scope.ServiceProvider.GetRequiredService<IOptions<RunnerWorktreeRetentionSettings>>().Value;
             if (retention.Enabled)
                 HangfireConfiguration.AddOrUpdateRunnerWorktreeRetentionJob(recurringJobManager, retention);

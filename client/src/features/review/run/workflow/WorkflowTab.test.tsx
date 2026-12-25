@@ -2,7 +2,7 @@ import { createElement, useEffect, type ComponentProps, type ComponentType } fro
 import { HttpResponse, http } from 'msw'
 import { Link, Route, Routes, useParams } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { act, renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../../../test/utils'
+import { act, pasteInto, renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../../../test/utils'
 import { server } from '../../../../test/mocks/server'
 import { reviewEngineKeys, type ReviewRunDetailDto, type WorkflowGraphDto, type WorkflowPolicyDto, type WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { createSeed } from '../../fake/seed'
@@ -302,6 +302,9 @@ test('C2109_S1_no_policy_for_missing_revision', async () => {
   expect(missingPolicyCalls).not.toHaveBeenCalled()
 })
 
+// About 40 steps through the Change menu and fields, each re-rendering the graph. Typed key by key it took up to 28 s on
+// loaded server2; with the description and chain pasted, 8.4 to 28.9 s at load 25 to 58 on 24 cores. 60 s is about twice
+// the slowest.
 test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
   const initialRequest = deferred<WorkflowGraphDto>()
   const initialResponse = deferred<WorkflowValidationDto>()
@@ -338,8 +341,8 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
     await user.type(screen.getByRole('textbox', { name: 'Output declarations' }), 'full{Enter}')
     const notes = screen.getByRole('textbox', { name: 'Description' })
     await user.clear(notes)
-    await user.type(notes, description)
-    await user.type(screen.getByRole('textbox', { name: 'Chain' }), 'custom-chain')
+    await user.paste(description)
+    await pasteInto(screen.getByRole('textbox', { name: 'Chain' }), 'custom-chain')
     const submitted = await editedRequest.promise
     expect(submitted.nodes.find((node) => node.id === 'delta')).toMatchObject({
       description,
@@ -373,7 +376,7 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
   } finally {
     initialResponse.resolve({ valid: true, diagnostics: [] })
   }
-})
+}, 60_000)
 
 test('C2109_S2_edits_typed_publish_inputs_and_restores_implicit_lookup', async () => {
   const submitted = vi.fn<(candidate: WorkflowGraphDto) => void>()
@@ -458,7 +461,7 @@ test('C2109_S2_compares_the_local_draft_with_the_pinned_workflow', async () => {
   const originalDelta = graph.nodes.find((node) => node.id === 'delta')!
   const description = screen.getByRole('textbox', { name: 'Description' })
   await user.clear(description)
-  await user.type(description, 'Draft-only description')
+  await user.paste('Draft-only description')
   await user.selectOptions(screen.getByRole('combobox', { name: 'On failure' }), 'continue')
   const descriptionChange = within(comparison.getByRole('group', { name: 'delta · Description' }))
   expect(descriptionChange.getByText(originalDelta.description!)).toBeVisible()
@@ -943,7 +946,8 @@ test('GH62_S3_removing_a_required_route_shows_missing_successor', async () => {
   expect(routesFrom(submitted.mock.lastCall?.[0], 'base-drift')).toEqual([{ to: 'intake', label: 'affected', maxIterations: 10, overflow: null }])
 })
 
-test('C2110 S3 adds a Prompt step and saves its fields and the Publish template into the draft', async () => {
+// Each step re-renders the whole tab: with the Publish template in the same test it took 18.4 to 19.7 s at load 27 to 37.
+test('C2110 S3 adds a Prompt step and saves its fields into the draft', async () => {
   const submitted = validateWithMirror()
   const { queryClient } = renderWorkflow(first)
   const user = userEvent.setup()
@@ -955,7 +959,7 @@ test('C2110 S3 adds a Prompt step and saves its fields and the Publish template 
   await user.selectOptions(form.getByRole('combobox', { name: 'Step' }), 'Prompt')
   const id = form.getByRole('textbox', { name: 'Step id' })
   await user.clear(id)
-  await user.type(id, 'compose-summary')
+  await user.paste('compose-summary')
   await user.click(form.getByRole('button', { name: 'Add step' }))
   expect(screen.getByTestId('graph-node-compose-summary')).toBeInTheDocument()
 
@@ -983,8 +987,26 @@ test('C2110 S3 adds a Prompt step and saves its fields and the Publish template 
     },
   }))
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Prompt' })).not.toHaveAttribute('aria-invalid', 'true'))
+})
 
-  await user.click(screen.getByRole('button', { name: 'Select publish' }))
+test('C2110 S3 saves the Publish template and a Prompt step as its model-written overview into the draft', async () => {
+  // the pinned workflow already has the Prompt step the test above adds
+  const composeSummary = {
+    id: 'compose-summary', kind: 'Prompt' as const, run: null, description: null,
+    params: { onFailure: 'continue', outputSchema: { summary: 'string' }, prompt: 'Summarise {{input.verify}}.', inputs: ['verify'] },
+  }
+  const withPrompt: WorkflowGraphDto = {
+    ...graph,
+    nodes: [...graph.nodes, composeSummary],
+    sections: graph.sections.map((section) => section.id === 'review' ? { ...section, nodeIds: [...section.nodeIds, composeSummary.id] } : section),
+  }
+  server.use(http.get('/api/review-workflows/revisions/' + graph.revisionId, () => HttpResponse.json(withPrompt)))
+  const submitted = validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await editStep(user, 'publish')
+
   await user.click(screen.getByRole('switch', { name: 'Declare Publish inputs' }))
   await user.selectOptions(screen.getByRole('combobox', { name: 'Model-written overview' }), 'compose-summary')
   await user.click(screen.getByRole('textbox', { name: 'Summary template' }))
@@ -994,7 +1016,7 @@ test('C2110 S3 adds a Prompt step and saves its fields and the Publish template 
     inputs: ['compose-summary'],
     summaryTemplate: '{{defaultBody}}\n\n{{composedText}}',
   }))
-  expect(graph.nodes.find((node) => node.id === 'publish')?.params).not.toHaveProperty('summaryTemplate')
+  expect(withPrompt.nodes.find((node) => node.id === 'publish')?.params).not.toHaveProperty('summaryTemplate')
 })
 
 test('every section that ran, the shown iteration and the selected step offer a zip of their executions', async () => {

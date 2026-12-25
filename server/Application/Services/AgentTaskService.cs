@@ -85,6 +85,9 @@ public sealed class AgentTaskService
     // an unconfirmed one and reports the release as unknown.
     private readonly SeatOccupancyState? _seats;
     private readonly IAgentKindIntegrations _kindIntegrations;
+    // CARD-0440. Optional so predating harnesses keep constructing this; absent, no registered
+    // project path is a dispatch root and only AllowedRoots and the caller's own tree count.
+    private readonly IRegisteredProjectRootStore? _projectRoots;
 
     public AgentTaskService(
         IAgentTaskStore store,
@@ -132,8 +135,10 @@ public sealed class AgentTaskService
         // CARD-1470/1467. Optional: absent, the land status has no live memory-floor wait to show.
         LandVerificationWaits? landWaits = null,
         // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
-        IAgentKindIntegrations? kindIntegrations = null)
+        IAgentKindIntegrations? kindIntegrations = null,
+        IRegisteredProjectRootStore? projectRoots = null)
     {
+        _projectRoots = projectRoots;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _landWaits = landWaits;
         _leaseWaiters = leaseWaiters;
@@ -612,6 +617,7 @@ public sealed class AgentTaskService
                 if (prior.Workspace == WorkspaceMode.Worktree
                     && request.Workspace is null or WorkspaceMode.Worktree)
                 {
+                    RefuseUnsettledDirectSlotContinuation(prior);
                     var tip = await RequireFrozenContinuationTipAsync(prior, caller, ct);
                     var shortId = DelegationReportFormatter.Short(prior.Id);
                     continuationSha = tip;
@@ -725,6 +731,7 @@ public sealed class AgentTaskService
                 // CARD-1037: remote pool continuations cannot reuse the retained process,
                 // and their Shared/ReadOnly fallback cannot launch on that runner either.
                 RefuseRemotePoolFollowUp(followAgent, retainedRunnerId, priorId);
+                RefuseDirectSlotFollowUp(prior);
 
                 request = request with
                 {
@@ -776,11 +783,13 @@ public sealed class AgentTaskService
             // CARD-0398 D2: a capability caller's roots replace AllowedRoots; they are never
             // concatenated with it. First root is Caller.WorkingDirectory (parent-inherit);
             // remaining roots are ExtraAllowedRoots.
+            // CARD-0440: other callers also get registered project paths, never a capability caller.
             IReadOnlyList<string> allowedRoots = caller.CapabilityId is not null
                 ? caller.ExtraAllowedRoots ?? []
                 : _settings.AllowedRoots;
             resolved = await _workspace.ResolveAsync(
-                request.WorkingDirectory, refOnlyParent?.GitWorkingDirectory ?? caller.WorkingDirectory, allowedRoots, ct);
+                request.WorkingDirectory, refOnlyParent?.GitWorkingDirectory ?? caller.WorkingDirectory, allowedRoots, ct,
+                await ProjectRootsForAsync(caller, ct));
         }
         catch (DelegationWorkspaceResolver.RejectedException ex)
         {
@@ -1720,6 +1729,7 @@ public sealed class AgentTaskService
             RequestedWorktreeBaseMode = explicitBaseTask ? RequestedWorktreeBaseMode.Task
                 : request.FreshWorktree ? RequestedWorktreeBaseMode.Target : RequestedWorktreeBaseMode.Auto,
             WorkspaceColdReset = request.WorkspaceColdReset,
+            OwnWorktree = request.OwnWorktree,
         };
 
         if (storedPolicy is not null)
@@ -1869,7 +1879,7 @@ public sealed class AgentTaskService
                 if (task.AgentId is not null)
                     throw new ConflictException("SourceLanding cannot use a pinned process.", "verification_source_mode");
                 await _sourceLanding.RequireAuthorizedDirectoryAsync(task.WorkingDirectory, caller.WorkingDirectory,
-                    caller.CapabilityId is not null ? caller.ExtraAllowedRoots ?? [] : _settings.AllowedRoots, ct);
+                    await CallerRootsAsync(caller, ct), ct);
                 await _sourceLanding.RequireUniqueOpenAsync(sourceOperation, ct);
                 task.SourceLandingSha = (await _sourceLanding.RequireSourceAsync(task, ct)).VerifiedSourceSha;
                 await _sourceLanding.RequireSupportAsync(task.RunnerId, ct);
@@ -2580,9 +2590,7 @@ public sealed class AgentTaskService
         CancellationToken ct)
     {
         // CARD-2526. Same not-found oracle as a repair source: a task outside the caller's roots does not exist.
-        IReadOnlyList<string> allowedRoots = caller.CapabilityId is not null
-            ? caller.ExtraAllowedRoots ?? []
-            : _settings.AllowedRoots;
+        var allowedRoots = await CallerRootsAsync(caller, ct);
         var subject = await _store.FindTaskUntrackedAsync(subjectId, ct);
         if (subject is null
             || !IsPathAllowed(subject.RepoPath ?? subject.WorktreePath ?? subject.WorkingDirectory, caller.WorkingDirectory, allowedRoots))
@@ -2608,9 +2616,7 @@ public sealed class AgentTaskService
         Guid? projectId,
         CancellationToken ct)
     {
-        IReadOnlyList<string> allowedRoots = caller.CapabilityId is not null
-            ? caller.ExtraAllowedRoots ?? []
-            : _settings.AllowedRoots;
+        var allowedRoots = await CallerRootsAsync(caller, ct);
         var owner = await _store.FindTaskUntrackedAsync(ownerId, ct);
         if (owner is null)
             throw new ValidationException(nameof(request.RepairSourceTaskId), "Repair source was not found.", "repair_source_not_found");
@@ -2712,6 +2718,24 @@ public sealed class AgentTaskService
         return landings.Any(state.HasPublication);
     }
 
+    /// <summary>
+    /// CARD-0440. Registered, unarchived project paths for a caller without a Delegation Capability;
+    /// null for a capability caller, whose ExtraAllowedRoots replace every other root.
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> ProjectRootsForAsync(Caller caller, CancellationToken ct) =>
+        caller.CapabilityId is not null ? null
+            : _projectRoots is null ? [] : await _projectRoots.ListAsync(ct);
+
+    /// <summary>
+    /// CARD-0440. The roots a later check must honour so a dispatch the resolver admitted through a
+    /// project path is not refused half-way: capability roots alone, or AllowedRoots plus usable project paths.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> CallerRootsAsync(Caller caller, CancellationToken ct) =>
+        caller.CapabilityId is not null
+            ? caller.ExtraAllowedRoots ?? []
+            : [.. _settings.AllowedRoots,
+               .. DelegationWorkspaceResolver.UsableProjectRoots(await ProjectRootsForAsync(caller, ct))];
+
     private static bool IsPathAllowed(string? path, string callerDirectory, IReadOnlyList<string> allowedRoots)
     {
         if (string.IsNullOrWhiteSpace(path)) return false;
@@ -2782,10 +2806,7 @@ public sealed class AgentTaskService
             why = "git tip lookup is unavailable";
         else if (string.IsNullOrWhiteSpace(prior.WorktreeBranch) || string.IsNullOrWhiteSpace(prior.RepoPath))
             why = "the predecessor was never dispatched";
-        else if (!IsPathAllowed(
-            prior.RepoPath,
-            caller.WorkingDirectory,
-            caller.CapabilityId is not null ? caller.ExtraAllowedRoots ?? [] : _settings.AllowedRoots))
+        else if (!IsPathAllowed(prior.RepoPath, caller.WorkingDirectory, await CallerRootsAsync(caller, ct)))
             why = "the predecessor repository is outside this caller's authority";
         else
         {
@@ -3953,6 +3974,40 @@ public sealed class AgentTaskService
 
     internal enum RemotePoolParkReply { None, Admitted, ReleaseMismatch }
 
+    /// <summary>
+    /// CARD-2140 S3b-1 (a), review f3e137cb N-1. A live agent whose earlier task ran in a desktop workspace slot has that
+    /// slot as its working directory, and the runner gives the slot to another task once it is released. A follow-up
+    /// would run there with no lease of its own, so it is refused, as a remote pool continuation is.
+    /// </summary>
+    private static void RefuseDirectSlotFollowUp(AgentTask prior)
+    {
+        if (!WindowsSlotCheckout.IsDirectSlot(prior) && !WindowsSlotCheckout.IsDirectPending(prior))
+            return;
+        var message =
+            $"Task {DelegationReportFormatter.Short(prior.Id)} ran in a desktop workspace slot, which the runner reuses "
+            + "once the task is released. A follow-up cannot reuse that agent or its directory. Publish the intended source, "
+            + "then create a fresh task with --worktree --start-ref <published-sha> without --on-agent.";
+        throw new ValidationException(
+            nameof(CreateAgentTaskRequest.FollowUpOnTask), message, "follow_up_direct_slot_unsupported", message);
+    }
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (b). A desktop slot task's pushed work reaches its canonical branch when the release pass moves that
+    /// branch to the origin tip, just before the slot's release is recorded. Until then the branch names the minted base,
+    /// so a continuation would start from the wrong commit.
+    /// </summary>
+    private static void RefuseUnsettledDirectSlotContinuation(AgentTask prior)
+    {
+        if (!WindowsSlotCheckout.DirectBranchUnsettled(prior))
+            return;
+        var message =
+            $"Task {DelegationReportFormatter.Short(prior.Id)} ran in a desktop workspace slot whose release is not recorded "
+            + "yet; its pushed work reaches the canonical branch when it is. Retry once the slot is released, or pass "
+            + $"--worktree --start-ref {prior.WorktreeBranch ?? "<published-sha>"}.";
+        throw new ValidationException(
+            nameof(CreateAgentTaskRequest.FollowUpOnTask), message, "follow_up_source_pending", message);
+    }
+
     private static void RefuseRemotePoolFollowUp(
         Agent followAgent, string? retainedRunnerId, Guid priorId,
         RemotePoolParkReply parkReply = RemotePoolParkReply.None, Guid? blockedTaskId = null)
@@ -4120,6 +4175,9 @@ public sealed class AgentTaskService
         }
 
         if (!workspaceAdmitted) await AdmitWorkspaceAsync(task, ct, admissionWait);
+        // CARD-2140 S3b-1 (d): a released direct slot is gone; the new attempt leases a new one from its pushed branch.
+        if (WindowsSlotCheckout.IsDirectSlot(task) && task.RemoteWorkspaceSlotReleasedAt is not null)
+            WindowsSlotCheckout.RearmPending(task);
         var release = await _store.FindAttemptReleaseAsync(task, ct);
         if (!TerminalRunnerSeatReleaseService.IsConfirmed(release))
             await StopDelegateAsync(task, ct);

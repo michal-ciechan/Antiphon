@@ -423,19 +423,30 @@ internal static class RemoteWorkspacePreparerFixture
         public TaskCompletionSource? HoldSecondPush { get; set; }
         public int MaxConcurrentPushes { get { lock (_sync) return _maxConcurrent; } }
         public List<RecordedPush> Pushes { get; } = [];
+        /// <summary>CARD-2140 S3b-1: runs before a fetch is answered (the direct slot branch compare-and-swap).</summary>
+        public Func<Task>? BeforeFetch { get; set; }
+        /// <summary>Review 84f428f4 D-1: answers a non-push command first when it returns a result (a diverged or deleted branch).</summary>
+        public Func<IReadOnlyList<string>, LandingGitResult?>? Answer { get; set; }
 
         public sealed record RecordedPush(IReadOnlyList<string> Arguments, LandingGitRunOptions Options);
 
-        public Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> arguments, CancellationToken ct)
+        public async Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> arguments, CancellationToken ct)
         {
             if (arguments[0] == "push")
                 throw new NotSupportedException("push must carry run options");
-            return Task.FromResult(arguments[0] switch
+            if (arguments[0] == "fetch" && BeforeFetch is { } beforeFetch)
+                await beforeFetch();
+            if (Answer?.Invoke(arguments) is { } answered)
+                return answered;
+            return arguments[0] switch
             {
+                // CARD-2140 S3b-1: the direct slot compare-and-swap fetches the origin tip, which rev-parse answers as the
+                // same 40 ones as the canonical branch, so the canonical ref is already there.
+                "fetch" => new LandingGitResult(0, "", ""),
                 "rev-parse" => new LandingGitResult(0, new string('1', 40), ""),
                 "remote" => new LandingGitResult(0, "https://github.com/michal-ciechan/Antiphon.git", ""),
                 _ => throw new NotSupportedException(arguments[0]),
-            });
+            };
         }
 
         public async Task<LandingGitResult> RunAsync(

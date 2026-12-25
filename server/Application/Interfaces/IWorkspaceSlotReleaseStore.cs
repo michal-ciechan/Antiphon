@@ -21,6 +21,26 @@ public interface IWorkspaceSlotReleaseStore
     /// with <paramref name="retiredPath"/>, retires <see cref="AgentTask.WorktreePath"/>. Returns whether it stamped.
     /// </summary>
     Task<bool> StampReleasedAsync(AgentTask task, DateTime at, string? retiredPath, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (d). Claims the release of <paramref name="task"/>'s direct slot before it is sent: one conditional
+    /// update that clears the remote path while the row is still finished on the same attempt, unreleased, on the same slot
+    /// and generation and path. Returns whether it claimed; a task requeued since keeps its slot.
+    /// </summary>
+    Task<bool> ClaimDirectReleaseAsync(AgentTask task, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (d). After the runner confirmed the release of a claimed direct slot whose task was requeued since:
+    /// one conditional update returns the queued task to <paramref name="pendingPath"/>, the pending sentinel (slot coordinates
+    /// cleared). Returns whether it did.
+    /// </summary>
+    Task<bool> RearmReleasedAsync(AgentTask task, string pendingPath, CancellationToken ct);
+
+    /// <summary>
+    /// Review 84f428f4 D-2. A requeue that raced the release stamp left the task Queued with its direct slot release stamped:
+    /// one conditional update returns it to <paramref name="pendingPath"/> (slot coordinates and stamp cleared). Returns whether it did.
+    /// </summary>
+    Task<bool> RearmStampedAsync(AgentTask task, string pendingPath, CancellationToken ct);
 }
 
 /// <summary>The current lease's durable warning key and its bounded refusal history.</summary>

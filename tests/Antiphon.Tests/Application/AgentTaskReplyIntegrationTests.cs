@@ -4342,6 +4342,46 @@ public partial class AgentTaskReplyIntegrationTests
             .ShouldBeTrue();
     }
 
+    /// <summary>
+    /// CARD-2140 S3b-3, Review 90496e19 N-1. A non-Code direct slot task works in a runner-owned clone, so the server has no
+    /// checkout of it to probe or merge back: settling it sends no progress warning to its caller and records no failed
+    /// merge-back, whether the slot path is absent on this host (server2-hosted server) or present (desktop-hosted).
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2140_Direct_slot_non_code_task_settles_without_checkout_warning_or_merge_back(bool slotPathExists)
+    {
+        using var workspace = new TempWorkspace();
+        var slot = Path.Combine(workspace.Path, "ws-01");
+        if (slotPathExists) Directory.CreateDirectory(slot);
+        var parentSessionId = await SeedSessionAsync(workspace.Path);
+        var (task, sessionId) = await SeedDispatchedTaskAsync(workspace.Path, parentSessionId, t =>
+        {
+            t.Workspace = WorkspaceMode.Worktree;
+            t.Role = AgentTaskRole.Plan;
+            t.RunnerId = null;
+            t.WorktreePath = slot;
+            t.RemoteWorktreePath = slot;
+            t.RemoteWorkspaceSlotId = "ws-01";
+            t.RemoteWorkspaceSlotGeneration = 1;
+            t.WorktreeBranch = "feat/card-task-c2140n1";
+        });
+
+        await SeedTurnAsync(sessionId, DelegationReportFormatter.TaskMarker(task.Id), "Done.");
+        await CreateService().OnTurnEndAsync(sessionId, CancellationToken.None);
+
+        await using var verify = CreateContext();
+        var settled = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        settled.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        var events = await verify.AgentTaskEvents.Where(e => e.AgentTaskId == task.Id).ToListAsync();
+        events.ShouldNotContain(e => e.Detail != null && e.Detail.Contains("progress=unavailable"), "no checkout to probe");
+        events.ShouldNotContain(e => e.Detail != null && e.Detail.Contains("Merge-back failed"), "no checkout to merge back");
+        // Review 3de30407 A-1: the work is not forgotten; the caller is told the branch is left for review.
+        var note = await verify.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == parentSessionId);
+        (note.NoteHeader + "\n" + note.Body).ShouldContain("branch feat/card-task-c2140n1 left for review");
+    }
+
     [Test]
     public async Task a_legacy_task_without_a_baseline_gets_no_remote_credit()
     {

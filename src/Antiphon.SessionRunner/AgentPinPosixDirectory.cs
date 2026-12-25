@@ -40,7 +40,7 @@ internal sealed class AgentPinPosixDirectory(SafeFileHandle handle) : IDisposabl
         return new(OpenFile(Fd, name, DirectoryOnly));
     }
 
-    public FileStream Acquire(string name)
+    public IDisposable Acquire(string name)
     {
         Leaf(name);
         var file = OpenFile(Fd, name, 2 | 0x40 | 0x800 /* RDWR|CREAT|NONBLOCK */);
@@ -49,7 +49,7 @@ internal sealed class AgentPinPosixDirectory(SafeFileHandle handle) : IDisposabl
             RequireRegular(file);
             if (Flock(file, 2 | 4 /* LOCK_EX|LOCK_NB */) != 0)
                 throw new IOException("Pin path is busy.");
-            return new FileStream(file, FileAccess.ReadWrite);
+            return new LockLease(file);
         }
         catch { file.Dispose(); throw; }
     }
@@ -162,4 +162,16 @@ internal sealed class AgentPinPosixDirectory(SafeFileHandle handle) : IDisposabl
     private static extern int Statx(SafeFileHandle file, string name, int flags, uint mask, out StatxInfo result);
 
     public void Dispose() => handle.Dispose();
+
+    // flock belongs to the open file description, and a child the runner forks keeps a copy of it
+    // until it execs. close() alone would leave the lock to that copy (CARD-2729, as CARD-2726).
+    private sealed class LockLease(SafeFileHandle file) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (file.IsClosed) return;
+            Flock(file, 8 /* LOCK_UN */);
+            file.Dispose();
+        }
+    }
 }

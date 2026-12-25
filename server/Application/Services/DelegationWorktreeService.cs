@@ -528,6 +528,14 @@ public sealed class DelegationWorktreeService
         return decision;
     }
 
+    /// <summary>CARD-2140 S3b-3. The Worker roles a direct task may run in a desktop slot (Deploy and the internal roles never).</summary>
+    internal static readonly IReadOnlySet<AgentTaskRole> DirectSlotRoles = new HashSet<AgentTaskRole>
+    {
+        AgentTaskRole.Plan, AgentTaskRole.TestDesign, AgentTaskRole.Code, AgentTaskRole.Review, AgentTaskRole.Debug,
+        AgentTaskRole.Merge, AgentTaskRole.Docs, AgentTaskRole.Commit, AgentTaskRole.Custom, AgentTaskRole.Test,
+        AgentTaskRole.Coverage, AgentTaskRole.Mutation, AgentTaskRole.Investigate,
+    };
+
     private async Task<bool> WindowsSlotCheckoutAdmittedAsync(AgentTask task, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(task.RunnerId))
@@ -563,14 +571,17 @@ public sealed class DelegationWorktreeService
     }
 
     /// <summary>
-    /// CARD-2140 S2 (D-4). A new direct (null runner) Worker Investigate task leases a desktop slot from the
-    /// direct runner when <see cref="DelegationSettings.DesktopWorkspaceSlotsEnabled"/> is on and that runner
-    /// advertises <c>workspaceSlotV1</c> with a store. Read live, so turning it off stops new admissions.
+    /// CARD-2140 S2 (D-4), widened to every Worker role by S3b-3. A new direct (null runner) Worktree task leases a
+    /// desktop slot from the direct runner when <see cref="DelegationSettings.DesktopWorkspaceSlotsEnabled"/> is on and
+    /// that runner advertises <c>workspaceSlotV1</c> with a store. Read live, so turning it off stops new admissions.
+    /// A task keeps its own checkout when it asked for one (<see cref="AgentTask.OwnWorktree"/>), is a SourceLanding
+    /// verification snapshot, runs on a pinned agent, continues an existing or repaired branch, or is an Interim round.
     /// </summary>
     private async Task<bool> DirectSlotAdmittedAsync(AgentTask task, CancellationToken ct)
     {
-        if (_directSlots is null || task.Role != AgentTaskRole.Investigate || task.Kind != AgentTaskKind.Worker
-            || task.Workspace != WorkspaceMode.Worktree || task.AgentId is not null || task.WorktreeBranch is not null
+        if (_directSlots is null || !DirectSlotRoles.Contains(task.Role) || task.Kind != AgentTaskKind.Worker
+            || task.Workspace != WorkspaceMode.Worktree || task.OwnWorktree || task.SourceLandingOperationId is not null
+            || task.AgentId is not null || task.WorktreeBranch is not null
             || task.RepairSourceTaskId is not null || task.VerificationRound == VerificationRound.Interim)
             return false;
         try

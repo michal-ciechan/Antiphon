@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.Tests.Scripts.Nightly.NightlyPlanCases;
@@ -356,6 +357,8 @@ public sealed class NightlyTestsRunTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public void C487_G044()
     {
+        // CARD-2732: the owned launcher is Windows native custody (OwnedLauncher.Start throws PlatformNotSupportedException elsewhere).
+        NativeWindowsGate.Require("C487 G044 launches through the owned launcher, which requires Windows native custody.");
         var rows = new NightlyCaseRows();
         using var scratch = NightlyFixture.Create("s15-g044");
         var policy = ExecutionPolicy.Parse(File.ReadAllText(PolicyPath));

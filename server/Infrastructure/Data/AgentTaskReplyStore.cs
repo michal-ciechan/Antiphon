@@ -373,6 +373,19 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
     public Task<SessionQueuedMessage?> FindQueuedByConversationKeyAsync(string conversationKey, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking().FirstOrDefaultAsync(m => m.ConversationKey == conversationKey, ct);
 
+    public Task<List<SessionQueuedMessage>> ListPendingByKeyPrefixAsync(
+        Guid sessionId, string first, string second, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending && m.ConversationKey != null
+                && (m.ConversationKey.StartsWith(first) || m.ConversationKey.StartsWith(second)))
+            .OrderBy(m => m.CreatedAt)
+            .ToListAsync(ct);
+
+    public Task<List<Guid>> ListRefinedEventIdsAsync(Guid taskId, CancellationToken ct) =>
+        db.AgentTaskEvents.AsNoTracking()
+            .Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Refined)
+            .Select(e => e.Id).ToListAsync(ct);
+
     public Task<List<string>> ListRefinedDetailsAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskEvents.AsNoTracking()
             .Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Refined)
