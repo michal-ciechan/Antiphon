@@ -76,3 +76,11 @@ The runner transcript read must cover headers and body with one attempt deadline
 ## Telemetry
 
 Meter `Antiphon.Resilience`, registered with `.WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())`. Counters: `retry.attempts`, `operations.completed`, `circuit.transitions`, `circuit.rejections`, `budget.exhausted`. Histograms: `retry.delay` and `operation.duration` (seconds). Tags are the bounded family, dependency, and reason (64 characters). Logs and tags do not carry exception messages, SQL, bodies, URLs, tokens, or connection strings. One Warning per retry (1-based retry number) and one Warning for the terminal exhausted, canceled, or failed outcome. Circuit transitions are Information.
+
+## API answer during a database outage (CARD-0570)
+
+`ExceptionMiddleware` answers `503 database_unavailable` with `Retry-After: 10` and the detail "The database is not reachable. Try again shortly." only when the request's exception chain carries a failure to open a database connection and no connection opened earlier in that request. `DatabaseReachability`, an EF connection interceptor every `AppDbContext` registers, records that failure: SQLSTATE `57P03` (starting up or shutting down), `53300` (too many connections), class `08`, or a transport failure Npgsql marks transient (refused, reset, closed during startup, connection attempt timed out). EF and retry-limit wrappers are seen through. A bad password or database name stays a 500.
+
+Anything after a connection opened keeps the generic 500: a command timeout, a connection lost mid-command, `57P01`, `40P01`, `40001`, a constraint error, and a connect failure that follows an earlier successful connection in the same request, because a write may have happened. A raw `NpgsqlConnection` that bypasses EF is not recorded and stays a 500. The middleware maps; it never retries, and this section adds no retry layer.
+
+Callers treat the 503 as before. `scripts/antiphon delegate watch` retries any status of 500 or above at most three times (2 s, then 4 s). The card and delegate CLIs do not retry. The runner's phone-home registration adds a 503 `Retry-After` to its jittered reconnect backoff. The browser's default TanStack Query retries a failed query three times with exponential backoff whatever the status, and never retries a mutation. No caller reads the code to retry faster.

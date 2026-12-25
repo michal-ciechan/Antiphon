@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -101,7 +102,7 @@ public sealed class DatabaseUnavailableResponseTests
             }
 
             await Query(refused);
-        });
+        }, logged => logged.ShouldBeOfType<NpgsqlException>().InnerException.ShouldBeOfType<SocketException>());
     }
 
     [Test]
@@ -113,15 +114,33 @@ public sealed class DatabaseUnavailableResponseTests
     public async Task A_failure_after_the_connection_opened_keeps_the_500(string answer)
     {
         await using var server = FakePostgres.Start(queryAnswer: answer);
-        await AssertDefect(() => Query(server.ConnectionString()));
+        await AssertDefect(() => Query(server.ConnectionString()), logged =>
+        {
+            switch (answer)
+            {
+                case "silent":
+                    logged.ShouldBeOfType<NpgsqlException>().InnerException.ShouldBeOfType<TimeoutException>();
+                    break;
+                case "close":
+                    logged.ShouldBeOfType<NpgsqlException>().InnerException.ShouldBeAssignableTo<IOException>();
+                    break;
+                default:
+                    logged.ShouldBeOfType<PostgresException>().SqlState.ShouldBe(answer);
+                    break;
+            }
+        });
     }
 
     [Test]
     public async Task A_transient_shape_thrown_without_a_connect_failure_keeps_the_500()
     {
-        await AssertDefect(() => throw new NpgsqlException("Exception while reading from stream",
-            new TimeoutException("Timeout during reading attempt")));
-        await AssertDefect(() => throw new PostgresException("the database system is starting up", "FATAL", "FATAL", "57P03"));
+        Exception[] shapes =
+        [
+            new NpgsqlException("Exception while reading from stream", new TimeoutException("Timeout during reading attempt")),
+            new PostgresException("the database system is starting up", "FATAL", "FATAL", "57P03"),
+        ];
+        foreach (var shape in shapes)
+            await AssertDefect(() => throw shape, logged => logged.ShouldBeSameAs(shape));
     }
 
     private static async Task Query(string connectionString)
@@ -135,14 +154,14 @@ public sealed class DatabaseUnavailableResponseTests
         var (context, body, logger) = await Invoke(request);
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
-        context.Response.Headers.RetryAfter.ToString().ShouldBe("10");
+        context.Response.Headers.RetryAfter.ToString().ShouldBe(ExceptionMiddleware.DatabaseRetryAfterSeconds.ToString(CultureInfo.InvariantCulture));
         using var problem = await Problem(body);
-        problem.RootElement.GetProperty("code").GetString().ShouldBe("database_unavailable");
+        problem.RootElement.GetProperty("code").GetString().ShouldBe(ExceptionMiddleware.DatabaseUnavailableCode);
         problem.RootElement.GetProperty("detail").GetString()!.ShouldContain("database is not reachable");
         logger.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
     }
 
-    private static async Task AssertDefect(Func<Task> request)
+    private static async Task AssertDefect(Func<Task> request, Action<Exception> loggedFailure)
     {
         var (context, body, logger) = await Invoke(request);
 
@@ -150,7 +169,9 @@ public sealed class DatabaseUnavailableResponseTests
         context.Response.Headers.ContainsKey("Retry-After").ShouldBeFalse();
         using var problem = await Problem(body);
         problem.RootElement.GetProperty("detail").GetString().ShouldBe("An unexpected error occurred.");
-        logger.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+        var entry = logger.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Error);
+        loggedFailure(entry.Exception.ShouldNotBeNull());
     }
 
     private static async Task<(DefaultHttpContext Context, MemoryStream Body, RecordingLogger<ExceptionMiddleware> Logger)> Invoke(
