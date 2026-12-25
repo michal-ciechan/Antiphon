@@ -7,12 +7,17 @@
 // that keeps the length cannot be missed. A nightly run scans the same tree several times (each in-process
 // invocation of nightly-tests.ps1, and the source-gap, reason-gap and class-map walks of each); only the first
 // read of each file pays for the I/O.
+//
+// The source-gap check reads only the files git grep (scripts/lib/SourceGrep.cs) finds a roster class name in, 16 at a
+// time, instead of walking all of tests/ (about 4,400 files) until every name is found: a name no file holds (a stale
+// roster entry) used to read the whole tree, which cost about two minutes of Defender first-open scans on a cold checkout.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection.Metadata;
+using Antiphon.SourceSearch;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -80,32 +85,25 @@ namespace Antiphon.Nightly
                 var arity = identity.IndexOf('`', classStart, methodDot - classStart);
                 classNames.Add(identity.Substring(classStart, (arity < 0 ? methodDot : arity) - classStart));
             }
-            var pending = new Stack<string>();
-            pending.Push(testsRoot);
-            while (pending.Count > 0 && missing.Count > 0)
+            var files = SourceGrep.FilesContaining("git", testsRoot, SourceGrep.CSharpFiles, classNames);
+            var texts = SourceGrep.ReadAll(files, ReadText);
+            foreach (var text in texts)
             {
-                var dir = pending.Pop();
-                var name = Path.GetFileName(dir);
-                if (string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase)
-                    || name.StartsWith("bin-", StringComparison.OrdinalIgnoreCase)) continue;
-                foreach (var sub in Directory.EnumerateDirectories(dir)) pending.Push(sub);
-                foreach (var file in Directory.EnumerateFiles(dir, "*.cs"))
+                if (missing.Count == 0) break;
+                // git grep saw the name; the text read now decides (the file may have changed since).
+                if (!classNames.Any(candidate => text.Contains(candidate, StringComparison.Ordinal))) continue;
+                foreach (var type in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
-                    var text = ReadText(file);
-                    if (!classNames.Any(candidate => text.Contains(candidate, StringComparison.Ordinal))) continue;
-                    foreach (var type in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                    if (!classNames.Contains(type.Identifier.ValueText)) continue;
+                    var namespacePrefix = string.Concat(type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse()
+                        .Select(ns => string.Concat(ns.Name.DescendantTokens().Select(token => token.ValueText)) + "."));
+                    var qualifiedClass = namespacePrefix + string.Join("+", type.AncestorsAndSelf()
+                        .OfType<TypeDeclarationSyntax>().Reverse().Select(MetadataName));
+                    foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
                     {
-                        if (!classNames.Contains(type.Identifier.ValueText)) continue;
-                        var namespacePrefix = string.Concat(type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse()
-                            .Select(ns => string.Concat(ns.Name.DescendantTokens().Select(token => token.ValueText)) + "."));
-                        var qualifiedClass = namespacePrefix + string.Join("+", type.AncestorsAndSelf()
-                            .OfType<TypeDeclarationSyntax>().Reverse().Select(MetadataName));
-                        foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
-                        {
-                            if (method.AttributeLists.SelectMany(list => list.Attributes)
-                                .Any(attribute => attribute.Name.GetLastToken().ValueText is "Test" or "TestAttribute"))
-                                missing.Remove(qualifiedClass + "." + method.Identifier.ValueText);
-                        }
+                        if (method.AttributeLists.SelectMany(list => list.Attributes)
+                            .Any(attribute => attribute.Name.GetLastToken().ValueText is "Test" or "TestAttribute"))
+                            missing.Remove(qualifiedClass + "." + method.Identifier.ValueText);
                     }
                 }
             }

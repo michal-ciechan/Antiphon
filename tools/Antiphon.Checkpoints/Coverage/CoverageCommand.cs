@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Antiphon.SourceSearch;
 
 namespace Antiphon.Checkpoints.Coverage;
 
@@ -27,6 +28,10 @@ public sealed class CoverageCommand
             var checklistText = checklist is null ? null : Read(SelectPath(checklist), ConfinedFileReader.DocumentLimit);
             var contract = new PlanCoverageReader().Read(report.Plan, planText, checklistText);
             var census = !contract.Invalid && contract.SelectedClassCensus ? new ClassCensusSelection() : null;
+            // Outside census mode a class row needs only the project files that declare its classes, and each of those
+            // holds the row's class text, so git grep picks them before anything is read. The census also resolves base
+            // classes and attributes by name, so it reads the whole project.
+            var needles = census is null ? ClassNeedles(imported.Manifest.Checkpoints) : null;
             var selected = new Dictionary<string, CoverageSource>(PathComparer());
             var projects = new Dictionary<string, ProjectSourceIndex>(PathComparer());
             var explicitSet = new HashSet<string>(PathComparer());
@@ -86,7 +91,10 @@ public sealed class CoverageCommand
                     projectIndex = new ProjectSourceIndex();
                     projects.Add(directory, projectIndex);
                 }
-                var (candidates, index) = projectIndex.Select(localPaths, linkedPaths, selected.Keys, census is not null,
+                var projectDirectory = directory;
+                Func<HashSet<string>>? holders = needles is null ? null : () => SourceGrep.FilesContaining(CheckpointGitExecutable.Current(),
+                    projectDirectory, SourceGrep.CSharpFiles, needles).ToHashSet(PathComparer());
+                var (candidates, index) = projectIndex.Select(localPaths, linkedPaths, selected.Keys, census is not null, holders, Prefetch,
                     path => new CoverageSource(Relative(root, path), Read(path, ConfinedFileReader.SourceLimit)));
                 if (index.Diagnostics.Any()) throw new InvalidDataException("invalid selected project syntax");
                 census?.Add(row, planText, index);
@@ -111,6 +119,20 @@ public sealed class CoverageCommand
             {
                 inputPath = Relative(root, path);
                 return ConfinedFileReader.Read(root, path, ConfinedFileReader.SourceLimit);
+            }
+            // Reads the sources about to be selected, SourceGrep.ReadWidth at a time, into the read cache. A file that fails
+            // here is read again, alone, by Read, which reports it with its path.
+            void Prefetch(IReadOnlyList<string> paths)
+            {
+                var pending = paths.Where(path => !contents.ContainsKey(path)).Distinct(PathComparer()).ToArray();
+                var fetched = new (string Text, int Bytes)?[pending.Length];
+                SourceGrep.ForEach(pending.Length, i =>
+                {
+                    try { fetched[i] = (ConfinedFileReader.Read(root, pending[i], ConfinedFileReader.SourceLimit, out var bytes), bytes); }
+                    catch (Exception) { fetched[i] = null; }
+                });
+                for (var i = 0; i < pending.Length; i++)
+                    if (fetched[i] is { } content) contents[pending[i]] = content;
             }
             string Read(string path, int limit)
             {
@@ -164,14 +186,25 @@ public sealed class CoverageCommand
         private CoverageSource[] _sources = [];
         private TestAssertionIndex? _index;
 
+        /// <param name="holders">The project folder's files that hold a selected class's text (null: every local file is read).
+        /// Linked files are always read.</param>
         public (CoverageSource[] Sources, TestAssertionIndex Index) Select(HashSet<string> localPaths, List<string> linkedPaths,
-            IEnumerable<string> selectedPaths, bool includeExplicitLinks, Func<string, CoverageSource> read)
+            IEnumerable<string> selectedPaths, bool includeExplicitLinks, Func<HashSet<string>>? holders,
+            Action<IReadOnlyList<string>> prefetch, Func<string, CoverageSource> read)
         {
             // Outside census mode, a linked file already in scope need not select its class again.
             var links = linkedPaths.Where(path => includeExplicitLinks || !selectedPaths.Contains(path, StringComparer.Ordinal)).ToArray();
             if (_index is null || !_lastLocalPaths.SetEquals(localPaths) || !_lastLinks.SequenceEqual(links, StringComparer.Ordinal))
             {
-                _sources = localPaths.Concat(links).Distinct(PathComparer()).Order(StringComparer.Ordinal).Select(read).ToArray();
+                IEnumerable<string> local = localPaths;
+                if (holders is not null)
+                {
+                    var holding = holders();
+                    local = localPaths.Where(holding.Contains);
+                }
+                var paths = local.Concat(links).Distinct(PathComparer()).Order(StringComparer.Ordinal).ToArray();
+                prefetch(paths);
+                _sources = paths.Select(read).ToArray();
                 _index = new TestAssertionIndex(_sources);
                 _lastLocalPaths = localPaths;
                 _lastLinks = links;
@@ -208,6 +241,23 @@ public sealed class CoverageCommand
             }
         }
         return (paths, links);
+    }
+    // The text a file declaring a class that a row's class operands select must hold: each operand's last dotted part
+    // without its * (the class's own name, or a namespace or outer class part, starts with it).
+    private static HashSet<string> ClassNeedles(IEnumerable<CheckpointSpec> rows)
+    {
+        var needles = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            var segments = row.Filter?.Split('/');
+            if (segments is null || segments.Length != 5) continue;
+            foreach (var operand in segments[3].Split('|').Select(s => s.Trim('(', ')').TrimEnd('*')))
+            {
+                var last = operand[(operand.LastIndexOf('.') + 1)..];
+                if (last.Length > 0) needles.Add(last);
+            }
+        }
+        return needles;
     }
     private static StringComparer PathComparer() => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');

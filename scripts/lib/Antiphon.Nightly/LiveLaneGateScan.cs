@@ -10,10 +10,12 @@
 // diagnostic), an owner and a reason; Matrix checks it (LiveLaneInventoryTests.EveryLiveGateHasDisposition) and
 // WriteCatalog rewrites it (antiphon-scripts live-lane-scan-gates).
 //
-// The file walk, case rules and catalog layout follow the PowerShell implementation:
-// - The file walk is Get-ChildItem -Recurse -File -Filter *.cs (PowerShell 7): a directory's files, then each
-//   subdirectory in turn, in the file system's order, hidden entries left out and links not followed; a path with a
-//   bin, obj or bin-* part (ignoring case) is left out.
+// The scanned files are the projects' *.cs files that can hold a gate: git grep (scripts/lib/SourceGrep.cs) names the
+// files with a line matching GateRule, outside bin, obj, bin-* and ignored folders, and only those are read, 16 at a
+// time, project by project in scan order and in git's path order within a project. A file without that text yields
+// neither a gate nor an unresolved count, so reading the other files (about 2,300 of 2,400) only cost Defender's
+// first-open scans: about 70 s on a cold checkout.
+// The case rules and catalog layout follow the PowerShell implementation:
 // - PowerShell's -match, -eq and @{} keys ignore case and [regex] does not; $s.IndexOf('{', i) is the current
 //   culture's IndexOf; Sort-Object is List.Sort with the current culture, ignoring case.
 // - The catalog is written as ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 wrote it: two-space indents, the
@@ -30,6 +32,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.SourceSearch;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
@@ -167,7 +170,12 @@ namespace Antiphon.Nightly
         private const string ApiKeysProject = "Antiphon.Server.ApiKeys.Tests";
         private const string HeadedFlag = "ANTIPHON_HEADED_TESTS";
 
-        // A file is read only when its raw text names a shape (-notmatch: ignoring case).
+        // The text a gate needs, as git grep's extended regular expression (ignoring case): an [Explicit( / [Explicit] /
+        // [Explicit, attribute (ExplicitAttr), the headed flag, SkipIfNotEligible, RealCliStub or a [GateShape( attribute.
+        // Keep it a superset of what ScanFile counts: a file it misses is never read.
+        internal const string GateRule = @"\[Explicit[](,]|ANTIPHON_HEADED_TESTS|SkipIfNotEligible|RealCliStub|\[GateShape\(";
+
+        // A file is scanned only when its raw text names a shape (-notmatch: ignoring case).
         private static readonly Regex Candidate = new Regex("Explicit|ANTIPHON_HEADED_TESTS|SkipIfNotEligible|RealCliStub|GateShape", RegexOptions.IgnoreCase);
         private static readonly Regex NamespaceRx = new Regex(@"namespace\s+([A-Za-z0-9_\.]+)\s*[;{]");
         private static readonly Regex ClassRx = new Regex(@"(?<attrs>(?:\[[^\]]*\]\s*)*)(?:public|internal)\s+(?:sealed\s+|static\s+|abstract\s+|partial\s+|file\s+)*class\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)");
@@ -187,17 +195,6 @@ namespace Antiphon.Nightly
         private static readonly Regex HerdrName = new Regex(@"tests[/\\]Antiphon\.Herdr\.Tests[/\\]", RegexOptions.IgnoreCase);
         private static readonly Regex LiveClaudeName = new Regex(@"tests[/\\]Antiphon\.LiveClaude\.Tests[/\\]", RegexOptions.IgnoreCase);
 
-        // Get-ChildItem's listing: Win32 wildcards ignoring case, nothing skipped by the enumerator (hidden entries are
-        // left out below), an unreadable directory throws.
-        private static readonly EnumerationOptions Listing = new EnumerationOptions
-        {
-            MatchType = MatchType.Win32,
-            MatchCasing = MatchCasing.CaseInsensitive,
-            AttributesToSkip = 0,
-            IgnoreInaccessible = false,
-            RecurseSubdirectories = false,
-        };
-
         // The matrix's scratch sources (Invoke-LiveLaneGateMatrix), byte for byte.
         private const string NewGateSource = "namespace Scratch;\n[Explicit]\npublic class NewGate {\n  [Test]\n  public void Injected() { }\n}\n";
         private const string OrdinarySource = "namespace Scratch;\npublic class OrdinaryControl {\n  [Test]\n  public void Plain() { int x = 1; }\n}\n";
@@ -216,47 +213,38 @@ namespace Antiphon.Nightly
         public static LiveLaneGateScanResult Scan(string repoRoot, params string[] extraFiles) =>
             ScanFiles(Files(repoRoot, extraFiles), Directory.Exists(Path.Combine(repoRoot, "tests", "Antiphon.Tests.Checkpoints")));
 
-        private static LiveLaneGateScanResult ScanFiles(IEnumerable<string> files, bool checkpointsCarvedOut = false)
+        private static LiveLaneGateScanResult ScanFiles(IReadOnlyList<string> files, bool checkpointsCarvedOut = false)
         {
             var gates = new List<LiveLaneGate>();
             var reasons = new List<string>();
-            foreach (var path in files) ScanFile(path, gates, reasons, checkpointsCarvedOut);
+            var texts = SourceGrep.ReadAll(files, File.ReadAllText);
+            for (var i = 0; i < files.Count; i++) ScanFile(files[i], texts[i], gates, reasons, checkpointsCarvedOut);
             return new LiveLaneGateScanResult(gates, reasons);
         }
 
-        // Full paths: each project's *.cs files, then the extra files (Test-Path: a file or a directory).
+        // Full paths: each project's files that git grep finds GateRule in, then the extra files (Test-Path: a file or a
+        // directory).
         private static List<string> Files(string repoRoot, IEnumerable<string> extraFiles)
         {
             var files = new List<string>();
-            foreach (var project in Projects)
+            var testsRoot = Path.GetFullPath(Path.Combine(repoRoot, "tests"));
+            var present = Projects.Where(project => Directory.Exists(Path.Combine(testsRoot, project))).ToList();
+            if (present.Count > 0)
             {
-                var root = Path.GetFullPath(Path.Combine(repoRoot, "tests", project));
-                if (Directory.Exists(root)) Walk(new DirectoryInfo(root), files);
+                var hits = SourceGrep.FilesMatching("git", testsRoot, present.Select(project => project + "/*.cs").ToList(), GateRule, ignoreCase: true);
+                foreach (var project in present)
+                {
+                    var prefix = Path.Combine(testsRoot, project) + Path.DirectorySeparatorChar;
+                    foreach (var hit in hits)
+                        if (hit.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) files.Add(hit);
+                }
             }
             foreach (var extra in extraFiles ?? new string[0])
                 if (!string.IsNullOrEmpty(extra) && (File.Exists(extra) || Directory.Exists(extra))) files.Add(Path.GetFullPath(extra));
             return files;
         }
 
-        private static void Walk(DirectoryInfo directory, List<string> files)
-        {
-            foreach (var file in directory.EnumerateFiles("*.cs", Listing))
-                if ((file.Attributes & FileAttributes.Hidden) == 0 && !BuildPart(file.Name)) files.Add(file.FullName);
-            foreach (var sub in directory.EnumerateDirectories("*", Listing))
-            {
-                var attributes = sub.Attributes;
-                if ((attributes & FileAttributes.Hidden) != 0 || BuildPart(sub.Name)) continue;
-                if ((attributes & FileAttributes.ReparsePoint) != 0 && sub.LinkTarget != null) continue;
-                Walk(sub, files);
-            }
-        }
-
-        // A path part bin, obj or bin-*, ignoring case: build output, never scanned.
-        private static bool BuildPart(string part) =>
-            string.Equals(part, "bin", StringComparison.OrdinalIgnoreCase) || string.Equals(part, "obj", StringComparison.OrdinalIgnoreCase)
-            || part.StartsWith("bin-", StringComparison.OrdinalIgnoreCase);
-
-        private static void ScanFile(string path, List<LiveLaneGate> gates, List<string> reasons, bool checkpointsCarvedOut)
+        private static void ScanFile(string path, string raw, List<LiveLaneGate> gates, List<string> reasons, bool checkpointsCarvedOut)
         {
             var project = "";
             if (TestsPath.IsMatch(path) || TestsName.IsMatch(path)) project = PtyName.IsMatch(path) ? "Antiphon.Agents.Pty.Tests" : "Antiphon.Tests";
@@ -272,7 +260,6 @@ namespace Antiphon.Nightly
             if (CodexName.IsMatch(path)) project = CodexProject;
             if (HerdrName.IsMatch(path)) project = HerdrProject;
             if (LiveClaudeName.IsMatch(path)) project = LiveLaneRoster.LiveClaudeProject;
-            var raw = File.ReadAllText(path);
             if (!Candidate.IsMatch(raw)) return;
             var text = LiveLaneSource.Strip(raw);
             var headedText = HeadedLookupText(raw);
