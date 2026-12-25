@@ -1235,6 +1235,45 @@ public sealed class C0824WorkspaceSlotCustodyTests
         pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
     }
 
+    // CARD-2744. A quarantine whose directory is already gone closes on Pushed only when what the store still
+    // holds is on origin: the recorded head and the registration's HEAD, refs and reflogs. Any doubt refuses.
+    [Test]
+    [Arguments("published")]
+    [Arguments("unpublished reflog")]
+    [Arguments("no registration")]
+    public async Task C2744_PushedClosesAGoneDirectoryOnlyOnPublishedHistory(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var (entry, log) = await CleanQuarantine(scratch, pool, ct);
+        var registration = GitDir(entry.Path);
+        string? unpublished = null;
+        if (shape == "unpublished reflog")
+        {
+            unpublished = ScratchGit.CommitOnTreeOf(entry.Path, scratch.ShaA, "only copy", "c2744");
+            File.AppendAllText(log, scratch.ShaA + " " + unpublished + " c2744 <c2744@localhost> 1700000000 +0000\tcommit\n");
+        }
+        Directory.Delete(entry.Path, recursive: true);
+        if (shape == "no registration")
+            Directory.Delete(registration, recursive: true);
+
+        var result = await pool.ReleaseQuarantineAsync(new(entry.DirId, "Pushed", "operator checked"), ct);
+        var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        if (shape == "published")
+        {
+            result.Outcome.ShouldBe("removed", result.Detail);
+            row.IsOpen.ShouldBeFalse();
+            row.Disposition.ShouldBe("Pushed");
+            Directory.Exists(registration).ShouldBeFalse();
+            return;
+        }
+        result.Outcome.ShouldBe("refused");
+        result.Detail.ShouldNotBeNull().ShouldContain(unpublished ?? "registration");
+        row.IsOpen.ShouldBeTrue();
+        if (unpublished is not null)
+            File.ReadAllText(log).ShouldContain(unpublished);
+    }
+
     // CARD-2689 D-2 (review 394cfc2a). Pushed proves the quarantine is still this slot's own directory
     // before the history check, even when that history is published and the tree is clean.
     [Test]

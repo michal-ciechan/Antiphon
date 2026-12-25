@@ -489,6 +489,64 @@ public sealed class C2541QuarantineAutoReleaseTests
         return services.GetRequiredService<IOptions<PhoneHomeSettings>>().Value.WorkspaceSlots;
     }
 
+    // CARD-2744 (server2 ws-06-d16, ws-26-d7). Git rewrites every registration's reflog (gc, reflog expire) while a
+    // large worktree is unlinked, so the registration delete refuses and the recorded proof never matches again. The
+    // next pass closes the row on what the store still holds; the registration stays, as a stale proof is no authority.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2744_Gone_directory_closes_after_git_rewrote_its_registration(bool published, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(a, pool, scans, ct);
+        var registration = GitDir(a.Path);
+        var log = Path.Combine(registration, "logs", "HEAD");
+        pool.PhaseCut = phase =>
+        {
+            if (phase != "after-quarantine-worktree-unlink")
+                return;
+            // As `git reflog expire --all` does: lock HEAD, replace logs/HEAD, unlock.
+            File.WriteAllText(Path.Combine(registration, "HEAD.lock"), "");
+            File.Copy(log, log + ".lock");
+            File.Move(log + ".lock", log, overwrite: true);
+            File.Delete(Path.Combine(registration, "HEAD.lock"));
+        };
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+
+        var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        if (!OperatingSystem.IsLinux())
+        {
+            AssertUnsupported(row);
+            return;
+        }
+        row.Outcome.ShouldBe("automatic: changed_since_inventory");
+        row.AutoRemovalStarted.ShouldBeTrue();
+        Directory.Exists(a.Path).ShouldBeFalse();
+        pool.PhaseCut = null;
+        var unpublished = published ? null : ScratchGit.CommitOnTreeOf(scratch.Clone, scratch.ShaA, "only copy", "c2744");
+        if (unpublished is not null)
+            Git(scratch.Clone, "update-ref", "refs/heads/" + BranchA, unpublished);
+
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+
+        row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        File.Exists(log).ShouldBeTrue("the registration stays");
+        if (unpublished is not null)
+        {
+            row.IsOpen.ShouldBeTrue();
+            row.Outcome.ShouldBe("automatic: commit " + unpublished + " is not on origin");
+            return;
+        }
+        row.IsOpen.ShouldBeFalse(row.Outcome);
+        row.Outcome.ShouldBe("removed: automatic settled-task recheck");
+        row.Disposition.ShouldBe("Pushed");
+    }
+
     private static async Task QuarantineOnCleanAsync(C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, CancellationToken ct)
     {
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
