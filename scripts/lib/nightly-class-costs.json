@@ -1382,6 +1382,24 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-55; 2 nodes; 10 serial test-seconds; completed 2 of 2 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-441804-4804f82cfdad4e129503ed2b7f03183b.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.C0824DesktopLegacyReleaseNativeTests": {
+      "nodes": 8,
+      "seconds": 126.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-legacyrelease",
+      "source": "measured serial test-seconds; run split-batch345-legacyrelease; Antiphon.Server.DesktopLegacyRelease.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 8 nodes; 126.7 serial test-seconds; completed 8 of 8; not a p95."
+    },
+    "Antiphon.Tests.Application.C0824DesktopLegacyReleaseSwitchTests": {
+      "nodes": 49,
+      "seconds": 507.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-legacyrelease",
+      "source": "measured serial test-seconds; run split-batch345-legacyrelease; Antiphon.Server.DesktopLegacyRelease.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 49 nodes; 507.5 serial test-seconds; completed 49 of 49; not a p95."
+    },
     "Antiphon.Tests.Application.C1081BlockedCeilingTests": {
       "nodes": 4,
       "seconds": 45.5,
@@ -2415,6 +2433,15 @@
       "os": "windows",
       "measuredRunId": "split-batch1-dispatch",
       "source": "measured serial test-seconds; run split-batch1-dispatch; Antiphon.Server.DispatchConcurrency.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 12 nodes; 3.3 serial test-seconds; completed 12 of 12; not a p95."
+    },
+    "Antiphon.Tests.Application.DesktopLegacyReleasePolicyUnitTests": {
+      "nodes": 5,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-legacyrelease",
+      "source": "measured serial test-seconds; run split-batch345-legacyrelease; Antiphon.Server.DesktopLegacyRelease.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 5 nodes; 0.0 serial test-seconds; completed 5 of 5; not a p95."
     },
     "Antiphon.Tests.Application.DiagnoseProvisionerTests": {
       "nodes": 12,

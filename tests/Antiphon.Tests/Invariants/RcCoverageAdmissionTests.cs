@@ -63,7 +63,7 @@ public sealed class RcCoverageAdmissionTests
         ("antiphon", "OwnedProcessTreeTests", "C448_ProductionKillPassesTheServerPid", "CARD-0448"),
         ("checkpoints", "CheckpointReceiptStallBudgetTests", "healthy_receipts_complete_with_every_pool_worker_occupied", "CARD-1601"),
         ("antiphon", "AgentReportStoreBudgetTests", "Slow_git_response_does_not_spend_write_budget", "CARD-1605"),
-        ("antiphon", "C0824DesktopLegacyReleasePolicyTests", "Status_that_cannot_read_a_posix_directory_holds_it", "CARD-0824"),
+        ("server-desktop-legacy-release", "C0824DesktopLegacyReleasePolicyTests", "Status_that_cannot_read_a_posix_directory_holds_it", "CARD-0824"),
     ];
 
     // These are workflow obligations on both platforms, rather than Linux platform exclusions.
@@ -86,7 +86,7 @@ public sealed class RcCoverageAdmissionTests
         "tests/Antiphon.Tests/Scripts/PosixHarnessToolTests.cs",
         "tests/Antiphon.Tests/Application/AgentReportStoreBudgetTests.cs",
         "tests/Antiphon.OperatorCli.Tests/Scripts/CardRelationshipScriptTests.cs",
-        "tests/Antiphon.Tests/Application/C0824DesktopLegacyReleasePolicyTests.cs",
+        "tests/Antiphon.Server.DesktopLegacyRelease.Tests/Application/C0824DesktopLegacyReleasePolicyTests.cs",
         "tests/Antiphon.Tests/Scripts/LiveLaneIsolationTests.cs",
         "tests/Antiphon.Tests/Application/AgentReportStoreLoadTests.cs",
     ];
@@ -109,7 +109,8 @@ public sealed class RcCoverageAdmissionTests
                 : path.StartsWith("tests/Antiphon.Tests/Checkpoints/", StringComparison.OrdinalIgnoreCase) ? "checkpoints"
                 // Group-110 round 21: the custody and process-boundary contracts compile into the checkpoint-contracts suite.
                 : path.StartsWith("tests/Antiphon.Tests.Checkpoints.Contracts/", StringComparison.OrdinalIgnoreCase) ? "checkpoint-contracts"
-                : path.StartsWith("tests/Antiphon.OperatorCli.Tests/", StringComparison.OrdinalIgnoreCase) ? "operator-cli" : "antiphon";
+                : path.StartsWith("tests/Antiphon.OperatorCli.Tests/", StringComparison.OrdinalIgnoreCase) ? "operator-cli"
+                : path.StartsWith("tests/Antiphon.Server.DesktopLegacyRelease.Tests/", StringComparison.OrdinalIgnoreCase) ? "server-desktop-legacy-release" : "antiphon";
             foreach (Match match in DeclaredTest.Matches(source)) nodes.Add((suite, cls, match.Groups[1].Value, cls + "." + match.Groups[1].Value));
         }
         var manualWrong = ManualWorkflowScopeErrors(policy.Object);
