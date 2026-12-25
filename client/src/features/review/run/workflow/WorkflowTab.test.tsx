@@ -303,7 +303,7 @@ test('C2109_S1_no_policy_for_missing_revision', async () => {
 })
 
 // About 40 steps through the Change menu and fields, each re-rendering the graph. Typed key by key it took up to 28 s on
-// loaded server2; with the description and chain pasted, 8.4 to 22.5 s at load 25 to 42 on 24 cores. 45 s is about twice
+// loaded server2; with the description and chain pasted, 8.4 to 28.9 s at load 25 to 58 on 24 cores. 60 s is about twice
 // the slowest.
 test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
   const initialRequest = deferred<WorkflowGraphDto>()
@@ -376,7 +376,7 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
   } finally {
     initialResponse.resolve({ valid: true, diagnostics: [] })
   }
-}, 45_000)
+}, 60_000)
 
 test('C2109_S2_edits_typed_publish_inputs_and_restores_implicit_lookup', async () => {
   const submitted = vi.fn<(candidate: WorkflowGraphDto) => void>()
