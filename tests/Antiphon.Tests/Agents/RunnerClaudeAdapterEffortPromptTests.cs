@@ -24,10 +24,12 @@ public class RunnerClaudeAdapterEffortPromptTests
     internal static AgentLaunchSpec Spec() => new("claude", AgentKind.ClaudeCode, "claude.exe",
         ["--model", "fable", "--effort", "xhigh"], new Dictionary<string,string>(), @"C:\test-owned", 120, 30, SessionId: Guid.NewGuid(), AcceptedStartedAt: DateTime.UnixEpoch);
 
-    [Test, Arguments(0), Arguments(1), Arguments(2)]
+    // 0-2: the CARD-0449 captures. 3/4: CARD-0453 built-in copy, cancel-first and confirm-first,
+    // through the runner dialog gate itself (CARD-2735, from the CARD-0453 review).
+    [Test, Arguments(0), Arguments(1), Arguments(2), Arguments(3), Arguments(4)]
     public async Task Each_captured_dialog_clears_before_the_composer_probe(int capture)
     {
-        var fake = new EffortTestScreen(capture);
+        var fake = capture < 3 ? new EffortTestScreen(capture) : EffortTestScreen.BuiltIn(cancelFirst: capture == 3);
         var client = new Client(fake);
         await using var adapter = new RunnerClaudeAdapter(client, Options.Create(Settings()));
         await adapter.StartAsync(Spec(), CancellationToken.None);

@@ -138,6 +138,22 @@ public class ClaudeStartupReadinessTests
             head.ShouldContain(word, Case.Sensitive, head);
     }
 
+    // CARD-2735 (Review c9cc57cf): a secret that wraps inside a box must not reach the failure
+    // text, even when each piece is shorter than the 16-character run redaction.
+    [Test]
+    public void C2735_screen_head_redacts_a_secret_wrapped_inside_a_box()
+    {
+        const string screen = """
+            ╭──────────────────╮
+            │ Key: Zq9Xw8Vu7Ts6│
+            │Pq5Rr4Ss3Tt2 next │
+            ╰──────────────────╯
+            """;
+        var head = ClaudeStartupReadiness.ScreenHead(screen);
+        head.ShouldNotContain("Zq9Xw8Vu7Ts6", Case.Sensitive, head);
+        head.ShouldNotContain("Pq5Rr4Ss3Tt2", Case.Sensitive, head);
+    }
+
     [Test]
     public void C0453_screen_head_keeps_ordinary_dialog_text_readable()
     {

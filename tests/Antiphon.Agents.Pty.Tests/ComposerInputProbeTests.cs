@@ -197,7 +197,57 @@ public class ComposerInputProbeTests
     public void The_token_is_derived_from_the_session_so_a_log_line_is_attributable()
     {
         var id = Guid.Parse("8eb8aa9c-2c93-481c-bba6-8ab5a4825c7f");
-        ComposerInputProbe.TokenFor(id).ShouldBe("zz8eb8aa9c");
+        ComposerInputProbe.TokenFor(id).ShouldBe("zzpwtpssru");
+    }
+
+    // CARD-2735: if an unknown dialog is standing when the token is typed, every character of it
+    // is a keystroke that dialog may act on. Single keys the agent CLIs bind in dialogs: digits
+    // (numbered options, Claude's 0-3 feedback survey, the trust dialog's legacy "1"), j/k
+    // (Select navigation, ClaudeTrustDialogKeys.HighlightNextCandidates), y/n (confirm prompts,
+    // Grok's trust "y"), a (Codex approve-for-session); h/l (vim neighbours of j/k), i, q and x
+    // (install, quit and stop keys of TUI lists) are excluded too. The list is written out here,
+    // not read from the product, so a product edit cannot widen it silently.
+    private const string DialogKeys = "0123456789jkynahliqx";
+
+    [Test]
+    public void C2735_the_token_holds_no_key_a_dialog_could_take_as_a_choice()
+    {
+        var ids = new[] { Guid.Empty, Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff"),
+            Guid.Parse("01234567-89ab-cdef-0123-456789abcdef"), Guid.Parse("89abcdef-0123-4567-89ab-cdef01234567") }
+            .Concat(Enumerable.Range(0, 500).Select(_ => Guid.NewGuid()));
+        foreach (var id in ids)
+        {
+            var token = ComposerInputProbe.TokenFor(id);
+            token.Length.ShouldBe(10, token);
+            token.ShouldAllBe(c => char.IsAsciiLetterLower(c), token);
+            token.IndexOfAny(DialogKeys.ToCharArray()).ShouldBe(-1, token);
+        }
+    }
+
+    // Unique enough that old screen text is not taken for it: every distinct session prefix gives
+    // a distinct token (the letters map the eight hex digits one to one), and a token from another
+    // session on the screen does not read back as this one.
+    [Test]
+    public void C2735_distinct_sessions_give_distinct_tokens_that_do_not_read_back_as_each_other()
+    {
+        var tokens = Enumerable.Range(0, 16).Select(d => ComposerInputProbe.TokenFor(
+            Guid.Parse(new string("0123456789abcdef"[d], 8) + "-0000-0000-0000-000000000000"))).ToArray();
+        tokens.Distinct().Count().ShouldBe(16, string.Join(",", tokens));
+        var mine = ComposerInputProbe.TokenFor(Guid.Parse("8eb8aa9c-2c93-481c-bba6-8ab5a4825c7f"));
+        var older = ComposerInputProbe.TokenFor(Guid.Parse("8eb8aa9d-2c93-481c-bba6-8ab5a4825c7f"));
+        older.ShouldNotBe(mine);
+        ComposerDeliveryEvidence.FragmentIsVisible("> " + older + "\n? for shortcuts", mine).ShouldBeFalse();
+    }
+
+    // The read-back still finds the token when the composer wraps it across rows inside its border.
+    [Test, Arguments(1), Arguments(4), Arguments(9)]
+    public void C2735_the_token_reads_back_when_the_composer_wraps_it(int split)
+    {
+        var token = ComposerInputProbe.TokenFor(Guid.Parse("8eb8aa9c-2c93-481c-bba6-8ab5a4825c7f"));
+        var screen = "╭──────────╮\n│ > " + token[..split] + " │\n│   " + token[split..] + " │\n╰──────────╯";
+        screen.ShouldNotContain(token);
+        ComposerDeliveryEvidence.FragmentIsVisible(screen, token).ShouldBeTrue(screen);
+        ComposerDeliveryEvidence.FragmentIsVisible("╭──────────╮\n│ >  │\n╰──────────╯", token).ShouldBeFalse();
     }
 
     /// <summary>Advances the probe clock by the delay the probe asked for.</summary>
