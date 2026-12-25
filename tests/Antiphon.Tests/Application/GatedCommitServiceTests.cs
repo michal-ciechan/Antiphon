@@ -17,6 +17,8 @@ public sealed partial class GatedCommitServiceTests
     [Arguments("bare")]
     [Arguments("unavailable")]
     [Arguments("invalid-metadata")]
+    [Arguments("missing-gitdir")]
+    [Arguments("mount-boundary")]
     public async Task Repository_inspection_distinguishes_explicit_negatives_from_failures(string variant)
     {
         using var repo = await SeedAsync();
@@ -25,13 +27,20 @@ public sealed partial class GatedCommitServiceTests
             (await ScratchGitRepo.GitInAsync(directory, "init", "--bare")).Ok.ShouldBeTrue();
         if (variant == "invalid-metadata")
             await File.WriteAllTextAsync(Path.Combine(directory, ".git"), "invalid git metadata");
+        // CARD-2732: a gitfile naming a missing directory fails as "not a git repository: <path>", a real failure.
+        if (variant == "missing-gitdir")
+            await File.WriteAllTextAsync(Path.Combine(directory, ".git"), "gitdir: " + Path.Combine(directory, "missing") + "\n");
         var spy = new RecordingGitWorkspaceService();
         if (variant == "unavailable") spy.OverrideRun = _ => (128, "", "inspection unavailable");
+        // CARD-2732: Git's explicit negative where discovery stops at a mount point, as in a container's bind mount.
+        if (variant == "mount-boundary")
+            spy.OverrideRun = _ => (128, "", "fatal: not a git repository (or any parent up to mount point /)\n"
+                + "Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n");
         var result = await spy.InspectRepositoryAsync(directory, CancellationToken.None);
         result.ShouldBe(variant switch
         {
             "worktree" => RepositoryInspection.Worktree,
-            "nonrepo" or "bare" => RepositoryInspection.NotWorktree,
+            "nonrepo" or "bare" or "mount-boundary" => RepositoryInspection.NotWorktree,
             _ => RepositoryInspection.Unavailable,
         });
         spy.Verbs.ShouldNotContain("add");
