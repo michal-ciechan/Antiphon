@@ -42,11 +42,10 @@ public interface IApiErrorRecoveryStore
     Task<Guid?> FindOpenTaskIdAsync(Guid sessionId, CancellationToken ct);
 
     /// <summary>
-    /// CARD-0373 S4: Floor is the later of the session's last healthy TurnEnd and its last
-    /// <see cref="ApiErrorRecoveryReasons.TransientParked"/> stub (0 when neither); Rows are its
-    /// recovery rows after Floor, in stub order.
+    /// CARD-0373 S4: the session's recovery rows after both its last healthy TurnEnd and its last
+    /// <see cref="ApiErrorRecoveryReasons.TransientParked"/> stub, in stub order.
     /// </summary>
-    Task<ApiErrorParkWindow> LoadParkWindowAsync(Guid sessionId, CancellationToken ct);
+    Task<IReadOnlyList<ApiErrorParkRow>> LoadParkRowsAsync(Guid sessionId, CancellationToken ct);
 
     Task<bool> IsQuotaBlockedAsync(Guid taskId, CancellationToken ct);
 
@@ -89,19 +88,13 @@ public sealed record ApiErrorWallTask(Guid Id, AgentTaskStatus Status);
 public sealed record ApiErrorLaterEntry(string Kind, string? Text, bool? IsApiError, string? StopReason, long Sequence);
 public sealed record ApiErrorAgentModel(string? ModelId, AgentModelLevel ModelLevel);
 
-/// <summary>A turn prompt (housekeeping records excluded) of one session, by transcript sequence.</summary>
-public sealed record ApiErrorPromptRow(long Sequence, string? Text);
-
-public sealed record ApiErrorParkRow(long StubSequence, ApiErrorClassification Classification, DateTime DetectedAt);
-public sealed record ApiErrorParkWindow(long Floor, IReadOnlyList<ApiErrorParkRow> Rows);
+public sealed record ApiErrorParkRow(
+    long StubSequence, ApiErrorClassification Classification, DateTime DetectedAt, int AttemptCount);
 
 
 public interface IApiErrorRecoveryPromptReader
 {
     Task<bool> HasTurnPromptAfterAsync(Guid sessionId, long sequence, CancellationToken ct);
-
-    /// <summary>The session's turn prompts after <paramref name="afterSequence"/>, in order.</summary>
-    Task<IReadOnlyList<ApiErrorPromptRow>> LoadTurnPromptsAfterAsync(Guid sessionId, long afterSequence, CancellationToken ct);
 }
 
 /// <summary>Uses the recovery store's scoped unit of work for all capacity operations.</summary>
