@@ -1,0 +1,14 @@
+# CARD-0475: retained real checkpoint recovery matrix.
+Antiphon.Tests.Application.AgentTaskLandCheckpointMatrixTests
+# CARD-0475: retained real cleanup safety matrix.
+Antiphon.Tests.Application.AgentTaskLandCleanupSafetyTests
+# CARD-0665: real Git and database removal matrix; server2 measured 18 rows over five seconds.
+Antiphon.Tests.Application.AgentTaskLandRemovalMatrixTests
+# CARD-0452: V01-V08 real Git and PostgreSQL remote-source preservation refusals and recovery.
+Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionATests
+# CARD-0452: V09-V16 real push, checkpoint and lease recovery episodes.
+Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionBTests
+# CARD-0452: V17-V27 real cleanup and retirement recovery episodes.
+Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionCTests
+# CARD-0452: V28-V35 real journal, endpoint, verifier and cleanup recovery episodes.
+Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionDTests

@@ -65,7 +65,8 @@
       "server-agentinstructions",
       "server-workflows",
       "server-landdelivery",
-      "server-landprotocol"
+      "server-landprotocol",
+      "server-landcleanup"
     ]
   },
   "trace": [
