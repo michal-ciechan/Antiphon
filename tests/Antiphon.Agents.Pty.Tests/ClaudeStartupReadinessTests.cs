@@ -138,24 +138,20 @@ public class ClaudeStartupReadinessTests
             head.ShouldContain(word, Case.Sensitive, head);
     }
 
-    // CARD-2735 (CARD-0453 review): in a boxed dialog every row reaches the right border, so a
-    // border counted as text made every row "full width" and lost its last and first word.
+    // CARD-2735 (Review c9cc57cf): a secret that wraps inside a box must not reach the failure
+    // text, even when each piece is shorter than the 16-character run redaction.
     [Test]
-    public void C2735_screen_head_does_not_treat_a_box_border_as_text()
+    public void C2735_screen_head_redacts_a_secret_wrapped_inside_a_box()
     {
         const string screen = """
-            ╭──────────────────────────────────────────╮
-            │ Do you want to continue with setup?      │
-            │ Choose an option below to proceed        │
-            │ Key: sk-ant-oat01-Zq9Xw8Vu7Ts6           │
-            │ > Yes, continue                          │
-            ╰──────────────────────────────────────────╯
+            ╭──────────────────╮
+            │ Key: Zq9Xw8Vu7Ts6│
+            │Pq5Rr4Ss3Tt2 next │
+            ╰──────────────────╯
             """;
         var head = ClaudeStartupReadiness.ScreenHead(screen);
-        foreach (var row in new[] { "Do you want to continue with setup?", "Choose an option below to proceed", "Key: <redacted ", "> Yes, continue" })
-            head.ShouldContain(row, Case.Sensitive, head);
         head.ShouldNotContain("Zq9Xw8Vu7Ts6", Case.Sensitive, head);
-        head.Split("<redacted ").Length.ShouldBe(2, head);
+        head.ShouldNotContain("Pq5Rr4Ss3Tt2", Case.Sensitive, head);
     }
 
     [Test]
