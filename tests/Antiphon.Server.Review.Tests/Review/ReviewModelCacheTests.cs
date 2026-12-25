@@ -61,6 +61,8 @@ public class ReviewModelCacheTests
             ["question instructions"] = DecisionKey(request: Ask with { Questions = [DecisionQuestion.Noul("external_contract", "Is it public?"), Ask.Questions[1]] }),
             ["question option"] = DecisionKey(request: Ask with { Questions = [Ask.Questions[0], Ask.Questions[1] with { Options = [new("Few"), new("Many")] }] }),
             ["question order"] = DecisionKey(request: Ask with { Questions = [Ask.Questions[1], Ask.Questions[0]] }),
+            // GitHub #388 follow-up: an HTTP provider's reasoning effort changes the answer.
+            ["reasoning effort"] = DecisionKey(With(Jev(), p => p.ReasoningEffort = "low")),
         };
         foreach (var (input, key) in changed)
             key.ShouldNotBe(baseline, $"{input} must change the key");
@@ -74,7 +76,12 @@ public class ReviewModelCacheTests
             p.InputPricePerMillionUsd = 9m;
             p.ProxyManagedRetry = true;
             p.ApiKey = "sk-another-secret";
+            p.ReasoningEffort = " ";
         })).ShouldBe(baseline);
+        DecisionKey(With(Jev(), p => p.ReasoningEffort = "LOW")).ShouldBe(DecisionKey(With(Jev(), p => p.ReasoningEffort = "low")), "sent lower-cased");
+        ReviewModelCacheKey.Canonical(ReviewModelCacheKey.Decision("1", "chat",
+                new ReviewDecisionProvider { Dialect = ReviewCompletionDialects.OpenAiChat, Model = "m", UseTokenLogprobs = true }, null, null, Ask))
+            .ShouldContain("\"logprobs\":\"per-answer\"", Case.Sensitive, "GitHub #388 follow-up: answers capped the old way are not served again");
         var material = ReviewModelCacheKey.Canonical(ReviewModelCacheKey.Decision("1", "jev", Jev(), null, null, Ask));
         material.ShouldNotContain("sk-secret");
         material.ShouldContain($"\"schema\":{ReviewModelCacheKey.SchemaVersion}");
@@ -107,6 +114,8 @@ public class ReviewModelCacheTests
 
         Key(With(Provider(), p => p.MaxOutputTokens = 8000), request).ShouldNotBe(baseline, "max tokens");
         Key(With(Provider(), p => p.Effort = "high"), request).ShouldNotBe(baseline, "effort");
+        Key(With(Provider(), p => p.ReasoningEffort = "low"), request).ShouldNotBe(baseline, "reasoning effort");
+        Key(With(Provider(), p => p.ReasoningEffort = " "), request).ShouldBe(baseline, "no reasoning effort keeps the key it always had");
         Key(With(Provider(), p => p.ApiVersion = "2027-01-01"), request).ShouldNotBe(baseline, "api version");
         Key(Provider(), request with { Instructions = "Verify." }).ShouldNotBe(baseline, "instructions");
         Key(Provider(), request with { Inputs = [new CompletionInput("finding", "F1 changed", "F1")] }).ShouldNotBe(baseline, "input body");

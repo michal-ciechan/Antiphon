@@ -1411,7 +1411,7 @@ startup; a key's value is never stored in these sections or logged.
   a later pass from the task's final report. A task not finished after `TimeoutMinutes` (90) is
   cancelled and the node fails.
 - **Completions, `Review:Completions`.** Providers by id with a `Dialect`: `openai-chat`
-  (`BaseUrl`, `Model`, key; `litellm-chat` defaults to Jev's key, `Review:Secrets:JevApiKey`),
+  (`BaseUrl`, `Model`, key, optional `ReasoningEffort`; `litellm-chat` defaults to Jev's key, `Review:Secrets:JevApiKey`),
   `anthropic-messages` (`anthropic`: Claude Haiku 5.5 at `https://api.anthropic.com`, key
   `Review:Secrets:AnthropicApiKey`; `AuthScheme: bearer` for a gateway, optional `Effort`), and
   `delegation` (`haiku-delegate`, `luna-delegate`: a Low read-only delegate task, bounded by the

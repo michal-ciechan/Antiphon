@@ -57,8 +57,12 @@ public static class ReviewModelCacheKey
         };
         if (isCli)
             material["cli"] = Cli(provider.CliProfile, cliVersion, tools: []);
+        // GitHub #388 follow-up: the cap is per answer now, so an answer stored under the old whole-response cap is not served again.
         if (provider.UseTokenLogprobs && provider.Dialect.Equals(ReviewCompletionDialects.OpenAiChat, StringComparison.OrdinalIgnoreCase))
-            material["logprobs"] = true;
+            material["logprobs"] = "per-answer";
+        // GitHub #388 follow-up: an HTTP provider's reasoning effort changes the answer; unset keeps the key it always had.
+        if (!isCli && Trimmed(provider.ReasoningEffort) is { } reasoning)
+            material["reasoningEffort"] = reasoning.ToLowerInvariant();
         // GitHub #156: an extra sample of a question is its own entry; the first call (sample 0) keeps the key it always had.
         if (request.Sample > 0)
             material["sample"] = request.Sample;
@@ -102,6 +106,9 @@ public static class ReviewModelCacheKey
             ["maxOutputTokens"] = provider.MaxOutputTokens,
             ["effort"] = Trimmed(provider.Effort),
         };
+        // GitHub #388 follow-up: openai-chat's reasoning effort; unset keeps the key it always had.
+        if (Trimmed(provider.ReasoningEffort) is { } reasoningEffort)
+            material["sampling"]!["reasoningEffort"] = reasoningEffort.ToLowerInvariant();
         if (isCli)
             material["cli"] = Cli(provider.CliProfile, cliVersion, tools: []);
         material["request"] = new JsonObject

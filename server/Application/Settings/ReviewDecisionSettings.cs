@@ -273,8 +273,19 @@ public sealed class ReviewDecisionProvider
     /// <summary>Overrides <see cref="ConfidenceThreshold"/> for named questions.</summary>
     public Dictionary<string, double> QuestionConfidenceThresholds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>OpenAI chat only: request token log probabilities as a cap on answer confidence.</summary>
+    /// <summary>
+    /// OpenAI chat only: request token log probabilities as a cap on answer confidence. GitHub #388 follow-up: each answer is capped by the
+    /// probability of its own value tokens, so the answers of a batched request get their own caps.
+    /// </summary>
     public bool UseTokenLogprobs { get; set; }
+
+    /// <summary>
+    /// GitHub #388 follow-up: the reasoning effort an HTTP decision provider asks for: <c>reasoning_effort</c> on <c>openai-chat</c>,
+    /// <c>output_config.effort</c> on <c>anthropic-messages</c>. Sent as given, lower-cased (<c>minimal</c>, <c>low</c>, <c>medium</c>,
+    /// <c>high</c>, or what the endpoint accepts). Absent sends none, and a reasoning model then thinks as long as it likes: DeepSeek V4.1
+    /// flash took 23-34 s (self-hosted) and 61-81 s (hosted) for a batch of 10 reply questions. <c>claude-cli</c> ignores it.
+    /// </summary>
+    public string? ReasoningEffort { get; set; }
 
     public int TimeoutSeconds { get; set; } = 30;
 
@@ -491,6 +502,12 @@ public sealed class ReviewCompletionProvider
 
     /// <summary><c>anthropic-messages</c>: <c>output_config.effort</c> (low, medium, high, xhigh, max); absent sends none.</summary>
     public string? Effort { get; set; }
+
+    /// <summary>
+    /// GitHub #388 follow-up: <c>openai-chat</c>: <c>reasoning_effort</c> (minimal, low, medium, high, or what the endpoint accepts),
+    /// sent lower-cased; absent sends none.
+    /// </summary>
+    public string? ReasoningEffort { get; set; }
 
     /// <summary>
     /// GitHub #171: also send the call's ids in the request body's <c>metadata</c> (LiteLLM logs it and strips it). Every HTTP

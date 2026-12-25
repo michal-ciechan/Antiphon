@@ -61,6 +61,9 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
             body["max_tokens"] = provider.MaxOutputTokens;
         if (requestLogprobs)
             body["logprobs"] = true;
+        // GitHub #388 follow-up: the reasoning effort asked for (a reasoning model such as DeepSeek V4.1 flash thinks at length when none is sent).
+        if (!string.IsNullOrWhiteSpace(provider.ReasoningEffort))
+            body["reasoning_effort"] = provider.ReasoningEffort.Trim().ToLowerInvariant();
         // GitHub #171: the call's ids in the body's metadata, which a LiteLLM proxy logs (and does not forward).
         CompletionHttp.AddProxyMetadata(body, provider.ProxyMetadata ?? !CompletionHttp.IsOpenAi(credential.BaseUrl));
 
@@ -89,29 +92,29 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
             return new CompletionResult(text, usage, cost, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved))
             {
-                TokenConfidence = requestLogprobs ? TokenConfidence(choice) : null,
+                TokenLogprobs = requestLogprobs ? TokenLogprobs(choice) : null,
             };
         }
     }
 
-    private static double? TokenConfidence(JsonObject choice)
+    /// <summary>GitHub #388 follow-up: each answer token with its log probability and byte count; null when one lacks its text or log probability.</summary>
+    private static IReadOnlyList<CompletionTokenLogprob>? TokenLogprobs(JsonObject choice)
     {
         if (choice["logprobs"] is not JsonObject logprobs || logprobs["content"] is not JsonArray { Count: > 0 } tokens)
             return null;
 
-        var mean = 0.0;
-        var count = 0;
+        var list = new List<CompletionTokenLogprob>(tokens.Count);
         foreach (var token in tokens)
         {
-            // -9999 is the API's sentinel for an unavailable token probability.
-            if (token is not JsonObject entry || entry["logprob"] is not JsonValue value
-                || !value.TryGetValue<double>(out var logprob) || !(logprob is > -9999 and <= 0))
+            if (token is not JsonObject entry || entry["token"] is not JsonValue text || !text.TryGetValue<string>(out var value)
+                || entry["logprob"] is not JsonValue number || !number.TryGetValue<double>(out var logprob))
                 return null;
 
-            mean += (logprob - mean) / ++count;
+            // The token's own bytes when the API gives them: a token may hold part of a multi-byte character.
+            list.Add(new CompletionTokenLogprob(value, logprob, entry["bytes"] is JsonArray raw ? raw.Count : Encoding.UTF8.GetByteCount(value)));
         }
 
-        return Math.Exp(mean);
+        return list;
     }
 
     /// <summary><c>{root}/v1/chat/completions</c>; a root that already ends in <c>/v1</c> or the full path is accepted.</summary>

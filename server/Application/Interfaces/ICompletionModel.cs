@@ -57,9 +57,16 @@ public sealed record CompletionImage(string MediaType, byte[] Data)
 
 public sealed record CompletionOptions(string ProviderId, string? Model = null, TimeSpan? Timeout = null);
 
+/// <summary>GitHub #388 follow-up: one answer token: its text, its log probability (-9999: the API had none) and its UTF-8 byte count.</summary>
+public sealed record CompletionTokenLogprob(string Token, double Logprob, int Bytes);
+
 public sealed record CompletionResult(string Text, DecisionUsage Usage, decimal CostUsd, string CostBasis, DecisionServedBy ServedBy)
 {
-    public double? TokenConfidence { get; init; }
+    /// <summary>
+    /// GitHub #388 follow-up: the answer's tokens with their log probabilities, when the call asked for them (<c>openai-chat</c> with
+    /// <c>UseTokenLogprobs</c>); null otherwise, or when the response did not give every token's.
+    /// </summary>
+    public IReadOnlyList<CompletionTokenLogprob>? TokenLogprobs { get; init; }
 
     /// <summary>
     /// GitHub #152 follow-up: where <see cref="CostUsd"/> came from (<c>cli</c>, <c>price-table</c>, <c>mixed</c>, <c>unpriced</c>)

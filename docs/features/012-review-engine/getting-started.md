@@ -1226,10 +1226,20 @@ or `anthropic-messages`. Set `Model` and `ApiKeyConfigKey`, then add its ID to y
 with `Transport` set to `Http`. OpenAI-compatible endpoints require `BaseUrl`. Anthropic Messages
 defaults to the Anthropic API. These dialects use the same typed JSON answer as `claude-cli`.
 Confidence comes from the model's reported probability. For an OpenAI-compatible endpoint that
-supports log probabilities, set `UseTokenLogprobs: true` on the decision provider. The geometric
-mean of the response's content-token probabilities caps confidence for each answer in that response.
-Missing or unusable log probabilities leave the model's reported confidence in use. The reported
-answer probabilities still drive the review gates.
+supports log probabilities, set `UseTokenLogprobs: true` on the decision provider. Each answer's
+confidence is then capped by the probability of its own value tokens (exp of their summed log
+probabilities; GitHub #388 follow-up), so the answers of a batched request each get their own cap. The
+earlier single cap for the whole response gave every answer of a 10-question batch the same figure,
+between about 0.4 and 0.8, so none reached a 0.8 bar. An answer whose value tokens cannot be placed,
+or whose log probabilities are missing or unusable, keeps the model's reported confidence. The
+reported answer probabilities still drive the review gates.
+
+`ReasoningEffort` on an HTTP decision provider (GitHub #388 follow-up) is sent lower-cased as given
+(`minimal`, `low`, `medium`, `high`, or whatever the endpoint accepts): as `reasoning_effort` on
+`openai-chat` and as `output_config.effort` on `anthropic-messages`. Without it none is sent, and a
+reasoning model thinks as long as it likes: DeepSeek V4.1 flash took 23-34 s (self-hosted) and 61-81 s
+(hosted) per batch of 10 reply questions. An `openai-chat` completion provider takes `ReasoningEffort` too. When set, it is part of
+the model-call cache key.
 
 Set `QuestionConfidenceThresholds:<question-id>` on any decision provider to override its
 `ConfidenceThreshold` for that question. The chain uses the effective threshold to decide whether
@@ -5725,7 +5735,7 @@ Review:
   `ReviewModelCacheKey`, bumped when a prompt template, CLI argument template or answer mapping changes); the epoch; the
   provider id, dialect, transport, endpoint and requested model; for a CLI, the profile, its executable's `--version`, the
   output mode, the read-only enforcement, the tools and the fixed isolation flags (no setting sources, no session
-  persistence, strict MCP config); the sampling parameters (`MaxOutputTokens`, `Effort`, `ApiVersion`); and the exact
+  persistence, strict MCP config); the sampling parameters (`MaxOutputTokens`, `Effort`, `ReasoningEffort` when set, `ApiVersion`); and the exact
   request: the decision state and questions, the completion instructions and inputs, or the reviewer's brief (with the run
   id, iteration, round and attempt blanked), pack, pack hash, assigned checks, group, tier, transport and agent (CLI
   model, or the delegate's kind, level, role and runner), host, repo, PR number, head commit, and whether the reviewer has

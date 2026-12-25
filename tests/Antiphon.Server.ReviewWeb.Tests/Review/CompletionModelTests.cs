@@ -66,21 +66,22 @@ public class CompletionModelTests
     }
 
     [Test]
-    [Arguments(true, -2.0, 0.36787944117144233)]
+    [Arguments(true, -1.0, 0.36787944117144233)]
     [Arguments(true, -9999.0, 0.8)]
     [Arguments(false, -2.0, 0.8)]
     public async Task OpenAi_decision_token_confidence_is_opt_in_and_leaves_the_answer_probability_intact(
         bool enabled, double logprob, double expected)
     {
-        const string answer = """{"answers":[{"name":"risk","value":"yes","p":0.8}]}""";
+        // GitHub #388 follow-up: the cap is the probability of the answer's own value tokens ("yes" here), not of the whole response.
+        string[] tokens = ["{\"answers\":[{\"name\":\"risk\",\"value\":\"", "yes", "\",\"p\":0.8}]}"];
         var handler = new Handler(_ => Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
         {
             choices = new[]
             {
                 new
                 {
-                    message = new { content = answer },
-                    logprobs = new { content = new[] { new { logprob = 0.0 }, new { logprob } } },
+                    message = new { content = string.Concat(tokens) },
+                    logprobs = new { content = new[] { new { token = tokens[0], logprob = -0.5 }, new { token = tokens[1], logprob }, new { token = tokens[2], logprob = -0.5 } } },
                 },
             },
         })));
@@ -102,6 +103,100 @@ public class CompletionModelTests
             sent.GetBoolean().ShouldBeTrue();
         result.Answers["risk"].Confidence.GetValueOrDefault().ShouldBe(expected, tolerance: 1e-10);
         result.Answers["risk"].Probabilities!["yes"].ShouldBe(0.8);
+    }
+
+    /// <summary>
+    /// GitHub #388 follow-up: in a batched request each answer is capped by its own value tokens (one cap for the whole response gave every
+    /// answer of a 10-reply batch the same figure), and a provider's ReasoningEffort is sent as reasoning_effort or output_config.effort.
+    /// </summary>
+    [Test]
+    public async Task C388_each_batched_answer_is_capped_by_its_own_value_tokens_and_the_reasoning_effort_is_sent()
+    {
+        string[] tokens =
+        [
+            "{\"answers\":[{\"name\":\"intent_0\",\"value\":\"", "fix", "ed", "\",\"p\":0.95},{\"name\":\"intent_1\",\"value\":\"",
+            "dispute", "\",\"p\":0.9}]}",
+        ];
+        double[] logprobs = [-0.3, -0.05, -0.05, -0.3, -1.2, -0.3];
+        var handler = new Handler(_ => Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+        {
+            choices = new[]
+            {
+                new
+                {
+                    message = new { content = string.Concat(tokens) },
+                    finish_reason = "stop",
+                    logprobs = new { content = tokens.Select((token, i) => new { token, logprob = logprobs[i] }).ToArray() },
+                },
+            },
+            usage = new { prompt_tokens = 10, completion_tokens = 6 },
+        })));
+        var settings = new ReviewDecisionSettings();
+        settings.Providers["chat"] = new()
+        {
+            Dialect = ReviewCompletionDialects.OpenAiChat, BaseUrl = "https://llm.example", ApiKey = "test-key", Model = "deepseek-v4.1-flash",
+            UseTokenLogprobs = true, ReasoningEffort = " Low ",
+        };
+        DecisionQuestion Intent(string name) => new(name, DecisionQuestionKind.Choice, "What does the reply say?", [new("fixed"), new("dispute")]);
+        using var http = new HttpClient(handler);
+
+        var result = await new ChatDecisionModel(http, Options.Create(settings))
+            .DecideAsync(new DecisionRequest("replies", [Intent("intent_0"), Intent("intent_1")]), new DecisionOptions("chat"), CancellationToken.None);
+
+        (result.Answers["intent_0"].Value, result.Answers["intent_1"].Value).ShouldBe(("fixed", "dispute"));
+        result.Answers["intent_0"].Confidence.GetValueOrDefault().ShouldBe(Math.Exp(-0.1), tolerance: 1e-10);
+        result.Answers["intent_1"].Confidence.GetValueOrDefault().ShouldBe(Math.Exp(-1.2), tolerance: 1e-10);
+        using (var body = JsonDocument.Parse(handler.Sent.ShouldHaveSingleItem().Body))
+            body.RootElement.GetProperty("reasoning_effort").GetString().ShouldBe("low");
+
+        // Anthropic Messages takes it as output_config.effort; a provider without it sends neither.
+        var anthropic = new Handler(_ => Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+        {
+            content = new[] { new { type = "text", text = """{"answers":[{"name":"intent_0","value":"fixed","p":0.9}]}""" } },
+            usage = new { input_tokens = 10, output_tokens = 6 },
+        })));
+        settings.Providers["claude"] = new()
+        {
+            Dialect = ReviewCompletionDialects.AnthropicMessages, ApiKey = "test-key", Model = "claude-haiku-5-5", ReasoningEffort = "medium",
+        };
+        settings.Providers["plain"] = new() { Dialect = ReviewCompletionDialects.OpenAiChat, BaseUrl = "https://llm.example", ApiKey = "k", Model = "m" };
+        using var anthropicHttp = new HttpClient(anthropic);
+        await new ChatDecisionModel(anthropicHttp, Options.Create(settings))
+            .DecideAsync(new DecisionRequest("replies", [Intent("intent_0")]), new DecisionOptions("claude"), CancellationToken.None);
+        using (var body = JsonDocument.Parse(anthropic.Sent.ShouldHaveSingleItem().Body))
+            body.RootElement.GetProperty("output_config").GetProperty("effort").GetString().ShouldBe("medium");
+        var plain = new Handler(_ => Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { content = """{"answers":[{"name":"intent_0","value":"fixed","p":0.9}]}""" }, finish_reason = "stop" } },
+        })));
+        using var plainHttp = new HttpClient(plain);
+        await new ChatDecisionModel(plainHttp, Options.Create(settings))
+            .DecideAsync(new DecisionRequest("replies", [Intent("intent_0")]), new DecisionOptions("plain"), CancellationToken.None);
+        plain.Sent.ShouldHaveSingleItem().Body.ShouldNotContain("reasoning_effort");
+    }
+
+    /// <summary>GitHub #388 follow-up: where each answer's value tokens are, in either answer shape, and when no cap can be given.</summary>
+    [Test]
+    public void C388_value_token_caps_cover_both_answer_shapes_and_give_no_cap_they_cannot_place()
+    {
+        static IReadOnlyList<CompletionTokenLogprob> Tokens(params (string Text, double Logprob)[] parts) =>
+            parts.Select(p => new CompletionTokenLogprob(p.Text, p.Logprob, Encoding.UTF8.GetByteCount(p.Text))).ToList();
+        static IReadOnlyDictionary<string, double> Caps(IReadOnlyList<CompletionTokenLogprob> tokens) =>
+            DecisionTokenConfidence.PerAnswer(string.Concat(tokens.Select(t => t.Token)), tokens);
+
+        var byName = Caps(Tokens(("```json\n{\"answers\":{\"Intent_0\": \"", -0.1), ("fixed", -0.2), ("\", \"intent_1\": {\"value\": ", -0.1),
+            ("true", -0.7), (", \"p\": 0.9}}}\n```", -0.1)));
+        byName["intent_0"].ShouldBe(Math.Exp(-0.2), tolerance: 1e-10, "names match in any case, as the answers are read");
+        byName["intent_1"].ShouldBe(Math.Exp(-0.7), tolerance: 1e-10, "a value that is not a string is spelled by its own tokens");
+
+        var unavailable = Caps(Tokens(("{\"answers\":[{\"name\":\"a\",\"value\":\"", 0), ("yes", -9999), ("\"},{\"name\":\"b\",\"answer\":\"", 0),
+            ("no", -0.4), ("\"}]}", 0)));
+        unavailable.ContainsKey("a").ShouldBeFalse("a value token with no probability gives no cap");
+        unavailable["b"].ShouldBe(Math.Exp(-0.4), tolerance: 1e-10, "answer is read when there is no value");
+
+        DecisionTokenConfidence.PerAnswer("{\"answers\":[{\"name\":\"a\",\"value\":\"yes\"}]}", Tokens(("{\"answers\":", 0), ("[", 0)))
+            .ShouldBeEmpty("tokens that do not spell the answer place nothing");
+        Caps(Tokens(("{\"answers\": [ {\"name\": \"a\", \"value\": \"yes\"", -0.1))).ShouldBeEmpty("not JSON");
     }
 
     [Test]
