@@ -32,7 +32,7 @@ AGENTS.md is the universal repository index and mandatory safety core. Read the 
 | Test performance, timeouts, setup sharing, observability | [docs/test-performance-standards.md](docs/test-performance-standards.md) |
 | Nightly backstop, watchdog and qualification | [docs/nightly-watchdog.md](docs/nightly-watchdog.md), [docs/testing-and-build.md](docs/testing-and-build.md) (Nightly) |
 | Long-lived `rc/YYYY-MM-DD` line, `vMAJOR.YYYYMMDD.PATCH-rc.K` release tags (legacy `vYYYY.MM.DD.N`), major upgrades, RC coverage, Interim activation | [docs/release-gates.md](docs/release-gates.md) |
-| Storybook, CDP browser, screenshots | [Storybook guide](docs/storybook-guide.md) |
+| Storybook, CDP browser, screenshots; UI changes are shown there first and the operator chooses | [Storybook guide](docs/storybook-guide.md), [UI suggestions rule](docs/orchestration-loop.md#ui-suggestions) |
 | Real browser, vault relay, per-site notes, and Outlook work | [docs/external-site-operations.md](docs/external-site-operations.md) |
 
 ## Essential front doors
