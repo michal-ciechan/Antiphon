@@ -17,8 +17,8 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using LeaseBusySignal = Antiphon.Tests.Application.RunnerSettlementSyncTests.LeaseBusySignal;
-using SyncWorld = Antiphon.Tests.Application.RunnerSettlementSyncTests.SyncWorld;
+using LeaseBusySignal = Antiphon.Tests.Application.RunnerSyncKit.LeaseBusySignal;
+using SyncWorld = Antiphon.Tests.Application.RunnerSyncKit.SyncWorld;
 
 namespace Antiphon.Tests.TestHelpers;
 
@@ -246,13 +246,13 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
                 sp.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System));
             services.AddScoped(sp => Git.Service(
                 UseRealSyncClock ? null : SyncClock, sp.GetRequiredService<IWorkspaceReservationJournal>(), LeaseBusy.Observe,
-                _mirrorPublish ? new Antiphon.Tests.Application.RunnerSettlementSyncTests.LocalMirrorPublisher(Git) : null,
+                _mirrorPublish ? new Antiphon.Tests.Application.RunnerSyncKit.LocalMirrorPublisher(Git) : null,
                 sp.GetRequiredService<TaskWorkspaceContextResolver>()));
         }
         else
             services.AddScoped(sp => Git.Service(UseRealSyncClock ? null : SyncClock, leaseBusy: LeaseBusy.Observe,
                 publisher: _mirrorPublish
-                    ? new Antiphon.Tests.Application.RunnerSettlementSyncTests.LocalMirrorPublisher(Git) : null,
+                    ? new Antiphon.Tests.Application.RunnerSyncKit.LocalMirrorPublisher(Git) : null,
                 workspaceContexts: sp.GetRequiredService<TaskWorkspaceContextResolver>()));
         services.AddScoped<IRemoteSettlementSync>(sp => sp.GetRequiredService<RemoteWorkspaceService>());
         services.AddScoped(sp => new TaskCompletionProgressService(

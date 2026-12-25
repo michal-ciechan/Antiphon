@@ -520,7 +520,7 @@ public sealed class TaskParkPublicationTests
         public async ValueTask DisposeAsync()
         {
             if (Fixture is not null) await Fixture.DisposeAsync();
-            RunnerSettlementSyncTests.SyncWorld.DeleteTree(Root);
+            RunnerSyncKit.SyncWorld.DeleteTree(Root);
         }
     }
 

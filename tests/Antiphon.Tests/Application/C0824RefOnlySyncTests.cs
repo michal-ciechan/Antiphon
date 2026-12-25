@@ -401,7 +401,7 @@ public sealed class C0824RefOnlySyncTests
     [Test]
     public async Task C2140_Direct_separate_clone_settles_owned_ref()
     {
-        await using var w = await RunnerSettlementSyncTests.SyncWorld.CreateAsync();
+        await using var w = await RunnerSyncKit.SyncWorld.CreateAsync();
         await w.EnsureRunnerAsync();
         await w.RunAsync(w.Desktop, "worktree", "remove", w.Worktree);
         var master = await w.RevParseAsync("refs/heads/master");
@@ -418,7 +418,7 @@ public sealed class C0824RefOnlySyncTests
             t.RemoteWorkspaceSlotId = "ws-01";
             t.RemoteWorkspaceSlotGeneration = 1;
         });
-        var service = new RemoteWorkspaceService(new RunnerSettlementSyncTests.UnusedDirectory(), w.Git,
+        var service = new RemoteWorkspaceService(new RunnerSyncKit.UnusedDirectory(), w.Git,
             NullLogger<RemoteWorkspaceService>.Instance, w.Git, w.Leases, directSlots: direct);
         w.Git.Clear();
 
@@ -450,7 +450,7 @@ public sealed class C0824RefOnlySyncTests
     [Test]
     public async Task C2140_Direct_code_progress_is_its_pushed_tip()
     {
-        await using var w = await RunnerSettlementSyncTests.SyncWorld.CreateAsync();
+        await using var w = await RunnerSyncKit.SyncWorld.CreateAsync();
         await w.EnsureRunnerAsync();
         await w.RunAsync(w.Desktop, "worktree", "remove", w.Worktree);
         var direct = w.TaskWithBaseline(s => s with { Primary = s.Primary with { RegisteredCheckout = null } });

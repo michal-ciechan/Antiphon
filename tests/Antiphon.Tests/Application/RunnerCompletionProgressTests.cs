@@ -4,7 +4,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
-using SyncWorld = Antiphon.Tests.Application.RunnerSettlementSyncTests.SyncWorld;
+using SyncWorld = Antiphon.Tests.Application.RunnerSyncKit.SyncWorld;
 
 namespace Antiphon.Tests.Application;
 

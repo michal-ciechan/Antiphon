@@ -5,7 +5,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
-using SyncWorld = Antiphon.Tests.Application.RunnerSettlementSyncTests.SyncWorld;
+using SyncWorld = Antiphon.Tests.Application.RunnerSyncKit.SyncWorld;
 
 namespace Antiphon.Tests.TestHelpers;
 

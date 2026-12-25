@@ -167,7 +167,7 @@ public sealed class ReviewEvidenceResettlementTests
             else
             {
                 try { if (schema is not null) await schema.DisposeAsync(); }
-                finally { RunnerSettlementSyncTests.SyncWorld.DeleteTree(root); }
+                finally { RunnerSyncKit.SyncWorld.DeleteTree(root); }
             }
             throw;
         }
