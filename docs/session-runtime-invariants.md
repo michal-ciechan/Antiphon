@@ -1468,7 +1468,9 @@ isolates each item and reports errors after processing the remaining batch.
   Both Pending retry and interrupted Sent recovery require that generation, then the same
   composer reading as the F1 hold, before pressing Enter only (CARD-1505). A readable Claude
   box that is not empty, including a collapsed `[Pasted text #N]` placeholder whose body head
-  is off screen, is Enter-only and is not retyped. An empty box on two settled reads, or a
+  is off screen, is Enter-only and is not retyped. For Claude a refunded attempt is still a typed
+  attempt: a CARD-0103 refund after the body went out keeps `LastDeliveryStartedAt`, and the retry
+  reads the composer before any re-type (CARD-2742). An empty box on two settled reads, or a
   kind with no readable box whose normalized head is absent, may retype. A missing snapshot
   or an unreadable Claude box defers and does not retype. A changed generation bypasses screen history;
   legacy null generations use a launch-after-typing clock check. Transcript late-confirm still
