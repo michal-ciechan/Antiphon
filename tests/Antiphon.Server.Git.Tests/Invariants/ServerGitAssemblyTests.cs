@@ -68,7 +68,9 @@ public sealed class ServerGitAssemblyTests
         CountDeclarations(mirror, witness).ShouldBe(1, witness);
         CountDeclarations(antiphon, witness).ShouldBe(0, witness);
         var movedClasses = mirror.Where(file => Path.GetFileName(file) is "GitIndexLockTests.cs" or "ServerGitAssemblyTests.cs");
-        CountTestAttributes(movedClasses).ShouldBe(MovedMethodNames.Length + 1);
+        // A floor, not an exact count: each moved name is pinned above, and adding a test to these
+        // classes must not break it (CARD-2730, as 01ff61a8f4 for the Git mirror).
+        CountTestAttributes(movedClasses).ShouldBeGreaterThanOrEqualTo(MovedMethodNames.Length + 1);
         foreach (var name in StayedMethodNames)
         {
             CountDeclarations(antiphon, name).ShouldBe(1, name);
