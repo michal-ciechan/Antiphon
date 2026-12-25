@@ -341,6 +341,11 @@
       "platform": "windows",
       "test": "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.The_inbox_conhost_on_current_windows_delivers_the_markers_to_a_vt_input_client",
       "reasonPrefix": "older inbox conhost strips the markers; the test above pins that"
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Scripts.Nightly.NightlyTestsRunTests.C487_G044",
+      "reasonPrefix": "C487 G044 launches through the owned launcher, which requires Windows native custody."
     }
   ]
 }

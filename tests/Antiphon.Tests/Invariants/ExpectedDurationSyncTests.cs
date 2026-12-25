@@ -252,19 +252,17 @@ public sealed class ExpectedDurationSyncTests
         paths.Where(path => Path.GetRelativePath(root, path).Replace('\\', '/').Split('/').Any(segment => IsOutputDirectory(segment)))
             .ShouldBeEmpty();
 
-        // One walk in a long-lived host: read many at a time and keep nothing (CheckoutText). Only the few texts that
-        // name the attribute are parsed, and none outlives its visit.
+        // Read many at a time through the process-wide read-through cache (CheckoutText).
         var found = new List<ExpectedDurationApplication>();
-        CheckoutText.ForEach(paths, (index, text) =>
+        var texts = CheckoutText.ReadAll(paths);
+        for (var index = 0; index < paths.Length; index++)
         {
             token.ThrowIfCancellationRequested();
-            if (!text.Contains("ExpectedDuration", StringComparison.Ordinal))
-                return;
-            var applications = ExpectedDurationRoster.FindApplications(text, Path.GetRelativePath(root, paths[index]).Replace('\\', '/'));
-            lock (found)
-                found.AddRange(applications);
-        });
-        return found.OrderBy(application => application.Location, StringComparer.Ordinal).ToList();
+            if (texts[index].Contains("ExpectedDuration", StringComparison.Ordinal))
+                found.AddRange(ExpectedDurationRoster.FindApplications(texts[index], Path.GetRelativePath(root, paths[index]).Replace('\\', '/')));
+        }
+
+        return found;
     }
 
     private static bool IsOutputDirectory(ReadOnlySpan<char> name) =>

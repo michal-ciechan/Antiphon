@@ -1,6 +1,8 @@
 // The source pre-check of the checkout readers (LiveLaneGateScan and the expected-skip scans of Antiphon.Nightly, the plan
 // coverage command of Antiphon.Checkpoints). Each of them used to read every *.cs file under a folder to find the few that
-// can matter; git grep names those files first, and the reader opens them alone, ReadWidth at a time.
+// can matter; git grep names those files first, and the readers open only those, 16 at a time: Antiphon.Nightly's
+// through the process's read-through cache (src/Antiphon.IO.ReadThrough), the coverage command through its confined
+// reader and ForEach below.
 //
 // Why git: on Windows, the first open of a file Defender has not scanned yet waits for that scan (25-37 ms a file measured
 // for .NET, Python, Node and cmd, serial), and a reader that opens thousands of them one at a time waits minutes. git grep
@@ -122,14 +124,6 @@ internal static class SourceGrep
         foreach (var worker in workers) worker.Join();
         foreach (var error in errors)
             if (error != null) ExceptionDispatchInfo.Capture(error).Throw();
-    }
-
-    /// <summary>Reads every path with <paramref name="read"/>, ReadWidth at a time; the texts in the paths' order.</summary>
-    public static string[] ReadAll(IReadOnlyList<string> paths, Func<string, string> read)
-    {
-        var texts = new string[paths.Count];
-        ForEach(paths.Count, i => texts[i] = read(paths[i]));
-        return texts;
     }
 
     private static List<string> Paths(string directory, string output)

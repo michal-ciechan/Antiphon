@@ -32,6 +32,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.IO.ReadThrough;
 using Antiphon.SourceSearch;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -217,7 +218,7 @@ namespace Antiphon.Nightly
         {
             var gates = new List<LiveLaneGate>();
             var reasons = new List<string>();
-            var texts = SourceGrep.ReadAll(files, File.ReadAllText);
+            var texts = ReadThroughFileSystem.Shared.ReadAll(files);
             for (var i = 0; i < files.Count; i++) ScanFile(files[i], texts[i], gates, reasons, checkpointsCarvedOut);
             return new LiveLaneGateScanResult(gates, reasons);
         }

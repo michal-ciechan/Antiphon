@@ -693,6 +693,8 @@ internal sealed class TranscriptTailer : ITranscriptTailer
 
         if (start > 0)
             pending.RemoveRange(0, start);
+        // CARD-2738: this loop outlives the child, and RemoveRange keeps the largest read's capacity.
+        pending.TrimExcess();
     }
 
     private void EmitLine(string line)
@@ -743,6 +745,29 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     /// the decision procedure; each step is a positive identification, never a guess.
     /// </summary>
     private async Task<string?> LocateAsync(CancellationToken ct)
+    {
+        // CARD-2738: an exited session keeps its tailer until its slot is released, so whatever a
+        // finished search leaves here stays for days. A bound tailer keeps the candidates of its own
+        // cwd, which TryFindNewerFork goes on reading; the rest is every other transcript on the
+        // machine. A revoked claim comes back through here and builds them again.
+        string? found = null;
+        try { return found = await SearchAsync(ct); }
+        finally
+        {
+            foreach (var file in _probes.Where(p => found is null || !CwdMatches(p.Value.Cwd)).Select(p => p.Key).ToList())
+                _probes.Remove(file);
+            _probes.TrimExcess();
+            _lastObservations.Clear();
+            _lastObservations.TrimExcess();
+            _lastScanFiles = null;
+        }
+    }
+
+    /// <summary>Test seam: candidate probes held, and the bytes they hold of what they read.</summary>
+    internal (int Probes, long Bytes) HeldCandidates =>
+        (_probes.Count, _probes.Values.ToArray().Sum(p => (long)p.HeldBytes));
+
+    private async Task<string?> SearchAsync(CancellationToken ct)
     {
         var fileName = _sessionId.ToString("D") + ".jsonl";
         var projectsRoot = _projectsRoot ?? ResolveProjectsRoot(null);
@@ -1217,7 +1242,11 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         if (probe.Cwd is null && !probe.Refresh(_inputLog, TranscriptCandidateProbe.LeadScanBytes, observed))
             return null;
         if (!CwdMatches(probe.Cwd))
+        {
+            if (probe.Cwd is not null)
+                probe.ReleaseRead();
             return null;
+        }
 
         return probe.Refresh(_inputLog, observed: observed) && probe.HasRecords ? probe : null;
     }

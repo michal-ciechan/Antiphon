@@ -836,10 +836,6 @@ public sealed partial class AgentTaskDispatcherStore
         db.AgentTaskEvents.AsNoTracking().AnyAsync(e =>
             e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Warning && e.Detail == detail, ct);
 
-    public Task<bool> HasWorkspaceSlotLeaseAsync(Guid taskId, string detailPrefix, CancellationToken ct) =>
-        db.AgentTaskEvents.AsNoTracking().AnyAsync(e =>
-            e.AgentTaskId == taskId && e.Type == AgentTaskEventType.WorkspaceSlotLeased && e.Detail.StartsWith(detailPrefix), ct);
-
     public Task<DateTime?> LatestDispatchOrRetryAtAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskEvents.AsNoTracking()
             .Where(e => e.AgentTaskId == taskId

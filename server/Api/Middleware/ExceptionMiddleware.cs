@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Infrastructure.Data;
 using ValidationException = Antiphon.Server.Application.Exceptions.ValidationException;
 
 namespace Antiphon.Server.Api.Middleware;
@@ -11,6 +12,10 @@ namespace Antiphon.Server.Api.Middleware;
 /// </summary>
 public class ExceptionMiddleware
 {
+    /// <summary>CARD-0570: the code and Retry-After of a request whose database connection could not be opened.</summary>
+    public const string DatabaseUnavailableCode = "database_unavailable";
+    public const int DatabaseRetryAfterSeconds = 10;
+
     private readonly RequestDelegate _next;
     private readonly ILogger<ExceptionMiddleware> _logger;
 
@@ -28,13 +33,18 @@ public class ExceptionMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
+        var database = DatabaseReachability.BeginRequest();
         try
         {
             await _next(context);
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(context, ex);
+            // CARD-0570: only a failure to open the request's first connection is "try again"; see DatabaseReachability.
+            await HandleExceptionAsync(context, database.IsUnreachable(ex)
+                ? new ServiceUnavailableException("The database is not reachable. Try again shortly.",
+                    DatabaseUnavailableCode, ex, DatabaseRetryAfterSeconds)
+                : ex);
         }
     }
 

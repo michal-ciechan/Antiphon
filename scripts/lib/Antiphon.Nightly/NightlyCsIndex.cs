@@ -20,6 +20,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using Antiphon.IO.ReadThrough;
 using Antiphon.SourceSearch;
 
 namespace Antiphon.Nightly
@@ -320,22 +321,17 @@ namespace Antiphon.Nightly
             Prefetch(files);
         }
 
-        // Reads files that are not parsed yet into NightlyTestSources' cache, SourceGrep.ReadWidth at a time, so the serial
-        // ImportFile after it (whose order decides the order of the records) does not wait out one Defender first-open scan
-        // per file: the reason walk parses about 420 files, and one name can have many (World: about 120). A read that fails
-        // here is left to ImportFile, which reads the file again and reports it.
+        // Reads files that are not parsed yet into the shared read-through cache (NightlyTestSources.ReadText's), 16 at a
+        // time, so the serial ImportFile after it (whose order decides the order of the records) does not wait out one
+        // Defender first-open scan per file: the reason walk parses about 420 files, and one name can have many (World:
+        // about 120). A read that fails here is left to ImportFile, which reads the file again and reports it.
         private void Prefetch(List<string> files)
         {
             var pending = new List<string>();
             foreach (var file in files)
                 if (!_parsed.Contains(file)) pending.Add(file);
             if (pending.Count < 2) return;
-            SourceGrep.ForEach(pending.Count, i =>
-            {
-                try { NightlyTestSources.ReadText(pending[i]); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            });
+            ReadThroughFileSystem.Shared.Prefetch(pending);
         }
 
         /// <summary>Import-NightlyCsFileMethods.</summary>

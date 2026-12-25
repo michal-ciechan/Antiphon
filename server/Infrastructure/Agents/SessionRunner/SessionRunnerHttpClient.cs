@@ -29,6 +29,9 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         return lease;
     }
 
+    public Task<WorkspaceSlotLedgerView> GetWorkspaceSlotLedgerAsync(CancellationToken ct) =>
+        SendWorkspaceSlotAsync<WorkspaceSlotLedgerView>("ledger", null, ct);
+
     public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>
         SendWorkspaceSlotAsync<PhoneHomeWorkspacePublishResponse>("publish", request, ct);
 
@@ -44,14 +47,16 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest> request, string? operatorToken, CancellationToken ct) =>
         SendWorkspaceSlotAsync<PhoneHomeWorkspaceSlotQuarantineReleaseResponse>("quarantine-release", request, ct, operatorToken);
 
-    private async Task<T> SendWorkspaceSlotAsync<T>(string operation, object request, CancellationToken ct, string? operatorToken = null)
+    private async Task<T> SendWorkspaceSlotAsync<T>(string operation, object? request, CancellationToken ct, string? operatorToken = null)
     {
         var address = _httpClient.BaseAddress!;
         if (!address.IsLoopback)
             throw new InvalidOperationException("Direct workspace operations require the loopback runner.");
         using var client = _httpClientFactory.CreateClient(WorkspaceSlotClientName);
-        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(address, DirectWorkspaceSlotWire.Route + "/" + operation))
-            { Content = JsonContent.Create(request, options: JsonOptions) };
+        // A null request is the ledger read (GET); every other operation posts its body.
+        using var message = new HttpRequestMessage(request is null ? HttpMethod.Get : HttpMethod.Post,
+            new Uri(address, DirectWorkspaceSlotWire.Route + "/" + operation))
+            { Content = request is null ? null : JsonContent.Create(request, options: JsonOptions) };
         if (RunnerHttpCredentials.Read(_settings.WorkspaceSlotSecretPath) is { } secret)
             message.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
         if (operatorToken is not null)
@@ -59,8 +64,13 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         using var response = await client.SendAsync(message, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new RunnerProblemException(401, "Direct workspace slot authentication failed.", "workspace_slot_unauthorized");
+        // Review ac67d67a A-3: the server forwards only a token it already accepted, so the runner refusing it means the
+        // runner reads a different operator token file, not that the operator's token is wrong.
         if (response.StatusCode == HttpStatusCode.Forbidden)
-            throw new RunnerProblemException(403, "An operator credential is required.", "workspace_slot_operator_required");
+            throw operatorToken is null
+                ? new RunnerProblemException(403, "An operator credential is required.", "workspace_slot_operator_required")
+                : new RunnerProblemException(502, "The desktop runner refused the operator token this server accepted: the runner's operator token file (Operator:TokenPath) does not hold the server's token.",
+                    "workspace_slot_runner_operator_mismatch");
         await ThrowForRunnerProblemAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct)
             ?? throw new JsonException("Missing workspace slot receipt.");

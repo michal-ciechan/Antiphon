@@ -1076,6 +1076,24 @@ runs `npm install --no-save` in place, checked against the lock. The prerequisit
 **Principle (the agent's reading):** A reinstall from nothing is a clean build by another name. Keep the installed tree as
 `bin/` and `obj/` are kept, and check it against the lock instead of rebuilding it.
 
+### 2026-12-25 - Checkout reads: one read-through cache, warmed at startup, keeping the text
+
+After the git grep pre-check landed, the owner asked whether the repository invariants usually share a test host (they
+do: one host per project row) and for "one shared reader that reads the files in parallel and caches", warmed "on test
+startup once in a test project that reads lots of files". The agent proposed a startup warm-up that only opened each
+file, so Windows Defender scanned it once for every process, and kept no text: the tracked files are 260 MB on disk,
+about 500 MB as .NET strings, and a warm second read is cheap. The owner decided: "We should end up keeping the text",
+then "And caching it, and serving from cache later. Do we have a read through cache similar to IO abstractions?" There
+was none (the only System.IO.Abstractions decorator was the write-behind one). New `src/Antiphon.IO.ReadThrough` is a
+read-through `IFileSystem` decorator beside `Antiphon.IO.WriteBehind`: whole-file text reads are kept and served while
+the file's length and write time are unchanged (git's racy-clean rule for recent writes), and many files are read at
+once on threads of their own. `ReadThroughFileSystem.Shared` is the one instance per process: Antiphon.Nightly's
+readers and the test hosts' `CheckoutText` read through it, and a `[Before(Assembly)]` hook warms it in the background
+with the checkout's sources when the run selects a repository invariant.
+
+**Principle (the agent's reading):** Read once per process and keep what was read; correctness comes from checking the
+file's stamp on every read, not from refusing to keep.
+
 ---
 ## Where the agent's recommendation matched (for contrast)
 

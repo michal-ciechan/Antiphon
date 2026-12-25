@@ -88,6 +88,38 @@ internal static class CompletionNoteStamp
         }
     }
 
+    /// <summary>
+    /// CARD-2719: the caller collected these notes itself (nothing typed). A note whose digest is
+    /// its task's settled report is the parent reading that report, so it writes the same receipt
+    /// as an authenticated parent status read (<c>StampPolledReportAsync</c>): no prompt sequence.
+    /// Like the typed path, a note older than the settlement is never its report. The typed path's
+    /// <see cref="IsCallerCompletionNote"/> is not reused: a CARD-0544 completion obligation's row
+    /// carries its notification id, and the typed path confirms those through the notification scan.
+    /// </summary>
+    public static async Task RecordCollectedAsync(AppDbContext db, IEnumerable<SessionQueuedMessage> messages,
+        DateTime now, CancellationToken ct)
+    {
+        foreach (var message in messages)
+        {
+            if (message.Origin != QueuedMessageOrigin.Delegation || message.SourceTaskId is not Guid taskId
+                || message.ContentDigest is not { } digest) continue;
+            var task = await db.AgentTasks.AsNoTracking()
+                .Where(t => t.Id == taskId && t.ParentSessionId == message.AgentSessionId && t.CompletedAt != null
+                    && t.CompletedAt <= message.CreatedAt)
+                .Select(t => new { t.Result, t.CompletedAt }).SingleOrDefaultAsync(ct);
+            if (task?.Result is null || DelegationNoteDigest.Compute(task.Result) != digest) continue;
+            await db.AgentTasks.Where(t => t.Id == taskId && t.CompletedAt == task.CompletedAt && t.Result == task.Result)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(t => t.ReceivedReportCompletedAt, task.CompletedAt)
+                    .SetProperty(t => t.ReceivedReportPromptSequence, t =>
+                        t.ReceivedReportCompletedAt == task.CompletedAt && t.ReceivedReportSessionId == message.AgentSessionId
+                            ? t.ReceivedReportPromptSequence : null)
+                    .SetProperty(t => t.ReceivedReportSessionId, message.AgentSessionId)
+                    .SetProperty(t => t.LastPolledResultHash, digest)
+                    .SetProperty(t => t.LastPolledResultAt, now), ct);
+        }
+    }
+
     // A pre-upgrade Sent row does not say whether its verdict came from the screen.
     // Recover only a complete submitted prompt while both its queue row and history exist.
     public static async Task RecoverReceiptsAsync(AppDbContext db, IQueryable<SessionQueuedMessage> rows, CancellationToken ct)

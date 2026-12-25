@@ -478,9 +478,6 @@ public interface IAgentTaskDispatcherStore
 
     Task<bool> HasWarningDetailAsync(Guid taskId, string detail, CancellationToken ct);
 
-    /// <summary>CARD-2140 S3a D-1. Whether a <c>WorkspaceSlotLeased</c> event of the task starts with <paramref name="detailPrefix"/>.</summary>
-    Task<bool> HasWorkspaceSlotLeaseAsync(Guid taskId, string detailPrefix, CancellationToken ct);
-
     Task<DateTime?> LatestDispatchOrRetryAtAsync(Guid taskId, CancellationToken ct);
 
     Task<int> CountWarningsSinceAsync(Guid taskId, string detail, DateTime? after, CancellationToken ct);

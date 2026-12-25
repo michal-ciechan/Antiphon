@@ -77,6 +77,19 @@ To ask other people, send them to **Suggestions / Ask people**. Their picks open
 scripts/antiphon ux-votes
 ```
 
+## Add a suggestion
+
+For an agent whose task changes how something looks or where it sits ([the rule](orchestration-loop.md#ui-suggestions)):
+
+1. Put the new look behind `useSuggestion('<id>')` from `client/src/shared/suggestions.ts`. The app turns no switch on, so it
+   stays as it is today.
+2. Add an entry with that `id` to a file in `client/src/stories/suggestions/entries`, one file per area (fields in
+   `registry.ts`): what was asked, what changed, and the stories of the real screen, with `phone: true` when phones matter.
+3. For a matter of taste, add two to five versions, each with its own id and entry.
+4. Check Before and After under **Suggestions / Start here**, then stop and name the story.
+
+Once a version is chosen, a second task makes it live and deletes the old look, the switch, the other versions and the entry.
+
 ## Only want the design questions?
 
 They also come as one file that opens without Storybook, even from a USB stick or on a plane:

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../test/mocks/server'
-import { renderWithProviders } from '../../test/utils'
+import { MOUNT, renderWithProviders } from '../../test/utils'
 import type { MyChangeDto } from '../../api/changes'
 import type { ChangeViewDto, FlowStripDto, PlanRevisionDto, TeamFlowDto } from '../../api/flows'
 import { changePageLink, changeQuery } from '../../api/flows'
@@ -228,7 +228,7 @@ describe('GitHub #237: plan iteration', () => {
       }),
     )
     renderWithProviders(<PlanReviewPanel path={null} file="p.md" sections={['', 'Data']} defaultSection="Data" opened onToggle={() => {}} now={NOW} />)
-    expect(await screen.findByTestId('plan-diff')).toHaveTextContent('+One table.')
+    expect(await screen.findByTestId('plan-diff', {}, MOUNT)).toHaveTextContent('+One table.')
     await userEvent.type(screen.getByRole('textbox', { name: 'Comment' }), 'One table.')
     await userEvent.click(screen.getByRole('button', { name: 'Add comment' }))
     await waitFor(() => expect(added).toEqual({ path: null, file: 'p.md', section: 'Data', body: 'One table.', revision: 'bbbbbbbbbbbb' }))

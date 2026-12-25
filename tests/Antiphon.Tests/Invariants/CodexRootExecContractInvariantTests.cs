@@ -53,7 +53,7 @@ public sealed class CodexRootExecContractInvariantTests
     [Test]
     public void Provider_exec_into_the_runner_names_uid_1654()
     {
-        // About 8,000 files and 155 MB: read many at a time and keep none (CheckoutText.ForEach). Cold, read one at a
+        // About 8,000 files and 155 MB: read many at a time through the process-wide cache (CheckoutText.ForEach). Cold, read one at a
         // time, this walk took 62 s on 2026-12-24.
         var files = OperationalFiles().ToArray();
         var offenders = new ConcurrentBag<(int File, int Line)>();

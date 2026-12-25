@@ -53,15 +53,25 @@ internal static class DerivedImpactIndexRegen
     internal static bool MakesStale(IReadOnlyList<(string Status, string Path)> changes) =>
         changes.Any(change => change.Status != "M" || IsInput(change.Path));
 
+    /// <summary>
+    /// The builder's inputs, plus (CARD-2723 A-3) the driver's own: its project folder, the sources its csproj links
+    /// from outside src/, server/ and tests/, the root Directory.Build.* files and global.json.
+    /// </summary>
     internal static bool IsInput(string path)
     {
         path = path.Replace('\\', '/');
         return path is RelativePath or "tests/impacted-classes.json" or "tests/derived-impact-index-known-os-gated.txt"
+                or "global.json" or "tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs"
+            || path.StartsWith("scripts/regenerate-derived-impact-index/", StringComparison.Ordinal)
+            || path.StartsWith("Directory.Build.", StringComparison.Ordinal)
             || path.EndsWith(".cs", StringComparison.Ordinal)
                 && (path.StartsWith("src/", StringComparison.Ordinal)
                     || path.StartsWith("server/", StringComparison.Ordinal)
                     || path.StartsWith("tests/", StringComparison.Ordinal));
     }
+
+    /// <summary>CARD-2723 A-4: a regeneration that ran out of time; a Merge helper's regenerated index cannot help it.</summary>
+    internal static bool IsTimeout(string? reason) => reason is "timeout" or "slot-timeout" or "toolchain-check-timeout";
 
     /// <summary>Exactly one conflict, and it is the derived-impact index. Any other shape stays a rebase conflict.</summary>
     internal static bool IsOnlyIndex(IReadOnlyList<string> paths)
@@ -98,18 +108,24 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
         if (!File.Exists(project))
             return new(false, false, "missing-generator", Elapsed());
 
-        // Use the checkout's SDK selection. The dotnet host can be present in a runtime-only image.
+        // CARD-2723 D-1: `dotnet --list-sdks` ignores global.json. Only an answered, empty list (the runtime-only image,
+        // whose dotnet host is on PATH) means no SDK; a non-zero exit or a dotnet missing from PATH refuses as a failure,
+        // and a global.json the host cannot satisfy goes on to fail the driver build.
         using (var probeBudget = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             probeBudget.CancelAfter(TimeSpan.FromSeconds(10));
             try
             {
-                if (!await ToolAvailableAsync(landWorktree, "dotnet", "--version", probeBudget.Token))
+                var sdks = await ListSdksAsync(landWorktree, probeBudget.Token);
+                if (sdks is null)
+                    return new(false, false, "toolchain-check-failed", Elapsed());
+                if (string.IsNullOrWhiteSpace(sdks))
                     return new(false, false, "dotnet-sdk", Elapsed(), ToolchainUnavailable: true);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                return new(false, false, "toolchain-check-timeout", Elapsed(), ToolchainUnavailable: true);
+                // CARD-2723: a probe that did not answer does not prove the SDK absent; it refuses as a failure.
+                return new(false, false, "toolchain-check-timeout", Elapsed());
             }
         }
         var probeMilliseconds = Elapsed();
@@ -171,19 +187,20 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
         }
     }
 
-    private async Task<bool> ToolAvailableAsync(string cwd, string file, string arg, CancellationToken ct)
+    /// <summary>The `dotnet --list-sdks` output, or null when dotnet did not answer (non-zero exit, not on PATH).</summary>
+    private async Task<string?> ListSdksAsync(string cwd, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         try
         {
-            var outcome = await _run(cwd, file, [arg], ct);
+            var outcome = await _run(cwd, "dotnet", ["--list-sdks"], ct);
             ct.ThrowIfCancellationRequested();
-            return outcome.Ok;
+            return outcome.Ok ? outcome.StdOut : null;
         }
         catch (Win32Exception)
         {
             ct.ThrowIfCancellationRequested();
-            return false;
+            return null;
         }
     }
 

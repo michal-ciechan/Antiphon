@@ -31,7 +31,6 @@ public sealed class PhoneHomeConnectionService : BackgroundService
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<PhoneHomeFrame>> _waiters = new();
     private long _epoch;
     private int _inFlight;
-    private readonly List<PhoneHomeFrame> _sentMutations = [];
 
     public PhoneHomeConnectionService(
         IOptions<PhoneHomeSettings> settings,
@@ -77,7 +76,6 @@ public sealed class PhoneHomeConnectionService : BackgroundService
 
     /// <summary>Test seam. Incremented after a frame has updated credit or been ignored.</summary>
     internal int AcceptedFrames => Volatile.Read(ref _acceptedFrames);
-    internal IReadOnlyList<PhoneHomeFrame> SentMutations => _sentMutations;
     public long Epoch => Interlocked.Read(ref _epoch);
     public int InFlight => Volatile.Read(ref _inFlight);
     private PhoneHomeEventWindow? _eventWindow;
@@ -471,8 +469,6 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         try
         {
             reply = await _dispatcher.DispatchAsync(request, ct);
-            if (IsMutation(frame.Operation))
-                _sentMutations.Add(frame);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -657,9 +653,4 @@ public sealed class PhoneHomeConnectionService : BackgroundService
             _waiters.TryRemove(id, out _);
         }
     }
-
-    private static bool IsMutation(PhoneHomeOperation? operation) =>
-        operation is PhoneHomeOperation.Launch or PhoneHomeOperation.LaunchPlatformConstrained or PhoneHomeOperation.Input
-            or PhoneHomeOperation.ConditionalInput or PhoneHomeOperation.ClearBuffer
-            or PhoneHomeOperation.Resize or PhoneHomeOperation.KillGeneration or PhoneHomeOperation.SetCapacity;
 }

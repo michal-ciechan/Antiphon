@@ -147,6 +147,26 @@ internal sealed class FakeSessionRunnerClient : ISessionRunnerClient
             "The harness fake runner does not advertise herdr.");
     }
 
+    /// <summary>
+    /// CARD-0526: when set, pane-disposal RPCs go to this client (a real runner over HTTP), so a
+    /// disposal dispatched from any harness path reaches a counted recipient. Null keeps the throwing defaults.
+    /// </summary>
+    public ISessionRunnerClient? HerdrDisposal { get; set; }
+
+    private ISessionRunnerClient Disposal => HerdrDisposal ?? throw new NotSupportedException("This runner cannot dispose panes.");
+
+    public Task<HerdrPaneDisposalPreview> PreviewHerdrPaneDisposalAsync(HerdrPaneDisposalPreviewRequest request, CancellationToken ct) =>
+        Disposal.PreviewHerdrPaneDisposalAsync(request, ct);
+
+    public Task<HerdrPaneDisposalReceipt> DisposeHerdrPaneAsync(HerdrPaneDisposalRequest request, CancellationToken ct) =>
+        Disposal.DisposeHerdrPaneAsync(request, ct);
+
+    public Task<HerdrPaneDisposalPreview> GetHerdrPaneDisposalPreviewAsync(Guid previewId, CancellationToken ct) =>
+        Disposal.GetHerdrPaneDisposalPreviewAsync(previewId, ct);
+
+    public Task<HerdrPaneDisposalReceipt> GetHerdrPaneDisposalAsync(Guid operationId, CancellationToken ct) =>
+        Disposal.GetHerdrPaneDisposalAsync(operationId, ct);
+
     public async Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(
         HerdrPlacementCheckRequest request, CancellationToken ct)
     {

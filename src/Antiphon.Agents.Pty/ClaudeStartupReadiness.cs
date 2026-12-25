@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 namespace Antiphon.Agents.Pty;
 
@@ -19,6 +20,36 @@ public sealed record ClaudeReadinessOptions(ComposerProbeOptions Probe, TimeSpan
 /// <summary>One post-floor deadline and token-write allowance across every startup modal.</summary>
 public static class ClaudeStartupReadiness
 {
+    /// <summary>
+    /// CARD-0453: the first non-blank rows of a screen the launch failed closed on (an unknown
+    /// dialog the probe could not get past), each capped, so the failure names what was showing
+    /// without a diagnostic build and without copying a secret (D-2): every unbroken run of 16 or
+    /// more characters is redacted, and when a full-width row ends in a run (a token the terminal
+    /// may have cut), that run and the run that starts the next row are redacted too.
+    /// </summary>
+    internal static string ScreenHead(string? screen)
+    {
+        static string Redact(Match m) => $"<redacted {m.Length} chars>";
+        var lines = (screen ?? "").ReplaceLineEndings("\n").Split('\n').Select(r => r.TrimEnd()).ToArray();
+        var width = lines.Max(l => l.Length);
+        var rows = new List<string>();
+        var cut = false;
+        foreach (var line in lines)
+        {
+            var row = Regex.Replace(line.Trim(' ', '\t', '│', '┃', '║'), "[─━═]{2,}", "─").Trim();
+            var continues = cut;
+            cut = line.Length == width && Regex.IsMatch(row, @"\S*[\p{L}\p{N}]\S*$");
+            if (row.Length == 0 || row == "─") continue;
+            if (continues) row = Regex.Replace(row, @"^\S+", Redact);
+            if (cut) row = Regex.Replace(row, @"\S+$", Redact);
+            row = Regex.Replace(row, @"\S{16,}", Redact);
+            rows.Add(row.Length > 120 ? row[..120] + "…" : row);
+            if (rows.Count == 10) break;
+        }
+        var head = string.Join(" | ", rows);
+        return head.Length > 0 ? head : "(blank)";
+    }
+
     public static async Task<ClaudeReadinessResult> RunAsync(
         string probeToken, Func<CancellationToken, Task<string>> snapshotScreen,
         Func<string, CancellationToken, Task> write, ClaudeEffortIntent intent,
@@ -29,6 +60,10 @@ public static class ClaudeStartupReadiness
         var enabled = options.Probe.Timeout > TimeSpan.Zero;
         var budget = enabled ? options.Probe.Timeout : options.DisabledProbeBudget;
         var writes = 0;
+        string? lastScreen = null;
+        async Task<string> Snapshot(CancellationToken t) => lastScreen = await snapshotScreen(t);
+        ClaudeReadinessResult Failed(ClaudeReadinessOutcome outcome, string text) => new(outcome,
+            outcome == ClaudeReadinessOutcome.ProbeFailed ? $"{text}; screen: {ScreenHead(lastScreen)}" : text, writes);
         var bypassAnswered = false;
         var active = ClaudeReadinessOutcome.ProbeFailed;
         var detail = "startup deadline exhausted";
@@ -47,7 +82,7 @@ public static class ClaudeStartupReadiness
             while (clock.Elapsed < budget)
             {
                 token.ThrowIfCancellationRequested();
-                var screen = await snapshotScreen(token);
+                var screen = await Snapshot(token);
                 var prompt = ClaudeBlockingPromptDetector.Detect(screen);
                 if (prompt?.Kind == ClaudeBlockingPromptKind.EffortChoice)
                 {
@@ -120,19 +155,20 @@ public static class ClaudeStartupReadiness
                     // Retain successful token writes even when the shared deadline cancels the probe.
                     if (input == probeToken) writes++;
                 }
-                var probe = await ComposerInputProbe.RunAsync(probeToken, snapshotScreen, ProbeWriteAsync,
+                var probe = await ComposerInputProbe.RunAsync(probeToken, Snapshot, ProbeWriteAsync,
                     options.Probe with { Timeout = budget - clock.Elapsed, MaxWrites = options.Probe.MaxWrites - writes },
                     log, ClaudeBlockingPromptDetector.IsBlocked, token);
                 if (probe.Outcome == ComposerProbeOutcome.InterruptedByModal)
                     continue; // Discard all pre-modal proof; the next probe must render and clear anew.
-                return new(probe.Responsive ? ClaudeReadinessOutcome.Ready : active, probe.Outcome.ToString(), writes);
+                return probe.Responsive ? new(ClaudeReadinessOutcome.Ready, probe.Outcome.ToString(), writes)
+                    : Failed(active, probe.Outcome.ToString());
             }
-            return new(active, detail, writes);
+            return Failed(active, detail);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new(exited.IsCompleted ? ClaudeReadinessOutcome.Exited : active,
-                detail + "; startup deadline or process exit", writes);
+            return Failed(exited.IsCompleted ? ClaudeReadinessOutcome.Exited : active,
+                detail + "; startup deadline or process exit");
         }
         finally
         {

@@ -43,12 +43,15 @@ public sealed class DelegationWorkspaceResolver
     /// <summary>
     /// Resolve the requested directory (or fall back to the parent's), verify it exists and sits
     /// under an allowed root, and derive the git toplevel.
+    /// <paramref name="projectRoots"/> (CARD-0440) are the local repository paths of registered,
+    /// unarchived projects; null means this caller does not get them (a Delegation Capability).
     /// </summary>
     public async Task<Resolution> ResolveAsync(
         string? requestedDirectory,
         string parentDirectory,
         IReadOnlyList<string> allowedRoots,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<string>? projectRoots = null)
     {
         var target = string.IsNullOrWhiteSpace(requestedDirectory) ? parentDirectory : requestedDirectory.Trim();
         if (string.IsNullOrWhiteSpace(target))
@@ -76,7 +79,8 @@ public sealed class DelegationWorkspaceResolver
         if (!string.IsNullOrWhiteSpace(parentDirectory))
             roots.Add(parentDirectory);
 
-        if (!roots.Any(root => IsWithinRoot(full, root)))
+        if (!roots.Any(root => IsWithinRoot(full, root))
+            && !UsableProjectRoots(projectRoots).Any(root => IsWithinRoot(full, root) && !HasLinkBelow(full, root)))
         {
             // WHY the caller has no root of its own matters more than the rule it broke. With a
             // parent directory the ordinary fix is Delegation:AllowedRoots. WITHOUT one — the
@@ -86,12 +90,47 @@ public sealed class DelegationWorkspaceResolver
             var why = string.IsNullOrWhiteSpace(parentDirectory)
                 ? " " + NothingToInherit
                 : string.Empty;
-            throw new RejectedException(
-                $"Directory '{full}' is outside the allowed roots. "
-                + $"Add it to Delegation:AllowedRoots to permit it.{why}");
+            var ways = projectRoots is null
+                ? "Add it to Delegation:AllowedRoots to permit it."
+                : "Add it to Delegation:AllowedRoots, or register an unarchived project whose local "
+                    + "repository path contains it, to permit it.";
+            throw new RejectedException($"Directory '{full}' is outside the allowed roots. {ways}{why}");
         }
 
         return new Resolution(full, await GetRepoToplevelAsync(full, ct));
+    }
+
+    /// <summary>
+    /// CARD-0440. The project paths that may act as roots: full, existing directories only. An
+    /// empty, relative or missing path adds nothing.
+    /// </summary>
+    public static IEnumerable<string> UsableProjectRoots(IReadOnlyList<string>? projectRoots) =>
+        (projectRoots ?? []).Where(root => !string.IsNullOrWhiteSpace(root)
+            && Path.IsPathFullyQualified(root) && Directory.Exists(root));
+
+    /// <summary>
+    /// CARD-0440. True when any directory from <paramref name="full"/> up to, but not including,
+    /// <paramref name="root"/> is a link or junction, so a project path cannot admit a folder
+    /// elsewhere through a link inside it. An unreadable entry counts as a link (fail closed).
+    /// </summary>
+    internal static bool HasLinkBelow(string full, string root)
+    {
+        var stop = NormalizeSeparators(Path.GetFullPath(root));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        for (var dir = NormalizeSeparators(full); !string.Equals(dir, stop, comparison);
+             dir = NormalizeSeparators(Path.GetDirectoryName(dir) ?? stop))
+        {
+            try
+            {
+                if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))
+                    return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static bool IsWithinRoot(string candidate, string root) =>

@@ -235,7 +235,13 @@ public sealed partial record CreateAgentTaskRequest(
     /// <c>review_subject_invalid</c>. Omitted when null so a request without it serializes as before the field.
     /// </summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    Guid? ReviewSubjectTaskId = null);
+    Guid? ReviewSubjectTaskId = null,
+    /// <summary>
+    /// CARD-2140 S3b-3 (<c>scripts/antiphon delegate create --own-worktree</c>): keep the task on its own checkout instead of a
+    /// reusable desktop slot. Omitted when false so a default request serializes, and its handoff digest hashes, as before the field.
+    /// </summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool OwnWorktree = false);
 
 /// <summary>
 /// CARD-0544 D-3. A committed <c>docs/**/*.md</c> selection table: repository-relative path, full

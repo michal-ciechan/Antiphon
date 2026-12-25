@@ -186,6 +186,62 @@ public sealed class ReleaseGateFixture : IDisposable
         }
     }
 
+    /// <summary>
+    /// This fixture's state for private copies (<see cref="FromSeed"/>): its files and directories (git's sample hooks left
+    /// out) and its in-memory recipients. complete-green.json names the root; any other file that does refuses the seed,
+    /// because its copy would read another fixture.
+    /// </summary>
+    internal ReleaseGateSeed Seed()
+    {
+        var name = Path.GetFileName(Root);
+        var files = new List<(string Path, byte[] Bytes)>();
+        foreach (var file in Directory.EnumerateFiles(Root, "*", SeedWalk))
+        {
+            if (file.EndsWith(".sample", StringComparison.Ordinal)) continue;
+            var bytes = File.ReadAllBytes(file);
+            if (file != GreenPath && bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(name)) >= 0)
+                throw new InvalidOperationException("fixture-seed-names-its-root: " + Path.GetRelativePath(Root, file));
+            files.Add((Path.GetRelativePath(Root, file), bytes));
+        }
+        var directories = Directory.EnumerateDirectories(Root, "*", SeedWalk).Select(dir => Path.GetRelativePath(Root, dir)).ToArray();
+        return new ReleaseGateSeed(name, Path.GetRelativePath(Root, GreenPath), files, directories, Repository, Head, CandidateId, CandidateRef,
+            Remote.HeadSha, Remote.Save(), GitHub.Save(), CardApi.Save());
+    }
+
+    // Every entry, git's hidden directories included; a fixture holds no link.
+    private static readonly EnumerationOptions SeedWalk = new() { RecurseSubdirectories = true, AttributesToSkip = 0 };
+
+    /// <summary>A private copy of the seed: its own root, recipients, release card route and clock.</summary>
+    internal static ReleaseGateFixture FromSeed(ReleaseGateSeed seed)
+    {
+        var fx = new ReleaseGateFixture(NightlyFixture.Create("c599-gate"), seed.Repository)
+        {
+            Head = seed.Head, CandidateId = seed.CandidateId, CandidateRef = seed.CandidateRef,
+        };
+        try
+        {
+            foreach (var directory in seed.Directories) Directory.CreateDirectory(Path.Combine(fx.Root, directory));
+            foreach (var (path, bytes) in seed.Files)
+            {
+                File.WriteAllBytes(Path.Combine(fx.Root, path), path != seed.GreenPath ? bytes
+                    : Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace(seed.RootName, Path.GetFileName(fx.Root), StringComparison.Ordinal)));
+            }
+            fx.Remote.HeadSha = seed.RemoteHead;
+            fx.Remote.Restore(seed.Remote);
+            fx.GitHub.Restore(seed.GitHub);
+            fx.CardApi = new ReleaseCardApi(fx.RouteId);
+            var url = fx.CardApi.Url;
+            fx.CardApi.Restore(seed.Card);
+            fx.CardApi.Url = url;
+            return fx;
+        }
+        catch
+        {
+            fx.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>The release card the receipt names (revision 4, a body correlated to this intent, candidate, SHA and run).</summary>
     public static JsonObject Card(string candidateId, string sha) => new()
     {
@@ -754,6 +810,10 @@ public sealed class ReleaseGateFixture : IDisposable
         _root.Dispose();
     }
 }
+
+/// <summary>A built fixture kept in memory: <see cref="ReleaseGateFixture.Seed"/>. Nothing in it is written after it is made.</summary>
+internal sealed record ReleaseGateSeed(string RootName, string GreenPath, IReadOnlyList<(string Path, byte[] Bytes)> Files, IReadOnlyList<string> Directories,
+    string Repository, string Head, string CandidateId, string CandidateRef, string RemoteHead, object Remote, object GitHub, object Card);
 
 /// <summary>Save-C599ASnapshot's state: the release root's files, the checkout policy and the recipients.</summary>
 public sealed record ReleaseGateSnapshot(IReadOnlyDictionary<string, byte[]> Files, byte[]? Policy, object Remote, object GitHub, object Card);

@@ -197,6 +197,17 @@ public static class SessionRunnerEndpoints
             return Results.Ok();
         }).WithTags("SessionRunners");
 
+        // CARD-2140 S3b-2. The operator read of runner desktop's slot ledger (slots, generations, holders, open quarantines).
+        // A phone-home runner's pool is read from its heartbeat in GET /api/session-runners.
+        app.MapGet("/api/session-runners/{runnerId}/workspace-slots", async (
+            HttpContext http, string runnerId, IOptions<PhoneHomeRunnerSettings> settings, CancellationToken ct) =>
+        {
+            OperatorCredential.Require(http, settings.Value, "Reading a workspace slot ledger requires the operator token.");
+            if (runnerId != RunnerPlatformWire.DesktopId)
+                return Results.Conflict(new { error = "workspace_slot_ledger_desktop_only", detail = "The slot ledger is read from runner desktop; read a phone-home runner's pool in GET /api/session-runners." });
+            return Results.Ok(await DirectWorkspaceSlotOperations.ReadAsync(http.RequestServices.GetService<IDirectWorkspaceSlotClient>(), ct));
+        }).WithTags("SessionRunners");
+
         // CARD-0824 S1 D-C. Operator or pre-rc cold reset of a runner's workspace slots. The slot list
         // (or all) is forwarded unchanged; the runner runs it at once on a Free slot and only records
         // it as pending on a leased one (it then runs inside that slot's release).
@@ -217,6 +228,10 @@ public static class SessionRunnerEndpoints
             loggers.CreateLogger("WorkspaceSlotColdReset").LogInformation(
                 "Workspace slot cold reset {RequestId} on runner {RunnerId} by {Requester}: {Slots} ({Reason})",
                 request.RequestId, runnerId, requester, body.All ? "all" : string.Join(",", body.Slots!), request.Reason);
+            // CARD-2140 S3b-2: runner desktop is the direct runner; its targets come from one ledger read.
+            if (runnerId == RunnerPlatformWire.DesktopId)
+                return Results.Ok(await DirectWorkspaceSlotOperations.ColdResetAsync(http.RequestServices.GetService<IDirectWorkspaceSlotClient>(),
+                    body.Slots, body.All, requester, request.Reason, http.Request.Headers[OperatorTokenFile.Header].ToString(), ct));
             var directory = http.RequestServices.GetRequiredService<ISessionRunnerDirectory>();
             if (directory.Resolve(runnerId) is not PhoneHomeRunnerClient runner)
                 return Results.Conflict(new { error = "workspace_slot_runner_not_phone_home", detail = "Workspace slots are a phone-home runner feature." });
@@ -242,11 +257,16 @@ public static class SessionRunnerEndpoints
             var presented = http.Request.Headers[OperatorTokenFile.Header].ToString();
             if (QuarantineReleaseRefusal(dirId, body.Disposition, reason, requester, presented) is { } refusal)
                 return Results.BadRequest(new { error = "workspace_slot_quarantine_release_invalid", detail = refusal });
-            var directory = http.RequestServices.GetRequiredService<ISessionRunnerDirectory>();
-            if (directory.Resolve(runnerId) is not PhoneHomeRunnerClient runner)
-                return Results.Conflict(new { error = "workspace_slot_runner_not_phone_home", detail = "Workspace slots are a phone-home runner feature." });
             var request = new PhoneHomeWorkspaceSlotQuarantineReleaseRequest(dirId, body.Disposition, RecordedReason(reason, requester));
-            var answer = await runner.ReleaseWorkspaceSlotQuarantineAsync(request, ct);
+            PhoneHomeWorkspaceSlotQuarantineReleaseResponse answer;
+            // CARD-2140 S3b-2: runner desktop is the direct runner; the directory generation comes from one ledger read.
+            if (runnerId == RunnerPlatformWire.DesktopId)
+                answer = await DirectWorkspaceSlotOperations.ReleaseQuarantineAsync(http.RequestServices.GetService<IDirectWorkspaceSlotClient>(),
+                    dirId, request.Disposition, request.Reason, presented, ct);
+            else if (http.RequestServices.GetRequiredService<ISessionRunnerDirectory>().Resolve(runnerId) is PhoneHomeRunnerClient runner)
+                answer = await runner.ReleaseWorkspaceSlotQuarantineAsync(request, ct);
+            else
+                return Results.Conflict(new { error = "workspace_slot_runner_not_phone_home", detail = "Workspace slots are a phone-home runner feature." });
             loggers.CreateLogger("WorkspaceSlotQuarantineRelease").LogWarning(
                 "Workspace slot quarantine {DirId} on runner {RunnerId} release {Disposition} by {Requester} ({Reason}) outcome={Outcome}",
                 dirId, runnerId, request.Disposition, requester, reason, answer.Outcome);
@@ -320,15 +340,17 @@ public static class SessionRunnerEndpoints
             if (!WorkspaceSlotReleaseService.IsAcceptableRequester(requester, presented))
                 throw new BadRequestException(
                     $"Give a requester of at most {WorkspaceSlotReleaseService.MaxRequesterLength} UTF-16 code units of printable characters that is not a credential.");
-            await WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
+            // Review 90496e19 N-2: on runner desktop the record also asks the runner to free the lease; its answer is returned.
+            var runnerRelease = await WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(
                 http.RequestServices.GetRequiredService<IWorkspaceSlotReleaseStore>(),
                 http.RequestServices.GetRequiredService<IUnitOfWork>(),
                 http.RequestServices.GetRequiredService<ISetBasedWriter>(),
-                http.RequestServices.GetRequiredService<TimeProvider>(), runnerId, slotId, body.TaskId, body.Generation, reason, requester, ct);
+                http.RequestServices.GetRequiredService<TimeProvider>(), runnerId, slotId, body.TaskId, body.Generation, reason, requester, ct,
+                http.RequestServices.GetService<IDirectWorkspaceSlotClient>());
             loggers.CreateLogger("WorkspaceSlotRecordRelease").LogWarning(
-                "Workspace slot {Slot} generation {Generation} of task {Task} on runner {RunnerId} recorded released by the operator {Requester} ({Reason})",
-                slotId, body.Generation, body.TaskId, runnerId, requester, reason);
-            return Results.Ok();
+                "Workspace slot {Slot} generation {Generation} of task {Task} on runner {RunnerId} recorded released by the operator {Requester} ({Reason}) runnerRelease={RunnerRelease}",
+                slotId, body.Generation, body.TaskId, runnerId, requester, reason, runnerRelease ?? "not_sent");
+            return runnerRelease is null ? Results.Ok() : Results.Ok(new { runnerRelease });
         }).WithTags("SessionRunners");
 
         app.MapPost("/api/session-runners/{runnerId}/retire", async (
