@@ -27,7 +27,9 @@ namespace Antiphon.Tests.Invariants;
 ///
 /// Limits: a call on an instance or expression (x.M(), new X().M(), (await F()).M()) or to a simple name no class of the
 /// chain declares is not followed; it is named uncertain when a method of that name holding a Windows skip belongs to a
-/// type the calling class names. A skip or call inside a lambda or inside a try that has a catch is not read, nor a
+/// type the calling class names. A Type.M whose simple name several types of tests/ share, none of them nested in the
+/// caller or in its namespace, reads them all (a using directive is not read), so a red there can be a namesake. A skip
+/// or call inside a lambda or inside a try that has a catch is not read, nor a
 /// [Test] method a class inherits. A reason that is not a literal or a const is accepted when the test has any windows
 /// row (ReasonGaps reads that text).
 /// </summary>
@@ -234,10 +236,10 @@ internal sealed class SkipSource
                 _ => null,
             };
             var knownType = typeName is not null && _bySimpleName.ContainsKey(typeName);
-            var owners = qualifier is null or ThisExpressionSyntax ? Chain(type) : knownType ? _bySimpleName[typeName!] : [];
+            var owners = qualifier is null or ThisExpressionSyntax ? Chain(type) : TypesNamed(typeName, type);
             var targets = owners.SelectMany(t => t.Methods).Where(m => m.Identifier.Text == name).ToArray();
             if (targets.Length == 0 && !knownType)
-                summary.Unfollowed.Add((qualifier is null ? name : (qualifier is IdentifierNameSyntax q ? q.Identifier.Text : string.Join(" ", qualifier.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))) + "." + name, type));
+                summary.Unfollowed.Add(((qualifier is IdentifierNameSyntax q ? q.Identifier.Text + "." : qualifier is null ? "" : "(expression).") + name, type));
             foreach (var target in targets)
             {
                 if (Summarize(target) is not { } inner)
@@ -291,8 +293,23 @@ internal sealed class SkipSource
                 continue;
             yield return current;
             foreach (var name in current.Bases)
-                foreach (var next in _bySimpleName.GetValueOrDefault(name) ?? [])
+                foreach (var next in TypesNamed(name, current))
                     queue.Enqueue(next);
+        }
+    }
+
+    // The types of tests/ a simple name can mean from this type, nearest first as C# looks them up: a type nested in
+    // the type or its outer types, then one of its namespace or an outer namespace, else every type of that name.
+    private List<TypeFacts> TypesNamed(string? name, TypeFacts from)
+    {
+        var all = name is null ? null : _bySimpleName.GetValueOrDefault(name);
+        if (all is not { Count: > 1 })
+            return all ?? [];
+        for (var scope = from.Identity + "+"; ; scope = scope[..(scope[..^1].LastIndexOfAny(['.', '+']) + 1)])
+        {
+            var near = all.Where(t => t.Identity == scope + name).ToList();
+            if (near.Count > 0 || scope.Length == 0)
+                return near.Count > 0 ? near : all;
         }
     }
 
@@ -324,7 +341,7 @@ internal sealed class SkipSource
             case IdentifierNameSyntax id when Chain(type).FirstOrDefault(t => t.Constants.ContainsKey(id.Identifier.Text)) is { } holder:
                 return Resolve(holder.Constants[id.Identifier.Text], null, holder);
             case MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax owner, Name.Identifier.Text: var constant }
-                when (_bySimpleName.GetValueOrDefault(owner.Identifier.Text) ?? []).FirstOrDefault(t => t.Constants.ContainsKey(constant)) is { } holder:
+                when TypesNamed(owner.Identifier.Text, type).FirstOrDefault(t => t.Constants.ContainsKey(constant)) is { } holder:
                 return Resolve(holder.Constants[constant], null, holder);
             default:
                 return new Reason(null);
