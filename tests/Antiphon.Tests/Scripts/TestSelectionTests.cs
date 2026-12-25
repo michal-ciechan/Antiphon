@@ -49,6 +49,16 @@ public sealed class TestSelectionTests
         refused.Error.ShouldBe("selection refused: git-read-failed:diff:128", "C2737 refusal reason without git stderr");
     }
 
+    // CARD-2737: the 30 s kill has its own token; a real exit (also 128) keeps the number. No process: the kill itself
+    // is the fixed 30 s product deadline, which a test cannot reach cheaply.
+    [Test]
+    public void C2737_Git_timeout_refusal_names_the_kill()
+    {
+        string[] read = ["cat-file", "-t", new string('0', 40)];
+        TestSelectionGit.Refusal(read, 128, timedOut: true).ShouldBe("git-read-failed:cat-file:timed-out");
+        TestSelectionGit.Refusal(read, 128, timedOut: false).ShouldBe("git-read-failed:cat-file:128");
+    }
+
     [Test]
     public void C1313_CoreAndUnknownFallback()
     {

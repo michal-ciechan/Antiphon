@@ -361,25 +361,17 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
             }
             _ = child.Exit?.Exception;
         }
+        catch (OperationCanceledException) when (HasExited(child.Process))
+        {
+            // CARD-2737: JoinBudget stays two seconds. Only a canceled wait whose process has already
+            // exited is a confirmed exit (the continuation was late). Any other failure keeps the child.
+            _logger.LogWarning("Standing Codex quota child had already exited when the join was canceled");
+        }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or OperationCanceledException
             or NotSupportedException or AggregateException)
         {
-            // CARD-2737: JoinBudget stays two seconds. A cancelled wait whose process has already
-            // exited is a confirmed exit (the continuation was late). A child still running is retained.
-            var exited = false;
-            try { exited = child.Process.HasExited; }
-            catch (Exception query) when (query is InvalidOperationException or Win32Exception or NotSupportedException) { }
-            if (!exited)
-            {
-                _logger.LogWarning(
-                    "Standing Codex quota child exit could not be confirmed ({FailureType}) exited=false",
-                    ex.GetType().Name);
-                return false;
-            }
-
-            _logger.LogWarning(
-                "Standing Codex quota child had already exited when the join ended ({FailureType})",
-                ex.GetType().Name);
+            _logger.LogWarning("Standing Codex quota child exit could not be confirmed ({FailureType})", ex.GetType().Name);
+            return false;
         }
 
         try { await Task.WhenAll(child.PendingStdout, child.Stderr).WaitAsync(deadline.Token); }
@@ -390,6 +382,12 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         catch (ObjectDisposedException) { }
         finally { child.Process.Dispose(); }
         return true;
+    }
+
+    private static bool HasExited(Process process)
+    {
+        try { return process.HasExited; }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException) { return false; }
     }
 
     internal static ProcessStartInfo CreateStartInfo(ICodexPhoneHomeSettings settings, CodexQuotaProbeBinding binding,

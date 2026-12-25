@@ -387,9 +387,11 @@ public sealed partial class DelegateWatchScriptTests
     }
 
     // CARD-2737: the product deadline stays on the fake clock. These waits are for in-process signals.
-    // The 5 s bound expired once on Windows at 100% CPU (four cases, the same second, about 8 s).
-    // The bound only stops a hung test; the printed time is the measurement. One sample, so 60 s is provisional.
-    private static readonly TimeSpan WatchScheduleBound = TimeSpan.FromSeconds(60);
+    // The 5 s bound expired on Windows (four cases in the same second) because the class starved the thread
+    // pool: each synchronous case blocks a pool thread in DelegateWatch.RunFileOperation while its file read
+    // and these signals need another worker. With the pool fixed at 16 workers the class finished nothing in
+    // 300 s. NotInParallel on the class removes the starvation, so the 5 s hang bound stays; the time is printed.
+    private static readonly TimeSpan WatchScheduleBound = TimeSpan.FromSeconds(5);
 
     private static async Task WaitForSignalAsync(Task signal, string name) =>
         await WaitForSignalAsync(Signal(signal), name);

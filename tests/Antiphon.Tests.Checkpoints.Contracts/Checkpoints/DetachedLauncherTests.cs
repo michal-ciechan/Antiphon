@@ -104,8 +104,9 @@ public sealed class DetachedLauncherTests : CheckpointTestBase
     {
         try
         {
+            // The executor is not this process's child, so Linux cannot observe its exit code (ExitCode throws).
             return executor.HasExited
-                ? $"C2737 executor {executorPid} exited {executor.ExitCode} after {elapsedMs} ms without the marker"
+                ? $"C2737 executor {executorPid} exited (exit code not observable) after {elapsedMs} ms without the marker"
                 : $"C2737 executor {executorPid} still alive after {elapsedMs} ms without the marker";
         }
         catch (InvalidOperationException ex)

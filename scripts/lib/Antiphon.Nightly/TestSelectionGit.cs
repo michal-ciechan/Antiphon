@@ -65,8 +65,8 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Invoke-TestSelectionGit: git with the arguments in root. A timeout or an exit outside allowedExit is refused
-        /// (git-read-failed:&lt;first argument&gt;:&lt;exit or timed-out&gt;). A real non-zero exit keeps the exit code and, when
-        /// git wrote stderr, one flattened line of at most 200 characters. More than 16 MiB of output is git-output-too-large.
+        /// (git-read-failed:&lt;first argument&gt;:&lt;exit or timed-out&gt;; git stderr is never part of the reason), and so is
+        /// more than 16 MiB of output (git-output-too-large).
         /// </summary>
         public static TestSelectionGitResult Run(string root, string[] arguments, int[] allowedExit)
         {
@@ -81,7 +81,7 @@ namespace Antiphon.Nightly
                 if (Kept.TryGetValue(key, out var kept) && Array.IndexOf(allowedExit, kept.Exit) >= 0) return kept;
             }
             var (exit, bytes, error, timedOut) = Execute(directory, arguments);
-            if (timedOut || Array.IndexOf(allowedExit, exit) < 0) throw new TestSelectionRefusal(Refusal(arguments, exit, error, timedOut));
+            if (timedOut || Array.IndexOf(allowedExit, exit) < 0) throw new TestSelectionRefusal(Refusal(arguments, exit, timedOut));
             if (bytes.Length > OutputLimit) throw new TestSelectionRefusal("git-output-too-large");
             string text;
             try { text = Decode(bytes, 0, bytes.Length); }
@@ -93,17 +93,11 @@ namespace Antiphon.Nightly
 
         private static string First(string[] arguments) => arguments.Length > 0 ? arguments[0] : "";
 
-        // CARD-2737: a 30 s kill and a real git 128 both used to read as :128. The product deadline stays 30 s.
-        // timed-out names the kill. A real failure keeps the exit and a short stderr line; empty stderr stays :exit.
-        private static string Refusal(string[] arguments, int exit, string error, bool timedOut)
-        {
-            var reason = "git-read-failed:" + First(arguments) + ":" + (timedOut ? "timed-out" : exit.ToString());
-            if (timedOut || string.IsNullOrEmpty(error)) return reason;
-            var flat = error.Replace('\r', ' ').Replace('\n', ' ').Trim();
-            if (flat.Length == 0) return reason;
-            if (flat.Length > 200) flat = flat.Substring(0, 200);
-            return reason + " " + flat;
-        }
+        // CARD-2737: a 30 s kill and a real git 128 both used to read as :128; timed-out names the kill. The reason is a
+        // fixed token (live-lane status, release journals), so stderr, which varies by git version and can carry local
+        // paths, stays out of it.
+        internal static string Refusal(string[] arguments, int exit, bool timedOut) =>
+            "git-read-failed:" + First(arguments) + ":" + (timedOut ? "timed-out" : exit.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         // A full cache starts again empty, so reads made late in a long process are still kept.
         private static void Keep<T>(ConcurrentDictionary<string, T> cache, string key, T value)
