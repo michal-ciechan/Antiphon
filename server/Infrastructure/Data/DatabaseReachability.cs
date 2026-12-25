@@ -53,7 +53,7 @@ public sealed class DatabaseReachability : DbConnectionInterceptor
     private static void Failed(Exception exception)
     {
         if (Current.Value is { } request && IsUnavailable(exception))
-            request.Failure ??= exception;
+            request.Failure = exception; // the latest: a retried read rethrows its last attempt's failure
     }
 
     /// <summary>
