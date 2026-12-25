@@ -1086,7 +1086,13 @@ public class ApiErrorRecoveryServiceTests
         await SweepAsync(h, time: time);
         await SweepAsync(h, time: time);
 
+        // The second row kept sending hourly resumes that never reached the transcript; its last went
+        // out half an hour before the day-later sweep, so the day is not a silence.
         time.Advance(TimeSpan.FromHours(25));
+        var lastResume = time.GetUtcNow().UtcDateTime.AddMinutes(-30);
+        await using (var hourly = CreateContext())
+            await hourly.ApiErrorRecoveries.Where(r => r.AgentSessionId == h.SessionId && r.ResolvedAt == null)
+                .ExecuteUpdateAsync(r => r.SetProperty(x => x.LastEnqueuedAt, lastResume));
         await SweepAsync(h, time: time);
         time.Advance(TimeSpan.FromHours(2));
         await SweepAsync(h, time: time);
