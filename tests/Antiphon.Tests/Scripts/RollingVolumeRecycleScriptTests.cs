@@ -3202,9 +3202,7 @@ internal sealed class C1008HostFixture : IDisposable
             ["server2-temp"] = Vectors[main ? "tempAccepting" : "tempRetiredAbsent"]!.DeepClone()
         };
         var volumes = new JsonObject();
-        var seed = SharedDataSources.GetOrCreate(SharedType.PerTestSession, typeof(C1008HostFixture),
-            "c1008-compose", () => new C1008ComposeSeed());
-        var models = seed.CloneInto(Root);
+        var models = C1008ComposeSeed.Shared.CloneInto(Root);
         foreach (var project in new[] { "antiphon-runner", "antiphon-runner-temp" })
         {
             var model = new JsonObject();

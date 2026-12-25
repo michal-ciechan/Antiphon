@@ -21,7 +21,7 @@ public sealed class RollingProductionMountInvariantTests
         var root = OwnedTempRoot.CreateOwned();
         try
         {
-            var models = new C1008ComposeSeed().CloneInto(root);
+            var models = C1008ComposeSeed.Shared.CloneInto(root);
             foreach (var project in new[] { "antiphon-runner", "antiphon-runner-temp" })
             {
                 var current = models[project]!["services"]!["session-runner"]!["volumes"]!.AsArray();

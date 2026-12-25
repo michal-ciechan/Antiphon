@@ -2,10 +2,11 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
+using TUnit.Core;
 
 namespace Antiphon.Tests.Scripts;
 
-// TUnit owns one immutable seed per test session. No mutable Docker state or
+// TUnit owns one immutable seed per test session (Shared). No mutable Docker state or
 // proof is shared; each fault vector receives new JSON nodes and fixture files.
 internal sealed class C1008ComposeSeed
 {
@@ -13,10 +14,21 @@ internal sealed class C1008ComposeSeed
     private readonly string _models;
     private readonly Dictionary<string, string> _files;
 
+    /// <summary>The one seed of this test session; the renders run once per run (CARD-2737).</summary>
+    internal static C1008ComposeSeed Shared => SharedDataSources.GetOrCreate(SharedType.PerTestSession,
+        typeof(C1008HostFixture), "c1008-compose", () => new C1008ComposeSeed());
+
     internal C1008ComposeSeed()
     {
         using var setup = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "prepare");
-        _root = Directory.CreateTempSubdirectory("c1008-compose-").FullName;
+        // CARD-2737: the renders write the env file, the inert secret files and the previous
+        // Compose file. On a disk other tasks' builds saturate, those writes waited on the ext4
+        // journal (jbd2_log_wait_for_space, do_get_write_access, get_request) for up to 113 s
+        // against 0.1 s for docker compose config itself, past the 30 s child wait. Memory-backed
+        // /dev/shm takes them where it exists; the files are a few KB and leave with the seed.
+        _root = OperatingSystem.IsLinux() && Directory.Exists("/dev/shm")
+            ? Directory.CreateDirectory(Path.Combine("/dev/shm", "c1008-compose-" + Guid.NewGuid().ToString("N"))).FullName
+            : Directory.CreateTempSubdirectory("c1008-compose-").FullName;
         try
         {
             var models = new JsonObject();

@@ -1,5 +1,6 @@
 using Antiphon.Tests.TestHelpers;
 using System.Globalization;
+using System.IO.Enumeration;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
@@ -236,29 +237,36 @@ public sealed class ExpectedDurationSyncTests
 
     private static List<ExpectedDurationApplication> ScanTree(CancellationToken token)
     {
-        var tests = RepoPath("tests");
-        var found = new List<ExpectedDurationApplication>();
-        var scanned = 0;
-        var paths = Directory.EnumerateFiles(tests, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !Path.GetRelativePath(RepoRoot, path).Replace('\\', '/').Split('/').Any(segment =>
-                segment is "bin" or "obj" or "node_modules" or ".antiphon" or "TestOutput" || segment.StartsWith("bin-", StringComparison.Ordinal)))
-            .ToArray();
+        var root = RepoRoot;
+        // CARD-2737: build output is never entered. Listing it and dropping its paths afterwards read about 46,000
+        // directory entries (the test projects' bin and obj trees) to keep 4,451 sources.
+        var paths = new FileSystemEnumerable<string>(RepoPath("tests"), static (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+        {
+            ShouldIncludePredicate = static (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && entry.FileName.EndsWith(".cs", StringComparison.Ordinal),
+            ShouldRecursePredicate = static (ref FileSystemEntry entry) => !IsOutputDirectory(entry.FileName),
+        }.ToArray();
+        paths.Length.ShouldBeGreaterThan(100);
+        paths.ShouldContain(Path.Combine(root, "tests", "Antiphon.Tests", "Invariants", "ExpectedDurationSyncTests.cs"));
+        paths.Where(path => Path.GetRelativePath(root, path).Replace('\\', '/').Split('/').Any(segment => IsOutputDirectory(segment)))
+            .ShouldBeEmpty();
+
         // Read many at a time through the process-wide read-through cache (CheckoutText).
+        var found = new List<ExpectedDurationApplication>();
         var texts = CheckoutText.ReadAll(paths);
         for (var index = 0; index < paths.Length; index++)
         {
             token.ThrowIfCancellationRequested();
-            var path = paths[index];
-            var relative = Path.GetRelativePath(RepoRoot, path).Replace('\\', '/');
-            scanned++;
-            var text = texts[index];
-            if (text.Contains("ExpectedDuration", StringComparison.Ordinal))
-                found.AddRange(ExpectedDurationRoster.FindApplications(text, relative));
+            if (texts[index].Contains("ExpectedDuration", StringComparison.Ordinal))
+                found.AddRange(ExpectedDurationRoster.FindApplications(texts[index], Path.GetRelativePath(root, paths[index]).Replace('\\', '/')));
         }
 
-        scanned.ShouldBeGreaterThan(100);
         return found;
     }
+
+    private static bool IsOutputDirectory(ReadOnlySpan<char> name) =>
+        name is "bin" or "obj" or "node_modules" or ".antiphon" or "TestOutput" || name.StartsWith("bin-", StringComparison.Ordinal);
 
     private static string RepoPath(string relative) =>
         Path.Combine([RepoRoot, .. relative.Split('/')]);
