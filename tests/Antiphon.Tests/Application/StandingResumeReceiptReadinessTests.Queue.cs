@@ -22,7 +22,7 @@ public partial class StandingResumeReceiptReadinessTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var enqueue = new ResumeEnqueueAckCut();
-        await using var h = await AgentSystemPromptLaunchTests.CreateHarnessAsync(true, new()
+        await using var h = await SystemPromptLaunchWorld.CreateHarnessAsync(true, new()
         {
             ConnectionString = schema.ConnectionString,
             ConfigureServices = ConfigureReceiptRuntime(),
@@ -33,7 +33,7 @@ public partial class StandingResumeReceiptReadinessTests
                 v.PostFailureConfirmGraceSeconds = 0;
             }
         });
-        await AgentSystemPromptLaunchTests.SetPreambleAsync(h, "Standing agent {agentName}");
+        await SystemPromptLaunchWorld.SetPreambleAsync(h, "Standing agent {agentName}");
         var taskId = Guid.NewGuid();
         await using (var db = h.CreateObserverContext())
         {
@@ -68,8 +68,8 @@ public partial class StandingResumeReceiptReadinessTests
             return snapshot;
         };
 
-        (await AgentSystemPromptLaunchTests.StartAsync(h, false)).PersistentSessionId.ShouldBe(h.SessionId.ToString("D"));
-        var adapter = AgentSystemPromptLaunchTests.Factory(h).Created.ShouldHaveSingleItem();
+        (await SystemPromptLaunchWorld.StartAsync(h, false)).PersistentSessionId.ShouldBe(h.SessionId.ToString("D"));
+        var adapter = SystemPromptLaunchWorld.Factory(h).Created.ShouldHaveSingleItem();
         adapter.Inputs.ShouldBeEmpty("the launch completes while the receipt stream is behind");
         enqueue.Hits.ShouldBe(1);
         var note = await RowAsync(h, enqueue.RowId);
@@ -170,8 +170,8 @@ public partial class StandingResumeReceiptReadinessTests
     {
         foreach (var variant in new[] { "eligible", "channel", "timeout" })
         {
-            await using var h = await AgentSystemPromptLaunchTests.CreateHarnessAsync(true);
-            await AgentSystemPromptLaunchTests.SetPreambleAsync(h, "Standing agent {agentName}");
+            await using var h = await SystemPromptLaunchWorld.CreateHarnessAsync(true);
+            await SystemPromptLaunchWorld.SetPreambleAsync(h, "Standing agent {agentName}");
             await using (var db = h.CreateObserverContext())
                 await db.AgentSessions.Where(s => s.Id == h.SessionId)
                     .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
@@ -192,9 +192,9 @@ public partial class StandingResumeReceiptReadinessTests
                 return new(id, [], 0, AcceptedStartedAt: generation,
                     Readiness: new("Behind", "launch-binding", 0, 100));
             };
-            var started = await AgentSystemPromptLaunchTests.StartAsync(h, false);
+            var started = await SystemPromptLaunchWorld.StartAsync(h, false);
             started.PersistentSessionId.ShouldBe(h.SessionId.ToString("D"));
-            var adapter = AgentSystemPromptLaunchTests.Factory(h).Created.ShouldHaveSingleItem();
+            var adapter = SystemPromptLaunchWorld.Factory(h).Created.ShouldHaveSingleItem();
             adapter.Inputs.ShouldBeEmpty(variant + ": launch completes without typing into unread history");
             await using var verify = h.CreateObserverContext();
             var session = await verify.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
@@ -226,14 +226,14 @@ public partial class StandingResumeReceiptReadinessTests
                 && t.Sequence > row.LastDeliveryBaselineSequence)).ShouldBe(1);
             Console.WriteLine($"C1574 launch variant={variant} attempts={row.DeliveryAttempts}");
         }
-        await using var fresh = await AgentSystemPromptLaunchTests.CreateHarnessAsync(true);
-        await AgentSystemPromptLaunchTests.SetPreambleAsync(fresh, "Standing agent {agentName}");
+        await using var fresh = await SystemPromptLaunchWorld.CreateHarnessAsync(true);
+        await SystemPromptLaunchWorld.SetPreambleAsync(fresh, "Standing agent {agentName}");
         await using (var db = fresh.CreateObserverContext())
             await db.AgentSessions.Where(s => s.Id == fresh.SessionId)
                 .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Failed));
-        var created = await AgentSystemPromptLaunchTests.StartAsync(fresh, true);
+        var created = await SystemPromptLaunchWorld.StartAsync(fresh, true);
         var freshId = Guid.Parse(created.PersistentSessionId!);
-        AgentSystemPromptLaunchTests.Factory(fresh).Created.ShouldHaveSingleItem().SubmittedBodies.ShouldBe(
+        SystemPromptLaunchWorld.Factory(fresh).Created.ShouldHaveSingleItem().SubmittedBodies.ShouldBe(
             [ChannelPreamble.WithSessionTag(ChannelPreamble.BootstrapBody, freshId)]);
         await using var freshDb = fresh.CreateObserverContext();
         (await freshDb.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == freshId

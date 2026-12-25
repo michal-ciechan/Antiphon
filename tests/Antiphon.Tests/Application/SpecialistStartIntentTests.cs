@@ -81,7 +81,7 @@ public class SpecialistStartIntentTests
                 new Dictionary<string, string>(), cwd, 120, 30), null, stop == "missing-resume", null, CancellationToken.None);
         if (stop == "during-ready")
         {
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(() => Task.FromResult(factory.Adapter.Started));
+            await ShortPoll.UntilAsync(() => Task.FromResult(factory.Adapter.Started));
             await StopAsync();
             factory.Adapter.ReadyHold!.TrySetResult(true);
         }

@@ -144,7 +144,7 @@ public class OutputDistillationProducerTests
             if (settle is not null) await settle.WaitAsync(TimeSpan.FromSeconds(5));
             try
             {
-                await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                await ShortPoll.UntilAsync(async () =>
                 {
                     await using var db = BridgeQueueHarness.CreateContext();
                     return await db.SessionQueuedMessages.AnyAsync(m => m.SourceTaskId == task.Id

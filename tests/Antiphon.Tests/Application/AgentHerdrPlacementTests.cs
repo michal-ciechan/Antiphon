@@ -140,7 +140,7 @@ public class HerdrPlacementSettingsTests
     [Test]
     public async Task Labels_persist_across_fresh_session_ids_and_backend_switch()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             Directory.CreateDirectory(Path.Combine(tempRoot, "ws"));
@@ -173,15 +173,15 @@ public class HerdrPlacementSettingsTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
     [Test]
     public async Task Updating_labels_on_a_live_agent_launches_nothing()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             Directory.CreateDirectory(Path.Combine(tempRoot, "ws"));
@@ -209,8 +209,8 @@ public class HerdrPlacementSettingsTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 

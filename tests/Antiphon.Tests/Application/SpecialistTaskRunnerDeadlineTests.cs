@@ -130,7 +130,7 @@ public class SpecialistTaskRunnerDeadlineTests
         releaseCheck.SetResult();
         if (dispatchWins)
         {
-            await UntilAsync(() => availability.Calls >= 3);
+            await ShortPoll.UntilAsync(() => availability.Calls >= 3);
             await Task.WhenAny(pending, poll.Entered.Task).WaitAsync(TimeSpan.FromSeconds(5));
             if (!pending.IsCompleted) h.Clock.Advance(TimeSpan.FromSeconds(45));
         }
@@ -150,13 +150,6 @@ public class SpecialistTaskRunnerDeadlineTests
         using var shutdown = new CancellationTokenSource();
         shutdown.Cancel();
         await Should.ThrowAsync<OperationCanceledException>(() => h.Distiller.RequestAsync(Guid.NewGuid(), null, shutdown.Token));
-    }
-
-    internal static Task UntilAsync(Func<bool> condition) => UntilAsync(() => Task.FromResult(condition()));
-    internal static async Task UntilAsync(Func<Task<bool>> condition)
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        while (!await condition()) await Task.Delay(10, deadline.Token);
     }
 
     internal sealed class SwitchingAvailability : IModelAvailability
