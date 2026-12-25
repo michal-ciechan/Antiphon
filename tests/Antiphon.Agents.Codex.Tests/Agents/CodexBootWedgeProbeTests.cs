@@ -449,14 +449,14 @@ public sealed class CodexBootWedgeProbeTests
     {
         var result = await WithFreshRuntimeAsync(async (runtime, sessionId) =>
         {
-            var token = "zz" + Guid.NewGuid().ToString("N")[..8];
+            var token = ComposerInputProbe.TokenFor(Guid.NewGuid());
             await runtime.SendInputAsync(sessionId, token, ct);
             await Task.Delay(750, ct);
             var typed = (await runtime.GetSnapshotAsync(sessionId, ct)).RenderedScreen.Contains(token, StringComparison.Ordinal);
             await runtime.SendInputAsync(sessionId, clear(token.Length), ct);
             await Task.Delay(750, ct);
             var cleared = !(await runtime.GetSnapshotAsync(sessionId, ct)).RenderedScreen.Contains(token, StringComparison.Ordinal);
-            var follow = "zz" + Guid.NewGuid().ToString("N")[..8];
+            var follow = ComposerInputProbe.TokenFor(Guid.NewGuid());
             await runtime.SendInputAsync(sessionId, follow, ct);
             await Task.Delay(750, ct);
             var followUp = (await runtime.GetSnapshotAsync(sessionId, ct)).RenderedScreen.Contains(follow, StringComparison.Ordinal);
