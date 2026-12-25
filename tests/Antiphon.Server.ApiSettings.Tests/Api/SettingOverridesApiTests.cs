@@ -232,6 +232,9 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
         {
             [typeof(Antiphon.Server.Application.Services.PtyDeliveryProfile).FullName + "._localForwardsMarkers"] =
                 "from this process's pty backend and Windows build (PtyBackendPolicy), not from the settings",
+            [typeof(Antiphon.Server.Application.Services.WorkspaceSlotReleaseHostedService).FullName + "._direct"] =
+                "whether the container registers IDirectWorkspaceSlotClient (AntiphonComposition, unconditional), a fixed role of the "
+                + "instance; Delegation:WorkspaceSlotsEnabled is read per pass",
         };
         // The collection is captured when the host is built; a method-scoped run (a Mutation PC) reaches here first.
         factory.Services.ShouldNotBeNull();
