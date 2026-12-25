@@ -453,20 +453,20 @@ public sealed class C2541QuarantineAutoReleaseTests
         bool Gone(string error) => ProcWorkspaceSlotProcessProbe.NamedProcessesGone(error);
 
         Gone("lingering: scan incomplete").ShouldBeFalse();
-        Gone($"lingering: pid={self} argv0=x kind=cwd").ShouldBeFalse();
+        Gone("lingering: pid=" + self + " argv0=x kind=cwd").ShouldBeFalse();
         if (!OperatingSystem.IsLinux())
         {
             start.ShouldBe("");
-            Gone($"lingering: pid={dead} argv0=find kind=cwd").ShouldBeFalse();
+            Gone("lingering: pid=" + dead + " argv0=find kind=cwd").ShouldBeFalse();
             return;
         }
         start.ShouldNotBeNullOrEmpty();
         ProcWorkspaceSlotProcessProbe.StartTime(dead).ShouldBeNull();
-        Gone($"lingering: pid={self} start={start} argv0=x kind=cwd").ShouldBeFalse();
-        Gone($"lingering: pid={self} start={start}0 argv0=x kind=cwd").ShouldBeTrue();
-        Gone($"lingering: pid={dead} argv0=find kind=cwd").ShouldBeTrue();
-        Gone($"clean: lingering: pid={dead} argv0=find kind=cwd; pid={self} start={start} argv0=x kind=fd").ShouldBeFalse();
-        Gone($"lingering: ppid={dead} argv0=find").ShouldBeFalse();
+        Gone("lingering: pid=" + self + " start=" + start + " argv0=x kind=cwd").ShouldBeFalse();
+        Gone("lingering: pid=" + self + " start=" + start + "0 argv0=x kind=cwd").ShouldBeTrue();
+        Gone("lingering: pid=" + dead + " argv0=find kind=cwd").ShouldBeTrue();
+        Gone("clean: lingering: pid=" + dead + " argv0=find kind=cwd; pid=" + self + " start=" + start + " argv0=x kind=fd").ShouldBeFalse();
+        Gone("lingering: ppid=" + dead + " argv0=find").ShouldBeFalse();
     }
 
     private static int ExitedPid()
