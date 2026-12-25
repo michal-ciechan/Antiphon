@@ -357,7 +357,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             {
                 using var missing = new World(h, direct: true) { OmitSelected = true };
                 missing.Settle().CreditKind.ShouldBeEmpty("joint-omission");
-                missing.Reason.ShouldBe("impact-selected-class: a group of its booked suite that holds it was not dispatched");
+                missing.Reason.ShouldBe("impact-selected-class: declared in the booked project, compiled into it or under no project");
             },
             h =>
             {
@@ -441,7 +441,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             var nodes = d["nodes"]!.AsArray();
             foreach (var uid in new[] { "driver-1", "driver-2" })
                 nodes.Remove(nodes.Single(n => n!["uid"]!.ToString() == uid));
-        }, "impact-selected-class: a group of its booked suite that holds it was not dispatched", label + "-missing");
+        }, "impact-selected-class: declared in the booked project, compiled into it or under no project", label + "-missing");
     }
 
     private static void DuplicateObservation(ImpactHistory history, bool impact, bool failed)
@@ -1208,7 +1208,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     var parameter = name == "K";
                     var chunk = name + (!first && name is "F" or "K" ? "2" : "");
                     if (invariant) chunk = "invariant-K";
-                    var skip = name == "H" && !first || name == "K" && _badCold;
+                    var skip = name == "H" && !first && !_elsewhere || name == "K" && _badCold;
                     if (!process)
                     {
                         void Node(string uid, string method) => nodes.Add(new { uid, @namespace = ns, type, method, assembly = suite,
