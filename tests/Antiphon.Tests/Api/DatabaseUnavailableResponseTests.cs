@@ -4,13 +4,17 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Antiphon.Resilience;
 using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Resilience;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -22,7 +26,7 @@ namespace Antiphon.Tests.Api;
 /// 500 of a code defect. Every failure here is the real exception Npgsql and EF raise against a loopback listener that
 /// refuses, closes, stays silent or answers with a PostgreSQL error. A failure after a connection opened (a command
 /// timeout, a lost connection, a deadlock, a constraint, a terminated session) may follow a write and keeps the 500.
-/// No child process; the silent cases wait for a 1 s Npgsql timeout.
+/// No child process; the silent cases wait for a 1 s Npgsql timeout, every other fake server gets 5 s to answer.
 /// </summary>
 [Category("Unit")]
 public sealed class DatabaseUnavailableResponseTests
@@ -69,7 +73,7 @@ public sealed class DatabaseUnavailableResponseTests
     public async Task A_timed_out_connection_attempt_answers_503()
     {
         await using var server = FakePostgres.Start(Startup.Silent);
-        await AssertUnavailable(() => Query(server.ConnectionString()));
+        await AssertUnavailable(() => Query(server.ConnectionString(timeout: 1)));
     }
 
     [Test]
@@ -96,6 +100,48 @@ public sealed class DatabaseUnavailableResponseTests
                 }
             });
         }
+    }
+
+    [Test]
+    [NotInParallel("antiphon-resilience-meter")]
+    public async Task A_retried_read_that_never_connects_answers_503()
+    {
+        // Each attempt is a new context with its own connect failure; the retry rethrows the last attempt's.
+        var attempts = new AttemptCounter();
+        await using var services = RetryingReads(RefusedConnectionString(), attempts);
+        var executor = services.GetRequiredService<DatabaseResilienceExecutor>();
+        await AssertUnavailable(() => executor.ExecuteReadAsync(
+            ResilienceOperations.LlmProvidersList, (db, ct) => db.LlmProviders.AsNoTracking().CountAsync(ct), CancellationToken.None));
+        attempts.Count.ShouldBe(3);
+    }
+
+    [Test]
+    public async Task A_refused_sync_query_answers_503()
+    {
+        var connectionString = RefusedConnectionString();
+        await AssertUnavailable(() =>
+        {
+            using var db = Context(connectionString);
+            _ = db.Users.Any();
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
+    public async Task A_connect_failure_after_an_earlier_sync_open_keeps_the_500()
+    {
+        await using var server = FakePostgres.Start();
+        var refused = RefusedConnectionString();
+        await AssertDefect(async () =>
+        {
+            using (var first = Context(server.ConnectionString()))
+            {
+                first.Database.OpenConnection();
+                first.Database.CloseConnection();
+            }
+
+            await Query(refused);
+        }, logged => logged.ShouldBeOfType<NpgsqlException>().InnerException.ShouldBeOfType<SocketException>());
     }
 
     [Test]
@@ -204,6 +250,38 @@ public sealed class DatabaseUnavailableResponseTests
         return await JsonDocument.ParseAsync(body);
     }
 
+    private static ServiceProvider RetryingReads(string connectionString, AttemptCounter attempts)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAntiphonResilience(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        services.PostConfigure<ResilienceSettings>(settings =>
+        {
+            settings.Enabled = true;
+            settings.BaseDelayMilliseconds = 1;
+            settings.MaxDelayMilliseconds = 1;
+            settings.MaxRetryAttempts = 2;
+        });
+        services.AddSingleton(new DatabaseResilienceName("card-0570-" + Guid.NewGuid().ToString("N")));
+        services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
+        services.AddSingleton<IDatabaseReadObserver>(attempts);
+        services.AddSingleton(sp => new DatabaseResilienceExecutor(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<DatabaseAttemptExecutor>(),
+            sp.GetRequiredService<IOptionsMonitor<ResilienceSettings>>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<DatabaseResilienceName>(),
+            observer: sp.GetRequiredService<IDatabaseReadObserver>()));
+        return services.BuildServiceProvider();
+    }
+
+    private sealed class AttemptCounter : IDatabaseReadObserver
+    {
+        private int _count;
+        public int Count => _count;
+        public void OnAttemptEnded(AppDbContext context) => Interlocked.Increment(ref _count);
+    }
+
     private static AppDbContext Context(string connectionString) =>
         new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
 
@@ -235,10 +313,10 @@ public sealed class DatabaseUnavailableResponseTests
             return server;
         }
 
-        public string ConnectionString() => ConnectionString(((IPEndPoint)_listener.LocalEndpoint).Port);
+        public string ConnectionString(int timeout = 5) => ConnectionString(((IPEndPoint)_listener.LocalEndpoint).Port, timeout);
 
-        public static string ConnectionString(int port) =>
-            $"Host=127.0.0.1;Port={port};Database=fake;Username=fake;Password=fake;Pooling=false;Timeout=1;Command Timeout=1;" +
+        public static string ConnectionString(int port, int timeout = 5) =>
+            $"Host=127.0.0.1;Port={port};Database=fake;Username=fake;Password=fake;Pooling=false;Timeout={timeout};Command Timeout=1;" +
             "Cancellation Timeout=-1;SSL Mode=Disable;Server Compatibility Mode=NoTypeLoading";
 
         private async Task AcceptAsync(Startup? startup, string sqlState, string message, string queryAnswer)
