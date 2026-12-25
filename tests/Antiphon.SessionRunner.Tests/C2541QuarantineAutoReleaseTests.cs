@@ -442,6 +442,33 @@ public sealed class C2541QuarantineAutoReleaseTests
         Directory.Exists(a.Path).ShouldBeFalse();
     }
 
+    // CARD-2688. A holder is the pid and its start time. A reused pid is another process; a legacy row that
+    // names a live pid without a start is not proven gone; one live holder keeps the row.
+    [Test]
+    public void C2688_Named_holder_identity_is_pid_and_start_time()
+    {
+        var self = Environment.ProcessId;
+        var start = ProcWorkspaceSlotProcessProbe.StartTime(self);
+        var dead = OperatingSystem.IsLinux() ? ExitedPid() : 4242;
+        bool Gone(string error) => ProcWorkspaceSlotProcessProbe.NamedProcessesGone(error);
+
+        Gone("lingering: scan incomplete").ShouldBeFalse();
+        Gone($"lingering: pid={self} argv0=x kind=cwd").ShouldBeFalse();
+        if (!OperatingSystem.IsLinux())
+        {
+            start.ShouldBe("");
+            Gone($"lingering: pid={dead} argv0=find kind=cwd").ShouldBeFalse();
+            return;
+        }
+        start.ShouldNotBeNullOrEmpty();
+        ProcWorkspaceSlotProcessProbe.StartTime(dead).ShouldBeNull();
+        Gone($"lingering: pid={self} start={start} argv0=x kind=cwd").ShouldBeFalse();
+        Gone($"lingering: pid={self} start={start}0 argv0=x kind=cwd").ShouldBeTrue();
+        Gone($"lingering: pid={dead} argv0=find kind=cwd").ShouldBeTrue();
+        Gone($"clean: lingering: pid={dead} argv0=find kind=cwd; pid={self} start={start} argv0=x kind=fd").ShouldBeFalse();
+        Gone($"lingering: ppid={dead} argv0=find").ShouldBeFalse();
+    }
+
     private static int ExitedPid()
     {
         using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("true") { UseShellExecute = false })!;
