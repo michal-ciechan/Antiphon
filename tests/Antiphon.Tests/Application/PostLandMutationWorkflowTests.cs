@@ -26,7 +26,7 @@ public sealed class PostLandMutationWorkflowTests
     [Arguments(AgentTaskStatus.Succeeded)]
     public async Task C478_V07_OriginalDoneCompanionOpen(AgentTaskStatus companionStatus)
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var original = await world.SeedCardAsync(CardStatus.Done);
         var companion = await world.SeedCardAsync(CardStatus.Backlog);
         await world.SeedTaskAsync(companion.Id, companionStatus, dispatchedAt: world.Now.AddMinutes(-5),
@@ -48,7 +48,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_V08_FindingDispositionMatrix()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var original = await world.SeedCardAsync(CardStatus.Done);
         var verification = await world.SeedCardAsync(CardStatus.InProgress);
         await using (var db = world.CreateContext())
@@ -75,7 +75,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_V10_ResumeCommissioningAndTriage()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var codeTask = Guid.NewGuid();
         var key = "post-land-verification:" + codeTask.ToString("D");
         var first = await world.SeedCardAsync(CardStatus.Backlog);
@@ -137,7 +137,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_G124_CompanionDoesNotMoveOriginalDone()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var original = await world.SeedCardAsync(CardStatus.Done);
         var companion = await world.SeedCardAsync(CardStatus.Backlog);
         await world.SeedTaskAsync(companion.Id, AgentTaskStatus.Working, dispatchedAt: world.Now, role: AgentTaskRole.Mutation);
@@ -148,7 +148,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_G126_SuccessfulTaskDoesNotCloseVerification()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var verification = await world.SeedCardAsync(CardStatus.InProgress);
         await world.SeedTaskAsync(verification.Id, AgentTaskStatus.Succeeded,
             dispatchedAt: world.Now.AddMinutes(-10), completedAt: world.Now, role: AgentTaskRole.Mutation);
@@ -165,7 +165,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_G125_CompanionVisible()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var original = await world.SeedCardAsync(CardStatus.Done);
         var companion = await world.SeedCardAsync(CardStatus.Backlog);
         var task = await world.SeedTaskAsync(companion.Id, AgentTaskStatus.Queued, role: AgentTaskRole.Mutation);
@@ -179,7 +179,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_G127_NoImplicitSpawn()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var companion = await world.SeedCardAsync(CardStatus.Backlog);
         await world.SeedTaskAsync(companion.Id, AgentTaskStatus.Working, dispatchedAt: world.Now, role: AgentTaskRole.Mutation);
         await world.ScanAsync();
@@ -189,7 +189,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_G128_HumanMove()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var companion = await world.SeedCardAsync(CardStatus.Canceled);
         await world.SeedTaskAsync(companion.Id, AgentTaskStatus.Succeeded,
             dispatchedAt: world.Now.AddMinutes(-10), completedAt: world.Now, role: AgentTaskRole.Mutation);
@@ -200,7 +200,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_G130_DecisionRevision()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var original = await world.SeedCardAsync(CardStatus.Done);
         var verification = await world.SeedCardAsync(CardStatus.InProgress);
         const string question = "Which linked repair owns coverage survivor PC-1?";
@@ -237,7 +237,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_G131_NoAlertSink()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var original = await world.SeedCardAsync(CardStatus.Done);
         await world.SeedCardAsync(CardStatus.NeedsDecision);
         (await world.ScanAsync()).ShouldBe(0);
@@ -248,7 +248,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_G132_HistoricalResult()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var verification = await world.SeedCardAsync(CardStatus.InProgress);
         var task = await world.SeedTaskAsync(verification.Id, AgentTaskStatus.Succeeded,
             dispatchedAt: world.Now.AddMinutes(-10), completedAt: world.Now, role: AgentTaskRole.Mutation);
@@ -267,7 +267,7 @@ public sealed class PostLandMutationWorkflowTests
     [Test]
     public async Task C478_G133_NoTickSpend()
     {
-        await using var world = await CardWorkTransitionServiceTests.CardWorkTransitionServiceTestsHarness.CreateAsync();
+        await using var world = await CardWorkTransitionWorld.CreateAsync();
         var companion = await world.SeedCardAsync(CardStatus.Backlog);
         (await world.ScanAsync()).ShouldBe(0);
         await using var db = world.CreateContext();
