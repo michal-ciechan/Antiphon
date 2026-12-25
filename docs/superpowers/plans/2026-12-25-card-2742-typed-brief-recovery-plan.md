@@ -199,13 +199,19 @@ method has five callers, including `ClaudeSubmittedInputHistory.cs:25`,
 `RemoteControlRecoveryService.cs:617` and `CodexPointerComposerEvidence.cs:7/11`.
 `TryReadOverflowedComposer(screen, out tail)` is called in exactly two places:
 
-- `ClaudeDialogObservation.Observe`, after `TryReadComposer` fails (`:33`), giving `Clear` only
-  when `ClaudeBlockingPromptDetector.Detect(screen)` is null;
+- `ClaudeDialogObservation.Observe`, after `TryReadComposer` fails (`:33`), gives the overflow
+  reading `Clear` only when `SlashPaletteCarriesAnotherDialog` finds no known dialog or warning.
+  It keeps the overflow marker on the runner's cached observation.
 - `SessionMessageQueueService.Expectations.cs:355-359` `TryReadComposerRegion`, giving a non-empty
   tail and so `BoxOccupied`.
 
-Because the content is never empty, the reader can never grant a re-type. The rule: the bottom
-chrome is exactly `TryReadComposer`'s (rule row, at least one recognised hint row, no slash
+The non-empty tail prevents a re-type in recovery. A never-typed row bypasses that check (V-4).
+At the conditional write, the runner and `FakeAgentProtocolAdapter` therefore admit only an exact
+`"\r"` on this reading for `DialogIntent.None`. Every other ordinary input still gets
+`observation-unknown`, including a new body, Escape and repeated Enter. Explicit dialog actions
+keep their own layout and key checks. No field crosses the wire.
+
+The bottom chrome is exactly `TryReadComposer`'s (rule row, at least one recognised hint row, no slash
 suggestion), **and** there is no rule row anywhere above the bottom rule, **and** every non-blank
 row above it starts with at least two spaces, with no row starting `❯`/`>`, **and** at least three
 such rows.
@@ -263,6 +269,8 @@ producer. S1 needs a runner deploy (D-6), and until then the runner's guard keep
   (`:85-133`) into a private helper that both methods share, and add `TryReadOverflowedComposer`
   (D-6).
 - `src/Antiphon.Agents.Pty/ClaudeDialogObservation.cs:33-50`: the overflow arm.
+- `SessionRunnerRuntime.RunnerSession.CheckDialogInput` and `FakeAgentProtocolAdapter` use the
+  observation's `RefusesOverflowInput` at admission (Review 81aa3f77).
 - `server/Application/Services/SessionMessageQueueService.Expectations.cs:355-359`: the overflow arm.
 - Fixture: new `tests/Antiphon.Agents.Pty.Tests/C2742OverflowedComposerFixtures.cs`. It holds two
   C# raw-string screens, frame 10 (placeholder, `Clear`) and frame 12 (final, `Unknown` today),
@@ -312,8 +320,13 @@ All are fake-driven, portable and Any lane. They use `ClaudeDialogFixture.Create
 | V-14 | `…C2742_Placeholder_frame_reads_as_before` | Frame 10 → `Clear`, `TryReadComposer` true, content `[Pasted text #1 +69 lines]` | passes both |
 | V-15 | `…C2742_Overflowed_body_under_a_dialog_is_not_clear` | Frame 12's rows with each existing dialog fixture (trust, permission, effort, from `ClaudeDialogObservationTests.DialogFixtures`) spliced above the chrome → `Blocked` or `Unknown`, never `Clear` | passes both |
 | V-16 | `…C2742_Overflow_without_a_hint_row_stays_unknown` | Frame 12 minus the hint row → `Unknown` | passes both |
-| V-17 | `…C2742_Rows_without_the_composer_indent_stay_unknown` | Frame 12 with one row at column 0 (or a `❯` row) → `Unknown` | passes both |
+| V-17 | `…C2742_Rows_without_the_composer_indent_stay_unknown` | Frame 12 with a row at column 0, a prompt glyph or a second rule → `Unknown` | passes both |
 | V-18 | `C2742OverflowRecoveryTests.C2742_Interrupted_overflowed_composer_presses_enter_only` | Claude, `Sent`/null, started now−4 min, screen = frame 12 → `Inputs == ["\r"]`, one `UserPrompt`, verdict `Delivered` by transcript, attempts unchanged semantics per CARD-0501 | `Inputs` empty |
+| V-19 | `C2742UnconfirmedTypingAlarmTests.C2742_A_held_row_the_transcript_confirms_records_nothing` | S2 repair, transcript confirms a held row → no Error | S2 before late confirmation |
+| V-20 | `ClaudeDialogInputGuardTests.C2742_Overflowed_composer_admits_only_a_single_enter` | Frame 12 → body, body plus Enter, double Enter, CRLF, LF and Escape refused, child receives only `"\r"` | S1 wrote the body |
+| V-21 | `C2742OverflowRecoveryTests.C2742_Never_typed_row_cannot_append_to_an_overflowed_draft` | Frame 12, fresh Pending row → no bytes, draft intact, still Pending with zero attempts and no start | S1 typed over the draft |
+| V-22 | `C2742OverflowedComposerTests.C2742_Overflowed_body_above_a_slash_palette_is_not_clear` | Frame 12 body above highlighted `/clear` → no overflow, never `Clear` | control for removing the slash guard |
+| V-23 | `C2742OverflowedComposerTests.C2742_Overflow_requires_three_non_blank_indented_rows` | Two indented rows separated by a blank → `Unknown`, a third non-blank row → overflow | control for removing the minimum |
 
 A test that cannot go red is a stub, and the controls (V-3/4/7/8/10/12/14..17) are labelled as
 such. Red is a failed assertion at the named line, never a build error or zero discovered tests.
@@ -329,7 +342,7 @@ such. Red is a failed assertion at the named line, never a build error or zero d
 | S3 | `SessionMessageQueueDeliveryVerificationTests.A_session_with_no_transcript_entries_keeps_the_legacy_screen_only_verdict`, `.Claude_unobservable_keeps_advance_based_screen_verdict_after_settled_baseline` | **re-pinned**: with Claude chrome and a held draft they now see three Enters and `NoSubmitOutput`. Rename to the new rule, or move the old expectation onto an unreadable-box screen (as V-12) and keep the name |
 | S3 | same class `Codex_unobservable_*` (4), `Grok_unobservable_*` (3), `A_pre_first_turn_*` (4) | unchanged |
 | S1 | `ClaudeScreenTests/*`, `ClaudeDialogObservationTests/*` (18 cases) | unchanged |
-| S1 | `Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests/*` (7 methods) | unchanged; the runner guard now allows Enter on an overflowed draft only |
+| S1 | `Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests/*` (18 cases) | V-20 exercises ordinary input at the runner write boundary. Only one CR passes on overflow. V-21 covers fresh queue delivery. Ordinary readable boxes retain V-4. |
 
 No migration, public DTO, route, operation label, remote script function or statement budget changes.
 
@@ -357,9 +370,9 @@ with `C2742Refunded`, `C2742Unconfirmed`, `C2742Swallowed`, `C2742Overflow`,
 | CP-10 | S3-green | `tests/Antiphon.Server.SessionQueue.Tests -> bin-c2742-s3-green/` | s3-impact | `/*/Antiphon.Tests.Application/SessionMessageQueueDeliveryVerificationTests/(A_session_with_no_transcript_entries_*)\|(Claude_unobservable_*)\|(Codex_unobservable_*)\|(Grok_unobservable_*)\|(A_pre_first_turn_*)` | impacted S3 | 13 passed (2 re-pinned), 0 failed or skipped | 13 | 3 |
 | CP-11 | S1-red | `tests/Antiphon.Agents.Pty.Tests -> bin-c2742-s1-pty-red/` | s1-pty-red | `/*/Antiphon.Agents.Pty.Tests/C2742OverflowedComposerTests/*` | V-13..V-17 | 5 executed; V-13 fails on the `Clear` assertion; V-14..V-17 pass; 0 skipped | 5 | 3 |
 | CP-12 | S1-red | `tests/Antiphon.Server.SessionQueue.Tests -> bin-c2742-s1-queue-red/` | s1-queue-red | `/*/Antiphon.Tests.Application/C2742OverflowRecoveryTests/*` | V-18 | 1 executed, fails on `Inputs == ["\r"]`; 0 skipped | 1 | 6 |
-| CP-13 | S1-green | `tests/Antiphon.Agents.Pty.Tests -> bin-c2742-s1-pty-green/` | s1-pty-green | `/*/Antiphon.Agents.Pty.Tests/(C2742OverflowedComposerTests*)\|(ClaudeScreenTests*)\|(ClaudeDialogObservationTests*)/*` | V-13..V-17, impacted S1 | 23 passed, 0 failed or skipped | 23 | 3 |
-| CP-14 | S1-green | `tests/Antiphon.Server.SessionQueue.Tests -> bin-c2742-s1-queue-green/` | s1-queue-green | `/*/Antiphon.Tests.Application/C2742OverflowRecoveryTests/*` | V-18 | 1 passed, 0 failed or skipped | 1 | 6 |
-| CP-15 | S1-green | `tests/Antiphon.SessionRunner.Tests -> bin-c2742-s1-runner/` | s1-runner | `/*/Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests/*` | impacted S1 | all passed, 0 failed or skipped; record the exact count | 7 | 6 |
+| CP-13 | S1-green | `tests/Antiphon.Agents.Pty.Tests -> bin-c2742-s1-pty-green/` | s1-pty-green | `/*/Antiphon.Agents.Pty.Tests/(C2742OverflowedComposerTests*)\|(ClaudeScreenTests*)\|(ClaudeDialogObservationTests*)/*` | V-13..V-17, V-22..V-23, impacted S1 | 25 passed, 0 failed or skipped | 25 | 3 |
+| CP-14 | S1-green | `tests/Antiphon.Server.SessionQueue.Tests -> bin-c2742-s1-queue-green/` | s1-queue-green | `/*/Antiphon.Tests.Application/C2742OverflowRecoveryTests/*` | V-18, V-21, both mixed versions | 4 passed, 0 failed or skipped | 4 | 6 |
+| CP-15 | S1-green | `tests/Antiphon.SessionRunner.Tests -> bin-c2742-s1-runner/` | s1-runner | `/*/Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests/*` | V-20, impacted S1 | 18 passed, 0 failed or skipped | 18 | 6 |
 
 Plan-time import (`9fa006743` tool, 78 s build) accepted all 15 rows; its only notes were the expected CLASS-OWNER warnings for the five new classes.
 
@@ -426,13 +439,18 @@ S2 makes the hold visible at 80 s.
   on every poll (no latch) bounds that to a single 500 ms poll. Claude's verdict changes from a
   false screen `Delivered` to `NoSubmitOutput` when the draft stands after 3 Enters, which brings
   CARD-0299 S2's relaunch to Claude cold delegates. That is the same owner and limit Grok and Codex use.
-- **R-3 (S1).** A future Claude dialog drawn with indented rows, a composer hint footer and no rule
-  above would read `Clear`. The only key it then allows is the guarded Enter on an occupied box.
-  V-15..V-17 pin the shapes known today. S1 is last and can be dropped without affecting S0/S2/S3.
-- **R-4 (S1 activation).** Server and runner both carry `ClaudeDialogObservation`. A server ahead
-  of its runner reads `Clear` while the runner still answers `observation-unknown`, so the attempt
-  keeps CARD-2488 custody, which is safe. Verify activation on server2 and the desktop runner
-  after the rc that carries S1.
+- **R-3 (S1).** An unrecognised dialog that matches all the overflow rules could read `Clear`.
+  A guarded Enter could activate it or submit another person's draft. The tail cannot prove
+  ownership. V-15..V-17 and V-22..V-23 cover known shapes. V-20 and V-21 prevent a fresh body
+  from being appended to an overflowed draft. The exception for a single Enter applies only to
+  ordinary guarded input. It supplies no delivery receipt.
+- **R-4 (S1 activation).** Roll out the **server before the runner**. With the old runner,
+  the server sees `Unknown`, retains CARD-2488 custody and raises the S2 Error once for an
+  overdue unconfirmed attempt. Upgrading the runner first creates a silent window until the
+  server catches up. The new runner reports `Clear`, bypassing the S2 alarm, while the old
+  server cannot read the overflowed box and leaves the typed row alone. The mixed-version test
+  models that unreadable box and V-13 verifies the old reader on frame 12. With both upgraded,
+  V-18 recovers by Enter only. Verify both versions on each host after the qualifying rc.
 - **R-5 (overlap).** CARD-0121 (Review, plan only) edits the same retry branch (`:2964-2977`). Its
   Code must adopt `TypedInGeneration` instead of `DeliveryAttempts > 0`.
 

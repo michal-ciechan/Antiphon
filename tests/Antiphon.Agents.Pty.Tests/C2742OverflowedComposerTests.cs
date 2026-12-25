@@ -89,7 +89,7 @@ public class C2742OverflowedComposerTests
         ClaudeDialogObservation.Observe(screen).State.ShouldBe(ClaudeDialogState.Unknown);
     }
 
-    // V-17 (control). A row at column 0 or a prompt-glyph row is conversation, not the draft.
+    // V-17 (control). Conversation, a prompt glyph or another rule disqualifies the tail.
     [Test]
     public void C2742_Rows_without_the_composer_indent_stay_unknown()
     {
@@ -99,6 +99,7 @@ public class C2742OverflowedComposerTests
             ("column 0", "⏺ Review finished."),
             ("prompt glyph", "  ❯ [Pasted text #1 +69 lines]"),
             ("ascii prompt", "  > earlier message"),
+            ("indented rule", "  " + chrome[0]),
         })
         {
             var rows = body.ToArray();

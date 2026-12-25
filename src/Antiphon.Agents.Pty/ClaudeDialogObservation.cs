@@ -12,6 +12,11 @@ public sealed record ClaudeDialogObservation(
     bool? CanCancel = null,
     string? EnterCommand = null)
 {
+    private bool OverflowedComposer { get; init; }
+
+    /// <summary>Only a single Enter can finish the draft. Its missing head makes other writes unsafe.</summary>
+    public bool RefusesOverflowInput(string input) => OverflowedComposer && input != "\r";
+
     /// <summary>
     /// Enter submits /remote-control only when this screen is Clear and that is the command
     /// Enter would run. On a slash palette, Enter selects the highlighted token.
@@ -49,12 +54,11 @@ public sealed record ClaudeDialogObservation(
             }
             return new(ClaudeDialogState.Clear, EnterCommand: enter);
         }
-        // CARD-2742 S1: a draft taller than the screen is still the live composer. Its tail is
-        // never empty, so it admits only the guarded Enter, and any dialog shape on the screen
-        // keeps it from reading Clear.
+        // CARD-2742: exclude the known dialog shapes and retain the overflow marker for
+        // input admission. The visible tail alone cannot identify the owner of the draft.
         if (ClaudeScreen.TryReadOverflowedComposer(screen, out _)
             && !ClaudeScreen.SlashPaletteCarriesAnotherDialog(screen))
-            return new(ClaudeDialogState.Clear);
+            return new(ClaudeDialogState.Clear) { OverflowedComposer = true };
         var last = rows.LastOrDefault(r => !string.IsNullOrWhiteSpace(r))?.Trim() ?? "";
         if (last.Length > 0 && "✻✽✶✳✢·*".Contains(last[0])
             && ClaudeScreen.IsWorking(last))

@@ -502,15 +502,17 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
             if (request.ExpectedInputRevision != _dialogInputRevision || request.ExpectedRuntimeEpoch != _dialogEpoch)
                 return new(Guid.Empty, ConditionalInputOutcomes.StaleObservation);
             var screen = SnapshotRenderedScreen();
-            var state = ObserveRunnerDialog(screen).State;
+            var observation = ObserveRunnerDialog(screen);
+            if (request.DialogIntent == ClaudeDialogInputIntent.None && observation.RefusesOverflowInput(request.Input))
+                return new(Guid.Empty, ConditionalInputOutcomes.ObservationUnknown);
             var allowed = request.DialogIntent switch
             {
-                ClaudeDialogInputIntent.None => state == ClaudeDialogState.Clear,
+                ClaudeDialogInputIntent.None => observation.State == ClaudeDialogState.Clear,
                 ClaudeDialogInputIntent.UnsafeDeleteNo => request.Input == "2" && ClaudeDialogActions.IsUnsafeDeleteApproval(screen),
                 ClaudeDialogInputIntent.RemoteControlDismiss => request.Input == "\u001b" && ClaudeRemoteControlMenu.AllowsDismiss(screen),
                 _ => false
             };
-            if (!allowed) return new(Guid.Empty, state == ClaudeDialogState.Unknown
+            if (!allowed) return new(Guid.Empty, observation.State == ClaudeDialogState.Unknown
                 ? ConditionalInputOutcomes.ObservationUnknown : ConditionalInputOutcomes.ModalBlocked);
         }
 
