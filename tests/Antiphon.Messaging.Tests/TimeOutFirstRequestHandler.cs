@@ -3,9 +3,9 @@ namespace Antiphon.Messaging.Tests;
 /// <summary>
 /// Times out the first request to one API method the way <see cref="HttpClient.Timeout"/> does, but on an
 /// event instead of a wall-clock deadline: once the fake server has counted the request (<paramref name="arrived"/>),
-/// the in-flight send is cancelled. <see cref="HttpClient"/> turns a cancellation it did not ask for (caller token
-/// not cancelled) into its own timeout exception, a TaskCanceledException with an inner TimeoutException, so the
-/// adapter sees exactly what a real client timeout throws.
+/// the in-flight send is cancelled and the attempt throws what a real client timeout throws: a TaskCanceledException
+/// with an inner TimeoutException while the caller's token is NOT cancelled. HttpClient passes a handler's exception
+/// through unchanged (it rewraps only cancellations of its own timeout timer), so the adapter sees that shape as is.
 ///
 /// Every other request passes straight through under HttpClient's default timeout. A real short Timeout also
 /// applied to the retry, so on a busy computer a slow answer to the retry timed out too and the send posted a
@@ -47,6 +47,8 @@ internal sealed class TimeOutFirstRequestHandler(string pathSuffix, Func<bool> a
         catch (OperationCanceledException) { }
 
         // Whatever the stalled request did, this attempt ends as a client timeout.
-        throw new TaskCanceledException($"{pathSuffix} timed out (test client timeout).", null, timeout.Token);
+        throw new TaskCanceledException(
+            $"The request to {pathSuffix} was canceled due to a client timeout (test).",
+            new TimeoutException($"{pathSuffix} test client timeout."));
     }
 }
