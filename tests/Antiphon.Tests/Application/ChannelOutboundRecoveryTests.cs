@@ -739,10 +739,7 @@ public sealed class ChannelOutboundRecoveryTests
         {
             await WriteConfigAsync(mode, null, deliveryId, offset,
                 allowPublication: mode == "prepare" && offset > 0);
-            using var probe = StartProbe(probeDll, configPath);
-            using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await probe.WaitForExitAsync(watchdog.Token);
-            probe.ExitCode.ShouldBe(0);
+            await RunProbeToExitAsync(probeDll, configPath, mode);
         }
 
         async Task<Guid> ReadDeliveryIdAsync()
@@ -1485,13 +1482,54 @@ public sealed class ChannelOutboundRecoveryTests
         Console.WriteLine($"C2737 killed probe exited ms={watch.ElapsedMilliseconds}");
     }
 
-    private static Process StartProbe(string dll, string config)
+    // CARD-2737: an admit or prepare probe runs to its own exit; no product deadline waits on it. 30 s expired once on a
+    // busy server2 (input-temporary-complete admit, Review c02740dc, load 20-33) while the probe was still running, and
+    // the probe was then disposed alive. The bound only stops a hung test; the printed time is the measurement. On expiry
+    // the probe is killed and joined, and its output goes into the message so a slow probe and a hung one differ.
+    private static readonly TimeSpan ProbeRunToExitBound = TimeSpan.FromSeconds(120);
+
+    private static async Task RunProbeToExitAsync(string dll, string config, string mode)
+    {
+        var output = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var watch = Stopwatch.StartNew();
+        using var probe = StartProbe(dll, config, output);
+        using var watchdog = new CancellationTokenSource(ProbeRunToExitBound);
+        try
+        {
+            await probe.WaitForExitAsync(watchdog.Token);
+        }
+        catch (OperationCanceledException) when (watchdog.IsCancellationRequested)
+        {
+            var hungMs = watch.ElapsedMilliseconds;
+            await KillAndJoinAsync(probe);
+            throw new TimeoutException($"C2737 {mode} probe did not exit within {ProbeRunToExitBound.TotalSeconds} s "
+                + $"(ms={hungMs}); killed and joined. Output:\n{string.Join('\n', output)}");
+        }
+        Console.WriteLine($"C2737 {mode} probe exited ms={watch.ElapsedMilliseconds}");
+        probe.ExitCode.ShouldBe(0, $"{mode} probe output:\n{string.Join('\n', output)}");
+    }
+
+    private static Process StartProbe(string dll, string config,
+        System.Collections.Concurrent.ConcurrentQueue<string>? output = null)
     {
         ProbeGeneratedModel.AddTo(config);
-        var start = new ProcessStartInfo("dotnet") { UseShellExecute = false };
+        var start = new ProcessStartInfo("dotnet")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = output is not null,
+            RedirectStandardError = output is not null,
+        };
         start.ArgumentList.Add(dll);
         start.ArgumentList.Add(config);
-        return Process.Start(start) ?? throw new InvalidOperationException("Could not start outbound probe.");
+        var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start outbound probe.");
+        if (output is not null)
+        {
+            process.OutputDataReceived += (_, line) => { if (line.Data is not null) output.Enqueue(line.Data); };
+            process.ErrorDataReceived += (_, line) => { if (line.Data is not null) output.Enqueue("stderr: " + line.Data); };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+        }
+        return process;
     }
 
     private static async Task ReconcileNativeWorkerAsync(string connectionString,
