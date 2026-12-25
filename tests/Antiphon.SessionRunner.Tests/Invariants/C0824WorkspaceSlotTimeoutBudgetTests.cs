@@ -99,6 +99,9 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_RemovedDispositionKeepsUnprovenHistory), "unreadable", 0.197, 0.197)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_RemovedDispositionKeepsUnprovenHistory), "broken identity", 0.209, 0.209)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_RemovedDispositionKeepsUnprovenHistory), "published", 0.232, 0.232)]
+    // CARD-2140 S3b-2 ledger view (moved here by 5978094c19) at cd1ec3649846ded7e1cf43336e6139274169c1d9,
+    // three Linux samples on loaded server2 (0.113s, 0.314s, 0.240s in TRX), n=3 makes p95=max. Keep the 60s Git floor.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Ledger_view_names_reset_and_quarantine_coordinates), "single", 0.240, 0.314)]
     public void C0824_BudgetCoversMeasuredCase(string methodName, string caseName,
         double medianSeconds, double p95Seconds)
     {
