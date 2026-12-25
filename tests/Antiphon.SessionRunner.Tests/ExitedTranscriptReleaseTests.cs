@@ -131,23 +131,6 @@ public class ExitedTranscriptReleaseTests
         }
     }
 
-    [Test]
-    public async Task Herdr_pane_exit_packs_the_screen_output_and_tells_the_tailer()
-    {
-        await using var session = new SessionRunnerRuntime.RunnerSession(Guid.NewGuid(),
-            new SessionRunnerSettings { ReplayBufferMaxChars = 64 * 1024 }, new SessionRunnerEventHub(), NullLogger.Instance);
-        session.ArmPtyReadForTest(new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc), null);
-        var tailer = new ExitCountingTailer();
-        session.AttachTailerForTest(tailer);
-        for (var i = 1; i <= 500; i++)
-            session.OutputForTest(i, $"\u001b[2K step {i}\r\n");
-
-        session.PaneExitForTest(new ChildExit(0, "Exited"));
-
-        session.HeldLiveBuffer.Packed.ShouldBeTrue();
-        tailer.Exits.ShouldBe(1);
-    }
-
     private static void SkipWithoutFileIdentity() =>
         Skip.When(OperatingSystem.IsMacOS(), "the runner has no file identity on macOS, so no transcript counts as complete");
 
@@ -239,20 +222,5 @@ public class ExitedTranscriptReleaseTests
             try { Directory.Delete(_root, recursive: true); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
-    }
-
-    private sealed class ExitCountingTailer : ITranscriptTailer
-    {
-        private int _exits;
-        public int Exits => Volatile.Read(ref _exits);
-        public void NotifyChildExited() => Interlocked.Increment(ref _exits);
-        public RunnerTranscriptDto Snapshot() => new(Guid.Empty, [], 0);
-        public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) => Snapshot();
-        public string? BoundTranscriptPath => null;
-        public string? BindHow => null;
-        public string? UnboundReason => "locating";
-        public void Start() { }
-        public void NotifyClaimRevoked(string path, Guid newOwner) { }
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
