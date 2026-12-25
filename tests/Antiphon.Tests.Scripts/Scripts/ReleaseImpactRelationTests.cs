@@ -12,6 +12,11 @@ namespace Antiphon.Tests.Scripts;
 public sealed class ReleaseImpactRelationTests
 {
 
+    // CARD-2727: Roslyn's first compilation and the pinned inputs are paid once here, not inside
+    // whichever case runs first under its timeout.
+    [Before(Class)]
+    public static void WarmCompiler() => ReleaseImpactTypeProofFixture.Warm();
+
     [Test]
     [Timeout(18_000)]
     public void UniqueBindingsPruneOnlyTheirOwnContributions(CancellationToken cancellationToken)
