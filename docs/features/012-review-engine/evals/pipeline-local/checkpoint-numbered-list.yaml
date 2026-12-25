@@ -1,0 +1,11 @@
+host: Local
+repo: antiphon-pipeline-local
+baseSha: c0a118434f20d6730031478d05a875f4c8669873
+headSha: 71092d1eb498a4a3e676302d65ba55dc7b0372ac
+expect:
+  mustFind:
+    - file: tests/Antiphon.Tests.Invariants/AgentContextContractTests.cs
+      lines: [234, 241]
+      phrases: [checkpoint, numbered list]
+      minSeverity: major
+      posted: false

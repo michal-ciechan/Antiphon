@@ -1,0 +1,221 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Antiphon.Checkpoints;
+using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Checkpoints;
+
+[Category("Unit")]
+[ParallelLimiter<CheckpointToolSpawnLimit>]
+public sealed class CheckpointCleanSourceTests : CheckpointCleanSourceFixture
+{
+
+    // One head-mode row carries the deprecated no-op alias with an ordinary MSBuild construct and the requested
+    // output clean (the row output goes, the warm folders stay). The build is scripted (group-110): the tool never
+    // reads the construct, which only the build would run; the real head-mode SDK row is
+    // CheckpointCleanSourceBuildContractTests (the checkpoint contracts suite, group-110 round 16).
+    [Test]
+    public async Task C2274_deprecated_alias_runs_project_with_ordinary_msbuild_construct_and_cleans_when_requested()
+    {
+        var (repo, _) = CreateRepository();
+        // Inert under the scripted build (no MSBuild runs); kept so the fixture still names the construct the test is named for.
+        WriteSdkProject(repo, """
+            <Target Name="FixtureHook" BeforeTargets="BeforeBuild">
+              <CallTarget Targets="FixtureInner" />
+            </Target>
+            <Target Name="FixtureInner" />
+            """);
+        File.AppendAllText(Path.Combine(repo, ".gitignore"), "bin/\nobj/\n");
+        var sha = Commit(repo);
+        foreach (var folder in WarmFolders)
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", folder)).FullName, "kept.txt"), "warm");
+
+        var result = await RealRow(repo, sha, PassingBuild(), "--clean-source", "--clean-outputs");
+
+        result.Exit.ShouldBe(0, result.Output);
+        result.Output.ShouldContain("--clean-source is deprecated");
+        result.Report.Worktree.ShouldBe(repo);
+        result.Report.Rows.Single().Executed.ShouldBe(1);
+        ReportValidator.Validate(result.Report, sha).ShouldBeNull(result.Output);
+        AssertCleanedOnlyWhenRequested(repo, result.Report, cleanOutputs: true);
+        var (exit, output) = await ValidateRow(repo, sha);
+        exit.ShouldBe(0, output);
+        output.ShouldContain("sourceMode=head");
+    }
+
+    [Test]
+    public async Task C2274_head_validator_refuses_a_green_row_with_tracked_edits()
+    {
+        var (repo, _) = CreateRepository();
+        WriteSdkProject(repo, "");
+        var sha = Commit(repo);
+        File.AppendAllText(Path.Combine(repo, "App/Fixture.cs"), "\n// local tracked edit\n");
+
+        // Scripted green build and run (group-110): the subject is the source evidence and the validator.
+        var result = await RealRow(repo, null, PassingBuild());
+
+        result.Exit.ShouldBe(0, result.Output);
+        result.Report.Source.Start.Commit.ShouldBe(sha);
+        result.Report.Source.State.ShouldBe("dirty");
+        result.Report.Source.Start.DirtyFiles.ShouldBe(1);
+        result.Report.Rows.Single().Source.Start.DirtyFiles.ShouldBe(1);
+        var (exit, output) = await ValidateRow(repo, sha);
+        exit.ShouldBe(ExitCodes.Invalid, output);
+        output.ShouldContain("reason=report_failed sourceMode=head");
+    }
+
+    [Test]
+    [Arguments("--assume-unchanged")]
+    [Arguments("--skip-worktree")]
+    public async Task C2274_head_row_refuses_hidden_index_flags(string flag)
+    {
+        var (repo, sha) = CreateRepository();
+        // Group-110 round 33: a skip-worktree entry makes the in-process readers decline to git children (18 git per
+        // row). That real path is C2274_nested_head_row_refuses_a_hidden_sibling_edit (skip-worktree, real git, the
+        // same refusal) and the contracts' skip_worktree_edit_is_unknown; here the row reads the flag from the
+        // in-memory git. assume-unchanged stays real: the in-process reader answers it without children.
+        InMemoryCheckpointGit? git = null;
+        if (flag == "--skip-worktree")
+        {
+            git = new InMemoryCheckpointGit(repo, "fixture");
+            git.AddAll();
+            sha = git.Commit();
+            git.SetSkipWorktree(Project);
+        }
+        else CheckpointFixtureProcess.Git(repo, "update-index", flag, Project);
+        File.AppendAllText(Path.Combine(repo, Project), "\n<!-- hidden edit -->\n");
+        var driver = FailingBuild();
+
+        var result = await RealRowWith(git, repo, sha, driver);
+
+        result.Exit.ShouldBe(ExitCodes.Invalid, result.Output);
+        result.Report.Source.Start.ErrorCode.ShouldBe("indexed_path_hidden");
+        result.Report.Source.SourceMode.ShouldBe("head");
+        driver.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2274_nested_head_row_refuses_a_hidden_sibling_edit()
+    {
+        var (repo, _) = CreateRepository();
+        var nested = Directory.CreateDirectory(Path.Combine(repo, "nested")).FullName;
+        var nestedProject = Path.Combine(nested, Project);
+        Directory.CreateDirectory(Path.GetDirectoryName(nestedProject)!);
+        File.Copy(Path.Combine(repo, Project), nestedProject);
+        var sha = Commit(repo);
+        CheckpointFixtureProcess.Git(repo, "update-index", "--skip-worktree", Project);
+        File.AppendAllText(Path.Combine(repo, Project), "\n<!-- hidden sibling edit -->\n");
+        var driver = FailingBuild();
+
+        var result = await RealRow(nested, sha, driver);
+
+        result.Report.Source.Start.ErrorCode.ShouldBe("indexed_path_hidden", result.Output);
+        var expectedRoot = Path.GetFullPath(CheckpointFixtureProcess.Git(repo, "rev-parse", "--show-toplevel").Trim());
+        result.Report.Source.Start.WorktreeRoot.ShouldBe(expectedRoot);
+        result.Exit.ShouldBe(ExitCodes.Invalid, result.Output);
+        driver.Calls.ShouldBeEmpty();
+    }
+
+
+    // The removed --strict-source detached mode wrote cleanSource and externalInputs. Its receipts must still validate
+    // as before: complete, matching the SDK files on disk, from its own checkout path, and named on every row line.
+    [Test]
+    public void Legacy_detached_receipts_still_validate_as_before()
+    {
+        var sha = CheckpointReportFixture.Sha;
+        var sdk = Directory.CreateDirectory(Path.Combine(TempDir(), "sdk", "9.0.100")).FullName;
+        var packages = Directory.CreateDirectory(Path.Combine(TempDir(), "packages")).FullName;
+        File.WriteAllText(Path.Combine(sdk, "Sdk.props"), "<Project />");
+        File.WriteAllText(Path.Combine(packages, "tunit.props"), "<Project />");
+        sdk = CleanExternalInputs.NativePath(sdk);
+        packages = CleanExternalInputs.NativePath(packages);
+        var files = new[] { Path.Combine(sdk, "Sdk.props"), Path.Combine(packages, "tunit.props") }
+            .Order(StringComparer.Ordinal)
+            .Select(path => CleanExternalInputs.Capture(path, CancellationToken.None)).ToList();
+        var inputs = new CleanExternalInputs("9.0.100", sdk,
+            Antiphon.HostCleanup.Checkpoints.FilesystemIdentityReader.Read(
+                CheckpointCleanupDefaults.Context.Io, sdk),
+            packages, files);
+        inputs.IsComplete().ShouldBeTrue();
+        var checkout = Path.Combine(Path.GetTempPath(), "antiphon-clean-source-" + new string('0', 32), "source");
+        var plainLine = CheckpointReportFixture.CountReport().Rows.Single().Line!;
+
+        ReportModel Legacy(CleanExternalInputs? external, string worktree, bool cleanSource = true, string? line = null)
+        {
+            var report = CheckpointReportFixture.CountReport();
+            report.Worktree = worktree;
+            // The report and its row share one SourceEvidence, as the row verb writes them.
+            report.Source.CleanSource = cleanSource;
+            report.Source.ExternalInputs = external;
+            report.Rows.Single().Line = line ?? plainLine + " cleanSource=true externalInputs=" + (external?.Digest ?? "missing");
+            return report;
+        }
+
+        ReportValidator.Validate(Legacy(inputs, checkout), sha).ShouldBeNull("a complete legacy receipt");
+        ReportValidator.Validate(Legacy(null, checkout), sha).ShouldBe("report_source_ineligible", "externalInputs missing");
+        var changed = inputs with { Files = [files[0] with { Sha256 = new string('0', 64) }, .. files.Skip(1)] };
+        ReportValidator.Validate(Legacy(changed, checkout), sha).ShouldBe("receipt_external_inputs_unverified", "sha256 changed");
+        ReportValidator.Validate(Legacy(inputs, TempDir()), sha)
+            .ShouldBe("receipt_external_inputs_unverified", "cleanSource=true from an ordinary worktree");
+        ReportValidator.Validate(Legacy(null, checkout, cleanSource: false, line: plainLine), sha)
+            .ShouldBe("receipt_external_inputs_unverified", "the legacy checkout path without cleanSource");
+        ReportValidator.Validate(Legacy(inputs, checkout, line: plainLine), sha)
+            .ShouldBe("receipt_external_inputs_disagreement", "a row line without cleanSource=/externalInputs=");
+        ReportValidator.Validate(Legacy(null, TempDir(), cleanSource: false), sha)
+            .ShouldBe("receipt_external_inputs_disagreement", "cleanSource= on an ordinary row line");
+        ReportValidator.Validate(CheckpointReportFixture.CountReport(), sha).ShouldBeNull("the ordinary control receipt");
+    }
+
+    // The detached clean-source checkout was removed: the value is an invalid input, refused before any build.
+    [Test]
+    public async Task Strict_source_detached_is_refused_as_invalid_input()
+    {
+        var (repo, sha) = CreateRepository();
+        var driver = FailingBuild();
+        using var output = new StringWriter();
+
+        var exit = await Antiphon.Checkpoints.Program.RunAsync(
+            RowArguments(repo, sha, Path.Combine(repo, ".antiphon/detached"), "--strict-source", "detached"),
+            new CheckpointApp.Runtime { Driver = driver, Output = output });
+
+        exit.ShouldBe(ExitCodes.Invalid, output.ToString());
+        output.ToString().ShouldContain("--strict-source detached was removed");
+        driver.Calls.ShouldBeEmpty();
+    }
+
+    private sealed class NoSdkLaunch : IProcessHandleFactory
+    {
+        public int Count { get; private set; }
+        public IProcessHandle Create(System.Diagnostics.ProcessStartInfo startInfo)
+        {
+            Count++;
+            throw new InvalidOperationException("unexpected SDK invocation: " + startInfo.FileName);
+        }
+    }
+
+    // A green row below ProcessDriver (head-mode Prepare and output custody still run): the standard library build
+    // into App/bin/ and a passing CustodyWitness.Passes TRX.
+    private static ProcessDriver PassingBuild() =>
+        new ScriptedBuildProcessFactory { Run = ScriptedBuildProcessFactory.Passing("CustodyWitness.Passes") }.Driver();
+
+    private static FakeDriver FailingBuild()
+    {
+        var driver = new FakeDriver();
+        driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(1, "", "")));
+        return driver;
+    }
+
+
+    private sealed class DelayedCacheRead(byte[] bytes, ControlledTimeProvider clock) : MemoryStream(bytes, writable: false)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            clock.Advance(TimeSpan.FromSeconds(4));
+            return base.ReadAsync(buffer, cancellationToken);
+        }
+    }
+
+}

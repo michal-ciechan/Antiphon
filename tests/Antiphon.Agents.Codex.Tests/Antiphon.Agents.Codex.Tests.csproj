@@ -1,0 +1,127 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Herdr/Codex extraction slice 2 (owner decision 2026-12-01): the opt-in Codex integration suite. It holds the former
+    Antiphon.SessionRunner.Tests, Antiphon.Agents.Pty.Tests, Antiphon.Tests.Tui, Antiphon.Server.Core.Tests and
+    Antiphon.Server.Runners.Tests classes whose subject is the Codex integration (moved with git mv under their folders;
+    namespaces unchanged). The suite is manual in tests/test-execution-policy.json: it runs only when someone deliberately
+    tests the Codex integration, never in default, nightly or rc qualification.
+    The shared helpers other assemblies still use (CodexNpmLayout, CxSession, CodexStartupFixtures and its
+    Fixtures/CodexStartup captures, ScriptedCodexRunnerClient, PtyTempBatch ...) stay where they are and are linked here.
+    The Antiphon.Tests.Tui classes need the server, so it is referenced as Antiphon.Tests.Tui references it, and the
+    assembly is discovered by reflection like the other server-referencing test projects (ReflectionMode.cs).
+    AssemblyHooks.cs owns the hooks the moved tests relied on in their source assemblies.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Antiphon.Agents.Codex.Tests</RootNamespace>
+    <AssemblyName>Antiphon.Agents.Codex.Tests</AssemblyName>
+    <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.10.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\server\Antiphon.Server.csproj" Aliases="global,server" />
+    <ProjectReference Include="..\..\src\Antiphon.SessionRunner\Antiphon.SessionRunner.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.FakeLlmApi\Antiphon.FakeLlmApi.csproj" />
+    <ProjectReference Include="..\Antiphon.CustodyTestChild\Antiphon.CustodyTestChild.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared helpers: they stay in their projects, which still use them, and are compiled here by link. -->
+    <Compile Include="..\Antiphon.SessionRunner.Tests\CodexNpmLayout.cs" Link="TestSupport\CodexNpmLayout.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\FakeHerdrServer.cs" Link="TestSupport\FakeHerdrServer.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\FakeHerdrTransport.cs" Link="TestSupport\FakeHerdrTransport.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\ControlledTimeProvider.cs" Link="TestSupport\ControlledTimeProvider.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\ListLogger.cs" Link="TestSupport\ListLogger.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\PowershellProcessProbe.cs" Link="TestSupport\PowershellProcessProbe.cs" />
+    <Compile Include="..\Antiphon.Agents.Pty.Tests\CxSession.cs" Link="TestSupport\CxSession.cs" />
+    <Compile Include="..\Antiphon.Agents.Pty.Tests\CodexStartupFixtures.cs" Link="TestSupport\CodexStartupFixtures.cs" />
+    <Compile Include="..\Antiphon.Tests\Agents\ScriptedCodexRunnerClient.cs" Link="TestSupport\ScriptedCodexRunnerClient.cs" />
+    <Compile Include="..\Antiphon.Tests\Agents\PtyTempBatch.cs" Link="TestSupport\PtyTempBatch.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\PtyBackendEnvGuard.cs" Link="TestSupport\PtyBackendEnvGuard.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\LiveFixtureText.cs" Link="TestSupport\LiveFixtureText.cs" />
+    <Compile Include="..\Antiphon.Tests\ReflectionMode.cs" Link="ReflectionMode.cs" />
+    <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestSupport\HerdrTestProcess.cs" />
+    <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />
+    <Compile Include="..\Shared\TestClassificationMetadata.cs" Link="TestSupport\TestClassificationMetadata.cs" />
+    <Compile Include="..\Shared\TestClassificationGuardTests.cs" Link="TestSupport\TestClassificationGuardTests.cs" />
+    <Compile Include="..\Shared\TestShell.cs" Link="TestSupport\TestShell.cs" />
+    <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestSupport\RunnerChildDirectories.cs" />
+    <!-- CARD-2500: the Codex contract cwd is a git repository, so its cleanup clears read-only entries first. -->
+    <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestSupport\ReadOnlyDirectory.cs" />
+    <!-- Slice 13b: registers the Codex integration in the Core static default registries for hand-built services. -->
+    <Compile Include="..\Shared\CodexAgentKindTestRegistration.cs" Link="TestSupport\CodexAgentKindTestRegistration.cs" />
+    <Compile Include="..\Shared\TestTiming.cs" Link="TestSupport\TestTiming.cs" />
+    <Compile Include="..\Shared\TestTrace.cs" Link="TestSupport\TestTrace.cs" />
+    <Compile Include="..\Shared\TestTraceOtlp.cs" Link="TestSupport\TestTraceOtlp.cs" />
+    <None Include="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    Herdr/Codex extraction slice 18: the Codex real-vs-fake contract suite (CodexContractTarget) and the real-CLI classes
+    moved from Antiphon.Tests (CodexBootWedgeProbeTests, CodexCommandLengthSessionTests, CodexRealCliStubProxyCanaryTests;
+    namespace Antiphon.Tests.Agents, attributes and gates unchanged). Their gate, runner client and process helpers stay in
+    Antiphon.Tests, which other classes still use, and are linked; none of them opens the database harness.
+    FakeCodex is staged as fakecodex/ beside the assembly.
+  -->
+  <ItemGroup>
+    <Compile Include="..\Antiphon.Tests\Agents\HeadedClaudeGate.cs" Link="Agents\HeadedClaudeGate.cs" />
+    <Compile Include="..\Antiphon.Tests\Agents\HeadedCodexGate.cs" Link="Agents\HeadedCodexGate.cs" />
+    <Compile Include="..\Antiphon.Tests\Agents\RealCliStubGate.cs" Link="Agents\RealCliStubGate.cs" />
+    <Compile Include="..\Antiphon.Tests\Agents\RealCliStubGate.AgentKind.cs" Link="Agents\RealCliStubGate.AgentKind.cs" />
+    <Compile Include="..\Antiphon.Tests\Agents\RealCliStubProcess.cs" Link="Agents\RealCliStubProcess.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\DirectSessionRunnerClient.cs" Link="TestSupport\DirectSessionRunnerClient.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\TestOwnedPtyHost.cs" Link="TestSupport\TestOwnedPtyHost.cs" />
+    <PackageReference Include="System.Management" Version="9.0.21" />
+    <ProjectReference Include="..\Antiphon.FakeCodex\Antiphon.FakeCodex.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.FakeCodex\Antiphon.FakeCodex.csproj" Folder="fakecodex" Glob="**\*" />
+  </ItemGroup>
+
+  <Import Project="../Shared/StagedHelpers.targets" />
+
+  <!-- A Linux build stages FakeCodex's native apphost, as Antiphon.Tests does for fakeclaude and fakegrok. -->
+  <Target Name="CopyOwnedFakeCodexAppHost" AfterTargets="Build" Condition="'$(OS)' != 'Windows_NT'">
+    <MSBuild Projects="$(MSBuildThisFileDirectory)..\Antiphon.FakeCodex\Antiphon.FakeCodex.csproj"
+             Targets="Restore" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true" />
+    <MSBuild Projects="$(MSBuildThisFileDirectory)..\Antiphon.FakeCodex\Antiphon.FakeCodex.csproj"
+             Targets="Build" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true;OutDir=$(TargetDir)fake-native-codex/" />
+    <Copy SourceFiles="$(TargetDir)fake-native-codex/fakecodex"
+          DestinationFiles="$(TargetDir)fakecodex/fakecodex" SkipUnchangedFiles="true" />
+  </Target>
+
+  <ItemGroup>
+    <!-- Real Codex rollouts captured 2026-08-20 (codex-cli 0.147.0); see CodexTranscriptNormalizerTests. -->
+    <Content Include="Fixtures\codex-*.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The Codex startup captures stay beside CodexStartupFixtures, which Antiphon.Agents.Pty.Tests still uses. -->
+    <Content Include="..\Antiphon.Agents.Pty.Tests\Fixtures\CodexStartup\**\*" Link="Fixtures\CodexStartup\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CopyCustodyChild" AfterTargets="Build">
+    <MSBuild Projects="$(MSBuildThisFileDirectory)..\Antiphon.CustodyTestChild\Antiphon.CustodyTestChild.csproj"
+             Targets="GetTargetPath" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="_CustodyChildTargetPath" />
+    </MSBuild>
+    <PropertyGroup>
+      <_CustodyChildOutputDir>@(_CustodyChildTargetPath->'%(RootDir)%(Directory)')</_CustodyChildOutputDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <CustodyChildOutput Include="$(_CustodyChildOutputDir)*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CustodyChildOutput)" DestinationFolder="$(OutDir)custody-child/" />
+  </Target>
+
+  <Import Project="../Shared/OwnedPtyHost.targets" />
+
+</Project>

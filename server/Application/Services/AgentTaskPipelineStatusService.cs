@@ -1,0 +1,915 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.Server.Infrastructure.HostLoad;
+using Microsoft.Extensions.Options;
+using CardRow = Antiphon.Server.Application.Interfaces.AgentTaskPipelineCardRow;
+using SiblingLandRow = Antiphon.Server.Application.Interfaces.AgentTaskPipelineSiblingLandRow;
+using TaskRow = Antiphon.Server.Application.Interfaces.AgentTaskPipelineTaskRow;
+
+namespace Antiphon.Server.Application.Services;
+
+/// <summary>
+/// Read-only fleet pipeline projection (CARD-0304). Assembles DTOs in memory from bounded
+/// no-tracking queries. Does not update rows, generate events, contact Git, or run dispatch.
+/// </summary>
+public sealed class AgentTaskPipelineStatusService
+{
+    internal const string QueueReasonSharedCheckoutLease = "sharedCheckoutLease";
+    /// <summary>
+    /// CARD-0301 / CARD-0215: a same-card Worktree sibling has a pending land
+    /// (<c>AgentTasks.LandRequestedAt</c>). Matches the dispatcher's hold without the Git
+    /// probes. CARD-0331 moved this off LandRequested/Landed/LandRefused event rows onto the column.
+    /// </summary>
+    internal const string QueueReasonSiblingLandInFlight = "siblingLandInFlight";
+    internal const string QueueReasonAwaitingDispatch = "awaitingDispatch";
+    /// <summary>CARD-0305: waiting on its routing pin's <c>NotBefore</c>, not on a checkout.</summary>
+    internal const string QueueReasonRoutingPinNotBefore = "routingPinNotBefore";
+    /// <summary>
+    /// CARD-0031: the fleet is at <see cref="DelegationSettings.MaxConcurrentTasks"/>. Same
+    /// predicate as the dispatcher's active-task count (non-specialist Dispatched/Working). Reported
+    /// only after lease and pin, so a task behind a checkout still names the checkout.
+    /// </summary>
+    internal const string QueueReasonConcurrencyCap = "concurrencyCap";
+    internal const string QueueReasonHostBudget = "hostBudget";
+    /// <summary>CARD-0505. SeparateQueues project parallel cap. Does not mask lease, sibling land, or a dated pin.</summary>
+    internal const string QueueReasonProjectParallelLimit = "projectParallelLimit";
+    /// <summary>CARD-0505. SeparateQueues role parallel cap.</summary>
+    internal const string QueueReasonRoleParallelLimit = "roleParallelLimit";
+    /// <summary>
+    /// CARD-1076 D-6: the latest current-stint Held row is a repository-lease sentence.
+    /// Read from that row. This projection does not contact Git.
+    /// </summary>
+    internal const string QueueReasonRepositoryLease = "repositoryLease";
+    /// <summary>
+    /// CARD-1076 D-6: the latest current-stint Held row is remote preparation.
+    /// CARD-1431: the current stint's dominant class is remote preparation.
+    /// </summary>
+    internal const string QueueReasonRemotePrep = "remotePrep";
+    /// <summary>
+    /// CARD-1431: the current stint's dominant class is same-card base inspection.
+    /// </summary>
+    internal const string QueueReasonSiblingInspection = "siblingInspection";
+    internal const string PlanDeliverablePrefix = "docs/superpowers/plans/";
+
+    private static readonly AgentTaskRole[] VisibleRoles = Enum.GetValues<AgentTaskRole>()
+        .Where(role => !AgentTaskRoles.IsSpecialist(role))
+        .OrderBy(role => (int)role)
+        .ToArray();
+
+    private readonly IAgentTaskPipelineStatusStore _store;
+    private readonly DelegationSettings _settings;
+    private readonly AreaMapLoader _areas;
+    private readonly TimeProvider _time;
+    private readonly HostBudgetService? _budgets;
+    private readonly RemoteWorkspacePreparer? _remotePrep;
+    private readonly DispatchConcurrencySettingsService? _concurrency;
+    private readonly IPhoneHomeRunnerDirectory? _directory;
+    private readonly RunnerDefaultSettingsService? _runnerDefaults;
+    private readonly HostLoadShadowCache? _hostLoad;
+    private readonly HostLoadRunnerKeys _runnerKeys;
+
+    public AgentTaskPipelineStatusService(
+        IAgentTaskPipelineStatusStore store,
+        IOptions<DelegationSettings> settings,
+        AreaMapLoader areas,
+        TimeProvider timeProvider,
+        HostBudgetService? budgets = null,
+        RemoteWorkspacePreparer? remotePrep = null,
+        DispatchConcurrencySettingsService? concurrency = null,
+        IPhoneHomeRunnerDirectory? directory = null,
+        RunnerDefaultSettingsService? runnerDefaults = null, HostLoadShadowCache? hostLoad = null,
+        HostLoadRunnerKeys? runnerKeys = null)
+    {
+        _store = store;
+        _settings = settings.Value;
+        _areas = areas;
+        _time = timeProvider;
+        _budgets = budgets;
+        _remotePrep = remotePrep;
+        _concurrency = concurrency;
+        _directory = directory;
+        _runnerDefaults = runnerDefaults;
+        _hostLoad = hostLoad;
+        _runnerKeys = runnerKeys ?? HostLoadRunnerKeys.Default;
+    }
+
+    public Task<AgentTaskPipelineDto> GetAsync(CancellationToken ct) =>
+        GetAsync(PipelineScope.Fleet, ct);
+
+    public async Task<AgentTaskPipelineDto> GetAsync(PipelineScope scope, CancellationToken ct)
+    {
+        if (scope.Kind == PipelineScopeKind.Project)
+        {
+            var projectId = scope.ProjectId!.Value;
+            if (!await _store.ProjectExistsAsync(projectId, ct))
+            {
+                throw new NotFoundException("Project", projectId);
+            }
+        }
+
+        var asOf = _time.GetUtcNow().UtcDateTime;
+
+        var open = await _store.ListOpenTasksAsync(ct);
+
+        var boundStages = await _store.ListBoundStagesAsync(ct);
+
+        var cardIds = open.Select(t => t.CardId)
+            .Concat(boundStages.Select(t => t.CardId))
+            .Where(id => id is not null)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+
+        var cards = cardIds.Count == 0
+            ? new Dictionary<Guid, CardRow>()
+            : await _store.LoadCardsAsync(cardIds, ct);
+
+        var selection = await _store.SelectBacklogAsync(scope, asOf, ct);
+        var boardIds = cards.Values.Select(c => c.BoardId)
+            .Concat(selection.BoardIds)
+            .Distinct()
+            .ToList();
+        var boardProjects = boardIds.Count == 0
+            ? new Dictionary<Guid, Guid>()
+            : await _store.LoadBoardProjectsAsync(boardIds, ct);
+        var scopedStages = boundStages.Where(task => TaskInScope(scope, task)).ToList();
+        var candidates = selection.Candidates;
+        var held = selection.Held;
+        var investigateBacklog = new AgentTaskPipelineBacklogDto(
+            candidates.Count,
+            candidates.Take(5).Select(c => new AgentTaskPipelineBacklogItemDto(
+                c.Id, c.BoardId, c.Identifier, c.Title,
+                CardRanking.Rank(c.Importance, c.Urgency, c.DueAt, asOf), c.Position)).ToList(),
+            held.Count,
+            held.Count == 0
+                ? null
+                : held.Take(5).Select(c => new AgentTaskPipelineBlockedBacklogItemDto(
+                    c.Id, c.BoardId, c.Identifier, c.Title, selection.OpenBlockers[c.Id])).ToList());
+
+        // CARD-0305, read-only: the pins that the NEXT dispatch in each stage would resolve
+        // through. Expiry is filtered rather than cleared — this projection never writes, so a
+        // NotAfter that has passed is simply not returned here and the lazy clear happens the next
+        // time a create or a dispatch tick reads the row.
+        var activePins = await _store.ListActivePinsAsync(asOf, ct);
+        var stagePins = activePins
+            .Where(p => p.CardId == null)
+            .ToDictionary(p => p.Role);
+        var cardPins = activePins
+            .Where(p => p.CardId != null)
+            .ToDictionary(p => (p.CardId!.Value, p.Role));
+
+        var ready = BuildReady(scopedStages, cards, stagePins, cardPins, asOf);
+
+        var fleetInFlight = open
+            .Where(t => t.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
+            .ToList();
+        var scopedOpen = open.Where(task => TaskInScope(scope, task)).ToList();
+        var inFlightRows = scopedOpen
+            .Where(t => t.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
+            .ToList();
+        var localInFlight = fleetInFlight.Count(t => string.IsNullOrEmpty(t.RunnerId)
+            && !t.CapacityWaitRetained);
+        var limits = _budgets is null
+            ? new Dictionary<string, HostLimit>(StringComparer.Ordinal)
+            : (await _budgets.ListAsync(ct)).ToDictionary(h => h.HostId, StringComparer.Ordinal);
+        var localLimit = limits.GetValueOrDefault("local")?.Effective ?? _settings.MaxConcurrentTasks;
+        var remoteOccupancy = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var host in limits.Keys.Where(id => id != "local"))
+        {
+            var sessions = await _store.CountLiveSessionsAsync(host, ct);
+            var pendingLaunch = await _store.CountPendingLaunchesAsync(host, ct);
+            remoteOccupancy[host] = sessions + pendingLaunch
+                + (_remotePrep?.InFlightCount(host, Guid.Empty) ?? 0);
+        }
+        var lastActivity = await LoadLastActivityAsync(inFlightRows, ct);
+
+        var holders = fleetInFlight
+            .Where(t => SharedWriterLeaseProjection.Participates(t.Workspace, t.Role))
+            .Select(t => SharedWriterLeaseProjection.Holder.From(
+                t.Id, t.Title, t.RepoPath, t.WorkingDirectory, t.Scope, t.Workspace, t.WorktreeBranch,
+                _areas.Load(t.RepoPath)))
+            .ToList();
+
+        var queued = scopedOpen.Where(t => t.Status == AgentTaskStatus.Queued).ToList();
+        var blocked = scopedOpen.Where(t => t.Status == AgentTaskStatus.Blocked).ToList();
+        var siblingLands = await LoadSiblingLandHoldersAsync(queued, ct);
+        var dispatchHolds = await LoadQueuedDispatchHoldsAsync(queued, ct);
+        var (policies, policyScopes) = await ReadPoliciesAsync(scope, open, scopedStages, boardProjects, ct);
+        var parallelHolds = ParallelHolds(policies, open, queued);
+        var taskTitles = open.ToDictionary(task => task.Id, task => task.Title);
+
+        var stages = new List<AgentTaskPipelineStageDto>(VisibleRoles.Length);
+        foreach (var role in VisibleRoles)
+        {
+            var (recommended, atLimitBound) = StageLimit(policies, scope, role);
+            var roleInFlight = inFlightRows
+                .Where(t => t.Role == role)
+                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id)
+                .Select(t => ToInFlight(t, cards, lastActivity))
+                .ToList();
+            var roleQueued = queued
+                .Where(t => t.Role == role)
+                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id)
+                .Select(t => ToQueued(t, cards, holders, stagePins, cardPins, asOf,
+                    localInFlight, localLimit, limits, remoteOccupancy, siblingLands, dispatchHolds,
+                    parallelHolds, taskTitles))
+                .ToList();
+            var roleBlocked = blocked
+                .Where(t => t.Role == role)
+                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id)
+                .Select(t => ToBlocked(t, cards))
+                .ToList();
+            var roleReady = ready.TryGetValue(role, out var rows) ? rows : [];
+
+            stages.Add(new AgentTaskPipelineStageDto(
+                role,
+                recommended,
+                roleInFlight.Count,
+                atLimitBound is int limit && roleInFlight.Count >= limit,
+                roleInFlight,
+                roleQueued,
+                roleBlocked,
+                roleReady,
+                stagePins.TryGetValue(role, out var stagePin)
+                    ? RoutingPinService.ToRef(stagePin, null)
+                    : null));
+        }
+
+        IReadOnlyList<SessionRunnerCatalogueEntryDto> runners = _directory is null
+            ? []
+            : await SessionRunnerCatalogue.ListAsync(_directory, _store.Catalogue, _settings, _remotePrep, ct);
+        var defaults = _runnerDefaults is null
+            ? null
+            : await _runnerDefaults.ReadAsync(ct);
+
+        return new AgentTaskPipelineDto(
+            asOf,
+            RecommendationsAreAdvisory: true,
+            localLimit,
+            localInFlight,
+            stages,
+            investigateBacklog)
+        {
+            Hosts = limits.Values.OrderBy(h => h.HostId, StringComparer.Ordinal)
+                .Select(h => new HostLimitSummaryDto(h.HostId,
+                    h.HostId == "local" ? localInFlight : remoteOccupancy.GetValueOrDefault(h.HostId),
+                    h.Effective, h.Configured, h.Declared, h.Source)
+                { Scope = "fleet", Load = _hostLoad?.Get(_runnerKeys.Canonical(h.HostId)) }).ToArray(),
+            TaskScope = scope.Kind switch
+            {
+                PipelineScopeKind.Project => "project",
+                PipelineScopeKind.NullBucket => "null",
+                _ => "fleet",
+            },
+            HostSummaryScope = "fleet",
+            ConcurrencyScopes = ProjectScopes(policies, policyScopes, open),
+            Runners = runners.Select(r => r with { Load = _hostLoad?.Get(_runnerKeys.Canonical(r.RunnerId)) }).ToArray(),
+            RunnerDefaults = defaults,
+        };
+    }
+
+    public static PipelineScope ParseScope(string? projectId, string? unscoped)
+    {
+        var hasProject = !string.IsNullOrWhiteSpace(projectId);
+        var hasUnscoped = unscoped is not null;
+        if (hasProject && hasUnscoped)
+            throw new ValidationException("projectId", "projectId and unscoped are mutually exclusive.");
+        if (hasUnscoped && !string.Equals(unscoped, "true", StringComparison.OrdinalIgnoreCase))
+            throw new ValidationException("unscoped", "unscoped must be true.");
+        if (!hasProject)
+            return hasUnscoped ? new PipelineScope(PipelineScopeKind.NullBucket, null) : PipelineScope.Fleet;
+        if (!Guid.TryParse(projectId, out var id))
+            throw new ValidationException("projectId", "projectId must be a GUID.");
+        return new PipelineScope(PipelineScopeKind.Project, id);
+    }
+
+    private static bool TaskInScope(PipelineScope scope, TaskRow task) =>
+        scope.Kind switch
+        {
+            PipelineScopeKind.Fleet => true,
+            PipelineScopeKind.Project => task.ProjectId == scope.ProjectId,
+            _ => task.ProjectId is null,
+        };
+
+    private async Task<(CoherentPolicies? Policies, IReadOnlyList<Guid?> Scopes)> ReadPoliciesAsync(
+        PipelineScope scope,
+        List<TaskRow> open,
+        List<TaskRow> scopedStages,
+        IReadOnlyDictionary<Guid, Guid> boardProjects,
+        CancellationToken ct)
+    {
+        var scopes = new List<Guid?>();
+        if (scope.Kind == PipelineScopeKind.Project)
+        {
+            scopes.Add(scope.ProjectId);
+        }
+        else if (scope.Kind == PipelineScopeKind.NullBucket)
+        {
+            scopes.Add(null);
+        }
+        else
+        {
+            scopes.Add(null);
+            foreach (var id in open.Select(task => task.ProjectId)
+                .Concat(scopedStages.Select(task => task.ProjectId))
+                .Concat(boardProjects.Values.Select(id => (Guid?)id)))
+            {
+                if (id is Guid project && !scopes.Contains(project))
+                    scopes.Add(project);
+            }
+        }
+
+        if (_concurrency is null)
+            return (null, scopes);
+        return (await _concurrency.ReadCoherentAsync(scopes, ct), scopes);
+    }
+
+    private (int? Recommended, int? AtLimitBound) StageLimit(
+        CoherentPolicies? policies, PipelineScope scope, AgentTaskRole role)
+    {
+        if (policies is null)
+        {
+            var recommended = _settings.RecommendedInFlightFor(role);
+            return (recommended, recommended);
+        }
+
+        var policy = scope.Kind == PipelineScopeKind.Project
+            ? policies.For(scope.ProjectId)
+            : policies.Global;
+        var resolved = policy.Role(role);
+        var bound = scope.Kind == PipelineScopeKind.Project
+            ? policy.CombinedParallel(role)
+            : resolved.MaxParallel;
+        return (resolved.MaxParallel, bound);
+    }
+
+    private static Dictionary<Guid, DispatchDecision> ParallelHolds(
+        CoherentPolicies? policies, List<TaskRow> open, List<TaskRow> queued)
+    {
+        var holds = new Dictionary<Guid, DispatchDecision>();
+        if (policies is null || queued.Count == 0)
+            return holds;
+        var rows = open.Select(task => new TaskPopulationRow(
+            task.Id, task.ProjectId, task.Role, task.Status, task.CreatedAt,
+            task.CapacityWaitRetained, task.Title)).ToList();
+        foreach (var task in queued)
+        {
+            if (AgentTaskRoles.IsSpecialist(task.Role))
+                continue;
+            var policy = policies.For(task.ProjectId);
+            var population = DispatchConcurrencyPolicy.Count(rows, task.ProjectId);
+            var decision = DispatchConcurrencyPolicy.DecideDispatch(policy, population, task.Role);
+            if (!decision.Admit)
+                holds[task.Id] = decision;
+        }
+
+        return holds;
+    }
+
+    private static IReadOnlyList<AgentTaskPipelineConcurrencyScopeDto> ProjectScopes(
+        CoherentPolicies? policies, IReadOnlyList<Guid?> scopes, List<TaskRow> open)
+    {
+        if (policies is null)
+            return [];
+        var rows = open.Select(task => new TaskPopulationRow(
+            task.Id, task.ProjectId, task.Role, task.Status, task.CreatedAt,
+            task.CapacityWaitRetained, task.Title)).ToList();
+        var result = new List<AgentTaskPipelineConcurrencyScopeDto>(scopes.Count);
+        foreach (var id in scopes)
+        {
+            var policy = id is null ? policies.Global : policies.For(id);
+            result.Add(new AgentTaskPipelineConcurrencyScopeDto(
+                id,
+                id is null,
+                DispatchConcurrencySettingsService.ToEffective(policy),
+                DispatchConcurrencySettingsService.ToOccupancy(
+                    policy, DispatchConcurrencyPolicy.Count(rows, id))));
+        }
+
+        return result;
+    }
+
+    internal static bool IsVerifiedPlanDeliverable(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        var normalized = path.Replace('\\', '/').Trim();
+        if (!normalized.StartsWith(PlanDeliverablePrefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!normalized.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var name = normalized[PlanDeliverablePrefix.Length..^3];
+        return name.Length > 0 && !normalized.Contains("..", StringComparison.Ordinal);
+    }
+
+    internal static bool CodeConsumesReadiness(TaskRow code, DateTime planCompletedAt) =>
+        RoleConsumesReadiness(code, planCompletedAt);
+
+    internal static bool RoleConsumesReadiness(TaskRow task, DateTime sourceCompletedAt)
+    {
+        if (task.Status is AgentTaskStatus.Queued or AgentTaskStatus.Dispatched
+            or AgentTaskStatus.Working or AgentTaskStatus.Blocked)
+        {
+            return true;
+        }
+
+        return task.CreatedAt > sourceCompletedAt && task.DispatchedAt is not null;
+    }
+
+    /// <summary>
+    /// CARD-0146 S4 / D7: a settled Succeeded stage-role task whose <c>NextStage</c> is a
+    /// pipeline stage X, whose card has no open or newer task in role X, and whose card is not
+    /// terminal / NeedsDecision / archived, is a ready row under X. A Plan with
+    /// <c>NextStage == null</c> and a verified plan-doc deliverable still yields the legacy
+    /// Code row. <c>land</c> / <c>decide</c> / <c>none</c> produce none.
+    /// </summary>
+    private Dictionary<AgentTaskRole, List<AgentTaskPipelineReadyDto>> BuildReady(
+        List<TaskRow> boundStages,
+        Dictionary<Guid, CardRow> cards,
+        Dictionary<AgentTaskRole, RoutingPin> stagePins,
+        Dictionary<(Guid CardId, AgentTaskRole Role), RoutingPin> cardPins,
+        DateTime asOf)
+    {
+        var ready = new List<(AgentTaskRole Target, AgentTaskPipelineReadyDto Row)>();
+        foreach (var group in boundStages
+            .Where(t => t.CardId is not null)
+            .GroupBy(t => t.CardId!.Value))
+        {
+            if (!cards.TryGetValue(group.Key, out var card))
+                continue;
+            if (card.ArchivedAt is not null)
+                continue;
+            if (card.Status is CardStatus.Done or CardStatus.Canceled or CardStatus.NeedsDecision)
+                continue;
+
+            var tasks = group.ToList();
+            var sources = new List<(TaskRow Source, AgentTaskRole Target)>();
+            foreach (var task in tasks)
+            {
+                if (task.Status != AgentTaskStatus.Succeeded || task.CompletedAt is null)
+                    continue;
+
+                if (task.NextStage is { } kind
+                    && PipelineHandoff.TryToStageRole(kind, out var target))
+                {
+                    sources.Add((task, target));
+                }
+                else if (task.NextStage is null
+                    && task.Role == AgentTaskRole.Plan
+                    && IsVerifiedPlanDeliverable(task.DeliverablePath))
+                {
+                    sources.Add((task, AgentTaskRole.Code));
+                }
+            }
+
+            foreach (var byTarget in sources.GroupBy(s => s.Target))
+            {
+                var picked = byTarget
+                    .OrderByDescending(s => s.Source.CompletedAt)
+                    .ThenByDescending(s => s.Source.Id)
+                    .First();
+                if (tasks.Any(t => t.Role == byTarget.Key
+                    && RoleConsumesReadiness(t, picked.Source.CompletedAt!.Value)))
+                {
+                    continue;
+                }
+
+                var pin = EffectivePin(card.Id, byTarget.Key, stagePins, cardPins);
+                ready.Add((byTarget.Key, new AgentTaskPipelineReadyDto(
+                    new AgentTaskPipelineCardRefDto(card.Id, card.Identifier, card.Title),
+                    picked.Source.Id,
+                    DelegationReportFormatter.Short(picked.Source.Id),
+                    picked.Source.CompletedAt!.Value,
+                    picked.Source.DeliverablePath ?? "",
+                    picked.Source.DeliverableRef,
+                    picked.Source.Role,
+                    picked.Source.NextHandoff,
+                    pin is null ? null : RoutingPinService.ToRef(pin, card.Identifier),
+                    CardRanking.Rank(card.Importance, card.Urgency, card.DueAt, asOf))));
+            }
+        }
+
+        return ready
+            .GroupBy(r => r.Target)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(x => x.Row)
+                    .OrderBy(r =>
+                    {
+                        var card = cards[r.Card.Id];
+                        return CardRanking.OrderKey(card.Importance, card.Urgency,
+                            card.DueAt, card.Position, card.CreatedAt, asOf);
+                    })
+                    .ThenBy(r => r.ReadySince)
+                    .ThenBy(r => cards[r.Card.Id].BoardId)
+                    .ThenBy(r => r.Card.Id)
+                    .ToList());
+    }
+
+    /// <summary>
+    /// The pin a dispatch of this card+role would resolve through: the card's own pin outranks the
+    /// stage-wide one AS A WHOLE ROW, exactly as <see cref="RoutingPinService.ResolveAsync"/> does.
+    /// </summary>
+    private static RoutingPin? EffectivePin(
+        Guid? cardId,
+        AgentTaskRole role,
+        Dictionary<AgentTaskRole, RoutingPin> stagePins,
+        Dictionary<(Guid CardId, AgentTaskRole Role), RoutingPin> cardPins)
+    {
+        if (AgentTaskRoles.IsSpecialist(role))
+            return null;
+        if (cardId is Guid id && cardPins.TryGetValue((id, role), out var cardPin))
+            return cardPin;
+        return stagePins.TryGetValue(role, out var stagePin) ? stagePin : null;
+    }
+
+    private AgentTaskPipelineQueuedDto ToQueued(
+        TaskRow task,
+        Dictionary<Guid, CardRow> cards,
+        List<SharedWriterLeaseProjection.Holder> holders,
+        Dictionary<AgentTaskRole, RoutingPin> stagePins,
+        Dictionary<(Guid CardId, AgentTaskRole Role), RoutingPin> cardPins,
+        DateTime asOf,
+        int inFlightAgainstCap,
+        int localLimit,
+        IReadOnlyDictionary<string, HostLimit> limits,
+        IReadOnlyDictionary<string, int> remoteOccupancy,
+        Dictionary<Guid, SiblingLandRow> siblingLands,
+        QueuedDispatchHolds dispatchHolds,
+        IReadOnlyDictionary<Guid, DispatchDecision> parallelHolds,
+        IReadOnlyDictionary<Guid, string> taskTitles)
+    {
+        IReadOnlyList<AgentTaskPipelineHolderDto> heldBy = [];
+        var queueReason = QueueReasonAwaitingDispatch;
+        if (SharedWriterLeaseProjection.Participates(task.Workspace, task.Role))
+        {
+            var serialising = SharedWriterLeaseProjection.SerialisingHolders(
+                holders,
+                ScopeResolver.KeyFor(task.RepoPath, task.WorkingDirectory),
+                task.Workspace,
+                ScopeResolver.Resolve(task.Scope, _areas.Load(task.RepoPath)),
+                _settings.SerialiseSharedWriters);
+            if (serialising.Count > 0)
+            {
+                queueReason = QueueReasonSharedCheckoutLease;
+                heldBy = serialising
+                    .Select(o => new AgentTaskPipelineHolderDto(
+                        o.Holder.TaskId,
+                        DelegationReportFormatter.Short(o.Holder.TaskId),
+                        o.Holder.Title))
+                    .ToList();
+            }
+        }
+
+        // CARD-0301 / CARD-0146 S4: shared checkout → sibling land → pin → repository lease →
+        // remote prep → host budget / concurrency cap. The dispatcher holds a
+        // card-bound Worktree task (any IsStage pair, and helpers for the same git reason)
+        // while a same-card sibling's LandRequestedAt is set (CARD-0331); name that hold here
+        // without the Git probes the dispatcher adds.
+        if (queueReason == QueueReasonAwaitingDispatch
+            && task.CardId is Guid cardId
+            && task.Workspace == WorkspaceMode.Worktree
+            && siblingLands.TryGetValue(cardId, out var sibling)
+            && sibling.Id != task.Id)
+        {
+            queueReason = QueueReasonSiblingLandInFlight;
+            heldBy = [new AgentTaskPipelineHolderDto(
+                sibling.Id,
+                DelegationReportFormatter.Short(sibling.Id),
+                sibling.Title)];
+        }
+
+        // CARD-0305: the same precedence the dispatcher applies — the lease is checked first, so a
+        // task waiting on BOTH reports the checkout it is behind, not the date it is before.
+        if (queueReason == QueueReasonAwaitingDispatch
+            && EffectivePin(task.CardId, task.Role, stagePins, cardPins) is { NotBefore: { } notBefore }
+            && notBefore > asOf)
+        {
+            queueReason = QueueReasonRoutingPinNotBefore;
+        }
+
+        // CARD-1076 D-6. The pipeline admits a Held row only when its timestamp is strictly
+        // greater than the last Dispatched timestamp. The dispatcher's dedupe additionally
+        // breaks an exact timestamp tie by event id (Guid.CompareTo). The two differ only for
+        // a Held row whose timestamp equals the Dispatched timestamp: such a row can be
+        // retained by the dedupe yet omitted from this queue reason and the ledger. No Git.
+        // A live shared-checkout holder, a sibling land, and a dated pin already outrank this row.
+        // CARD-1431: the held-row reason is the stint's dominant class, not the latest sentence.
+        // A prepared workspace (ReadyHold, including the in-flight sentence rewritten once the
+        // path is saved) stays awaitingDispatch even when earlier prep time dominates.
+        if (queueReason == QueueReasonAwaitingDispatch
+            && dispatchHolds.CurrentStintHeld.TryGetValue(task.Id, out var heldDetail)
+            && dispatchHolds.CurrentStintRows.TryGetValue(task.Id, out var heldRows))
+        {
+            var current = RemoteWorkspaceReadiness.CurrentDetail(task.Status, task.RemoteWorktreePath, heldDetail);
+            if (current != RemoteWorkspaceReadiness.ReadyHold)
+            {
+                switch (DispatchHoldLedger.FromRows(heldRows, DateTime.MinValue, asOf).Dominant)
+                {
+                    case DispatchHoldClass.Lease:
+                        queueReason = QueueReasonRepositoryLease;
+                        var leaseDetail = heldRows.Last(row =>
+                            DispatchHoldDetails.ClassOf(row.Detail) == DispatchHoldClass.Lease).Detail;
+                        heldBy = LeaseHolders(task, leaseDetail, dispatchHolds);
+                        break;
+                    case DispatchHoldClass.RemotePrep:
+                        queueReason = QueueReasonRemotePrep;
+                        // CARD-1100: heldBy is the BehindTaskId captured with the title lookup.
+                        // A later Progress read can name a different gate holder and leave the title empty.
+                        // BehindTaskId is read from the preparer's Progress at read time (CARD-1093).
+                        // While this task waits for its push turn, BehindTaskId names the task currently holding the gate.
+                        dispatchHolds.RemotePrepBehind.TryGetValue(task.Id, out var prepBehind);
+                        heldBy = OneHolder(prepBehind, dispatchHolds.Titles);
+                        break;
+                    case DispatchHoldClass.SiblingInspection:
+                        queueReason = QueueReasonSiblingInspection;
+                        break;
+                }
+            }
+        }
+
+        // CARD-0505. Lease, sibling land, a dated pin, repository lease and remote prep
+        // already named above keep their reasons. A SeparateQueues parallel refusal is next.
+        if (queueReason == QueueReasonAwaitingDispatch
+            && parallelHolds.TryGetValue(task.Id, out var parallel))
+        {
+            queueReason = parallel.Axis == DispatchConcurrencyPolicy.AxisRole
+                ? QueueReasonRoleParallelLimit
+                : QueueReasonProjectParallelLimit;
+            heldBy = parallel.ListedOccupantIds
+                .Select(id => new AgentTaskPipelineHolderDto(
+                    id,
+                    DelegationReportFormatter.Short(id),
+                    taskTitles.TryGetValue(id, out var title) ? title : ""))
+                .ToList();
+        }
+
+        // Host budget and the local concurrency cap are last. The dispatcher checks the cap
+        // first and continues, but a task that is also behind a checkout still reports the checkout.
+        if (queueReason == QueueReasonAwaitingDispatch
+            && task.RunnerId is { Length: > 0 } runnerId
+            && limits.GetValueOrDefault(runnerId)?.Effective is int runnerLimit
+            && remoteOccupancy.GetValueOrDefault(runnerId) >= runnerLimit)
+        {
+            queueReason = QueueReasonHostBudget;
+        }
+        else if (queueReason == QueueReasonAwaitingDispatch
+            && string.IsNullOrEmpty(task.RunnerId)
+            && inFlightAgainstCap >= localLimit)
+        {
+            queueReason = QueueReasonConcurrencyCap;
+        }
+
+        return new AgentTaskPipelineQueuedDto(
+            task.Id,
+            DelegationReportFormatter.Short(task.Id),
+            task.Title,
+            CardRef(task.CardId, cards),
+            task.CreatedAt,
+            queueReason,
+            heldBy,
+            task.AgentKind,
+            task.ModelLevel,
+            task.Workspace);
+    }
+
+    private static IReadOnlyList<AgentTaskPipelineHolderDto> LeaseHolders(
+        TaskRow task, string heldDetail, QueuedDispatchHolds holds)
+    {
+        var owner = DispatchHoldDetails.LeaseOwnerTaskId(DispatchHoldDetails.Reason(heldDetail));
+        if (owner is Guid ownerId)
+            return OneHolder(ownerId, holds.Titles);
+        var key = ScopeResolver.KeyFor(task.RepoPath, task.WorkingDirectory);
+        return holds.RunningLands.TryGetValue(key, out var land)
+            ? OneHolder(land.TaskId, holds.Titles)
+            : [];
+    }
+
+    private static IReadOnlyList<AgentTaskPipelineHolderDto> OneHolder(
+        Guid? id, IReadOnlyDictionary<Guid, string> titles)
+    {
+        if (id is not Guid holder)
+            return [];
+        titles.TryGetValue(holder, out var title);
+        return [new AgentTaskPipelineHolderDto(
+            holder, DelegationReportFormatter.Short(holder), title ?? "")];
+    }
+
+    private static AgentTaskPipelineInFlightDto ToInFlight(
+        TaskRow task,
+        Dictionary<Guid, CardRow> cards,
+        Dictionary<Guid, DateTime> lastActivity)
+    {
+        var dispatchedAt = task.DispatchedAt;
+        var activity = dispatchedAt ?? task.CreatedAt;
+        if (task.AgentSessionId is Guid sessionId
+            && lastActivity.TryGetValue(sessionId, out var last)
+            && (dispatchedAt is null || last > dispatchedAt))
+        {
+            activity = last;
+        }
+
+        return new AgentTaskPipelineInFlightDto(
+            task.Id,
+            DelegationReportFormatter.Short(task.Id),
+            task.Title,
+            task.Status,
+            CardRef(task.CardId, cards),
+            task.AgentName,
+            dispatchedAt,
+            activity,
+            task.AgentKind,
+            task.ModelLevel,
+            task.Workspace);
+    }
+
+    private static AgentTaskPipelineBlockedDto ToBlocked(
+        TaskRow task, Dictionary<Guid, CardRow> cards) =>
+        new(
+            task.Id,
+            DelegationReportFormatter.Short(task.Id),
+            task.Title,
+            CardRef(task.CardId, cards),
+            task.CreatedAt,
+            task.AgentKind,
+            task.ModelLevel,
+            RoutingExhausted: (task.Complexity is not null || task.RoutingPinId is not null)
+                && task.FailureReason is not null
+                && task.FailureReason.StartsWith(
+                    ComplexityRoutingService.RoutingExhaustedPrefix, StringComparison.Ordinal));
+
+    private static AgentTaskPipelineCardRefDto? CardRef(
+        Guid? cardId, Dictionary<Guid, CardRow> cards) =>
+        cardId is Guid id && cards.TryGetValue(id, out var card)
+            ? new AgentTaskPipelineCardRefDto(card.Id, card.Identifier, card.Title)
+            : null;
+
+    /// <summary>
+    /// CARD-1076 D-6. One Held/Dispatched query for the current stint, one running-land query,
+    /// and one title lookup. The pipeline admits a Held row only when its timestamp is strictly
+    /// greater than the last Dispatched timestamp. The dispatcher's dedupe
+    /// (<c>LoadQueuedHoldIndexAsync</c>) additionally breaks an exact timestamp tie by event id
+    /// (<see cref="Guid.CompareTo(Guid)"/>). The two differ only for a Held row whose timestamp
+    /// equals the Dispatched timestamp: such a row can be retained by the dedupe yet omitted
+    /// from the pipeline queue reason and the ledger (<c>DispatchHoldLedger.FromRows</c>).
+    /// </summary>
+    private async Task<QueuedDispatchHolds> LoadQueuedDispatchHoldsAsync(
+        List<TaskRow> queued, CancellationToken ct)
+    {
+        if (queued.Count == 0)
+            return QueuedDispatchHolds.Empty;
+
+        var ids = queued.Select(t => t.Id).ToList();
+        var rows = await _store.ListHoldEventsAsync(ids, ct);
+
+        var currentHeld = new Dictionary<Guid, string>();
+        var currentRows = new Dictionary<Guid, List<(DateTime At, string Detail)>>();
+        foreach (var group in rows.GroupBy(e => e.AgentTaskId))
+        {
+            var floor = DateTime.MinValue;
+            foreach (var row in group)
+            {
+                if (row.Type == AgentTaskEventType.Dispatched && row.At > floor)
+                    floor = row.At;
+            }
+
+            var held = group
+                .Where(e => e.Type == AgentTaskEventType.Held && e.At > floor && e.Detail != null)
+                .OrderBy(e => e.At)
+                .ThenBy(e => e.Id)
+                .ToList();
+            if (held.Count == 0)
+                continue;
+            currentRows[group.Key] = held.Select(e => (e.At, e.Detail!)).ToList();
+            currentHeld[group.Key] = held[^1].Detail!;
+        }
+
+        var landRows = await _store.ListRunningLandsAsync(ct);
+        var runningLands = landRows
+            .Select(r => new RunningLandHolder(r.Id, r.RepoPath, r.WorkingDirectory, r.StartedAt))
+            .GroupBy(r => ScopeResolver.KeyFor(r.RepoPath, r.WorkingDirectory), StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(r => r.StartedAt ?? DateTime.MaxValue).ThenBy(r => r.TaskId).First(),
+                StringComparer.Ordinal);
+
+        var holderIds = new List<Guid>();
+        var prepBehind = new Dictionary<Guid, Guid?>();
+        foreach (var task in queued)
+        {
+            if (!currentRows.TryGetValue(task.Id, out var heldRows))
+                continue;
+            foreach (var row in heldRows)
+            {
+                switch (DispatchHoldDetails.ClassOf(row.Detail))
+                {
+                    case DispatchHoldClass.Lease:
+                        var owner = DispatchHoldDetails.LeaseOwnerTaskId(DispatchHoldDetails.Reason(row.Detail));
+                        if (owner is Guid ownerId)
+                            holderIds.Add(ownerId);
+                        else if (runningLands.TryGetValue(
+                            ScopeResolver.KeyFor(task.RepoPath, task.WorkingDirectory), out var land))
+                            holderIds.Add(land.TaskId);
+                        break;
+                    case DispatchHoldClass.RemotePrep:
+                        var behind = _remotePrep?.Progress(task.Id)?.BehindTaskId;
+                        prepBehind[task.Id] = behind;
+                        if (behind is Guid behindId)
+                            holderIds.Add(behindId);
+                        break;
+                }
+            }
+        }
+
+        var distinct = holderIds.Distinct().ToList();
+        var titles = distinct.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await _store.LoadTitlesAsync(distinct, ct);
+
+        return new QueuedDispatchHolds(currentHeld, currentRows, runningLands, titles, prepBehind);
+    }
+
+    /// <summary>
+    /// CARD-0331: pending lands are <c>LandRequestedAt != null</c> on Succeeded/Blocked Worktree
+    /// siblings — the same column the dispatcher reads. One query keyed by the queued rows' card
+    /// ids; never contacts Git.
+    /// </summary>
+    private async Task<Dictionary<Guid, SiblingLandRow>> LoadSiblingLandHoldersAsync(
+        List<TaskRow> queued, CancellationToken ct)
+    {
+        var cardIds = queued
+            .Where(t => t.CardId is not null && t.Workspace == WorkspaceMode.Worktree)
+            .Select(t => t.CardId!.Value)
+            .Distinct()
+            .ToList();
+        if (cardIds.Count == 0)
+            return [];
+
+        var rows = await _store.ListSiblingLandsAsync(cardIds, ct);
+
+        return rows
+            .GroupBy(r => r.CardId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(r => r.LandRequestedAt).ThenBy(r => r.Id).First());
+    }
+
+    private async Task<Dictionary<Guid, DateTime>> LoadLastActivityAsync(
+        List<TaskRow> inFlight, CancellationToken ct)
+    {
+        var sessionIds = inFlight
+            .Where(t => t.AgentSessionId is not null)
+            .Select(t => t.AgentSessionId!.Value)
+            .Distinct()
+            .ToList();
+        if (sessionIds.Count == 0)
+            return [];
+
+        var dispatchBySession = inFlight
+            .Where(t => t.AgentSessionId is not null && t.DispatchedAt is not null)
+            .GroupBy(t => t.AgentSessionId!.Value)
+            .ToDictionary(g => g.Key, g => g.Min(t => t.DispatchedAt));
+
+        var rows = await _store.ListActivityAsync(sessionIds, ct);
+
+        var result = new Dictionary<Guid, DateTime>();
+        foreach (var group in rows.GroupBy(r => r.AgentSessionId))
+        {
+            dispatchBySession.TryGetValue(group.Key, out var dispatchedAt);
+            var last = group
+                .Select(r => r.Timestamp ?? r.CreatedAt)
+                .Where(at => dispatchedAt is null || at > dispatchedAt)
+                .DefaultIfEmpty()
+                .Max();
+            if (last != default)
+                result[group.Key] = last;
+        }
+
+        return result;
+    }
+
+    private sealed record RunningLandHolder(
+        Guid TaskId, string? RepoPath, string WorkingDirectory, DateTime? StartedAt);
+
+    private sealed record QueuedDispatchHolds(
+        Dictionary<Guid, string> CurrentStintHeld,
+        Dictionary<Guid, List<(DateTime At, string Detail)>> CurrentStintRows,
+        Dictionary<string, RunningLandHolder> RunningLands,
+        Dictionary<Guid, string> Titles,
+        Dictionary<Guid, Guid?> RemotePrepBehind)
+    {
+        public static QueuedDispatchHolds Empty { get; } = new(
+            new Dictionary<Guid, string>(),
+            new Dictionary<Guid, List<(DateTime At, string Detail)>>(),
+            new Dictionary<string, RunningLandHolder>(StringComparer.Ordinal),
+            new Dictionary<Guid, string>(),
+            new Dictionary<Guid, Guid?>());
+    }
+}

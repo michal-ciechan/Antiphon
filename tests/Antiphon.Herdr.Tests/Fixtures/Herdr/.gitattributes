@@ -1,0 +1,2 @@
+*.schema.json binary
+releases.json text eol=lf

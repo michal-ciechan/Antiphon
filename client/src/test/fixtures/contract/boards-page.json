@@ -1,0 +1,18 @@
+[
+  {
+    "id": "00000000-0000-0000-0240-000000000007",
+    "projectId": "00000000-0000-0000-0240-000000000008",
+    "projectName": "payments-api (page stories)",
+    "name": "Payments (page stories)",
+    "description": "",
+    "trackerKind": "Internal",
+    "maxConcurrentSessions": 1,
+    "cardCount": 4,
+    "createdAt": "2026-02-03T09:00:00Z",
+    "updatedAt": "2026-02-03T09:00:00Z",
+    "archivedAt": null,
+    "archivedReason": null,
+    "archivedBy": null,
+    "syncCardFiles": false
+  }
+]

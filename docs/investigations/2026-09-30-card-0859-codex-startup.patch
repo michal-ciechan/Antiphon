@@ -1,0 +1,188 @@
+diff --git a/src/Antiphon.Agents.Pty/CodexStartupReadiness.cs b/src/Antiphon.Agents.Pty/CodexStartupReadiness.cs
+index 64e6a63a..b44b96b0 100644
+--- a/src/Antiphon.Agents.Pty/CodexStartupReadiness.cs
++++ b/src/Antiphon.Agents.Pty/CodexStartupReadiness.cs
+@@ -87,7 +87,9 @@ public static class CodexStartupScreen
+         if (!HasCodexBanner(lines))
+             return CodexStartupObservation.NotReady(CodexStartupReason.Unknown, mcpVisible: mcpVisible);
+ 
+-        if (!TryReadSelectedModel(lines, out var modelValue, out var loading))
++        var hasModelRow = TryReadSelectedModel(lines, out var modelValue, out var loading,
++            out var modelRowSeen);
++        if (!hasModelRow && modelRowSeen)
+             return CodexStartupObservation.NotReady(CodexStartupReason.Unknown, mcpVisible: mcpVisible);
+         if (loading)
+             return CodexStartupObservation.NotReady(CodexStartupReason.Loading, mcpVisible: mcpVisible);
+@@ -100,6 +102,8 @@ public static class CodexStartupScreen
+ 
+         if (!IsModelEffortCwdFooter(footer))
+             return CodexStartupObservation.NotReady(CodexStartupReason.Unknown, mcpVisible: mcpVisible);
++        if (!hasModelRow && !TryReadFooterOnlyModel(footer, out modelValue))
++            return CodexStartupObservation.NotReady(CodexStartupReason.Unknown, mcpVisible: mcpVisible);
+ 
+         var region = NormalizeRegion(modelValue, composerLine, footer);
+         return CodexStartupObservation.Ready(region, mcpVisible);
+@@ -133,16 +137,19 @@ public static class CodexStartupScreen
+         return false;
+     }
+ 
+-    private static bool TryReadSelectedModel(string[] lines, out string modelValue, out bool loading)
++    private static bool TryReadSelectedModel(
++        string[] lines, out string modelValue, out bool loading, out bool modelRowSeen)
+     {
+         modelValue = "";
+         loading = false;
++        modelRowSeen = false;
+         foreach (var line in lines)
+         {
+             var stripped = StripBox(line);
+             var idx = stripped.IndexOf("model:", StringComparison.OrdinalIgnoreCase);
+             if (idx < 0)
+                 continue;
++            modelRowSeen = true;
+ 
+             var rest = stripped[(idx + "model:".Length)..].Trim();
+             var cut = rest.IndexOf("/model", StringComparison.OrdinalIgnoreCase);
+@@ -165,6 +172,31 @@ public static class CodexStartupScreen
+         return false;
+     }
+ 
++    // Codex 0.158.0 can omit the old model: row entirely. Its current ready screen instead
++    // names the selected model and effort in the footer beneath the empty composer.
++    // This is a fallback only when no model: row was drawn; an empty/loading row is not repaired
++    // by borrowing the footer.
++    private static bool TryReadFooterOnlyModel(string footer, out string modelValue)
++    {
++        modelValue = "";
++        var dot = footer.IndexOf('·');
++        if (dot <= 0)
++            return false;
++
++        var parts = footer[..dot].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
++        if (parts.Length != 2 || !parts[0].StartsWith("GPT-", StringComparison.OrdinalIgnoreCase))
++            return false;
++        if (parts[1] is not ("low" or "medium" or "high" or "xhigh" or "max" or "ultra" or "default"))
++            return false;
++
++        var cwd = footer[(dot + 1)..].Trim();
++        if (!(cwd.StartsWith('~') || cwd.StartsWith('/') || cwd.Contains('\\')))
++            return false;
++
++        modelValue = parts[0] + " " + parts[1];
++        return true;
++    }
++
+     private static bool IsLoadingModel(string value)
+     {
+         if (value.Equals("loading", StringComparison.OrdinalIgnoreCase))
+@@ -268,6 +300,7 @@ public static class CodexStartupScreen
+ 
+     private static bool ContainsSandboxOrInputDisabled(string text) =>
+         text.Contains("sandbox setup", StringComparison.OrdinalIgnoreCase)
++        || text.Contains("Set up the Codex agent sandbox", StringComparison.OrdinalIgnoreCase)
+         || text.Contains("input disabled", StringComparison.OrdinalIgnoreCase)
+         || text.Contains("input is disabled", StringComparison.OrdinalIgnoreCase);
+ 
+diff --git a/tests/Antiphon.Agents.Pty.Tests/CodexStartupFixtures.cs b/tests/Antiphon.Agents.Pty.Tests/CodexStartupFixtures.cs
+index b7b6908b..fa17b8dd 100644
+--- a/tests/Antiphon.Agents.Pty.Tests/CodexStartupFixtures.cs
++++ b/tests/Antiphon.Agents.Pty.Tests/CodexStartupFixtures.cs
+@@ -29,6 +29,11 @@ public static class CodexStartupFixtures
+     public static string V0156UpdateModal => File.ReadAllText(Path.Combine(DirectoryPath, "v0156-update-modal.txt"));
+     public static string V0158UpdateModal => File.ReadAllText(Path.Combine(DirectoryPath, "v0158-update-modal.txt"));
+ 
++    // CARD-0796 live desktop captures, with the scratch path replaced by C:\scratch\workspace.
++    // 0.158.0's ready footer has no separate model: row; the first-run sandbox chooser blocks it.
++    public static string V0158FooterOnlyReady => File.ReadAllText(Path.Combine(DirectoryPath, "v0158-footer-only-ready.txt"));
++    public static string V0158WindowsSandboxSetup => File.ReadAllText(Path.Combine(DirectoryPath, "v0158-windows-sandbox-setup.txt"));
++
+     /// <summary>The 0.156.1 trust modal with the highlight moved from "Trust and continue" to "Quit".</summary>
+     public static string V0156TrustPromptQuitHighlighted
+     {
+diff --git a/tests/Antiphon.Agents.Pty.Tests/CodexStartupReadinessTests.cs b/tests/Antiphon.Agents.Pty.Tests/CodexStartupReadinessTests.cs
+index a43fdbba..076330d9 100644
+--- a/tests/Antiphon.Agents.Pty.Tests/CodexStartupReadinessTests.cs
++++ b/tests/Antiphon.Agents.Pty.Tests/CodexStartupReadinessTests.cs
+@@ -203,6 +203,44 @@ public class CodexStartupReadinessTests
+         Ready(CodexStartupFixtures.P3).ShouldBeTrue("the dismissed-version banner above a live composer still passes");
+     }
+ 
++    [Test]
++    public void V0158_footer_only_model_with_empty_composer_is_ready()
++    {
++        var screen = CodexStartupFixtures.V0158FooterOnlyReady;
++        screen.ShouldNotContain("model:");
++
++        var observation = CodexStartupScreen.Classify(screen);
++        observation.IsReady.ShouldBeTrue("the measured desktop composer was idle despite the missing model row");
++        observation.Reason.ShouldBe(CodexStartupReason.Ready);
++        observation.NormalizedRegion.ShouldContain("GPT-5.6-Luna low");
++    }
++
++    [Test]
++    public void Footer_only_fallback_does_not_repair_an_empty_or_loading_model_row()
++    {
++        var screen = CodexStartupFixtures.V0158FooterOnlyReady;
++        var emptyRow = screen.Replace("  permissions: YOLO mode", "  model:\n  permissions: YOLO mode", StringComparison.Ordinal);
++        var loadingRow = screen.Replace("  permissions: YOLO mode", "  model: loading\n  permissions: YOLO mode", StringComparison.Ordinal);
++        CodexStartupScreen.Classify(emptyRow).Reason.ShouldBe(CodexStartupReason.Unknown);
++        CodexStartupScreen.Classify(loadingRow).Reason.ShouldBe(CodexStartupReason.Loading);
++    }
++
++    [Test]
++    public void Footer_only_fallback_still_requires_the_exact_idle_composer()
++    {
++        var screen = CodexStartupFixtures.V0158FooterOnlyReady.Replace(
++            "› Ask Codex to do anything", "› Do something clever", StringComparison.Ordinal);
++        CodexStartupScreen.Classify(screen).IsReady.ShouldBeFalse();
++    }
++
++    [Test]
++    public void V0158_windows_sandbox_onboarding_is_a_named_blocker()
++    {
++        var observation = CodexStartupScreen.Classify(CodexStartupFixtures.V0158WindowsSandboxSetup);
++        observation.IsReady.ShouldBeFalse();
++        observation.Reason.ShouldBe(CodexStartupReason.Sandbox);
++    }
++
+     [Test]
+     [Arguments("sandbox setup")]
+     [Arguments("input disabled")]
+diff --git "a/C:\\Users\\lndco\\AppData\\Local\\Temp\\antiphon-c796-ab3bb8f784db4a9d98fdfb7b00eb3c78\\patch\\new/tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0158-footer-only-ready.txt" b/tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0158-footer-only-ready.txt
+new file mode 100644
+index 00000000..91d8d3b1
+--- /dev/null
++++ b/tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0158-footer-only-ready.txt
+@@ -0,0 +1,14 @@
++WARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir
++
++  >_ OpenAI Codex (v0.158.0)
++     C:\scratch\workspace
++  permissions: YOLO mode
++
++  Is this a plan day or a poke-around day?
++
++  Tip: Try the Desktop app.
++
++
++› Ask Codex to do anything
++
++  GPT-5.6-Luna low · C:\scratch\workspace  ⚠ 1 warning · f2 to view
+diff --git "a/C:\\Users\\lndco\\AppData\\Local\\Temp\\antiphon-c796-ab3bb8f784db4a9d98fdfb7b00eb3c78\\patch\\new/tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0158-windows-sandbox-setup.txt" b/tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0158-windows-sandbox-setup.txt
+new file mode 100644
+index 00000000..d9df83ef
+--- /dev/null
++++ b/tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0158-windows-sandbox-setup.txt
+@@ -0,0 +1,12 @@
++  >_ OpenAI Codex (v0.158.0)
++     C:\scratch\workspace
++  permissions: YOLO mode
++
++  Set up the Codex agent sandbox to protect your files and control network access. Learn more
++  <https://developers.openai.com/codex/windows>
++
++› 1. Set up default sandbox (requires Administrator permissions)
++  2. Use non-admin sandbox (higher risk if prompt injected)
++  3. Quit
++
++  enter select · esc back

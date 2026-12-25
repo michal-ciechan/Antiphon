@@ -1,0 +1,81 @@
+{
+  "generatedAt": "2026-02-03T09:00:00Z",
+  "runnerConsulted": true,
+  "items": [
+    {
+      "kind": "BlockedQuestion",
+      "severity": "Critical",
+      "taskId": "00000000-0000-0000-0240-000000000005",
+      "sessionId": null,
+      "agentId": null,
+      "messageId": null,
+      "title": "Split LedgerWriter into append and settle",
+      "headline": "Blocked \u2014 waiting on a human answer.",
+      "evidence": "Which branch should this land on: main or release/2026.12?",
+      "sinceUtc": "2026-02-03T09:00:00Z",
+      "subtreeCostUsd": 0.000000,
+      "actions": [
+        "Reply",
+        "Cancel",
+        "Escalate"
+      ],
+      "cardId": null,
+      "boardId": null,
+      "modelKind": null,
+      "modelAlias": null,
+      "conditionKey": null,
+      "landRequestId": null,
+      "landNotificationId": null,
+      "holdingTaskId": null,
+      "holdClass": null,
+      "censusCandidates": null,
+      "hostCleanupRunId": null,
+      "hostCleanupOwner": null,
+      "hostCleanupRefusal": null,
+      "hostCleanupHoldExpiryUtc": null
+    },
+    {
+      "kind": "RecentFailure",
+      "severity": "Warning",
+      "taskId": "00000000-0000-0000-0240-000000000006",
+      "sessionId": null,
+      "agentId": null,
+      "messageId": null,
+      "title": "Add retries to the settlement job",
+      "headline": "Failed in the last 24h.",
+      "evidence": "dotnet test failed: 3 tests in SettlementJobTests",
+      "sinceUtc": "2026-02-03T09:00:00Z",
+      "subtreeCostUsd": 0.000000,
+      "actions": [
+        "Retry",
+        "OpenDrawer"
+      ],
+      "cardId": null,
+      "boardId": null,
+      "modelKind": null,
+      "modelAlias": null,
+      "conditionKey": null,
+      "landRequestId": null,
+      "landNotificationId": null,
+      "holdingTaskId": null,
+      "holdClass": null,
+      "censusCandidates": null,
+      "hostCleanupRunId": null,
+      "hostCleanupOwner": null,
+      "hostCleanupRefusal": null,
+      "hostCleanupHoldExpiryUtc": null
+    }
+  ],
+  "kindCounts": [
+    {
+      "kind": "BlockedQuestion",
+      "count": 1
+    },
+    {
+      "kind": "RecentFailure",
+      "count": 1
+    }
+  ],
+  "parkedMessagesTruncated": false,
+  "parkedMessagesNextSkip": 0
+}

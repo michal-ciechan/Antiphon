@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Herdr/Codex extraction slice 13 (owner decision 2026-12-01): the Codex screen detectors in their own
+    assembly. The files stay where they are under src/Antiphon.Agents.Pty and are compiled here by link, so
+    paths, namespaces (Antiphon.Agents.Pty) and the Codex boundary guard's exemptions are unchanged;
+    Antiphon.Agents.Pty removes the same files. This project references Antiphon.Agents.Pty, never the
+    reverse. Stay in Antiphon.Agents.Pty: CodexWorkingIndicator and CodexOutputText (CodexScreenSignals.cs),
+    because SubmitEvidence and TuiResponseAnalyzer there use them, and the kind-neutral TuiResponseAnalyzer
+    and StartupFailureReason. Owner: docs/agent-kinds.md "Codex boundary".
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Antiphon.Agents.Pty.Codex</AssemblyName>
+    <RootNamespace>Antiphon.Agents.Pty</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Antiphon.Agents.Pty\CodexAccountBootstrap.cs" />
+    <Compile Include="..\Antiphon.Agents.Pty\CodexDetectors.cs" />
+    <Compile Include="..\Antiphon.Agents.Pty\CodexPointerComposerEvidence.cs" />
+    <Compile Include="..\Antiphon.Agents.Pty\CodexStartupReadiness.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The assemblies Antiphon.Agents.Pty already opened these files' internals to. -->
+    <InternalsVisibleTo Include="Antiphon.Agents.Pty.Tests" />
+    <InternalsVisibleTo Include="Antiphon.PtyHost.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Runners.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+  </ItemGroup>
+</Project>

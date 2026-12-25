@@ -1,0 +1,3247 @@
+{
+  "schemaVersion": 4,
+  "policyHash": "b027f04388529f98650d346e54774f3eb6d000dae412511d8438dbda17ab4d0c",
+  "defaultSuites": [
+    "antiphon",
+    "tui",
+    "checkpoints",
+    "antiphon-scripts",
+    "session-runner",
+    "pty-host",
+    "agents-pty",
+    "messaging",
+    "client",
+    "scripts",
+    "observability",
+    "server-core",
+    "server-persistence",
+    "server-integrations",
+    "server-runners",
+    "invariants",
+    "server-git",
+    "resilience",
+    "git-in-process",
+    "migrations",
+    "review-artifacts-s3",
+    "review-events-messagepack",
+    "review-extensions-mcp",
+    "review-extensions-scripts",
+    "review-splitters-tree-sitter",
+    "server-review",
+    "host-cleanup",
+    "server-byoa",
+    "server-teamhome",
+    "server-apisettings",
+    "server-apikeys",
+    "server-agenttui",
+    "server-hosting",
+    "server-phonehome",
+    "server-sessionqueue",
+    "server-reviewweb",
+    "server-routing",
+    "server-channels",
+    "server-distillation",
+    "server-quotas",
+    "server-boot",
+    "server-worktree-cleanup",
+    "server-held-events",
+    "server-workspace-paths",
+    "server-receipt-scan",
+    "server-task-progress",
+    "server-specialists",
+    "server-settings",
+    "server-orchestrator",
+    "server-trackersync",
+    "server-capacityrecovery",
+    "server-dataretention",
+    "server-outbounddelivery",
+    "server-contextcompaction",
+    "server-cards",
+    "server-notifications",
+    "server-agentinstructions",
+    "server-workflows",
+    "server-landdelivery"
+  ],
+  "profiles": {
+    "nightly": {
+      "requiredSuites": [
+        "antiphon",
+        "tui",
+        "checkpoints",
+        "antiphon-scripts",
+        "session-runner",
+        "pty-host",
+        "agents-pty",
+        "messaging",
+        "client",
+        "scripts",
+        "observability",
+        "server-core",
+        "server-persistence",
+        "server-integrations",
+        "server-runners",
+        "invariants",
+        "server-git",
+        "resilience",
+        "git-in-process",
+        "migrations",
+        "review-artifacts-s3",
+        "review-events-messagepack",
+        "review-extensions-mcp",
+        "review-extensions-scripts",
+        "review-splitters-tree-sitter",
+        "server-review",
+        "host-cleanup",
+        "server-byoa",
+        "server-teamhome",
+        "server-apisettings",
+        "server-apikeys",
+        "server-agenttui",
+        "server-hosting",
+        "server-phonehome",
+        "server-sessionqueue",
+        "server-reviewweb",
+        "server-routing",
+        "server-channels",
+        "server-distillation",
+        "server-quotas",
+        "server-boot",
+        "server-worktree-cleanup",
+        "server-held-events",
+        "server-workspace-paths",
+        "server-receipt-scan",
+        "server-task-progress",
+        "server-specialists",
+        "server-settings",
+        "server-orchestrator",
+        "server-trackersync",
+        "server-capacityrecovery",
+        "server-dataretention",
+        "server-outbounddelivery",
+        "server-contextcompaction",
+        "server-cards",
+        "server-notifications",
+        "server-agentinstructions",
+        "server-workflows",
+        "server-landdelivery"
+      ],
+      "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
+      "exclusions": []
+    },
+    "rc": {
+      "requiredSuites": [
+        "antiphon",
+        "tui",
+        "checkpoints",
+        "checkpoint-contracts",
+        "antiphon-scripts",
+        "session-runner",
+        "pty-host",
+        "agents-pty",
+        "messaging",
+        "client",
+        "scripts",
+        "e2e",
+        "markdown-pdf",
+        "observability",
+        "server-core",
+        "server-persistence",
+        "server-integrations",
+        "server-runners",
+        "invariants",
+        "server-git",
+        "resilience",
+        "git-in-process",
+        "migrations",
+        "review-artifacts-s3",
+        "review-events-messagepack",
+        "review-extensions-mcp",
+        "review-extensions-scripts",
+        "review-splitters-tree-sitter",
+        "server-review",
+        "host-cleanup",
+        "server-byoa",
+        "server-teamhome",
+        "server-apisettings",
+        "server-apikeys",
+        "server-agenttui",
+        "server-hosting",
+        "server-phonehome",
+        "server-sessionqueue",
+        "server-reviewweb",
+        "server-routing",
+        "server-channels",
+        "server-distillation",
+        "server-quotas",
+        "server-boot",
+        "server-worktree-cleanup",
+        "server-held-events",
+        "server-workspace-paths",
+        "server-receipt-scan",
+        "server-task-progress",
+        "server-specialists",
+        "server-settings",
+        "server-orchestrator",
+        "server-trackersync",
+        "server-capacityrecovery",
+        "server-dataretention",
+        "server-outbounddelivery",
+        "server-contextcompaction",
+        "server-cards",
+        "server-notifications",
+        "server-agentinstructions",
+        "server-workflows",
+        "server-landdelivery"
+      ],
+      "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
+      "exclusions": [
+        {
+          "suite": "antiphon-scripts",
+          "class": "DesktopAppHostProcessLifetimeTests",
+          "platform": "linux",
+          "reason": "Requires the native Windows AppHost and Git process lifetime under desktop PATH and DCP semantics.",
+          "owner": "CARD-2379"
+        },
+        {
+          "suite": "antiphon-scripts",
+          "class": "ServerTestsCommandTests",
+          "methods": ["Windows_cancellation_joins_the_live_job_helper_before_returning_130"],
+          "platform": "linux",
+          "reason": "The live cancellation witness requires a native Windows job and private console.",
+          "owner": "CARD-0275"
+        },
+        {
+          "suite": "e2e",
+          "class": "DelegationPipelineE2ETests",
+          "reason": "real headed provider / distiller approval; owned by its canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "e2e",
+          "class": "DelegationSequencingE2ETests",
+          "reason": "real headed provider / distiller approval; owned by its canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "e2e",
+          "class": "OutputDistillationApplyCanaryTests",
+          "reason": "real headed provider / distiller approval; owned by its canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "CallerWakeTests",
+          "methods": [
+            "Adopted_native_recipient_reads_its_report"
+          ],
+          "reason": "Explicit native caller canary requires an installed Claude CLI and the opt-in local model stub.",
+          "owner": "CARD-2074"
+        },
+        {
+          "suite": "antiphon",
+          "class": "Card0168InteractiveProbeTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ClaudeAdapterIntegrationTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ClaudeHerdrRealCliStubProxyCanaryTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ClaudeRealCliStubProxyCanaryTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexRealServiceAdapterTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexContractTests",
+          "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite.",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexBootWedgeProbeTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "CodexBootPointerCanaryTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexCommandLengthSessionTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "herdr",
+          "class": "CodexHerdrRealCliStubProxyCanaryTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexRealCliStubProxyCanaryTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "herdr",
+          "class": "GrokHerdrRealCliStubProxyCanaryTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GrokRealCliStubProxyCanaryTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "SpecialistToolPolicyTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GrokRulesAutoCompactionCalibrationTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GrokRulesCompactionAcceptanceTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GrokRulesDispatchAcceptanceTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GrokRulesHerdrAcceptanceTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GrokRulesLiveMappedDispatchTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GrokRulesNativeReadWireTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "SlashCommandMenuReconciliationTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RcManifestScaleTests",
+          "reason": "manual scale benchmark run by hand (CARD-1514 M3, W2-nightly S08): class-level [Explicit] with a one-hour timeout per method, so a Full class filter never runs it",
+          "owner": "CARD-1514"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ClaudeEffortPromptCanaryTests",
+          "methods": [
+            "Real_effort_picker_preserves_xhigh_and_reaches_an_empty_composer"
+          ],
+          "reason": "body invokes the live gates despite the class lacking OptIn metadata",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ReviewLiveGitHubTests",
+          "methods": [
+            "A_real_pr_is_reviewed_posted_answered_and_rechecked_through_the_app",
+            "A_poll_pass_lists_the_pr_and_a_pr_comment_asks_for_another_round"
+          ],
+          "reason": "opt-in live GitHub App check: posts to a real labelled scratch PR, run only by the review-live-github command with the app key in its environment; skips without it",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ClaudeCliLiveTests",
+          "methods": [
+            "Haiku_answers_a_noul_a_choice_and_a_score_question_through_the_real_cli"
+          ],
+          "reason": "opt-in real claude -p call that spends subscription quota, run only with ANTIPHON_LIVE_CLAUDE_CLI=1; skips without it",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "TestDbFixtureLazyInitializationTests",
+          "methods": [
+            "Child_db_free_selection_touches_no_database",
+            "Child_mixed_consumers_initialize_once",
+            "Child_post_start_fault_is_terminal"
+          ],
+          "reason": "child-only case launched and asserted by its parent method",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeAppendSystemPromptCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeCompactionCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeComposerCaptureProbeTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeComposerRenderCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeDangerousTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeHeadedTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeHookAdditionalContextCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeInputProbeCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeInteractionTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeInterruptCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeLocalCommandCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeOverlayCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudePasteLossCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeRemoteControlAtStartupCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeRemoteControlMenuCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeSignalCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeSubmitConfirmCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeSubmitContractLiveTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeTrustPromptCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeTuiModeTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexComposerContractTests",
+          "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite.",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexDoneDetectionCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexMcpBootProbeTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "codex",
+          "class": "CodexOverlayCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "FakeVsRealClipParityTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "GrokCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "GrokNativeSessionCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "GrokQuestionPopupCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "GrokSignInCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "GrokSubmitWhileWorkingCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "GrokUsageOverlayCanaryTests",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "PtyInputLossExperiments",
+          "reason": "headed or real-provider experiment owned by its own canary workflow",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "PtyPasteMarkerExperiments",
+          "reason": "Only these methods launch real Claude; other methods retain Windows/Node/native prerequisites.",
+          "owner": "CARD-1313",
+          "methods": [
+            "Real_claude_by_conpty_backend",
+            "Real_claude_controls_and_size_sweep",
+            "Real_claude_delivery_envelope",
+            "Real_claude_inbox_envelope_on_current_windows"
+          ]
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeVerifiedDeliveryTests",
+          "methods": [
+            "Real_evidence_appears_then_submit_completes_a_turn"
+          ],
+          "reason": "ClSession real Claude TUI gate; fake-native method remains required.",
+          "owner": "CARD-1313"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "OrchestratorWorkspaceLayoutCanaryTests",
+          "methods": [
+            "Claude_loads_parent_CLAUDE_md_from_a_nested_checkout",
+            "Claude_sibling_import_is_dropped_without_the_forward_slash_approval",
+            "Codex_prompt_input_is_bounded_at_the_nested_checkout_git_root",
+            "Grok_inspect_is_bounded_at_the_nested_checkout_git_root"
+          ],
+          "reason": "Two live Claude TUI methods and two real executable oracles gated by ANTIPHON_PTY_PROVIDER_ORACLES=1; no API in Codex/Grok oracles.",
+          "owner": "CARD-1313"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "Card0490NativeCustodyTests",
+          "reason": "QEMU/native placeholder control",
+          "owner": "CARD-0490"
+        },
+        {
+          "suite": "herdr",
+          "class": "HerdrGrokNativeSessionLiveTests",
+          "reason": "live desktop session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "herdr",
+          "class": "HerdrContractTests",
+          "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite.",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "herdr",
+          "class": "HerdrWireContractTests",
+          "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite.",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "session-runner",
+          "class": "UnixPtyArgvAdmissionTests",
+          "platform": "windows",
+          "reason": "Native Linux Unix PtyHost argv qualification; remains required on Linux.",
+          "owner": "CARD-0863"
+        },
+        {
+          "suite": "session-runner",
+          "class": "AgentPinPublicationTests",
+          "platform": "windows",
+          "reason": "Native Linux pin publication qualification requires POSIX filesystem primitives; remains required on Linux.",
+          "owner": "CARD-0262"
+        },
+        {
+          "suite": "session-runner",
+          "class": "AgentPinWorkspaceStoreTests",
+          "platform": "windows",
+          "reason": "Native Linux pin inspection qualification requires POSIX paths and mkfifo; remains required on Linux.",
+          "owner": "CARD-0262"
+        },
+        {
+          "suite": "session-runner",
+          "class": "LinuxPhoneHomeRunnerTests",
+          "reason": "Linux-only qualification; this profile is the automated Windows lane",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "pty-host",
+          "class": "LinuxPtyHostLauncherTests",
+          "reason": "Linux-only qualification; this profile is the automated Windows lane",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "pty-host",
+          "class": "ShadowCopyStoreTests",
+          "methods": [
+            "Linux_copy_preserves_execute_mode"
+          ],
+          "reason": "Linux-only qualification; this profile is the automated Windows lane",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "pty-host",
+          "class": "HostCustodyTests",
+          "methods": [
+            "Inbox_is_unsupported_and_never_becomes_no_start_proof",
+            "C1614_Windows_tracked_linger_releases_job"
+          ],
+          "platform": "linux",
+          "reason": "Windows job-object inbox fixture. The method remains required on Windows.",
+          "owner": "CARD-1614"
+        },
+        {
+          "suite": "pty-host",
+          "class": "Card0490NativeHandoffTests",
+          "reason": "QEMU/native placeholder control",
+          "owner": "CARD-0490"
+        },
+        {
+          "suite": "pty-host",
+          "class": "Card0490NativeGuestGuardTests",
+          "reason": "QEMU/native placeholder control",
+          "owner": "CARD-0490"
+        },
+        {
+          "suite": "pty-host",
+          "class": "Card0490NativeExecutionTests",
+          "methods": [
+            "Input_reparse_is_rejected_before_write",
+            "Evidence_reparse_is_rejected_before_write",
+            "Launch_projection_is_direct_and_inherited",
+            "Missing_final_frame_invalidates_complete_prefix",
+            "Canceled_run_waits_for_owned_join"
+          ],
+          "reason": "QEMU/native placeholder control",
+          "owner": "CARD-0490"
+        },
+        {
+          "reason": "ClSession: Windows, ANTIPHON_HEADED_TESTS, real Claude TUI; long live canary.",
+          "suite": "agents-pty",
+          "class": "ClaudeHeadedLongTests",
+          "owner": "CARD-1313"
+        },
+        {
+          "reason": "GkSession: Windows, ANTIPHON_HEADED_TESTS, real Grok TUI and model API.",
+          "suite": "agents-pty",
+          "class": "GrokMidTurnInterruptCanaryTests",
+          "owner": "CARD-1313"
+        },
+        {
+          "reason": "C861_CAPTURE=1 and installed real Grok/native PTY; no model input.",
+          "suite": "antiphon",
+          "class": "GrokSizeCaptureTests",
+          "owner": "CARD-1313"
+        },
+        {
+          "reason": "HerdrLiveSession flag and installed stock Herdr; dummy child, no real provider.",
+          "suite": "herdr",
+          "class": "HerdrPaneDisposalGuardedLiveTests",
+          "owner": "CARD-1313"
+        },
+        {
+          "reason": "Non-Windows filesystem behaviour; does not earn Windows behaviour credit.",
+          "suite": "markdown-pdf",
+          "class": "MarkdownPdfCommandTests",
+          "methods": [
+            "Symlinked_staged_document_is_refused_before_browser_launch"
+          ],
+          "owner": "CARD-1313"
+        },
+        {
+          "reason": "Non-Windows shell browser fixture; does not earn Windows behaviour credit.",
+          "suite": "markdown-pdf",
+          "class": "MarkdownPdfRendererTests",
+          "methods": [
+            "Real_browser_exit_zero_requires_a_fresh_nonempty_pdf",
+            "Browser_nonzero_exit_cannot_reuse_a_stale_pdf"
+          ],
+          "owner": "CARD-1313"
+        },
+        {
+          "reason": "Linux Docker browser image plus ANTIPHON_HEADED_TESTS=1.",
+          "suite": "markdown-pdf",
+          "class": "MarkdownPdfRealBrowserTests",
+          "owner": "CARD-1313"
+        },
+        {
+          "reason": "F-5 isolated canary skips unless ANTIPHON_HEADED_TESTS, ANTIPHON_BROKER_TESTS and ANTIPHON_CHANNEL_OUTBOUND_ISOLATED are all 1",
+          "suite": "e2e",
+          "class": "ChannelOutboundIsolatedTests",
+          "owner": "CARD-1305"
+        },
+        {
+          "suite": "herdr",
+          "class": "HerdrLabelFollowSchedulingTests",
+          "methods": [
+            "Saved_snapshot_reads_while_writer_holds_mutex_on_unix",
+            "Label_pump_readiness_waits_for_the_sweep_timer_on_unix"
+          ],
+          "platform": "windows",
+          "reason": "The unlocked snapshot read and Unix sweep-timer witnesses remain required on Linux.",
+          "owner": "CARD-0462"
+        },
+        {
+          "suite": "herdr",
+          "class": "HerdrLabelFollowSchedulingTests",
+          "methods": [
+            "Saved_snapshot_read_times_out_while_writer_holds_mutex",
+            "Saved_snapshot_poll_expires_under_contention_and_rejects_late_success",
+            "Saved_snapshot_mutex_name_matches_production_writer"
+          ],
+          "platform": "linux",
+          "reason": "The Windows snapshot mutex wait, poll expiry, and mutex name witnesses remain required on Windows.",
+          "owner": "CARD-0462"
+        },
+        {
+          "suite": "e2e",
+          "class": "AgentTaskLandDeliveryE2ETests",
+          "platform": "linux",
+          "reason": "Requires Windows ConPTY and native FakeGrok; retained in the Windows RC roster.",
+          "owner": "CARD-1323"
+        },
+        {
+          "suite": "e2e",
+          "class": "DispatchBaseWarningDeliveryE2ETests",
+          "platform": "linux",
+          "reason": "Requires Windows ConPTY and native FakeGrok; retained in the Windows RC roster.",
+          "owner": "CARD-1323"
+        },
+        {
+          "suite": "e2e",
+          "class": "WorktreeRetirementDeliveryE2ETests",
+          "platform": "linux",
+          "reason": "Requires Windows ConPTY and native FakeGrok; retained in the Windows RC roster.",
+          "owner": "CARD-1323"
+        },
+        {
+          "suite": "antiphon",
+          "class": "AgentTaskDispatchBaseGuardTests",
+          "methods": [
+            "C1213_RemoteSourceLandingKeepsLegacyIdentity"
+          ],
+          "platform": "windows",
+          "reason": "Remote snapshot arm: RemoteVerificationWorkspace admits only POSIX runner paths (the remote runner is Linux-only). C1213_SourceLandingKeepsLegacyIdentity keeps the local arm required on Windows.",
+          "owner": "CARD-1415"
+        },
+        {
+          "suite": "antiphon",
+          "class": "AgentTaskDispatchFailureTests",
+          "methods": [
+            "a_git_timeout_fails_one_task_not_the_tick"
+          ],
+          "platform": "windows",
+          "reason": "The #!/bin/sh sleep post-checkout hook does not delay git worktree add under Git for Windows, so the timeout boundary is proven only off Windows.",
+          "owner": "CARD-1415"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GitWorkspaceRepositoryProbeTests",
+          "methods": [
+            "C2137_Refresh_through_a_Windows_case_alias_clears_the_original_key"
+          ],
+          "platform": "linux",
+          "reason": "The alias refresh requires a case-insensitive Windows directory. The case-distinct directory witness remains required on Windows and Linux.",
+          "owner": "CARD-2137"
+        },
+        {
+          "suite": "antiphon",
+          "class": "CapabilityScriptTests",
+          "methods": [
+            "issue_does_not_print_the_token_and_dpapi_round_trips"
+          ],
+          "platform": "linux",
+          "reason": "Windows DPAPI round trip: the capability command writes and the test reads a ProtectedData CurrentUser blob, which only Windows supports. The method remains required on Windows; error_paths_never_contain_the_token stays required on both platforms.",
+          "owner": "CARD-1811"
+        },
+        {
+          "suite": "antiphon",
+          "class": "OperatorTokenFileTests",
+          "methods": [
+            "Windows_credential_reader_requires_a_fixed_local_volume"
+          ],
+          "platform": "linux",
+          "reason": "Windows credential custody requires native drive and file handles. The portable resolved-path test still runs on Linux.",
+          "owner": "CARD-2125"
+        },
+        {
+          "suite": "antiphon",
+          "class": "WorktreeNoFollowDeleteTests",
+          "methods": [
+            "C2137_Windows_not_ready_is_unavailable_and_preserves_nested_cleanup"
+          ],
+          "platform": "linux",
+          "reason": "Runs the Windows attribute fallback and asserts that an unready volume refuses cleanup. The method remains required on Windows.",
+          "owner": "CARD-2137"
+        },
+        {
+          "suite": "antiphon",
+          "class": "WorktreeNoFollowDeleteTests",
+          "methods": [
+            "C847_WindowsHeldEntryIsDeletedOnlyByARevalidatingWalk"
+          ],
+          "platform": "linux",
+          "reason": "Windows no-follow walk: the disposition seam is reached only through the Windows delete-by-handle walk (CreateFileW, SetFileInformationByHandle), which Linux does not run. The method remains required on Windows; C847_DispositionRefusalIsNotRetriedOnTheHandle and C847_RefusedWalkIsWalkedAgainUnderTheReceipt stay required on both platforms.",
+          "owner": "CARD-1717"
+        },
+        {
+          "suite": "antiphon",
+          "class": "DelegateScriptCapabilityTests",
+          "methods": [
+            "delegate_Capability_sends_header_and_does_not_assign_env_token",
+            "delegate_ANTIPHON_CAPABILITY_name_sends_header",
+            "capability_and_task_token_together_is_refused_before_request",
+            "auto_load_of_the_only_store_file_is_forbidden",
+            "error_paths_never_contain_the_token"
+          ],
+          "platform": "linux",
+          "reason": "Windows DPAPI store: these five methods call WriteBlob, which protects the bearer with ProtectedData CurrentUser and skips off Windows. They stay required on Windows. missing_capability_file_does_not_advise_AllowedRoots never reads a blob and stays required on both platforms.",
+          "owner": "CARD-1814"
+        },
+        {
+          "suite": "antiphon",
+          "class": "CardWorktreeMirrorCleanupTests",
+          "methods": [
+            "C1017_MirrorBehindPushedTip",
+            "C1017_ReopenBetweenEndpoints",
+            "C1017_MultipleMirrorsRemainDistinct",
+            "C1032_AdmissionCurrentEligibility",
+            "C1032_AdmissionArtifactSurvival",
+            "C1032_ReportRecognitionCaseTable",
+            "C1032_ReportAddedAfterProducerInspection",
+            "C1032_ReportAbsentAllowsCleanup",
+            "C1032_AdmissionIntentOrdering",
+            "C1032_AdmissionBoundRebaseProof",
+            "C1017_ReceiptMustMatchOperation",
+            "C1017_ReceiptMustMatchEndpoint",
+            "C1017_ReceiptMustMatchStore",
+            "C1017_ReceiptMustMatchTaskAttempt",
+            "C1017_AckIsNotRemoval",
+            "C1017_UnsupportedNeverFallsBack",
+            "C1032_ReceiptCompleteBoundReceipt",
+            "C1032_WitnessLandingOwnership",
+            "C1032_WitnessLandingCompleteness",
+            "C1032_WitnessPersistedReplayTamper",
+            "C1032_WitnessUnsupportedRemovalAfterInspection",
+            "C1017_MirrorCompletesIndependently",
+            "C1017_LocalProgressSurvivesOffline",
+            "C1017_LostAckReusesOperation",
+            "C1032_RecoveryQueuesBusyAndReady",
+            "C1032_RecoveryCrashHandoffs",
+            "C1032_RecoveryInertServerComposition"
+          ],
+          "platform": "windows",
+          "reason": "Real phone-home recipient fixture requires Linux; these 27 methods remain required in the Linux lane (CARD-1017/CARD-1032). Separate Windows handle qualification remains owed.",
+          "owner": "CARD-1561"
+        },
+        {
+          "suite": "antiphon",
+          "class": "PhoneHomeMirrorJoinTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: CP-21 phone-home join requires Linux FIFOs and Unix file modes. The case remains required on Linux.",
+          "owner": "CARD-1032"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C0824BranchRefsDeliveryTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: CP-18 op-48 delivery runs in the CARD-1032 phone-home join world (Linux FIFOs and Unix file modes). The case remains required on Linux.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C0824BranchDeletionRecycleAuditTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: CP-17 runs the real CARD-1008 recycle audit (bash, flock, real Git and POSIX mounts). The case remains required on Linux.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "antiphon",
+          "class": "UnixDelegateLaunchArgvTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: Unix PTY argv witness. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "CheckpointBoundedReaderTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux FIFO and process-group qualification. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C2368CheckpointSlotLayoutTests",
+          "methods": [
+            "C2368_CheckpointOutputReleasesAndReusesSlot",
+            "C2368_ReferenceFolderIsATrackedLinuxDefault",
+            "C2368_TrackedReferenceFolderReachesSdk"
+          ],
+          "reason": "Explicit CARD-2368 witnesses run by exact method in the required native Linux rc companion.",
+          "owner": "CARD-2368"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C2368CheckpointSlotLayoutTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the Linux workspace slot reset guard and the /proc holder observer judge real checkpoint output. The case remains required on Linux.",
+          "owner": "CARD-2368"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "CheckpointSourceGitBoundsTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux inherited-pipe custody proof. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "CheckpointFixtureProcessTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux FIFO and process-group qualification. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "DetachedLauncherTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: setsid proof. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "SafeDeleteProcessBoundaryTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: FIFO-held monitor and process-group qualification. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GrokSha256PinTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux pin qualification. The case remains required on Linux.",
+          "owner": "CARD-1210"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GithubCredentialHelperTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the POSIX credential helper runs on Linux. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "antiphon",
+          "class": "GitMinimumVersionGuardTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux git floor. The case remains required on Linux.",
+          "owner": "CARD-1260"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RetiredTempContainerHostTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RetiredTempContainerHostInvariantTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "HostJqPrerequisiteScriptTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: host jq contracts require native Linux (bash, flock, /proc and GNU coreutils). The case remains required on Linux.",
+          "owner": "CARD-1210"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ScriptHarnessLinuxOwnershipTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: procfs, setsid and POSIX signals. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "antiphon",
+          "class": "NightlyProbeSupervisorTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux process-tree deadline. The case remains required on Linux.",
+          "owner": "CARD-1375"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RetiredTempContainerDockerTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux docker lifecycle. The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RollingVolumeRecycleDockerTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux docker comparison. The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RollingVolumeRecycleCensusChurnTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux container census. The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RollingProductionMountTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux production mount contracts. The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "CheckpointRecoveryLinuxTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux custody proof. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "CheckpointTerminalReceiptTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native SIGINT, shell and executor/waiter receipt witnesses. The class remains required on Linux.",
+          "owner": "CARD-1734"
+        },
+        {
+          "suite": "pty-host",
+          "class": "LinuxCgroupCustodyTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the linux-cgroup-v1 backend executes on Linux only. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "UnixPtyArgvTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: Unix PTY argv contract requires a Unix PTY and node. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "ClaudeProjectTrustTests",
+          "methods": [
+            "Seed_preserves_the_config_file_mode"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Unix file modes exist only on Unix. The case remains required on Linux.",
+          "owner": "CARD-1792"
+        },
+        {
+          "suite": "session-runner",
+          "class": "LinuxRunnerCustodyLifecycleTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux custody lifecycle executes on Linux only. The case remains required on Linux.",
+          "owner": "CARD-1614"
+        },
+        {
+          "suite": "session-runner",
+          "class": "PhoneHomePendingPlacementCleanupTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the real runner admits Linux cgroup placement on Linux only.",
+          "owner": "CARD-2084"
+        },
+        {
+          "suite": "session-runner",
+          "class": "CustodyNamespaceBootstrapTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux custody namespace shell executes on Linux only. The case remains required on Linux.",
+          "owner": "CARD-1614"
+        },
+        {
+          "suite": "antiphon",
+          "class": "Card1619ExitConsumerTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: real Linux PTY signal exits and child identity drive the server consumers. The case remains required on Linux.",
+          "owner": "CARD-1619"
+        },
+        {
+          "suite": "antiphon",
+          "class": "Card1619ExitPersistenceTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: real Linux PTY signal exits and child identity drive committed server storage. The case remains required on Linux.",
+          "owner": "CARD-1619"
+        },
+        {
+          "suite": "antiphon",
+          "class": "Card1619StopAttributionTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: stop attribution requires actual Linux PTY signals and child identity. The case remains required on Linux.",
+          "owner": "CARD-1619"
+        },
+        {
+          "suite": "session-runner",
+          "class": "Card1619LinuxCustodyStopIntentTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native cgroup-v1 pids/freezer custody and /proc descendant checks require Linux. The case remains required on Linux.",
+          "owner": "CARD-1619"
+        },
+        {
+          "suite": "session-runner",
+          "class": "Card1653FreshLaunchIdentityTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the fake pty-host source is a /bin/sh script plus a copied /usr/bin/sleep. The case remains required on Linux.",
+          "owner": "CARD-1653"
+        },
+        {
+          "suite": "session-runner",
+          "class": "Card1653SocketDirTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: statx, SO_PEERCRED, Unix socket files and the /bin/sh fake pty-host. The case remains required on Linux.",
+          "owner": "CARD-1653"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C0824WorkspaceSlotProcessScanTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the workspace slot process scan reads /proc/*/cwd and /proc/*/fd of real children. The case remains required on Linux.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C0824TransportGitTests",
+          "methods": [
+            "Scratch_git_deadline_includes_inherited_output_drains"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the inherited output-drain deadline witness uses Git's shell alias and a native sleep child on Linux. The case remains required on Linux.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C1677RetentionEngineTests",
+          "methods": [
+            "Doubt_inside_collapsed_ignored_repository_keeps_the_tree"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Unix permissions, symbolic links and control-character filenames inside a scratch nested repository. The case remains required on Linux.",
+          "owner": "CARD-1718"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C1677RetentionNativeProcessTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the retention holder scan reads /proc/*/cwd and /proc/*/fd of real children and an unreadable proc root. The case remains required on Linux.",
+          "owner": "CARD-1677"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2126EvidenceRetentionTests",
+          "methods": [
+            "Adjacent_evidence_parent_is_outside_scope",
+            "Diagnostic_disposition_requires_dead_pid_and_fifo_type",
+            "Evidence_retention_checks_each_safety_boundary",
+            "Expired_process_scan_keeps_the_registered_candidate",
+            "Holder_acquired_during_unlink_authority_preserves_the_entry",
+            "Late_mount_boundary_keeps_the_entire_registered_tree",
+            "Registered_file_replacement_is_kept_even_with_matching_size_and_mtime",
+            "Registered_temp_directory_with_a_nested_git_repository_is_kept",
+            "Unreadable_process_table_entry_keeps_the_candidate"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux runner evidence custody and native .NET diagnostic IPC fixtures remain required on Linux.",
+          "owner": "CARD-2126"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2126CloneFamilySweepTests",
+          "methods": [
+            "a_clone_younger_than_48_hours_is_kept",
+            "a_live_owner_prefix_is_kept_in_execute",
+            "a_null_live_owner_list_keeps_the_clone",
+            "an_open_holder_is_kept",
+            "denied_symlink_and_unknown_names_are_not_removed",
+            "dry_run_would_remove_an_old_unheld_clone_and_leaves_the_directory",
+            "two_live_prefixes_and_card_wt_follow_the_owner_rule"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: each sweep sends an evidence policy (live owners), which RunnerTempSweep refuses off Linux as request_invalid. The cases remain required on Linux.",
+          "owner": "CARD-2126"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C2549TerminalLeaseReleaseTests",
+          "methods": [
+            "PinsLegacyPreparation",
+            "RecoversLostReceiptAfterReuse",
+            "RechecksOwnerUnderLock",
+            "RefusesHolders",
+            "RefusesUnpublishedWork",
+            "RefusesUnsafeTree",
+            "ReleasesStuckLeaseOnce",
+            "RetriesInterruptedIntent"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: verified terminal release needs the Linux protected workspace inventory and runner capability.",
+          "owner": "CARD-2549"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C1677TempSweepServerTests",
+          "methods": [
+            "Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",
+            "Real_retention_transport_preserves_authority_and_reconciles_dispositions",
+            "Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: shipped options drive the real Linux temp sweep over owned fixture files.",
+          "owner": "CARD-2126"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C1677TempSweepNativeTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: a real symlinked /tmp entry and a real /proc cwd holder. The case remains required on Linux.",
+          "owner": "CARD-1677"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C1677RetentionServerTests",
+          "methods": [
+            "Busy_runner_retain_is_serialised",
+            "Ignored_nested_repository_secret_survives_real_transport",
+            "Ignored_secrets_survive_the_real_runner_and_a_lost_reply_replay",
+            "Retain_recovery_at_each_handoff",
+            "Retain_round_trip_real_runner"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the V-39 transport world runs the real runner retention engine, whose holder scan reads /proc; off Linux the scan is incomplete and retention keeps the tree (holder_scan_unknown). The case remains required on Linux.",
+          "owner": "CARD-1677"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C0824WorkspaceSlotNativeRehomeTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: a Unix 0555 directory makes the real git clean fail for the runner uid. The case remains required on Linux.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C0824WorkspaceSlotRehomeTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3) and the scripted git faults run /bin/sh. The case remains required on Linux.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C0824WorkspaceSlotOverflowTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3). The case remains required on Linux.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C0824WorkspaceSlotResetTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3) and the scripted git faults run /bin/sh. The case remains required on Linux.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2682WarmRetentionTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: phone-home slot trimming uses no-follow statx and native unlink. The class remains required on Linux.",
+          "owner": "CARD-2682"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2627AbandonedSlotScanTests",
+          "methods": [
+            "Abandoned_incomplete_scan_row_is_rechecked_while_owner_is_live",
+            "Abandoned_row_with_dirt_stays_open"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: off Linux the abandoned-row recheck returns protected_removal_unsupported, so the row never closes. The case remains required on Linux.",
+          "owner": "CARD-2627"
+        },
+        {
+          "suite": "session-runner",
+          "class": "Card1619LinuxStopIntentTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: runner stop routes launch /bin/sh and validate Linux /proc process identity and signals. The case remains required on Linux.",
+          "owner": "CARD-1619"
+        },
+        {
+          "suite": "session-runner",
+          "class": "Card1619RunnerExitTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: real detached Linux PTY exits require /bin/sh, /proc start ticks and libc signals. The case remains required on Linux.",
+          "owner": "CARD-1619"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "Card1619UnixExitTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the native Linux Porta PTY wait path launches /bin/sh and observes libc signals. The case remains required on Linux.",
+          "owner": "CARD-1619"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "Card1681PtyHangupRunnerTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the Linux pty master hangup (EIO) is classified from the root's /proc/<pid>/stat. The case remains required on Linux.",
+          "owner": "CARD-1681"
+        },
+        {
+          "suite": "pty-host",
+          "class": "Card1619LinuxHostExitTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: detached Linux PTY exit observation requires /bin/sh, /proc start ticks and libc signals. The case remains required on Linux.",
+          "owner": "CARD-1619"
+        },
+        {
+          "suite": "pty-host",
+          "class": "Card1619StopIntentTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: real Linux stop boundaries require /bin/sh, libc signals and /proc storage refusal. The case remains required on Linux.",
+          "owner": "CARD-1619"
+        },
+        {
+          "suite": "pty-host",
+          "class": "PosixProcessSpawnerStdioAliasTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: CloseStdioAliases reads /proc/self/fd and closes only pipe:[ and socket:[ identities. The case remains required on Linux.",
+          "owner": "CARD-0608"
+        },
+        {
+          "suite": "session-runner",
+          "class": "SessionCpuWatchdogTests",
+          "methods": [
+            "Linux_real_busy_child_is_killed_with_CpuSpinKilled",
+            "Linux_real_quiet_child_is_left_alone"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: a real /bin/sh child sampled through /proc by SystemProcessCpuProbe proves the Linux runner watchdog. The case remains required on Linux.",
+          "owner": "CARD-1650"
+        },
+        {
+          "suite": "session-runner",
+          "class": "Card1653RefusalRetainsHostTests",
+          "methods": [
+            "Released_identity_row_relaunch_never_kills_a_recycled_host_pid"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the relaunch kill checks the host start time only on Linux, and the recycled-pid stand-in is a copied /usr/bin/sleep. The case remains required on Linux.",
+          "owner": "CARD-1653"
+        },
+        {
+          "suite": "antiphon",
+          "class": "VolumeRetirementCloseExemptionTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: Close exemption runs the Linux retirement shell, /proc start ticks, and a fake ssh. The case remains required on Linux.",
+          "owner": "CARD-1609"
+        },
+        {
+          "suite": "antiphon",
+          "class": "VolumeRetirementContentTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts). The case remains required on Linux.",
+          "owner": "CARD-1609"
+        },
+        {
+          "suite": "antiphon",
+          "class": "VolumeRetirementReceiptTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts). The case remains required on Linux.",
+          "owner": "CARD-1609"
+        },
+        {
+          "suite": "antiphon",
+          "class": "VolumeRetirementDockerTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Docker retirement witnesses require Linux inside the owned daemon. The case remains required on Linux.",
+          "owner": "CARD-1609"
+        },
+        {
+          "suite": "antiphon",
+          "class": "PhoneHomeCompletedCardTransportTests",
+          "methods": [
+            "C1032_TransportQueueRecipientReplay"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: real phone-home runner join. The case remains required on Linux.",
+          "owner": "CARD-1032"
+        },
+        {
+          "suite": "antiphon",
+          "class": "LandGraphEvaluationTests",
+          "methods": [
+            "C1483_S1_UnreadableLinkComponentDenies"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Unix mode 000 has no Windows equivalent. The case remains required on Linux.",
+          "owner": "CARD-1483"
+        },
+        {
+          "suite": "antiphon",
+          "class": "LandGraphEvaluationTests",
+          "methods": [
+            "EvaluationBudgetRefusesSlowDotnet"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the slow evaluator uses an executable POSIX shell shim named dotnet. The case remains required on Linux.",
+          "owner": "CARD-1483"
+        },
+        {
+          "suite": "checkpoints",
+          "class": "CheckpointReceiptSafetyTests",
+          "methods": [
+            "linux_fifo_receipts_refuse_within_four_seconds"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux FIFO qualification. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "AnchoredPathDeleteWitnessTests",
+          "methods": [
+            "linux_colon_in_a_file_name_stays_deletable",
+            "hard_link_sibling_survives_anchored_delete",
+            "ancestor_symlink_to_a_different_inode_is_refused"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux file-name, hard-link and ancestor-symlink proofs. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "checkpoints",
+          "class": "PlanCoverageHandleTests",
+          "methods": [
+            "hardlinked_selected_file_is_refused",
+            "in_repo_fifo_project_is_refused_within_15_seconds"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux link(2) and mkfifo sentinels. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "antiphon",
+          "class": "CodexRootExecContractTests",
+          "methods": [
+            "Entrypoint_heal_chowns_the_tmp_directory_once",
+            "Entrypoint_heal_never_names_a_path_outside_tmp"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux unshare namespaces. The case remains required on Linux.",
+          "owner": "CARD-1210"
+        },
+        {
+          "suite": "antiphon",
+          "class": "FileUseCaptureTests",
+          "methods": [
+            "C1539_linux_holder",
+            "C1539_absent_inputs",
+            "C1539_budget_and_caps",
+            "C1539_redaction_before_sinks",
+            "C1539_persistence_fail_safe",
+            "C1539_generation_and_ownership"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux /proc or the Linux no-follow evidence writer. The case remains required on Linux.",
+          "owner": "CARD-1539"
+        },
+        {
+          "suite": "antiphon",
+          "class": "JqRunnerImageContractTests",
+          "methods": [
+            "Version_row_accepts_only_exact_successful_pin_without_stderr",
+            "C1054_Jq_row_rejects_home_shadow",
+            "C1054_Jq_row_accepts_canonical_file_and_alias",
+            "C1054_Jq_row_rejects_canonical_leaf_symlink",
+            "C1054_Jq_row_records_found_and_resolved_paths"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux jq image contract. The case remains required on Linux.",
+          "owner": "CARD-1210"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RollingVolumeRecycleScriptTests",
+          "methods": [
+            "C1008_Option_manifest_is_strict",
+            "C1008_Documentation_and_transport_pins_match",
+            "C1008_Refusal_receipts_do_not_leak_secrets",
+            "C1008_Retired_absent_null_is_accepted",
+            "C1008_Dry_run_preview_binds_a_dry_run_cleanup_receipt",
+            "C1594_Cross_sha_cleanup_image_binds_the_retired_temp",
+            "C1594_Older_retirement_receipt_is_ignored",
+            "C1594_Disagreeing_cross_sha_images_refuse",
+            "C1594_Antiphon_evidence_gitdir",
+            "C1008_Preview_helper_removal_is_owned"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux recycle host contracts. The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RetiredTempContainerScriptTests",
+          "methods": [
+            "C994_Host_strict_volume_admission_remains_independent",
+            "C994_Host_resume_never_runs_container_cleanup",
+            "C994_Host_bridge_transport_preserves_literal_context"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux retire-temp host contracts. The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "BuildSlotScriptTests",
+          "methods": [
+            "C1981_LeaseTempDirConfinesSdkScratch",
+            "C800_WrapperInterruptKillsChildAndReleasesLease"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux SIGINT behavior (CARD-0590), and the build-slot lease confines the child SDK scratch to a private /tmp/aslot-<8 hex> TMPDIR and removes that directory with the lease (CARD-1981). Windows %TEMP% stays unchanged. The cases remain required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C1364BoundLandWaitProofTests",
+          "methods": [
+            "C1364_Host_recycle_admission_reports_waited",
+            "C1364_Host_recycle_post_removal_reports_waited",
+            "C1364_Host_cleanup_reports_waited",
+            "C1364_Host_recycle_post_removal_reports_waited_resume",
+            "C1364_Host_recycle_post_removal_reports_waited_main_volumes",
+            "C1364_Host_recycle_post_removal_reports_waited_temp_volumes"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux recycle wait proof. The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RemoteScriptContractTests",
+          "methods": [
+            "C1374_Host_census_recovers_transient_reads",
+            "C1087_Host_census_filters_and_names_cause",
+            "C1008_Recycle_exact_default_volumes",
+            "C1008_Recycle_refuses_references_and_unknown_census",
+            "C1008_Recycle_audits_work_as_1654",
+            "C1008_Recycle_refuses_unpublished_and_dirty_work",
+            "C1008_Recycle_refuses_uninspectable_git",
+            "C1008_Recycle_reaps_dirty_scratch",
+            "C1008_Recycle_audits_promisor_checkout",
+            "C1105_Git_audit_volume_scale",
+            "C1105_Jq_argv_limit",
+            "C1008_Recycle_preserves_tmp_copyup",
+            "C1105_Verify_tmp_accepts_an_absent_pty_host",
+            "C1008_Recycle_resume_requires_matching_receipt",
+            "C1008_Recycle_resume_requires_matching_receipt_drift",
+            "C1008_Recycle_resume_requires_matching_receipt_recreated",
+            "C1008_Recycle_receipt_records_disk_and_partial_failure",
+            "C1008_Retire_temp_rechecks_absence_and_retirement",
+            "C1008_Retire_temp_reclaims_below_cache_disk_gate",
+            "C1008_Recycle_dry_run_never_mutates",
+            "C1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes",
+            "C1105_Redeploy_accepts_previous_generation_and_requires_new_bind",
+            "C1105_Dry_run_previews_a_generation_change_without_moving_the_checkout",
+            "C1105_V218_dry_run_reaches_the_generation_line",
+            "C1105_Relative_dry_run_refuses_before_removal",
+            "C1105_Generation_identity_refuses_mismatch",
+            "C1105_Main_state_init_without_session_runner_refuses",
+            "C1105_Compose_cmp_refuses_before_removal",
+            "C1105_Resume_identity_refusals",
+            "C1105_Resume_state_init_image_follows_the_journal",
+            "C1105_Resume_foreign_leftover_is_not_an_image_mismatch",
+            "C1105_Resume_digest_pins_previous_sha12",
+            "C1105_Resume_post_removal_census_tracks_open_work",
+            "C1105_Resume_post_removal_census_tracks_open_work_binding",
+            "C1105_Resume_post_removal_census_tracks_open_work_landing",
+            "C849_Deploy_prepares_and_verifies_before_acceptance",
+            "C1105_Git_audit_recovery_tips",
+            "C1105_Git_audit_seed_content",
+            "C1105_Git_audit_index_content",
+            "C1105_Git_audit_object_completeness",
+            "C1105_Git_audit_overall_timeout",
+            "C1105_Git_audit_resume_preserves_proof",
+            "C1105_Git_audit_hidden_locations",
+            "C1335_Mirror_owner_stamp_in_linked_admin"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RemoteScriptContractTests",
+          "methods": [
+            "C1105_Resume_extraction_is_closed"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the C1105 resume extraction closure check runs the native Linux audit fixture (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RollingVolumeRecycleScriptTests",
+          "methods": [
+            "C1008_Host_proof_admits_only_an_authenticated_private_origin"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux recycle host proof contract (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "VolumeRetirementApplyGateTests",
+          "methods": [
+            "Valid_token_refuses_protected_names_and_keeps_host_state",
+            "State_volume_named_in_the_plan_is_refused_before_delete",
+            "Manual_apply_refuses_until_the_operation_token_matches",
+            "Refused_apply_keeps_the_ready_preview",
+            "Resume_refuses_until_the_operation_token_matches",
+            "Scripted_apply_refuses_until_the_operation_token_matches",
+            "Recheck_target_refuses_a_changed_fingerprint",
+            "Protected_targets_refuse_postgres_volumes",
+            "Accept_listed_loss_still_refuses_an_unknown_audit"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux volume retirement apply-gate host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "checkpoints",
+          "class": "CheckpointTempRootSweepTests",
+          "methods": [
+            "fifo_or_socket_root_is_reclaimed"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: a FIFO is the stand-in for a Linux dotnet-diagnostic socket. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "checkpoints",
+          "class": "PlanCoverageCommandTests",
+          "methods": [
+            "outside_project_fifo_is_refused_without_opening"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: outside-project FIFO read sentinel requires Linux mkfifo. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "session-runner",
+          "class": "CompletedCardWorkspaceRemovalTests",
+          "methods": [
+            "C1032_InspectionR3Mode",
+            "C1032_RemovalLinuxIgnoredFifoRefuses"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Unix executable-bit witness and Linux named-pipe inventory. The case remains required on Linux.",
+          "owner": "CARD-1032"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C1514HostLoadNativeTests",
+          "methods": [
+            "Linux_ProductionFactoryPreservesHostSamples"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: CARD-1514 production /proc factory and spool proof. CP-7 remains required on Linux.",
+          "owner": "CARD-1514"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C1514HostLoadNativeOverheadTests",
+          "methods": [
+            "Linux_SamplerOverheadStaysWithinBudget"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: CARD-1514 full-runner overhead experiment. CP-7 remains required on Linux.",
+          "owner": "CARD-1514"
+        },
+        {
+          "suite": "session-runner",
+          "class": "HostStatsProbeLiveTests",
+          "methods": [
+            "Linux_probe_reads_live_proc"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux /proc probe. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "session-runner",
+          "class": "HostTopConsumerTests",
+          "methods": [
+            "Live_proc_scan_reads_proc_off_the_tick",
+            "Production_factory_selects_the_linux_proc_table"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: CARD-1884 reads /proc for the production factory and the live scan. The cases remain required on Linux.",
+          "owner": "CARD-1884"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C0824WindowsSlotHolderTests",
+          "methods": [
+            "Cwd_census_skips_exited_process_with_retained_handle",
+            "Rm_lock_defers_release"
+          ],
+          "platform": "linux",
+          "reason": "Windows process-handle census and Restart Manager lock probes. Both methods remain required on Windows.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RunnerGrokAdapterReadyTestsPty",
+          "methods": [
+            "C1011_real_fresh_worktree_ready_and_one_turn"
+          ],
+          "reason": "Explicit live-provider WQ-3 manual obligation; requires a separately commissioned headed real-provider run (CARD-1011), never unattended qualification.",
+          "owner": "CARD-1566"
+        },
+        {
+          "suite": "pty-host",
+          "class": "LinuxCustodyReleaseHostTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: Inbox PTY launch and Linux custody host witnesses.",
+          "owner": "CARD-1614"
+        },
+        {
+          "suite": "pty-host",
+          "class": "Card2060PlacementHandshakeTests",
+          "methods": [
+            "OldHostGetsNoTrackedLaunch",
+            "CancelledClientRetiresSentStream",
+            "PlacementIoStartsOnOrdinaryRead",
+            "FailedPlacementCannotPromoteLater",
+            "ConflictingPlacementPreservesFirstBytes",
+            "HostChecksSpawnPeer",
+            "MismatchedPlacedWithholdsGo",
+            "LostAckRetainsLaunchedChild",
+            "SlowFirstPlacementSucceedsAndStuckPeerExpires",
+            "MixedFreezerCannotAttest",
+            "StageWaitsForGo",
+            "FailedReleaseSendSuppressesExec",
+            "DropPreservesPayloadBoundary"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the tracked custody requests use real Unix pipes and the Linux PTY, and the placement exchange uses abstract Unix sockets, peer credentials and procfs. Portable codec and validator cases remain required.",
+          "owner": "CARD-2060"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "Card1685LinuxCustodyRunnerTests",
+          "methods": [
+            "C1685_Direct_throwing_termination_still_backs_off"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Native Linux mechanisms retained by the selected runtime gates; portable siblings remain required.",
+          "owner": "CARD-1685"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "LinuxCgroupContainmentTests",
+          "methods": [
+            "C1614_Helper_written_tree_is_read_by_production_reader"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Native Linux mechanisms retained by the selected runtime gates; portable siblings remain required.",
+          "owner": "CARD-1614"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "TempRootSweepAnchoredDeleteTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux symlink, FIFO, socket, link(2), unlinkat and device-boundary witnesses.",
+          "owner": "CARD-1596"
+        },
+        {
+          "suite": "antiphon",
+          "class": "LandingGitTests",
+          "methods": [
+            "C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder",
+            "C1076_NormalExitWaitsForADetachedPipeHolderPastTheBudget",
+            "C1076_UpdateRefsStdinBreakClearsTheJournal",
+            "C1076_UpdateRefsCancellationKeepsJournalUntilStdoutHolderExits",
+            "C1076_StrangerPipeHolderDoesNotKeepTheJournal",
+            "C1076_OwnedPipeHolderOutsideTheTreeKeepsTheJournal",
+            "C1076_UnreadableEnvironOfALaterProcessKeepsTheJournal",
+            "C1076_UnreadableEnvironOfAnEarlierProcessDoesNotKeepTheJournal",
+            "C1076_LateJobAssignmentWithNoMembersKeepsTheJournal",
+            "C1076_JobAssignedBeforeSpawnWithNoMembersReleasesTheJournal",
+            "C448_ParentDeathGrandchildDoesNotKeepTheJournal",
+            "C448_JournalStaysWhileTheRootLives",
+            "C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved",
+            "C1714_Status_that_cannot_open_a_directory_is_untrusted"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: POSIX pipe-holder/process stand-ins and mode-bit status witnesses; native Windows landing acceptance remains required.",
+          "owner": "CARD-0448"
+        },
+        {
+          "suite": "antiphon",
+          "class": "LinuxOwnedGitProcessTests",
+          "methods": [
+            "Disposal_closes_all_used_streams",
+            "Existing_marker_factory_observes_live_then_empty_membership",
+            "Termination_kills_reparented_member_before_rescue",
+            "Unrelated_foreign_uid_git_does_not_prevent_join",
+            "Previously_proved_unreadable_child_prevents_native_join",
+            "A_child_born_during_signaling_is_joined_by_a_later_pass"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native managed pipes, setsid orphan, procfs permissions and late-fork containment; Windows transport is owed by S3.",
+          "owner": "CARD-1850"
+        },
+        {
+          "suite": "antiphon",
+          "class": "OwnedProcessTreeTests",
+          "methods": [
+            "C448_SnapshotFailureKillsTheChildAndLeavesTheGrandchild",
+            "C448_ProductionKillPassesTheServerPid"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Native Linux mechanisms retained by the selected runtime gates; portable siblings remain required.",
+          "owner": "CARD-0448"
+        },
+        {
+          "suite": "checkpoints",
+          "class": "CheckpointReceiptStallBudgetTests",
+          "methods": [
+            "healthy_receipts_complete_with_every_pool_worker_occupied"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Native Linux mechanisms retained by the selected runtime gates; portable siblings remain required.",
+          "owner": "CARD-1601"
+        },
+        {
+          "suite": "antiphon",
+          "class": "AgentReportStoreBudgetTests",
+          "methods": [
+            "Slow_git_response_does_not_spend_write_budget"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Native Linux mechanisms retained by the selected runtime gates; portable siblings remain required.",
+          "owner": "CARD-1605"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C0824DesktopLegacyReleasePolicyTests",
+          "methods": [
+            "Status_that_cannot_read_a_posix_directory_holds_it"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: POSIX unreadable-directory status witness; the long-path-config sibling remains required.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C0824WorkspaceSlotServerTests",
+          "methods": [
+            "C2061_SettledQuarantineRoundTripWithLinuxHolder"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: observes a real /proc working-directory holder during slot release.",
+          "owner": "CARD-2061"
+        },
+        {
+          "suite": "antiphon",
+          "class": "LiveLaneIsolationTests",
+          "methods": [
+            "StartupArgvMatchesProductionApplyOff"
+          ],
+          "reason": "Separate CARD-1545 producer/consumer parity workflow: exact-filter consumer requires an owned portable context and source/run/build-bound PTY producer capture receipt; commissioned via the live-lane-isolation-rows command, never the RC wildcard.",
+          "owner": "CARD-1545"
+        },
+        {
+          "suite": "antiphon",
+          "class": "AgentReportStoreLoadTests",
+          "methods": [
+            "Store_samples_record_normal_and_contended_phases"
+          ],
+          "reason": "Separate manual CARD-1605 measurement obligation: commission ANTIPHON_REPORT_STORE_MEASUREMENTS=1 on native Linux and retain normal/contended phase samples; enabling it on Windows cannot run its Linux executable.",
+          "owner": "CARD-1605"
+        },
+        {
+          "suite": "antiphon",
+          "class": "WorktreeNoFollowDeleteTests",
+          "methods": [
+            "C1717_B2_ReusedInodeIsANewDirectoryIdentity",
+            "C1717_B3_BytesChangedDuringTheWalkAreKept",
+            "C1717_B3_LateRepositoryMarkerAboveTheWalkStopsIt",
+            "C1717_B3_LateRepositoryMarkerStopsTheWalk",
+            "C1717_B3_NameAddedToAnUnwalkedDirectoryHolds",
+            "C1717_B3_NameAddedToTheWalkedDirectoryHolds",
+            "C1717_B3_WriteThroughAnOpenHandleDuringTheHashIsKept",
+            "C1717_D5_ExchangedSymlinkDoesNotDeleteOutsideFiles"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the no-follow walk exercises Linux inode reuse, directory descriptors, inotify and renameat2. The Windows deny-write witness remains required on Windows.",
+          "owner": "CARD-1717"
+        },
+        {
+          "suite": "antiphon",
+          "class": "WorktreeNoFollowDeleteTests",
+          "methods": [
+            "C1737_PostHashWriteSurvivesFinalStat"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: real statx, no-follow directory descriptors and unlinkat are required; Windows has a separate native witness.",
+          "owner": "CARD-1737"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C1708ReflogSalvageTests",
+          "methods": [
+            "C1737_UnreadableRawReflogKeepsTree"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: mode-000 raw-reflog denial requires an unprivileged Linux process; Windows needs separate permission evidence.",
+          "owner": "CARD-1737"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RunnerLinuxCompilerPolicyTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: deployment grammar and Compose rendering use bash and POSIX fixture paths; the native PTY inheritance witness requires Linux. No daemon is contacted.",
+          "owner": "CARD-1906"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RcBridgeProbePlatformTests",
+          "methods": [
+            "Linux_probe_does_not_report_a_measured_zero"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the public RC connection probe is an unmeasured omission on Linux. The case remains required on Linux.",
+          "owner": "CARD-1907"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ZombieCensusPlatformTests",
+          "methods": [
+            "Enabled_true_off_windows_is_rejected",
+            "Linux_registration_is_not_the_wmi_census"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: off-Windows zombie census omission is observed on Linux. The case remains required on Linux.",
+          "owner": "CARD-1907"
+        },
+        {
+          "suite": "antiphon",
+          "class": "PwshPrivateCacheTests",
+          "methods": [
+            "A_eperm_for_a_live_foreign_pid_keeps_the_cache",
+            "A_hidden_proc_stat_keeps_a_live_owner",
+            "A_missing_stat_for_a_dead_process_is_swept",
+            "A_missing_stat_for_a_live_process_keeps_the_cache"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: /proc stat and kill(pid, 0) presence are Linux. The case remains required on Linux.",
+          "owner": "CARD-1907"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "UnixPtyDeliveryEnvelopeTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the Unix PTY delivery envelope measures a real Linux PTY. The case remains required on Linux.",
+          "owner": "CARD-1907"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C2070HostIndependentPathMatchTests",
+          "methods": [
+            "Windows_git_toplevel_round_trips_to_the_stored_unc_path"
+          ],
+          "platform": "linux",
+          "reason": "Windows-only by construction: converts Git's slash-form UNC top-level using Windows Path.GetFullPath. The method remains required on Windows.",
+          "owner": "CARD-2077"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C0824RefOnlyNativeTests",
+          "platform": "linux",
+          "reason": "CARD-0824 actual Windows path, registration and restart witnesses; all three remain required on Windows.",
+          "owner": "CARD-0824"
+        },
+        {
+          "suite": "antiphon",
+          "class": "PtyDeliveryCeilingsTests",
+          "methods": [
+            "A_silent_runner_leaves_this_processes_own_decision_standing",
+            "An_inbox_server_is_not_raised_by_a_modern_runner",
+            "The_inbox_conhost_on_a_marker_forwarding_build_carries_the_paste_path_ceilings",
+            "A_raised_inbox_profile_needs_a_runner_that_forwards_the_markers"
+          ],
+          "platform": "linux",
+          "reason": "Windows ConPTY inbox delivery profile: PtyBackendPolicy resolves UnixPty off Windows and Windows backend selectors do not apply. These methods assert InboxConhost and remain required on Windows. The other PtyDeliveryCeilingsTests methods stay required on both platforms.",
+          "owner": "CARD-1938"
+        },
+        {
+          "suite": "antiphon",
+          "class": "SessionRunnerRuntimeTests",
+          "methods": [
+            "Session_id_can_be_relaunched_after_exit_but_not_while_running",
+            "Session_runner_starts_shell_accepts_input_and_keeps_buffer",
+            "StartAsync_that_fails_after_the_host_exists_leaves_no_pty_host"
+          ],
+          "platform": "linux",
+          "reason": "Windows PTY launcher witnesses require the system cmd.exe or synchronous rejection of a missing executable. The three methods remain required on Windows.",
+          "owner": "CARD-2068"
+        },
+        {
+          "suite": "antiphon",
+          "class": "VolumeRetirementPublicationTests",
+          "methods": [
+            "Origin_salvage_graph_passes_the_full_offline_audit",
+            "Local_salvage_refs_are_protected_roots",
+            "Reflog_patch_equivalence_never_proves_publication",
+            "Other_remote_tracking_refs_do_not_prove_publication",
+            "Detached_linked_heads_and_logs_require_exact_publication",
+            "Tags_preserve_object_and_ancestry_requirements",
+            "V2_invalid_bundle_cannot_use_present_head_fallback",
+            "Selector_fixture_own_gitdir_file_stays_in_full_audit",
+            "Selector_fixture_own_gitdir_symlink_stays_in_full_audit",
+            "Salvage_deleted_after_sealing_refuses_ready",
+            "Head_rolled_back_after_sealing_refuses_ready",
+            "Salvage_replaced_after_sealing_refuses_ready",
+            "Origin_unreachable_at_final_check_refuses_ready",
+            "Origin_rebound_at_final_check_refuses_ready",
+            "Unchanged_objects_renew_at_each_ready_gate",
+            "Offline_scan_requires_live_completion",
+            "Origin_graph_corpus_seed_1901",
+            "Origin_graph_corpus_seed_1902",
+            "Origin_graph_corpus_seed_1903",
+            "Origin_graph_corpus_seed_1904",
+            "Salvage_withdrawn_after_staging_refuses_control",
+            "Head_rolled_back_after_staging_refuses_control",
+            "Origin_unreachable_after_staging_refuses_control",
+            "Origin_graph_corpus_seed_1901_second_half",
+            "Origin_graph_corpus_seed_1902_second_half",
+            "Origin_graph_corpus_seed_1903_second_half",
+            "Origin_graph_corpus_seed_1904_second_half",
+            "Final_origin_binding_refresh_is_inside_effect_window",
+            "Binding_clock_record_requires_current_kernel_and_call",
+            "Binding_clock_precedes_fresh_origin_url_observation"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: full retirement audit requires Bash and POSIX mounts; H1-H3 host writers remain required on both platforms.",
+          "owner": "CARD-1901"
+        },
+        {
+          "suite": "antiphon",
+          "class": "VolumeRetirementWrapperTests",
+          "methods": [
+            "Retire_temp_real_wrapper_renews_each_effect"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the real wrapper renewal witness requires native Linux Bash and POSIX mounts.",
+          "owner": "CARD-1901"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ScriptModelSpawnLaneTests",
+          "methods": [
+            "Probe_A_overlaps_probe_B",
+            "Probe_B_overlaps_probe_A"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the probes must run at the same time to prove ScriptModelSpawnLimit is at least 2 wide, and CARD-1984 D-3 makes the lane 1 wide on Windows, so the second probe cannot start until the first gives up. W-1 pins the Windows width of 1. The case remains required on Linux.",
+          "owner": "CARD-1514"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "C1981LeaseTempDriverTests",
+          "methods": [
+            "C1981_dotnet_child_tmpdir_is_removed_with_the_lease",
+            "C1981_lease_dispose_does_not_follow_a_replaced_symlink"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: a checkpoint-tool dotnet child must see /tmp/aslot-<8 hex> as TMPDIR, the lease removes that directory and the six-character SDK scratch, and dispose must not follow a symlink that replaced the lease directory. Windows %TEMP% stays unchanged. The cases remain required on Linux.",
+          "owner": "CARD-1981"
+        },
+        {
+          "suite": "review-extensions-scripts",
+          "class": "ScriptReviewExtensionBackendTests",
+          "methods": [
+            "Windows_containment_limits_child_count_and_keeps_only_the_script_pipes"
+          ],
+          "platform": "linux",
+          "reason": "Requires native Windows job containment.",
+          "owner": "GitHub #103"
+        },
+        {
+          "suite": "review-extensions-scripts",
+          "class": "ScriptReviewExtensionBackendTests",
+          "methods": [
+            "Linux_sandbox_without_bubblewrap_refuses_to_launch"
+          ],
+          "platform": "windows",
+          "reason": "Requires the Linux bubblewrap selection path.",
+          "owner": "GitHub #103"
+        }
+      ]
+    }
+  },
+  "projects": [
+    "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
+    "tests/Antiphon.E2E/Antiphon.E2E.csproj",
+    "tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj",
+    "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
+    "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
+    "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+    "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+    "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+    "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+    "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
+    "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+    "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj",
+    "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
+    "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+    "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+    "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+    "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+    "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
+    "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+    "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+    "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
+    "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj",
+    "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj",
+    "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj",
+    "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj",
+    "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj",
+    "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj",
+    "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
+    "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj",
+    "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
+    "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
+    "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
+    "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
+    "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
+    "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
+    "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+    "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+    "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+    "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+    "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+    "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+    "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
+    "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
+    "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
+    "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
+    "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
+    "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
+    "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj",
+    "tests/Antiphon.Server.Specialists.Tests/Antiphon.Server.Specialists.Tests.csproj",
+    "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj",
+    "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
+    "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
+    "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
+    "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
+    "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+    "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
+    "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
+    "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
+    "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj",
+    "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
+    "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj"
+  ],
+  "suites": {
+    "antiphon": {
+      "name": "Antiphon.Tests",
+      "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+      "assembly": "Antiphon.Tests",
+      "mode": "unattended",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Tests/slow-tests-allowlist.txt"
+    },
+    "checkpoints": {
+      "name": "Antiphon.Tests.Checkpoints",
+      "project": "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+      "assembly": "Antiphon.Tests.Checkpoints",
+      "mode": "unattended",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Tests.Checkpoints/slow-tests-allowlist.txt"
+    },
+    "checkpoint-contracts": {
+      "name": "Antiphon.Tests.Checkpoints.Contracts",
+      "project": "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
+      "assembly": "Antiphon.Tests.Checkpoints.Contracts",
+      "mode": "unattended",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Tests.Checkpoints.Contracts/slow-tests-allowlist.txt"
+    },
+    "antiphon-scripts": {
+      "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+      "name": "Antiphon.Tests.Scripts",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Tests.Scripts",
+      "mode": "unattended"
+    },
+    "session-runner": {
+      "name": "Antiphon.SessionRunner.Tests",
+      "project": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
+      "assembly": "Antiphon.SessionRunner.Tests",
+      "mode": "unattended",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.SessionRunner.Tests/slow-tests-allowlist.txt"
+    },
+    "pty-host": {
+      "name": "Antiphon.PtyHost.Tests",
+      "project": "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
+      "assembly": "Antiphon.PtyHost.Tests",
+      "mode": "unattended",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.PtyHost.Tests/slow-tests-allowlist.txt"
+    },
+    "agents-pty": {
+      "name": "Antiphon.Agents.Pty.Tests",
+      "project": "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
+      "assembly": "Antiphon.Agents.Pty.Tests",
+      "mode": "unattended",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Agents.Pty.Tests/slow-tests-allowlist.txt"
+    },
+    "messaging": {
+      "name": "Antiphon.Messaging.Tests",
+      "project": "tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj",
+      "assembly": "Antiphon.Messaging.Tests",
+      "mode": "unattended",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Messaging.Tests/slow-tests-allowlist.txt",
+      "broker": "disposable-container"
+    },
+    "client": {
+      "name": "client",
+      "command": "scripts/test-client.ps1",
+      "mode": "unattended",
+      "processGroup": "client",
+      "requires": [
+        "client-build",
+        "client-lint"
+      ]
+    },
+    "scripts": {
+      "name": "scripts",
+      "mode": "unattended",
+      "processGroup": "scripts"
+    },
+    "e2e": {
+      "name": "Antiphon.E2E",
+      "project": "tests/Antiphon.E2E/Antiphon.E2E.csproj",
+      "assembly": "Antiphon.E2E",
+      "mode": "manual",
+      "processGroup": "e2e",
+      "slowRegistry": "tests/Antiphon.E2E/slow-tests-allowlist.txt",
+      "reason": "requires fresh client/dist and isolated random runner"
+    },
+    "herdr": {
+      "name": "Antiphon.Herdr.Tests",
+      "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+      "assembly": "Antiphon.Herdr.Tests",
+      "mode": "manual",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Herdr.Tests/slow-tests-allowlist.txt",
+      "reason": "opt-in Herdr integration lane: runs only when the Herdr integration is being tested (owner decision 2026-12-01)"
+    },
+    "codex": {
+      "name": "Antiphon.Agents.Codex.Tests",
+      "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+      "assembly": "Antiphon.Agents.Codex.Tests",
+      "mode": "manual",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Agents.Codex.Tests/slow-tests-allowlist.txt",
+      "reason": "opt-in Codex integration lane: runs only when the Codex integration is being tested (owner decision 2026-12-01)"
+    },
+    "markdown-pdf": {
+      "processGroup": "native-dotnet",
+      "name": "Antiphon.MarkdownPdf.Tests",
+      "mode": "unattended",
+      "assembly": "Antiphon.MarkdownPdf.Tests",
+      "project": "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj"
+    },
+    "observability": {
+      "project": "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
+      "name": "Antiphon.Observability.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Observability.Tests",
+      "mode": "unattended"
+    },
+    "server-persistence": {
+      "project": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+      "name": "Antiphon.Server.Persistence.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Persistence.Tests",
+      "mode": "unattended"
+    },
+    "server-integrations": {
+      "project": "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+      "name": "Antiphon.Server.Integrations.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Integrations.Tests",
+      "mode": "unattended"
+    },
+    "server-runners": {
+      "project": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
+      "name": "Antiphon.Server.Runners.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Runners.Tests",
+      "mode": "unattended"
+    },
+    "tui": {
+      "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+      "name": "Antiphon.Tests.Tui",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Tests.Tui",
+      "mode": "unattended"
+    },
+    "invariants": {
+      "project": "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+      "name": "Antiphon.Tests.Invariants",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Tests.Invariants",
+      "mode": "unattended"
+    },
+    "server-core": {
+      "project": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+      "name": "Antiphon.Server.Core.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Core.Tests",
+      "mode": "unattended"
+    },
+    "server-git": {
+      "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+      "name": "Antiphon.Server.Git.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Git.Tests",
+      "mode": "unattended"
+    },
+    "resilience": {
+      "project": "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
+      "name": "Antiphon.Resilience.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Resilience.Tests",
+      "mode": "unattended"
+    },
+    "git-in-process": {
+      "project": "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj",
+      "name": "Antiphon.GitInProcess.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.GitInProcess.Tests",
+      "mode": "unattended"
+    },
+    "migrations": {
+      "project": "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj",
+      "name": "Antiphon.Migrations.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Migrations.Tests",
+      "mode": "unattended"
+    },
+    "review-artifacts-s3": {
+      "project": "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj",
+      "name": "Antiphon.Review.Artifacts.S3.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Review.Artifacts.S3.Tests",
+      "mode": "unattended"
+    },
+    "review-events-messagepack": {
+      "project": "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj",
+      "name": "Antiphon.Review.Events.MessagePack.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Review.Events.MessagePack.Tests",
+      "mode": "unattended"
+    },
+    "review-extensions-mcp": {
+      "project": "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj",
+      "name": "Antiphon.Review.Extensions.Mcp.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Review.Extensions.Mcp.Tests",
+      "mode": "unattended"
+    },
+    "review-extensions-scripts": {
+      "project": "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj",
+      "name": "Antiphon.Review.Extensions.Scripts.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Review.Extensions.Scripts.Tests",
+      "mode": "unattended"
+    },
+    "review-splitters-tree-sitter": {
+      "project": "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj",
+      "name": "Antiphon.Review.Splitters.TreeSitter.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Review.Splitters.TreeSitter.Tests",
+      "mode": "unattended"
+    },
+    "server-review": {
+      "project": "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
+      "name": "Antiphon.Server.Review.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Review.Tests",
+      "mode": "unattended"
+    },
+    "host-cleanup": {
+      "project": "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj",
+      "name": "Antiphon.HostCleanup.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.HostCleanup.Tests",
+      "mode": "unattended"
+    },
+    "server-byoa": {
+      "project": "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
+      "name": "Antiphon.Server.Byoa.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Byoa.Tests",
+      "mode": "unattended"
+    },
+    "server-teamhome": {
+      "project": "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
+      "name": "Antiphon.Server.TeamHome.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.TeamHome.Tests",
+      "mode": "unattended"
+    },
+    "server-apisettings": {
+      "project": "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
+      "name": "Antiphon.Server.ApiSettings.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ApiSettings.Tests",
+      "mode": "unattended"
+    },
+    "server-apikeys": {
+      "project": "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
+      "name": "Antiphon.Server.ApiKeys.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ApiKeys.Tests",
+      "mode": "unattended"
+    },
+    "server-agenttui": {
+      "project": "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
+      "name": "Antiphon.Server.AgentTui.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.AgentTui.Tests",
+      "mode": "unattended"
+    },
+    "server-hosting": {
+      "project": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
+      "name": "Antiphon.Server.Hosting.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Hosting.Tests",
+      "mode": "unattended"
+    },
+    "server-phonehome": {
+      "project": "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+      "name": "Antiphon.Server.PhoneHome.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.PhoneHome.Tests",
+      "mode": "unattended"
+    },
+    "server-sessionqueue": {
+      "project": "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+      "name": "Antiphon.Server.SessionQueue.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.SessionQueue.Tests",
+      "mode": "unattended"
+    },
+    "server-reviewweb": {
+      "project": "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+      "name": "Antiphon.Server.ReviewWeb.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ReviewWeb.Tests",
+      "mode": "unattended"
+    },
+    "server-routing": {
+      "project": "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+      "name": "Antiphon.Server.Routing.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Routing.Tests",
+      "mode": "unattended"
+    },
+    "server-channels": {
+      "project": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+      "name": "Antiphon.Server.Channels.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Channels.Tests",
+      "mode": "unattended"
+    },
+    "server-distillation": {
+      "project": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+      "name": "Antiphon.Server.Distillation.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Distillation.Tests",
+      "mode": "unattended"
+    },
+    "server-quotas": {
+      "project": "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
+      "name": "Antiphon.Server.Quotas.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Quotas.Tests",
+      "mode": "unattended"
+    },
+    "server-boot": {
+      "project": "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
+      "name": "Antiphon.Server.Boot.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Boot.Tests",
+      "mode": "unattended"
+    },
+    "server-worktree-cleanup": {
+      "project": "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
+      "name": "Antiphon.Server.WorktreeCleanup.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.WorktreeCleanup.Tests",
+      "mode": "unattended"
+    },
+    "server-held-events": {
+      "project": "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
+      "name": "Antiphon.Server.HeldEvents.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.HeldEvents.Tests",
+      "mode": "unattended"
+    },
+    "server-workspace-paths": {
+      "project": "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
+      "name": "Antiphon.Server.WorkspacePaths.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.WorkspacePaths.Tests",
+      "mode": "unattended"
+    },
+    "server-receipt-scan": {
+      "project": "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
+      "name": "Antiphon.Server.ReceiptScan.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ReceiptScan.Tests",
+      "mode": "unattended"
+    },
+    "server-task-progress": {
+      "project": "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj",
+      "name": "Antiphon.Server.TaskProgress.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.TaskProgress.Tests",
+      "mode": "unattended"
+    },
+    "server-specialists": {
+      "project": "tests/Antiphon.Server.Specialists.Tests/Antiphon.Server.Specialists.Tests.csproj",
+      "name": "Antiphon.Server.Specialists.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Specialists.Tests",
+      "mode": "unattended"
+    },
+    "server-settings": {
+      "project": "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj",
+      "name": "Antiphon.Server.Settings.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Settings.Tests",
+      "mode": "unattended"
+    },
+    "server-orchestrator": {
+      "project": "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
+      "name": "Antiphon.Server.Orchestrator.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Orchestrator.Tests",
+      "mode": "unattended"
+    },
+    "server-trackersync": {
+      "project": "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
+      "name": "Antiphon.Server.TrackerSync.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.TrackerSync.Tests",
+      "mode": "unattended"
+    },
+    "server-capacityrecovery": {
+      "project": "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
+      "name": "Antiphon.Server.CapacityRecovery.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.CapacityRecovery.Tests",
+      "mode": "unattended"
+    },
+    "server-dataretention": {
+      "project": "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
+      "name": "Antiphon.Server.DataRetention.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.DataRetention.Tests",
+      "mode": "unattended"
+    },
+    "server-outbounddelivery": {
+      "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+      "name": "Antiphon.Server.OutboundDelivery.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.OutboundDelivery.Tests",
+      "mode": "unattended"
+    },
+    "server-contextcompaction": {
+      "project": "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
+      "name": "Antiphon.Server.ContextCompaction.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ContextCompaction.Tests",
+      "mode": "unattended"
+    },
+    "server-cards": {
+      "project": "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
+      "name": "Antiphon.Server.Cards.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Cards.Tests",
+      "mode": "unattended"
+    },
+    "server-notifications": {
+      "project": "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
+      "name": "Antiphon.Server.Notifications.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Notifications.Tests",
+      "mode": "unattended"
+    },
+    "server-agentinstructions": {
+      "project": "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj",
+      "name": "Antiphon.Server.AgentInstructions.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.AgentInstructions.Tests",
+      "mode": "unattended"
+    },
+    "server-workflows": {
+      "project": "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
+      "name": "Antiphon.Server.Workflows.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Workflows.Tests",
+      "mode": "unattended"
+    },
+    "server-landdelivery": {
+      "project": "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
+      "name": "Antiphon.Server.LandDelivery.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.LandDelivery.Tests",
+      "mode": "unattended"
+    }
+  },
+  "safeEnvironment": {
+    "clear": [
+      "ANTIPHON_HEADED_TESTS",
+      "ANTIPHON_HEADED_LONG_TESTS",
+      "ANTIPHON_DISTILLER_APPLY_CANARY",
+      "ANTIPHON_TG_TEST_TOKEN",
+      "ANTIPHON_CARD0133_RUN_P3",
+      "ANTIPHON_CARD0133_CODEX_EXE"
+    ],
+    "set": {}
+  },
+  "scriptCensus": [
+    {
+      "id": "test-client",
+      "path": "scripts/test-client.ps1",
+      "disposition": "wrapper",
+      "wildcard": false
+    }
+  ],
+  "watchdogs": {
+    "npm-ci": 600000,
+    "npm-build": 600000,
+    "dotnet-build": 1200000,
+    "antiphon": 3600000,
+    "checkpoints": 3600000,
+    "checkpoint-contracts": 3600000,
+    "session-runner": 1800000,
+    "pty-host": 1200000,
+    "agents-pty": 1200000,
+    "messaging": 1200000,
+    "client": 1200000,
+    "scripts": 1200000,
+    "e2e": 7200000,
+    "markdown-pdf": 1200000,
+    "observability": 180000
+  },
+  "reducedDispatchPolicy": "inactive",
+  "projectDispositions": [
+    {
+      "reason": "Primary test assembly; profile defines execution obligations.",
+      "consumers": [],
+      "role": "primary",
+      "project": "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj"
+    },
+    {
+      "reason": "Primary test assembly; profile defines execution obligations.",
+      "consumers": [],
+      "role": "primary",
+      "project": "tests/Antiphon.E2E/Antiphon.E2E.csproj"
+    },
+    {
+      "reason": "Primary test assembly; profile defines execution obligations.",
+      "consumers": [],
+      "role": "primary",
+      "project": "tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj"
+    },
+    {
+      "reason": "Primary test assembly; profile defines execution obligations.",
+      "consumers": [],
+      "role": "primary",
+      "project": "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj"
+    },
+    {
+      "reason": "Primary test assembly; profile defines execution obligations.",
+      "consumers": [],
+      "role": "primary",
+      "project": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"
+    },
+    {
+      "reason": "Primary test assembly; profile defines execution obligations.",
+      "consumers": [],
+      "role": "primary",
+      "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+    },
+    {
+      "reason": "Primary test assembly; profile defines execution obligations.",
+      "consumers": [],
+      "role": "primary",
+      "project": "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
+      "reason": "Group-110 round 16: the checkpoint tool's real-git and real-build contract classes (the git adapter and the build driver against real git and a real SDK). Namespaces stay Antiphon.Tests.Checkpoints and the shared fixtures compile in place from tests/Antiphon.Tests/Checkpoints. Its suite checkpoint-contracts is required by rc Full (a host git or SDK upgrade changes behaviour with no repository diff) and left out of the master nightly profile; Merge and rc Impact select its classes by change (impacted-classes rows checkpoint-git-contracts and checkpoint-build-contracts)."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+      "reason": "CARD-1729 phase 4 server-free scripts test assembly: the Scripts classes that compile without the server or Antiphon.Tests.Support. Namespaces stay. It is its own nightly and rc suite (antiphon-scripts: the id scripts is the scripts process group suite)."
+    },
+    {
+      "reason": "Primary test assembly; profile defines execution obligations.",
+      "consumers": [],
+      "role": "primary",
+      "project": "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj"
+    },
+    {
+      "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
+      "consumers": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+      ],
+      "role": "child",
+      "project": "scripts/fixtures/nightly/c487-probe/Probe.csproj"
+    },
+    {
+      "reason": "Explicit timeout/cancellation capture probe; captured diagnostics are consumed by Antiphon.Tests, not a normal test lane.",
+      "consumers": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+      ],
+      "role": "child",
+      "project": "scripts/fixtures/nightly/c1375-probe/Probe.csproj"
+    },
+    {
+      "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
+      "consumers": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+        "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
+      ],
+      "role": "child",
+      "project": "tests/Antiphon.Checkpoints.FilterHost/Antiphon.Checkpoints.FilterHost.csproj"
+    },
+    {
+      "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
+      "consumers": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+        "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
+      ],
+      "role": "child",
+      "project": "tests/Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj"
+    },
+    {
+      "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
+      "consumers": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+        "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
+      ],
+      "role": "child",
+      "project": "tests/Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj"
+    },
+    {
+      "reason": "Standalone CARD-1563 checkpoint host; the same TimeoutAuditTests source is compiled into primary Antiphon.Tests for ordinary qualification.",
+      "consumers": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+      ],
+      "role": "child",
+      "project": "tests/Antiphon.TimeoutAudit.Tests/Antiphon.TimeoutAudit.Tests.csproj"
+    },
+    {
+      "reason": "Standalone tests for the publishable write-behind file system library; the same WriteBehindFileSystemTests source is compiled into primary Antiphon.Tests for ordinary qualification.",
+      "consumers": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+      ],
+      "role": "child",
+      "project": "tests/Antiphon.IO.WriteBehind.Tests/Antiphon.IO.WriteBehind.Tests.csproj"
+    },
+    {
+      "reason": "CARD-1545 live Claude core lane (unit 60): the six tests that drive a real Claude, run only by the live lane; no nightly or rc suite runs this assembly. Antiphon.Tests stages it and lists its discovery for the core roster (LiveLaneInventoryTests.ExactCoreRoster).",
+      "consumers": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+      ],
+      "role": "child",
+      "project": "tests/Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj"
+    },
+    {
+      "reason": "Existing CARD-1514 timing probe is an explicit child host launched by the primary timing lifecycle tests and staged by Antiphon.Tests.",
+      "consumers": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+      ],
+      "role": "child",
+      "project": "tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj"
+    },
+    {
+      "reason": "CARD-1613 native Linux skip probe is an explicit child host launched by NativeLinuxPolicyExecutionTests and staged by Antiphon.Tests.",
+      "consumers": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+      ],
+      "role": "child",
+      "project": "tests/Antiphon.NativeLinuxPolicy.Probe/Antiphon.NativeLinuxPolicy.Probe.csproj"
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
+      "reason": "Standalone CARD-1564 test assembly owns live startup and external-call observability qualification; required by nightly and rc profiles. The 180-second watchdog is provisional from the CARD-1564 Linux startup sample (66.992 seconds, n=1, not p95); collect Windows suite timings in the next qualification and replace with measured CARD-1404 costs."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+      "reason": "CARD-1729 phase 3 mirrored test assembly for Antiphon.Server.Persistence: the classes whose system under test is Persistence alone, on the Postgres test fixture. Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+      "reason": "CARD-2082 follow-up: the server-free repository invariants (tracked-file scanners: layering, lane categories, cleanup rules, policy and documentation pins). The always-run invariant lane needs no Antiphon.Tests build for them. Namespaces and categories stay. Its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+      "reason": "CARD-1729 phase 2 mirrored test assembly for Antiphon.Server.Core: the classes whose system under test is Core alone. Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+      "reason": "CARD-1729 phase 5 mirrored test assembly for Antiphon.Server.Integrations: the classes whose system under test is Integrations alone (the LLM chat cache, the issue tracker adapters). Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
+      "reason": "CARD-1729 phase 6 mirrored test assembly for Antiphon.Server.Runners: the classes whose system under test is Runners alone (runner adapters, session-runner clients, transcript readers). Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+      "reason": "CARD-1729 phase 6 carve of the agent TUI and agent adapter tests (AgentTui/, Agents/) out of Antiphon.Tests. Namespaces stay. It shares the PTY ProcessSpawnLimit lane, so the suite runs alone after Antiphon.Tests (D-6)."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+      "reason": "CARD-1546 mirrored test assembly for Antiphon.Server.Git. The Git project must not reference the server, and these tests are their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
+      "reason": "CARD-1829 mirrored test assembly for Antiphon.Resilience. Namespaces stay. The mirror is its own nightly and rc suite; tests that still cover the library from Antiphon.Tests stay members of the resilience selection set."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj",
+      "reason": "CARD-1830 mirrored test assembly for Antiphon.GitInProcess. Namespaces stay. The mirror is its own nightly and rc suite; the server-git consumers that stayed in Antiphon.Tests are members of the git-in-process selection set."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj",
+      "reason": "Whole-history and recent migration checks share one isolated PostgreSQL fixture in a standalone nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+      "reason": "Herdr/Codex extraction slice 1 (owner decision 2026-12-01): the opt-in Herdr integration assembly, the former Antiphon.SessionRunner.Tests classes whose subject is Herdr. Namespaces stay. Its suite herdr is manual: it runs only when the Herdr integration is being tested, never in default, nightly or rc qualification."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+      "reason": "Herdr/Codex extraction slice 2 (owner decision 2026-12-01): the opt-in Codex integration assembly, the former Antiphon.SessionRunner.Tests, Antiphon.Agents.Pty.Tests, Antiphon.Tests.Tui, Antiphon.Server.Core.Tests and Antiphon.Server.Runners.Tests classes whose subject is Codex. Namespaces stay. Its suite codex is manual: it runs only when the Codex integration is being tested, never in default, nightly or rc qualification."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj",
+      "reason": "Standalone Review test assembly required by nightly and rc."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj",
+      "reason": "Standalone Review test assembly required by nightly and rc."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj",
+      "reason": "Standalone Review test assembly required by nightly and rc."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj",
+      "reason": "Standalone Review test assembly required by nightly and rc."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj",
+      "reason": "Standalone Review test assembly required by nightly and rc."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
+      "reason": "Smaller builds step 2: the review engine tests that need no web host and no database, carved out of Antiphon.Tests (git mv, namespaces unchanged) so a review test edit compiles this assembly. Its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj",
+      "reason": "Smaller builds step 5a: host cleanup policy, ownership, execution and checkpoint tests run in their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
+      "reason": "Smaller builds step 5d gives Byoa unit and web integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
+      "reason": "Smaller builds step 5e gives TeamHome unit and web integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
+      "reason": "Smaller builds step 5f gives API settings integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
+      "reason": "Smaller builds step 5g gives API key unit and integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
+      "reason": "Smaller builds step 5h gives Agent TUI unit and integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
+      "reason": "Smaller builds step 5i gives server startup and HTTP integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+      "reason": "Smaller builds step 5k gives phone-home integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+      "reason": "Smaller builds step 5l gives session message queue tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+      "reason": "Smaller builds step 5m gives Review web tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+      "reason": "Smaller builds step 5n gives complexity and routing pin tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+      "reason": "Smaller builds step 5o gives channel ingress and agent messaging tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+      "reason": "Smaller builds step 5p gives output distillation tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
+      "reason": "Smaller builds step 5q gives provider quota and model availability tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
+      "reason": "Smaller builds step 5r gives launch and boot policy tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
+      "reason": "Smaller builds step 5s gives worktree cleanup tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
+      "reason": "Smaller builds step 5t gives held event tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
+      "reason": "Smaller builds step 5u gives workspace path tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
+      "reason": "Smaller builds step 5v gives receipt scan tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj",
+      "reason": "Smaller builds step 5w gives task progress tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Specialists.Tests/Antiphon.Server.Specialists.Tests.csproj",
+      "reason": "Smaller builds step 5x gives specialist tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj",
+      "reason": "Smaller builds step 5y gives settings tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
+      "reason": "Smaller builds step 5z gives orchestrator tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
+      "reason": "Smaller builds step 5aa gives tracker sync tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
+      "reason": "Smaller builds step 5ab gives capacity recovery tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
+      "reason": "Smaller builds step 5ac gives data retention tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+      "reason": "Smaller builds step 5ad gives outbound delivery tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
+      "reason": "Smaller builds step 5ae gives context compaction tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
+      "reason": "Smaller builds step 5af gives card and board tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
+      "reason": "Smaller builds step 5ag gives notification and schedule tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj",
+      "reason": "Smaller builds step 5ah gives agent instruction and role policy tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
+      "reason": "Smaller builds step 5ai gives workflow and pipeline tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
+      "reason": "Smaller builds step 5aj gives land notification, receipt and queue tests their own nightly and rc suite."
+    }
+  ],
+  "selectionCatalog": {
+    "hash": "4a1095e93e9b6a29b0225c85d0f850fe89497a53035eb79e54f58fdaede51cf2",
+    "path": "tests/test-selection-policy.json"
+  }
+}

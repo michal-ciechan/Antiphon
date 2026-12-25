@@ -1,0 +1,271 @@
+{
+  "schema": 1,
+  "declarations": [
+    {
+      "id": "grok-startup-fixture",
+      "kind": "fixture",
+      "consumerProject": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests/Agents/GrokStartupReadinessTests.cs"
+      ],
+      "inputs": [
+        "tests/Antiphon.Tests/Agents/Fixtures/card0778/**"
+      ],
+      "environmentNames": [],
+      "rationale": "GrokStartupFixture reads captured frames through a shared helper; changes conservatively affect the whole test assembly, including indirect consumers.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "server-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "byoa-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "teamhome-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "apisettings-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "apikeys-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "agenttui-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "hosting-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "phonehome-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "reviewweb-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "routing-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "channels-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "distillation-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    },
+    {
+      "id": "quotas-host",
+      "kind": "host",
+      "consumerProject": "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
+      "scope": "assembly",
+      "consumerClass": "",
+      "sourcePaths": [
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
+      ],
+      "inputs": [
+        "server/**"
+      ],
+      "environmentNames": [],
+      "rationale": "The shared WebApplicationFactory boots the real server; bound server source, configuration and content affect the consumer assembly. External host inputs remain unresolved.",
+      "witness": {
+        "path": "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+        "method": "AppsettingsAndContentExpand"
+      }
+    }
+  ]
+}

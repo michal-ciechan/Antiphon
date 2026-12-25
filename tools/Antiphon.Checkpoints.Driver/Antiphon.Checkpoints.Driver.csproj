@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The checkpoint tool's process seams, so tests can replace every dotnet child the tool starts: IDriver (with
+    DriverRequest/DriverResult) and the process-start seam ProcessDriver calls (IProcessHandleFactory, with the real
+    job-object handles). ProcessDriver stays in tools/Antiphon.Checkpoints. Namespaces are unchanged from where the
+    types used to live.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Antiphon.Checkpoints</RootNamespace>
+    <AssemblyName>Antiphon.Checkpoints.Driver</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

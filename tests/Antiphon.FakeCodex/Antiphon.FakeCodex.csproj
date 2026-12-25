@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Herdr/Codex extraction slice 18: the interactive Codex fake, the counterpart of fakeclaude and fakegrok. It emits
+    fakecodex(.exe), used as a Codex agent definition's Exe so a test drives it through the same RunnerCodexAdapter,
+    session runner and CodexTranscriptTailer path as the real `codex` CLI. Its modelled behaviours are exactly the rows
+    of the Codex contract suite (tests/Antiphon.Agents.Codex.Tests/CodexContractTarget.cs), which runs each row against
+    both this fake and the real CLI.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Antiphon.FakeCodex</RootNamespace>
+    <AssemblyName>fakecodex</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>

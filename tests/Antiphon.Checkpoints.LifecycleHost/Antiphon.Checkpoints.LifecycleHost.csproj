@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsTestProject>true</IsTestProject>
+    <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
+    <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointTestScope.cs" Link="CheckpointTestScope.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs" Link="CheckpointTempRootSweep.cs" />
+    <!-- CheckpointTestScope uses the shared read-only cleanup helper and its timing seam. -->
+    <Compile Include="../Shared/ReadOnlyDirectory.cs" Link="TestHelpers/ReadOnlyDirectory.cs" />
+    <Compile Include="../Shared/TestTiming.cs" Link="TestHelpers/TestTiming.cs" />
+    <Compile Include="../Shared/TestTrace.cs" Link="TestHelpers/TestTrace.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,171 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Antiphon.Checkpoints;
+
+public sealed record LaunchRequest(string FileName, IReadOnlyList<string> Arguments, string WorkingDirectory);
+
+public sealed class DetachedLauncher
+{
+    private readonly IPlatform _platform;
+
+    public DetachedLauncher(IPlatform platform) => _platform = platform;
+
+    public int Start(LaunchRequest request)
+    {
+        if (_platform.IsWindows)
+            return StartWindows(request);
+        return StartLinux(request);
+    }
+
+    private static int StartLinux(LaunchRequest request)
+    {
+        var psi = new ProcessStartInfo("setsid")
+        {
+            UseShellExecute = false,
+            WorkingDirectory = request.WorkingDirectory,
+        };
+        psi.ArgumentList.Add("--");
+        psi.ArgumentList.Add(request.FileName);
+        foreach (var argument in request.Arguments)
+            psi.ArgumentList.Add(argument);
+        var process = Process.Start(psi) ?? throw new InvalidOperationException("setsid did not start");
+        return process.Id;
+    }
+
+    private static int StartWindows(LaunchRequest request)
+    {
+        // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP. CREATE_BREAKAWAY_FROM_JOB is intentionally absent
+        // so the session kill-on-close job still owns the executor.
+        var info = CreateDetached(request);
+        CloseHandle(info.hThread);
+        CloseHandle(info.hProcess);
+        return info.dwProcessId;
+    }
+
+    /// <summary>
+    /// Windows only: starts <paramref name="request"/> with no console at all (DETACHED_PROCESS |
+    /// CREATE_NEW_PROCESS_GROUP), no inherited handles and the caller's environment, and returns it as a
+    /// <see cref="Process"/>. The creation handle stays open until the returned object holds its own, so the pid
+    /// cannot name a different process in between. For a child that reads no input and writes no output: it gets
+    /// no console (so no conhost.exe) and no console control events, as with a console of its own.
+    /// CREATE_BREAKAWAY_FROM_JOB stays absent, so the caller's job still owns the child.
+    /// </summary>
+    internal static Process StartRetained(LaunchRequest request)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("StartRetained is Windows only");
+        var info = CreateDetached(request);
+        try
+        {
+            var process = Process.GetProcessById(info.dwProcessId);
+            try
+            {
+                // Open the object's own handle while the creation handle still pins the pid.
+                _ = process.Handle;
+                return process;
+            }
+            catch
+            {
+                process.Dispose();
+                throw;
+            }
+        }
+        catch (Exception ex)
+        {
+            // Whatever failed after the start, the child does not outlive it: ended through the creation handle.
+            TerminateProcess(info.hProcess, 1);
+            if (ex is ArgumentException or InvalidOperationException or Win32Exception)
+                throw new InvalidOperationException("detached child did not stay running", ex);
+            throw;
+        }
+        finally
+        {
+            CloseHandle(info.hThread);
+            CloseHandle(info.hProcess);
+        }
+    }
+
+    private static ProcessInformation CreateDetached(LaunchRequest request)
+    {
+        var command = new StringBuilder();
+        command.Append(Quote(request.FileName));
+        foreach (var argument in request.Arguments)
+        {
+            command.Append(' ');
+            command.Append(Quote(argument));
+        }
+
+        var startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>() };
+        const uint flags = 0x00000008 | 0x00000200;
+        // CreateProcessW may write to its command line, so it gets a buffer of its own, not a string.
+        if (!CreateProcessW(null, command, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero,
+                request.WorkingDirectory, ref startup, out var info))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcessW failed");
+        }
+
+        return info;
+    }
+
+    private static string Quote(string value)
+    {
+        if (value.Length == 0)
+            return "\"\"";
+        if (value.IndexOfAny([' ', '\t', '"']) < 0)
+            return value;
+        return "\"" + value.Replace("\"", "\\\"") + "\"";
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StartupInfo
+    {
+        public int cb;
+        public string? lpReserved;
+        public string? lpDesktop;
+        public string? lpTitle;
+        public int dwX;
+        public int dwY;
+        public int dwXSize;
+        public int dwYSize;
+        public int dwXCountChars;
+        public int dwYCountChars;
+        public int dwFillAttribute;
+        public int dwFlags;
+        public short wShowWindow;
+        public short cbReserved2;
+        public IntPtr lpReserved2;
+        public IntPtr hStdInput;
+        public IntPtr hStdOutput;
+        public IntPtr hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInformation
+    {
+        public IntPtr hProcess;
+        public IntPtr hThread;
+        public int dwProcessId;
+        public int dwThreadId;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool CreateProcessW(
+        string? lpApplicationName,
+        StringBuilder lpCommandLine,
+        IntPtr lpProcessAttributes,
+        IntPtr lpThreadAttributes,
+        bool bInheritHandles,
+        uint dwCreationFlags,
+        IntPtr lpEnvironment,
+        string lpCurrentDirectory,
+        ref StartupInfo lpStartupInfo,
+        out ProcessInformation lpProcessInformation);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool TerminateProcess(IntPtr process, uint exitCode);
+}

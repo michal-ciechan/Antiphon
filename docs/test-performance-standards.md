@@ -1,0 +1,249 @@
+# Test performance standards
+
+These are standing engineering instructions from the operator (2026-10-23), applying to
+Plan, TestDesign, Code, Review and release qualification. MUST is mandatory; SHOULD requires
+a recorded reason when omitted. Preserve historical timings and failed receipts; they do not
+authorize repeating expensive work or crediting missing verification.
+
+## Rules
+
+1. **R1 - Debug runs over 30 minutes.** Any test selection, batch, checkpoint row or complete
+   run expected or observed to exceed 30 minutes MUST trigger a Debug task with timing evidence,
+   exact selection, source SHA, host/load and run identity. A retry alone is insufficient;
+   split or repair based on the findings. A healthy long run is not automatically a hung process.
+   Rationale: investigate expensive work before repeatedly paying its cost.
+   Enforcement: Plan performance budget, orchestrator standing rule 10 and Review's Debug check.
+
+2. **R2 - Separate slow components.** Design SHOULD consider extracting slow sections into
+   their own projects and test categories, with explicit dependency direction, so changes select
+   those sections and their downstream dependents. CARD-1545 owns scoped rc qualification;
+   CARD-1546 owns extracting the git operations handler into its own csproj.
+   Rationale: independent components make selective testing defensible.
+   Enforcement: Plan architecture/selection decision and Review checklist; automated scoped rc
+   qualification is not yet enforced: CARD-1545; git project extraction: CARD-1546.
+
+3. **R3 - Share expensive setup.** AppHost, web host, database container, migrations and seed
+   data MUST be set up ONCE PER RUN (or once per assembly/session), never per test or class.
+   Per-test isolation MUST use snapshots, template/cloned databases or transactions rather than
+   replaying shared setup. Tests whose subject is startup, migrations or teardown MUST record
+   why a fresh instance is necessary and measure that work explicitly.
+   Rationale: preserve isolation without repeatedly paying infrastructure startup costs.
+   Enforcement: Plan fixture lifetime/isolation design and Review checklist; remaining fixture
+   optimization is not yet enforced: CARD-1514.
+
+4. **R4 - Record where time goes.** Every test run MUST retain per-test durations, exact
+   batch/group membership and phase timings for container/Docker start, readiness waits, data
+   preparation, web-host start, migrations, database snapshot/restore/clone, test body and teardown.
+   External-call timing MUST distinguish database, IO/filesystem, HTTP, CLI/process and other
+   calls. Record unavailable phases as unknown and unattributed time as remainder, never zero;
+   report wall time separately from nested/parallel span totals. Join records by run/test/group,
+   source SHA, platform, host and category; separate build/slot waits from execution (CARD-1531).
+   The live application MUST expose comparable startup phases through ActivitySource/OpenTelemetry
+   spans and structured logs, without secrets or payload contents. Before the NEXT full rc run,
+   instrumentation and the planned/executed group manifest MUST be ready to capture per-test time,
+   membership and phase attribution; retain the resulting evidence before crediting that run.
+   Rationale: comparable lab and live measurements locate the cost instead of guessing.
+   Enforcement: Plan recording design and Review evidence checklist; complete instrumentation is
+   not yet enforced: CARD-1514; duration analysis: CARD-1314. The requested plan entry point is
+   `docs/superpowers/plans/2026-10-23-test-timing-instrumentation-plan.md`; CARD-1514 names its
+   implementation plan `docs/superpowers/plans/2026-10-23-card-1514-test-timing-instrumentation-plan.md`.
+   Link these when landed; neither exists at this document's initial source revision.
+   The next Windows nightly or rc qualification emits, from the run directory alone:
+   `summary.json` `timingRoot`; `timingChunks` (queue wait, build, discovery, run wall,
+   per-test p50/p95/max, slowest 20, `lastPhase`, `lastPhaseUtc`, `why`); and `suiteTimeline`
+   (per-suite start and end UTC). Per-test JSONL lives under that timing root. A sidecar
+   `<suite>-<chunk>.timing.json` sits beside each TRX, including chunks that time out or
+   produce no TRX. Fixture and process-wait seconds stay null when the JSONL has no matching
+   complete record. The qualification wrapper does not take a build slot and does not distill
+   output, so those two fields stay null (`buildSlot` `not-used`). Linux supervisor-death custody is a known gap: the portable launcher was removed and Linux chunks use the Windows Job Object owner, which refuses on Linux. See
+   [testing-and-build.md](testing-and-build.md#opt-in-per-test-phase-timing-card-1514).
+
+5. **R5 - Measure timeout budgets.** Per-test and per-row timeouts MUST be about 2x measured
+   p95 duration, not generous by default: a 40-second test gets at most approximately two minutes.
+   A longer timeout MUST carry a recorded justification, measurement reference and tracking card.
+   Checkpoint and test-execution-policy cost rows MUST derive from measured durations (CARD-1404).
+   A small or missing sample MUST be labelled provisional, with a bounded collection plan and a
+   card; it is not a measured p95. Queue admission and execution budgets MUST be reported separately
+   (CARD-1531), with finite bounds for each.
+   Rationale: detect regressions promptly without hiding them behind inflated estimates.
+   Enforcement: Plan performance budget and Review checklist; automatic measured timeout
+   derivation is not yet enforced: CARD-1404. Existing importer defaults are implementation facts,
+   not compliant budgets; record exceptions until changed through the ordinary pipeline.
+   The Unit lane has no measured p95. Incident 20261105-013711-58df reached 535s on
+   `/*/*/*/*[Category=Unit]` and was killed with no TRX; that kill is not a p95. Shard
+   EstimatedMinutes stay provisional. Budget the run from `DeriveTotalMinutes`, not an explicit 30.
+   A `totalTimeoutMinutes: N` line below that derivation is refused as `checkpoint-total-below-derived`
+   unless the same section gives `totalTimeoutOverrideReason`. The importer 15-minute floor and 3x
+   estimate are not this policy (CARD-1720).
+
+6. **R6 - Bound external calls.** Tests and live startup MUST measure external database, IO,
+   HTTP, CLI/process and other calls individually, with cancellation/deadlines appropriate to
+   each measured operation, including readiness polling, process exit/output drain and teardown.
+   SHOULD use correlated spans and structured duration/outcome fields shared with R4.
+   Rationale: a whole-test timeout alone cannot identify or contain a slow dependency.
+   Enforcement: Plan call-boundary inventory and Review checklist; broad timing coverage is
+   not yet enforced: CARD-1514.
+
+7. **R7 - Categorise the monorepo.** Every project and test MUST belong to an app category;
+   run manifests MUST map every test to its batch/category and capture the direct ProjectReference
+   graph plus transitive downstream dependents. Categories MUST distinguish messaging, server,
+   Claude runner, Codex runner, shared pty runner and git operations. A change to messaging selects
+   messaging plus affected dependent batches. Unknown ownership/graph inputs MUST fall back to
+   Full; scoped rc gate credit requires the separate CARD-1545 qualification policy, not this doc.
+   Rationale: project boundaries and downstream closure preserve coverage while reducing work.
+   Enforcement: Plan category/dependency inventory and Review selection audit; complete app batches
+   and graph-based rc selection are not yet enforced: CARD-1545 (ordinary selection: CARD-1313).
+
+8. **R8 - Design and review the budget.** Every Plan MUST contain a `## Performance budget`
+   stating expected test/row/batch/run duration, phase budgets, fixture lifetime/isolation,
+   recording location, measured p95/sample provenance and the timeouts it sets under R5.
+   Plans without tests MUST explicitly say so. TestDesign MUST refine this budget into the
+   checkpoint costs. Review MUST check new/changed tests for per-test/per-class setup that should
+   be shared, timeouts beyond about 2x measured p95 without justification/card, missing phase or
+   external-call recording, category/dependency gaps and any over-30-minute Debug obligation,
+   plus the R10 checks: process starts per test, assertions on exact command text, real CLI
+   processes outside a CLI-contract project, and pass/fail that depends on host speed.
+   Rationale: make performance a design and acceptance concern on every change.
+   Enforcement: [Plan format and Review checklist](testing-and-build.md#performance-standards)
+   and source Plan/Review bundle pointers; this is a human review obligation, not a new guard.
+
+9. **R9 - Act on routine speedups.** Routine reversible actions such as stopping an owned stuck
+   run through its supported stop command (and joining cleanup), dispatching Debug for a batch
+   over 30 minutes or rerunning a preflight MUST NOT wait for operator permission. The orchestrator
+   MAY stop an abandoned or uncreditable qualification after preserving evidence and proving
+   process ownership. This does not authorize killing another session or bypassing custody.
+   Destructive/one-way actions, secret handling and publish/promote/tag actions still require
+   their existing explicit authorization; task-branch commit/push authorization remains valid.
+   Rationale: remove routine delays while preserving ownership and publication boundaries.
+   Enforcement: orchestrator standing rule 10 and existing operational/custody gates.
+
+10. <a id="r10-cheap-seams"></a>**R10 - Count process starts; keep tests host-speed independent.**
+    Child processes (git, dotnet, shells, CLIs) are usually the cost of a test, not its body: on
+    the slowest Windows hosts a git start cost about 0.6 s (example, measured 2026-11-27), so a
+    test's time is roughly its starts times that. A TestDesign SHOULD estimate the starts each new
+    or changed test spends, setup and code under test alike, and keep them proportional to what
+    the test proves. Plan owns the seams and budgets this needs; a TestDesign that finds one
+    missing records the gap and routes back to Plan rather than redesigning the fix.
+    - Build fixture state in process or once: use the library (libgit2), a per-run template that
+      is cloned, or a shared world. Fixtures SHOULD NOT replay a CLI script per test.
+    - When the code under test asks one question through several commands, the design SHOULD
+      prefer an intent-level seam that the implementation answers the fastest correct way (for
+      example `IGitRepository` from `ILandingGit.Open`: libgit2 first, git as fallback). It is
+      correct enough when it agrees with the slow path on the caller's decision; it need not
+      match byte for byte. A differential test pins that agreement, including the fallback cases.
+    - Most of the repository's tests SHOULD use that interface rather than the CLI. Use a fake
+      when the behaviour under test is ours. Use the in-process (libgit2) implementation when real
+      repository state matters. Build on libgit2 by default, so tests stay fast.
+    - Assert on intent, not command text. A test that counts or matches exact command lines
+      blocks every speedup; record the question asked, or the outcome, instead.
+    - Code under test that has a wall-clock deadline or budget MUST NOT make a test pass or fail
+      by host speed. Fix the time with a fake clock, or make the work fit the budget on the
+      slowest supported host. Raising the product budget for a test is not a fix.
+    - Real CLI processes belong only in tests whose subject is the CLI behaviour. Those tests live
+      in their own top-level test project, so they form their own slice. An interface's behaviour
+      is pinned by one shared contract: the same methods, the same expectations and shared
+      assertions. One project runs the contract against the in-process implementation; a separate
+      project runs it against the real CLI. A design that keeps a real process elsewhere says why.
+    Rationale: process count, not assertions, decides whether a chunk fits its budget, and
+    intent-level seams let the implementation get faster without rewriting tests or losing
+    coverage.
+    Enforcement: Plan seam and budget design, TestDesign Cost section (stage-test-design bundle)
+    and the R8 Review checklist; no automated guard.
+
+<a id="r11-stage-checklists"></a>
+## R11 - Find the cost at design time
+
+For new or changed tests, answer your stage's questions using the fixture, the code it
+calls and available timings. Group cases with the same answers. TestDesign records estimates
+in Cost and sends missing seams or budgets back to Plan. Code compares the implementation
+with those estimates. Review checks the diff and results. No extra runs or gates are needed.
+
+CARD-2591 found that Linux timings hid the cost of starting children on Windows. Count
+`git`, `dotnet`, `pwsh`, `bash` and other CLI processes, including children of launchers.
+For a first estimate on a slow Windows host, allow roughly **0.6 s per start**. The
+Git for Windows launcher started **three processes per git call**. A measured command
+duration already includes its children. In one Windows trace, 547 git calls took 330 of
+355 seconds (`1c5bcf5bd6`). Use measurements for the actual path and platform under R5.
+
+### TestDesign
+
+1. How many child processes will each test case start in setup, the code under test and teardown,
+   and what does that cost on Windows compared with the Linux estimate?
+2. Which expensive setup repeats per test or class, and how could one repository template,
+   database snapshot, broker or host serve isolated cases across the run?
+3. Can setup create the required state directly with files, seed data or libgit2, or does
+   the assertion depend on replaying the history that produced it?
+4. What is the smallest fixture that still exposes the defect, in paths, bytes or iterations?
+5. Which fake clock drives each product deadline, and which event can replace a sleep or poll?
+6. Which decision can a fake or in-process implementation exercise, and which cases need a
+   real CLI contract and shared assertions under [R10](#r10-cheap-seams)?
+7. Where might two steps ask the same question about unchanged state, and which result can
+   they share?
+8. If the input doubles, which per-item scans or nested walks could quadruple the work?
+9. Which independent cases can run side by side, and what state must each own to do so?
+10. Which children and shared resources justify the chosen parallel limiter and its width?
+11. How many cold builds does the selection require, and which rows can share a verified build?
+12. What is the narrowest selection that still covers each outcome and affected caller?
+
+### Code
+
+1. How many processes does each case actually start, including helper scripts, launchers and
+   cleanup, and how does the Windows cost compare with the design budget?
+2. Which expensive setup still runs in a constructor or per-case hook instead of once per run?
+3. Where can the fixture write the final state directly or call compiled logic in process
+   instead of spawning a shell to replay setup?
+4. Which files, rows, bytes or loop iterations can you remove while keeping the same failure
+   observable?
+5. Which sleeps or polling delays remain, and can you advance each deadline with the planned
+   fake clock or wait for a signal instead?
+6. Do assertions check the decision or outcome without pinning exact command text, with real
+   CLI behaviour confined to its contract project?
+7. Where do the fixture and product code repeat a read, hash or git query before anything
+   relevant can change?
+8. Which loop rescans a collection or tree per item, and can one pass or an index replace it?
+9. Which serial awaits or global locks make independent cases wait for each other?
+10. Does the limiter fit the children actually reached through all helpers, or does a narrow
+    lane still serialize work that now runs in process?
+11. Which rows or fixture calls rebuild identical inputs, and can they reuse one verified
+    output for the same source and build properties?
+12. Does the executed filter select just the intended classes and cases, including parameter
+    rows and any matches introduced by wildcards?
+
+### Review
+
+1. Does tracing one case through setup, product code and cleanup support the claimed start
+   count, including launcher children and the cost a Linux-only budget would miss on Windows?
+2. What proves that costly repository, database, broker or host setup runs once and each case
+   still has isolated state?
+3. Which assertion needs the fixture's setup history, and could direct construction reach
+   the same state more cheaply?
+4. What boundary justifies the fixture size, and would a smaller input still catch the bug?
+5. Could a slower host flip the verdict through a sleep, polling interval or real deadline,
+   and where does the test control time or observe completion?
+6. Would an equivalent in-process implementation pass the assertions, and what justifies
+   each real CLI call outside the dedicated contract project?
+7. Which supported change between reads would invalidate the first answer and require a
+   second lookup?
+8. Which loops or repeated queries would make the walk quadratic as the fixture grows?
+9. What shared state or ordering requirement prevents the longest serial steps from overlapping?
+10. Do the actual children and resource use justify any time spent waiting in a narrow
+    limiter lane under the [test concurrency rules](testing-and-build.md#preserved-gotcha-18)?
+11. Does each cold build have distinct inputs or a build-specific behaviour to prove?
+12. Which invariant needs every selected class, and do the filter and fresh results agree
+    on that scope?
+
+## Existing work and measurement provenance
+
+The Antiphon board was checked on 2026-10-23; reuse these cards rather than filing duplicates:
+CARD-0856 (270-minute Windows full run; integration DB/git dominate, contended historical sample),
+CARD-1314 (duration buckets), CARD-1313 (change-aware ordinary selection and timing), CARD-1404
+(measured cost packing), CARD-1514 (slow fixtures and next-run timing instrumentation), CARD-1531
+(admission versus execution deadlines), CARD-1545 (app batches and downstream scoped rc), and
+CARD-1546 (git csproj). Their presence is not evidence that their implementation has landed.
+
+CARD-1563 supplies an opt-in [timeout audit lint](timeout-audit.md): inventory declarations,
+join retained TRX/checkpoint timings, propose rounded 2x observed p95, and fail `--check`
+for sufficient comparable history exceeding the recommendation without an exact recorded
+exception. Small/unknown-context samples and legacy class totals remain provisional with
+a bounded collection obligation. It does not tighten existing watchdogs or qualify release
+coverage; apply measured proposals through an ordinary reviewed change.

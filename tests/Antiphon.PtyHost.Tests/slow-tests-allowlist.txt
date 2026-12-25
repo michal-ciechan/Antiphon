@@ -1,0 +1,3 @@
+# CARD-0487: native startup alone is not Slow. Launcher classes stay off this list.
+# CARD-1614: measured cgroup custody exceeds 5s (Tracked_launch 120s, Seal_terminates 300s) and needs the privileged custody root.
+Antiphon.PtyHost.Tests.LinuxCgroupCustodyTests

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    CARD-1729 phase 2: the git port contracts (IGitCommandRunner, IGitRepository and the records they
+    carry), with no package references. Antiphon.Server.Core's ports extend them; GitInProcess and
+    Antiphon.Server.Git implement them. Namespaces are unchanged from where the types used to live.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Antiphon.GitApi</AssemblyName>
+  </PropertyGroup>
+</Project>

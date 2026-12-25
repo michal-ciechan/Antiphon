@@ -1,0 +1,141 @@
+import type { Meta, StoryObj } from '@storybook/react'
+import { userEvent, within } from 'storybook/test'
+import { NEVER, status } from '../../stories/support/stubApi'
+import { ExecutionTranscriptPage } from './ExecutionTranscriptPage'
+import { httpApi, seededRun, storyFrame } from './run/runStorySeed'
+import { TRANSCRIPT_ROUTE, transcriptPagePath, type TranscriptPageState } from './transcriptLink'
+import { reviewerExecution, transcriptRoutes } from './transcriptStorySeed'
+
+/** One reviewer's transcript at full width (`/reviews/:runId/executions/:executionId/transcript`). */
+const meta: Meta = {
+  title: 'Review/Transcript page',
+  parameters: { layout: 'fullscreen' },
+}
+export default meta
+
+type Story = StoryObj
+
+const run = seededRun(612)
+const execution = reviewerExecution(run)
+const page = (state: TranscriptPageState = {}, executionId = execution.id) =>
+  storyFrame(<ExecutionTranscriptPage />, { path: transcriptPagePath(run.id, executionId, state), route: TRANSCRIPT_ROUTE })
+
+const serve = (state: 'done' | 'failed' | 'running') => () => httpApi(transcriptRoutes(run, state))
+/** Opens a step by its button. */
+const select = async (canvasElement: HTMLElement, step: string | RegExp) => {
+  const steps = within(await within(canvasElement).findByTestId('reader-steps'))
+  await userEvent.click(steps.getAllByRole('button', { name: step })[0])
+}
+
+/** As it opens: the result, what mattered, then every step. */
+export const Finished: Story = { beforeEach: serve('done'), render: () => page() }
+
+/** The reviewer's first turn and what it was thinking. */
+export const Thinking: Story = {
+  beforeEach: serve('done'),
+  render: () => page(),
+  play: async ({ canvasElement }) => {
+    await select(canvasElement, /start with the refund service/)
+    await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'Thinking' }))[0])
+  },
+}
+
+/** The test run that failed, with its command and output. */
+export const FailedTool: Story = {
+  beforeEach: serve('done'),
+  render: () => page(),
+  play: ({ canvasElement }) => select(canvasElement, /^Ran tests/),
+}
+
+/** A long file the reviewer read. */
+export const LongOutput: Story = {
+  beforeEach: serve('done'),
+  render: () => page(),
+  play: ({ canvasElement }) => select(canvasElement, 'Read RefundService.cs'),
+}
+
+/** The second attempt's prompt and final answer. */
+export const FinalAnswer: Story = {
+  beforeEach: serve('done'),
+  render: () => page({ attempt: 2 }),
+  play: ({ canvasElement }) => select(canvasElement, /^Answered/),
+}
+
+/** Both attempts failed: the seat was lost, then the answer was cut off. */
+export const Failed: Story = {
+  beforeEach: serve('failed'),
+  render: () => page(),
+  play: ({ canvasElement }) => select(canvasElement, /^Attempt 2/),
+}
+
+/** Still working: the sub-agent is the newest step. */
+export const StillRunning: Story = { beforeEach: serve('running'), render: () => page() }
+
+/** Opened from the reviewer list on the security reviewer; the others of the round are beside it. */
+export const AnotherReviewer: Story = {
+  beforeEach: serve('done'),
+  render: () => page({}, run.nodes.find((n) => n.itemKey === 'security' && n.iteration === execution.iteration)?.id),
+}
+
+const openDownloads = async (canvasElement: HTMLElement) =>
+  userEvent.click(await within(canvasElement).findByRole('button', { name: 'Download transcript' }))
+
+/** The Download menu of the whole transcript, open. */
+export const Downloads: Story = {
+  beforeEach: serve('done'),
+  render: () => page(),
+  play: ({ canvasElement }) => openDownloads(canvasElement),
+}
+
+/** The Download menu when the server cut the answer short. */
+export const DownloadsCutShort: Story = {
+  beforeEach: serve('failed'),
+  render: () => page(),
+  play: ({ canvasElement }) => openDownloads(canvasElement),
+}
+
+/** Phone: the Download menu, open. */
+export const DownloadsOnPhone: Story = { ...Downloads, globals: { viewport: { value: 'iphone12' } } }
+
+/** Phone: the failed test run, opened. */
+export const FailedToolOnPhone: Story = { ...FailedTool, globals: { viewport: { value: 'iphone12' } } }
+
+/** The span tree with its numbers. */
+export const Tree: Story = {
+  beforeEach: serve('done'),
+  render: () => page(),
+  play: async ({ canvasElement }) => userEvent.click(await within(canvasElement).findByRole('radio', { name: 'Tree' })),
+}
+
+/** The run is there but its transcript was never kept, or has expired. */
+export const NotRetained: Story = {
+  beforeEach: () =>
+    httpApi({ ...transcriptRoutes(run, 'done'),
+      'GET /api/review-runs/:id/executions/:executionId/trace': status(404, { title: 'Not Found' }) }),
+  render: () => page(),
+}
+
+/** A link to an execution this run does not have. */
+export const NoSuchExecution: Story = {
+  beforeEach: serve('done'),
+  render: () => page({}, '5eed0006-0000-4000-8000-00000000ffff'),
+}
+
+/** A run that does not exist, or that the viewer may not see. */
+export const NoSuchRun: Story = {
+  beforeEach: () => httpApi({ 'GET /api/review-runs/:id': status(404, { title: 'Not Found', detail: `No review run ${run.id}.` }) }),
+  render: () => page(),
+}
+
+/** The transcript is still loading. */
+export const Loading: Story = {
+  beforeEach: () => httpApi({ ...transcriptRoutes(run, 'done'), 'GET /api/review-runs/:id/executions/:executionId/trace': NEVER }),
+  render: () => page(),
+}
+
+/** The transcript on a phone. */
+export const FinishedOnPhone: Story = {
+  globals: { viewport: { value: 'iphone12' } },
+  beforeEach: serve('done'),
+  render: () => page(),
+}

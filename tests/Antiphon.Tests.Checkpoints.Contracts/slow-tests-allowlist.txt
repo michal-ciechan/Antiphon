@@ -1,0 +1,22 @@
+# Group-110 round 16: the real-git and real-build contracts of the checkpoint tool (Antiphon.Tests.Checkpoints.Contracts).
+# CARD-2006: the strict-mode SDK and TUnit fresh-checkout row and the real transitive OutputPath escape, two real SDK builds on the warm compiler (300-420 s timeouts).
+Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineBuildContractTests
+# CARD-2378: three serial real SDK builds (A, warm B, fresh B) and three probe launches; Linux prototype ~35 s of builds. Provisional 120 s Linux / 180 s Windows inner deadline.
+Antiphon.Tests.Checkpoints.CheckpointCrossShaParityTests
+# Group-110 2026-12-14: real Git fixture repos, one real SDK build and real msbuild evaluations keep the scripted build equal to MSBuild (300 s timeout).
+Antiphon.Tests.Checkpoints.CheckpointScriptedBuildFidelityTests
+# CARD-1734: cold native builds execute the shipped child-build target through both checkpoint entry points.
+Antiphon.Tests.Checkpoints.CheckpointColdBuildTests
+# Group-110 round 21: the checkpoint tool's real NTFS/Linux custody and process-boundary contracts moved here with their entries.
+# CARD-1734: real executor/observer processes, joined stop barrier and one existing one-minute row deadline; fresh startup/teardown is the subject.
+Antiphon.Tests.Checkpoints.CheckpointTerminalReceiptTests
+# CARD-0804: lifecycle host launches verify real TUnit teardown across failure paths.
+Antiphon.Tests.Checkpoints.CheckpointTempLifecycleTests
+# CARD-0804: native child processes exercise checkpoint recovery and root vetoes.
+Antiphon.Tests.Checkpoints.CheckpointRecoveryLinuxTests
+# CARD-0805: native Windows child and sharing-violation recovery matrix.
+Antiphon.Tests.Checkpoints.CheckpointRecoveryWindowsTests
+# CARD-1370: real Git/process fixtures and receipt publication contention.
+Antiphon.Tests.Checkpoints.CheckpointStatePublicationTests
+# CARD-1233 S2: real Git source capture controls and a 30 s inherited-pipe deadline.
+Antiphon.Tests.Checkpoints.CheckpointSourceGitBoundsTests

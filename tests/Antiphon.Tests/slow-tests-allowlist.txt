@@ -1,0 +1,433 @@
+## CARD-0110 S6 / CARD-0475 S6 / CARD-0487: Slow classes in Antiphon.Tests.
+## Repository entries are fully-qualified class names. Adjacent reason comments are required.
+## Tripwire still accepts caller-supplied simple names. No substring or argument matching.
+## Each single-# reason must immediately precede its class; blank lines separate complete pairs.
+
+# CARD-0824: producer intent uses real temporary Git and an isolated clone of shared PostgreSQL.
+Antiphon.Tests.Application.C0824RefOnlyProvisionTests
+
+# CARD-0824: initial publication and crash recovery use real Git plus isolated shared PostgreSQL clones.
+Antiphon.Tests.Application.C0824RefOnlyPreparationTests
+
+# CARD-0824: producer lifecycle uses real dispatch, Git, settlement and isolated shared PostgreSQL.
+Antiphon.Tests.Application.C0824RefOnlyProducerLifecycleTests
+
+# CARD-0824: native Windows producer lifecycle uses real Git, dispatch, settlement and isolated shared PostgreSQL.
+Antiphon.Tests.Application.C0824RefOnlyNativeTests
+
+# CARD-1731: real PowerShell/Git publication matrices; three Linux methods exhausted the 300s harness budget before snapshot repair.
+Antiphon.Tests.Scripts.ReleaseGatePublicationAuthorityTests
+
+# CARD-1731: real PowerShell/Git snapshot isolation and write-count witnesses; baseline methods measured 22-26s on loaded Linux.
+Antiphon.Tests.Scripts.C599SnapshotTests
+# CARD-0824: persisted RefOnly continuation, real park publication and dispatcher/queue witnesses.
+Antiphon.Tests.Application.C0824RefOnlyContinuationTests
+
+# CARD-0824: real Git/auth/schema consumer and projection witnesses.
+Antiphon.Tests.Application.C0824RefOnlyConsumerTests
+
+# CARD-0824: real queued mirror publication, exact-ref Git sync and shared database fixtures.
+Antiphon.Tests.Application.C0824RefOnlySyncTests
+
+# CARD-0824: real caller queue receipt and settlement/outbox recovery cuts.
+Antiphon.Tests.Application.C0824RefOnlyReceiptTests
+
+# CARD-0824: committed source bytes, NUL diff, immutable bundle source and bounded blob controls.
+Antiphon.Tests.Application.C0824RefOnlyDeliverableTests
+
+# CARD-0824: isolated report-store and exact read/count integration witnesses.
+Antiphon.Tests.Application.C0824RefOnlyReadTests
+
+# CARD-0824: exact RefOnly debt producer, restart and claim/save witnesses using shared PostgreSQL templates.
+Antiphon.Tests.Application.C0824RefOnlyDebtTests
+
+# CARD-0824: real Git/lease/schema witnesses for stale release revisions and RefOnly consumer boundaries.
+Antiphon.Tests.Application.C0824RefOnlyBoundaryTests
+
+# CARD-1610: real queue/runtime receipt round trips and isolated failure-writer restart cuts.
+Antiphon.Tests.Application.TaskSupervisionReceiptTests
+
+# CARD-1537: real Git graph seeding and isolated PostgreSQL landing; native Windows cases take 35-83s.
+Antiphon.Tests.Application.LandNonCodeSkipTests
+# CARD-2082 checkout assertions split from the registered fixture above.
+Antiphon.Tests.Invariants.LandNonCodeSkipInvariantTests
+
+# CARD-1308: isolated migrated PostgreSQL, retained runtime debt and verified modal/input recovery.
+Antiphon.Tests.Application.SessionRuntimeActionTemporaryBlockTests
+
+# CARD-0510: real PostgreSQL reservations, repeated admitted launches and healthy-clock boundaries.
+Antiphon.Tests.Application.StandingRestartEscalationTests
+# CARD-1322: isolated migrated PostgreSQL, real session start and fresh-context stall scans; measured 6.7-10.6s.
+Antiphon.Tests.Application.AgentSessionCancelledTurnTests
+# CARD-1032: phone-home mirror join starts a real runner and scratch git. Measured 5-12s per method.
+Antiphon.Tests.Application.PhoneHomeMirrorJoinTests
+# CARD-0824 S2: op-48 delivery in the CARD-1032 phone-home join world (real runner, scratch Git); Linux measured 0.8-9.1s per case (CP-18 4 cases 33s).
+Antiphon.Tests.Application.C0824BranchRefsDeliveryTests
+# CARD-1065 S9: legacy reclaim pages real Git and isolated PostgreSQL, including restart and cold resume.
+Antiphon.Tests.Application.BlockedTaskParkReclaimTests
+# CARD-1065 S5: real Git, isolated PostgreSQL, caller delivery persistence cuts and runner release.
+Antiphon.Tests.Application.BlockedTaskParkReleaseTests
+# CARD-1065 S7: real Git resume, isolated PostgreSQL, admission holds and exact-SHA mirror recreate.
+Antiphon.Tests.Application.BlockedTaskParkResumeTests
+# CARD-1065 S8: parked continuation UserPrompt receipts, follow-up guidance, and review successor binding.
+Antiphon.Tests.Application.BlockedTaskParkDeliveryTests
+# CARD-1103: real confirmed park, mark-read, and remote-pool follow-up admission on isolated PostgreSQL.
+Antiphon.Tests.Application.BlockedTaskParkReplyAdmissionTests
+# CARD-1065 S1: migrated PostgreSQL clones, transaction cuts and repeated DI recreation; measured 8-9s per method.
+Antiphon.Tests.Application.BlockedTaskParkStateTests
+# CARD-0806: ready process trees run to the five-second execution deadline, including three repeats.
+Antiphon.Tests.Scripts.ScriptHarnessProcessTests
+# CARD-0806: the Linux failsafe proof waits for its independent seven-second deadline.
+Antiphon.Tests.Scripts.ScriptHarnessLinuxOwnershipTests
+# CARD-1042: real Git and PowerShell approved-fixture guard; review TRX measured four methods over 5s.
+Antiphon.Tests.Scripts.EvidenceApprovedFixtureGuardTests
+# CARD-1042: real Git evidence diff guard; review TRX measured two methods over 5s.
+Antiphon.Tests.Scripts.EvidenceDiffGuardTests
+# CARD-1042: real Git legacy evidence deletion; review TRX measured one method at 37s.
+Antiphon.Tests.Scripts.EvidenceDeletionGuardTests
+# CARD-1042: real Git supplemental evidence deletion; review TRX measured one method over 5s.
+Antiphon.Tests.Scripts.EvidenceSupplementalDeletionGuardTests
+# CARD-0701: isolated SQL classifier on a cloned PostgreSQL database; the comparison matrices run in process since unit 33.
+Antiphon.Tests.Scripts.MeasureSessionStateCacheScriptTests
+# CARD-0665: real Git and database removal matrix; server2 measured 18 rows over five seconds.
+Antiphon.Tests.Application.AgentTaskLandRemovalMatrixTests
+# CARD-0487: historical allowance, pty integration cost.
+Antiphon.Tests.Application.SessionMessageQueuePtyIntegrationTests
+# CARD-0487: historical allowance, grok pty integration cost.
+Antiphon.Tests.Application.SessionMessageQueueGrokPtyIntegrationTests
+# CARD-0778: isolated migrated database and real Grok adapter startup/queue ordering.
+Antiphon.Tests.Application.GrokStartupReadyOrderingTests
+# CARD-0487: historical allowance, startup concurrency cost.
+Antiphon.Tests.ProgramStartupConcurrencyTests
+# CARD-0487: historical allowance, worktree protocol cost.
+Antiphon.Tests.Application.DelegationWorktreeTests
+# CARD-0508: real Git default-branch selection and cherry containment.
+Antiphon.Tests.Application.WorktreeBaseSelectionTests
+# CARD-0540: real dispatcher/Git/schema checks; 20-tip probe census measured 59.3s, ordinary rows 3-39s.
+Antiphon.Tests.Application.AgentTaskDispatchBaseGuardTests
+# CARD-1213 S1: real runner WebSocket, real Git recipients and isolated PostgreSQL recovery cuts; review CP-7 measured 65s for 3 methods.
+Antiphon.Tests.Application.DelegateBranchDeliveryTests
+# CARD-0508: real dispatcher claim capture against a real Git repo.
+Antiphon.Tests.Application.DispatchBaseNotificationTests
+# CARD-0487: historical allowance, session Git/PTY integration.
+Antiphon.Tests.Application.AgentSessionServiceIntegrationTests
+# CARD-0487: historical allowance, live runtime cost.
+Antiphon.Tests.Application.AgentSessionRuntimeTests
+# CARD-0487: historical allowance, headed slash-command reconciliation.
+Antiphon.Tests.Application.SlashCommandMenuReconciliationTests
+# CARD-0487: historical allowance, project readiness Git batch.
+Antiphon.Tests.Application.ProjectReadinessBatchTests
+# CARD-0487: historical allowance, smoke factory/container cost.
+Antiphon.Tests.SmokeTests
+# CARD-0487: historical allowance, AttentionService aggregate cost.
+Antiphon.Tests.Application.AttentionServiceTests
+# CARD-0487: historical allowance, delivery watchdog waits.
+Antiphon.Tests.Application.AgentTaskDeliveryWatchdogTests
+# CARD-0487: historical allowance, review loop queue cost.
+Antiphon.Tests.Application.ReviewLoopTests
+# CARD-0501 review F2: first harness starts/migrates PostgreSQL (35.236s measured); real check production plus two real delivery attempts.
+Antiphon.Tests.Application.CheckNoteDeliveryHandoffTests
+# CARD-0079: owned crash workers for compaction stop/resume and legacy-note recovery.
+Antiphon.Tests.Application.CheckCompactionCrashTests
+# CARD-1494: each case boots an owned crash-worker child host (10-25 s) and proves disposal ends it.
+Antiphon.Tests.TestHelpers.CheckCompactionWorkerLifetimeTests
+# CARD-0487: historical allowance, workspace hook runner.
+Antiphon.Tests.Infrastructure.WorkspaceHookRunnerTests
+# CARD-0487: historical allowance, gitignore preview real Git.
+Antiphon.Tests.Application.GitIgnorePreviewTests
+# CARD-0475: retained real Git ref/index/sequencer/recovery-pin capstones.
+Antiphon.Tests.Application.AgentTaskLandBoundaryTests
+# CARD-0475: real dispatch and repository-lease admission orderings.
+Antiphon.Tests.Application.AgentTaskLandAdmissionTests
+# CARD-0475: real settlement, child-merge and writer/lease races.
+Antiphon.Tests.Application.AgentTaskLandConcurrencyTests
+# CARD-0475: generated-project build/test/cancellation and private-output proofs.
+Antiphon.Tests.Application.AgentTaskLandVerifierTests
+# CARD-0475: retained real checkpoint recovery matrix.
+Antiphon.Tests.Application.AgentTaskLandCheckpointMatrixTests
+# CARD-1514 S3: real child-process death, isolated PostgreSQL and Git worktree-registration recovery.
+Antiphon.Tests.Application.AgentTaskLandCheckpointWorkerTests
+# CARD-0475: retained real cleanup safety matrix.
+Antiphon.Tests.Application.AgentTaskLandCleanupSafetyTests
+# CARD-0484: ChannelBridge observed cost; rebaseline after the pending fix. No timeout tuning here.
+Antiphon.Tests.Application.ChannelBridgeTests
+# CARD-0495: default version-probe timeout is 5s by contract (C495_VersionProbeDefaultTimeoutIsFiveSeconds).
+Antiphon.Tests.Application.DelegateScriptLandCompatibilityTests
+# CARD-0476 fresh-process lazy DB probes, Docker cold start
+Antiphon.Tests.TestHelpers.TestDbFixtureLazyInitializationTests
+# CARD-2082 shared-store selection check retains the parent fixture's Slow category.
+Antiphon.Tests.Invariants.TestDbFixtureLazyInitializationInvariantTests
+# CARD-0499: real dispatcher tick + dual worktree + scratch remote.
+Antiphon.Tests.Application.RepairSourceDispatchTests
+# CARD-0499: real dispatch then settlement through AgentTaskReplyService.
+Antiphon.Tests.Application.RepairSourceSettlementTests
+# CARD-0603: real RepairSource settlement through reviewed owner recovery and remote publication.
+Antiphon.Tests.Application.RepairSourceRecoveryLandingTests
+# CARD-0514: isolated-schema clone for episode/arm uniqueness and receipt persistence.
+Antiphon.Tests.Application.RemoteControlModalPersistenceTests
+# CARD-0514: maintenance fault/reconcile under the production queue graph.
+Antiphon.Tests.Application.RemoteControlMaintenanceQueueTests
+# CARD-0514: recovery harness busy/idle health request.
+Antiphon.Tests.Application.RemoteControlRecoveryPtyIntegrationTests
+# CARD-0514: named V-2/V-7 launch-failure class includes boot RC and deferred-work cases.
+Antiphon.Tests.Application.AgentSessionLaunchFailureTests
+# CARD-0514: named V-2 gate class; create/PATCH HTTP factory cost.
+Antiphon.Tests.Application.AgentRemoteControlGateTests
+# CARD-0443: isolated PostgreSQL journal commits/reloads; measured 36.7-38.5s including shared cold setup.
+Antiphon.Tests.Application.WorktreeCleanupJournalTests
+# CARD-0443: real receipt publication, Git authority/content checks and isolated store; measured 114-117s.
+Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests
+# CARD-0443: real producer plus standing notification/completion workers and recipient receipt; measured 62-85s.
+Antiphon.Tests.Application.AgentTaskWorktreeLockOutcomeTests
+# CARD-0462: independent PostgreSQL connections and row-lock schedules; measured 19.13s cold case.
+Antiphon.Tests.Application.HerdrLabelFollowConcurrencyTests
+# CARD-0462: real launch queue, random-loopback HTTP, database and relaunch receipts; measured 24.00s cold case.
+Antiphon.Tests.Application.HerdrLabelFollowFlowTests
+# CARD-0462: named migration/manual-placement database cases; measured 17.52-26.96s cold cases.
+Antiphon.Tests.Application.HerdrPlacementSettingsTests
+# CARD-0462: named resolver database cases, including nullable intent; measured 23.89-24.94s cold cases.
+Antiphon.Tests.Application.HerdrLaunchContextResolverTests
+# CARD-0462: named before-queue refusal with real host/database startup; measured 26.81s cold case.
+Antiphon.Tests.Application.HerdrPlacementPreflightTests
+# CARD-0544: V-4 real settlement/queue/scanner delivery matrix (restart and cut rows, ~4 min).
+Antiphon.Tests.Application.VerificationRoundDeliveryTests
+# CARD-1205 T37..T46 compose real settlement, PostgreSQL, scratch Git and recipient ingestion/cuts.
+Antiphon.Tests.Application.TurnEndGapRestartDeliveryTests
+# CARD-0515: isolated-schema clone per case (same CreateIsolatedSchemaAsync cost as sibling list tests).
+Antiphon.Tests.Application.AgentTaskScopedListTests
+# CARD-0515: factory-cloned database per HTTP case; same isolated-store inheritance as sibling endpoint tests.
+Antiphon.Tests.Application.AgentTaskScopedListEndpointTests
+# CARD-0459: real Git land plus keyed-queue recovery. C459_QueueIdentitySurvivesLostLink measured 207.548s body time.
+Antiphon.Tests.Application.WorktreeLandingCleanupRetryTests
+# CARD-0613: real dispatcher tick, real Git worktree and occupied sibling branch per start-ref case.
+Antiphon.Tests.Application.WorktreeStartRefDispatchTests
+# CARD-0613: real dispatch, real divergent Git history, settlement and a 12-row delivery-recovery matrix.
+Antiphon.Tests.Application.ContinuationSettlementTests
+# CARD-0644: real Git fresh-worktree admission and dispatcher provisioning; 120s case budget.
+Antiphon.Tests.Application.WorktreeDefaultAdmissionTests
+# CARD-0644: real Git retired-worktree continuation at a frozen tip; 120s case budget.
+Antiphon.Tests.Application.WorktreeDefaultContinuationTests
+# CARD-0644: real Git/schema retained-caller regressions (factories, settlement, card launch, nightly guard); 120s case budget.
+Antiphon.Tests.Application.WorktreeDefaultCallerTests
+# CARD-0657: real reply-service settlement with a bare origin, desktop worktree and runner clone.
+Antiphon.Tests.Application.RunnerTaskSettlementTests
+# CARD-1082: real Git lease-busy settlement note delivered to a complete caller UserPrompt.
+Antiphon.Tests.Application.PendingSettlementDeliveryTests
+# CARD-0698: owned PostgreSQL database with 377k synthetic rows and actual query plans.
+Antiphon.Tests.Application.TranscriptHotPathQueryTests
+# CARD-0698: persisted-row oracle and actual concurrent migration/rollback in owned databases.
+Antiphon.Tests.Application.TranscriptWorkingStateQueryTests
+
+# CARD-0665: real landing, capture recovery and complete caller delivery (two lands per row).
+Antiphon.Tests.Application.AgentTaskLandPublicationTests
+
+# CARD-0584: real queue timeout/retry, Postgres and runtime/publication replay.
+Antiphon.Tests.Application.ChannelPromptCorrelationTests
+
+# CARD-0701: isolated PostgreSQL hot-path query budgets.
+Antiphon.Tests.Application.SessionStateCacheReadTests
+
+# CARD-0701: real PostgreSQL projection parity and fresh-container seeds.
+Antiphon.Tests.Application.SessionStateProjectionTests
+# CARD-0701: controlled commit/fallback races against isolated PostgreSQL.
+Antiphon.Tests.Application.SessionStateCommitTests
+# CARD-0701: real PostgreSQL startup, retention and concurrent load contracts.
+Antiphon.Tests.Application.SessionStateWarmupTests
+
+# CARD-0452: real Git source containment and pinned publication acceptance.
+Antiphon.Tests.Application.AgentTaskLandLocalContainmentTests
+# CARD-0452: real Git and PostgreSQL source-claim/admission races across landing modes.
+Antiphon.Tests.Application.AgentTaskLandActiveSourceClaimTests
+# CARD-0452: V01-V08 real Git and PostgreSQL remote-source preservation refusals and recovery.
+Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionATests
+# CARD-0452: V09-V16 real push, checkpoint and lease recovery episodes.
+Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionBTests
+# CARD-0452: V17-V27 real cleanup and retirement recovery episodes.
+Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionCTests
+# CARD-0452: V28-V35 real journal, endpoint, verifier and cleanup recovery episodes.
+Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionDTests
+# CARD-0452: real repository child journal recovery and crash evidence.
+Antiphon.Tests.Infrastructure.RepositoryChildRecoveryTests
+
+# CARD-0442: real Git ancestry and isolated PostgreSQL candidate selection.
+Antiphon.Tests.Application.AgentTaskWorktreeBaseResolverTests
+# CARD-1480: real Git sync-debt source verification and isolated PostgreSQL candidate selection.
+Antiphon.Tests.Application.AgentTaskWorktreeBaseSyncDebtTests
+# CARD-0442: real create, dispatch and land against scratch Git and isolated PostgreSQL.
+Antiphon.Tests.Application.AgentTaskWorktreeContinuityTests
+# CARD-0442: real create admission and source-boundary fixtures.
+Antiphon.Tests.Application.AgentTaskWorktreeBaseCreateTests
+# CARD-0442: real delegate command POST and service-backed worktree preview.
+Antiphon.Tests.Application.DelegateScriptWorktreeBaseTests
+# CARD-0807: real Git, isolated database and reply settlement matrix.
+Antiphon.Tests.Application.ReviewEvidenceSettlementTests
+# CARD-0807: real queue, recovery and complete caller receipt matrix.
+Antiphon.Tests.Application.ReviewEvidenceDeliveryTests
+# CARD-0835: isolated Review/land migration and resume matrix.
+Antiphon.Tests.Application.CheckpointSourceApprovalTests
+# CARD-0788: real reply settlement with isolated database and scratch Git repository.
+Antiphon.Tests.Application.ReviewEvidenceConsistencyTests
+# CARD-0788: real completion outbox, busy caller, and recovery-cut delivery matrix.
+Antiphon.Tests.Application.CompletionWarningDeliveryTests
+# CARD-0788: real land refusal outbox, busy caller, and recovery-cut delivery matrix.
+Antiphon.Tests.Application.LandEvidenceWarningDeliveryTests
+# CARD-0974: isolated migrated databases, 2,000-row transcript costs and behavior oracle matrix.
+Antiphon.Tests.Application.TaskInputAttentionCostTests
+# CARD-0992: isolated PostgreSQL weak-arm boundary comparison against the frozen base loader.
+Antiphon.Tests.Application.TaskInputWeakArmBoundaryTests
+
+# CARD-1008: isolated real Docker/Git volume recycle comparison.
+Antiphon.Tests.Scripts.RollingVolumeRecycleDockerTests
+# CARD-0994: real Docker/Git retired-temp lifecycle and ten cleanup outcomes.
+Antiphon.Tests.Scripts.RetiredTempContainerDockerTests
+
+# CARD-1017: real Git, isolated PostgreSQL and worktree preservation boundary vectors.
+Antiphon.Tests.Infrastructure.CompletedCardWorktreeRemovalTests
+
+
+# CARD-1047: real Windows launch, native observations and bounded unwind.
+Antiphon.Tests.Scripts.ScriptHarnessWindowsOwnershipTests
+# CARD-1043 S2: isolated PostgreSQL, real Git runner sync, and reply resettlement races.
+Antiphon.Tests.Application.ReviewEvidenceResettlementTests
+# CARD-1043 S3: PostgreSQL recovery races, real pushed refs, and actual HTTP host.
+Antiphon.Tests.Application.ReviewEvidenceRecoveryTests
+# CARD-1043 S3: actual HTTP host, isolated PostgreSQL, and reviewed-source recovery boundaries.
+Antiphon.Tests.Application.ReviewEvidenceRecoveryEndpointTests
+
+# CARD-1061: sequential native NTFS junction commands and bounded process/pipe timeout witnesses.
+Antiphon.Tests.Application.ChannelReplyAttachmentReaderWindowsTests
+# CARD-1061: native NTFS junction lifecycle and bounded child process/pipe cleanup.
+Antiphon.Tests.TestHelpers.DirectoryLinkFixtureWindowsTests
+# CARD-1029: isolated PostgreSQL and local/remote provider readiness, queue and complete-receipt matrices.
+Antiphon.Tests.Application.Codex.CodexCliObservationGapTests
+# CARD-0519 S12: owned crash children, isolated broker and durable gateway receipts.
+Antiphon.Tests.Application.ChannelOutboundUnifiedCrashTests
+# CARD-0519 S12: real queue, isolated broker, converter launch and gateway handoff matrices.
+Antiphon.Tests.Application.ChannelOutboundUnifiedTransportTests
+# CARD-0519 S12: the channel-outbound probe generates and verifies its compiled AppDbContext model (a 20-30 s child).
+Antiphon.Tests.Application.ChannelOutboundProbeModelTests
+# CARD-1065: real Git publication, isolated PostgreSQL and local/remote park custody boundaries.
+Antiphon.Tests.Application.TaskParkPublicationTests
+# CARD-1065 S4c: isolated PostgreSQL, owned Git children and loopback HTTP/WebSocket proof transport.
+Antiphon.Tests.Application.TaskParkRunnerIdentityTests
+# CARD-1065 S6: real Git, repository lease contention, durable PostgreSQL sync and release recovery.
+Antiphon.Tests.Application.BlockedTaskSyncRecoveryTests
+# CARD-1082 S4b: real Git fast-forward, lease backoff and isolated PostgreSQL debt recovery.
+Antiphon.Tests.Application.SettlementSyncRecoveryTests
+# CARD-1033: real Git, isolated PostgreSQL and local CardDone execute/cutoff/settling policy.
+Antiphon.Tests.Application.CardWorktreeCleanupRecoveryTests
+# CARD-1205 S3: real HTTP plus isolated PostgreSQL recovery/commit-gate fixture; baseline CP-3 reports 364s cumulative across 42 executions.
+Antiphon.Tests.Application.WorkingTranscriptRecoveryTests
+
+# CARD-1205 S4: real PostgreSQL, production host reconstruction and bounded capacity fixture.
+Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests
+# CARD-1032 S6: real loopback phone-home queue with scratch Git, durable receipt and reconnect.
+Antiphon.Tests.Application.PhoneHomeCompletedCardTransportTests
+# CARD-2082 completed-card transport surface check retains the parent fixture's Slow category and serialization.
+Antiphon.Tests.Invariants.PhoneHomeCompletedCardTransportInvariantTests
+
+# CARD-1032 S7: real PostgreSQL, scratch Git, phone-home recipient and receipt refusal matrices.
+Antiphon.Tests.Application.CardWorktreeMirrorCleanupTests
+# CARD-0824 S5b-1: explicit migration upgrade and isolated persisted-coordinate ownership matrices.
+Antiphon.Tests.Application.C0824RefOnlyIdentityTests
+# CARD-0824 S5b-1: real Git land, verification-window drift and recovery refusal matrices.
+Antiphon.Tests.Application.C0824RefOnlyLandingTests
+# CARD-1259: isolated PostgreSQL commit faults, durable action debt and hosted worker lifecycle.
+Antiphon.Tests.Application.SessionRuntimeActionTests
+# CARD-1259: isolated schema recovery, real queue and retained transcript leases.
+Antiphon.Tests.Application.SessionRuntimeActionRecoveryTests
+# CARD-1259: hosted pump, actual review producer and real queue receipts on isolated schemas.
+Antiphon.Tests.Application.SessionRuntimeActionRoutingTests
+# CARD-1259: isolated schemas, real queue deferral/backoff and transcript retention leases.
+Antiphon.Tests.Application.SessionRuntimeActionDeferralTests
+# CARD-1890: isolated PostgreSQL coordinator log-volume witness for routine Debug lines and the ten-minute retry line.
+Antiphon.Tests.Application.SessionRuntimeActionLogVolumeTests
+
+# CARD-1349: bounded inspection integration uses isolated PostgreSQL and owned real Git graphs.
+Antiphon.Tests.Application.DispatchSiblingInspectionTests
+# CARD-1349: off-tick inspection queue, claim fences and brief recovery on isolated PostgreSQL with real Git.
+Antiphon.Tests.Application.DispatcherSiblingInspectionSchedulingTests
+# CARD-1349: committed block logs and inspection attention on isolated PostgreSQL with real Git.
+Antiphon.Tests.Application.DispatchBaseInspectionDiagnosticsTests
+
+# CARD-1232: isolated PostgreSQL delivery recovery, persistence cuts and scratch-Git claim rollback; cold witness measured 18.7s.
+Antiphon.Tests.Application.PreDispatchFailureDeliveryTests
+
+# CARD-1519: isolated PostgreSQL, hosted admission and owned shutdown barriers; the first control run measured 17-22s.
+Antiphon.Tests.Application.DispatcherAdmissionSchedulingTests
+
+# CARD-2130: isolated PostgreSQL row-lock holders and hosted admission alert and deadline witnesses.
+Antiphon.Tests.Application.DispatcherLockedQueueTests
+
+# CARD-1472: real Git, isolated PostgreSQL and reply settlement under repository lease contention.
+Antiphon.Tests.Application.BlockedReplyReportRetentionTests
+# CARD-1475: real PostgreSQL queue delivery, verification windows and transcript receipts.
+Antiphon.Tests.Application.DeliveryUnverifiedDiagnosticTests
+# CARD-1430: real Git, isolated PostgreSQL and dispatch/SourceLanding repository lease boundaries.
+Antiphon.Tests.Application.DispatcherLeaseSpanTests
+# CARD-1420: owned PostgreSQL containers, full migration, schema dumps and snapshot restore parity.
+Antiphon.Tests.TestHelpers.TestSchemaSnapshotTests
+
+# CARD-1539: real exclusive-fd/maps holder children, bounded diagnostics and evidence persistence.
+Antiphon.Tests.Infrastructure.FileUseCaptureTests
+# CARD-1514: real PostgreSQL clone, web host and scratch Git phase attribution.
+Antiphon.Tests.TestHelpers.TestTimingChokePointTests
+
+# CARD-1605: real 2-2.5 second cancellation barriers plus isolated Git setup can exceed five seconds.
+Antiphon.Tests.Application.AgentReportStoreBudgetTests
+# CARD-1605: opt-in 80-store production-budget sampler takes approximately 30-60 seconds.
+Antiphon.Tests.Application.AgentReportStoreLoadTests
+
+# CARD-1603: real PostgreSQL standing start, supervisor tick and capacity reconcile on an isolated schema.
+Antiphon.Tests.Application.CapacityObsoleteStandingTests
+
+# CARD-1609: shared owned Docker image, kernel namespace and durable real-volume retirement witnesses; provisional phase collection.
+Antiphon.Tests.Scripts.VolumeRetirementDockerTests
+
+
+# FT-5: real Git index-only rebase, isolated PostgreSQL land, and one regenerated index commit.
+Antiphon.Tests.Application.LandGeneratedArtifactTests
+
+# CARD-1637: real Git land runs over isolated PostgreSQL (DelegationWorktreeTests land graph); merge-branch mutation witnesses.
+Antiphon.Tests.Application.LandMergeBranchWitnessTests
+
+# CARD-0824 S5b-1: real Git, isolated PostgreSQL, full desktop consumer matrix and real loopback mirror queue/recovery.
+Antiphon.Tests.Application.C0824RefOnlyCleanupTests
+
+# real Git scratch repositories compare index, commit-tree and blob reads across staging and source set-aside.
+Antiphon.Tests.TestHelpers.ControlledLandingRemovalReadTests
+# CARD-1733: real Git promotion matrices exceeded 300 seconds before native fixture containment.
+Antiphon.Tests.Scripts.ReleaseTagAllocatorTests
+# CARD-1733: native fixture/isolation regressions spawn PowerShell and real Git; baseline seed witness 48 seconds.
+Antiphon.Tests.Scripts.C1733AllocatorFixtureTests
+
+# real Git pre-commit stall. The Windows timeout case uses the product per-command timeout because commit startup exceeds the 2s Linux budget before hook-started; that row is measured above 5s.
+Antiphon.Tests.Application.CardFileGitFailureAcceptanceTests
+
+# CARD-1841: real dotnet builds of a Lib/Helper/Consumer fixture through the shipped CopyStagedHelpers target, shared and native output.
+Antiphon.Tests.TestHelpers.StagedHelperBuildTests
+
+# CARD-1887: production-scale PostgreSQL seed/pins EXPLAIN and differential membership.
+Antiphon.Tests.Application.SessionStatePinQueryTests
+# CARD-1886: isolated PostgreSQL destination/drain differential and 12,000-row prepared EXPLAIN matrix; methods measured 25.2s and 33.7s on loaded Linux.
+Antiphon.Tests.Application.RuntimeActionClaimQueryTests
+# CARD-1886: three real Program boots against one isolated PostgreSQL clone; host startup exceeds the five-second tripwire.
+Antiphon.Tests.Infrastructure.PostgresJitPolicyTestsComposition
+# CARD-2118: two owned server processes wait on one PostgreSQL migration history.
+Antiphon.Tests.Infrastructure.PostgresRollingStartupTests
+
+# CARD-1915: owned PostgreSQL transaction, commit-fault, randomized fold and concurrent-writer witnesses; measured setup exceeds five seconds.
+Antiphon.Tests.Application.SessionTranscriptSummaryAppendTests
+
+# CARD-1915 round 2: shared 3,118,500-row fixture and descriptive append-option matrix; measured 268s in CP-36 at 017ef0fc4c.
+Antiphon.Tests.Application.SessionTranscriptSummaryAppendCostTests
+# CARD-1901: real Git origins, bound host proofs and native offline retirement audit corpus.
+Antiphon.Tests.Scripts.VolumeRetirementPublicationTests
+# CARD-2082 binding-clock source check retains the parent fixture's Slow category and timeout.
+Antiphon.Tests.Invariants.VolumeRetirementPublicationInvariantTests
+
+# CARD-2441: ReviewRecoveryWorld fixture with real Git refs and isolated PostgreSQL; Ready-debt rebind refusal matrix over lease-busy settlements.
+Antiphon.Tests.Application.C2441ReviewRebindAfterLeaseBusyTests
+
+# CARD-2463: PostLandMutationWorld with real Git and isolated PostgreSQL; SourceLanding dispatcher ticks over limiter-refused custody reads.
+Antiphon.Tests.Application.SourceLandingCapabilityDeferTests

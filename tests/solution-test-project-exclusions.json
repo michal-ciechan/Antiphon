@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "_comment": "CARD-2207: committed test projects (IsTestProject true, the tests/test-execution-policy.json project census) that Antiphon.sln deliberately does not build. TestProjectSolutionMembershipTests fails on any other test project left out of the solution, and on an entry here that is in the solution, is not a test project, or has no reason.",
+  "excluded": {
+    "scripts/fixtures/nightly/c1375-probe/Probe.csproj": "Nightly harness fixture; its owning Antiphon.Tests class builds and runs it in a scratch copy. Not a solution member.",
+    "scripts/fixtures/nightly/c487-probe/Probe.csproj": "Nightly harness fixture; its owning Antiphon.Tests class builds and runs it in a scratch copy. Not a solution member."
+  }
+}

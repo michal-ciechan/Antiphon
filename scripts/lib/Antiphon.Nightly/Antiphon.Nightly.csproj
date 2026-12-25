@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The nightly scripts' compiled implementation, behind the antiphon-scripts CLI (Antiphon.Scripts references
+    it); the tests reference it directly and call the parts that use plain C# types in-process. Until unit 62
+    of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md, nightly-core.ps1 also built it into a
+    per-user cache and loaded it into PowerShell sessions.
+    PowerShell's own System.Management.Automation is used at run time: the reference is compile-only.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Antiphon.Nightly</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The core also loads into PowerShell. Use APIs compatible with its bundled Roslyn. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="9.0.21" />
+    <PackageReference Include="Npgsql" Version="9.0.3" />
+    <PackageReference Include="PowerShellStandard.Library" Version="5.1.1" IncludeAssets="compile" PrivateAssets="all" />
+    <ProjectReference Include="../../../src/Antiphon.IO.WriteBehind/Antiphon.IO.WriteBehind.csproj" />
+    <ProjectReference Include="../../../src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj" />
+    <!-- Unit 59: the checkpoints command (CheckpointTool) publishes the checkpoint tool with the cached launcher's identity,
+         cache and publish. Dependency-free, so the core gains no package. -->
+    <ProjectReference Include="../Antiphon.CliLauncher/Antiphon.CliLauncher.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Antiphon.Tests.Scripts" />
+    <Compile Include="../GitIndexFlags.cs" Link="GitIndexFlags.cs" />
+    <!-- CARD-1313: the selector identity (TestSelection.SelectorFiles). The running selector compares its own sources
+         with the candidate's blobs, so they travel with the assembly. -->
+    <EmbeddedResource Include="TestSelection.cs;TestSelectionCatalog.cs;TestSelectionGit.cs;TestSelectionJson.cs" LogicalName="selector/%(Filename)%(Extension)" />
+    <!-- The impacted-classes selector identity (ImpactedClasses.SelectorFiles): the release evidence binds the running
+         selector's own bytes to the source checkout's committed blobs. -->
+    <EmbeddedResource Include="ImpactedClasses.cs;ImpactedClassesInputs.cs;ReleaseImpactEvidence.cs" LogicalName="impacted/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

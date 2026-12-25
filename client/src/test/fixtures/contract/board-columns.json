@@ -1,0 +1,57 @@
+[
+  {
+    "id": "00000000-0000-0000-0240-000000000009",
+    "stateKey": "backlog",
+    "name": "Backlog",
+    "columnOrder": 0,
+    "cardStatus": "Backlog",
+    "isActive": false,
+    "isTerminal": false,
+    "maxConcurrentSessions": null,
+    "cards": []
+  },
+  {
+    "id": "00000000-0000-0000-0240-000000000018",
+    "stateKey": "in-progress",
+    "name": "In Progress",
+    "columnOrder": 1,
+    "cardStatus": "InProgress",
+    "isActive": true,
+    "isTerminal": false,
+    "maxConcurrentSessions": null,
+    "cards": []
+  },
+  {
+    "id": "00000000-0000-0000-0240-000000000019",
+    "stateKey": "review",
+    "name": "Review",
+    "columnOrder": 2,
+    "cardStatus": "Review",
+    "isActive": false,
+    "isTerminal": false,
+    "maxConcurrentSessions": null,
+    "cards": []
+  },
+  {
+    "id": "00000000-0000-0000-0240-000000000020",
+    "stateKey": "done",
+    "name": "Done",
+    "columnOrder": 3,
+    "cardStatus": "Done",
+    "isActive": false,
+    "isTerminal": true,
+    "maxConcurrentSessions": null,
+    "cards": []
+  },
+  {
+    "id": "00000000-0000-0000-0240-000000000021",
+    "stateKey": "needs-decision",
+    "name": "Needs decision",
+    "columnOrder": 4,
+    "cardStatus": "NeedsDecision",
+    "isActive": false,
+    "isTerminal": false,
+    "maxConcurrentSessions": null,
+    "cards": []
+  }
+]

@@ -1,0 +1,27 @@
+#nullable enable
+Antiphon.Messaging.Teams.TeamsChannelAdapter
+Antiphon.Messaging.Teams.TeamsChannelAdapter.AcceptActivityAsync(string! activityJson, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Antiphon.Messaging.ChannelMessage?>!
+Antiphon.Messaging.Teams.TeamsChannelAdapter.Capabilities.get -> Antiphon.Messaging.ChannelCapabilities!
+Antiphon.Messaging.Teams.TeamsChannelAdapter.Channel.get -> string!
+Antiphon.Messaging.Teams.TeamsChannelAdapter.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Antiphon.Messaging.Teams.TeamsChannelAdapter.ReceiveAsync(System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Antiphon.Messaging.ChannelMessage!>!
+Antiphon.Messaging.Teams.TeamsChannelAdapter.SendAsync(Antiphon.Messaging.ChannelReply! reply, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Antiphon.Messaging.SendResult!>!
+Antiphon.Messaging.Teams.TeamsChannelAdapter.TeamsChannelAdapter(System.Net.Http.HttpClient! http, Antiphon.Messaging.Teams.TeamsSettings! settings, Microsoft.Extensions.Logging.ILogger<Antiphon.Messaging.Teams.TeamsChannelAdapter!>! logger) -> void
+Antiphon.Messaging.Teams.TeamsSettings
+Antiphon.Messaging.Teams.TeamsSettings.AllowedTenantIds.get -> string![]!
+Antiphon.Messaging.Teams.TeamsSettings.AllowedTenantIds.set -> void
+Antiphon.Messaging.Teams.TeamsSettings.AppId.get -> string!
+Antiphon.Messaging.Teams.TeamsSettings.AppId.set -> void
+Antiphon.Messaging.Teams.TeamsSettings.AppPassword.get -> string!
+Antiphon.Messaging.Teams.TeamsSettings.AppPassword.set -> void
+Antiphon.Messaging.Teams.TeamsSettings.BotId.get -> string?
+Antiphon.Messaging.Teams.TeamsSettings.BotId.set -> void
+Antiphon.Messaging.Teams.TeamsSettings.Scope.get -> string!
+Antiphon.Messaging.Teams.TeamsSettings.Scope.set -> void
+Antiphon.Messaging.Teams.TeamsSettings.ServiceUrl.get -> string!
+Antiphon.Messaging.Teams.TeamsSettings.ServiceUrl.set -> void
+Antiphon.Messaging.Teams.TeamsSettings.TeamsSettings() -> void
+Antiphon.Messaging.Teams.TeamsSettings.TokenUrl.get -> string!
+Antiphon.Messaging.Teams.TeamsSettings.TokenUrl.set -> void
+const Antiphon.Messaging.Teams.TeamsChannelAdapter.ChannelKey = "teams" -> string!
+const Antiphon.Messaging.Teams.TeamsSettings.SectionName = "Teams" -> string!

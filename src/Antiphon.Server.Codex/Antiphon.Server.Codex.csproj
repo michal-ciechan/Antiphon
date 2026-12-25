@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Herdr/Codex extraction slices 13 and 13b (owner decision 2026-12-01): the server-side Codex code in its
+    own assembly. Namespaces are unchanged.
+    Slice 13b moved here (git mv, so they live in this directory): the Codex agent-kind integration
+    (CodexAgentKindIntegration, CodexRunnerAgentKindIntegration), its helpers from Core (CodexLaunchArgs,
+    CodexModelLadder, CodexDeliveryEvidence, CodexUsagePanel, CodexCliObservation) and from Runners
+    (RunnerCodexAdapter, CodexSubmitConfirmation, CodexStartupCaptureStore), and CodexAgentKindRegistration,
+    which fills the Core static default registries (AgentKindIntegrations.Default / RunnerDefault) that
+    Core and Runners can no longer fill themselves. RunnerCodexAdapter uses the Runners-internal
+    RunnerTerminalSession and TranscriptTurnBaseline through Server.Runners' InternalsVisibleTo.
+    Slice 13 compiles three files by link from server/ (CodexAdapter, PhoneHomeCodexQuotaRunnerProbe and
+    CodexCliProbeDescriptor); they keep their paths.
+    It references Server.Core, Server.Runners and the Codex screen detectors (Antiphon.Agents.Pty.Codex);
+    only the server (composition) and test assemblies reference it.
+    Owner: docs/agent-kinds.md "Codex boundary".
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Antiphon.Server.Codex</AssemblyName>
+    <RootNamespace>Antiphon.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\server\Application\Services\CodexCliProbeDescriptor.cs" />
+    <Compile Include="..\..\server\Infrastructure\Agents\Pty\CodexAdapter.cs" />
+    <Compile Include="..\..\server\Infrastructure\Agents\SessionRunner\PhoneHomeCodexQuotaRunnerProbe.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Antiphon.Server" />
+    <InternalsVisibleTo Include="Antiphon.Server.Core.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Runners.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
+    <InternalsVisibleTo Include="Antiphon.E2E" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The versions the server already resolves. -->
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
+    <ProjectReference Include="..\Antiphon.Server.Runners\Antiphon.Server.Runners.csproj" />
+    <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+    <ProjectReference Include="..\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
+    <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
+  </ItemGroup>
+</Project>

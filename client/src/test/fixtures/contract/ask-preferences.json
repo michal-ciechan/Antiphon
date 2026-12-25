@@ -1,0 +1,20 @@
+{
+  "findingAsks": true,
+  "findingMinSeverity": "Minor",
+  "findingMaxPerRound": 3,
+  "quietHours": null,
+  "timeZone": null,
+  "digestMinutes": 0,
+  "lastDigestAt": null,
+  "immediateKinds": [
+    "review-gate",
+    "agent-question"
+  ],
+  "findingDelivery": "each",
+  "ownFindingMinSeverity": null,
+  "ownFindingMaxPerRound": null,
+  "defaultFindingMinSeverity": "Minor",
+  "defaultFindingMaxPerRound": 3,
+  "chasers": true,
+  "statsDigests": null
+}

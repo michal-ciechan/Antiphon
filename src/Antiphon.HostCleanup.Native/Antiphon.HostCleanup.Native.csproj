@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The checkpoint IO contract (ICheckpointCleanupIo) and CheckpointNativePlatform, the base each operating system's
+    project derives from. No OS-specific code lives here: Antiphon.HostCleanup.Native.Linux, .Windows and .MacOS hold
+    it, and Antiphon.HostCleanup picks one at startup (docs/native-platforms.md).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Antiphon.HostCleanup.Checkpoints</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Antiphon.HostCleanup" />
+    <InternalsVisibleTo Include="Antiphon.HostCleanup.Native.Linux" />
+    <InternalsVisibleTo Include="Antiphon.HostCleanup.Native.Windows" />
+    <InternalsVisibleTo Include="Antiphon.HostCleanup.Native.MacOS" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Checkpoints" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Checkpoints.Contracts" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,2 @@
+# CARD-0835: source-bound executor reports with process fixtures.
+Antiphon.Tests.Checkpoints.CheckpointSourceExecutionTests

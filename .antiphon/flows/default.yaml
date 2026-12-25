@@ -1,0 +1,33 @@
+# GitHub #239: Antiphon's own flow (docs/features/017-team-home/design.md "Phase 5 as built"). The built-in stages, then where a
+# merged change goes: the laptop instance (scripts/antiphon deploy-local reports it), the rc lane (the nightly runner posts its
+# qualification as the "rc" test run), the promoted release tag (promote-release reports it) and server2 (deploy-server2-server
+# reports it), which an approver promotes once rc passed on that SHA.
+name: default
+default: true
+description: Antiphon changes, from build to server2.
+stages:
+  - build
+  - id: code
+    review: code
+  - merge
+  - id: local
+    name: Local
+    environment:
+      source: api
+  - id: rc
+    name: RC
+    environment:
+      kind: lane
+      profile: rc
+  - id: release
+    name: Release tag
+    environment:
+      source: api
+  - id: server2
+    name: server2
+    environment:
+      source: api
+      production: true
+    promote:
+      approvers: { users: ["@michal-ciechan"] }
+      checks: [rc]

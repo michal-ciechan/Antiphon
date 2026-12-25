@@ -1,0 +1,279 @@
+{
+  "schemaVersion": 1,
+  "note": "CARD-1820 D-1 confirmed runtime readers. Each row is a path group a suite test reads or executes, and the suites the selector must select for every path. Append rows; do not drop a confirmed group. These edges are interim until the reverse-reference index (CARD-1820 item 1).",
+  "rows": [
+    {
+      "group": "migration-project-source-scan",
+      "paths": ["tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "build-slot",
+      "paths": ["scripts/build-slot.ps1"],
+      "suites": [
+        "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
+        "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj"
+      ]
+    },
+    {
+      "group": "build-slot-command",
+      "paths": ["scripts/lib/Antiphon.Nightly/BuildSlot.cs", "scripts/lib/Antiphon.Scripts/BuildSlotCommands.cs", "scripts/lib/antiphon-cli.ps1"],
+      "suites": ["tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"]
+    },
+    {
+      "group": "run-daemon",
+      "paths": ["scripts/run-daemon.ps1"],
+      "suites": [
+        "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+      ]
+    },
+    {
+      "group": "autostart-session-runner",
+      "paths": ["scripts/autostart-session-runner.ps1", "scripts/lib/Antiphon.Nightly/SessionRunnerAutostart.cs", "scripts/lib/Antiphon.Nightly/DaemonSupervisor.cs"],
+      "suites": ["tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"]
+    },
+    {
+      "group": "runner-restart",
+      "paths": ["scripts/lib/Antiphon.Nightly/RunnerRestart.cs", "scripts/lib/Antiphon.Nightly/DevRestart.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "slot-shim",
+      "paths": ["scripts/fixtures/c589-slot-shim.ps1"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "live-startup-timing",
+      "paths": ["scripts/lib/Antiphon.Nightly/AppHostCommon.cs", "scripts/lib/Antiphon.Nightly/DevAspire.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "live-lane-manifest",
+      "paths": ["scripts/lib/Antiphon.Nightly/LiveLaneRoster.cs", "scripts/lib/Antiphon.Nightly/LiveLaneCensus.cs"],
+      "suites": [
+        "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+      ]
+    },
+    {
+      "group": "custody-shell",
+      "paths": [
+        "docker/session-runner-grok/antiphon-custody-common.sh",
+        "docker/session-runner-grok/antiphon-custody-enter.sh",
+        "docker/session-runner-grok/antiphon-custody-kill.sh",
+        "docker/session-runner-grok/dind-entrypoint.sh"
+      ],
+      "suites": [
+        "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
+        "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"
+      ]
+    },
+    {
+      "group": "compose-and-dockerfile",
+      "paths": [
+        "docker-compose.server2-runner.yml",
+        "docker-compose.server2-runner.temp.yml",
+        "docker-compose.runner-grok.yml",
+        "Dockerfile"
+      ],
+      "suites": ["tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"]
+    },
+    {
+      "group": "compact-boundary",
+      "paths": ["tests/Antiphon.Tests/Agents/Fixtures/compact-boundary.jsonl"],
+      "suites": ["tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj"]
+    },
+    {
+      "group": "card0418-manifest",
+      "paths": ["tests/Antiphon.Tests/Fixtures/Card0418/manifest.json"],
+      "suites": [
+        "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
+        "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj"
+      ]
+    },
+    {
+      "group": "e2e-sources",
+      "paths": [
+        "tests/Antiphon.E2E/DispatchBaseWarningDeliveryE2ETests.cs",
+        "tests/Antiphon.E2E/Fixtures/LandDeliveryFixture.cs"
+      ],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "slow-allowlist",
+      "paths": ["tests/Antiphon.SessionRunner.Tests/slow-tests-allowlist.txt"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "client-src",
+      "paths": ["client/src/App.tsx", "client/src/api/attention.ts"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "apphost-program",
+      "paths": ["Antiphon.AppHost/Program.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-01",
+      "paths": ["Antiphon.AppHost/appsettings.json"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-02",
+      "paths": ["Antiphon.AppHost/Program.cs"],
+      "suites": ["tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"]
+    },
+    {
+      "group": "scan-03",
+      "paths": ["server/appsettings.json"],
+      "suites": ["tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj"]
+    },
+    {
+      "group": "scan-04",
+      "paths": ["src/Antiphon.Messaging.FakeGateway/appsettings.json"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-05",
+      "paths": ["src/Antiphon.Messaging.FakeGateway/Program.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-06",
+      "paths": ["tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-07",
+      "paths": ["tests/Antiphon.LiveClaude.Tests/ClaudeRemoteControlAtStartupCanaryTests.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj", "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj"]
+    },
+    {
+      "group": "scan-08",
+      "paths": ["tests/Antiphon.LiveClaude.Tests/ClaudeRemoteControlMenuCanaryTests.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj", "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj"]
+    },
+    {
+      "group": "scan-09",
+      "paths": ["tests/Antiphon.LiveClaude.Tests/ClaudeSubmitContractLiveTests.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj", "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj"]
+    },
+    {
+      "group": "scan-10",
+      "paths": ["tests/Antiphon.Agents.Pty.Tests/ClaudeSubmitContractTests.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-11",
+      "paths": ["tests/Antiphon.Agents.Pty.Tests/probes/settings-source-witness.mjs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj", "tests/Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj"]
+    },
+    {
+      "group": "scan-12",
+      "paths": ["tests/Antiphon.Agents.Pty.Tests/UnixPtyDeliveryEnvelopeTests.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-13",
+      "paths": ["tests/Antiphon.E2E/Antiphon.E2E.csproj"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-14",
+      "paths": ["tests/Antiphon.E2E/Fixtures/PipelineContractScenario.cs"],
+      "suites": ["tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj"]
+    },
+    {
+      "group": "scan-15",
+      "paths": ["tests/Antiphon.Messaging.Tests/Conformance/TelegramLiveChatConformanceTests.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-16",
+      "paths": ["tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-17",
+      "paths": ["tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-18",
+      "paths": ["tests/Antiphon.Resilience.Tests/ResilienceCircuitTests.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-19",
+      "paths": ["tests/Antiphon.SessionRunner.Tests/AgentPinWorkspaceStoreTests.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-20",
+      "paths": ["tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-21",
+      "paths": ["tests/Antiphon.SessionRunner.Tests/C1677TempFamilyRegistryTests.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-22",
+      "paths": ["tests/Antiphon.SessionRunner.Tests/C1793SessionPwshCacheTests.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-23",
+      "paths": ["tests/Antiphon.CustodyTestChild/CodexVersionChild.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-24",
+      "paths": ["tests/Antiphon.SessionRunner.Tests/PtyHostLeakSweep.cs"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-25",
+      "paths": ["tests/Antiphon.LiveClaude.Tests/ClaudeDialogWatchdogCanaryTests.cs"],
+      "suites": ["tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj"]
+    },
+    {
+      "group": "scan-26",
+      "paths": ["tests/Antiphon.Tests/Agents/Fixtures/compact-full-manual.jsonl"],
+      "suites": ["tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj"]
+    },
+    {
+      "group": "scan-27",
+      "paths": ["tests/Antiphon.Tests/Fixtures/Card0418/combined.pdf"],
+      "suites": ["tests/Antiphon.E2E/Antiphon.E2E.csproj"]
+    },
+    {
+      "group": "scan-28",
+      "paths": ["tests/Antiphon.Tests/Infrastructure/LandingGitBatchingTests.cs"],
+      "suites": ["tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"]
+    },
+    {
+      "group": "scan-29",
+      "paths": ["tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs"],
+      "suites": ["tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"]
+    },
+    {
+      "group": "scan-30",
+      "paths": ["tests/Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs"],
+      "suites": ["tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"]
+    },
+    {
+      "group": "scan-31",
+      "paths": ["tools/Antiphon.MarkdownPdf/Antiphon.MarkdownPdf.csproj"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
+      "group": "scan-32",
+      "paths": ["tests/Antiphon.LiveClaude.Tests/ClaudeDialogWatchdogCanaryTests.Launch.cs", "tests/Antiphon.LiveClaude.Tests/ClaudeDialogCanaryDiagnostics.cs"],
+      "suites": ["tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj"]
+    }
+  ]
+}

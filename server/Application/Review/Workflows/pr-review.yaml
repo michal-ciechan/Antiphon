@@ -1,0 +1,77 @@
+# The default pr-review workflow (docs/features/012-review-engine/design.md 3.3).
+# A repo overrides it with .antiphon/review/workflow.yaml, layered like the prompts (design 10).
+# Edges: "a -> b", "a[output] -> b", or a mapping that adds maxIterations, an optional overflow gate that
+# opens over the limit (D-2), and a description.
+# onFailure: continue lets the run go on when the step fails (it shows failed-continued, and takes
+# its fallback output, else its unlabelled edge); the default is stop. Review:Policy:OnFailure:<node>
+# overrides it per instance, so the operator decides which failures block a review.
+workflow: pr-review
+version: 1
+sections:
+  intake:  { title: Intake, nodes: [intake, delta, fix-verify, thread-verdicts, conventions, regex-checks, simple-change, categorise, select, context-plan, group, packs] }
+  review:  { title: Review, nodes: [review, reviewer, collate, verify, publish], collapsed: true }
+  decide:  { title: Decide, nodes: [route, await-fixes, record-drift, needs-human-approval, await-checks, bot-approve, human-approve, human-review] }
+  branch:  { title: Branch maintenance, nodes: [merge-gate, base-moved, base-drift, update-branch, merge, await-merge], collapsed: true }
+nodes:
+  intake:        { kind: code, run: Intake, description: "Pins the base and head SHAs, fetches the mirror and reads policy, checks and workflow at the base." }
+  delta:         { kind: code, run: Delta, description: "Full review on the first iteration; afterwards limits the work to the change since the last reviewed SHA." }
+  fix-verify:    { kind: code, run: FixVerify, onFailure: continue, description: "Checks each open finding against the author's own commits since it was raised (base commits left out), whatever delta's range. A confident fixed verdict closes the finding and its thread; route counts findings only after it." }
+  thread-verdicts: { kind: code, run: ThreadVerdicts, onFailure: continue, description: "On a reviewed push after the first, judges each open thread another reviewer opened against the head in one batched decision, replies with the verdict and resolves what the policy allows. Off by default (Review:Policy:AutoThreadVerdicts); reconcile always judges them." }
+  conventions:   { kind: code, run: FileConventions, onFailure: continue, description: "Checks each changed file's line endings, final newline, trailing whitespace and indentation against the repo's .gitattributes, .editorconfig and .yamllint (else the folder's majority style) and its own base, with no model call. A finding makes the change not simple." }
+  regex-checks:  { kind: code, run: RegexChecks, onFailure: continue, description: "Matches each active kind:regex check against the raw added lines of the diff (or its removed lines, or both, by the check's lines option), with no model call. A finding makes the change not simple." }
+  simple-change: { kind: code, run: SimpleChange, outputs: [simple, lane, normal], description: "Applies the repo's simple-change rules (Review:Policy SimpleChange) to the diff with no model call. A change they fully explain skips categorise, select and review, or, when its rule names checks (a lane), skips categorise and is reviewed by those checks only." }
+  categorise:    { kind: decision, run: Categorise, chain: decisions-default, onFailure: continue, description: "Asks Jev for the change kind, risk areas and blast radius in one batched call." }
+  select:        { kind: decision, run: SelectChecks, chain: decisions-default, onFailure: continue, description: "Prefilters the check catalogue by triggers, then asks which candidate checks apply." }
+  context-plan:  { kind: decision, run: ContextPlan, chain: decisions-default, onFailure: continue, description: "Decides per file what the reviewer packs hold besides the diff (full, snippet, summary or skip) from file classes, references to the changed code, the checks' declared files and files reviewers opened before, with a reason per file. Off by default (Review:ContextPlan:Mode)." }
+  group:         { kind: code, run: GroupChecks, description: "Bin-packs the selected checks into reviewer groups by category and token budget." }
+  packs:         { kind: code, run: BuildPacks, description: "Writes one context pack per reviewer group: a shared prefix plus the group's checks." }
+  review:        { kind: fan-out, over: groups, node: reviewer, policy: all, description: "Runs one reviewer per group and waits for all of them." }
+  reviewer:      { kind: agent, role: Reviewer, output: review-findings/1, runner: { labels: [review] }, description: "A read-only agent session that reviews its pack and answers in review-findings/1." }
+  collate:       { kind: join, from: review, run: CollateFindings, description: "Gathers every reviewer's findings, collapses duplicates and re-anchors them at the reviewed SHA." }
+  verify:        { kind: completion, run: VerifyFindings, chain: completions-cheap, onFailure: continue, description: "A cheaper model tries to disprove each finding; disproved findings are dropped and recorded." }
+  publish:       { kind: code, run: Publish, description: "Posts the findings above the round's bar as one PR review and updates the summary and statuses." }
+  route:         { kind: code, run: RouteAfterRound, outputs: [bot-round-limit, findings, clean], description: "Chooses what follows the round: wait for fixes, a human review, or the approval check." }
+  await-fixes:   { kind: wait, on: [push, recheck, close, base-moved, update-requested], timeout: 14d, description: "Parks the run, with no seat held, until the author pushes fixes or someone asks for a recheck. Times out after 14 days." }
+  record-drift:  { kind: code, run: RecordBaseDrift, description: "Notes that the base moved while fixes are awaited. No model call, no re-review and no branch update; the next push re-runs the drift check." }
+  base-drift:    { kind: decision, run: BaseDriftCheck, chain: decisions-default, outputs: [affected, unaffected], onFailure: continue, fallback: affected, description: "Decides whether base commits the approved PR is missing could affect it." }
+  needs-human-approval: { kind: code, run: NeedsHumanApproval, outputs: ["yes", "no"], description: "Answers one question: must a human approve this PR?" }
+  await-checks:  { kind: wait, on: [checks-passed, checks-timeout, push, close], description: "Waits for the PR's required status checks (Review:Policy:WaitForChecks, required by default) before bot approval. Goes on at once when they passed or none is required. A failed one keeps the run here, named on the PR, until a push or a re-run that passes. Still pending after ChecksTimeoutMinutes (120), a person approves instead. Check events, polls and the checks refresh (Review:Polling:ChecksRefreshSeconds, 120 s, whether or not polling is on) read them again." }
+  bot-approve:   { kind: code, run: BotApprove, onFailure: continue, description: "Approves when no blocker or finding is open, every check is accounted for and CI is green." }
+  human-approve: { kind: gate, queue: owning-team, decisions: [approve, another-round, close], description: "The owning team approves, asks for another round with a steer, or closes the review." }
+  human-review:  { kind: gate, queue: owning-team, decisions: [approve, another-round, close], description: "Opens after the bot-only round limit, or when a loop's iteration limit is exceeded." }
+  base-moved:    { kind: code, run: CheckBaseMoved, outputs: [unchanged, moved, behind], description: "Compares the reviewed base with the base tip after an approval. No model call (D-37)." }
+  update-branch: { kind: code, run: UpdateBranch, outputs: [approved, open], description: "Brings the branch up to date by merge or rebase; AI resolves conflicts." }
+  merge-gate:    { kind: gate, gateKind: MergeGate, optional: true, queue: owning-team, decisions: [approve, close], description: "After the approval a person confirms the merge, or merges on the code host. On by default; Review:Policy:GatesOff:merge-gate lists the repos where it is off and Antiphon merges by itself." }
+  merge:         { kind: code, run: Merge, onFailure: continue, description: "Merges the approved, up-to-date PR at its approved head (Review:Policy:MergeMethod, rebase by default). A refused merge leaves the PR for a person." }
+  await-merge:   { kind: wait, on: [merge, close, push, base-moved], description: "Holds the approved PR until it's merged or closed. Keeps the approval while only the base branch moves." }
+edges:
+  - intake -> delta -> fix-verify -> thread-verdicts -> conventions -> regex-checks -> simple-change
+  - simple-change[normal] -> categorise -> select -> context-plan -> group -> packs -> review -> collate -> verify -> publish -> route
+  - route[bot-round-limit] -> human-review
+  - route[findings] -> await-fixes
+  - route[clean] -> needs-human-approval
+  - { edge: "simple-change[simple] -> needs-human-approval", description: "A simple change (GitHub #86): no model review; the approval rules still apply." }
+  - { edge: "simple-change[lane] -> select", description: "A simple change whose rule names checks (GitHub #365): no categorise; select takes the lane's checks with no question, and the review, route and approval rules run as usual." }
+  - needs-human-approval[no] -> await-checks
+  - await-checks[checks-passed] -> bot-approve -> merge-gate
+  - { edge: "await-checks[checks-timeout] -> human-approve", description: "The checks were still pending at the deadline: a person decides." }
+  - { edge: "await-checks[push] -> intake", maxIterations: 20, description: "A push while the checks run reviews the new head." }
+  - needs-human-approval[yes] -> human-approve
+  - human-approve[approve] -> merge-gate
+  - { edge: "merge-gate[approve] -> base-moved", description: "Merge: bring the branch up to date, then merge." }
+  - { edge: "human-approve[another-round] -> intake", description: "Carries the steer prompt." }
+  - human-review[another-round] -> intake
+  - human-review[approve] -> merge-gate
+  - { edge: "base-moved[unchanged] -> merge", description: "No update and no model call." }
+  - base-moved[moved|behind] -> base-drift
+  - update-branch[approved] -> merge
+  - { edge: "merge -> await-merge", description: "Merged or left to the author, the run closes on the code host's merged event." }
+  - { edge: "update-branch[open] -> await-fixes", description: "After an author opt-in; its own push is base-only." }
+  - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 20, description: "Delta re-runs the drift check if a drift is recorded." }
+  - { edge: "await-merge[push] -> intake", maxIterations: 20, description: "Revokes the approval." }
+  - { edge: "await-fixes[base-moved] -> record-drift", description: "D-19: no branch update while fixes are awaited." }
+  - record-drift -> await-fixes
+  - { edge: "await-fixes[update-requested] -> update-branch", description: "The author opts in (D-19)." }
+  - await-merge[base-moved] -> base-drift
+  - { edge: "base-drift[affected] -> intake", maxIterations: 10, description: "Carries a rebase steer." }
+  - { edge: "base-drift[unaffected] -> update-branch", description: "Approval carried forward (patch ids unchanged)." }

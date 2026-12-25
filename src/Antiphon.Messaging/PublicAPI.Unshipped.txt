@@ -1,0 +1,104 @@
+#nullable enable
+Antiphon.Messaging.InboundUnconsumedEvent
+Antiphon.Messaging.InboundUnconsumedEvent.Acknowledged.get -> bool
+Antiphon.Messaging.InboundUnconsumedEvent.Acknowledged.init -> void
+Antiphon.Messaging.InboundUnconsumedEvent.AcknowledgementError.get -> string?
+Antiphon.Messaging.InboundUnconsumedEvent.AcknowledgementError.init -> void
+Antiphon.Messaging.InboundUnconsumedEvent.AppHostHealth.get -> string?
+Antiphon.Messaging.InboundUnconsumedEvent.AppHostHealth.init -> void
+Antiphon.Messaging.InboundUnconsumedEvent.ConversationId.get -> string!
+Antiphon.Messaging.InboundUnconsumedEvent.ConversationId.init -> void
+Antiphon.Messaging.InboundUnconsumedEvent.DetectedAt.get -> System.DateTimeOffset
+Antiphon.Messaging.InboundUnconsumedEvent.DetectedAt.init -> void
+Antiphon.Messaging.InboundUnconsumedEvent.FirstSeenAt.get -> System.DateTimeOffset
+Antiphon.Messaging.InboundUnconsumedEvent.FirstSeenAt.init -> void
+Antiphon.Messaging.InboundUnconsumedEvent.Offset.get -> long
+Antiphon.Messaging.InboundUnconsumedEvent.Offset.init -> void
+Antiphon.Messaging.InboundUnconsumedEvent.OriginalMessageId.get -> string!
+Antiphon.Messaging.InboundUnconsumedEvent.OriginalMessageId.init -> void
+Antiphon.Messaging.InboundUnconsumedEvent.Partition.get -> int
+Antiphon.Messaging.InboundUnconsumedEvent.Partition.init -> void
+Antiphon.Messaging.InboundUnconsumedEvent.Provider.get -> string!
+Antiphon.Messaging.InboundUnconsumedEvent.Provider.init -> void
+Antiphon.Messaging.InboundUnconsumedEvent.Topic.get -> string!
+Antiphon.Messaging.InboundUnconsumedEvent.Topic.init -> void
+
+Antiphon.Messaging.Attachment.InlineLimitBytes.get -> long?
+Antiphon.Messaging.Attachment.InlineLimitBytes.init -> void
+Antiphon.Messaging.AttachmentSize
+static Antiphon.Messaging.AttachmentSize.Format(long bytes) -> string!
+static Antiphon.Messaging.AttachmentSize.FormatOver(long bytes, long limit) -> string!
+Antiphon.Messaging.Client.IAntiphonMessagingConsumer
+Antiphon.Messaging.Client.IAntiphonMessagingConsumer.ConsumeAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Antiphon.Messaging.ChannelMessage!>!
+Antiphon.Messaging.Client.IAntiphonMessagingProducer
+Antiphon.Messaging.Client.IAntiphonMessagingProducer.SendAsync(Antiphon.Messaging.ChannelReply! reply, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Antiphon.Messaging.Client.InboundDelivery
+Antiphon.Messaging.Client.InboundDelivery.InboundDelivery(Antiphon.Messaging.ChannelMessage? message, string? diagnostic, System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! acknowledge) -> void
+Antiphon.Messaging.Client.InboundDelivery.Message.get -> Antiphon.Messaging.ChannelMessage?
+Antiphon.Messaging.Client.InboundDelivery.Diagnostic.get -> string?
+Antiphon.Messaging.Client.InboundDelivery.AcknowledgeAsync(string! disposition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Antiphon.Messaging.Client.IAntiphonMessagingConsumer.ConsumeDeliveriesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Antiphon.Messaging.Client.InboundDelivery!>!
+Antiphon.Messaging.MessagingQueueFullException
+Antiphon.Messaging.MessagingQueueFullException.MessagingQueueFullException(string! message, System.Exception? innerException = null) -> void
+Antiphon.Messaging.MessagingMessageTooLargeException
+Antiphon.Messaging.MessagingMessageTooLargeException.MessagingMessageTooLargeException(string! message, System.Exception? innerException = null) -> void
+Antiphon.Messaging.AskReference
+Antiphon.Messaging.AskReference.Id.get -> string!
+Antiphon.Messaging.AskReference.Id.init -> void
+Antiphon.Messaging.AskReference.Version.get -> int
+Antiphon.Messaging.AskReference.Version.init -> void
+Antiphon.Messaging.ReplyAction
+Antiphon.Messaging.ReplyAction.Command.get -> string!
+Antiphon.Messaging.ReplyAction.Command.init -> void
+Antiphon.Messaging.ReplyAction.Id.get -> string!
+Antiphon.Messaging.ReplyAction.Id.init -> void
+Antiphon.Messaging.ReplyAction.Label.get -> string!
+Antiphon.Messaging.ReplyAction.Label.init -> void
+Antiphon.Messaging.ReplyAction.NeedsReason.get -> bool
+Antiphon.Messaging.ReplyAction.NeedsReason.init -> void
+Antiphon.Messaging.ReplyAction.Style.get -> string!
+Antiphon.Messaging.ReplyAction.Style.init -> void
+Antiphon.Messaging.ChannelAction
+Antiphon.Messaging.ChannelAction.ActionId.get -> string!
+Antiphon.Messaging.ChannelAction.ActionId.init -> void
+Antiphon.Messaging.ChannelAction.AskId.get -> string!
+Antiphon.Messaging.ChannelAction.AskId.init -> void
+Antiphon.Messaging.ChannelAction.Reason.get -> string?
+Antiphon.Messaging.ChannelAction.Reason.init -> void
+Antiphon.Messaging.ChannelAction.Version.get -> int?
+Antiphon.Messaging.ChannelAction.Version.init -> void
+Antiphon.Messaging.VerifiedSender
+Antiphon.Messaging.VerifiedSender.DisplayName.get -> string?
+Antiphon.Messaging.VerifiedSender.DisplayName.init -> void
+Antiphon.Messaging.VerifiedSender.GatewayId.get -> string?
+Antiphon.Messaging.VerifiedSender.GatewayId.init -> void
+Antiphon.Messaging.VerifiedSender.ProviderUserId.get -> string!
+Antiphon.Messaging.VerifiedSender.ProviderUserId.init -> void
+Antiphon.Messaging.VerifiedSender.Signature.get -> string?
+Antiphon.Messaging.VerifiedSender.Signature.init -> void
+Antiphon.Messaging.VerifiedSender.Workspace.get -> string?
+Antiphon.Messaging.VerifiedSender.Workspace.init -> void
+Antiphon.Messaging.ChannelSignature
+static Antiphon.Messaging.ChannelSignature.Canonical(Antiphon.Messaging.ChannelMessage! message) -> string!
+static Antiphon.Messaging.ChannelSignature.Compute(Antiphon.Messaging.ChannelMessage! message, string! secret) -> string!
+static Antiphon.Messaging.ChannelSignature.Verify(Antiphon.Messaging.ChannelMessage! message, string! secret) -> bool
+static Antiphon.Messaging.ChannelSignature.Stamp(Antiphon.Messaging.ChannelMessage! message, string? gatewayId, string? secret) -> Antiphon.Messaging.ChannelMessage!
+Antiphon.Messaging.ChannelMessage.Action.get -> Antiphon.Messaging.ChannelAction?
+Antiphon.Messaging.ChannelMessage.Action.init -> void
+Antiphon.Messaging.ChannelMessage.Sender.get -> Antiphon.Messaging.VerifiedSender?
+Antiphon.Messaging.ChannelMessage.Sender.init -> void
+Antiphon.Messaging.ChannelReply.Ask.get -> Antiphon.Messaging.AskReference?
+Antiphon.Messaging.ChannelReply.Ask.init -> void
+Antiphon.Messaging.ChannelReply.Actions.get -> System.Collections.Generic.IReadOnlyList<Antiphon.Messaging.ReplyAction!>?
+Antiphon.Messaging.ChannelReply.Actions.init -> void
+Antiphon.Messaging.ChannelReply.EditMessageId.get -> string?
+Antiphon.Messaging.ChannelReply.EditMessageId.init -> void
+Antiphon.Messaging.ChannelDeliveryReceipt
+Antiphon.Messaging.ChannelDeliveryReceipt.AskId.get -> string!
+Antiphon.Messaging.ChannelDeliveryReceipt.AskId.init -> void
+Antiphon.Messaging.ChannelDeliveryReceipt.ChannelMessageId.get -> string!
+Antiphon.Messaging.ChannelDeliveryReceipt.ChannelMessageId.init -> void
+Antiphon.Messaging.ChannelDeliveryReceipt.Version.get -> int?
+Antiphon.Messaging.ChannelDeliveryReceipt.Version.init -> void
+Antiphon.Messaging.ChannelMessage.Receipt.get -> Antiphon.Messaging.ChannelDeliveryReceipt?
+Antiphon.Messaging.ChannelMessage.Receipt.init -> void

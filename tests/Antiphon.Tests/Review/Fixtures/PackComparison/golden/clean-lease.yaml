@@ -1,0 +1,7 @@
+host: GitHub
+repo: acme/widgets
+prNumber: 9713
+baseSha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+headSha: cccccccccccccccccccccccccccccccccccccccc
+expect:
+  maxPosted: 0

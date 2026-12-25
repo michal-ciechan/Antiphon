@@ -1,0 +1,346 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.SafeDeleteTrackedPathDifferentialTests.on_linux_an_index_changed_within_two_seconds_is_reloaded_until_it_ages",
+      "reasonPrefix": "the Linux age rule (an inode can be reused at once); NTFS trusts its file id"
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Review.Extensions.Scripts.Tests.ScriptReviewExtensionBackendTests.Windows_containment_limits_child_count_and_keeps_only_the_script_pipes",
+      "reasonPrefix": "Requires native Windows job containment."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Review.Extensions.Scripts.Tests.ScriptReviewExtensionBackendTests.Linux_sandbox_without_bubblewrap_refuses_to_launch",
+      "reasonPrefix": "Requires the Linux bubblewrap selection path."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Application.DispatchSiblingInspectionTests.C2034_StartRefMatchesSha256RepositoryObjectFormat",
+      "reasonPrefix": "CARD-2034: host Git does not support git init --object-format=sha256."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.DispatchSiblingInspectionTests.C2034_StartRefMatchesSha256RepositoryObjectFormat",
+      "reasonPrefix": "CARD-2034: host Git does not support git init --object-format=sha256."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Agents.CodexBootPointerCanaryTests.Real_Codex_consumes_and_submits_the_boot_pointer",
+      "reasonPrefix": "Codex CLI unavailable (ANTIPHON_CODEX_EXE or PATH); boot pointer canary skipped",
+      "reasonClass": "live-context"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C0824RefOnlyCleanupTests.Remote_cleanup_still_uses_its_binding_and_generation",
+      "reasonPrefix": "S7 real phone-home recipient fixture requires Linux; Windows handle qualification is separate."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.RemoteScriptContractTests.C1105_Resume_extraction_is_closed",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.RollingVolumeRecycleScriptTests.C1008_Host_proof_admits_only_an_authenticated_private_origin",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.VolumeRetirementApplyGateTests.Recheck_target_refuses_a_changed_fingerprint",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.VolumeRetirementApplyGateTests.Valid_token_refuses_protected_names_and_keeps_host_state",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.VolumeRetirementApplyGateTests.State_volume_named_in_the_plan_is_refused_before_delete",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.VolumeRetirementApplyGateTests.Manual_apply_refuses_until_the_operation_token_matches",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.VolumeRetirementApplyGateTests.Refused_apply_keeps_the_ready_preview",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.VolumeRetirementApplyGateTests.Scripted_apply_refuses_until_the_operation_token_matches",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.VolumeRetirementApplyGateTests.Resume_refuses_until_the_operation_token_matches",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.VolumeRetirementApplyGateTests.Protected_targets_refuse_postgres_volumes",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.VolumeRetirementApplyGateTests.Accept_listed_loss_still_refuses_an_unknown_audit",
+      "reasonPrefix": "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.RunnerChildClaudeTokenInheritanceTests.Claude_launch_seeds_trust_in_the_runner_config_dir",
+      "reasonPrefix": "Claude trust spawn uses a claude symlink to sh."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C0824RefOnlySyncTests.Reported_tip_and_mirror_publication_keep_existing_contract",
+      "reasonPrefix": "S7 real phone-home recipient fixture requires Linux; Windows handle qualification is separate."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.CheckpointSourceStateTests.untracked_non_utf8_name_is_never_read",
+      "reasonPrefix": "non-UTF-8 file names need a byte-named filesystem"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.QualificationTimingTests.Hostile_files_keep_the_publication_inside_the_budget",
+      "reasonPrefix": "FIFOs and unix mode 000 are POSIX properties"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.QualificationTimingTests.A_fifo_journal_is_never_opened",
+      "reasonPrefix": "FIFOs are POSIX properties"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.QualificationTimingTests.Fifo_sidecar_does_not_delay_launch",
+      "reasonPrefix": "FIFOs are POSIX properties"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.QualificationTimingTests.Unsafe_journals_are_refused_by_the_bounded_reader",
+      "reasonPrefix": "FIFOs and unix mode 000 are POSIX properties"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.QualificationTimingTests.Launch_path_opens_no_timing_file",
+      "reasonPrefix": "FIFOs and unix mode 000 are POSIX properties"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.QualificationTimingTests.Linux_owned_launch_is_a_known_custody_gap",
+      "reasonPrefix": "the native Job Object owner is the Windows custody"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.ReviewEvidenceResettlementTests.C2053_GitHelperDeadlineNamesTestAndHelper",
+      "reasonPrefix": "Linux shell witness for a Git child that exits while a descendant holds stdout."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.LandGraphEvaluationTests.EvaluationBudgetRefusesSlowDotnet",
+      "reasonPrefix": "The slow evaluator is a PATH shim named dotnet; Windows process start resolves dotnet.exe."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeNoFollowDeleteTests.C1717_B2_ReusedInodeIsANewDirectoryIdentity",
+      "reasonPrefix": "Inode reuse is the Linux identity; Windows file ids are a separate native witness."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeNoFollowDeleteTests.C1717_B3_BytesChangedDuringTheWalkAreKept",
+      "reasonPrefix": "The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeNoFollowDeleteTests.C1717_B3_LateRepositoryMarkerAboveTheWalkStopsIt",
+      "reasonPrefix": "The late-marker walk is the Linux no-follow deleter."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeNoFollowDeleteTests.C1717_B3_LateRepositoryMarkerStopsTheWalk",
+      "reasonPrefix": "The late-marker walk is the Linux no-follow deleter."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeNoFollowDeleteTests.C1717_B3_NameAddedToAnUnwalkedDirectoryHolds",
+      "reasonPrefix": "The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeNoFollowDeleteTests.C1717_B3_NameAddedToTheWalkedDirectoryHolds",
+      "reasonPrefix": "The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeNoFollowDeleteTests.C1717_B3_WriteThroughAnOpenHandleDuringTheHashIsKept",
+      "reasonPrefix": "The inotify-timed writer is Linux; the Windows deny-write hash is C1717_B3_WindowsOpenWriterRefusesTheDelete."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeNoFollowDeleteTests.C1717_D5_ExchangedSymlinkDoesNotDeleteOutsideFiles",
+      "reasonPrefix": "The ancestor exchange uses Linux renameat2."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.DelegateWatchScriptTests.Refuses_a_fifo_while_its_writer_is_still_open",
+      "reasonPrefix": "The FIFO input witness requires Linux mkfifo."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.DelegateWatchScriptTests.Refuses_a_fifo_replaced_at_lock_open",
+      "reasonPrefix": "The FIFO lock witness requires Linux mkfifo."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.ScriptHarnessHandleProbeTests.Early_exit_reports_process_and_receipt_evidence",
+      "reasonPrefix": "This fake child uses a Linux shell."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.EvidenceFolderTests.generated_replay_preserves_native_property_arguments",
+      "reasonPrefix": "Native Linux shell argument witness."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.HerdrLabelFollowSchedulingTests.Saved_snapshot_reads_while_writer_holds_mutex_on_unix",
+      "reasonPrefix": "Unix snapshot replacement permits a concurrent unlocked read."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.HerdrLabelFollowSchedulingTests.Label_pump_readiness_waits_for_the_sweep_timer_on_unix",
+      "reasonPrefix": "The Unix fixture requires the label sweep timer before advancing fake time."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.SessionRunner.Tests.HerdrLabelFollowSchedulingTests.Saved_snapshot_read_times_out_while_writer_holds_mutex",
+      "reasonPrefix": "Windows snapshot replacement sharing requires a bounded writer mutex wait in the reader."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.SessionRunner.Tests.HerdrLabelFollowSchedulingTests.Saved_snapshot_poll_expires_under_contention_and_rejects_late_success",
+      "reasonPrefix": "Only the Windows snapshot poll waits for the writer mutex within its deadline."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.SessionRunner.Tests.HerdrLabelFollowSchedulingTests.Saved_snapshot_mutex_name_matches_production_writer",
+      "reasonPrefix": "Only the Windows fixture opens the writer's named snapshot mutex."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.A_body_spanning_two_chunks_arrives_as_its_final_whole_chunk",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Keep_first_models_the_first_chunk_only_shape",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Non_ascii_input_reaches_a_dotnet_peer_narrowed_to_one_byte_per_char",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Deterministic_clipping_gives_identical_survivors_on_three_identical_trials",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Random_clipping_with_one_turn_keeps_exactly_one_whole_chunk",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.The_inbox_conhost_delivers_no_bracketed_paste_markers",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ forwards bracketed-paste markers to a VT-input client; this pins the older stripping conhost."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Diagnostic_disposition_requires_dead_pid_and_fifo_type",
+      "reasonPrefix": "CARD-2126 verifies POSIX FIFO type and PID liveness"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Evidence_retention_checks_each_safety_boundary",
+      "reasonPrefix": "CARD-2126 uses native Linux no-follow deletion in private fixtures"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files",
+      "reasonPrefix": "CARD-2126 tests scheduled dry-run and explicit execute using private Linux runner paths"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Adjacent_evidence_parent_is_outside_scope",
+      "reasonPrefix": "CARD-2126 checks exact Linux evidence parent registration"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Expired_process_scan_keeps_the_registered_candidate",
+      "reasonPrefix": "CARD-2126 checks the bounded scan over a private Linux proc table"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Late_mount_boundary_keeps_the_entire_registered_tree",
+      "reasonPrefix": "CARD-2126 uses the native Linux descriptor walk with a simulated mount ID"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Registered_file_replacement_is_kept_even_with_matching_size_and_mtime",
+      "reasonPrefix": "CARD-2126 uses Linux inode identity for a replaced file and parent"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Registered_temp_directory_with_a_nested_git_repository_is_kept",
+      "reasonPrefix": "CARD-2126 exercises native no-follow deletion of a registered directory fixture"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Unreadable_process_table_entry_keeps_the_candidate",
+      "reasonPrefix": "CARD-2126 uses a private Linux process-table fixture"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",
+      "reasonPrefix": "CARD-2126 drives Linux fixture retention against a real HTTP owner probe"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Real_retention_transport_preserves_authority_and_reconciles_dispositions",
+      "reasonPrefix": "CARD-2126 exercises the configured HTTP authority and disposition routes with Linux fixtures"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.CardWorktreeMirrorCleanupTests.CardDoneTakesCardRowBeforeWorkspaceAdmission",
+      "reasonPrefix": "S7 real phone-home recipient fixture requires Linux; Windows handle qualification is separate."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests.C665_EmptyUnlistedJunctionTargetSurvivesRemoval",
+      "reasonPrefix": "This host's Git lists the empty directory link; the unlisted-junction boundary requires Windows review."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests.C665_EmptyUnlistedJunctionTargetSurvivesRemoval",
+      "reasonPrefix": "This host's Git lists the empty directory link; the unlisted-junction boundary requires Windows review."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.Envelope_sized_pastes_arrive_whole_and_marked_on_current_windows",
+      "reasonPrefix": "older inbox conhost strips the markers; the test above pins that"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.The_inbox_conhost_on_current_windows_delivers_the_markers_to_a_vt_input_client",
+      "reasonPrefix": "older inbox conhost strips the markers; the test above pins that"
+    }
+  ]
+}

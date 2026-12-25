@@ -1,0 +1,477 @@
+{
+  "version": 1,
+  "baseSha": "bf63f6b984499359be40f9b9b9b22ee495cdfc5f",
+  "headSha": "1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+  "inspectedPaths": [
+    {
+      "path": "scripts/lib/Antiphon.LiveLane/LiveLaneInputDigest.cs",
+      "disposition": "portable",
+      "reason": "The existing input digest pin includes the Windows-native exclusion.",
+      "helpers": [],
+      "candidates": []
+    },
+    {
+      "path": "scripts/lib/Antiphon.Nightly/CapabilityCli.cs",
+      "disposition": "portable",
+      "reason": "Root comparison and exclusive rotation publication use the normal CLI entry. The Windows DPAPI protector is unchanged.",
+      "helpers": [
+        "scripts/lib/Antiphon.Nightly/OperatorApi.cs"
+      ],
+      "candidates": [
+        {
+          "revision": "base",
+          "line": 457,
+          "disposition": "non-behavior",
+          "reason": "The Windows-only DPAPI protector and consumer are unchanged."
+        },
+        {
+          "revision": "base",
+          "line": 492,
+          "disposition": "non-behavior",
+          "reason": "The Windows-only DPAPI protector and consumer are unchanged."
+        },
+        {
+          "revision": "head",
+          "line": 571,
+          "disposition": "non-behavior",
+          "reason": "The Windows-only DPAPI protector and consumer are unchanged."
+        },
+        {
+          "revision": "head",
+          "line": 606,
+          "disposition": "non-behavior",
+          "reason": "The Windows-only DPAPI protector and consumer are unchanged."
+        }
+      ]
+    },
+    {
+      "path": "scripts/lib/Antiphon.Nightly/OperatorApi.cs",
+      "disposition": "portable",
+      "reason": "The capability CLI read-only operator credential lookup enters the shared reader.",
+      "helpers": [
+        "src/Antiphon.SessionRunner.Contracts/RunnerHttpCredentials.cs"
+      ],
+      "candidates": []
+    },
+    {
+      "path": "server/Infrastructure/Security/OperatorCredential.cs",
+      "disposition": "portable",
+      "reason": "Capability administration uses ReadExisting through the server operator-header check.",
+      "helpers": [
+        "server/Infrastructure/Security/OperatorTokenFile.cs"
+      ],
+      "candidates": []
+    },
+    {
+      "path": "server/Infrastructure/Security/OperatorTokenFile.cs",
+      "disposition": "os-gated",
+      "reason": "macOS uses the native exclusive rename for first publication. Windows and Linux use their existing exclusive move operations.",
+      "helpers": [
+        "src/Antiphon.SessionRunner.Contracts/OwnerPrivateCredentialFile.cs",
+        "server/Infrastructure/Security/OperatorCredential.cs"
+      ],
+      "candidates": [
+        {
+          "revision": "base",
+          "line": 93,
+          "disposition": "non-behavior",
+          "reason": "The Windows no-overwrite move and Linux exclusive rename are preserved."
+        },
+        {
+          "revision": "base",
+          "line": 99,
+          "disposition": "non-behavior",
+          "reason": "The Windows no-overwrite move and Linux exclusive rename are preserved."
+        },
+        {
+          "revision": "head",
+          "line": 93,
+          "disposition": "non-behavior",
+          "reason": "The Windows no-overwrite move and Linux exclusive rename are preserved."
+        },
+        {
+          "revision": "head",
+          "line": 102,
+          "disposition": "witness",
+          "witnessId": "macos-exclusive-publish"
+        },
+        {
+          "revision": "head",
+          "line": 103,
+          "disposition": "non-behavior",
+          "reason": "The Windows no-overwrite move and Linux exclusive rename are preserved."
+        }
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Contracts/OwnerPrivateCredentialFile.cs",
+      "disposition": "os-gated",
+      "reason": "Windows verifies the resolved handle volume. POSIX uses descriptor inspection with separate Linux and Darwin ABIs.",
+      "helpers": [
+        "src/Antiphon.SessionRunner.Contracts/RunnerHttpCredentials.cs",
+        "server/Infrastructure/Security/OperatorTokenFile.cs"
+      ],
+      "candidates": [
+        {
+          "revision": "base",
+          "line": 13,
+          "disposition": "non-behavior",
+          "reason": "The base dispatch is superseded or this branch retains existing credential custody."
+        },
+        {
+          "revision": "base",
+          "line": 20,
+          "disposition": "non-behavior",
+          "reason": "The base dispatch is superseded or this branch retains existing credential custody."
+        },
+        {
+          "revision": "base",
+          "line": 21,
+          "disposition": "non-behavior",
+          "reason": "The base dispatch is superseded or this branch retains existing credential custody."
+        },
+        {
+          "revision": "head",
+          "line": 16,
+          "disposition": "witness",
+          "witnessId": "windows-handle"
+        },
+        {
+          "revision": "head",
+          "line": 28,
+          "disposition": "witness",
+          "witnessId": "macos-private-read"
+        },
+        {
+          "revision": "head",
+          "line": 39,
+          "disposition": "witness",
+          "witnessId": "windows-handle"
+        },
+        {
+          "revision": "head",
+          "line": 159,
+          "disposition": "witness",
+          "witnessId": "macos-private-read"
+        },
+        {
+          "revision": "head",
+          "line": 160,
+          "disposition": "witness",
+          "witnessId": "linux-private-read"
+        }
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Contracts/RunnerHttpCredentials.cs",
+      "disposition": "os-gated",
+      "reason": "Windows drive-letter path admission also requires a fixed drive.",
+      "helpers": [
+        "src/Antiphon.SessionRunner.Contracts/OwnerPrivateCredentialFile.cs"
+      ],
+      "candidates": [
+        {
+          "revision": "base",
+          "line": 16,
+          "disposition": "non-behavior",
+          "reason": "Default path and sharing-violation retry selection are unchanged."
+        },
+        {
+          "revision": "base",
+          "line": 33,
+          "disposition": "non-behavior",
+          "reason": "The base drive-letter-only admission is superseded by the head witness."
+        },
+        {
+          "revision": "base",
+          "line": 58,
+          "disposition": "non-behavior",
+          "reason": "Default path and sharing-violation retry selection are unchanged."
+        },
+        {
+          "revision": "head",
+          "line": 16,
+          "disposition": "non-behavior",
+          "reason": "Default path and sharing-violation retry selection are unchanged."
+        },
+        {
+          "revision": "head",
+          "line": 33,
+          "disposition": "witness",
+          "witnessId": "windows-drive"
+        },
+        {
+          "revision": "head",
+          "line": 59,
+          "disposition": "non-behavior",
+          "reason": "Default path and sharing-violation retry selection are unchanged."
+        }
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Infrastructure/OperatorTokenFileTests.cs",
+      "disposition": "test-only",
+      "reason": "Fixture setup and platform selection distinguish the real native and portable behavior.",
+      "helpers": [],
+      "candidates": [
+        {
+          "revision": "base",
+          "line": 33,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "base",
+          "line": 107,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "head",
+          "line": 34,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "head",
+          "line": 108,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "head",
+          "line": 152,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "head",
+          "line": 170,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        }
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Scripts/CapabilityScriptTests.cs",
+      "disposition": "test-only",
+      "reason": "Fixture setup and platform selection distinguish the real native and portable behavior.",
+      "helpers": [],
+      "candidates": [
+        {
+          "revision": "base",
+          "line": 50,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "base",
+          "line": 145,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "base",
+          "line": 232,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "base",
+          "line": 346,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "head",
+          "line": 50,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "head",
+          "line": 148,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "head",
+          "line": 236,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        },
+        {
+          "revision": "head",
+          "line": 350,
+          "disposition": "non-behavior",
+          "reason": "Test fixture or platform setup."
+        }
+      ]
+    },
+    {
+      "path": "tests/test-execution-policy.json",
+      "disposition": "test-only",
+      "reason": "Fixture setup and platform selection distinguish the real native and portable behavior.",
+      "helpers": [],
+      "candidates": []
+    }
+  ],
+  "witnesses": [
+    {
+      "id": "windows-drive",
+      "sourcePath": "src/Antiphon.SessionRunner.Contracts/RunnerHttpCredentials.cs",
+      "branchAnchor": "&& OwnerPrivateCredentialFile.IsFixedWindowsDrive(path)",
+      "targetOS": "Windows",
+      "witnessKind": "real-type",
+      "productionType": "RunnerHttpCredentials",
+      "factory": "OwnerPrivateCredentialFile.Create",
+      "testPath": "tests/Antiphon.Tests/Infrastructure/OperatorTokenFileTests.cs",
+      "testCase": "Windows_credential_reader_requires_a_fixed_local_volume",
+      "setup": "Create a private regular credential on a fixed test volume and select an unused drive letter.",
+      "outcome": "Read the credential on the fixed volume and refuse the nonfixed root at path admission.",
+      "executionMode": "native",
+      "checkpointId": "CP-5",
+      "input": {
+        "kind": "other",
+        "description": "Create a private regular credential on a fixed test volume and select an unused drive letter.",
+        "setupAssertion": "new DriveInfo(nonFixedRoot).DriveType.ShouldNotBe(DriveType.Fixed)"
+      },
+      "nativeObligation": {
+        "status": "pending",
+        "targetOS": "Windows",
+        "sourceSha": "1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+        "command": "scripts\\antiphon.cmd checkpoints row --name CP-5-windows --project tests/Antiphon.Tests --output-path bin-c2125-r3-windows/ --filter '/*/Antiphon.Tests.Infrastructure/OperatorTokenFileTests/Windows_credential_reader_requires_a_fixed_local_volume' --min-executed 1 --row-timeout 30m --slot-wait-minutes 10 --results-root .antiphon/c2125-checkpoints/windows --expected-source-sha 1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+        "reason": "This Code execution is Linux. The native Windows ABI requires its own execution."
+      }
+    },
+    {
+      "id": "windows-handle",
+      "sourcePath": "src/Antiphon.SessionRunner.Contracts/OwnerPrivateCredentialFile.cs",
+      "branchAnchor": "GetFinalPathNameByHandle(handle, path",
+      "targetOS": "Windows",
+      "witnessKind": "real-type",
+      "productionType": "RunnerHttpCredentials",
+      "factory": "OwnerPrivateCredentialFile.Create",
+      "testPath": "tests/Antiphon.Tests/Infrastructure/OperatorTokenFileTests.cs",
+      "testCase": "Windows_credential_reader_requires_a_fixed_local_volume",
+      "setup": "Create a real owner-private credential file on the native fixed temporary volume.",
+      "outcome": "Accept the native fixed disk handle and refuse UNC input. A portable seam covers remote and missing volume GUIDs.",
+      "executionMode": "native",
+      "checkpointId": "CP-5",
+      "input": {
+        "kind": "other",
+        "description": "Create a real owner-private credential file on the native fixed temporary volume.",
+        "setupAssertion": "new DriveInfo(Path.GetPathRoot(path)!).DriveType.ShouldBe(DriveType.Fixed)"
+      },
+      "nativeObligation": {
+        "status": "pending",
+        "targetOS": "Windows",
+        "sourceSha": "1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+        "command": "scripts\\antiphon.cmd checkpoints row --name CP-5-windows --project tests/Antiphon.Tests --output-path bin-c2125-r3-windows/ --filter '/*/Antiphon.Tests.Infrastructure/OperatorTokenFileTests/Windows_credential_reader_requires_a_fixed_local_volume' --min-executed 1 --row-timeout 30m --slot-wait-minutes 10 --results-root .antiphon/c2125-checkpoints/windows --expected-source-sha 1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+        "reason": "This Code execution is Linux. The native Windows ABI requires its own execution."
+      }
+    },
+    {
+      "id": "macos-private-read",
+      "sourcePath": "src/Antiphon.SessionRunner.Contracts/OwnerPrivateCredentialFile.cs",
+      "branchAnchor": "var mac = OperatingSystem.IsMacOS()",
+      "targetOS": "macOS",
+      "witnessKind": "real-type",
+      "productionType": "RunnerHttpCredentials",
+      "factory": "OwnerPrivateCredentialFile.Create",
+      "testPath": "tests/Antiphon.Tests/Infrastructure/OperatorTokenFileTests.cs",
+      "testCase": "Startup_reuses_a_preexisting_owner_private_credential",
+      "setup": "Write an existing 0600 fixture credential and close its creation handle.",
+      "outcome": "The reader and server startup both recover the existing credential.",
+      "executionMode": "native",
+      "checkpointId": "CP-5",
+      "input": {
+        "kind": "other",
+        "description": "Write an existing 0600 fixture credential and close its creation handle.",
+        "setupAssertion": "File.GetUnixFileMode(path).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite)"
+      },
+      "nativeObligation": {
+        "status": "pending",
+        "targetOS": "macOS",
+        "sourceSha": "1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+        "command": "scripts/antiphon checkpoints row --name CP-5-macos --project tests/Antiphon.Tests --output-path bin-c2125-r3-macos/ --filter '/*/Antiphon.Tests.Infrastructure/OperatorTokenFileTests/(First_use_creates_one_owner_only_random_token_and_later_reads_return_it*)|(Concurrent_first_use_readers_all_get_the_one_token_and_none_throw*)|(Startup_reuses_a_preexisting_owner_private_credential*)' --min-executed 3 --row-timeout 30m --slot-wait-minutes 10 --results-root .antiphon/c2125-checkpoints/macos --expected-source-sha 1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+        "reason": "This Code execution is Linux. The native macOS ABI requires its own execution."
+      }
+    },
+    {
+      "id": "macos-exclusive-publish",
+      "sourcePath": "server/Infrastructure/Security/OperatorTokenFile.cs",
+      "branchAnchor": "OperatingSystem.IsMacOS() ? RenameExclusive",
+      "targetOS": "macOS",
+      "witnessKind": "real-type",
+      "productionType": "OperatorTokenFile",
+      "factory": "OperatorTokenFile.ReadOrCreate",
+      "testPath": "tests/Antiphon.Tests/Infrastructure/OperatorTokenFileTests.cs",
+      "testCase": "First_use_creates_one_owner_only_random_token_and_later_reads_return_it",
+      "setup": "Use an absent nested path for first use and an independent second credential file.",
+      "outcome": "Create one private credential and reuse it. An independent file receives its own credential.",
+      "executionMode": "native",
+      "checkpointId": "CP-5",
+      "input": {
+        "kind": "other",
+        "description": "Use an absent nested path for first use and an independent second credential file.",
+        "setupAssertion": "File.GetUnixFileMode(path).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite)"
+      },
+      "nativeObligation": {
+        "status": "pending",
+        "targetOS": "macOS",
+        "sourceSha": "1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+        "command": "scripts/antiphon checkpoints row --name CP-5-macos --project tests/Antiphon.Tests --output-path bin-c2125-r3-macos/ --filter '/*/Antiphon.Tests.Infrastructure/OperatorTokenFileTests/(First_use_creates_one_owner_only_random_token_and_later_reads_return_it*)|(Concurrent_first_use_readers_all_get_the_one_token_and_none_throw*)|(Startup_reuses_a_preexisting_owner_private_credential*)' --min-executed 3 --row-timeout 30m --slot-wait-minutes 10 --results-root .antiphon/c2125-checkpoints/macos --expected-source-sha 1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+        "reason": "This Code execution is Linux. The native macOS ABI requires its own execution."
+      }
+    },
+    {
+      "id": "linux-private-read",
+      "sourcePath": "src/Antiphon.SessionRunner.Contracts/OwnerPrivateCredentialFile.cs",
+      "branchAnchor": "IsLinuxPrivate(fd)",
+      "targetOS": "Linux",
+      "witnessKind": "real-type",
+      "productionType": "RunnerHttpCredentials",
+      "factory": "OwnerPrivateCredentialFile.Create",
+      "testPath": "tests/Antiphon.Tests/Infrastructure/OperatorTokenFileTests.cs",
+      "testCase": "Startup_reuses_a_preexisting_owner_private_credential",
+      "setup": "Write an existing 0600 fixture credential and close its creation handle.",
+      "outcome": "The actual reader and server startup recover the existing file.",
+      "executionMode": "native",
+      "checkpointId": "CP-5",
+      "input": {
+        "kind": "other",
+        "description": "Write an existing 0600 fixture credential and close its creation handle.",
+        "setupAssertion": "File.GetUnixFileMode(path).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite)"
+      },
+      "nativeObligation": {
+        "status": "recorded",
+        "targetOS": "Linux",
+        "sourceSha": "1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+        "command": "scripts/antiphon checkpoints row --name CP-5 --project tests/Antiphon.Tests --output-path bin-c2125-r3-policy/ --filter '/*/Antiphon.Tests.Infrastructure/OperatorTokenFileTests/(First_use_creates_one_owner_only_random_token_and_later_reads_return_it*)|(Concurrent_first_use_readers_all_get_the_one_token_and_none_throw*)|(Existing_operator_file_has_a_byte_bound_and_requires_private_permissions*)|(Operator_paths_must_be_local_and_fully_qualified*)|(Startup_reuses_a_preexisting_owner_private_credential*)|(Windows_resolved_handle_path_requires_a_fixed_volume_guid*)|(Operator_TokenPath_is_the_setting_and_the_PhoneHomeRunner_key_is_its_alias*)|(Only_the_exact_token_matches*)' --min-executed 8 --row-timeout 30m --slot-wait-minutes 10 --results-root .antiphon/c2125-checkpoints/round3/policy-fix/CP-5 --expected-source-sha 1ce3d8c856e5297e0eec11fdd67339dccd5625c7 --no-build",
+        "executionMode": "native",
+        "receiptReference": ".antiphon/c2125-checkpoints/round3/policy-fix/CP-5/CP-5-20261206-140933-92d7/report.json"
+      }
+    }
+  ],
+  "restartImpact": {
+    "required": true,
+    "paths": [
+      "scripts/lib/Antiphon.LiveLane/LiveLaneInputDigest.cs",
+      "scripts/lib/Antiphon.Nightly/CapabilityCli.cs"
+    ],
+    "additionalPaths": [
+      "server/Infrastructure/Security/OperatorTokenFile.cs",
+      "src/Antiphon.SessionRunner.Contracts/OwnerPrivateCredentialFile.cs",
+      "src/Antiphon.SessionRunner.Contracts/RunnerHttpCredentials.cs"
+    ],
+    "reason": "The operator credential read and first publication affect server startup.",
+    "nativeObligation": {
+      "status": "pending",
+      "targetOS": "Windows",
+      "sourceSha": "1ce3d8c856e5297e0eec11fdd67339dccd5625c7",
+      "command": "pwsh -NoProfile -File scripts/build-slot.ps1 -Label rc-native-probe -- dotnet --version",
+      "reason": "The rc owner runs the full fresh-process probe and restore rehearsal in docs/release-gates.md#startup-path-rc-picks."
+    }
+  }
+}

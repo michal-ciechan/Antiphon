@@ -1,0 +1,109 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# Independent Slow registry additions can merge; the metadata guard validates the resulting pairs.
+tests/Antiphon.Tests/slow-tests-allowlist.txt merge=union
+
+# CARD-0907: consumed PTY bytes and frozen grids must survive Windows checkout unchanged.
+tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0160-*.txt text eol=lf
+tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0160-*.ansi -text
+tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0177-*.txt text eol=lf
+tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0177-*.ansi -text
+
+*.sh text eol=lf
+
+# The antiphon-scripts launchers: the extensionless one is a POSIX sh script (its shebang breaks on CR).
+scripts/antiphon text eol=lf
+scripts/antiphon.cmd text eol=crlf
+
+# C1361 compiles raw Bash strings and writes them verbatim to probe.sh.
+# Keep their source newlines LF on Windows as well as Linux.
+tests/Antiphon.Tests/Scripts/C1361CensusProbes.cs text eol=lf
+
+# Bundle byte budgets and hashes must not depend on checkout line endings.
+server/Bundles/*.md text eol=lf
+
+# GitHub #182: grill-with-ui is vendored byte-identical from its pinned upstream commit; pin.json holds the hashes.
+server/ThirdParty/grill-with-ui/** -text
+
+# Preserve the byte hashes recorded by CARD-0395 native acceptance provenance.
+tests/Antiphon.SessionRunner.Tests/Fixtures/grok-1.0.13-auto-compaction.jsonl text eol=lf
+tests/Antiphon.Tests/Agents/Fixtures/grok-rules-live-inline-1.0.13.json text eol=lf
+
+# CARD-1006: preserve pinned fixture bytes and provenance on Windows checkouts.
+tests/Antiphon.Tests/Agents/Fixtures/card0778/startup-frames.json text eol=lf
+tests/Antiphon.Tests/Agents/Fixtures/card1006/linux-blocking-frames.json text eol=lf
+tests/Antiphon.Tests/Agents/Fixtures/card1006/synthetic-blocking-frames.json text eol=lf
+tests/Antiphon.Tests/Agents/Fixtures/card1006/provenance.md text eol=lf
+
+# CARD-1013: preserve the seven raw coverage golden provenance pins.
+tests/Antiphon.Tests/Checkpoints/Fixtures/PlanCoverage/c866-plan.md.txt text eol=lf
+tests/Antiphon.Tests/Checkpoints/Fixtures/PlanCoverage/c866-tests.cs.txt text eol=lf
+tests/Antiphon.Tests/Checkpoints/Fixtures/PlanCoverage/c866-fixed-tests.cs.txt text eol=lf
+tests/Antiphon.Tests/Checkpoints/Fixtures/PlanCoverage/c835-plan.md.txt text eol=lf
+tests/Antiphon.Tests/Checkpoints/Fixtures/PlanCoverage/c835-state.cs.txt text eol=lf
+tests/Antiphon.Tests/Checkpoints/Fixtures/PlanCoverage/c835-script.cs.txt text eol=lf
+tests/Antiphon.Tests/Checkpoints/Fixtures/PlanCoverage/c835-approval.cs.txt text eol=lf
+
+# CARD-0490 guest scripts: packaging must preserve LF working-file bytes.
+tests/fixtures/card0490-linux/*.sh text eol=lf
+
+# CARD-1313: the selector identity (TestSelection.SelectorFiles) is hashed as LF text and embedded in the core.
+scripts/lib/Antiphon.Nightly/TestSelection*.cs text eol=lf
+# Unit 4 of 2026-11-22-remaining-ps1-to-csharp.md: the release evidence binds the embedded impacted-classes selector
+# (ImpactedClasses.SelectorFiles) to its committed blobs byte for byte, so the working files stay LF.
+scripts/lib/Antiphon.Nightly/ImpactedClasses*.cs text eol=lf
+scripts/lib/Antiphon.Nightly/ReleaseImpactEvidence.cs text eol=lf
+
+# CARD-1820: the derived index is byte-compared, so a Windows checkout must keep LF.
+tests/derived-impact-index.json text eol=lf
+tests/derived-impact-index-known-os-gated.txt text eol=lf
+
+# CARD-1613: the pinned skip attribute and Windows reason baseline are hashed as LF bytes.
+tests/Shared/NativeLinuxOnlyAttribute.cs text eol=lf
+tests/Shared/NativeLinuxWindowsBaseline.json text eol=lf
+docker/session-runner-grok/Dockerfile text eol=lf
+docker/session-runner-grok/holder-probe-race.Dockerfile text eol=lf
+docker-compose.runner-grok.yml text eol=lf
+
+# CARD-0449 replay fixtures: real PTY byte streams. Any normalisation changes their pinned hashes.
+tests/Antiphon.Agents.Pty.Tests/golden/card-0449/*.ansi -text
+
+# CARD-0604: files the Linux runner parses byte-for-byte. A CRLF working copy on Windows reaches
+# server2 through scp/COPY and puts a stray \r in every shell token, ssh keyword and git value.
+scripts/*.sh text eol=lf
+scripts/fixtures/c973-marker-reader.sh text eol=lf
+scripts/fixtures/c973-cold-seed-accepted.txt text eol=lf
+docker/session-runner-grok/dind-entrypoint.sh text eol=lf
+docker/session-runner-grok/daemon.json text eol=lf
+docker/session-runner-grok/ssh_config text eol=lf
+docker/session-runner-grok/gitconfig text eol=lf
+docker/session-runner-grok/github_known_hosts text eol=lf
+docker/session-testing/*.sh text eol=lf
+docker/stack/*.sh text eol=lf
+docker-compose.server2-runner.yml text eol=lf
+docker-compose.server2-staging-server.yml text eol=lf
+docker/session-runner-grok/antiphon-custody-enter.sh text eol=lf
+docker/session-runner-grok/antiphon-custody-kill.sh text eol=lf
+docker/session-runner-grok/sudoers-antiphon-custody text eol=lf
+docker/session-runner-grok/custody-containment-probe.sh text eol=lf
+
+# CARD-0660: bind-mounted into Linux containers by the verify-card0660-codex-image command.
+docker/stack/init-state.sh text eol=lf
+docker/session-runner-grok/verify-codex-image.sh text eol=lf
+
+# CARD-1179: shell and .mjs copied into the session-runner-grok image. text=auto checks
+# them out CRLF when core.autocrlf is true, and sh -n then fails the docker build.
+docker/session-runner-grok/**/*.sh text eol=lf
+docker/session-runner-grok/**/*.mjs text eol=lf
+
+# C1313: the selector harness reads these scripts as LF and refuses a CR. A fresh
+# Windows qualification clone sets only core.longpaths and inherits core.autocrlf,
+# so text=auto checks *.ps1 out as CRLF. eol=lf keeps the working tree LF.
+# Windows PowerShell 5.1 reads LF scripts. No tracked .ps1 blob is CRLF.
+*.ps1 text eol=lf
+
+# The baseline migration's raw SQL strings (function bodies) and the frozen legacy chain are
+# compared byte for byte against PostgreSQL's stored function text; keep them LF on Windows too.
+server/Migrations/*_Baseline.cs text eol=lf
+tests/Antiphon.Migrations.Tests/Fixtures/legacy-chain.sql text eol=lf

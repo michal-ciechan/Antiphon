@@ -1,0 +1,92 @@
+diff --git a/src/Antiphon.SessionRunner/SessionInputLog.cs b/src/Antiphon.SessionRunner/SessionInputLog.cs
+--- a/src/Antiphon.SessionRunner/SessionInputLog.cs
++++ b/src/Antiphon.SessionRunner/SessionInputLog.cs
+@@ -74,11 +74,15 @@ public sealed class SessionInputLog
+     /// </summary>
+     public bool MatchesRecordedInput(string? candidateText)
+     {
+-        if (!PromptSubmissionMatch.TryBuildNeedle(candidateText, out var needle))
++        if (!PromptSubmissionMatch.TryBuildNeedle(candidateText, out _))
+             return false;
+ 
+         lock (_gate)
+-            return _buffer.Length > 0 && _buffer.ToString().Contains(needle, StringComparison.Ordinal);
++            // Codex 0.158.0 can join a bracketed multi-line paste without a separator.
++            // Use the same guarded head-identity comparison as delivery confirmation; C4
++            // still requires a distinctive prompt, while C1-C3 protect rollout ownership.
++            return _buffer.Length > 0
++                && PromptSubmissionMatch.IsConfirmedBy(candidateText, _buffer.ToString());
+     }
+ 
+     /// <summary>
+diff --git a/tests/Antiphon.SessionRunner.Tests/CodexTranscriptTailerTests.cs b/tests/Antiphon.SessionRunner.Tests/CodexTranscriptTailerTests.cs
+--- a/tests/Antiphon.SessionRunner.Tests/CodexTranscriptTailerTests.cs
++++ b/tests/Antiphon.SessionRunner.Tests/CodexTranscriptTailerTests.cs
+@@ -70,6 +70,46 @@ public class CodexTranscriptTailerTests
+         }
+     }
+ 
++    /// <summary>
++    /// CARD-0860: the measured Codex 0.158.0 desktop TUI removed the LF from a bracketed
++    /// two-line diagnostic. C4 must identify that rollout using the same whitespace-free
++    /// head comparison that the server's complete UserPrompt receipt already supports.
++    /// </summary>
++    [Test]
++    public async Task A_newline_joined_codex_prompt_binds_and_keeps_its_complete_receipt()
++    {
++        using var tree = new CodexTree();
++        var fixture = tree.Seed("codex-tui-turn.jsonl");
++        const string body = "[card-0796-diagnostic:c860-live-proof]\nReply exactly C860_OK_c860-live-proof. Do not use tools.";
++        var joined = body.Replace("\n", "", StringComparison.Ordinal);
++        File.WriteAllText(fixture.Path,
++            File.ReadAllText(fixture.Path).Replace(TuiFixturePrompt, joined, StringComparison.Ordinal));
++
++        var input = new SessionInputLog();
++        input.Append("\u001b[200~" + body + "\u001b[201~");
++        input.Append("\r");
++        input.MatchesRecordedInput(joined).ShouldBeTrue("C4 must survive the measured LF join");
++        input.MatchesRecordedInput(joined.Replace("C860_OK", "WRONG_OK", StringComparison.Ordinal))
++            .ShouldBeFalse("whitespace tolerance must not accept different prompt text");
++
++        await using var hub = new HubEvents();
++        var tailer = NewTailer(hub, tree, input, childStartUtc: fixture.FirstTimestamp.AddSeconds(-1));
++        tailer.Start();
++        try
++        {
++            var bound = await hub.WaitForAsync(SessionRunnerEventNames.SessionTranscriptBound, TimeSpan.FromSeconds(10));
++            bound.ShouldNotBeNull("the runner must bind its own newline-joined Codex rollout");
++            tailer.BoundTranscriptPath.ShouldBe(fixture.Path);
++            var entries = await PollForEntriesAsync(tailer, 3, TimeSpan.FromSeconds(10));
++            entries[0].Kind.ShouldBe(TranscriptKinds.UserPrompt);
++            PromptSubmissionMatch.IsCompleteIn(body, entries[0].Text).ShouldBeTrue();
++        }
++        finally
++        {
++            await tailer.DisposeAsync();
++        }
++    }
++
+     /// <summary>
+     /// THE test for this card's binding rules. Another Codex session in the SAME directory — the
+     /// operator's own, or a sibling agent's — is refused, because none of its prompts is text this
+diff --git a/server/Infrastructure/Agents/SessionRunner/RunnerCodexAdapter.cs b/server/Infrastructure/Agents/SessionRunner/RunnerCodexAdapter.cs
+--- a/server/Infrastructure/Agents/SessionRunner/RunnerCodexAdapter.cs
++++ b/server/Infrastructure/Agents/SessionRunner/RunnerCodexAdapter.cs
+@@ -154,11 +154,17 @@ public sealed class RunnerCodexAdapter : IAgentProtocolAdapter, IAttachableProtocolAdapter
+                     if (message.StartsWith("codex-startup not-ready", StringComparison.Ordinal))
+                     {
+                         notReadyDiagnostic = message;
+                         _logger?.LogWarning(
+                             "Session {SessionId} {Message}", _terminal.SessionId, message);
+                     }
++                    else if (message.StartsWith("codex-startup ready", StringComparison.Ordinal))
++                    {
++                        // Keep the positive gate visible in ordinary operator logs without a frame.
++                        _logger?.LogInformation(
++                            "Session {SessionId} {Message}", _terminal.SessionId, message);
++                    }
+                     else
+                     {
+                         _logger?.LogDebug(
+                             "Session {SessionId} {Message}", _terminal.SessionId, message);
+                     }

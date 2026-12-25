@@ -1,0 +1,178 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Antiphon.Server</RootNamespace>
+    <UserSecretsId>antiphon-server</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../scripts/lib/BuildDriverEnvironment.cs" Link="Infrastructure/BuildDriverEnvironment.cs" />
+    <Compile Include="../scripts/lib/LeaseTempDirectory.cs" Link="Infrastructure/LeaseTempDirectory.cs" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.ReviewWeb.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Routing.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Channels.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Distillation.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Quotas.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Boot.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.WorktreeCleanup.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.HeldEvents.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.WorkspacePaths.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.ReceiptScan.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.TaskProgress.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Specialists.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Settings.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Orchestrator.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.TrackerSync.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.CapacityRecovery.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.DataRetention.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.OutboundDelivery.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.ContextCompaction.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Cards.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Notifications.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.AgentInstructions.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Workflows.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.LandDelivery.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Review.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.TeamHome.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.ApiSettings.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.AgentTui.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Hosting.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.PhoneHome.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.SessionQueue.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.ApiKeys.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support.Web" />
+    <InternalsVisibleTo Include="Antiphon.Migrations.Tests" />
+    <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Observability.Tests" />
+    <InternalsVisibleTo Include="Antiphon.GitInProcess.Tests" />
+    <InternalsVisibleTo Include="Antiphon.E2E" />
+    <InternalsVisibleTo Include="Antiphon.ChannelOutbound.Probe" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Instruction bundles (CARD-0058): markdown in the repo, compiled in, loaded by
+      InstructionBundles from the assembly manifest. Embedded rather than copied to the output so a
+      bundle can never go missing from a deployment or be hand-edited beside a running server —
+      changing one is a PR, which is the point. README.md is documentation FOR the bundles, not one
+      of them; InstructionBundleTests pins the key set so an accidental inclusion fails a test
+      rather than reaching an agent's system prompt.
+    -->
+    <EmbeddedResource Include="Bundles\*.md" Exclude="Bundles\README.md" />
+    <!-- CARD-0032: preset prompt templates. Not attachable bundles — InstructionBundles skips the
+         Presets. prefix so they cannot ride an agent's composition by accident. -->
+    <EmbeddedResource Include="Bundles\Presets\*.md" />
+    <!-- CARD-1213: shared fragments a bundle pulls in with {{NAME}}. Not bundles: InstructionBundles
+         skips the Fragments. prefix and InstructionFragments loads them. -->
+    <EmbeddedResource Include="Bundles\Fragments\*.md" />
+    <!-- CARD-1385: land-graph digest. Outside the Bundles prefix, so InstructionBundles ignores it. -->
+    <None Remove="Application\Services\LandVerificationBuildGraph.manifest.txt" />
+    <EmbeddedResource Include="Application\Services\LandVerificationBuildGraph.manifest.txt">
+      <LogicalName>Antiphon.Server.LandVerificationBuildGraph.manifest.txt</LogicalName>
+    </EmbeddedResource>
+    <!-- GitHub #290: the avatar icon set (keys, names, search tags); the pictures are client/public/avatars/icons/<key>.svg. -->
+    <Content Remove="Application\Services\avatar-icons.json" />
+    <EmbeddedResource Include="Application\Services\avatar-icons.json">
+      <LogicalName>Antiphon.Server.People.avatar-icons.json</LogicalName>
+    </EmbeddedResource>
+    <!-- Smaller builds step 3: the review engine's default pr-review workflow and seed checks are embedded by src/Antiphon.Server.Review. -->
+    <None Remove="Application\Review\Workflows\pr-review.yaml;Application\Review\Checks\Seed\**\*.md" />
+    <!-- GitHub #182: grill-with-ui, vendored byte-identical; Antiphon.Server.Core embeds it (GrillUpstream). -->
+    <None Remove="ThirdParty\**" />
+    <Content Remove="ThirdParty\**" />
+    <!-- CARD-0306: per-launch remoteControlAtStartup:false overlay. Path, never inline JSON.
+         Update, not Include: the SDK already globs this as Content. TargetPath flattens it
+         next to the assembly so ApplyOff can resolve AppContext.BaseDirectory + filename. -->
+    <Content Update="Runtime\claude-remote-control-off.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>claude-remote-control-off.json</TargetPath>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AspNetCore.HealthChecks.NpgSql" Version="9.0.0" />
+    <PackageReference Include="LibGit2Sharp" Version="0.32.0" />
+    <PackageReference Include="Markdig" Version="0.41.3" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.21" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.20">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="10.0.5" />
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.25.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
+    <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.15.0" />
+    <!-- GitHub #203: GET /metrics for Prometheus. Only beta builds exist; 1.15.0-beta.1 needs OpenTelemetry 1.15.0, as above. -->
+    <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" Version="1.15.0-beta.1" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.15.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.15.1" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.15.0" />
+    <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+    <PackageReference Include="System.IO.Abstractions" Version="22.1.0" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <PackageReference Include="Confluent.Kafka" Version="2.6.0" />
+    <PackageReference Include="Hangfire.AspNetCore" Version="1.8.25" />
+    <PackageReference Include="Hangfire.InMemory" Version="1.0.0" />
+    <PackageReference Include="Hangfire.PostgreSql" Version="1.21.1" />
+    <PackageReference Include="System.Management" Version="9.0.21" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- CARD-1729 phases 2 and 3: these are compiled by src/Antiphon.Server.Core and src/Antiphon.Server.Persistence, by link (Migrations by src/Antiphon.Server.Migrations). -->
+    <Compile Remove="Domain\**;Application\Interfaces\**;Application\Dtos\**;Application\Exceptions\**;Application\Settings\**;Application\Core\**;Infrastructure\Data\**;Migrations\**;Infrastructure\Resilience\DatabaseResilienceExecutor.cs;Infrastructure\Resilience\NpgsqlTransientFailureClassifier.cs" />
+    <None Remove="Migrations\legacy-chain.txt;Infrastructure\Data\PgStatStatementsSnapshot.sql" />
+    <!-- CARD-1729 phase 5: compiled by src/Antiphon.Server.Integrations, by link. -->
+    <Compile Remove="Infrastructure\Agents\AgentDraftGenerator.cs;Infrastructure\Agents\AgentExecutor.cs;Infrastructure\Agents\AgentToolAIFunction.cs;Infrastructure\Agents\CachingChatClient.cs;Infrastructure\Agents\EventEmittingToolWrapper.cs;Infrastructure\Agents\LlmClientFactory.cs;Infrastructure\Agents\MockExecutor.cs;Infrastructure\Agents\ToolRegistry.cs;Infrastructure\Agents\Tools\**;Infrastructure\GitHub\GhMasterCiRunReader.cs;Infrastructure\GitHub\GitHubRepoCache.cs;Infrastructure\GitHub\GitHubRepoCacheWarmupService.cs;Infrastructure\IssueTrackers\**" />
+    <!-- CARD-1729 phase 6: compiled by src/Antiphon.Server.Runners, by link. -->
+    <Compile Remove="Infrastructure\Agents\Pty\**;Infrastructure\Agents\Tui\**;Infrastructure\Agents\SessionRunner\DesktopRunnerHostPollClient.cs;Infrastructure\Agents\SessionRunner\GrokStartupCaptureStore.cs;Infrastructure\Agents\SessionRunner\PendingRunnerSessionInventory.cs;Infrastructure\Agents\SessionRunner\PhoneHomeEventDiagnostics.cs;Infrastructure\Agents\SessionRunner\PtyReadHold.cs;Infrastructure\Agents\SessionRunner\RemoteVerificationWorkspace.cs;Infrastructure\Agents\SessionRunner\RoutingSessionRunnerClient.cs;Infrastructure\Agents\SessionRunner\RunnerCapabilitiesFailure.cs;Infrastructure\Agents\SessionRunner\RunnerClaudeAdapter.cs;Infrastructure\Agents\SessionRunner\RunnerContractMapper.cs;Infrastructure\Agents\SessionRunner\RunnerGrokAdapter.cs;Infrastructure\Agents\SessionRunner\RunnerOpenCodeAdapter.cs;Infrastructure\Agents\SessionRunner\RunnerRawAdapter.cs;Infrastructure\Agents\SessionRunner\RunnerScopedSessionRunnerClient.cs;Infrastructure\Agents\SessionRunner\RunnerTerminalSession.cs;Infrastructure\Agents\SessionRunner\SessionRunnerBuildSlotGate.cs;Infrastructure\Agents\SessionRunner\SessionRunnerHttpClient.cs;Infrastructure\Agents\SessionRunner\TranscriptPageReadStream.cs;Infrastructure\Agents\SessionRunner\TranscriptReadHold.cs;Infrastructure\Agents\SessionRunner\TranscriptTurnBaseline.cs;Infrastructure\Agents\SessionRunner\VerificationWorkspaceDirectory.cs" />
+    <!-- CARD-1729 phase 7: compiled by src/Antiphon.Server.Git, by link (the two review-engine code-host adapters stay here). -->
+    <Compile Remove="Infrastructure\Git\**;Application\Services\GitRepositoryProbeCache.cs;Application\Services\GitWorkspaceService.cs;Application\Services\GitWorkspaceService.Discovery.cs" />
+    <Compile Include="Infrastructure\Git\LocalGitCodeHost.cs;Infrastructure\Git\ReviewIntakeGit.cs" />
+    <!-- Herdr/Codex extraction slice 6: compiled by src/Antiphon.Server.Herdr, by link (docs/herdr-sessions.md "Herdr boundary"). -->
+    <Compile Remove="Application\Services\HerdrAgentKindMap.cs;Application\Services\HerdrLabelFollowService.cs;Application\Services\HerdrLane.cs;Application\Services\HerdrLaunchContextResolver.cs;Application\Services\HerdrPaneDisposalService.cs;Application\Services\HerdrPendingAlertState.cs;Application\Services\HerdrSupervisionFailureEvidence.cs;Application\Services\HerdrSupervisionStateService.cs;Infrastructure\Supervision\HerdrLabelFollowHostedService.cs" />
+    <ProjectReference Include="..\src\Antiphon.Server.Herdr\Antiphon.Server.Herdr.csproj" />
+    <!-- Herdr/Codex extraction slice 13: compiled by src/Antiphon.Server.Codex, by link; slice 13b moved the Codex integration there (docs/agent-kinds.md "Codex boundary"). -->
+    <Compile Remove="Application\Services\CodexCliProbeDescriptor.cs;Infrastructure\Agents\SessionRunner\PhoneHomeCodexQuotaRunnerProbe.cs" />
+    <ProjectReference Include="..\src\Antiphon.Server.Codex\Antiphon.Server.Codex.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
+    <!-- Smaller builds step 3: compiled by src/Antiphon.Server.Review, by link. AgentTaskReviewGateway, the review engine's
+         adapter over AgentTaskService and StartRefAvailability, stays here. -->
+    <Compile Remove="Application\Review\**;Infrastructure\Review\**" />
+    <Compile Include="Application\Review\AgentTaskReviewGateway.cs" />
+    <ProjectReference Include="..\src\Antiphon.Server.Review\Antiphon.Server.Review.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
+    <ProjectReference Include="../src/Antiphon.Review.Artifacts.Postgres/Antiphon.Review.Artifacts.Postgres.csproj" />
+    <ProjectReference Include="../src/Antiphon.Review.Artifacts.S3/Antiphon.Review.Artifacts.S3.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Review.Events.MessagePack\Antiphon.Review.Events.MessagePack.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Review.Extensions.Mcp\Antiphon.Review.Extensions.Mcp.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Review.Extensions.Scripts\Antiphon.Review.Extensions.Scripts.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Review.Splitters.TreeSitter\Antiphon.Review.Splitters.TreeSitter.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
+    <!-- Smaller builds step 1: the EF migrations, loaded by name (AppDbContext.MigrationsAssembly). -->
+    <ProjectReference Include="..\src\Antiphon.Server.Migrations\Antiphon.Server.Migrations.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Server.Integrations\Antiphon.Server.Integrations.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Server.Runners\Antiphon.Server.Runners.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+    <ProjectReference Include="..\src\Antiphon.GitInProcess\Antiphon.GitInProcess.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Server.GitOperations\Antiphon.Server.GitOperations.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Messaging\Antiphon.Messaging.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Messaging.Client\Antiphon.Messaging.Client.csproj" />
+    <ProjectReference Include="..\src\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Resilience\Antiphon.Resilience.csproj" />
+    <ProjectReference Include="..\src\Antiphon.RepoCommands\Antiphon.RepoCommands.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Postgres\Antiphon.Postgres.csproj" />
+  </ItemGroup>
+
+  <ItemGroup><ProjectReference Include="../src/Antiphon.Observability/Antiphon.Observability.csproj" /></ItemGroup>
+</Project>

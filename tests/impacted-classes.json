@@ -1,0 +1,1066 @@
+{
+  "schema": 1,
+  "card": "CARD-1782, CARD-1801, CARD-1819, CARD-1829, CARD-1830, CARD-1926, CARD-2082, CARD-2207, CARD-2422",
+  "cache": "none",
+  "maximumStaleness": 0,
+  "kinds": [
+    {
+      "id": "codex-real-cli-boot",
+      "globs": [
+        "docker/session-runner-grok/Dockerfile",
+        "src/Antiphon.Server.Codex/CodexLaunchArgs.cs",
+        "server/Application/Services/SessionMessageQueueService*.cs",
+        "src/Antiphon.Server.Codex/RunnerCodexAdapter.cs",
+        "src/Antiphon.Agents.Pty/CodexStartupReadiness.cs",
+        "src/Antiphon.Agents.Pty/CodexPointerComposerEvidence.cs",
+        "src/Antiphon.FakeLlmApi/RealCliStubEnv.cs",
+        "tests/Antiphon.Tests/Agents/CodexBootPointerCanaryTests.cs"
+      ],
+      "classes": [
+        "CodexBootPointerCanaryTests"
+      ]
+    },
+    {
+      "id": "dispatcher-ref-only-composition",
+      "globs": [
+        "server/Application/Services/AgentTaskDispatcher*.cs",
+        "server/Application/Services/RefOnlyDesktopProvisioner.cs",
+        "tests/Antiphon.Tests.Support/TestHelpers/DelegationTestServices.cs"
+      ],
+      "classes": [
+        "PhoneHomeRollingRunnerTests",
+        "RefOnlyProductionCompositionTests",
+        "DelegationTestServicesTests",
+        "DelegationHarnessCensusTests"
+      ]
+    },
+    {
+      "id": "native-linux-gate-roster",
+      "globs": [
+        "tests/Antiphon.Tests/Scripts/RemoteScriptContractTests.cs",
+        "tests/Antiphon.Tests/Scripts/RollingVolumeRecycleScriptTests.cs",
+        "tests/Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs"
+      ],
+      "methods": [
+        "WindowsUnitPlatformAdmissionInvariantTests/C1210_Roster_closure_matches_source_gates"
+      ]
+    },
+    {
+      "id": "migrations",
+      "globs": [
+        "server/Migrations/**",
+        "server/Infrastructure/Data/LegacyMigrationChain.cs",
+        "server/Infrastructure/Data/AppDbContext.cs",
+        "server/Infrastructure/Data/**/*Model.cs",
+        "tests/Antiphon.Migrations.Tests/**",
+        "tests/Shared/TestTraceOtlp.cs",
+        "tests/Antiphon.Tests/TestHelpers/ProductionRunnerGuard.cs",
+        "tests/Antiphon.Tests/TestHelpers/RequestedModelAliasSchema.cs",
+        "tests/Antiphon.Tests/TestHelpers/SessionTranscriptSummaryMigrationFixture.cs",
+        "tests/Antiphon.Tests/TestHelpers/SharedStoreWarmup.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbBakedImages.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbClonePool.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbContainerOwnership.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbFailureEvidence.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbFixtureLifecycle.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbServerSettings.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestMigrationFingerprint.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestSchemaCache.cs",
+        "tests/Shared/TestTiming.cs",
+        "tests/Shared/TestTrace.cs"
+      ],
+      "classes": [
+        "AppDbContextModelTests",
+        "RunnerDefaultMigrationTests",
+        "MigrationWindowGuardTests",
+        "BaselineEquivalenceTests",
+        "LegacyMigrationChainTests",
+        "WholeMigrationHistoryTests"
+      ],
+      "derive": {
+        "patterns": [
+          "MigrateAsync\\s*\\(\\s*(?![\\w.]*(?:ct|[Tt]oken|CancellationToken\\.None)\\s*\\))[^)\\s]",
+          "\\bIMigrator\\b",
+          "\\bMigration(?:TestDatabase|Database)\\b",
+          "\\.Down\\s*\\("
+        ]
+      }
+    },
+    {
+      "id": "persistence-model-checks",
+      "globs": [
+        "server/Migrations/**",
+        "server/Infrastructure/Data/**",
+        "server/Domain/**"
+      ],
+      "classes": [
+        "AppDbContextModelTests",
+        "SessionTranscriptSummaryMigrationInvariantTests"
+      ]
+    },
+    {
+      "id": "contracts",
+      "globs": [
+        "server/**/Dtos/**",
+        "server/**/*Endpoints*.cs",
+        "client/src/api/**",
+        "server/Migrations/**"
+      ],
+      "classes": [
+        "ContractSnapshotTests"
+      ]
+    },
+    {
+      "id": "attention-action-contract",
+      "globs": [
+        "server/Application/Dtos/AttentionDtos.cs"
+      ],
+      "classes": [
+        "UnmarkedWaitingContractTests"
+      ]
+    },
+    {
+      "id": "timing-labels",
+      "globs": [
+        "tests/Shared/TestTiming.cs",
+        "tests/Antiphon.Tests/**/C1514HostLoad*.cs",
+        "tests/Antiphon.Tests/Scripts/ComposeFixtureRoot.cs",
+        "tests/Antiphon.Tests/Scripts/RunnerLinuxCompilerPolicyTests.cs",
+        "tests/Antiphon.Tests/Scripts/C1008ComposeSeed.cs",
+        "scripts/fixtures/compose-fixture-root.mjs",
+        "scripts/fixtures/compose-fixture-cleanup.test.mjs",
+        "scripts/fixtures/c1906-compiler-policy-compose.mjs",
+        "scripts/fixtures/c346-workspace-slot-compose.mjs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbFixture*.cs",
+        "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
+      ],
+      "added": {
+        "glob": "tests/**",
+        "literals": [
+          "BeginPhase(",
+          "BeginFixturePhase("
+        ]
+      },
+      "classes": [
+        "TestTimingOperationLabelTests"
+      ]
+    },
+    {
+      "id": "remote-scripts",
+      "globs": [
+        "scripts/c590-remote.sh",
+        "scripts/*.sh"
+      ],
+      "methods": [
+        "RemoteScriptContractTests/C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle",
+        "RemoteScriptContractTests/C0995_Deploy_temp_checks_host_absence_before_checkout",
+        "RemoteScriptContractTests/C849_Deploy_temp_names_saved_import_when_seed_is_missing",
+        "RemoteScriptContractTests/C849_Deploy_ordering_contract_is_pinned",
+        "RemoteScriptContractTests/C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo"
+      ]
+    },
+    {
+      "id": "statement-budgets",
+      "globs": [
+        "server/**/WorkspaceReservationJournal.cs",
+        "server/**/*Dispatch*.cs"
+      ],
+      "methods": [
+        "DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets"
+      ]
+    },
+    {
+      "id": "checkpoint-tool",
+      "globs": [
+        "tools/Antiphon.Checkpoints/**",
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints.GitOperations/**"
+      ],
+      "classes": [
+        "CheckpointReceiptSafetyTests",
+        "CheckpointTerminalReceiptTests",
+        "HostCleanupCheckpointReceiptTests"
+      ]
+    },
+    {
+      "id": "checkpoint-tool-project-contract",
+      "globs": [
+        "tools/Antiphon.Checkpoints/*.csproj",
+        "tools/Antiphon.Checkpoints.Driver/*.csproj",
+        "tools/Antiphon.Checkpoints.GitOperations/*.csproj",
+        "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
+        "src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj"
+      ],
+      "classes": [
+        "CheckpointToolProjectContractTests"
+      ]
+    },
+    {
+      "id": "checkpoint-git-contracts",
+      "globs": [
+        "tools/Antiphon.Checkpoints.GitOperations/**",
+        "tools/Antiphon.Checkpoints.Driver/ICheckpointGit.cs",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "scripts/lib/GitIndexFlags.cs",
+        "src/Antiphon.GitInProcess/**",
+        "src/Antiphon.HostCleanup/Checkpoints/SafeDelete.cs",
+        "src/Antiphon.HostCleanup/Checkpoints/CheckpointCleanupContext.cs",
+        "src/Antiphon.HostCleanup/Checkpoints/CheckpointNativeIo*.cs",
+        "tools/Antiphon.Checkpoints/Evidence/SourceSnapshot.cs",
+        "tools/Antiphon.Checkpoints/Evidence/SourceRunGuard.cs",
+        "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
+        "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs",
+        "tests/Antiphon.ScriptHarnessHost/CheckpointProbes.cs"
+      ],
+      "classes": [
+        "CheckpointGitFidelityTests",
+        "CheckpointGitExecutableTests",
+        "CheckpointSourceStateTests",
+        "CheckpointHeadSourceInProcessTests",
+        "CheckpointAdmissionGitContractTests",
+        "SafeDeleteTrackedPathDifferentialTests",
+        "EvidenceFolderGitContractTests"
+      ]
+    },
+    {
+      "id": "checkpoint-build-contracts",
+      "globs": [
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints/Execution/ProcessDriver.cs",
+        "tools/Antiphon.Checkpoints/Execution/BuildStep.cs",
+        "tools/Antiphon.Checkpoints/ProjectWriteRoots.cs",
+        "tools/Antiphon.Checkpoints/Execution/RowCommand.cs",
+        "tools/Antiphon.Checkpoints/Report/ReportValidator.cs",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "tests/Antiphon.Tests/Checkpoints/ScriptedBuildProcessFactory.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointWarmCompiler.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTrackedBaselineFixture.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointCleanSourceFixture.cs"
+      ],
+      "classes": [
+        "CheckpointScriptedBuildFidelityTests",
+        "CheckpointCrossShaParityTests",
+        "CheckpointRepeatBuildIsolationTests",
+        "CheckpointTrackedBaselineBuildContractTests",
+        "CheckpointCleanSourceBuildContractTests",
+        "CheckpointColdBuildTests"
+      ]
+    },
+    {
+      "id": "task-progress-git-model",
+      "globs": [
+        "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs",
+        "tests/Antiphon.Tests.Support/TestHelpers/FakeTaskProgressGit.cs",
+        "tests/Antiphon.Tests/Application/TaskProgressGitFidelityTests.cs"
+      ],
+      "classes": [
+        "TaskProgressGitFidelityTests",
+        "AgentTaskLandAdmissionControlledTests",
+        "DispatchBaseNotificationTests",
+        "PhoneHomeRollingRunnerTests",
+        "ReviewEvidenceRecoveryUnitTests",
+        "TaskCompletionContinuationTests",
+        "TaskCompletionProgressPolicyTests",
+        "BootStallDetectionTests",
+        "DelegationDispatchRecoveryBoundaryTests"
+      ]
+    },
+    {
+      "id": "repo-toplevel-model",
+      "globs": [
+        "server/Application/Services/DelegationWorkspaceResolver.cs",
+        "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs",
+        "tests/Antiphon.Tests.Support/TestHelpers/FakeRepoToplevel.cs",
+        "tests/Antiphon.Tests/Application/RepoToplevelFidelityTests.cs"
+      ],
+      "classes": [
+        "RepoToplevelFidelityTests"
+      ]
+    },
+    {
+      "id": "apphost-graceful-stop",
+      "globs": [
+        "scripts/restart-apphost.ps1",
+        "scripts/lib/Antiphon.Nightly/AppHost*.cs",
+        "scripts/lib/Antiphon.Nightly/WindowsPhoneHome.cs"
+      ],
+      "classes": [
+        "AppHostRestartTests",
+        "OperatorShutdownEndpointTests",
+        "PhoneHomeRestartResumeTests"
+      ]
+    },
+    {
+      "id": "land-notification",
+      "globs": [
+        "server/Application/Services/AgentTaskLandNotification*.cs",
+        "server/Infrastructure/Data/LandNotificationReconcileQueries.cs",
+        "server/Infrastructure/Data/LandNotificationStore.cs",
+        "server/Application/Interfaces/ILandNotificationStore.cs",
+        "server/Application/Services/AgentTaskDispatcher.cs"
+      ],
+      "classes": [
+        "AgentTaskLandHeldNotificationTests",
+        "AgentTaskLandNotificationParkFollowUpTests",
+        "AgentTaskLandNotificationPersistenceTests",
+        "AgentTaskLandNotificationReconcileLoadTests",
+        "AgentTaskLandNotificationRecoveryTests",
+        "AgentTaskLandNotificationRescanTests",
+        "AgentTaskLandReceiptTests",
+        "AgentTaskLandReceiptWatermarkSafetyTests",
+        "AgentTaskLandReceiptWatermarkTests",
+        "ExpectationDebtTests",
+        "LandNotificationDestinationUnitTests",
+        "LandReceiptScanCacheTests",
+        "PreDispatchFailureDeliveryTests",
+        "ReceiptScanDestinationIntegrationTests"
+      ]
+    },
+    {
+      "id": "linux-only-policy",
+      "globs": [
+        "tests/test-execution-policy.json"
+      ],
+      "added": {
+        "glob": "tests/**",
+        "literals": [
+          "[NativeLinuxOnly("
+        ],
+        "removed": true
+      },
+      "methods": [
+        "ReleaseGatePlatformTests/LinuxOnlyWindowsExclusionPolicy",
+        "ReleaseGatePlatformTests/C1686_LinuxOnlyCensus"
+      ]
+    },
+    {
+      "id": "host-stats",
+      "globs": [
+        "src/Antiphon.SessionRunner/HostStats*.cs"
+      ],
+      "classes": [
+        "RunnerCapabilitiesTests"
+      ]
+    },
+    {
+      "id": "server-git-start-sites",
+      "globs": [
+        "server/Infrastructure/Git/LandingGit.cs",
+        "server/Infrastructure/Git/GitService.cs",
+        "server/Infrastructure/Git/WorktreeManager.cs",
+        "server/Infrastructure/Git/CardFileRepository.cs",
+        "server/Application/Services/GitWorkspaceService.cs",
+        "server/Application/Services/DelegationWorktreeService.cs",
+        "server/Application/Services/DelegationWorkspaceResolver.cs",
+        "server/Infrastructure/Git/OrchestratorWorkspaceFactGatherer.cs",
+        "server/Application/Services/AgentTaskReplyService.cs",
+        "server/Infrastructure/ExternalChanges/ChangeDetectionService.cs",
+        "src/Antiphon.Server.GitOperations/**"
+      ],
+      "classes": [
+        "ServerGitProcessTests",
+        "GitIndexLockTests",
+        "ServerGitAssemblyTests"
+      ]
+    },
+    {
+      "id": "resilience-tests",
+      "globs": [
+        "src/Antiphon.Resilience/**",
+        "tests/Antiphon.Resilience.Tests/**"
+      ],
+      "classes": [
+        "DatabaseReadResilienceTests",
+        "HttpReadResilienceTests",
+        "HttpResilienceRegistrationTests",
+        "ResilienceBudgetTests",
+        "ResilienceCircuitTests",
+        "ResilienceOptionsAndTelemetryTests",
+        "ResiliencePredicateTests",
+        "ResilienceAssemblyTests",
+        "StaleWorkingTranscriptWatchdogTests"
+      ]
+    },
+    {
+      "id": "gitinprocess-tests",
+      "globs": [
+        "src/Antiphon.GitInProcess/**",
+        "tests/Antiphon.GitInProcess.Tests/**"
+      ],
+      "classes": [
+        "InProcessGitCommandsTests",
+        "LibGit2VsGitDifferentialTests",
+        "LibGit2VsGitJunctionTests",
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "LibGit2VsGitWorktreeListTests",
+        "GitInProcessAssemblyTests",
+        "ServerGitProcessTests",
+        "LandingGitBatchingTests"
+      ]
+    },
+    {
+      "id": "server-image-push-credentials",
+      "globs": [
+        "tests/Antiphon.Tests/Infrastructure/ServerImagePushCredentialTests.cs",
+        "server/Infrastructure/Git/ServerGitIdentity.cs"
+      ],
+      "classes": [
+        "ServerImagePushCredentialTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "server-repository-mirror",
+      "globs": [
+        "scripts/lib/Antiphon.Nightly/ServerRepositoryMirrors.cs",
+        "scripts/lib/Antiphon.Scripts/Server2RepositoryMirrorsCommand.cs",
+        "tests/Antiphon.Tests/Scripts/ServerRepositoryMirrorsTests.cs"
+      ],
+      "classes": [
+        "ServerRepositoryMirrorsTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "runner-read-poll",
+      "globs": [
+        "tests/Antiphon.Tests/Application/Card1761RunnerReadPollTests.cs",
+        "server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs"
+      ],
+      "classes": [
+        "Card1761RunnerReadPollTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "task-load-window",
+      "globs": [
+        "tests/Antiphon.Tests/Application/C1514TaskLoadWindowTests.cs",
+        "tests/Antiphon.Tests/TestHelpers/C1514HostLoadFixture.cs"
+      ],
+      "classes": [
+        "C1514TaskLoadWindowTests"
+      ]
+    },
+    {
+      "id": "workspace-mutation-lock",
+      "globs": [
+        "src/Antiphon.SessionRunner/PhoneHomeCommandDispatcher.cs"
+      ],
+      "classes": [
+        "C0824WorkspaceSlotCustodyTests"
+      ]
+    },
+    {
+      "id": "workspace-slot-role-gate",
+      "globs": [
+        "tests/Antiphon.Tests/Application/C0824SlotTransportWorld.cs"
+      ],
+      "classes": [
+        "C0824WorkspaceSlotRoleGateTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "land-graph-land-refresh",
+      "globs": [
+        "tests/Antiphon.Tests/Application/LandGraphLandRefreshTests.cs",
+        "scripts/lib/Antiphon.Nightly/LandGraphLandRefresh.cs",
+        "scripts/lib/Antiphon.Scripts/LandGraphLandRefreshCommand.cs"
+      ],
+      "classes": [
+        "LandGraphLandRefreshTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "test-selection",
+      "globs": [
+        "tests/Antiphon.Tests/Scripts/TestSelectionTests.cs"
+      ],
+      "classes": [
+        "TestSelectionTests"
+      ]
+    },
+    {
+      "id": "spawn-limit-rosters",
+      "globs": [
+        "tests/Antiphon.Tests/TestHelpers/*SpawnLimit.cs",
+        "tests/Antiphon.Tests/TestHelpers/SharedCheckoutChildAttribute.cs",
+        "tests/Antiphon.Tests/Checkpoints/**",
+        "tests/Antiphon.Tests.Checkpoints.Contracts/**",
+        "Directory.Build.targets"
+      ],
+      "added": {
+        "glob": "tests/Antiphon.Tests/**",
+        "literals": [
+          "ParallelLimiter<"
+        ]
+      },
+      "classes": [
+        "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "id": "pty-host-fixture",
+      "globs": [
+        "tests/Antiphon.Tests/Agents/Card1277PtyHostFixtureTests.cs",
+        "src/Antiphon.FakeClaude/**",
+        "src/Antiphon.FakeGrok/**",
+        "src/Antiphon.Agents.Pty/**",
+        "src/Antiphon.PtyHost/**",
+        "src/Antiphon.SessionRunner.Abstractions/TranscriptNormalizer.cs",
+        "src/Antiphon.SessionRunner/GrokTranscriptNormalizer.cs",
+        "tests/Shared/TestAppHostPath.cs",
+        "tests/Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs",
+        "src/Antiphon.Hosting/PwshPrivateCache.cs",
+        "Directory.Build.targets"
+      ],
+      "classes": [
+        "Card1277PtyHostFixtureTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "repository-lease-reflected-constructors",
+      "globs": [
+        "server/Infrastructure/Git/LandingGit.cs",
+        "server/Infrastructure/Git/RepositoryMutationLease.cs",
+        "tests/Antiphon.Tests/TestHelpers/RepositoryLeaseCrashWorker.cs"
+      ],
+      "classes": [
+        "RepositoryMutationLeaseTests"
+      ]
+    },
+    {
+      "id": "repository-lease-windows-boundary",
+      "globs": [
+        "server/Infrastructure/Git/LandingGit.cs",
+        "server/Infrastructure/Git/RepositoryMutationLease.cs",
+        "tests/Antiphon.Tests/TestHelpers/RepositoryLeaseCrashWorker.cs"
+      ],
+      "classes": [
+        "RepositoryLeaseWindowsBoundaryTests"
+      ],
+      "windows": "only"
+    },
+    {
+      "id": "land-graph-precheck",
+      "globs": [
+        "tools/Antiphon.LandGraphAudit.Core/**",
+        "scripts/lib/Antiphon.Nightly/LandGraphAuditRun.cs",
+        "scripts/lib/Antiphon.Nightly/LandAuditTool.cs",
+        "scripts/lib/Antiphon.Scripts/LandGraphAuditCommand.cs"
+      ],
+      "classes": [
+        "LandGraphEvaluationTests"
+      ]
+    },
+    {
+      "id": "layering-guard",
+      "globs": [
+        "server/Program.cs",
+        "server/Api/**/*.cs",
+        "server/Application/**/*.cs",
+        "server/Composition/**/*.cs",
+        "server/Domain/**/*.cs",
+        "server/Infrastructure/**/*.cs",
+        "tests/Antiphon.Tests/Layering/**",
+        "tests/Antiphon.Tests/Invariants/C1729LayeringGuardTests.cs"
+      ],
+      "classes": [
+        "C1729LayeringGuardTests"
+      ]
+    },
+    {
+      "id": "review-check-seeds",
+      "globs": [
+        "server/Application/Review/Checks/Seed/**"
+      ],
+      "classes": [
+        "ReviewCheckParserTests"
+      ]
+    },
+    {
+      "id": "land-graph-audit-project",
+      "globs": [
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "Antiphon.sln",
+        "tools/Antiphon.LandGraphAudit/**"
+      ],
+      "classes": [
+        "LandGraphAuditProjectInstanceTests"
+      ]
+    },
+    {
+      "id": "solution-test-project-membership",
+      "globs": [
+        "Antiphon.sln",
+        "tests/**/*.csproj",
+        "tests/test-execution-policy.json",
+        "tests/solution-test-project-exclusions.json"
+      ],
+      "classes": [
+        "TestProjectSolutionMembershipTests"
+      ]
+    },
+    {
+      "id": "test-lane-category",
+      "globs": [
+        "tests/Antiphon.Tests/**/*.cs"
+      ],
+      "classes": [
+        "TestLaneCategoryGuardTests"
+      ]
+    },
+    {
+      "id": "test-fixture-cleanup",
+      "globs": [
+        "tests/**/*.cs"
+      ],
+      "classes": [
+        "TestFixtureCleanupGuardTests"
+      ]
+    },
+    {
+      "id": "e2e-source-roster",
+      "globs": [
+        "tests/Antiphon.E2E/**/*.cs"
+      ],
+      "methods": [
+        "C1514LandingSplitBudgetTests/C1584_E2EExpandedBudget"
+      ]
+    },
+    {
+      "id": "dpapi-protected-data",
+      "globs": [
+        "scripts/lib/Antiphon.Nightly/CapabilityCli.cs",
+        "tests/Antiphon.Tests/Scripts/CapabilityScriptTests.cs",
+        "tests/Antiphon.Tests/Application/DelegateScriptCapabilityTests.cs"
+      ],
+      "added": {
+        "glob": "tests/Antiphon.Tests/**/*.cs",
+        "literals": [
+          "ProtectedData"
+        ]
+      },
+      "classes": [
+        "CapabilityScriptTests",
+        "DelegateScriptCapabilityTests"
+      ],
+      "windows": "only"
+    },
+    {
+      "id": "e2e-land-delivery",
+      "globs": [
+        "server/Infrastructure/Orchestration/AgentTaskLandNotificationHostedService.cs",
+        "server/Application/Services/AgentTaskLandNotification*.cs",
+        "server/Infrastructure/Data/LandNotificationReconcileQueries.cs",
+        "server/Infrastructure/Data/LandNotificationStore.cs",
+        "server/Application/Interfaces/ILandNotificationStore.cs",
+        "server/Application/Services/AgentTaskLandMonitorService.cs"
+      ],
+      "classes": [
+        "AgentTaskLandDeliveryE2ETests"
+      ],
+      "windows": "only"
+    },
+    {
+      "id": "e2e-land-delivery-probe",
+      "globs": [
+        "server/Infrastructure/Orchestration/AgentTaskLandNotificationHostedService.cs",
+        "server/Application/Services/AgentTaskLandNotification*.cs",
+        "server/Infrastructure/Data/LandNotificationReconcileQueries.cs",
+        "server/Infrastructure/Data/LandNotificationStore.cs",
+        "server/Application/Interfaces/ILandNotificationStore.cs",
+        "server/Application/Services/AgentTaskLandMonitorService.cs"
+      ],
+      "classes": [
+        "LandDeliveryFixtureProbeTests"
+      ]
+    },
+    {
+      "id": "temp-family-registry",
+      "globs": [
+        "tests/Antiphon.SessionRunner.Tests/PtyHostLeakSweep.cs",
+        "src/Antiphon.SessionRunner/RunnerTempSweep.cs",
+        "src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestClassificationPolicyTests.cs",
+        "tests/Antiphon.Tests/TestHelpers/RemoteControlPtyLane.cs",
+        "tests/Antiphon.Tests/Application/SessionGenerationExitTests.cs",
+        "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
+        "server/Application/Services/AgentTaskLandService.cs",
+        "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
+        "tests/Antiphon.Tests/Scripts/RcFullTimingContractTests.cs"
+      ],
+      "added": {
+        "glob": "tests/**",
+        "literals": [
+          "TestSessionLogRoot.Create("
+        ]
+      },
+      "classes": [
+        "C1677TempFamilyRegistryTests"
+      ]
+    },
+    {
+      "id": "live-gate-inventory",
+      "globs": [
+        "scripts/lib/Antiphon.Nightly/LiveLaneGateScan.cs",
+        "tests/live-lanes.json"
+      ],
+      "added": {
+        "glob": "tests/Antiphon*.Tests/**/*.cs",
+        "literals": [
+          "[Explicit",
+          "ANTIPHON_HEADED_TESTS",
+          "SkipIfNotEligible",
+          "RealCliStub",
+          "[GateShape"
+        ],
+        "removed": true
+      },
+      "methods": [
+        "LiveLaneInventoryInvariantTests/EveryLiveGateHasDisposition",
+        "LiveLaneInventoryInvariantTests/ExplicitGatesAreNeverFullRequired"
+      ]
+    },
+    {
+      "id": "live-lane-fingerprint-adapter",
+      "globs": [
+        "scripts/lib/Antiphon.Scripts/LiveLaneNightlySources.cs",
+        "scripts/lib/Antiphon.Nightly/RcProjectSelection.cs",
+        "scripts/lib/Antiphon.Nightly/TestSelectionGit.cs",
+        "scripts/lib/Antiphon.Nightly/TestSelectionJson.cs"
+      ],
+      "classes": [
+        "LiveLaneParityTests",
+        "LiveLaneFingerprintTests",
+        "LiveLaneStatusTests"
+      ]
+    },
+    {
+      "id": "live-claude-project",
+      "globs": [
+        "tests/Antiphon.LiveClaude.Tests/**",
+        "tests/live-lanes.json",
+        "tests/live-lane-inputs.json"
+      ],
+      "classes": [
+        "LiveLaneInventoryTests",
+        "LiveLaneProjectIsolationTests",
+        "LiveLaneFingerprintTests",
+        "LiveLaneExecutableTests",
+        "LiveLaneIsolationTests",
+        "LiveLaneEvidenceTests",
+        "LiveClaudeInventoryTests",
+        "LiveClaudeIsolationWiringTests",
+        "LiveClaudeStartupWiringTests",
+        "LiveClaudeEvidenceWiringTests",
+        "LiveClaudeExecutableWiringTests",
+        "LiveClaudeDeliveryWiringTests"
+      ]
+    },
+    {
+      "id": "nightly-live-lane",
+      "globs": [
+        "scripts/lib/nightly-*",
+        "scripts/lib/Antiphon.Nightly/**",
+        "scripts/lib/Antiphon.LiveLane/**",
+        "tests/test-execution-policy.json",
+        "scripts/fixtures/nightly/core-golden/**"
+      ],
+      "classes": [
+        "LiveLaneRunnerTests",
+        "NightlyCoreGoldenTests"
+      ]
+    },
+    {
+      "id": "input-delivery-uncertainty",
+      "globs": [
+        "server/Application/Exceptions/InputDeliveryUncertainException.cs",
+        "server/Application/Services/SessionMessageQueueService.cs",
+        "server/Application/Services/AgentControlService.cs",
+        "server/Application/Services/SessionMessageQueueService.Abandon.cs",
+        "server/Application/Services/GrokRulesRefreshService.cs",
+        "server/Application/Services/AttentionService.cs",
+        "server/Api/Endpoints/SessionEndpoints.cs",
+        "server/Application/Dtos/SessionQueueDtos.cs"
+      ],
+      "classes": [
+        "AgentTaskMidTurnRefineTests",
+        "AttentionServiceTests",
+        "CodexCliObservationGapTests",
+        "GrokRulesCompactionRecoveryTests",
+        "GrokRulesReadyOrderingTests",
+        "LandRefusalDeliveryWitnessTests",
+        "PhoneHomeOutageMentionTests",
+        "SessionMessageQueuePhoneHomeDropTests",
+        "SessionQueueAbandonTests",
+        "StandingSessionSwitchConcurrencyTests"
+      ]
+    },
+    {
+      "id": "e2e-unknown-input-hold",
+      "globs": [
+        "server/Application/Exceptions/InputDeliveryUncertainException.cs",
+        "server/Application/Services/SessionMessageQueueService.cs"
+      ],
+      "methods": [
+        "AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4"
+      ],
+      "windows": "only"
+    },
+    {
+      "id": "checkpoint-git-model-consumers",
+      "globs": [
+        "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
+        "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs"
+      ],
+      "classes": [
+        "CheckpointLargeStampTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "linux-shared-compiler-policy",
+      "globs": [
+        "scripts/lib/BuildDriverEnvironment.cs",
+        "tests/Antiphon.Tests/Infrastructure/LinuxSharedCompilerPolicyTests.cs"
+      ],
+      "classes": [
+        "LinuxSharedCompilerPolicyTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "checkpoint-custody-contracts",
+      "globs": [
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
+        "tools/Antiphon.Checkpoints/Cleanup/**",
+        "tools/Antiphon.Checkpoints/Evidence/ReceiptFile.cs",
+        "tools/Antiphon.Checkpoints/State/**",
+        "tools/Antiphon.Checkpoints/Execution/ShadowCopy.cs",
+        "tools/Antiphon.Checkpoints/Commands/WaitCommand.cs",
+        "tools/Antiphon.Checkpoints/Coverage/ConfinedFileReader.cs",
+        "tools/Antiphon.Checkpoints/Report/ReceiptQualification.cs",
+        "tools/Antiphon.Checkpoints/ProjectWriteRoots.cs",
+        "tools/Antiphon.Checkpoints/RepoPaths.cs",
+        "tests/Antiphon.Tests/Checkpoints/ForwardingNativeIo.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs"
+      ],
+      "classes": [
+        "CheckpointLargeStampTests",
+        "CheckpointStatePublicationTests",
+        "AnchoredPathDeleteWitnessTests",
+        "UnsafeDeleteRecoveryTests",
+        "CheckpointHeldHandleTests",
+        "CheckpointOwnedOutputTests",
+        "CheckpointWindowsReadModeTests",
+        "CheckpointShadowCustodyTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "checkpoint-process-contracts",
+      "globs": [
+        "tools/Antiphon.Checkpoints/**",
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints.GitOperations/**",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "tests/Antiphon.Checkpoints.LifecycleHost/**",
+        "tests/Antiphon.Checkpoints.FilterHost/**",
+        "tests/Antiphon.Checkpoints.RepeatHost/**",
+        "tests/Antiphon.Checkpoints.GitFixture/**",
+        "tests/Antiphon.ScriptHarnessHost/**",
+        "tests/Shared/StagedHelpers.targets",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs",
+        "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointBoundedProbe.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs"
+      ],
+      "classes": [
+        "CheckpointTempLifecycleTests",
+        "CheckpointRepeatHostTests",
+        "RerunFilterHostTests",
+        "CheckpointFixtureGitEnvironmentTests",
+        "CheckpointShadowCustodyTests",
+        "CheckpointRecoveryFixtureTests",
+        "CheckpointStatePublicationTests",
+        "CheckpointLargeStampTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "checkpoint-windows-custody-contracts",
+      "globs": [
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
+        "tools/Antiphon.Checkpoints/Cleanup/**",
+        "tools/Antiphon.Checkpoints/Evidence/ReceiptFile.cs",
+        "tools/Antiphon.Checkpoints/State/**",
+        "tools/Antiphon.Checkpoints/Execution/ShadowCopy.cs",
+        "tools/Antiphon.Checkpoints/Commands/WaitCommand.cs",
+        "tools/Antiphon.Checkpoints/Coverage/ConfinedFileReader.cs",
+        "tools/Antiphon.Checkpoints/Report/ReceiptQualification.cs",
+        "tools/Antiphon.Checkpoints/ProjectWriteRoots.cs",
+        "tools/Antiphon.Checkpoints/RepoPaths.cs",
+        "tests/Antiphon.Tests/Checkpoints/ForwardingNativeIo.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tools/Antiphon.Checkpoints/**",
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints.GitOperations/**",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "tests/Antiphon.Checkpoints.LifecycleHost/**",
+        "tests/Antiphon.Checkpoints.FilterHost/**",
+        "tests/Antiphon.Checkpoints.RepeatHost/**",
+        "tests/Antiphon.Checkpoints.GitFixture/**",
+        "tests/Antiphon.ScriptHarnessHost/**",
+        "tests/Shared/StagedHelpers.targets",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs",
+        "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointBoundedProbe.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs"
+      ],
+      "classes": [
+        "CheckpointWindowsAnchoredDeleteTests",
+        "CheckpointWindowsAnchoredPathDeleteWitnessTests",
+        "CheckpointRecoveryWindowsTests"
+      ],
+      "windows": "only"
+    },
+    {
+      "id": "checkpoint-linux-process-contracts",
+      "globs": [
+        "tools/Antiphon.Checkpoints/**",
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints.GitOperations/**",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "tests/Antiphon.Checkpoints.LifecycleHost/**",
+        "tests/Antiphon.Checkpoints.FilterHost/**",
+        "tests/Antiphon.Checkpoints.RepeatHost/**",
+        "tests/Antiphon.Checkpoints.GitFixture/**",
+        "tests/Antiphon.ScriptHarnessHost/**",
+        "tests/Shared/StagedHelpers.targets",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs",
+        "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointBoundedProbe.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs",
+        "scripts/lib/LeaseTempDirectory.cs"
+      ],
+      "classes": [
+        "CheckpointTerminalReceiptTests",
+        "CheckpointRecoveryLinuxTests",
+        "SafeDeleteProcessBoundaryTests",
+        "DetachedLauncherTests",
+        "CheckpointBoundedReaderTests",
+        "CheckpointFixtureProcessTests",
+        "CheckpointSourceGitBoundsTests",
+        "C1981LeaseTempDriverTests",
+        "TempRootSweepAnchoredDeleteTests"
+      ]
+    },
+    {
+      "id": "checkpoint-output-custody-contracts",
+      "globs": [
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
+        "tools/Antiphon.Checkpoints/Cleanup/**",
+        "tools/Antiphon.Checkpoints/Evidence/ReceiptFile.cs",
+        "tools/Antiphon.Checkpoints/State/**",
+        "tools/Antiphon.Checkpoints/Execution/ShadowCopy.cs",
+        "tools/Antiphon.Checkpoints/Commands/WaitCommand.cs",
+        "tools/Antiphon.Checkpoints/Coverage/ConfinedFileReader.cs",
+        "tools/Antiphon.Checkpoints/Report/ReceiptQualification.cs",
+        "tools/Antiphon.Checkpoints/ProjectWriteRoots.cs",
+        "tools/Antiphon.Checkpoints/RepoPaths.cs",
+        "tests/Antiphon.Tests/Checkpoints/ForwardingNativeIo.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
+        "tools/Antiphon.Checkpoints.GitOperations/**",
+        "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
+        "tests/Antiphon.Tests/TestHelpers/NativeHardLink.cs"
+      ],
+      "classes": [
+        "OutputCleanupContractTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "checkpoint-fixture-process-contracts",
+      "globs": [
+        "tools/Antiphon.Checkpoints/**",
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints.GitOperations/**",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "tests/Antiphon.Checkpoints.LifecycleHost/**",
+        "tests/Antiphon.Checkpoints.FilterHost/**",
+        "tests/Antiphon.Checkpoints.RepeatHost/**",
+        "tests/Antiphon.Checkpoints.GitFixture/**",
+        "tests/Antiphon.ScriptHarnessHost/**",
+        "tests/Shared/StagedHelpers.targets",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs",
+        "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointBoundedProbe.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs"
+      ],
+      "classes": [
+        "CheckpointStepDeadlineProcessContractTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "checkpoint-windows-process-contracts",
+      "globs": [
+        "tools/Antiphon.Checkpoints/**",
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints.GitOperations/**",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "tests/Antiphon.Checkpoints.LifecycleHost/**",
+        "tests/Antiphon.Checkpoints.FilterHost/**",
+        "tests/Antiphon.Checkpoints.RepeatHost/**",
+        "tests/Antiphon.Checkpoints.GitFixture/**",
+        "tests/Antiphon.ScriptHarnessHost/**",
+        "tests/Shared/StagedHelpers.targets",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs",
+        "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointBoundedProbe.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs"
+      ],
+      "classes": [
+        "TimeoutProcessContractTests"
+      ],
+      "windows": "only"
+    }
+  ]
+}

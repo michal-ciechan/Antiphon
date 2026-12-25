@@ -1,0 +1,1 @@
+# Slow classes in Antiphon.Herdr.Tests (the opt-in Herdr integration suite). FQN entries with reasons.

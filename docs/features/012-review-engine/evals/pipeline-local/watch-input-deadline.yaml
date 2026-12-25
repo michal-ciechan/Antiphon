@@ -1,0 +1,11 @@
+host: Local
+repo: antiphon-pipeline-local
+baseSha: f6dfd9d4768d770b0197b9251d6a06adc6e34538
+headSha: e73d457337143d4bd441302e3013a50d97b84516
+expect:
+  mustFind:
+    - file: scripts/lib/Antiphon.Nightly/DelegateWatch.cs
+      lines: [149, 158]
+      phrases: [path, deadline]
+      minSeverity: major
+      posted: false

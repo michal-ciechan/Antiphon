@@ -1,0 +1,78 @@
+/* The same grid in every card, so the columns line up from the first card to the last. */
+.root {
+  container-type: inline-size;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 20px 148px minmax(0, 1fr) 150px 232px 138px;
+  column-gap: 12px;
+  grid-template-areas: 'pick ref title state who action';
+  align-items: center;
+  min-height: 46px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  border-top: 1px solid var(--mantine-color-dark-5);
+}
+
+.row:hover {
+  background: var(--mantine-color-dark-6);
+}
+
+.row[data-ignored='true'] {
+  opacity: 0.55;
+}
+
+.pick { grid-area: pick; }
+.ref { grid-area: ref; min-width: 0; }
+.title { grid-area: title; min-width: 0; }
+.state { grid-area: state; min-width: 0; }
+.who { grid-area: who; min-width: 0; }
+.action { grid-area: action; min-width: 0; }
+
+.row [data-testid='review-run-ignore'] { opacity: 0; }
+.row:hover [data-testid='review-run-ignore'],
+.row:focus-within [data-testid='review-run-ignore'],
+.row [data-testid='review-run-ignore'][data-ignored='true'] { opacity: 1; }
+
+.health { flex-shrink: 0; max-width: 100%; }
+.health:empty { display: none; }
+
+.why {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+@container (max-width: 1080px) {
+  .row { grid-template-columns: 20px 140px minmax(0, 1fr) 112px 172px 138px; column-gap: 8px; }
+}
+
+@container (max-width: 800px) {
+  .pick { display: none; }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title title'
+      'ref state'
+      'who action';
+    row-gap: 4px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .who [aria-hidden] { display: none; }
+  .title .line + .line { flex-wrap: wrap; }
+  .row [data-testid='review-run-ignore'] { opacity: 0.6; }
+  .why { flex-basis: 100%; }
+  .state { text-align: right; }
+}
+
+.split { padding: 6px 4px 2px; }

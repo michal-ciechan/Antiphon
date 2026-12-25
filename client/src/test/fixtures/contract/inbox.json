@@ -1,0 +1,24 @@
+[
+  {
+    "id": "00000000-0000-0000-0240-000000000003",
+    "kind": "grill-invite",
+    "title": "Grill: Outbox transport (CARD-2417)",
+    "body": "You were invited to grill the design before it is built.",
+    "link": "/thread/c1",
+    "cardId": null,
+    "sourceId": null,
+    "createdAt": "2026-02-03T09:00:00Z",
+    "readAt": null
+  },
+  {
+    "id": "00000000-0000-0000-0240-000000000004",
+    "kind": "disagreement",
+    "title": "Reviewers disagree on payments-api#412",
+    "body": "Two reviewers split on whether the ledger writer needs a lock.",
+    "link": "/reviews",
+    "cardId": null,
+    "sourceId": null,
+    "createdAt": "2026-02-03T09:00:00Z",
+    "readAt": null
+  }
+]
