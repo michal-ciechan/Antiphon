@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
@@ -35,32 +33,6 @@ internal static class TestWorkerModes
     }
 
     /// <summary>Runs the requested worker and exits: 0 on success, 1 on failure.</summary>
-    internal static async Task RunAndExitAsync(Mode mode, string payload)
-    {
-        try
-        {
-            await mode.RunAsync(payload);
-            Environment.Exit(0);
-        }
-        catch (Exception ex)
-        {
-            var text = mode.Marker + " failed (dbLifecycle=" + TestDbFixture.Lifecycle.State + "): "
-                + ex.GetType().Name + ": " + ex.Message + Environment.NewLine + ex.StackTrace + Environment.NewLine;
-            Console.Error.Write(text);
-            Console.Error.Flush();
-            try
-            {
-                var stderr = Console.OpenStandardError();
-                var bytes = Encoding.UTF8.GetBytes(text);
-                stderr.Write(bytes, 0, bytes.Length);
-                stderr.Flush();
-            }
-            catch
-            {
-                // Best-effort: Environment.Exit still reports failure.
-            }
-
-            Environment.Exit(1);
-        }
-    }
+    internal static Task RunAndExitAsync(Mode mode, string payload) =>
+        OwnedWorkerExit.RunAndExitAsync(mode.Marker, mode.RunAsync, payload);
 }
