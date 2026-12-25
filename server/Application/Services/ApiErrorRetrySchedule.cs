@@ -60,26 +60,31 @@ public static class ApiErrorRetrySchedule
     public static readonly TimeSpan TransientParkAfter = TimeSpan.FromHours(24);
 
     /// <summary>
-    /// CARD-0373 S4 (review D-1): when the session's current run of passing deaths began, or null
-    /// while none of our own resumes has died inside it. The run is the Transient and Unknown rows
-    /// after the latest of: <see cref="ApiErrorParkWindow.Floor"/> (last healthy turn end or give-up),
-    /// the last prompt that is not our resume, and the last row of another class (a usage-limit
-    /// wall or a sign-in error is a wait, not a passing death). A resume died inside the run when
-    /// one of our resume prompts lies between its first and its latest death.
+    /// CARD-0373 S4: two neighbouring passing deaths further apart than this belong to different
+    /// runs. The longest resume step is one hour, so our own dying resumes never leave such a gap;
+    /// a server that was down, a usage wall, a sign-in error or an operator who comes back later does.
     /// </summary>
-    public static DateTime? TransientDeadSince(
-        ApiErrorParkWindow window, IReadOnlyList<(long Sequence, bool IsResume)> prompts)
+    public static readonly TimeSpan TransientRunGap = TimeSpan.FromHours(3);
+
+    /// <summary>
+    /// CARD-0373 S4: when the session's current run of passing deaths began, or null while none of
+    /// our own resumes has died inside it. <paramref name="rows"/> are the session's recovery rows
+    /// after its last healthy turn end and last give-up. Walking back over the Transient and Unknown
+    /// rows, the run starts where two neighbouring deaths are more than <see cref="TransientRunGap"/>
+    /// apart. One of our resumes died inside the run when a row before its latest was resumed.
+    /// </summary>
+    public static DateTime? TransientDeadSince(IReadOnlyList<ApiErrorParkRow> rows)
     {
-        var anchor = Math.Max(window.Floor, Math.Max(
-            prompts.Where(p => !p.IsResume).Select(p => p.Sequence).DefaultIfEmpty().Max(),
-            window.Rows.Where(r => r.Classification is not (ApiErrorClassification.Transient or ApiErrorClassification.Unknown))
-                .Select(r => r.StubSequence).DefaultIfEmpty().Max()));
-        var run = window.Rows.Where(r => r.StubSequence > anchor).OrderBy(r => r.StubSequence).ToList();
-        if (run.Count == 0)
+        var deaths = rows
+            .Where(r => r.Classification is ApiErrorClassification.Transient or ApiErrorClassification.Unknown)
+            .OrderBy(r => r.StubSequence).ToList();
+        if (deaths.Count == 0)
             return null;
-        var resumeDied = prompts.Any(p => p.IsResume
-            && p.Sequence > run[0].StubSequence && p.Sequence < run[^1].StubSequence);
-        return resumeDied ? run[0].DetectedAt : null;
+        var first = deaths.Count - 1;
+        while (first > 0 && deaths[first].DetectedAt - deaths[first - 1].DetectedAt <= TransientRunGap)
+            first--;
+        var resumeDied = deaths.Skip(first).SkipLast(1).Any(r => r.AttemptCount > 0);
+        return resumeDied ? deaths[first].DetectedAt : null;
     }
 
     /// <summary>True once the session has been dead since <paramref name="deadSince"/> for a day.</summary>

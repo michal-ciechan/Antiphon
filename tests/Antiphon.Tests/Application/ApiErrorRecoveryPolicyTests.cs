@@ -303,7 +303,7 @@ public sealed class ApiErrorRecoveryPolicyTests
         public List<Delivery> Deliveries { get; } = [];
 
         private long _sequence;
-        private readonly List<ApiErrorPromptRow> _prompts = [];
+        private readonly List<long> _prompts = [];
 
         public void SeedStub(bool isApiError = true, TimeSpan age = default, string apiErrorClass = "server_error",
             int? status = 529, string text = "API Error: 529 Overloaded.")
@@ -373,17 +373,14 @@ public sealed class ApiErrorRecoveryPolicyTests
         public Task EnqueueAsync(Guid sessionId, string prompt, MessageSendMode mode, QueuedMessageOrigin origin, CancellationToken ct)
         {
             Deliveries.Add(new Delivery(sessionId, prompt, mode, origin));
-            _prompts.Add(new ApiErrorPromptRow(++_sequence, prompt));
+            _prompts.Add(++_sequence);
             return Task.CompletedTask;
         }
 
-        public void SeedOperatorPrompt(string text) => _prompts.Add(new ApiErrorPromptRow(++_sequence, text));
+        public void SeedOperatorPrompt(string text) => _prompts.Add(++_sequence);
 
         public Task<bool> HasTurnPromptAfterAsync(Guid sessionId, long sequence, CancellationToken ct) =>
-            Task.FromResult(_prompts.Any(prompt => prompt.Sequence > sequence));
-
-        public Task<IReadOnlyList<ApiErrorPromptRow>> LoadTurnPromptsAfterAsync(Guid sessionId, long afterSequence, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<ApiErrorPromptRow>>(_prompts.Where(prompt => prompt.Sequence > afterSequence).ToList());
+            Task.FromResult(_prompts.Any(prompt => prompt > sequence));
 
         public ValueTask DisposeAsync() => _provider.DisposeAsync();
     }
