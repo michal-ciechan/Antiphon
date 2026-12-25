@@ -163,7 +163,8 @@ public static class ReviewModelCacheManifest
     /// The request's sections. A reviewer pack splits at its group heading into <c>pack.prefix</c> (the shared context:
     /// diff, files, shipped changes) and <c>pack.suffix</c> (the group's checks, output contract and instructions); its
     /// hash field is the pack again and is left out. The brief is hashed with the pack taken out, so a pack change does
-    /// not also read as a brief change. Each completion input is its own <c>input.&lt;name&gt;</c> component.
+    /// not also read as a brief change. Each completion input is its own <c>input.&lt;name&gt;</c> component. GitHub #390: each assigned
+    /// check's prompt hash is its own <c>check.&lt;id&gt;</c> component, so a miss names the check whose prompt changed.
     /// </summary>
     private static void Request(JsonObject request, List<ReviewModelCacheComponent> components)
     {
@@ -196,6 +197,15 @@ public static class ReviewModelCacheManifest
                     break;
                 case "inputs" when value is JsonArray inputs:
                     Inputs(inputs, components);
+                    break;
+                case "checkHashes" when value is JsonObject checkHashes:
+                    foreach (var (id, hash) in checkHashes)
+                    {
+                        var label = hash is JsonValue hashNode && hashNode.TryGetValue<string>(out var prompt) && prompt.Length > 0
+                            ? prompt[..Math.Min(HashLength, prompt.Length)]
+                            : "(no prompt hash)";
+                        components.Add(new ReviewModelCacheComponent($"check.{id}", ShortHash(hash), label));
+                    }
                     break;
                 default:
                     components.Add(Component($"request.{name}", value));

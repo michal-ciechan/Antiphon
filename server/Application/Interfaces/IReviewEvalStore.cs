@@ -30,14 +30,52 @@ public sealed record ReviewEvalRunRow(
 /// call (null when it made no keyed call), whether an answer under that key is still usable (stored, of <c>epoch</c> and the cache
 /// schema, not expired), and what it cost and what the cache saved it.
 /// </summary>
-public sealed record ReviewEvalCacheStep(string NodeId, string? CacheKey, bool Usable, decimal CostUsd, decimal CacheSavedUsd);
+public sealed record ReviewEvalCacheStep(string NodeId, string? CacheKey, bool Usable, decimal CostUsd, decimal CacheSavedUsd)
+{
+    /// <summary>GitHub #390: the checks a reviewer step rated (the <c>checks</c> rows of its stored answer); null for any other step.</summary>
+    public IReadOnlyList<string>? Checks { get; init; }
+
+    /// <summary>
+    /// GitHub #390: the check ids a reviewer step's stored answer rated (its <c>checks</c> rows beside its <c>findings</c>); null for any
+    /// other step's output.
+    /// </summary>
+    public static IReadOnlyList<string>? ReviewerChecks(string? outputJson)
+    {
+        if (string.IsNullOrWhiteSpace(outputJson) || !outputJson.Contains("\"checks\"", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(outputJson);
+            var root = document.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !root.TryGetProperty("findings", out var findings) || findings.ValueKind != System.Text.Json.JsonValueKind.Array
+                || !root.TryGetProperty("checks", out var checks) || checks.ValueKind != System.Text.Json.JsonValueKind.Array)
+                return null;
+            return checks.EnumerateArray()
+                .Select(c => c.ValueKind == System.Text.Json.JsonValueKind.Object && c.TryGetProperty("checkId", out var id)
+                    && id.ValueKind == System.Text.Json.JsonValueKind.String ? id.GetString() : null)
+                .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+}
 
 /// <summary>
 /// GitHub #294: the latest earlier run of one case and repeat of a suite, and its model steps; <paramref name="EngineVersion"/> is the
 /// review engine build that made it (null before builds were recorded).
 /// </summary>
 public sealed record ReviewEvalCaseHistory(string Case, int Repeat, Guid RunId, string? Variant, IReadOnlyList<ReviewEvalCacheStep> Steps,
-    string? EngineVersion = null);
+    string? EngineVersion = null)
+{
+    /// <summary>
+    /// GitHub #390: the run's stored overrides (an eval variant's layer files and candidate bundles among them), which a start's are
+    /// compared with; null for none.
+    /// </summary>
+    public string? RunOverridesJson { get; init; }
+}
 
 /// <summary>
 /// GitHub #165: named eval variants (a simple versioned row each), the runs of evals by their labels, and runs imported into

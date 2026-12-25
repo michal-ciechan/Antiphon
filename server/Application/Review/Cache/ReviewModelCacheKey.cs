@@ -124,7 +124,8 @@ public static class ReviewModelCacheKey
     /// <summary>
     /// A whole reviewer session, keyed on its initial input: the transport and its agent (CLI profile, version, model and
     /// tools, or the delegate's kind, level and role), the brief as it would be sent with the run identity blanked, the
-    /// pack and its hash, the assigned checks, and the repository commit the reviewer reads (with whether it has a checkout).
+    /// pack and its hash, the assigned checks with each one's prompt hash (GitHub #390), and the repository commit the reviewer reads (with
+    /// whether it has a checkout).
     /// </summary>
     public static JsonObject Reviewer(string epoch, ReviewAgentSettings settings, ReviewAgentRequest request, ReviewerAgent agent)
     {
@@ -164,6 +165,7 @@ public static class ReviewModelCacheKey
             ["group"] = request.GroupKey,
             ["tier"] = request.Tier,
             ["checks"] = new JsonArray(request.AssignedChecks.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()),
+            ["checkHashes"] = CheckHashesOf(request),
             ["brief"] = brief,
             ["pack"] = request.Pack,
             ["packHash"] = request.PackHash,
@@ -183,12 +185,16 @@ public static class ReviewModelCacheKey
     /// <summary>GitHub #177: the layer kinds a decision or completion call reads (its state templates and prompts).</summary>
     public static readonly IReadOnlyList<string> PromptKinds = ["prompts"];
 
-    /// <summary>GitHub #177: the layer kinds a reviewer session reads (its brief and instructions, and its checks).</summary>
-    public static readonly IReadOnlyList<string> ReviewerKinds = ["checks", "prompts"];
+    /// <summary>
+    /// GitHub #177: the layer kinds a reviewer session reads (its brief and instructions). GitHub #390: not <c>checks</c>, the hash of the
+    /// whole checks layer, which changed every reviewer key when any check file changed; the key carries each assigned check's prompt
+    /// hash (<c>request.checkHashes</c>) in its place.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ReviewerKinds = ["prompts"];
 
     /// <summary>
     /// GitHub #177 point 5: <paramref name="material"/> with <c>config</c>: the run's layer hash of each of <paramref name="kinds"/>
-    /// (<c>config.prompts</c>, <c>config.checks</c>), so a layer change to what the call reads is a miss even where the request text
+    /// (<c>config.prompts</c>), so a layer change to what the call reads is a miss even where the request text
     /// would not show it, and a change to another kind (the workflow, the models) still hits. A run with no bundles adds nothing.
     /// </summary>
     public static JsonObject WithConfig(JsonObject material, IReadOnlyDictionary<string, string>? hashes, IReadOnlyList<string> kinds)
@@ -229,6 +235,31 @@ public static class ReviewModelCacheKey
         Handle = null,
         NodeExecutionId = null,
     };
+
+    /// <summary>
+    /// GitHub #390: the prompt hash of each check in <paramref name="ids"/> that <paramref name="catalogue"/> holds, for
+    /// <see cref="ReviewAgentRequest.CheckHashes"/>.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> CheckHashes(IEnumerable<string> ids, IReadOnlyDictionary<string, Checks.ReviewCheck> catalogue)
+    {
+        var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in ids)
+        {
+            if (catalogue.TryGetValue(id, out var check))
+                hashes.TryAdd(id, check.PromptHash);
+        }
+
+        return hashes;
+    }
+
+    /// <summary>GitHub #390: the assigned checks' prompt hashes by id; a check the request has no hash for is keyed on its id alone.</summary>
+    private static JsonObject CheckHashesOf(ReviewAgentRequest request)
+    {
+        var hashes = new JsonObject();
+        foreach (var id in request.AssignedChecks.Distinct(StringComparer.OrdinalIgnoreCase))
+            hashes[id] = request.CheckHashes?.GetValueOrDefault(id);
+        return hashes;
+    }
 
     private static JsonObject Envelope(string kind, string epoch) => new()
     {

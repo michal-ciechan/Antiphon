@@ -10,6 +10,12 @@ public sealed record ReviewGroup(string Key, IReadOnlyList<string> CheckIds, boo
     /// <summary>The original group's settings key, stored on replicas only.</summary>
     public string? OriginalGroupKey { get; init; }
 
+    /// <summary>
+    /// GitHub #390: each of <see cref="CheckIds"/>'s prompt hash, which the model-call cache keys the group's reviewer on in place of the
+    /// whole checks layer; null in outputs stored before it existed (the reviewer is then keyed on the check ids alone).
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? CheckHashes { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string SettingsGroupKey => OriginalGroupKey ?? Key;
 

@@ -308,7 +308,7 @@ public partial class ReviewLayerDriftTests
         Key(null, ReviewModelCacheKey.ReviewerKinds).ShouldBe(ReviewModelCacheKey.Hash(new JsonObject { ["kind"] = "reviewer", ["request"] = "same" }),
             "a run with no bundles keeps today's keys");
         ReviewModelCacheManifest.Build(ReviewModelCacheKey.WithConfig(new JsonObject { ["kind"] = "reviewer" }, stamp.Kinds, ReviewModelCacheKey.ReviewerKinds))
-            .Select(c => c.Name).ShouldBe(["config.checks", "config.prompts", "kind"]);
+            .Select(c => c.Name).ShouldBe(["config.prompts", "kind"], "GitHub #390: a reviewer is keyed on its own checks, not the checks layer");
     }
 
     [Test]

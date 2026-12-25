@@ -404,7 +404,10 @@ public static class ReviewSelectionSteps
         var shadow = ShadowGroups(walk, await ShadowSelectedChecksAsync(walk, ct), models, agents, packSettings.Mode, out var shadowNote);
         if (shadowNote is not null)
             walk.Warnings.Add(shadowNote);
-        var groups = ReviewGrouping.ExpandReviewerCounts(shadow.Count == 0 ? real : [.. real, .. shadow], models.ReviewerCounts);
+        // GitHub #390: each group's checks' prompt hashes, which the model-call cache keys its reviewer on (not the whole checks layer).
+        var catalogue = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
+        var groups = ReviewGrouping.ExpandReviewerCounts(shadow.Count == 0 ? real : [.. real, .. shadow], models.ReviewerCounts)
+            .Select(g => g with { CheckHashes = Cache.ReviewModelCacheKey.CheckHashes(g.CheckIds, catalogue) }).ToList();
         var shadowCount = groups.Count(group => group.Shadow);
         var summary = groups.Count == 0
             ? "No checks selected: no reviewer groups"

@@ -4202,8 +4202,9 @@ touched part with its locked and current hash, what the run did, and `reMerge`: 
 `layer-<kind>-<name>-from-<parent>` whose re-merge a flagged org or team item asks the watcher for). Flagged items are in
 `configBundles.drift`, the step summaries (`Layer drift: ...` on intake and packs) and the step warnings. The stamp also
 carries one hash per kind of configuration (`kinds`: `prompts`, `checks`, `workflow`, `models`, `policy`, `layers`) and
-`configHash` over them; the model-call cache keys (GitHub #118) take `config.prompts` (and, for a reviewer, `config.checks`),
-so a layer change to a prompt misses while a workflow-only change still hits. A run with no bundle stamps nothing new and
+`configHash` over them; the model-call cache keys (GitHub #118) take `config.prompts` (a reviewer key takes each assigned
+check's prompt hash in place of `config.checks`, GitHub #390), so a layer change to a prompt misses while a workflow-only change
+still hits. A run with no bundle stamps nothing new and
 keeps its keys. The built-in brief is rendered per request, so a drifted brief patch applies to the new upstream (it has
 no last merged text).
 
@@ -5367,7 +5368,17 @@ the rest of the file. Read these before relying on them, and set `textJudgeable:
   stored: same epoch and schema, not expired), `expectedMisses`, `estimatedUsd` (what the missed steps cost then, their call
   price even when that run was served from the cache), `expectedSavedUsd`, `runsWithoutHistory` (runs with no earlier run, not
   estimated) and `nodes` (per node: its directive, steps, hits, misses and cost). A step whose input the start changes (a
-  variant's check, prompt, threshold or model) misses although the estimate counts it as a hit. The 202 of a real start
+  variant's threshold, model or check set) misses although the estimate counts it as a hit. GitHub #390: the start's own layer
+  files and candidate bundles (a variant's `files` and `bundles`) are compared with each earlier run's, and a step that reads one
+  the start changes is counted as a miss (`stepsByLayerChange`, `layerChangeUsd`): a prompts file or other bundles changes every
+  model step; a check file changes the reviewer steps that rated that check, and an edit to only its `@maintainers` or `@humans`
+  sections changes nothing. A check only the start's files hold has no earlier calls to price: `addedChecks` names those
+  checks and `addedChecksUpToUsd` is an upper bound (one reviewer call per check and run, at that run's mean reviewer-call
+  cost, as if every case selected every added check in a group of its own). Three kinds of step are not counted: the select
+  step of a case where a changed or added check is a candidate, the later steps of the cases that select it, and steps that
+  read a changed workflow, models, policy or layers file (`warning` says so). With `Review:Evals:MaxSuiteUsd` set
+  (`maxSuiteUsd`), `warning` also says when the estimate, or the estimate plus the upper bound, is over the ceiling. Case runs
+  past the ceiling are skipped as before. The 202 of a real start
   carries the same `cache`.
   Each run records the review engine build that made it (`engineVersion`: 12 hex digits of a hash of the review engine
   assembly's code, strings, signatures and embedded templates, leaving out the assembly attributes a deployed build stamps its
@@ -5726,9 +5737,15 @@ Review:
   reviewer pack names an eval run's trigger as `eval:<suite>/<case>`, without the eval id, so its key is the same in every run).
   Reviewer calls in a shared session (`reviewerSession: shared`, GitHub #270) are the exception: they are never read from
   or written to the cache, so every repeat and every re-run calls them again. A variant hits only where its change leaves
-  a key alone. Every reviewer key carries `config.checks`, one hash over every check file of every bundle, so a variant
-  that edits any check file (a `files` or bundle override, such as a lowered threshold) misses every reviewer group, not
-  only the group that runs that check; decision and completion keys carry only `config.prompts`, so they miss only where
+  a key alone. A reviewer key carries each assigned check's prompt hash (`request.checkHashes`, GitHub #390: the hash of
+  the check's `@model` sections, the selector included), not `config.checks`. `config.checks` was one hash over every check
+  file of every bundle, so a variant that added or edited any check file (a `files` or bundle override) missed every reviewer
+  group of every case: $123.48 for a 45-case golden suite that the cached runs priced at about $12. Now a variant that edits a
+  check misses only the reviewer groups that run it, and one that adds a check misses only that check's own calls, plus the
+  select step of each case where it is a candidate (that step's question list names it). An edit to only a check's
+  `@maintainers` or `@humans` sections misses nothing. The key manifest names each check as `check.<id>`, so a miss says which
+  check changed. A check that a case selects can still change the shared pack prefix (GitHub #161 ranks the prefix by every
+  group's checks), and with it the other groups' packs in that case. Decision and completion keys carry only `config.prompts`, so they miss only where
   their own input changed (a decision on findings that differ, a select question that names the check). A variant that
   changes no bundle file (a check set, chain routing) misses only the calls whose input changed, such as the reviewer
   groups whose checks it adds or drops.

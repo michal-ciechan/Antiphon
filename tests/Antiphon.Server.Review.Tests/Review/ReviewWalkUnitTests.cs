@@ -203,6 +203,55 @@ public sealed class ReviewWalkUnitTests
         second.Warnings.ShouldHaveSingleItem().ShouldContain("found no conversation to resume");
     }
 
+    /// <summary>GitHub #390: each reviewer request carries the prompt hashes the group step stored for its checks, for its cache key.</summary>
+    [Test]
+    public async Task C390_each_reviewer_request_carries_its_groups_check_prompt_hashes()
+    {
+        ReviewGroup[] groups =
+        [
+            new("correctness", ["SEED-0001", "SEED-0002"], false, "standard", 100)
+            {
+                CheckHashes = new Dictionary<string, string> { ["SEED-0001"] = "hash-1", ["SEED-0002"] = "hash-2" },
+            },
+            new("stored-before", ["SEED-0004"], false, "standard", 100),
+        ];
+        var store = new FakeStore([])
+        {
+            Current = true,
+            Packs = groups.ToDictionary(g => g.Key, g => new ReviewContextPack { GroupKey = g.Key, Content = $"Pack for {g.Key}", Hash = g.Key }),
+        };
+        var reviewer = new ScriptedReviewer();
+        var host = new ScriptedCodeHost();
+        host.Capabilities = host.Capabilities with { SupportsCommitStatuses = false };
+        var hosts = new ReviewCodeHostSettings();
+        hosts.ApplyDefaults();
+        using var services = new ServiceCollection()
+            .AddSingleton(new CodeHostRouter([host], Options.Create(hosts)))
+            .AddSingleton(Options.Create(new ReviewAgentSettings { Transport = ReviewAgentTransports.Cli }))
+            .AddSingleton<IReviewAgentRunner>(reviewer)
+            .AddLogging()
+            .BuildServiceProvider();
+        var run = new ReviewRun
+        {
+            Id = Guid.NewGuid(), Status = ReviewRunStatus.Running, CliProfile = ReviewCliProfiles.ClaudeCodeName,
+            Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "org/repo", PrNumber = 390 },
+        };
+        var iteration = new ReviewIteration { Iteration = 1 };
+        run.Iterations.Add(iteration);
+        var workflow = ReviewWorkflowYaml.LoadDefault();
+        var node = workflow.Node("review").ShouldNotBeNull();
+        var walk = new ReviewWalk(services, store, new RecordingWork([]), run, iteration, workflow, TimeProvider.System);
+        var group = walk.NewExecution("group", ReviewNodeKind.Code);
+        group.Status = ReviewNodeStatus.Succeeded;
+        group.OutputJson = ReviewWalk.ToJson(new GroupOutput(groups));
+
+        await ReviewReviewSteps.FanOutAsync(walk, node, walk.NewExecution(node.Id, node.Kind), default);
+
+        var requests = reviewer.Requests.ToDictionary(r => r.GroupKey);
+        requests["correctness"].CheckHashes.ShouldNotBeNull().ShouldBe(groups[0].CheckHashes!);
+        requests["stored-before"].CheckHashes.ShouldBeNull("a group stored before #390 keys its reviewer on the check ids alone");
+    }
+
     private static ReviewWalk Walk(IReviewWalkStore store, IUnitOfWork work, Guid? claimId = null)
     {
         var run = new ReviewRun { Id = Guid.NewGuid(), Subject = new ReviewSubject { Repo = "org/repo" } };

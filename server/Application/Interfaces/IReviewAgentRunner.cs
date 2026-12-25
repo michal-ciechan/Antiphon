@@ -113,6 +113,13 @@ public sealed record ReviewAgentRequest(
     public IReadOnlyList<ReviewPackageCheckout>? PackageCheckouts { get; init; }
 
     /// <summary>
+    /// GitHub #390: each assigned check's prompt hash by id (the check's <c>PromptHash</c>: its <c>@model</c> sections, the selector
+    /// included), which the model-call cache keys a reviewer on in place of the whole checks layer, so a change to another check, or to a
+    /// check's <c>@maintainers</c> or <c>@humans</c> sections, still hits. Null or a missing id: that check is keyed on its id alone.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? CheckHashes { get; init; }
+
+    /// <summary>
     /// GitHub #270: the shared reviewer session this group runs in (<c>Review:Reviewers:Session</c> <c>shared</c>): the first group of a
     /// session keeps it, a later one resumes it and is sent only its own part of the pack. Null: a fresh one-shot call, as before. Only the
     /// <c>claude-code</c> CLI profile keeps a session; other transports ignore it.

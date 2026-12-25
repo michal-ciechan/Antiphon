@@ -258,8 +258,9 @@ public sealed class ReviewEvalService(
         var cacheOptions = cacheSettings?.Value ?? new ReviewModelCacheSettings();
         var history = await Evals.LatestCaseRunsAsync(suite, cases.Select(c => c.Name).ToList(), variantLabel, cacheOptions.NormalizedEpoch,
             Cache.ReviewModelCacheKey.SchemaVersion, Now(), ct);
+        // GitHub #390: the start's own layer files and bundles against each earlier run's, and the suite's spend ceiling.
         var cachePreview = ReviewEvalCachePreviews.Estimate(planned, history, cacheOptions.NormalizedMode != ReviewModelCacheModes.Off,
-            modelCache ?? ReviewModelCacheDirectives.Use, refreshNodes, Cache.ReviewEngineVersion.Current);
+            modelCache ?? ReviewModelCacheDirectives.Use, refreshNodes, Cache.ReviewEngineVersion.Current, runOverrides, evalSettings?.Value.MaxSuiteUsd);
         var previewed = new ReviewEvalPreview(suite, variantLabel, planned.Select(p => new ReviewEvalPreviewRun(p.Name, p.r)).ToList(), cachePreview);
         if (preview)
             return (null, previewed);

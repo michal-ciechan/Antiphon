@@ -81,7 +81,7 @@ public sealed class ReviewEvalStore(AppDbContext db) : IReviewEvalStore
                 && r.Status != ReviewRunStatus.Queued && r.Status != ReviewRunStatus.Running)
             .OrderByDescending(r => r.StartedAt)
             .Take(IReviewEvalStore.MaxPreviewRuns)
-            .Select(r => new { r.Id, Case = r.EvalCase!, Repeat = r.EvalRepeat ?? 1, r.EvalVariant, r.EngineVersion })
+            .Select(r => new { r.Id, Case = r.EvalCase!, Repeat = r.EvalRepeat ?? 1, r.EvalVariant, r.EngineVersion, r.RunOverrides })
             .ToListAsync(ct);
         var latest = runs.GroupBy(r => (r.Case, r.Repeat)).Select(g => g.FirstOrDefault(r => r.EvalVariant == variant) ?? g.First()).ToList();
         var ids = latest.Select(r => r.Id).ToList();
@@ -90,14 +90,22 @@ public sealed class ReviewEvalStore(AppDbContext db) : IReviewEvalStore
             .Select(e => new
             {
                 e.RunId, e.NodeId, e.CacheKey, e.CostUsd, e.CacheSavedUsd,
+                // GitHub #390: a fan-out item's answer, for the checks a reviewer rated.
+                Output = e.ItemKey != null ? e.OutputJson : null,
                 Usable = e.CacheKey != null && db.ReviewModelCacheEntries.Any(c => c.Key == e.CacheKey && c.Epoch == epoch
                     && c.SchemaVersion == schemaVersion && (c.ExpiresAt == null || c.ExpiresAt > now)),
             })
             .ToListAsync(ct);
         var byRun = steps.ToLookup(s => s.RunId);
         return latest.Select(r => new ReviewEvalCaseHistory(r.Case, r.Repeat, r.Id, r.EvalVariant,
-                byRun[r.Id].Select(s => new ReviewEvalCacheStep(s.NodeId, s.CacheKey, s.Usable, s.CostUsd, s.CacheSavedUsd)).ToList(),
-                r.EngineVersion))
+                byRun[r.Id].Select(s => new ReviewEvalCacheStep(s.NodeId, s.CacheKey, s.Usable, s.CostUsd, s.CacheSavedUsd)
+                {
+                    Checks = ReviewEvalCacheStep.ReviewerChecks(s.Output),
+                }).ToList(),
+                r.EngineVersion)
+            {
+                RunOverridesJson = r.RunOverrides,
+            })
             .ToList();
     }
 

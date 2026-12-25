@@ -962,6 +962,9 @@ public class ReviewVerifyUnitsTests
             .Output.ShouldBeOfType<GroupOutput>();
         groups.PackMode.ShouldBe(mode);
         var checks = (await walk.ChecksAsync(CancellationToken.None)).Checks.ToDictionary(check => check.Id);
+        // GitHub #390: each group carries its checks' prompt hashes, which its reviewer's cache key takes in place of the checks layer.
+        foreach (var group in groups.Groups)
+            group.CheckHashes.ShouldNotBeNull().ShouldBe(group.CheckIds.ToDictionary(id => id, id => checks[id].PromptHash));
         var perCheck = mode == ReviewPackContextMode.UnitsPerCheck;
         var scope = perCheck ? await walk.ScopeAsync(CancellationToken.None) : null;
         groups.Groups.Count.ShouldBe(perCheck ? 2 : 1);
