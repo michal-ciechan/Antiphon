@@ -322,6 +322,8 @@ public class DeliveryFailurePageTests
             body, deliveryAttempts: 1, baselineSequence: baseline, status: QueuedMessageStatus.Sent,
             origin: QueuedMessageOrigin.Delegation, lastDeliveryStartedAt: h.Now - TimeSpan.FromMinutes(4));
         await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body);
+        // The turn the prompt started has to end, or the flush defers on the working rule.
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
 
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
         (await RowAsync(h, id)).DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
