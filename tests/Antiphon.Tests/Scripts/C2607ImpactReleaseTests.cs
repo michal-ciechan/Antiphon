@@ -32,6 +32,7 @@ public sealed class ImpactHistory : IDisposable
         Repo.Put("tests/impacted-classes.json", """
             {"schema":1,"kinds":[
               {"id":"hit","globs":["change.txt","windows-restart.txt"],"classes":["HTests","PhantomTests","TimingProbeTests"]},
+              {"id":"elsewhere","globs":["elsewhere.txt"],"classes":["HTests","markdownpdfTests"]},
               {"id":"first","globs":["direct.txt","windows-direct.txt"],"classes":["KTests"]},
               {"id":"excluded","globs":["windows-direct.txt","windows-restart.txt"],"classes":["C1981LeaseTempDriverTests","Card0168InteractiveProbeTests"]}]}
             """);
@@ -42,7 +43,10 @@ public sealed class ImpactHistory : IDisposable
         // The selector reads declarations by line: it takes a class out of fixture text, and books a class of a project
         // its catalog does not list under tests/Antiphon.Tests. Both are in every real selection.
         Repo.Put("tests/Antiphon.Tests/Fixtures.cs", "public static class Fixtures { public const string Source = \"\"\"\n    public class PhantomTests { }\n    \"\"\"; }\n");
-        Repo.Put("tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj", "<Project />");
+        Repo.Put("tests/Antiphon.E2E/Fixtures.cs", "public static class Fixtures { public const string Source = \"\"\"\n    public class HTests { }\n    \"\"\"; }\n");
+        foreach (var project in new[] { "Antiphon.Tests", "Antiphon.E2E", "Antiphon.MarkdownPdf.Tests", "Antiphon.TestTiming.Probe" })
+            Repo.Put($"tests/{project}/{project}.csproj", "<Project />");
+        Repo.Put("tests/Antiphon.MarkdownPdf.Tests/Pdf.cs", "public class markdownpdfTests { [Test] public void Runs() { } }\n");
         Repo.Put("tests/Antiphon.TestTiming.Probe/TimingProbeTests.cs", "public class TimingProbeTests { [Test] public void Runs() { } }\n");
         Repo.Put("tests/Antiphon.Tests.Checkpoints.Contracts/Driver.cs", "public class C1981LeaseTempDriverTests {}\n");
         foreach (var name in new[] { "Reset", "Rehome" })
@@ -254,6 +258,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         }
         green["gateCredit"]!.GetValue<bool>().ShouldBeTrue();
         green["impactDigest"]!.ToString().Length.ShouldBe(64);
+        green["selectedOutsideRc"]!.AsArray().Select(v => v!.ToString()).ShouldHaveSingleItem()
+            .ShouldStartWith("TimingProbeTests | tests/Antiphon.TestTiming.Probe | Existing CARD-1514 timing probe");
         sentinels.Select(NightlyPaths.FileSha256).ShouldBe(hashes);
         w.Validations.Count.ShouldBe(2);
         foreach (var args in w.Validations) args.ShouldBe(["validate", "--evidence", args[2], "--expected-source-sha", history.C, "--verify-pack"]);
@@ -349,6 +355,13 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 using var missing = new World(h, direct: true) { OmitSelected = true };
                 missing.Settle().CreditKind.ShouldBeEmpty("joint-omission");
                 missing.Reason.ShouldBe("impact-selected-class");
+            },
+            h =>
+            {
+                // The selector books it under Antiphon.Tests, so no run of that selection dispatches its real suite.
+                using var elsewhere = new World(h) { Elsewhere = true };
+                elsewhere.Settle().CreditKind.ShouldBeEmpty("another project's class");
+                elsewhere.Reason.ShouldBe("impact-selected-class", "its suite did not run");
             },
             _ => w.RejectProof(Path.Combine(w.Candidate, "candidate.json"), d => d["remoteUrl"] = "https://github.com/other/repo",
                 "impact-journal-pin", "journal-origin"),
@@ -962,7 +975,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal readonly Dictionary<string, byte[]> Assets = [];
         internal string Notes = "", Status = "", Origin = NightlyRunOptions.DefaultRemoteUrl;
         internal bool InvalidPack, NonAncestor, StillDraft, RecordFailure, DropUpload;
-        internal bool Decorated, OmitSelected, Invariant;
+        internal bool Decorated, OmitSelected, Invariant, Elsewhere;
         internal string? ViewTag, ViewId, Peel;
         internal string? HeadAnswer;
         internal string Root => Night.Releases;
@@ -1469,7 +1482,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             if (args[0] == "merge-base") return new(NonAncestor ? 1 : 0, "");
             if (args[0] == "diff") return new(0, args[1] != "--name-only" ? "" : args[2].StartsWith(_history.A)
                 ? !_direct || _whole ? "Directory.Build.props" : _windowsExclusions ? "windows-direct.txt" : "direct.txt"
-                : _windowsExclusions ? "windows-restart.txt" : "change.txt");
+                : _windowsExclusions ? "windows-restart.txt" : Elsewhere ? "elsewhere.txt" : "change.txt");
             if (args[0] == "ls-remote" && args[^1] == "refs/heads/" + Line && HeadAnswer != null) return new(HeadAnswer == "error" ? 1 : 0, HeadAnswer);
             var answer = Remote.Run(directory, args);
             if (args[0] == "ls-remote" && args[^1].StartsWith("refs/tags/") && answer.Output.Length > 0)

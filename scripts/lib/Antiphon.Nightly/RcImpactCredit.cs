@@ -23,6 +23,7 @@ internal sealed class RcImpactCredit
     private readonly ReleaseGateSeams _io;
     private readonly DateTime _now;
     private readonly List<string> _evidence = new();
+    private readonly SortedSet<string> _outside = new(StringComparer.Ordinal);
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private string _line;
     private Run _run;
@@ -42,6 +43,8 @@ internal sealed class RcImpactCredit
     internal int Executed => _run.Scheduled.Count;
     internal int Carried => _run.Carried.Count;
     internal string RunId => _run.Id;
+    /// <summary>Selected classes no rc suite runs, as "class | project | the pinned policy's reason", over the whole chain of runs.</summary>
+    internal string[] OutsideRc => _outside.ToArray();
     internal string Sha => _run.Sha;
     internal string CandidateId => _run.Candidate;
     internal bool Matches(string candidate, string sha, string run, string scope) =>
@@ -53,6 +56,7 @@ internal sealed class RcImpactCredit
         green["gateCredit"] = true;
         green["creditKind"] = "rc-release";
         green["impactDigest"] = Digest;
+        green["selectedOutsideRc"] = new JsonArray(OutsideRc.Select(v => (JsonNode)v).ToArray());
         return green;
     }
 
@@ -189,6 +193,8 @@ internal sealed class RcImpactCredit
         internal readonly Dictionary<Key, Group> Groups = new();
         internal readonly Dictionary<string, Dictionary<string, object>> Nodes = new();
         internal readonly HashSet<Key> Selected = new();
+        internal readonly Dictionary<string, HashSet<string>> Discovered = new();
+        internal readonly HashSet<(string Project, string Class)> Elsewhere = new();
         internal readonly HashSet<Key> Scheduled = new();
         internal readonly Dictionary<Key, string> Carried = new();
         internal readonly Dictionary<string, int> Passes = new(), Skips = new();
@@ -387,7 +393,8 @@ internal sealed class RcImpactCredit
             var nodes = PsValue.AsArray(PsValue.Prop(discovery, "Nodes"));
             var census = NightlyCensus.Census(nodes, exclusions, true);
             Require(PsValue.IsTrue(PsValue.Prop(census, "Ok")), "impact-discovery-census");
-            var selected = SelectedClasses(r, suite, nodes);
+            r.Discovered[suite] = nodes.Select(n => RcImpactSelection.SimpleName(Value(n, "ClassName"))).ToHashSet(StringComparer.Ordinal);
+            var selected = SelectedClasses(r, suite);
             var required = nodes.Where(n => !NightlyCensus.Excluded(n, exclusions, true)).ToDictionary(n => Value(n, "Uid"), StringComparer.Ordinal);
             r.Nodes[suite] = new Dictionary<string, object>(required, StringComparer.Ordinal);
             foreach (var group in Rows(manifest, "groups"))
@@ -486,15 +493,41 @@ internal sealed class RcImpactCredit
 
     // Reconcile presence before applying Windows exclusions. Only the eligible nodes
     // enter the group roster, so a wholly excluded class owes no dispatch.
-    private static HashSet<string> SelectedClasses(Run r, string suite, object[] discovery)
+    private static HashSet<string> SelectedClasses(Run r, string suite)
     {
         if (r.Range == null) return new HashSet<string>(StringComparer.Ordinal);
         var project = RcImpactSelection.ProjectDirectory(r.Policy.Object.Suites[suite].Project);
         var selected = r.Range.Entries.Where(e => e.Project.Length == 0 ||
             string.Equals(project, RcImpactSelection.ProjectDirectory(e.Project), StringComparison.OrdinalIgnoreCase))
             .Select(e => RcImpactSelection.SimpleName(e.Class)).ToHashSet(StringComparer.Ordinal);
-        Require(selected.IsSubsetOf(discovery.Select(n => RcImpactSelection.SimpleName(Value(n, "ClassName")))), "impact-selected-class");
+        foreach (var name in selected.Except(r.Discovered[suite]).ToArray())
+        {
+            foreach (var owner in RcImpactSelectedClass.Owners(r.Inputs, project, name)) r.Elsewhere.Add((owner, name));
+            selected.Remove(name);
+        }
         return selected;
+    }
+
+    // A class really declared in another project is owed there: its suite discovers it and runs every group holding it.
+    // A first cut never dispatches such a class, and its restart runs the group as one that never ran. So a prior run
+    // hands on what it did not schedule, and the admitted run may leave nothing.
+    private void Elsewhere(Run r, bool current)
+    {
+        if (r.Prior != null) r.Elsewhere.UnionWith(r.Prior.Elsewhere);
+        foreach (var (project, name) in r.Elsewhere.ToArray())
+        {
+            var suites = r.Discovered.Keys.Where(s => string.Equals(project,
+                RcImpactSelection.ProjectDirectory(r.Policy.Object.Suites[s].Project), StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (suites.Length == 0) _outside.Add(name + " | " + project + " | " + RcImpactSelectedClass.OutsideReason(r.Policy.Object, project));
+            else
+            {
+                Require(suites.Any(s => r.Discovered[s].Contains(name)), RcImpactSelectedClass.Refusal);
+                if (!r.Groups.Where(g => suites.Contains(g.Key.Suite) && g.Value.Uids.Any(uid =>
+                    RcImpactSelection.SimpleName(Value(r.Nodes[g.Key.Suite][uid], "ClassName")) == name)).All(g => r.Scheduled.Contains(g.Key))) continue;
+            }
+            r.Elsewhere.Remove((project, name));
+        }
+        Require(!current || r.Elsewhere.Count == 0, RcImpactSelectedClass.Refusal);
     }
 
     private void Dispatch(Run r, bool current)
@@ -529,6 +562,7 @@ internal sealed class RcImpactCredit
             if (current) Verdict(r, key, false);
         }
         Require(r.Selected.IsSubsetOf(r.Scheduled), "impact-selected-class");
+        Elsewhere(r, current);
         var prefixCount = r.Scheduled.Count(k => r.Groups[k].Invariant);
         if (prefixCount > 0 || schedule["invariantPrefix"] != null)
             Require(Is(schedule["invariantPrefix"], "complete", true)

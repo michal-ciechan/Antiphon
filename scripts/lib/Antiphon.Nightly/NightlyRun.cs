@@ -676,6 +676,7 @@ namespace Antiphon.Nightly
                             proof = RcImpactCredit.Admit(options.ReleaseRoot, candidateId, runId, checkoutRoot, options.Repository, remote,
                                 bindings.ImpactInputs, bindings.ProductRoot ?? NightlyTests.ProductRoot(), host.UtcNow);
                             state["impactDigest"] = proof.Digest;
+                            state["selectedOutsideRc"] = proof.OutsideRc;
                         }
                         catch (NightlyRefusal e)
                         {
