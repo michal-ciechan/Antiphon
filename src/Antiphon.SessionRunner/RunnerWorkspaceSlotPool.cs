@@ -1213,16 +1213,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return Broken("registration " + admin + " has no owner stamp");
             using var json = JsonDocument.Parse(File.ReadAllText(stamp));
             var root = json.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("slotId", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != slot.Id
-                || !root.TryGetProperty("directoryGeneration", out var generation) || generation.ValueKind != JsonValueKind.Number
-                || !generation.TryGetInt32(out var stamped) || stamped != slot.DirectoryGeneration)
-                return Broken("owner stamp " + stamp + " does not name " + slot.Id + " directory generation " + slot.DirectoryGeneration);
-            if (requireLease && (!root.TryGetProperty("leaseGeneration", out var lease) || lease.ValueKind != JsonValueKind.Number
-                || !lease.TryGetInt32(out var leaseGeneration) || leaseGeneration != slot.LeaseGeneration
-                || !root.TryGetProperty("taskId", out var task) || task.ValueKind != JsonValueKind.String
-                || !task.TryGetGuid(out var taskId) || taskId != slot.TaskId))
-                return Broken("owner stamp does not name the released task and lease generation");
+            if (StampRefusal(root, stamp, slot, requireLease) is { } refusal)
+                return Broken(refusal);
             if (preparation != null && (!root.TryGetProperty("preparationId", out var property)
                 || property.ValueKind != JsonValueKind.String || !property.TryGetGuid(out var stampedPreparation)
                 || stampedPreparation != preparation))
@@ -1233,6 +1225,21 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             return Broken("ownership unreadable: " + ex.GetType().Name + ": " + Bound(ex.Message));
         }
+    }
+
+    private static string? StampRefusal(JsonElement root, string stamp, WorkspaceSlotRecord slot, bool requireLease)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("slotId", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != slot.Id
+            || !root.TryGetProperty("directoryGeneration", out var generation) || generation.ValueKind != JsonValueKind.Number
+            || !generation.TryGetInt32(out var stamped) || stamped != slot.DirectoryGeneration)
+            return "owner stamp " + stamp + " does not name " + slot.Id + " directory generation " + slot.DirectoryGeneration;
+        if (requireLease && (!root.TryGetProperty("leaseGeneration", out var lease) || lease.ValueKind != JsonValueKind.Number
+            || !lease.TryGetInt32(out var leaseGeneration) || leaseGeneration != slot.LeaseGeneration
+            || !root.TryGetProperty("taskId", out var task) || task.ValueKind != JsonValueKind.String
+            || !task.TryGetGuid(out var taskId) || taskId != slot.TaskId))
+            return "owner stamp does not name the released task and lease generation";
+        return null;
     }
 
     // A dangling or unreadable entry throws and the caller fails closed; LinkTarget alone can return null on EACCES.
@@ -1532,7 +1539,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// </summary>
     private async Task<HistoryFailure?> PreservationRefusalAsync(Owned owned, string? branch, CancellationToken ct,
         bool refreshOrigin, string? requiredHead = null, bool terminal = false,
-        System.Runtime.CompilerServices.StrongBox<string>? publishedTip = null)
+        System.Runtime.CompilerServices.StrongBox<string>? publishedTip = null, bool gone = false)
     {
         try
         {
@@ -1546,7 +1553,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             }
 
             var shas = new HashSet<string>(StringComparer.Ordinal);
-            var head = await SlotGitAsync(owned.Path, ct, "rev-parse", "--verify", "HEAD");
+            // CARD-2744: a gone directory leaves its registration; Git reads that HEAD from the primary repository.
+            var cwd = gone ? _service.PrimaryRepository : owned.Path;
+            var head = gone
+                ? await SlotGitAsync(cwd, ct, "--git-dir=" + owned.AdminDir, "rev-parse", "--verify", "HEAD")
+                : await SlotGitAsync(cwd, ct, "rev-parse", "--verify", "HEAD");
             if (head.ExitCode != 0 || !IsFullSha(head.Stdout.Trim()))
                 return new("HEAD read failed");
             shas.Add(head.Stdout.Trim());
@@ -1561,13 +1572,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (branch is not null)
             {
                 var fullRef = "refs/heads/" + branch;
-                if ((await SlotGitAsync(owned.Path, ct, "check-ref-format", fullRef)).ExitCode != 0)
+                if ((await SlotGitAsync(cwd, ct, "check-ref-format", fullRef)).ExitCode != 0)
                     return new("task branch is unreadable");
-                var tip = await SlotGitAsync(owned.Path, ct, "show-ref", "--verify", "--hash", "--", fullRef);
+                var tip = await SlotGitAsync(cwd, ct, "show-ref", "--verify", "--hash", "--", fullRef);
                 if (tip.ExitCode == 0 && IsFullSha(tip.Stdout.Trim()))
                     shas.Add(tip.Stdout.Trim());
                 // Exit 2 from --exists is proven absence. An unreadable ref or a Git without --exists cannot certify it.
-                else if (tip.ExitCode == 0 || (await SlotGitAsync(owned.Path, ct, "show-ref", "--exists", fullRef)).ExitCode != 2)
+                else if (tip.ExitCode == 0 || (await SlotGitAsync(cwd, ct, "show-ref", "--exists", fullRef)).ExitCode != 2)
                     return new("task branch read failed");
                 branchLog = _service.PrimaryRepository + "/.git/logs/" + fullRef;
             }
@@ -1597,7 +1608,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return new("terminal commit history is unreadable");
 
             // N-4: on stdin, so a long history cannot pass the Windows command-line limit. --stdin precedes --not.
-            var missing = await SlotGitWithInputAsync(owned.Path,
+            var missing = await SlotGitWithInputAsync(cwd,
                 string.Concat(shas.Order(StringComparer.Ordinal).Select(sha => sha + "^{commit}\n")), ct,
                 "--no-replace-objects", "rev-list", "--max-count=1", "--stdin", "--not", "--remotes=origin");
             if (missing.ExitCode != 0)
@@ -1986,6 +1997,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
         switch (request.Disposition)
         {
+            case "Pushed" when MissingEntry(entry.Path):
+                if (await GoneRefusalAsync(entry, ct) is { } gone)
+                    return new(entry.DirId, "refused", gone);
+                break;
             case "Pushed":
                 if (await QuarantineHistoryRefusalAsync(entry, ct) is { } unpushed)
                     return new(entry.DirId, "refused", unpushed);
@@ -2016,6 +2031,43 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return "identity";
         return (await PreservationRefusalAsync(owned, QuarantineBranch(entry), ct, refreshOrigin: true,
             requiredHead: entry.Head))?.Detail;
+    }
+
+    // CARD-2744. The directory is already gone, so closing the row destroys nothing in it. The row closes only when
+    // the slot root still exists, no live slot names the path, and what the store still holds is on origin: the
+    // recorded head, the task branch tip and reflog, and the HEAD, refs and reflogs of the proved registration.
+    private async Task<string?> GoneRefusalAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
+    {
+        var path = Normalize(entry.Path);
+        var leaf = Path.GetFileName(path);
+        if (_ledger.IsDirect)
+            return "gone: a direct store proves the directory identity";
+        if (!IsSlotLeaf(leaf) || leaf != entry.SlotId && !leaf.StartsWith(entry.SlotId + "-d", StringComparison.Ordinal)
+            || !RunnerWorkspaceService.PathsEqual(Path.GetDirectoryName(path) ?? "", _service.WorktreeRoot)
+            || !Directory.Exists(_service.WorktreeRoot))
+            return "gone: " + path + " is not this slot's directory under the slot root";
+        if (_ledger.Read().Slots.FirstOrDefault(slot => WorkspaceSlotStates.IsActive(slot.State)
+                && RunnerWorkspaceService.PathsEqual(slot.Path, path)) is { } live)
+            return "gone: slot " + live.Id + " still names " + path;
+        if (entry.Head is null)
+            return "gone: the quarantine recorded no head";
+        var admin = _service.PrimaryRepository + "/.git/worktrees/" + leaf;
+        try
+        {
+            var stamp = RunnerWorkspaceBindingStore.OwnerStampPath(admin);
+            using var json = JsonDocument.Parse(File.ReadAllText(stamp));
+            if (IsLink(_service.PrimaryRepository + "/.git") || IsLink(_service.PrimaryRepository + "/.git/worktrees")
+                || IsLink(admin) || IsLink(admin + "/gitdir") || IsLink(stamp)
+                || !RegistrationNamesWorktree(File.ReadAllText(admin + "/gitdir"), admin, path)
+                || StampRefusal(json.RootElement, stamp, QuarantineLease(entry), entry.SettledLeaseGeneration is not null) is not null)
+                return "gone: registration " + admin + " is not this quarantine's";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return "gone: registration " + admin + " is unreadable: " + ex.GetType().Name;
+        }
+        return (await PreservationRefusalAsync(new Owned(path, admin), QuarantineBranch(entry), ct, refreshOrigin: true,
+            requiredHead: entry.Head, gone: true))?.Detail;
     }
 
     // An unsettled row has no lease stamp. Its ownership is the slot id and directory generation.
@@ -2227,7 +2279,21 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (!OperatingSystem.IsLinux())
             return "protected_removal_unsupported";
         if (entry.AutoRemovalStarted)
-            return await FinishInterruptedQuarantineAsync(entry, ct);
+        {
+            var interrupted = await FinishInterruptedQuarantineAsync(entry, ct);
+            // CARD-2744: git rewrites a registration's reflogs (gc, reflog expire), so a recorded proof goes stale.
+            if (interrupted is not ("registration_changed" or "registration_proof_missing") || !MissingEntry(entry.Path))
+                return interrupted;
+        }
+        // CARD-2744. A directory already gone, whoever removed it, closes on what the store still holds. The
+        // registration stays: a proof that no longer matches gives no authority to delete it (CARD-2126).
+        if (MissingEntry(entry.Path))
+        {
+            if (await GoneRefusalAsync(entry, ct) is { } gone)
+                return gone;
+            await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, automatic: true);
+            return null;
+        }
 
         var settled = entry.SettledLeaseGeneration is not null;
         var lease = QuarantineLease(entry);

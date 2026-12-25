@@ -442,9 +442,10 @@ public sealed class C0824WorkspaceSlotRehomeTests
         File.ReadAllText(Path.Combine(siblingRegistration, "gitdir")).ShouldBe(siblingGitDir);
         if (replaceRegistration)
         {
-            quarantine.IsOpen.ShouldBeTrue();
+            // CARD-2744: the gone directory's row closes on its published history; the replacement is never removed.
             File.ReadAllText(Path.Combine(registration, "only-copy")).ShouldBe("replacement registration");
-            quarantine.Outcome.ShouldBe("automatic: registration_changed");
+            quarantine.IsOpen.ShouldBeFalse(quarantine.Outcome);
+            quarantine.Outcome.ShouldBe("removed: automatic settled-task recheck");
         }
         else
         {

@@ -18,7 +18,8 @@
 //
 // release (CARD-1960) calls POST /api/session-runners/{runnerId}/workspace-slots/quarantine/{dirId}/release with the same
 // token. It releases one open quarantined directory: --dir-id is the dirId of the runner ledger's quarantinedDirectories entry.
-// --disposition Pushed rechecks that the work is published and clean first; AcceptLoss retains the diff and untracked files
+// --disposition Pushed rechecks that the work is published and clean first (CARD-2744: a directory already gone closes when
+// its recorded head, task branch and registration history are on origin); AcceptLoss retains the diff and untracked files
 // under /work/retained/quarantine/<dirId>/; Removed deletes with no check, so use Pushed for published residue and keep
 // Removed for a fixed blocker. It prints runner=<id> dir=<dirId> outcome=<outcome> [detail]. Exit 0 only when the runner
 // removed the directory, 1 when it refused, failed the removal or the call failed, 2 on a usage error (NightlyUsageException)

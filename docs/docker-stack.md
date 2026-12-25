@@ -1257,6 +1257,10 @@ the ledger's `quarantinedDirectories`. Never remove one by hand: the phone-home 
 `scripts\antiphon.cmd workspace-slots release --runner <id> --dir-id <dirId> --disposition Pushed --reason "..."` (CARD-1960;
 release published residue as `Pushed`). `Removed` is refused while the directory exists and its history is not
 proved published or its identity is broken (CARD-2689); repair the identity, or use an operator-only `AcceptLoss`.
+A directory that is already gone closes on `Pushed`, and on the automatic recheck, when its recorded head, task branch
+tip and reflog, and its registration's HEAD, refs and reflogs are on origin and no live slot names the path; any doubt
+refuses with a `gone:` reason (CARD-2744). Git rewrites every registration's reflogs (gc, `reflog expire`), so an
+automatic removal cut off after the worktree unlink closes this way and keeps that registration.
 A custody quarantine with unpublished work still refuses a CARD-1008 recycle; a filesystem quarantine whose content
 is published passes it. The slot ledger and quarantined directories must be read before a temp-runner
 drain (CARD-0831).
