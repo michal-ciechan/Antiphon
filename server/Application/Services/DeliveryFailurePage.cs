@@ -1,35 +1,111 @@
+using System.Linq.Expressions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// CARD-2746: one decision for whether a failed delivery pages the operator.
-/// A first miss that goes back on the queue does not. The last try, a parked
-/// message, and a message whose session has ended do. A supervision compact never pages.
+/// CARD-2746: the one rule for paging a lost delivery. A queued row that was tried and is still
+/// Pending is silent only while an automatic retry of that same row is owed. Once none is owed it
+/// pages exactly once: the alert id is the message id, so "already paged" reads alerts sent, never
+/// incidents recorded. <see cref="SessionMessageQueueService.PageLostDeliveriesAsync"/> applies it
+/// after every failed attempt and on every stranded-queue watchdog tick. A supervision compact
+/// never pages; it is canceled instead.
 /// </summary>
 internal static class DeliveryFailurePage
 {
-    internal readonly record struct Decision(bool Raise, string? Title);
+    internal enum Reason
+    {
+        /// <summary>The row spent its last try (also through a crash on that try).</summary>
+        Parked,
+
+        /// <summary>The session ended with the row queued and no supervisor will revive it.</summary>
+        SessionEnded,
+
+        /// <summary>A human row on a session that is not always-on: the watchdog never re-types it (CARD-0003).</summary>
+        NoRetry,
+    }
+
+    /// <summary>
+    /// Rows looked at once their last try started this long ago. Older rows were reported, or not,
+    /// before this rule existed; the bound keeps the first pass after an upgrade from paging history.
+    /// </summary>
+    internal static readonly TimeSpan Window = TimeSpan.FromHours(24);
+
+    /// <summary>Tried, still undelivered, and not a supervision compact.</summary>
+    internal static Expression<Func<SessionQueuedMessage, bool>> Missed(DateTime triedSince) =>
+        m => m.Status == QueuedMessageStatus.Pending
+            && m.LastDeliveryStartedAt != null
+            && m.LastDeliveryStartedAt >= triedSince
+            && !(m.Origin == QueuedMessageOrigin.Supervision && m.SourceTaskSupervisionNoticeId == null);
 
     internal static bool SessionEnded(AgentSession? session) =>
         session is null
         || session.Status is SessionStatus.Stopping or SessionStatus.Stopped or SessionStatus.Failed;
 
-    internal static Decision Decide(
-        string? agentOrTask,
-        QueuedMessageOrigin origin,
-        bool supervisionCompact,
-        bool lastTry,
-        bool sessionEnded)
+    /// <summary>Null while an automatic retry of this row is still owed.</summary>
+    internal static Reason? Owed(SessionQueuedMessage row, AgentSession? session, Agent? agent, int maxAttempts)
     {
-        if (supervisionCompact || (!lastTry && !sessionEnded))
-            return new(false, null);
-
-        var who = string.IsNullOrWhiteSpace(agentOrTask) ? "unclaimed" : agentOrTask.Trim();
-        var action = lastTry
-            ? "parked after the last try. Resend it or drop it."
-            : "the session ended with this message undelivered. Resend it.";
-        return new(true, $"{who} {origin}: {action}");
+        // An always-on agent that still owns the session is revived by the supervisor, and the
+        // watchdog then retries the row. A stopped or failed agent is not revived.
+        var revived = agent is { AlwaysOn: true, Status: not (AgentStatus.Stopped or AgentStatus.Failed) };
+        if (SessionEnded(session) && !revived)
+            return Reason.SessionEnded;
+        if (row.DeliveryAttempts >= maxAttempts)
+            return Reason.Parked;
+        if (agent is not { AlwaysOn: true } && !QueueAttention.IsMachineOrigin(row))
+            return Reason.NoRetry;
+        return null;
     }
+
+    internal static AlertRaise Alert(
+        SessionQueuedMessage row, Guid sessionId, Agent? agent, Reason reason, int maxAttempts, bool channelBound)
+    {
+        var who = agent is { Name: { } name } && !string.IsNullOrWhiteSpace(name)
+            ? name.Trim()
+            : (row.SourceTaskId ?? row.ExecutionTaskId) is Guid taskId
+                ? "task " + DelegationReportFormatter.Short(taskId)
+                : "unclaimed";
+        var message = $"{Kind(row.Origin)} {DelegationReportFormatter.Short(row.Id)}";
+        var session = DelegationReportFormatter.Short(sessionId);
+        var title = reason switch
+        {
+            Reason.Parked =>
+                $"{who}: {message} on session {session} parked after {row.DeliveryAttempts} tries. "
+                + "Send it now or delete it in the session queue.",
+            Reason.NoRetry =>
+                $"{who}: {message} on session {session} was not delivered and nothing retries it before "
+                + "the next turn end. Send it now or delete it in the session queue.",
+            _ =>
+                $"{who}: {message} was not delivered before session {session} ended. It stays queued and "
+                + "goes out only if that session resumes; delete it there and resend it where it is still needed.",
+        };
+        var detail =
+            $"Origin {row.Origin}, {row.DeliveryAttempts} of {maxAttempts} tries, last verdict "
+            + $"{row.DeliveryVerdict?.ToString() ?? "none (the attempt was interrupted)"}. "
+            + $"Send now: POST /api/sessions/{sessionId:D}/messages/{row.Id:D}/send-now. "
+            + $"Delete: DELETE /api/sessions/{sessionId:D}/messages/{row.Id:D}.";
+        return new AlertRaise(
+            channelBound ? AlertSeverity.Critical : AlertSeverity.Error,
+            Source: "supervisor",
+            Title: title,
+            Detail: detail,
+            DedupKey: $"supervisor:DeliveryLost:{row.Id:D}",
+            AgentId: agent?.Id,
+            SessionId: sessionId);
+    }
+
+    private static string Kind(QueuedMessageOrigin origin) => origin switch
+    {
+        QueuedMessageOrigin.Ui => "message",
+        QueuedMessageOrigin.Channel => "chat message",
+        QueuedMessageOrigin.System => "system note",
+        QueuedMessageOrigin.Delegation => "task message",
+        QueuedMessageOrigin.Check => "check-in",
+        QueuedMessageOrigin.Supervision => "supervision note",
+        QueuedMessageOrigin.Scheduled => "scheduled prompt",
+        QueuedMessageOrigin.Mention => "mention",
+        _ => "message",
+    };
 }

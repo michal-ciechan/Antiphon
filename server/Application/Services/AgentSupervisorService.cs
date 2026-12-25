@@ -966,13 +966,6 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         RecordIncidentWithExitAsync(agentId, sessionId, kind, severity, message, exitCode, failureReason,
             raiseAlert, exitSignal: null, ct: ct);
 
-    // Delivery pages name the agent and the action. Every other incident keeps the fixed title.
-    internal Task RecordIncidentAsync(
-        Guid? agentId, Guid? sessionId, AgentIncidentKind kind, AlertSeverity severity, string message,
-        string? alertTitle, bool raiseAlert, CancellationToken ct) =>
-        RecordIncidentWithExitAsync(agentId, sessionId, kind, severity, message,
-            raiseAlert: raiseAlert, alertTitle: alertTitle, ct: ct);
-
     // A resume refusal incident shares the queue-note ID. The note belongs to exactly one
     // launch key, and the incident key enforces one durable hold per note.
     internal Task RecordResumeReceiptRefusalAsync(
@@ -991,7 +984,6 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         bool raiseAlert = true,
         int? exitSignal = null,
         Guid? incidentId = null,
-        string? alertTitle = null,
         CancellationToken ct = default)
     {
         _store.AddIncident(new AgentIncident
@@ -1023,7 +1015,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             new AlertRaise(
                 severity,
                 Source: "supervisor",
-                Title: string.IsNullOrWhiteSpace(alertTitle) ? $"{kind}: agent supervision" : alertTitle.Trim(),
+                Title: $"{kind}: agent supervision",
                 Detail: message,
                 DedupKey: $"supervisor:{kind}:{subject}",
                 AgentId: agentId,

@@ -1970,9 +1970,17 @@ public sealed partial class SessionMessageQueueService
     /// <see cref="DeliveryVerificationSettings.StrandedAgeSeconds"/>. This is the redelivery half of
     /// delivery verification — after a verification failure kills a wedged session and the
     /// supervisor resumes it (same session id), nothing else would flush the reverted message until
-    /// the next turn end, which an idle session never produces.
+    /// the next turn end, which an idle session never produces. Each tick ends with the
+    /// lost-delivery page pass (CARD-2746).
     /// </summary>
     public async Task<int> FlushStrandedQueuesAsync(CancellationToken ct)
+    {
+        var flushed = await FlushStrandedQueuesCoreAsync(ct);
+        await PageLostDeliveriesAsync(null, ct);
+        return flushed;
+    }
+
+    private async Task<int> FlushStrandedQueuesCoreAsync(CancellationToken ct)
     {
         // CARD-1892: receipt/attention work must outlive the retry discovery window
         // and must not depend on an idle screen, a rules ACK, or an always-on owner.
@@ -3925,9 +3933,16 @@ public sealed partial class SessionMessageQueueService
     }
 
     // The transport-failure sibling of HandleDeliveryFailureAsync: records the incident (visible on
-    // the agent card + alert feed) but never kills the session — the terminal is not wedged, the
-    // path to it failed, and a kill issued over that same path would fail too.
+    // the agent card) but never kills the session — the terminal is not wedged, the path to it
+    // failed, and a kill issued over that same path would fail too. Every caller holds a queued
+    // row, so the page is the same lost-delivery rule as a verification failure (CARD-2746).
     private async Task RecordTransportFailureAsync(Guid sessionId, Exception failure, CancellationToken ct)
+    {
+        await RecordTransportIncidentAsync(sessionId, failure, ct);
+        await PageLostDeliveriesAsync(sessionId, ct);
+    }
+
+    private async Task RecordTransportIncidentAsync(Guid sessionId, Exception failure, CancellationToken ct)
     {
         CompletionDeliveryFailed();
         try
@@ -3945,7 +3960,7 @@ public sealed partial class SessionMessageQueueService
                     ? "Input reply was lost. Delivery is unknown; the attempt is waiting for transcript evidence."
                     : $"Message delivery failed in transport before the terminal accepted it: {failure.Message} "
                         + "The message has been returned to the queue for redelivery.",
-                ct: ct);
+                raiseAlert: false, ct: ct);
             await store.SaveAsync(ct);
             await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
         }
@@ -5525,30 +5540,23 @@ public sealed partial class SessionMessageQueueService
         message.Origin == QueuedMessageOrigin.Supervision
         && message.SourceTaskSupervisionNoticeId == null;
 
-    private static string? DeliveryPageSubject(Agent? agent, IReadOnlyList<SessionQueuedMessage> messages)
-    {
-        if (agent is { Name: { } name } && !string.IsNullOrWhiteSpace(name))
-            return name;
-        var taskId = messages.Select(m => m.SourceTaskId ?? m.ExecutionTaskId).FirstOrDefault(id => id is not null);
-        return taskId is Guid id ? "task " + DelegationReportFormatter.Short(id) : null;
-    }
-
-    private static QueuedMessageOrigin DeliveryPageOrigin(IReadOnlyList<SessionQueuedMessage> messages)
-    {
-        foreach (var message in messages)
-        {
-            if (!IsAutoCompact(message))
-                return message.Origin;
-        }
-
-        return messages.Count > 0 ? messages[0].Origin : QueuedMessageOrigin.Ui;
-    }
-
     // Internal for controlled failure-handoff coverage: a missing captured token must never
     // be replaced with the row's current generation here, even though new Enter-only calls capture it.
+    // CARD-2746: the handler records incidents and never pages a queued row; the page pass that
+    // follows it decides, for every row of the session, whether an automatic retry is still owed.
     internal async Task HandleDeliveryFailureAsync(
         Guid sessionId, IReadOnlyList<Guid>? messageIds, DeliveryVerdict verdict, CancellationToken ct,
         DateTime? capturedGeneration = null, bool enterOnlyRecovery = false, bool pointerConsumed = false)
+    {
+        await HandleDeliveryFailureCoreAsync(
+            sessionId, messageIds, verdict, ct, capturedGeneration, enterOnlyRecovery, pointerConsumed);
+        if (messageIds is { Count: > 0 })
+            await PageLostDeliveriesAsync(sessionId, ct);
+    }
+
+    private async Task HandleDeliveryFailureCoreAsync(
+        Guid sessionId, IReadOnlyList<Guid>? messageIds, DeliveryVerdict verdict, CancellationToken ct,
+        DateTime? capturedGeneration, bool enterOnlyRecovery, bool pointerConsumed)
     {
         CompletionDeliveryFailed();
         if (messageIds is { Count: > 0 })
@@ -5782,16 +5790,6 @@ public sealed partial class SessionMessageQueueService
                     or DeliveryVerdict.BackendUnreachable
                     or DeliveryVerdict.ModalBlocked);
 
-            // A row-less Now send keeps today's page. A queued row uses the one last-try rule.
-            var page = messages.Count == 0
-                ? new DeliveryFailurePage.Decision(agent is not null, null)
-                : DeliveryFailurePage.Decide(
-                    DeliveryPageSubject(agent, messages),
-                    DeliveryPageOrigin(messages),
-                    messages.All(IsAutoCompact),
-                    parked > 0,
-                    sessionEnded);
-
             if (allSupervision && canceledSupervision > 0)
             {
                 var compactMessage = capReachedCompact
@@ -5826,7 +5824,7 @@ public sealed partial class SessionMessageQueueService
                         + $"persistence for this session failed {persistFailure.Failures} time(s), last at "
                         + $"{persistFailure.LastFailedAtUtc:u} ({persistFailure.Detail}); the matcher was blind, "
                         + "so the session was NOT restarted and the attempt was refunded.",
-                        alertTitle: page.Title, raiseAlert: page.Raise, ct: ct);
+                        raiseAlert: false, ct: ct);
                 }
             }
             else if (preFirstTurn && (agent is not null || messages.Count > 0))
@@ -5850,7 +5848,7 @@ public sealed partial class SessionMessageQueueService
                         + $"watchdog retries within ~{Math.Max(1, _verification.StrandedAgeSeconds)}s. "
                         + $"Past {Math.Max(0, _verification.PreFirstTurnNoEvidenceGraceMinutes)} minutes "
                         + "from enqueue, attempts charge normally and the message parks.",
-                        alertTitle: page.Title, raiseAlert: page.Raise, ct: ct);
+                        raiseAlert: false, ct: ct);
                 }
             }
             else if (agent is not null || messages.Count > 0)
@@ -5878,7 +5876,8 @@ public sealed partial class SessionMessageQueueService
                 await supervisor.RecordIncidentAsync(
                     agent?.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed, severity,
                     $"Message delivery could not be verified: {Describe(verdict)}." + detail,
-                    alertTitle: page.Title, raiseAlert: page.Raise, ct: ct);
+                    // A row-less Now send keeps its page; a queued row pages from PageLostDeliveriesAsync.
+                    raiseAlert: messages.Count == 0, ct: ct);
             }
 
             await store.SaveAsync(ct);
@@ -5900,7 +5899,7 @@ public sealed partial class SessionMessageQueueService
                                 agent.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed,
                                 AlertSeverity.Warning,
                                 "Destructive recovery was declined: this delivery attempt retained no accepted generation.",
-                                ct: ct);
+                                raiseAlert: messages.Count == 0, ct: ct);
                             await store.SaveAsync(ct);
                         }
                     }
