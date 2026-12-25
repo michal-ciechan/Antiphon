@@ -133,12 +133,16 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     // CARD-2745: _entries from this index on, numbered after _fileSeqBase, were parsed from the bound
     // file, whose first bytes up to _parsedThrough the loop hashed into _fileHash (loop thread only).
     // While the loop sleeps those entries are dropped and _releasedHash holds that hash; a read parses
-    // them again from the file. If the file no longer gives the same bytes they are lost for good:
-    // _entriesLost then keeps every answer Unknown and incomplete. All but _fileHash are guarded by _gate.
+    // them again from the file and later reads share that parse (_releasedRead) for ReleasedReadHold.
+    // If the file is gone or no longer gives the same bytes they are lost for good: _entriesLost then
+    // keeps every answer Unknown and incomplete. Any other IO fault keeps them released, to be tried
+    // again. All but _fileHash are guarded by _gate.
     private int _fileEntryStart;
     private long _fileSeqBase;
     private readonly IncrementalHash _fileHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
     private byte[]? _releasedHash;
+    private List<RunnerTranscriptEvent>? _releasedRead;
+    private ITimer? _releasedReadDrop;
     private bool _entriesLost;
 
     /// <summary>CARD-2738: how long after the exit, and after the last change, the bound loop falls asleep.</summary>
@@ -157,7 +161,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     internal TimeSpan ReleasedReadHold { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>CARD-2745 test seam: parsed entries this tailer holds in memory.</summary>
-    internal int HeldEntries { get { lock (_gate) return _entries.Count; } }
+    internal int HeldEntries { get { lock (_gate) return _entries.Count + (_releasedRead?.Count ?? 0); } }
 
     /// <summary>CARD-1756: delay the bound loop will wait after the poll that set it.</summary>
     internal TimeSpan CurrentBoundPollDelay => _boundPollDelay;
@@ -313,8 +317,8 @@ internal sealed class TranscriptTailer : ITranscriptTailer
             // CARD-2745: released entries are parsed again only when the read wants some of them.
             if (_releasedHash is not null && since < _seq)
             {
-                if (ReadReleasedEntries() is { } released)
-                    entries = [.. _entries, .. released];
+                if (ReleasedEntries(out _) is { } released)
+                    entries = _entries.Count == 0 ? released : [.. _entries, .. released];
                 else
                     readiness = readiness with { Status = "Unknown", Reason = "released_entries_unavailable" };
             }
@@ -544,6 +548,14 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                 var dropped = false;
                 while (!ct.IsCancellationRequested)
                 {
+                    // CARD-2745: the released entries come back before anything is appended after them.
+                    bool restored;
+                    lock (_gate) restored = RestoreReleasedEntries();
+                    if (!restored)
+                    {
+                        await Task.Delay(_boundPollDelay, _time, ct);
+                        continue;
+                    }
                     if (TerminalObservation.BeforePoll is { } beforePoll)
                         await beforePoll(ct);
                     await TerminalObservation.ReadGate.WaitAsync(ct);
@@ -643,8 +655,6 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                     }
                     await sleep.WaitAsync(ct);
                     _lastBoundChangeUtc = UtcNow;
-                    // Before anything is appended: whatever woke the loop, the released entries come first.
-                    lock (_gate) RestoreReleasedEntries();
                 }
 
                 if (!dropped)
@@ -730,31 +740,55 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         return wake;
     }
 
-    // Caller must hold _gate. Puts the released entries back for the woken loop to append to.
-    private void RestoreReleasedEntries()
+    // Caller must hold _gate. Puts the released entries back for the woken loop to append to. False
+    // while a passing IO fault keeps them unreadable: they stay released and the next poll tries again.
+    private bool RestoreReleasedEntries()
     {
         if (_releasedHash is null)
-            return;
-        var released = ReadReleasedEntries();
+            return true;
+        var released = ReleasedEntries(out var lost);
+        if (released is null && !lost)
+            return false;
         _releasedHash = null;
+        _releasedRead = null;
         if (released is null)
         {
             _entriesLost = true;
             _logger.LogWarning("Session {SessionId}: transcript {Path} changed or went away while its entries were "
                 + "released; they cannot be read again", _sessionId, BoundTranscriptPath);
-            return;
+            return true;
         }
         _entries.AddRange(released);
+        return true;
+    }
+
+    // Caller must hold _gate. The released entries, parsed again at most once per ReleasedReadHold, so
+    // a page walk or readers at once share one parse and nobody keeps it for long.
+    private List<RunnerTranscriptEvent>? ReleasedEntries(out bool lost)
+    {
+        lost = false;
+        if (_releasedRead is { } shared)
+            return shared;
+        if (ReadReleasedEntries(out lost) is not { } read)
+            return null;
+        _releasedRead = read;
+        _releasedReadDrop ??= _time.CreateTimer(_ => { lock (_gate) _releasedRead = null; },
+            null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _releasedReadDrop.Change(ReleasedReadHold, Timeout.InfiniteTimeSpan);
+        return read;
     }
 
     /// <summary>
     /// CARD-2745. Caller must hold _gate. Parses the released entries again from the first
     /// <see cref="_parsedThrough"/> bytes of the bound file, split and numbered as
     /// <see cref="ProcessPending"/> and <see cref="EmitLine"/> did. Null unless those bytes hash to what
-    /// the loop read, so a read never shows other entries under these numbers.
+    /// the loop read, so a read never shows other entries under these numbers. <paramref name="lost"/>
+    /// says the file proved them gone: it is missing, shorter, or hashes differently. Any other IO
+    /// fault returns null with <paramref name="lost"/> false.
     /// </summary>
-    private List<RunnerTranscriptEvent>? ReadReleasedEntries()
+    private List<RunnerTranscriptEvent>? ReadReleasedEntries(out bool lost)
     {
+        lost = true;
         if (BoundTranscriptPath is not { } path || _releasedHash is null)
             return null;
         Interlocked.Increment(ref _releasedParses);
@@ -795,8 +829,14 @@ internal sealed class TranscriptTailer : ITranscriptTailer
             }
             return hash.GetCurrentHash().AsSpan().SequenceEqual(_releasedHash) ? entries : null;
         }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _logger.LogDebug(ex, "Session {SessionId}: released transcript entries unreadable for now", _sessionId);
+            lost = false;
             return null;
         }
     }
@@ -1774,5 +1814,6 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         _claims?.ReleaseAll(_sessionId);
         _cts.Dispose();
         _fileHash.Dispose();
+        _releasedReadDrop?.Dispose();
     }
 }
