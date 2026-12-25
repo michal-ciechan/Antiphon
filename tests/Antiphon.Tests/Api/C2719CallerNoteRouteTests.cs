@@ -10,6 +10,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
 
@@ -41,7 +42,7 @@ public sealed class C2719CallerNoteRouteTests
         row.LastWithholdReason.ShouldBe(DialogDeliveryAdmission.AdoptedSession);
         (await OwedAsync(rig, taskId)).ShouldBeTrue();
         var (token, foreignToken, capabilityToken) = await TokensAsync(rig);
-        await using var app = await DelegateWatchDeliveryTests.StartApiAsync(rig);
+        await using var app = await StartApiAsync(rig);
         using var http = app.GetTestClient();
 
         // A capability names no session, so it has no held notes to read or acknowledge.
@@ -92,7 +93,7 @@ public sealed class C2719CallerNoteRouteTests
     {
         await using var rig = await C544DeliveryRig.CreateAsync(busy: false, postEvidenceSettleMs: 0);
         var (token, _, capabilityToken) = await TokensAsync(rig);
-        await using var app = await DelegateWatchDeliveryTests.StartApiAsync(rig);
+        await using var app = await StartApiAsync(rig);
         using var http = app.GetTestClient();
 
         rig.Caller.DialogAdopted = true;
@@ -113,6 +114,11 @@ public sealed class C2719CallerNoteRouteTests
             created.TryGetProperty("callerNotesWithheld", out var value) && value.ValueKind != JsonValueKind.Null
                 ? value.GetString() : null;
     }
+
+    // The routes use the rig's own queue singleton, as production has one: its session locks and
+    // the caller's runtime registration (the adopted dialog) are the ones the flush uses.
+    private static Task<Microsoft.AspNetCore.Builder.WebApplication> StartApiAsync(C544DeliveryRig rig) =>
+        DelegateWatchDeliveryTests.StartApiAsync(rig, services => services.AddSingleton(rig.Queue));
 
     private static async Task<(string Caller, string Foreign, string Capability)> TokensAsync(C544DeliveryRig rig)
     {
