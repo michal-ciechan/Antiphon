@@ -31,7 +31,7 @@ public sealed class ImpactHistory : IDisposable
             """);
         Repo.Put("tests/impacted-classes.json", """
             {"schema":1,"kinds":[
-              {"id":"hit","globs":["change.txt","windows-restart.txt"],"classes":["HTests"]},
+              {"id":"hit","globs":["change.txt","windows-restart.txt"],"classes":["HTests","PhantomTests","TimingProbeTests"]},
               {"id":"first","globs":["direct.txt","windows-direct.txt"],"classes":["KTests"]},
               {"id":"excluded","globs":["windows-direct.txt","windows-restart.txt"],"classes":["C1981LeaseTempDriverTests","Card0168InteractiveProbeTests"]}]}
             """);
@@ -39,6 +39,11 @@ public sealed class ImpactHistory : IDisposable
             {"schema":1,"edges":[],"cappedPaths":[],"allowlist":["Directory.Build.props"]}
             """);
         Repo.Put("tests/Antiphon.Tests/Cases.cs", "public class HTests {}\npublic class KTests {}\npublic class Card0168InteractiveProbeTests {}\n");
+        // The selector reads declarations by line: it takes a class out of fixture text, and books a class of a project
+        // its catalog does not list under tests/Antiphon.Tests. Both are in every real selection.
+        Repo.Put("tests/Antiphon.Tests/Fixtures.cs", "public static class Fixtures { public const string Source = \"\"\"\n    public class PhantomTests { }\n    \"\"\"; }\n");
+        Repo.Put("tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj", "<Project />");
+        Repo.Put("tests/Antiphon.TestTiming.Probe/TimingProbeTests.cs", "public class TimingProbeTests { [Test] public void Runs() { } }\n");
         Repo.Put("tests/Antiphon.Tests.Checkpoints.Contracts/Driver.cs", "public class C1981LeaseTempDriverTests {}\n");
         foreach (var name in new[] { "Reset", "Rehome" })
         {
@@ -81,7 +86,7 @@ public sealed class ImpactHistory : IDisposable
 [ClassDataSource<ImpactHistory>(Shared = SharedType.PerClass)]
 public sealed class C2607ImpactReleaseTests(ImpactHistory history)
 {
-    private const string Line = "rc/2026-12-17.2", Run = "repair01-c", Source = "stopped1-b";
+    private const string Line = "rc/2026-12-17.2", Run = "repair01-c", Source = "stopped1";
     private const string Tag = "v1.20261218.0-rc.1", Final = "v1.20261218.0";
     private const string Repository = ReleaseGateFixture.DefaultRepository;
     private const string Now = "2026-12-18T10:00:00Z";
@@ -571,6 +576,10 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             oldSha = history.B, newSha = history.C, sourceRunId = Source, classes = empty, filters = empty, owed = empty, restart = new { run, skip } }, json));
         File.ReadAllBytes(w.Carry).ShouldBe(JsonSerializer.SerializeToUtf8Bytes(new { format = "antiphon-qualification-restart-carry-v1",
             sha = history.C, sourceRunId = Source, chunks = skip }, json));
+        var twin = Path.Combine(w.Night.Logs, "2026-12-18-0801-" + Source);
+        Write(Path.Combine(twin, "summary.json"), new { runId = Source });
+        w.Refuse("impact-log-ambiguous", "two-run-directories");
+        Directory.Delete(twin, true);
         w.Reject(Path.Combine(w.OldLog, "owner.json"), d => d["note"] = "altered", "impact-source-evidence", "changed-seed-evidence");
         Replace(Path.Combine(w.OldLog, "antiphon-K.trx"), "Passed", "Failed", () => w.Refuse("impact-origin-verdict", "origin-failed"));
         w.Reject(Path.Combine(w.OldLog, "summary.json"), d => d["suites"]!.AsArray().Single(r => r!["chunk"]!.ToString() == "K")!["result"] = "fail", "impact-result-failed", "fabricated-pass");
@@ -1035,6 +1044,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             {
                 var path = Path.Combine(OldLog, "summary.json");
                 var owner = Doc(path);
+                File.Delete(Path.Combine(timing, "summary.json")); // a stopped run never wrote it
                 var scope = new TestPhasePublicationScope { QualificationTimingRoot = timing };
                 var writer = TestPhasePublication.Open(OldLog, timing, Source, "1", "", h.B, "", false, false, scope);
                 writer.Refused.ShouldBeFalse(writer.Reason);
@@ -1116,6 +1126,9 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
 
         private static object ReadJsonObject(JsonObject value) => NightlyJson.ParseText(value.ToJsonString(), 1024, true)!;
 
+        // XML cannot hold a control character or a lone surrogate: the platform's TRX writer spells each as \uXXXX.
+        private const string RawA = "Run(A\u0007\ud83e\udd16)", TrxA = @"Run(A\u0007\ud83e\udd16)";
+
         private static string TrxRow(string id, string display, string outcome) =>
             $"<UnitTestResult executionId=\"{Guid.NewGuid()}\" testId=\"{id}\" testName=\"{display}\" outcome=\"{outcome}\">" +
             (outcome == "NotExecuted" ? "<Output><DebugTrace>Skipped: Linux only.</DebugTrace></Output>" : "") + "</UnitTestResult>";
@@ -1190,7 +1203,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     if (process) continue;
                     var terminal = new List<object>();
                     void Terminal(string uid, string method, string state) => terminal.Add(new { uid, method, state, @namespace = ns, type,
-                        displayName = parameter && method == "Run" ? uid == "K" ? "Run(A)" : "Run(B)" : method });
+                        displayName = parameter && method == "Run" ? uid == "K" ? RawA : "Run(B)" : method });
                     Terminal(name, "Run", fail ? "Failed" : "Passed");
                     if (parameter) Terminal("K-B", "Run", "Passed");
                     if (skip) Terminal(name + "L", "Linux", "Skipped");
@@ -1199,12 +1212,12 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     if (parameter && !old && !invariant)
                     {
                         string Record(string uid, string argument) => NightlyDiagnosticCases.D13StateRecord(uid, type, "Run", "Passed", "")
-                            .Replace("Namespace = Probe", "Namespace = Cases").Replace("DisplayName = Run,", $"DisplayName = Run({argument}),");
-                        File.WriteAllText(diag, NightlyDiagnosticCases.StateText(Record("K-B", "B"), Record("K", "A")));
+                            .Replace("Namespace = Probe", "Namespace = Cases").Replace("DisplayName = Run,", $"DisplayName = {argument},");
+                        File.WriteAllText(diag, NightlyDiagnosticCases.StateText(Record("K-B", "Run(B)"), Record("K", RawA)));
                     }
                     File.SetLastWriteTimeUtc(diag, NightTime);
                     Trx(stem + ".trx", Definition(name, cls, "Run") + (parameter ? Definition("second", cls, "Run") : "") + (skip ? Definition(name + "L", cls, "Linux") : ""),
-                        TrxRow(name, parameter ? "Run(A)" : "Run", fail ? "Failed" : "Passed") +
+                        TrxRow(name, parameter ? TrxA : "Run", fail ? "Failed" : "Passed") +
                         (parameter ? TrxRow("second", substituteBeforeExport ? "Run(A)" : "Run(B)", "Passed") : "") +
                         (skip ? TrxRow(name + "L", "Linux", "NotExecuted") : ""), fail ? 0 : parameter ? 2 : 1, fail ? 1 : 0, skip ? 1 : 0);
                 }
@@ -1252,6 +1265,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 }
             if (!old) SummaryChange?.Invoke(summary);
             Write(Path.Combine(log, "summary.json"), summary);
+            Write(Path.Combine(timing, "summary.json"), new { runId = run }); // the phase summary of every completed run
         }
 
         internal void StagePacks()
