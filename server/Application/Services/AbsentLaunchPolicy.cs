@@ -24,7 +24,7 @@ internal static class AbsentLaunchPolicy
         "WithholdCount FirstWithheldAt LastWithheldAt LastWithholdReason " +
         "RulesRefreshKey RulesReceiptJson RulesDeadlineAt RulesAcknowledgedAt RulesFailure " +
         "RulesPromptSequence RulesTurnEndSequence RulesCoveredByMessageId RulesChainId " +
-        "RulesFollowOnCount RulesBoundarySequence SourceChannelInboundId ChannelOutboundDeliveryId " +
+        "RulesFollowOnCount RulesBoundarySequence ResumesPromptSequence SourceChannelInboundId ChannelOutboundDeliveryId " +
         "ChannelReplyDiscoveryClosedAt ChannelReplySettledAt CapacityRecoveryActionKey CapacityWaitId " +
         "ReviewThreadId ReviewReplyConsumedAt RuntimeActionKey DirectReplyPromptSequence " +
         "DirectReplyThroughSequence DirectReplyPendingThroughSequence DirectReplyProvider " +
@@ -62,7 +62,7 @@ internal static class AbsentLaunchPolicy
             PinRequestedLocationGeneration: null, RulesRefreshKey: null, RulesReceiptJson: null,
             RulesDeadlineAt: null, RulesAcknowledgedAt: null, RulesFailure: null,
             RulesPromptSequence: null, RulesTurnEndSequence: null, RulesCoveredByMessageId: null,
-            RulesChainId: null, RulesFollowOnCount: 0, RulesBoundarySequence: null,
+            RulesChainId: null, RulesFollowOnCount: 0, RulesBoundarySequence: null, ResumesPromptSequence: null,
             SourceChannelInboundId: null, ChannelOutboundDeliveryId: null,
             ChannelReplyDiscoveryClosedAt: null, ChannelReplySettledAt: null,
             ReviewThreadId: null, ReviewReplyConsumedAt: null, RuntimeActionKey: null,
