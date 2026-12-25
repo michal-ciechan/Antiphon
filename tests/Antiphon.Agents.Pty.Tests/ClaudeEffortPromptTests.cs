@@ -290,4 +290,84 @@ public class ClaudeEffortPromptTests
             new("xhigh"), TimeSpan.FromMilliseconds(100), CancellationToken.None)).Cleared.ShouldBeFalse();
         writes.ShouldBeEmpty();
     }
+
+    // CARD-0453: Claude Code 2.1.327 serves the dialog copy per cohort ({model}/{from}/{to}
+    // substituted, optional title and labels, cancelFirst row order) and falls back to built-in
+    // copy. The dialog is recognised by its structure, not by one cohort's sentence.
+    [Test, Arguments("cancel-first"), Arguments("confirm-first")]
+    public void C0453_built_in_copy_is_an_effort_choice(string order)
+    {
+        var screen = EffortTestScreen.BuiltIn(order == "cancel-first").Screen;
+        ClaudeBlockingPromptDetector.Detect(screen)?.Kind.ShouldBe(ClaudeBlockingPromptKind.EffortChoice, screen);
+        ClaudeBlockingPromptDetector.Detect(screen)!.Title.ShouldContain("Switch your default effort to high?");
+        var menu = ClaudeEffortPrompt.Parse(screen);
+        menu.ShouldNotBeNull(screen);
+        menu.Current.ShouldBe("xhigh");
+        menu.Suggested.ShouldBe("high");
+        menu.Highlight.ShouldBe(order == "cancel-first" ? ClaudeEffortOption.Keep : ClaudeEffortOption.Switch);
+    }
+
+    [Test, Arguments("cancel-first", "xhigh"), Arguments("confirm-first", "xhigh"), Arguments("confirm-first", "absent"),
+     Arguments("cancel-first", "high")]
+    public async Task C0453_built_in_copy_is_answered_with_the_launch_effort(string order, string requested)
+    {
+        var fake = EffortTestScreen.BuiltIn(order == "cancel-first");
+        var result = await fake.ResolveAsync(requested == "absent" ? [] : ["--effort", requested]);
+        result.Cleared.ShouldBeTrue(fake.Evidence);
+        var expected = requested == "absent" ? "xhigh" : requested;
+        fake.AppliedEffort.ShouldBe(expected, fake.Evidence);
+        fake.AcceptedOption.ShouldBe(expected == "xhigh" ? 1 : 2);
+        fake.Writes.Count(w => w.Key == "\r").ShouldBe(1, fake.Evidence);
+        fake.TokenWrites.ShouldBe(0);
+    }
+
+    [Test, Arguments("model-default"), Arguments("auto-mode"), Arguments("browser"), Arguments("two-keeps"), Arguments("no-keep"),
+     Arguments("same-effort"), Arguments("third-option"), Arguments("title-other-effort"), Arguments("title-without-effort"),
+     Arguments("foreign-name")]
+    public async Task C0453_look_alike_dialogs_are_not_answered(string row)
+    {
+        var frame = EffortTestScreen.BuiltInCopy(cancelFirst: true);
+        const string options = "   > No, keep xhigh\n     Yes, use high effort by default";
+        var screen = row switch
+        {
+            "model-default" => frame.Replace("Switch your default effort to high?", "Switch your default model to Fable 5.1?")
+                .Replace(options, "   > No, keep Opus 5\n     Yes, use Fable 5.1 by default"),
+            "auto-mode" => frame.Replace("Switch your default effort to high?", "Make auto mode your default permission mode?")
+                .Replace(options, "   > No, keep default\n     Yes, set auto mode as my default permission mode"),
+            "browser" => frame.Replace("Switch your default effort to high?", "Use the Claude in Chrome extension?")
+                .Replace(options, "   > No, keep browser tools off\n     Yes, use my browser"),
+            "two-keeps" => frame.Replace(options, "   > No, keep xhigh\n     Yes, keep high effort"),
+            "no-keep" => frame.Replace(options, "   > Stay on xhigh\n     Yes, use high effort by default"),
+            "same-effort" => frame.Replace(options, "   > No, keep high\n     Yes, use high effort by default"),
+            "third-option" => frame.Replace(options, options + "\n     Yes, use medium effort by default"),
+            "title-other-effort" => frame.Replace("Switch your default effort to high?", "Switch your default effort to medium?"),
+            "title-without-effort" => frame.Replace("Switch your default effort to high?", "Change your defaults?"),
+            _ => frame.Replace("Yes, use high effort by default", "Yes, use Nimble 9 at high effort by default")
+        };
+        screen.ShouldNotBe(frame);
+        ClaudeEffortPrompt.Parse(screen).ShouldBeNull(screen);
+        ClaudeBlockingPromptDetector.Detect(screen)?.Kind.ShouldNotBe(ClaudeBlockingPromptKind.EffortChoice);
+        var writes = new List<string>();
+        var result = await ClaudeEffortPrompt.ResolveAsync(_ => Task.FromResult(screen),
+            (k, _) => { writes.Add(k); return Task.CompletedTask; }, new("xhigh"), TimeSpan.FromMilliseconds(100), CancellationToken.None);
+        result.Cleared.ShouldBeFalse();
+        result.Detail.ShouldContain("no complete effort dialog");
+        writes.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C0453_a_ghost_built_in_title_still_blocks_and_is_named()
+    {
+        var fake = EffortTestScreen.BuiltIn(cancelFirst: true);
+        fake.AfterWrite = (f, key) =>
+        {
+            if (key == "\r")
+                f.Override = "Fable 5.1 with xhigh effort · Claude Max\n────\n Switch your default effort to high?\n> \n────\n? for shortcuts";
+        };
+        var result = await fake.ResolveAsync(budgetMs: 2600);
+        result.Cleared.ShouldBeFalse(fake.Evidence);
+        fake.Writes.Select(w => w.Key).ShouldBe(["\r"], fake.Evidence);
+        result.Detail.ShouldContain("last=remnant:\"Switch your default effort to high?\"");
+        fake.TokenWrites.ShouldBe(0);
+    }
 }

@@ -79,6 +79,34 @@ public class ClaudeStartupReadinessTests
         finally { await cts.CancelAsync(); try { await task; } catch (OperationCanceledException) { } }
     }
 
+    [Test, Arguments(true), Arguments(false)]
+    public async Task C0453_built_in_effort_copy_clears_before_the_composer_probe(bool cancelFirst)
+    {
+        var fake = EffortTestScreen.BuiltIn(cancelFirst);
+        var result = await fake.ReadyAsync();
+        result.Outcome.ShouldBe(ClaudeReadinessOutcome.Ready, fake.Evidence);
+        fake.AppliedEffort.ShouldBe("xhigh", fake.Evidence);
+        fake.AcceptedOption.ShouldBe(1);
+        fake.Composer.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C0453_an_unknown_dialog_fails_closed_naming_its_first_rows_without_secrets()
+    {
+        const string secret = "sk-ant-oat01-Zq9Xw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0";
+        var screen = EffortTestScreen.BuiltInCopy(cancelFirst: true)
+            .Replace("Switch your default effort to high?", "Change your defaults?")
+            .Replace("task. You can change this any time with /effort.", "task. Token " + secret);
+        var fake = new EffortTestScreen { Override = screen };
+        var result = await fake.ReadyAsync(totalMs: 1500);
+        result.Outcome.ShouldBe(ClaudeReadinessOutcome.ProbeFailed, fake.Evidence);
+        fake.Writes.Select(w => w.Key).ShouldNotContain("\r", fake.Evidence);
+        fake.Writes.Select(w => w.Key).Intersect(ClaudeTrustDialogKeys.HighlightNextCandidates).ShouldBeEmpty(fake.Evidence);
+        foreach (var row in new[] { "Claude Code v2.1.263", "Change your defaults?", "> No, keep xhigh", "Yes, use high effort by default", "<redacted " })
+            result.Detail.ShouldContain(row, Case.Sensitive, result.Detail);
+        result.Detail.ShouldNotContain("Zq9Xw8Vu7Ts6", Case.Sensitive, result.Detail);
+    }
+
     [Test]
     public async Task A_contradictory_resulting_effort_fails_readiness()
     {
