@@ -1570,6 +1570,7 @@ public sealed partial class SessionRunnerRuntime
 
         internal void OutputForTest(long sequence, string chunk = "fixture output") => HandleOutput(sequence, chunk);
         internal void ExitForTest(ExitedMessage exited) => HandleExited(exited);
+        internal void PaneExitForTest(ChildExit exit) => HandlePaneChildExited(exit);
 
         // Controlled child I/O plus rendered bytes; no eligibility verdict is injected.
         internal void BindDialogChildForTest(ISessionChild child, DateTime generation, string screen, bool adopted = false)
