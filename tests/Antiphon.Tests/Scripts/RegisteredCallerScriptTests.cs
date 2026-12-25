@@ -53,7 +53,7 @@ public sealed class RegisteredCallerScriptTests
             _ => new(404, """{"detail":"Unexpected request"}""")
         });
         // The status-snapshot command (in-process since unit 7) keeps the registered label of the script it replaced.
-        var run = StatusSnapshotScriptTests.RunWith(Antiphon.Nightly.NightlyReport.HttpTransport(timeout: Antiphon.Nightly.StatusSnapshot.Deadline),
+        var run = StatusSnapshotRun.RunWith(Antiphon.Nightly.NightlyReport.HttpTransport(timeout: Antiphon.Nightly.StatusSnapshot.Deadline),
             stub.BaseUrl.TrimEnd('/'), repo.Path, "--project-id", ProjectId);
         AssertRegisteredCaller(stub, "status-snapshot.ps1");
         stub.Calls.ShouldContain(c => c.Path == "/api/agent-tasks/" + TaskId);

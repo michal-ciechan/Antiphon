@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -26,7 +27,7 @@ public sealed class OrchestratorInvestigationHookSuiteTests
     [Test]
     public async Task Hook_classifier_node_tests_pass()
     {
-        var hooks = Path.Combine(C1514Support.RepoRoot(), "scripts", "hooks");
+        var hooks = Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "hooks");
         foreach (var suite in Suites)
             File.Exists(Path.Combine(hooks, suite)).ShouldBeTrue("missing " + suite);
         var start = new ProcessStartInfo("node")

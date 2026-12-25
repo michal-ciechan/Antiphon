@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
@@ -958,7 +959,7 @@ public sealed class CapabilityScriptTests
             {
                 UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Root,
             };
-            start.ArgumentList.Add(NightlyRunWorld.StagedCli);
+            start.ArgumentList.Add(TestHelperOutput.PathOf("Antiphon.Scripts"));
             start.ArgumentList.Add("capability");
             foreach (var arg in args)
                 start.ArgumentList.Add(arg);

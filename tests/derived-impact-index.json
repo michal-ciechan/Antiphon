@@ -920,7 +920,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 455,
+      "classes": 456,
       "reason": "allowlist"
     },
     {
@@ -28066,9 +28066,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 146,
+      "classes": 147,
       "reason": "cap",
-      "owed": 121,
+      "owed": 122,
       "first": [
         "RunnerLinuxCompilerPolicyTests",
         "ScheduleCardActionTests",
@@ -28137,6 +28137,7 @@
         "NightlyProbeSupervisorTests",
         "OrchestratorBundleOwnershipTests",
         "OrchestratorInstructionsGuidanceTests",
+        "OrchestratorInvestigationHookSuiteTests",
         "OsWitnessCheckInvariantTests",
         "PackageVersionPinContractTests",
         "PlanCheckpointClassSelectionGuardTests",
@@ -28281,11 +28282,10 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
-      "classes": 30,
+      "classes": 29,
       "reason": "cap",
-      "owed": 5,
+      "owed": 4,
       "first": [
-        "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
@@ -28293,7 +28293,6 @@
       ],
       "owedClasses": [
         "C1677TempFamilyRegistryTests",
-        "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests"
@@ -29564,24 +29563,25 @@
     },
     {
       "path": "tests/Shared/TestHelperOutput.cs",
-      "classes": 60,
+      "classes": 61,
       "reason": "cap",
-      "owed": 35,
+      "owed": 36,
       "first": [
+        "DelegationBriefCeilingPtyTests",
         "DerivedImpactIndexTests",
         "DesktopSlotProvisionTests",
         "FakeGrokContractTests",
         "FakeVsRealClipParityTests",
         "FileUseCaptureTests",
         "GrokDelegateDispatchTests",
-        "GrokSignInRuntimeTests",
-        "LandGraphCanaryToleranceTests"
+        "GrokSignInRuntimeTests"
       ],
       "owedClasses": [
         "Card1277PtyHostFixtureTests",
         "CheckpointRepeatHostTests",
         "CheckpointTempLifecycleTests",
         "CheckpointTerminalReceiptTests",
+        "DelegationBriefCeilingPtyTests",
         "DerivedImpactIndexTests",
         "DesktopSlotProvisionTests",
         "DetachedLauncherTests",
@@ -65451,6 +65451,28 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/BoardCommandRun.cs",
+      "classes": [
+        "CapabilityScriptTests",
+        "CheckpointTaskScriptTests",
+        "CommitOnSettleScriptTests",
+        "ComplexityChainScriptTests",
+        "DispatchConcurrencyScriptTests",
+        "DistillerCommandTests",
+        "GithubSyncScriptTests",
+        "MigrateStagePinsScriptTests",
+        "ModelAvailabilityScriptTests",
+        "OrchestratorWorkspaceCommandTests",
+        "PipelineDefinitionScriptTests",
+        "ProjectCommandTests",
+        "ProjectScriptWorkspaceTests",
+        "RegisteredCallerScriptTests",
+        "RoutingPinScriptTests",
+        "ScheduleCommandTests",
+        "SpecialistRoutingScriptTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C1008ComposeSeed.cs",
       "classes": [
         "RollingProductionMountInvariantTests"
@@ -65547,12 +65569,36 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/CardCommandRun.cs",
+      "classes": [
+        "AsksCommandTests",
+        "CardCloseDeploymentPromptScriptTests",
+        "CardCommandTests",
+        "CardDiagnoseScriptTests",
+        "CardFilePrivacyScriptTests",
+        "CardGrillCommandTests",
+        "CardListSearchScriptTests",
+        "CardRelationshipScriptTests",
+        "DistillerCommandTests",
+        "RegisteredCallerScriptTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/CodexImageWorld.cs",
       "classes": [
         "CodexRunnerImageContractTests",
         "GrokRunnerImageContractTests",
         "JqRunnerImageContractTests",
         "VerifyCodexImageCommandTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/DelegateCommandRun.cs",
+      "classes": [
+        "DelegateCommandTests",
+        "DelegateInboxCommandTests",
+        "DelegateScriptInterruptSwitchTests",
+        "DelegateScriptRunnerSwitchTests"
       ]
     },
     {
@@ -65828,6 +65874,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/ScriptedApi.cs",
+      "classes": [
+        "ComplexityChainScriptTests",
+        "MigrateStagePinsScriptTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Server2RollingWorld.cs",
       "classes": [
         "DeployServer2ApiDefaultTests",
@@ -65845,6 +65898,13 @@
         "Server2ProductionServerContractTests",
         "Server2ServerDeployTests",
         "Server2StagingDeployTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/StatusSnapshotRun.cs",
+      "classes": [
+        "RegisteredCallerScriptTests",
+        "StatusSnapshotScriptTests"
       ]
     },
     {
@@ -65873,9 +65933,31 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/DelegateCreateStubApi.cs",
+      "classes": [
+        "C2526ReviewSubjectTests",
+        "CommitOnSettleScriptTests",
+        "DelegatePlatformScriptTests",
+        "DelegateScriptRepairSourceTests",
+        "DelegateScriptStartRefTests",
+        "DelegateScriptVerificationRoundTests",
+        "DelegateScriptWorkspaceDefaultTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/HostReachRules.cs",
       "classes": [
         "DesktopIsolationTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/LandApiStub.cs",
+      "classes": [
+        "AgentTaskLandContractEndpointTests",
+        "DelegateScriptAdoptTests",
+        "DelegateScriptLandApprovalTests",
+        "DelegateScriptLandCompatibilityTests",
+        "DelegateScriptLandStatusTests"
       ]
     },
     {
@@ -70016,28 +70098,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/BoardCommandRun.cs",
-      "classes": [
-        "CapabilityScriptTests",
-        "CheckpointTaskScriptTests",
-        "CommitOnSettleScriptTests",
-        "ComplexityChainScriptTests",
-        "DispatchConcurrencyScriptTests",
-        "DistillerCommandTests",
-        "GithubSyncScriptTests",
-        "MigrateStagePinsScriptTests",
-        "ModelAvailabilityScriptTests",
-        "OrchestratorWorkspaceCommandTests",
-        "PipelineDefinitionScriptTests",
-        "ProjectCommandTests",
-        "ProjectScriptWorkspaceTests",
-        "RegisteredCallerScriptTests",
-        "RoutingPinScriptTests",
-        "ScheduleCommandTests",
-        "SpecialistRoutingScriptTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/BuildSlotScriptTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
@@ -70085,21 +70145,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/CardCommandRun.cs",
-      "classes": [
-        "AsksCommandTests",
-        "CardCloseDeploymentPromptScriptTests",
-        "CardCommandTests",
-        "CardDiagnoseScriptTests",
-        "CardFilePrivacyScriptTests",
-        "CardGrillCommandTests",
-        "CardListSearchScriptTests",
-        "CardRelationshipScriptTests",
-        "DistillerCommandTests",
-        "RegisteredCallerScriptTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/CardListSearchScriptTests.cs",
       "classes": [
         "CardRelationshipScriptTests",
@@ -70116,15 +70161,6 @@
       "path": "tests/Antiphon.Tests/Scripts/ComposeFixtureRoot.cs",
       "classes": [
         "RunnerLinuxCompilerPolicyTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/DelegateCommandRun.cs",
-      "classes": [
-        "DelegateCommandTests",
-        "DelegateInboxCommandTests",
-        "DelegateScriptInterruptSwitchTests",
-        "DelegateScriptRunnerSwitchTests"
       ]
     },
     {
@@ -70352,7 +70388,6 @@
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyRunWorld.cs",
       "classes": [
         "C2607ImpactReleaseTests",
-        "CapabilityScriptTests",
         "NightlyPrerequisiteTests",
         "NightlyRunParityTests",
         "NightlyRunTests",
@@ -70732,13 +70767,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/ScriptedApi.cs",
-      "classes": [
-        "ComplexityChainScriptTests",
-        "MigrateStagePinsScriptTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/Server2PostgresComposeTests.cs",
       "classes": [
         "Server2PostgresComposeInvariantTests"
@@ -70756,12 +70784,6 @@
         "Server2PostgresComposeInvariantTests",
         "Server2PostgresComposeTests",
         "Server2PostgresDeployTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/StatusSnapshotScriptTests.cs",
-      "classes": [
-        "RegisteredCallerScriptTests"
       ]
     },
     {
@@ -70932,6 +70954,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
       "classes": [
+        "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
         "C2622OutputWriterTests",
         "C2639DesktopDiskFloorTests",
@@ -70940,7 +70963,6 @@
         "NativeLinuxPolicyExecutionTests",
         "NightlyPolicyTests",
         "NightlyRunTests",
-        "OrchestratorInvestigationHookSuiteTests",
         "RcFullTimingContractTests",
         "RcFullWatchdogHarnessTests",
         "RcFullWatchdogTests",
@@ -71219,18 +71241,6 @@
         "AgentTaskDecisionQuestionIntegrationTests",
         "AgentTaskInternalDecisionLifecycleTests",
         "C0824RefOnlyConsumerTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/DelegateCreateStubApi.cs",
-      "classes": [
-        "C2526ReviewSubjectTests",
-        "CommitOnSettleScriptTests",
-        "DelegatePlatformScriptTests",
-        "DelegateScriptRepairSourceTests",
-        "DelegateScriptStartRefTests",
-        "DelegateScriptVerificationRoundTests",
-        "DelegateScriptWorkspaceDefaultTests"
       ]
     },
     {
@@ -71532,16 +71542,6 @@
         "RcManifestJournalTests",
         "TestPhaseSummaryTests",
         "TestPhaseSupervisorTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/LandApiStub.cs",
-      "classes": [
-        "AgentTaskLandContractEndpointTests",
-        "DelegateScriptAdoptTests",
-        "DelegateScriptLandApprovalTests",
-        "DelegateScriptLandCompatibilityTests",
-        "DelegateScriptLandStatusTests"
       ]
     },
     {
@@ -73173,6 +73173,7 @@
         "BuildSlotScriptTests",
         "C1022TypedInputTests",
         "CallerWakeTests",
+        "CapabilityScriptTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundIsolatedTests",
         "ChannelOutboundProbeModelTests",
@@ -73183,7 +73184,6 @@
         "ClaudeVerifiedDeliveryTests",
         "CodexContractTests",
         "CodexProviderEndpointProjectionTests",
-        "DelegationBriefCeilingPtyTests",
         "FakeClaudeContractTests",
         "GrokDelegateEndToEndTests",
         "HerdrAlwaysOnChannelParityTests",

@@ -111,15 +111,7 @@ public sealed class StatusSnapshotScriptTests
     }
 
     internal static (int ExitCode, string Stdout) Run(Stub stub, string repository, params string[] args) =>
-        RunWith(stub.Transport, stub.BaseUrl, repository, args);
-
-    internal static (int ExitCode, string Stdout) RunWith(NightlyReportHttp http, string api, string repository, params string[] args)
-    {
-        var output = new StringWriter();
-        var options = StatusSnapshotOptions.Parse(new[] { "--repository", repository, "--runner", "fixture-runner" }.Concat(args).ToArray(), api, "synthetic-task-token", null);
-        var exit = StatusSnapshot.Run(options, NightlyHost.Production(output, output), new System.IO.Abstractions.FileSystem(), http, StatusSnapshot.ReadGit, operatorStatus: false);
-        return (exit, output.ToString());
-    }
+        StatusSnapshotRun.RunWith(stub.Transport, stub.BaseUrl, repository, args);
 
     private static string[] Files(params string[] roots) => roots.SelectMany(root =>
         Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)).Order()
