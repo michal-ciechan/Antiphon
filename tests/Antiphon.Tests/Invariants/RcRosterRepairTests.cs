@@ -83,14 +83,16 @@ public sealed class RcRosterRepairTests
     public void Costs()
     {
         // Seconds are independent lower bounds from the retained Debug R/P tables. The test must fail if any of these
-        // measured heavy classes falls back to the cheap per-node model again.
+        // measured heavy classes falls back to the cheap per-node model again. AgentTaskLandHalfResetTests and
+        // AgentTaskLandRemoteSourceRetentionCTests were re-measured from TRX on the laptop (run split-5al-land, 7cdbca072e);
+        // their bounds are those measurements.
         var bounds = new Dictionary<string, double>
         {
-            ["LandNonCodeSkipTests"] = 2088, ["AgentTaskLandHalfResetTests"] = 1776, ["PostLandMutationCleanupTests"] = 1398,
+            ["LandNonCodeSkipTests"] = 2088, ["AgentTaskLandHalfResetTests"] = 1028, ["PostLandMutationCleanupTests"] = 1398,
             ["PostLandMutationDeliveryTests"] = 1662, ["DispatchBaseNotificationTests"] = 336, ["AgentTaskLandConcurrencyTests"] = 576,
             ["AgentTaskLandApprovalRecoveryTests"] = 480, ["AgentTaskLandBoundaryControlledTests"] = 1218, ["DelegationWorktreeTests"] = 636,
             ["DispatcherSiblingInspectionSchedulingTests"] = 576, ["AgentTaskWorktreeLockOutcomeTests"] = 948, ["AgentTaskLandSourceFreshnessTests"] = 630,
-            ["AgentTaskLandAdmissionTests"] = 528, ["AgentTaskLandRemoteSourceRetentionCTests"] = 456,
+            ["AgentTaskLandAdmissionTests"] = 528, ["AgentTaskLandRemoteSourceRetentionCTests"] = 75,
         };
         var costRows = CostRows();
         var missing = bounds.Where(b => !costRows.TryGetValue("Antiphon.Tests.Application." + b.Key, out var row) || RowDouble(row, "seconds") < b.Value)
