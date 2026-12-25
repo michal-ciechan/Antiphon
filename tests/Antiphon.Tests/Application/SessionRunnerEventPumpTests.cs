@@ -117,7 +117,7 @@ public class SessionRunnerEventPumpTests
             }
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             if (!reconnect) { runner.Produce(b); runner.Produce(bText); runner.Produce(bEnd); }
-            try { await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            try { await ShortPoll.UntilAsync(async () =>
             {
                 await using var db = h.CreateObserverContext();
                 var rows = await db.TranscriptEntries.Where(e => e.AgentSessionId == second)
@@ -133,12 +133,12 @@ public class SessionRunnerEventPumpTests
         finally
         {
             release.TrySetResult();
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var db = h.CreateObserverContext();
                 return await db.TranscriptEntries.AnyAsync(e => e.Uuid == bEnd.Uuid);
             });
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var db = h.CreateObserverContext();
                 return await db.AgentTasks.AnyAsync(t => t.Id == taskId && t.Result != null);
@@ -325,7 +325,7 @@ public class SessionRunnerEventPumpTests
             h.Adapter.Inputs.Count(i => i.Contains(body, StringComparison.Ordinal)).ShouldBe(1);
             h.Adapter.Inputs.ShouldContain("\u001b[200~" + body + "\u001b[201~");
             read.Release.TrySetResult();
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var db = h.CreateObserverContext();
                 return await db.SessionQueuedMessages.AnyAsync(m => m.Id == queueId

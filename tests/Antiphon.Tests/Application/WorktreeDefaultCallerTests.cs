@@ -155,7 +155,7 @@ public sealed class WorktreeDefaultCallerTests
             try
             {
                 AgentTask? task = null;
-                await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                await ShortPoll.UntilAsync(async () =>
                 {
                     await using var read = new AppDbContext(options);
                     task = await read.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.AgentId == seatId);

@@ -138,12 +138,12 @@ public partial class ChannelReplyDurabilityTests
     /// <summary>A channel agent (preamble, bound chat X) on the real launch chain, with X owed by an interrupted turn.</summary>
     private static async Task<(BridgeQueueHarness H, string ChatX, Guid XId)> C2694InterruptedChannelAgentAsync(bool alwaysOn)
     {
-        var h = await AgentSystemPromptLaunchTests.CreateHarnessAsync(alwaysOn, new BridgeQueueHarness.HarnessOptions
+        var h = await SystemPromptLaunchWorld.CreateHarnessAsync(alwaysOn, new BridgeQueueHarness.HarnessOptions
         {
             Outbound = new ChannelOutboundSettings { UnifiedRecoveryEnabled = true },
             Bridge = new ChannelBridgeSettings { Enabled = true, DebounceWindowMs = 0 },
         });
-        await AgentSystemPromptLaunchTests.SetPreambleAsync(h, "You are {agentName}. Channels: {channels}.");
+        await SystemPromptLaunchWorld.SetPreambleAsync(h, "You are {agentName}. Channels: {channels}.");
         var chatX = await h.BindChannelAsync();
         var xId = await h.SeedChannelCorrelationAsync(C2694Question, $"telegram:{chatX}");
         var seq = await h.CurrentTranscriptMaxSequenceAsync();
@@ -170,7 +170,7 @@ public partial class ChannelReplyDurabilityTests
             await db.AgentSessions.Where(s => s.Id == h.SessionId)
                 .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
         await h.Runtime.DisposeSessionAsync(h.SessionId);
-        var factory = AgentSystemPromptLaunchTests.Factory(h);
+        var factory = SystemPromptLaunchWorld.Factory(h);
         var before = factory.Created.Count;
         factory.ConfigureNext.Enqueue(a =>
         {
@@ -208,7 +208,7 @@ public partial class ChannelReplyDurabilityTests
             };
         });
 
-        await AgentSystemPromptLaunchTests.StartAsync(h, fresh: false, remoteControl: remoteControl);
+        await SystemPromptLaunchWorld.StartAsync(h, fresh: false, remoteControl: remoteControl);
         for (var i = 0; i < 4; i++)
             await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
         await C0374DrainAsync(h);

@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
-using static Antiphon.Tests.Application.AgentSystemPromptLaunchTests;
+using static Antiphon.Tests.Application.SystemPromptLaunchWorld;
 
 namespace Antiphon.Tests.Application;
 

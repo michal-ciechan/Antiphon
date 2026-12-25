@@ -422,7 +422,7 @@ public class SpecialistExecutionIdentityTests
                 : runner.RunAsync(spec, "restart facts", "line one\nline two", TimeSpan.FromMinutes(5), 3,
                     _ => System.Threading.Tasks.Task.FromResult<Agent?>(seat), stop.Token);
             AgentTask? task = null;
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var read = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
                 task = await read.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.AgentId == seat.Id);
@@ -653,7 +653,7 @@ public class SpecialistExecutionIdentityTests
         try
         {
             AgentTask? task = null;
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var read = new AppDbContext(options);
                 task = await read.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.AgentId == seat.Id);
@@ -768,7 +768,7 @@ public class SpecialistExecutionIdentityTests
         try
         {
             AgentTask? task = null;
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var read = new AppDbContext(options);
                 task = await read.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.AgentId == seat.Id);

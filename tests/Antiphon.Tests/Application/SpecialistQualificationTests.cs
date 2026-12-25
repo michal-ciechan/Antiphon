@@ -262,7 +262,7 @@ public class SpecialistQualificationTests
             var requestService = requestScope.ServiceProvider.GetRequiredService<SpecialistRequestService>();
             using var caller = new CancellationTokenSource();
             var pending = requestService.RunCheckAsync(checkedTask, 1, $"Changed {nonce}.cs; seven focused tests passed; integration pending.", caller.Token);
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var scope = h.Provider.CreateAsyncScope();
                 return await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentTasks.CountAsync(t => t.Role == AgentTaskRole.Check) == qualificationTurns + 1;
@@ -289,7 +289,7 @@ public class SpecialistQualificationTests
                 checkedTask.CheckCount = 2;
                 await db.AgentTasks.Where(t => t.Id == checkedTask.Id).ExecuteUpdateAsync(u => u.SetProperty(t => t.CheckCount, 2));
                 var recovery = requestService.RunCheckAsync(checkedTask, 2, $"{nonce}: seven focused passes; integration pending.", caller.Token);
-                await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                await ShortPoll.UntilAsync(async () =>
                 {
                     await using var next = h.Provider.CreateAsyncScope();
                     return await next.ServiceProvider.GetRequiredService<AppDbContext>().AgentTasks.AnyAsync(t => t.Status == AgentTaskStatus.Queued);
@@ -330,7 +330,7 @@ public class SpecialistQualificationTests
             await h.Provider.GetRequiredService<AgentTaskReplyService>().OnTurnEndAsync(h.SessionId, CancellationToken.None);
             if (alternateSession is Guid nextSession)
             {
-                await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                await ShortPoll.UntilAsync(async () =>
                 {
                     await using var scope = h.Provider.CreateAsyncScope();
                     return await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentTasks.AnyAsync(t => t.Status == AgentTaskStatus.Queued);
