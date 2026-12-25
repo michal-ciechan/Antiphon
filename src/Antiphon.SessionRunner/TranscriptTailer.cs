@@ -147,6 +147,15 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     /// <summary>CARD-2738: the bound loop of an exited session is waiting to be woken instead of polling.</summary>
     internal bool IsAsleep { get { lock (_gate) return _wake is not null; } }
 
+    /// <summary>CARD-2745 test seams: how often released entries were parsed again from the file, and a
+    /// fault thrown inside that read.</summary>
+    internal int ReleasedParses => Volatile.Read(ref _releasedParses);
+    private int _releasedParses;
+    internal Action? ReleasedReadFault { get; set; }
+
+    /// <summary>CARD-2745: how long entries parsed again from the file stay shared by later reads.</summary>
+    internal TimeSpan ReleasedReadHold { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>CARD-2745 test seam: parsed entries this tailer holds in memory.</summary>
     internal int HeldEntries { get { lock (_gate) return _entries.Count; } }
 
@@ -748,10 +757,12 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     {
         if (BoundTranscriptPath is not { } path || _releasedHash is null)
             return null;
+        Interlocked.Increment(ref _releasedParses);
         var entries = new List<RunnerTranscriptEvent>((int)(_seq - _fileSeqBase));
         var seq = _fileSeqBase;
         try
         {
+            ReleasedReadFault?.Invoke();
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var buffer = new byte[64 * 1024];
