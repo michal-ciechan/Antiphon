@@ -30034,6 +30034,12 @@
       ]
     },
     {
+      "path": "scripts/regenerate-derived-impact-index/Program.cs",
+      "classes": [
+        "LandGeneratedArtifactTests"
+      ]
+    },
+    {
       "path": "scripts/release-cut.ps1",
       "classes": [
         "ChangeAwareReleaseTests",
@@ -70396,6 +70402,12 @@
       "path": "tools/Antiphon.LandGraphAudit/Program.cs",
       "classes": [
         "LandAuditToolResolverTests"
+      ]
+    },
+    {
+      "path": "tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs",
+      "classes": [
+        "LandGeneratedArtifactTests"
       ]
     },
     {
