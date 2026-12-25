@@ -232,7 +232,9 @@ internal sealed class RcImpactCredit
         }
         else
         {
+            // NightlyRunParts.RunDirectoryName. The sibling timing-<id> ends alike and holds the phase summary.
             var matches = Directory.GetDirectories(logs, "*-" + id.Substring(0, Math.Min(8, id.Length)))
+                .Where(d => Regex.IsMatch(Path.GetFileName(d), "^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}-" + Regex.Escape(id.Substring(0, Math.Min(8, id.Length))) + "$"))
                 .Where(d => File.Exists(Path.Combine(d, "summary.json")) || File.Exists(Path.Combine(d, "owner.json"))).ToArray();
             Require(matches.Length == 1, "impact-log-ambiguous");
             log = matches[0];
