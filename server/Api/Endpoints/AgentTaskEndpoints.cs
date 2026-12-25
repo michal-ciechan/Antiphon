@@ -60,6 +60,31 @@ public static class AgentTaskEndpoints
         tasks.MapGet("/current-assignment", ReadCurrentAssignmentAsync)
             .WithMetadata(new CurrentTaskAssignmentEndpoint(), new RepositoryReviewEndpoint());
 
+        // CARD-2719: a live session collects its OWN held notes, nothing typed. The session is the
+        // one the delegation token names; there is no session parameter, so no other queue is reachable.
+        tasks.MapPost("/caller-notes/collect", async (
+            CollectCallerNotesRequest? request, HttpContext http, AgentTaskService service,
+            SessionMessageQueueService queue, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var session = await CallerSessionAsync(http, service, ct);
+            return Results.Ok(await queue.CollectCallerNotesAsync(
+                session, request?.Limit ?? SessionMessageQueueService.CallerNotePageDefault, ct));
+        });
+
+        tasks.MapPost("/caller-notes/ack", async (
+            AcknowledgeCallerNotesRequest request, HttpContext http, AgentTaskService service,
+            SessionMessageQueueService queue, CancellationToken ct) =>
+        {
+            var session = await CallerSessionAsync(http, service, ct);
+            var ids = request.Ids ?? [];
+            if (ids.Count == 0 || ids.Count > SessionMessageQueueService.CallerNotePageMax)
+                throw new ValidationException("ids", $"Pass 1 to {SessionMessageQueueService.CallerNotePageMax} collected note ids.");
+            if (request.LeaseUntil is not DateTime lease)
+                throw new ValidationException("leaseUntil", "Pass the leaseUntil of the collected page these ids came from.");
+            return Results.Ok(await queue.AcknowledgeCallerNotesAsync(session, ids, lease.ToUniversalTime(), ct));
+        });
+
         // Exact caller input is private even though ordinary task status is publicly readable.
         tasks.MapGet("/{id:guid}/inputs/{eventId:guid}", async (
             Guid id, Guid eventId, HttpContext http, AgentTaskService tasksService,
@@ -78,6 +103,7 @@ public static class AgentTaskEndpoints
             CreateAgentTaskRequest request,
             HttpContext http,
             AgentTaskService service,
+            SessionMessageQueueService queue,
             ICurrentUser user,
             CancellationToken ct) =>
         {
@@ -86,6 +112,9 @@ public static class AgentTaskEndpoints
             if (caller.Task is null && caller.SessionId is null && !string.IsNullOrWhiteSpace(user.UserName))
                 caller = caller with { OwnerLogin = user.UserName };
             var created = await service.CreateAsync(request, caller, ct, admissionWait: WorkspaceAdmissionWaitPolicy.Interactive);
+            // CARD-2719 item 1: the report goes to the caller's session; say now if notes to it are withheld.
+            if (!created.NoReplyRouting && caller.SessionId is Guid callerSession)
+                created = created with { CallerNotesWithheld = await queue.ReadNotesWithheldAsync(callerSession, ct) };
             return Results.Created($"/api/agent-tasks/{created.Id}", created);
         });
 
@@ -699,6 +728,11 @@ public static class AgentTaskEndpoints
 
         return await service.AuthenticateAsync(token, ct);
     }
+
+    /// <summary>CARD-2719: the session a delegation token speaks for. A capability names no session.</summary>
+    private static async Task<Guid> CallerSessionAsync(HttpContext http, AgentTaskService service, CancellationToken ct) =>
+        (await service.AuthenticateAsync(http.Request.Headers[TokenHeader].FirstOrDefault(), ct)).SessionId
+        ?? throw new ForbiddenException("Held notes are read with the session's own token (ANTIPHON_TASK_TOKEN); this credential names no session.");
 
     /// <summary>
     /// GET remains a public status read. An absent or stale delegation token simply means this

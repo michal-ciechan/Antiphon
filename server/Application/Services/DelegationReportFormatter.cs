@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Settings;
@@ -750,6 +751,21 @@ public static class DelegationReportFormatter
         InstructionBundles.TextOf(InstructionBundles.Orchestrator);
 
     public sealed record Note(string Body, bool Excerpted, string Header);
+
+    /// <summary>
+    /// CARD-2719 item 3 (CARD-0731): the completion caveat for refinements still queued to the
+    /// delegate when it settled, or null when there were none. It rides the warning slot, so it is
+    /// part of the note header the caller dispatches from.
+    /// </summary>
+    public static string? UnreadRefinementWarning(IReadOnlyList<DateTime> queuedAt)
+    {
+        if (queuedAt.Count == 0) return null;
+        var times = string.Join(", ", queuedAt.Select(t => t.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)));
+        return (queuedAt.Count == 1
+                ? $"A refinement sent at {times} was not read before this task settled"
+                : $"{queuedAt.Count} refinements sent at {times} were not read before this task settled")
+            + "; the report below does not reflect it. Act on it before dispatching next=.";
+    }
 
     /// <summary>
     /// The completion note delivered to the parent. A header line carrying who/tier/duration/cost
