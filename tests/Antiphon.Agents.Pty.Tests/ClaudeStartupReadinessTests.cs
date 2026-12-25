@@ -79,6 +79,75 @@ public class ClaudeStartupReadinessTests
         finally { await cts.CancelAsync(); try { await task; } catch (OperationCanceledException) { } }
     }
 
+    [Test, Arguments(true), Arguments(false)]
+    public async Task C0453_built_in_effort_copy_clears_before_the_composer_probe(bool cancelFirst)
+    {
+        var fake = EffortTestScreen.BuiltIn(cancelFirst);
+        var result = await fake.ReadyAsync();
+        result.Outcome.ShouldBe(ClaudeReadinessOutcome.Ready, fake.Evidence);
+        fake.AppliedEffort.ShouldBe("xhigh", fake.Evidence);
+        fake.AcceptedOption.ShouldBe(1);
+        fake.Composer.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C0453_an_unknown_dialog_fails_closed_naming_its_first_rows_without_secrets()
+    {
+        const string secret = "sk-ant-oat01-Zq9Xw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0";
+        var screen = EffortTestScreen.BuiltInCopy(cancelFirst: true)
+            .Replace("Switch your default effort to high?", "Change your defaults?")
+            .Replace("task. You can change this any time with /effort.", "task. Token " + secret);
+        var fake = new EffortTestScreen { Override = screen };
+        var result = await fake.ReadyAsync(totalMs: 1500);
+        result.Outcome.ShouldBe(ClaudeReadinessOutcome.ProbeFailed, fake.Evidence);
+        fake.Writes.Select(w => w.Key).ShouldNotContain("\r", fake.Evidence);
+        fake.Writes.Select(w => w.Key).Intersect(ClaudeTrustDialogKeys.HighlightNextCandidates).ShouldBeEmpty(fake.Evidence);
+        foreach (var row in new[] { "Claude Code v2.1.263", "Change your defaults?", "> No, keep xhigh", "Yes, use high effort by default", "<redacted " })
+            result.Detail.ShouldContain(row, Case.Sensitive, result.Detail);
+        result.Detail.ShouldNotContain("Zq9Xw8Vu7Ts6", Case.Sensitive, result.Detail);
+    }
+
+    // CARD-0453 D-2: every unbroken run of 16+ characters (symbols included) is redacted, and a
+    // run or cut-off token that ends a full-width row also redacts the run that starts the next row.
+    private const string Rule = "────────────────────────────────────────";
+
+    [Test, Arguments("wrapped"), Arguments("short"), Arguments("symbols"), Arguments("digits")]
+    public void C0453_screen_head_redacts_secrets_and_keeps_dialog_text(string shape)
+    {
+        var (screen, pieces) = shape switch
+        {
+            // Both halves under 16 (15 and 11); the first row is full width (40).
+            "wrapped" => (Rule + "\nPaste your API key here: sk-ant-oat01-Zq\nu7Ts6Rq5Po4 then press Enter\n" + Rule,
+                new[] { "sk-ant-oat01-Zq", "u7Ts6Rq5Po4" }),
+            "short" => (Rule + "\nToken abcdEFGH12345678xyz here\n" + Rule, ["abcdEFGH12345678xyz"]),
+            "symbols" => (Rule + "\nPassword: Ab!#@~cd%^&*ef(9)0 ok\n" + Rule, ["Ab!#@~cd%^&*ef(9)0"]),
+            _ => (Rule + "\nPIN 1234567890123456 set\n" + Rule, ["1234567890123456"])
+        };
+        foreach (var piece in pieces) screen.ShouldContain(piece);
+        "Paste your API key here: sk-ant-oat01-Zq".Length.ShouldBe(Rule.Length);
+        var head = ClaudeStartupReadiness.ScreenHead(screen);
+        foreach (var piece in pieces) head.ShouldNotContain(piece, Case.Sensitive, head);
+        head.ShouldContain("<redacted ", Case.Sensitive, head);
+        foreach (var word in shape switch
+                 {
+                     "wrapped" => new[] { "Paste your API key here:", "then press Enter" },
+                     "short" => ["Token", "here"],
+                     "symbols" => ["Password:", "ok"],
+                     _ => ["PIN", "set"]
+                 })
+            head.ShouldContain(word, Case.Sensitive, head);
+    }
+
+    [Test]
+    public void C0453_screen_head_keeps_ordinary_dialog_text_readable()
+    {
+        var head = ClaudeStartupReadiness.ScreenHead(EffortTestScreen.BuiltInCopy(cancelFirst: true));
+        foreach (var row in new[] { "Claude Code v2.1.263", "Fable 5.1 with xhigh effort · Claude Max", "Switch your default effort to high?",
+                     "high is the default effort for Fable 5.1 and is recommended for most coding tasks; xhigh spends more tokens per",
+                     "> No, keep xhigh", "Yes, use high effort by default" })
+            head.ShouldContain(row, Case.Sensitive, head);
+    }
+
     [Test]
     public async Task A_contradictory_resulting_effort_fails_readiness()
     {

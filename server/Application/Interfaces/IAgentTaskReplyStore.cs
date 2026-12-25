@@ -177,6 +177,12 @@ public interface IAgentTaskReplyStore
 
     Task<SessionQueuedMessage?> FindQueuedByConversationKeyAsync(string conversationKey, CancellationToken ct);
 
+    /// <summary>CARD-2719: the session's Pending rows whose conversation key starts with either prefix, oldest first, untracked.</summary>
+    Task<List<SessionQueuedMessage>> ListPendingByKeyPrefixAsync(Guid sessionId, string first, string second, CancellationToken ct);
+
+    /// <summary>CARD-2719: the ids of this task's Refined events.</summary>
+    Task<List<Guid>> ListRefinedEventIdsAsync(Guid taskId, CancellationToken ct);
+
     Task<List<string>> ListRefinedDetailsAsync(Guid taskId, CancellationToken ct);
 
     Task<bool> HasWarningContainingAsync(Guid taskId, string needle, CancellationToken ct);

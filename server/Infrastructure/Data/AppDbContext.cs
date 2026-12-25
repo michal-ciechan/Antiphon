@@ -20,7 +20,7 @@ public partial class AppDbContext : DbContext
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
-        optionsBuilder.AddInterceptors(RunnerBindingWriteInterceptor.Instance);
+        optionsBuilder.AddInterceptors(RunnerBindingWriteInterceptor.Instance, DatabaseReachability.Interceptor);
     }
 
     public DbSet<User> Users => Set<User>();

@@ -605,7 +605,10 @@ public sealed class RunnerRestartOsTests
         if (OperatingSystem.IsWindows()) me.Path.ShouldBe(Environment.ProcessPath, StringCompareShould.IgnoreCase);
         RunnerProcesses.Identity(0).ShouldBeNull();
         RunnerProcesses.Identity(-1).ShouldBeNull();
-        RunnerProcesses.IdsByName(Path.GetFileNameWithoutExtension(Environment.ProcessPath!)).ShouldContain(Environment.ProcessId);
+        // CARD-2732: the restart looks processes up by name on the Windows desktop only. On Linux the apphost test host is
+        // not found by its own name from inside itself (an outside lookup finds it), so the check stays Windows-only.
+        if (OperatingSystem.IsWindows())
+            RunnerProcesses.IdsByName(Path.GetFileNameWithoutExtension(Environment.ProcessPath!)).ShouldContain(Environment.ProcessId);
         if (!OperatingSystem.IsWindows())
         {
             RunnerProcesses.ListeningOwner(17204).ShouldBe(0);

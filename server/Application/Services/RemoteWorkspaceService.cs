@@ -446,14 +446,59 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// <summary>
     /// CARD-2140 S3a. A direct slot is released only to the store its binding recorded; a changed direct store is sent
     /// nothing. The runner's CARD-2689 preservation check decides whether the slot is reset, deferred or quarantined.
+    /// S3b-1 (b): the canonical task branch is moved to the pushed origin tip first, and nothing is sent unless it names
+    /// that tip. (d): <paramref name="claim"/>, when given, then records the release request; a refused claim sends nothing.
     /// </summary>
     private async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseDirectSlotAsync(
-        AgentTask task, string? expectedRunnerStoreId, bool taskSettled, CancellationToken ct)
+        AgentTask task, string? expectedRunnerStoreId, bool taskSettled, Func<CancellationToken, Task<bool>>? claim,
+        CancellationToken ct)
     {
         if (!Guid.TryParse(expectedRunnerStoreId, out var store) || store == Guid.Empty || await DirectStoreAsync(ct) != store)
             throw new ConflictException("The workspace slot's runner store changed.", "workspace_slot_release_store_changed");
+        if (await AdvanceDirectSlotBranchAsync(task, ct) is { } refused)
+            throw new ConflictException($"The canonical branch of task {task.Id} was not moved to its pushed tip ({refused}).",
+                BranchNotAdvancedCode, new Dictionary<string, object?> { ["reason"] = refused });
+        if (claim is not null && !await claim(ct))
+            throw new ConflictException("The task changed before its slot release was claimed.", "workspace_slot_release_changed");
         return await _directSlots!.ReleaseWorkspaceSlotAsync(new(store, new(task.RemoteWorkspaceSlotId!,
             task.RemoteWorkspaceSlotGeneration ?? 0, task.Id, taskSettled)), ct);
+    }
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (b). A direct slot is a separate clone, so its pushed work reaches the canonical repository only
+    /// through origin. Under the repository lease, fetch the task branch's origin tip into the task's settlement pin and
+    /// compare-and-swap the canonical branch to it when the branch is its ancestor. Null when the branch names the tip;
+    /// otherwise the reason nothing moved (the branch is never rewound or forced).
+    /// </summary>
+    internal const string BranchNotAdvancedCode = "direct_slot_branch_not_advanced";
+
+    internal async Task<string?> AdvanceDirectSlotBranchAsync(AgentTask task, CancellationToken ct)
+    {
+        if (_leases is null || string.IsNullOrWhiteSpace(task.RepoPath) || OwnedBranch(task) is not { } branch)
+            return "dependency_or_branch_unavailable";
+        var repo = task.RepoPath;
+        var full = "refs/heads/" + branch;
+        var pin = SettlementPin(task.Id);
+        await using var lease = await _leases.TryAcquireAsync(repo,
+            new RepositoryLeaseOwnerTag(task.Id, RepositoryLeasePurposes.WorktreeSettlement), ct);
+        if (lease is null)
+            return RemoteSettlementSyncReasons.LeaseBusy;
+        var fetch = await _git.RunAsync(repo, ["fetch", "--no-tags", "--no-write-fetch-head", "origin", "+" + full + ":" + pin], ct);
+        // Review 84f428f4 D-1: a deleted origin branch (ls-remote exit 2) is told apart from an unreachable origin.
+        if (!fetch.Succeeded)
+            return (await _git.RunAsync(repo, ["ls-remote", "--exit-code", "--heads", "origin", full], ct)).ExitCode == 2
+                ? RemoteSettlementSyncReasons.BranchNotPushed : RemoteSettlementSyncReasons.FetchUnavailable;
+        var tip = (await _git.RunAsync(repo, ["rev-parse", "--verify", pin + "^{commit}"], ct)).Output.Trim();
+        var local = (await _git.RunAsync(repo, ["rev-parse", "--verify", full + "^{commit}"], ct)).Output.Trim();
+        if (!GitObjectId.IsFull(tip) || !GitObjectId.IsFull(local))
+            return RemoteSettlementSyncReasons.InspectionUnavailable;
+        if (string.Equals(tip, local, StringComparison.Ordinal))
+            return null;
+        var descends = await _git.RunAsync(repo, ["merge-base", "--is-ancestor", local, tip], ct);
+        if (descends.ExitCode != 0)
+            return descends.ExitCode == 1 ? RemoteSettlementSyncReasons.Diverged : RemoteSettlementSyncReasons.InspectionUnavailable;
+        var swapped = await _git.RunAsync(repo, ["update-ref", full, tip, local], ct);
+        return swapped.Succeeded ? null : RemoteSettlementSyncReasons.ChangedDuringValidation;
     }
 
     private async Task<Guid?> DirectStoreAsync(CancellationToken ct)
@@ -464,10 +509,11 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
     /// <summary>Capture the client before checking the store so reconnect cannot redirect this command to a new store.</summary>
     public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseSlotAsync(
-        AgentTask task, string? expectedRunnerStoreId, CancellationToken ct, bool taskSettled = false)
+        AgentTask task, string? expectedRunnerStoreId, CancellationToken ct, bool taskSettled = false,
+        Func<CancellationToken, Task<bool>>? claim = null)
     {
         if (WindowsSlotCheckout.IsDirectSlot(task))
-            return ReleaseDirectSlotAsync(task, expectedRunnerStoreId, taskSettled, ct);
+            return ReleaseDirectSlotAsync(task, expectedRunnerStoreId, taskSettled, claim, ct);
         var client = Remote(task.RunnerId);
         if (expectedRunnerStoreId is not null && (!Guid.TryParse(expectedRunnerStoreId, out var store)
             || store == Guid.Empty || _runners.GetLiveStoreId(task.RunnerId) != store))

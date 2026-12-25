@@ -92,6 +92,23 @@ public sealed class DelegateScriptKindTests
         }
     }
 
+    /// <summary>
+    /// CARD-2140 S3b-3. <c>--own-worktree</c> posts <c>ownWorktree: true</c>, so the task keeps its own checkout instead of a
+    /// desktop slot; without it the request carries no such field and is byte-for-byte what it was before the flag.
+    /// </summary>
+    [Test]
+    public async Task C2140_Own_worktree_is_posted_only_when_asked()
+    {
+        using var server = new StubApi();
+        var asked = await RunDelegateAsync(server, "create", "--role", "Code", "--goal", "build it", "--worktree", "--own-worktree");
+        asked.ExitCode.ShouldBe(0, asked.Output);
+        server.LastBody.ShouldNotBeNull().RootElement.GetProperty("ownWorktree").GetBoolean().ShouldBeTrue();
+
+        var omitted = await RunDelegateAsync(server, "create", "--role", "Code", "--goal", "build it", "--worktree");
+        omitted.ExitCode.ShouldBe(0, omitted.Output);
+        server.LastBody!.RootElement.TryGetProperty("ownWorktree", out _).ShouldBeFalse();
+    }
+
     [Test]
     public async Task Kind_Grok_is_posted_as_agentKind()
     {

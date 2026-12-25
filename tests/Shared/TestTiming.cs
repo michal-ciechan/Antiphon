@@ -814,6 +814,7 @@ public sealed class TestTimingSession : IDisposable
         "initialize rc project repository", "commit rc project fixture",
         "create hotfix fixture repository",
         "pin proof fixture compiler inputs", "emit proof fixture reference", "write pinned release graph",
+        "hash proof fixture compiler inputs", "warm proof fixture compiler",
         "proof replay setup", "commit replay endpoint", "execute replay case probe",
         "native-policy-read", "native-policy-roslyn-references", "native-policy-fixture-emit",
         "native-policy-fixture-emit-load", "native-policy-inspect", "checkpoint-coverage-bind",

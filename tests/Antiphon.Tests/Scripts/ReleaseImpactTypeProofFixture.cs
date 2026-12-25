@@ -29,51 +29,84 @@ internal sealed class ReleaseImpactTypeProofFixture : IDisposable
     private static readonly Lazy<MethodInfo> ReleaseGraphEntryPoint = new(() =>
         System.Reflection.Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "derived-impact-index", "Antiphon.DerivedImpactIndex.dll"))
             .EntryPoint ?? throw new InvalidOperationException("The staged release graph driver has no entry point."));
+    // CARD-2727: the pinned compiler inputs are the same for every case in the process, so they are
+    // read and hashed once. The core reference is the net9.0 reference-pack System.Runtime (about
+    // 0.85 MB) instead of the runtime's System.Private.CoreLib (about 15 MB): every product Bind
+    // re-hashes and decodes each pinned reference, so the smaller core is less work per compilation.
+    private static readonly Lazy<SharedPins> Pins = new(SharedPins.Create);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> Emitted = new(StringComparer.Ordinal);
     private readonly ReportTempWorkspace _workspace = new();
     private readonly Repository _repository;
     private Repository? _permutedRepository;
     private readonly string _permutedRoot;
-    private readonly string _dotnetRoot;
-    private readonly string _sdkVersion;
     private readonly string _sdk;
-    private readonly string _compiler;
-    private readonly string _roslyn;
-    private readonly PortableExecutableReference _core;
 
     internal ReleaseImpactTypeProofFixture()
     {
         using var timing = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "pin proof fixture compiler inputs");
         _repository = new(Repository.Init(Path.Combine(_workspace.Path, "git"), true));
         _permutedRoot = Path.Combine(_workspace.Path, "permuted");
-        _dotnetRoot = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "..", "..", ".."));
-        var sdk = Directory.EnumerateDirectories(Path.Combine(_dotnetRoot, "sdk"))
-            .Select(path => (Path: path, Version: System.Version.TryParse(Path.GetFileName(path), out var version) ? version : null))
-            .Where(entry => entry.Version?.Major == 10).MaxBy(entry => entry.Version).Path;
-        _sdkVersion = Path.GetFileName(sdk);
-        _sdk = Store(File.ReadAllBytes(Path.Combine(sdk, "dotnet.dll")));
-        _compiler = Hash(File.ReadAllBytes(typeof(CSharpCompilation).Assembly.Location));
-        _roslyn = Hash(File.ReadAllBytes(typeof(Compilation).Assembly.Location));
-        var coreBytes = File.ReadAllBytes(typeof(object).Assembly.Location);
-        Core = new(Store(coreBytes), [], false);
-        _core = MetadataReference.CreateFromImage(coreBytes);
+        _sdk = Store(Pins.Value.Sdk);
+        Core = new(Store(Pins.Value.Core), [], false);
     }
 
     internal ReleaseCompilerReference Core { get; }
 
+    /// <summary>
+    /// Pays the process-wide cost once, outside any case's timeout: the pinned inputs, the Roslyn
+    /// compiler's first compilation and the staged release graph driver's load. Call it from the
+    /// class's Before(Class) hook.
+    /// </summary>
+    internal static void Warm()
+    {
+        using var timing = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "warm proof fixture compiler");
+        _ = EmitBytes("TUnit.Core", TUnitAttributes);
+        _ = ReleaseGraphEntryPoint.Value;
+    }
+
     internal ReleaseCompilerReference PinAssembly(System.Reflection.Assembly assembly) =>
         new(Store(File.ReadAllBytes(assembly.Location)), [], false);
 
-    internal ReleaseCompilerReference Emit(string assembly, string code, string[] aliases, params MetadataReference[] additional)
+    // A deterministic compilation of the same code with only the core reference gives the same
+    // bytes, so those are emitted once per process.
+    internal ReleaseCompilerReference Emit(string assembly, string code, string[] aliases, params MetadataReference[] additional) =>
+        new(Store(additional.Length == 0 ? EmitBytes(assembly, code) : Compile(assembly, code, additional)), aliases, false);
+
+    private static byte[] EmitBytes(string assembly, string code) =>
+        Emitted.GetOrAdd(assembly + "\0" + code, _ => Compile(assembly, code, []));
+
+    private static byte[] Compile(string assembly, string code, MetadataReference[] additional)
     {
         using var timing = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "emit proof fixture reference");
         var compilation = CSharpCompilation.Create(assembly,
             [CSharpSyntaxTree.ParseText(code, new CSharpParseOptions(LanguageVersion.CSharp12))],
-            [_core, ..additional], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, deterministic: true));
+            [Pins.Value.CoreReference, ..additional], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, deterministic: true));
         using var output = new MemoryStream();
         var emitted = compilation.Emit(output);
         emitted.Success.ShouldBeTrue(string.Join(Environment.NewLine, emitted.Diagnostics));
-        return new(Store(output.ToArray()), aliases, false);
+        return output.ToArray();
     }
+
+    private sealed record SharedPins(string DotnetRoot, string SdkVersion, byte[] Sdk, string Compiler, string Roslyn, byte[] Core,
+        PortableExecutableReference CoreReference)
+    {
+        internal static SharedPins Create()
+        {
+            using var timing = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "hash proof fixture compiler inputs");
+            var dotnetRoot = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "..", "..", ".."));
+            var sdk = Directory.EnumerateDirectories(Path.Combine(dotnetRoot, "sdk"))
+                .Select(path => (Path: path, Version: System.Version.TryParse(Path.GetFileName(path), out var version) ? version : null))
+                .Where(entry => entry.Version?.Major == 10).MaxBy(entry => entry.Version).Path;
+            var core = File.ReadAllBytes(Path.Combine(ReferencePack(dotnetRoot), "System.Runtime.dll"));
+            return new(dotnetRoot, Path.GetFileName(sdk), File.ReadAllBytes(Path.Combine(sdk, "dotnet.dll")),
+                Hash(File.ReadAllBytes(typeof(CSharpCompilation).Assembly.Location)), Hash(File.ReadAllBytes(typeof(Compilation).Assembly.Location)),
+                core, MetadataReference.CreateFromImage(core));
+        }
+    }
+
+    private static string ReferencePack(string dotnetRoot) => Path.Combine(Directory.EnumerateDirectories(Path.Combine(dotnetRoot, "packs", "Microsoft.NETCore.App.Ref"))
+        .Select(directory => (Directory: directory, Version: System.Version.TryParse(Path.GetFileName(directory), out var version) ? version : null))
+        .Where(entry => entry.Version?.Major == 9).MaxBy(entry => entry.Version).Directory, "ref", "net9.0");
 
     internal PortableExecutableReference Open(ReleaseCompilerReference reference) =>
         MetadataReference.CreateFromImage(File.ReadAllBytes(Path.Combine(_workspace.Path, reference.Sha256)),
@@ -91,7 +124,7 @@ internal sealed class ReleaseImpactTypeProofFixture : IDisposable
     {
         var root = Path.Combine(_workspace.Path, "sdk-capture");
         Directory.CreateDirectory(root);
-        File.WriteAllText(Path.Combine(root, "global.json"), JsonSerializer.Serialize(new { sdk = new { version = _sdkVersion, rollForward = "disable" } }));
+        File.WriteAllText(Path.Combine(root, "global.json"), JsonSerializer.Serialize(new { sdk = new { version = Pins.Value.SdkVersion, rollForward = "disable" } }));
         var projectPaths = new string[projects.Length];
         for (var index = 0; index < projects.Length; index++)
         {
@@ -115,12 +148,10 @@ internal sealed class ReleaseImpactTypeProofFixture : IDisposable
         var result = await C1514Support.RunProcess(start, cancellationToken);
         result.ExitCode.ShouldBe(0, "IU SDK generation: " + result.Text);
 
-        var pack = Directory.EnumerateDirectories(Path.Combine(_dotnetRoot, "packs", "Microsoft.NETCore.App.Ref"))
-            .Select(directory => (Directory: directory, Version: System.Version.TryParse(Path.GetFileName(directory), out var version) ? version : null))
-            .Where(entry => entry.Version?.Major == 9).MaxBy(entry => entry.Version).Directory;
+        var pack = ReferencePack(Pins.Value.DotnetRoot);
         var references = new[] { "System.Runtime", "System.Collections", "System.IO", "System.Linq", "System.Net.Http",
             "System.Threading", "System.Threading.Tasks" }.Select(name =>
-            new ReleaseCompilerReference(Store(File.ReadAllBytes(Path.Combine(pack, "ref", "net9.0", name + ".dll"))), [], false)).ToArray();
+            new ReleaseCompilerReference(Store(File.ReadAllBytes(Path.Combine(pack, name + ".dll"))), [], false)).ToArray();
         return (projectPaths.Select(path => new UTF8Encoding(false, true).GetString(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(path)!, "Generated.g.cs")))).ToArray(), references);
     }
 
@@ -188,7 +219,7 @@ internal sealed class ReleaseImpactTypeProofFixture : IDisposable
         IReadOnlyDictionary<string, string> generated, Context[] contexts, IReadOnlyDictionary<string, string> blobs,
         Func<ReleaseCompilerManifest, ReleaseCompilerManifest>? proposal, string root)
     {
-        var manifest = new ReleaseCompilerManifest("antiphon-release-compiler-inputs-v1", sha, _sdk, _compiler, _roslyn,
+        var manifest = new ReleaseCompilerManifest("antiphon-release-compiler-inputs-v1", sha, _sdk, Pins.Value.Compiler, Pins.Value.Roslyn,
             contexts.Select(context => new ReleaseCompilerContext(context.Project, context.Assembly, "windows", "x64", context.Framework,
                 "win-x64", "Release", "AnyCPU", "12", context.Defines, "disable", false, false, "release", "library",
                 context.SourcePaths.Select(path => new ReleaseCompilerSource(path,

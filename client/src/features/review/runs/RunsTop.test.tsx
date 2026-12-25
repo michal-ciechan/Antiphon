@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
+import { MOUNT, renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
 import { queueSectionsApi } from '../queue/queueSections'
 import { forceReviewApiMode } from '../reviewApi'
 import { ReviewRunsPage } from '../ReviewRunsPage'
@@ -18,12 +18,14 @@ afterEach(() => {
 })
 
 const page = () => renderWithProviders(<ReviewRunsPage />)
+// A taken review took 1.6 to 2.0 s to reach yours on loaded server2 (a take, then the list again).
+const SETTLE = { timeout: 8000 }
 
 describe('the review list', () => {
   it('keeps the cards, with two-line rows in them', async () => {
     const user = userEvent.setup()
     page()
-    const card = (await screen.findAllByTestId('review-run-section-team'))[0]
+    const card = (await screen.findAllByTestId('review-run-section-team', {}, MOUNT))[0]
     expect(within(card).getAllByTestId('review-run-section-row').length).toBeGreaterThan(0)
     expect(within(card).getAllByTestId('review-run-line-wait').length).toBeGreaterThan(0)
     const fold = within(card).getByRole('button', { expanded: true })
@@ -34,20 +36,20 @@ describe('the review list', () => {
   it('takes a review from the row, and it moves to yours', async () => {
     const user = userEvent.setup()
     page()
-    const team = (await screen.findAllByTestId('review-run-section-team'))[0]
+    const team = (await screen.findAllByTestId('review-run-section-team', {}, MOUNT))[0]
     const row = within(team).getAllByTestId('review-run-section-row')[0]
     const id = row.getAttribute('data-run')
     await user.click(within(row).getByTestId('review-run-pick-up'))
     await waitFor(() => {
       const yours = screen.getByTestId('review-run-section-me')
       expect(within(yours).getAllByTestId('review-run-section-row').map((r) => r.getAttribute('data-run'))).toContain(id)
-    })
+    }, SETTLE)
   })
 
   it('keeps the numbers as filters in the short strip', async () => {
     const user = userEvent.setup()
     page()
-    const people = await screen.findByRole('button', { name: /Waiting for people/ })
+    const people = await screen.findByRole('button', { name: /Waiting for people/ }, MOUNT)
     await user.click(people)
     expect(people).toHaveAttribute('aria-pressed', 'true')
     expect(useReviewUiStore.getState().runsFilters.humans).toBe(true)
@@ -58,7 +60,7 @@ describe('the review list', () => {
     await queueSectionsApi.put({ personal: [{ name: 'Portal', query: 'web-portal' }], state: {} })
     try {
       page()
-      const chip = await screen.findByRole('checkbox', { name: /^Portal \d+$/ })
+      const chip = await screen.findByRole('checkbox', { name: /^Portal \d+$/ }, MOUNT)
       await waitFor(() => expect(chip).toHaveAccessibleName(/^Portal [1-9]/))
       const count = Number(/\d+/.exec(chip.closest('.mantine-Chip-root')!.textContent!)![0])
       await user.click(chip)

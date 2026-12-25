@@ -202,7 +202,7 @@ public sealed class DelegateWatchDeliveryTests
         return (exit, output.ToString(), error.ToString());
     }
 
-    private static async Task<WebApplication> StartApiAsync(C544DeliveryRig rig)
+    internal static async Task<WebApplication> StartApiAsync(C544DeliveryRig rig, Action<IServiceCollection>? configure = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
@@ -234,6 +234,7 @@ public sealed class DelegateWatchDeliveryTests
         // POST /api/agent-tasks takes ICurrentUser. Route metadata is inferred for every mapped
         // endpoint, including ones these tests never call.
         builder.Services.AddScoped<ICurrentUser>(_ => new RegisteredCurrentUser());
+        configure?.Invoke(builder.Services);
         var app = builder.Build();
         try
         {

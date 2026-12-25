@@ -814,10 +814,17 @@ public sealed class AgentTaskLandService
             await _store.ReloadAsync(request, ct);
             if (task.CurrentLandRequestId != request.Id || !request.IsPending || request.State == LandRequestState.NeedsResolution)
                 return LandRunResult.Complete;
+            var regenDetail = result.Detail is string detail
+                && (detail.StartsWith(DerivedImpactIndexRegen.FailurePrefix, StringComparison.Ordinal)
+                    || detail.StartsWith(DerivedImpactIndexRegen.UnavailablePrefix, StringComparison.Ordinal))
+                ? detail : null;
             if (request.RecoveryMode == LandRecoveryMode.None)
             {
                 task.Status = AgentTaskStatus.Blocked;
-                task.FailureReason = "Landing rebase conflicted.";
+                // CARD-2723 A-4: a failed regeneration says what failed.
+                task.FailureReason = regenDetail is null
+                    ? "Landing rebase conflicted."
+                    : $"Landing could not regenerate {DerivedImpactIndexRegen.RelativePath} ({regenDetail}).";
             }
             // CARD-2448 D-3: the land picks the goal. A merge-carrying branch is merged from the target tip;
             // a linear conflict is rebased from the reviewed SHA. The child runs on the owner runner (D-2).
@@ -828,10 +835,6 @@ public sealed class AgentTaskLandService
                 task.MergeTargetRef ?? "master", landing?.SourceRemoteSha, landGoal,
                 landGoal == LandResolverGoal.MergeReviewedTip ? landing?.TargetBeforeSha : reviewedSha,
                 reviewedSha, landing?.TargetBeforeSha);
-            var regenDetail = result.Detail is string detail
-                && (detail.StartsWith(DerivedImpactIndexRegen.FailurePrefix, StringComparison.Ordinal)
-                    || detail.StartsWith(DerivedImpactIndexRegen.UnavailablePrefix, StringComparison.Ordinal))
-                ? detail : null;
             var stageBudget = regenDetail is null
                 ? StageOutcome.DetailMaxLength
                 : StageOutcome.DetailMaxLength - ("; ".Length + regenDetail.Length);
