@@ -5,8 +5,9 @@
 //
 // Each measured class is the sum of its TRX result durations (serial time, so it never under-states a parallel launch),
 // rounded to 0.1 s and at least 0.1 s, and its result count. --os must be windows or linux:
-// - when it is the file's platform, the class's row becomes nodes, seconds, basis "trx", the row's own source (kept),
-//   hostId, os and measuredRunId, then the row's other members in their order (otherSample among them);
+// - when it is the file's platform, the class's row becomes nodes, seconds, basis "trx", hostId, os and measuredRunId,
+//   then the row's other members in their order (otherSample among them). Its source goes: that text described the
+//   replaced seconds;
 // - otherwise the measurement is stored as the row's otherSample, and seconds and platform stay; a class with no row
 //   gets none.
 // Classes absent from the TRX keep their row exactly. The platform changes only with --set-platform, when every row's os
@@ -169,7 +170,6 @@ namespace Antiphon.Nightly
                 {
                     rows.TryGetValue(className, out var prior);
                     var measuredRow = new JsonObject { ["nodes"] = nodes, ["seconds"] = seconds, ["basis"] = "trx" };
-                    if (prior != null && prior["source"] != null) measuredRow["source"] = Plain(prior["source"]);
                     measuredRow["hostId"] = options.HostId;
                     measuredRow["os"] = options.Os;
                     measuredRow["measuredRunId"] = options.MeasuredRunId;

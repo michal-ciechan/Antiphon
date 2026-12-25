@@ -120,8 +120,10 @@ public sealed class ClassCostMeasurementTests
         return doc.RootElement.Clone();
     }
 
+    // A row that the TRX files do not name keeps its source. A measured row loses it, because that text describes the
+    // seconds that the measurement replaced.
     [Test, Timeout(120_000)]
-    public void RefreshKeepsRowSource(CancellationToken token)
+    public void RefreshDropsReplacedRowSource(CancellationToken token)
     {
         using var fixture = NightlyFixture.Create("cm-keeps-source");
         var cost = fixture.PathOf("costs.json");
@@ -149,7 +151,7 @@ public sealed class ClassCostMeasurementTests
             c.Note(fresh != null, "fresh row missing");
             if (kept != null)
             {
-                c.Note(Has(kept, "source") && Text(kept, "source") == "kept-row-source", "kept source " + Text(kept, "source"));
+                c.Note(!Has(kept, "source"), "measured row kept the source of the replaced seconds: " + Text(kept, "source"));
                 c.Note(Int(kept, "nodes") == 2, "kept nodes " + Text(kept, "nodes"));
                 c.Note(Near(kept, "seconds", 5), "kept seconds " + Text(kept, "seconds"));
                 c.Note(Text(kept, "basis") == "trx", "kept basis " + Text(kept, "basis"));
@@ -178,7 +180,7 @@ public sealed class ClassCostMeasurementTests
                 c.Note(Text(fresh, "measuredRunId") == "run-9", "fresh run " + Text(fresh, "measuredRunId"));
             }
         }
-        c.Assert(nameof(RefreshKeepsRowSource));
+        c.Assert(nameof(RefreshDropsReplacedRowSource));
     }
 
     [Test, Timeout(120_000)]

@@ -190,7 +190,7 @@ New tests are committed red, then the production change. Each new class is `[Cat
 
 | Id | Witness | Red before the fix | Mutant after green |
 |---|---|---|---|
-| V-1 | `RefreshKeepsRowSource` | line 19 drops `source` | delete the source copy |
+| V-1 | `RefreshDropsReplacedRowSource` (`RefreshKeepsRowSource` until 2026-12-25, when the rule for a measured row was reversed) | a measured row keeps the `source` of the seconds it replaced, or an unmeasured row loses its own | copy the prior source to the measured row |
 | V-2 | `RefreshRequiresHostOsAndRun` | the script has no such parameters | default `-HostId` from the machine name |
 | V-3 | `ForeignOsDoesNotReplaceSeconds` | line 46 sets `platform` from the separator and line 40 replaces `seconds` | let a linux refresh overwrite `seconds` |
 | V-4 | `PackerStillReadsPrimarySeconds` | extra JSON properties are ignored today, so this goes red only if the table starts returning the raw row instead of `seconds/nodes` | divide by `nodes` twice, or price from `otherSample` |
@@ -280,7 +280,7 @@ Lane: Linux. One isolated build per slice. Later rows in a slice reuse that buil
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1842-s1/` | cost | `/*/*/ClassCostMeasurementTests/(RefreshKeepsRowSource*)\|(RefreshRequiresHostOsAndRun*)\|(ForeignOsDoesNotReplaceSeconds*)\|(PackerStillReadsPrimarySeconds*)` | V-1, V-2, V-3, V-4 | all listed, 0 failed | 4 | 8 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1842-s1/` | cost | `/*/*/ClassCostMeasurementTests/(RefreshDropsReplacedRowSource*)\|(RefreshRequiresHostOsAndRun*)\|(ForeignOsDoesNotReplaceSeconds*)\|(PackerStillReadsPrimarySeconds*)` | V-1, V-2, V-3, V-4 | all listed, 0 failed | 4 | 8 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1842-s2/` | roster | `/*/*/ExpectedDurationSyncTests/(RosterMatchesCostFile*)\|(TreeHasNoExpectedDurationAttribute*)\|(AttributeAgreesWithRoster*)\|(AttributeOnlyClassFails*)\|(DeriveStaysAPlatformLabel*)\|(DocPinsTheRosterSentence*)` | V-5, V-6, V-7, V-8, V-9, V-10 | all listed, 0 failed | 6 | 8 |
 | CP-3 | S3 | `tests/Antiphon.Tests -> bin-c1842-s3/` | split | `/*/*/ExpectedDurationOsSplitTests/(WithinToleranceKeepsOneNumber*)\|(PastBothThresholdsStoresSecondsByOs*)\|(EqualThresholdDoesNotSplit*)\|(LaunchOsSelectsSplitSeconds*)\|(DocPinsTheTolerance*)` | V-11, V-12, V-13, V-14, V-15 | all listed, 0 failed | 5 | 8 |
 | CP-4 | S3 | CP-3 | core | `/*/*/NightlyCoreTests/(CoreMatchesFallback*)` | R-1 | all listed, 0 failed | 1 | 10 |

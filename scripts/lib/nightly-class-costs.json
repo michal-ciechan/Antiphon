@@ -674,7 +674,7 @@
       "nodes": 7,
       "seconds": 177.8,
       "basis": "trx",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-38; 7 nodes; 483 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269196-146c0f1b70994382a5e81d75776daf93.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 7 nodes; 177.8 serial test-seconds; completed 7 of 7; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -737,7 +737,7 @@
       "nodes": 44,
       "seconds": 671.7,
       "basis": "trx",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-22; 44 nodes; 1288 serial test-seconds; completed 44 of 44 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-157236-0d3aab8ad7474813a5152cf64d909652.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 44 nodes; 671.7 serial test-seconds; completed 44 of 44; not a p95; may-understate: 1 failed tests in this run can end early.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -776,7 +776,7 @@
       "nodes": 61,
       "seconds": 1028.1,
       "basis": "trx",
-      "source": "CARD-1567: maximum available R/P diagnostic table total (minutes x 60), docs/investigations/2026-10-23-rc-5a126f6fc-qualification-groups-15-20-debug.md; denominator is committed c1410 Linux listing, not a fresh Windows full-class measurement. Complete R/P/S3 extracts remain required.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 61 nodes; 1028.1 serial test-seconds; completed 61 of 61; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -785,7 +785,7 @@
       "nodes": 4,
       "seconds": 78.8,
       "basis": "trx",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-44; 4 nodes; 158 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-239152-437649f9f3f14e668b1a9fa8837e21ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 4 nodes; 78.8 serial test-seconds; completed 4 of 4; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -906,7 +906,7 @@
       "nodes": 7,
       "seconds": 66.3,
       "basis": "trx",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-39; 7 nodes; 216 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-170596-7197d1bb17384c6983d6e99bf7474f55.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 7 nodes; 66.3 serial test-seconds; completed 7 of 7; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -915,7 +915,7 @@
       "nodes": 4,
       "seconds": 29.8,
       "basis": "trx",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-44; 4 nodes; 69 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-239152-437649f9f3f14e668b1a9fa8837e21ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 4 nodes; 29.8 serial test-seconds; completed 4 of 4; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -924,7 +924,7 @@
       "nodes": 8,
       "seconds": 50.5,
       "basis": "trx",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-27; 8 nodes; 176 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-478388-36f7145cab9b40d2a5164df642a73379.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 8 nodes; 50.5 serial test-seconds; completed 8 of 8; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -933,7 +933,7 @@
       "nodes": 8,
       "seconds": 64.3,
       "basis": "trx",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-27; 8 nodes; 186 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-478388-36f7145cab9b40d2a5164df642a73379.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 8 nodes; 64.3 serial test-seconds; completed 8 of 8; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -942,7 +942,7 @@
       "nodes": 8,
       "seconds": 75.8,
       "basis": "trx",
-      "source": "CARD-1567: maximum available R/P diagnostic table total (minutes x 60), docs/investigations/2026-10-23-rc-5a126f6fc-qualification-groups-15-20-debug.md; denominator is committed c1410 Linux listing, not a fresh Windows full-class measurement. Complete R/P/S3 extracts remain required.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 8 nodes; 75.8 serial test-seconds; completed 8 of 8; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -951,7 +951,7 @@
       "nodes": 8,
       "seconds": 54.7,
       "basis": "trx",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-27; 8 nodes; 151 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-478388-36f7145cab9b40d2a5164df642a73379.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 8 nodes; 54.7 serial test-seconds; completed 8 of 8; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -960,7 +960,7 @@
       "nodes": 52,
       "seconds": 792.9,
       "basis": "trx",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-23; 52 nodes; 1415 serial test-seconds; completed 52 of 52 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-74968-9f0648f6efea4e3d8d8e90d6237a9101.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "source": "measured serial test-seconds; run split-5al-land; Antiphon.Server.LandCleanup.Tests, whole project at four concurrent tests; HP laptop, 2026-12-24; 52 nodes; 792.9 serial test-seconds; completed 52 of 52; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5al-land"
@@ -975,6 +975,7 @@
       "nodes": 9,
       "seconds": 76.9,
       "basis": "trx",
+      "source": "measured serial test-seconds; run split-5ak-land; Antiphon.Server.LandProtocol.Tests, this class alone; HP laptop, 2026-12-24; 9 nodes; 76.9 serial test-seconds; completed 9 of 9; not a p95.",
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5ak-land"
