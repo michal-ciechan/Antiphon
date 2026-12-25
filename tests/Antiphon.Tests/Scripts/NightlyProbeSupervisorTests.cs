@@ -4,7 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -136,7 +136,7 @@ public sealed class NightlyProbeSupervisorTests
         {
             var results = OwnedTempRoot.CreateOwned();
             _ownedDirectory = Directory.CreateDirectory(Path.Combine(results, _nonce)).FullName;
-            var evidenceDirectory = Path.Combine(DelegateScriptRunner.RepoRoot, ".antiphon", "c1375-evidence", "supervisor", _nonce);
+            var evidenceDirectory = Path.Combine(DockerStackDocuments.RepoRoot, ".antiphon", "c1375-evidence", "supervisor", _nonce);
             Directory.CreateDirectory(evidenceDirectory);
             NightlyProbeReceipt? receipt = null;
             string? fixtureError = null;

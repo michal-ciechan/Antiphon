@@ -1,7 +1,7 @@
 using System.Collections;
 using System.Globalization;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 
 namespace Antiphon.Tests.Scripts.Nightly;
 
@@ -89,7 +89,7 @@ internal sealed class SeamedNightlyRun
     /// <summary>The bindings of the run (New-C487NightlyTestsBindings).</summary>
     public NightlyTestsBindings Bindings(NightlyHost host)
     {
-        var cost = ClassCostPath.Length > 0 ? ClassCostPath : Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "nightly-class-costs.json");
+        var cost = ClassCostPath.Length > 0 ? ClassCostPath : Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "lib", "nightly-class-costs.json");
         return new NightlyTestsBindings
         {
             RcEvidence = new RcRunEvidenceRecorder(host.Variables("ANTIPHON_RC_RUN_EVIDENCE"), true, false,

@@ -16,6 +16,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Server.Infrastructure.Verification;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -243,7 +244,7 @@ public partial class AdvisoryChangePolicyTests
                 Root = Path.Combine(Path.GetTempPath(), "c1281-correction-" + Guid.NewGuid().ToString("N")) };
             Directory.CreateDirectory(w.Root);
             w.Configure = configure;
-            w.Repository = DelegateScriptRunner.RepoRoot;
+            w.Repository = DockerStackDocuments.RepoRoot;
             // CARD-1425: a deterministic in-test producer pack that owns its selection commit, so
             // these tests run on every clone. The positive is the unedited fixture; negative arms
             // edit only this private copy, never production code.

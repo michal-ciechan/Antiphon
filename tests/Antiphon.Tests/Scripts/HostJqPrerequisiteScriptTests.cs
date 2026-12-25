@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -1134,7 +1134,7 @@ internal sealed class C1025RolloutFixture : IDisposable
         }
         else if (_phase == "deploy-temp")
         {
-            var vectors = JsonNode.Parse(File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1008-recycle-cases.json")))!;
+            var vectors = JsonNode.Parse(File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-recycle-cases.json")))!;
             State["statuses"]!["server2-temp"] = vectors["tempAccepting"]!.DeepClone();
         }
     }
@@ -1233,7 +1233,7 @@ internal sealed class HostJqFixture : IDisposable
         WrapperRoot = Root;
         foreach (var dir in new[] { Tools, Parent, Lock, Temp, ForeignDirectory, Root + "/scripts/lib" }) Directory.CreateDirectory(dir);
         File.WriteAllText(Foreign, "foreign-custody"); File.WriteAllText(Lock + "/neighbor", "foreign-lock-file");
-        var helper = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/server2-host-jq.sh"));
+        var helper = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/server2-host-jq.sh"));
         helper.ShouldContain(Url); helper.ShouldContain(Pin); helper.All(c => c <= 127).ShouldBeTrue("ASCII transport");
         helper = ReplaceOnce(helper, "DESTINATION=/usr/local/bin/jq", "DESTINATION=" + Destination);
         helper = ReplaceOnce(helper, "LOCK_ROOT=/var/lock/antiphon-host-jq", "LOCK_ROOT=" + Lock);

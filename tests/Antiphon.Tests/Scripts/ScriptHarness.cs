@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 
 namespace Antiphon.Tests.Scripts;
@@ -13,7 +13,7 @@ internal static class ScriptHarness
     internal static Task RunHarnessCaseAsync(string harness, string prefix, string caseName, int expectedRows,
         IReadOnlyList<string> requiredRows, ScriptHarnessOptions options, CancellationToken cancellationToken)
     {
-        var script = options.ScriptPath ?? Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", harness);
+        var script = options.ScriptPath ?? Path.Combine(DockerStackDocuments.RepoRoot, "scripts", harness);
         return ScriptHarnessProcess.RunAsync(harness, prefix, caseName, script, options, cancellationToken,
             result => Validate(result, prefix, caseName, expectedRows, requiredRows));
     }

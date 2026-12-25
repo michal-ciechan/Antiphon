@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
 using Shouldly;
@@ -275,8 +275,8 @@ public sealed class VolumeRetirementCloseExemptionTests
         };
         psi.ArgumentList.Add("-c");
         psi.ArgumentList.Add(script);
-        psi.Environment["RETIREMENT"] = Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh");
-        psi.Environment["REMOTE"] = Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh");
+        psi.Environment["RETIREMENT"] = Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh");
+        psi.Environment["REMOTE"] = Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh");
         psi.Environment["MODE"] = mode;
         return await Wait(psi, TimeSpan.FromSeconds(60));
     }

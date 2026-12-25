@@ -1,4 +1,4 @@
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Services;
 using Shouldly;
@@ -76,7 +76,7 @@ public sealed class D2AdvisoryDocumentationTests
 
     private static string Basics() => InstructionBundles.TextOf(InstructionBundles.DelegateBasics);
 
-    private static string Owner() => File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, OwnerPath))
+    private static string Owner() => File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, OwnerPath))
         .ReplaceLineEndings("\n");
 
     private static string ResolveSection(string basics, string document)

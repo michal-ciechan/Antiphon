@@ -1,4 +1,4 @@
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Server.Application.Exceptions;
 using Shouldly;
 using TUnit.Core;
@@ -37,7 +37,7 @@ public sealed class SequentialOverrideWordingTests
     private const string OptInWorktree = "pass --worktree so they cannot overwrite";
 
     private static string Read(params string[] relative) =>
-        File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, Path.Combine(relative)));
+        File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, Path.Combine(relative)));
 
     [Test]
     public void coda_states_the_axis_rule_not_the_user_asked_sentence()

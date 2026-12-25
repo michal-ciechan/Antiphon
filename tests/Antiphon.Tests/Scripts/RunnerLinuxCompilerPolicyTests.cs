@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Agents.Pty;
 using Antiphon.TestSupport;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -82,7 +82,7 @@ public sealed class RunnerLinuxCompilerPolicyTests
         // and -NoSlot: inheritance is the question, not the lease, and nothing may reach a runner.
         Directory.CreateDirectory(Path.Combine(root, "scripts", "lib"));
         foreach (var file in new[] { "scripts/build-slot.ps1", "scripts/lib/antiphon-cli.ps1" })
-            File.Copy(Path.Combine(DelegateScriptRunner.RepoRoot, file), Path.Combine(root, file));
+            File.Copy(Path.Combine(DockerStackDocuments.RepoRoot, file), Path.Combine(root, file));
         var overrides = new Dictionary<string, string>
         {
             ["ANTIPHON_SCRIPTS_DLL"] = TestHelperOutput.PathOf("Antiphon.Scripts"),
@@ -99,7 +99,7 @@ public sealed class RunnerLinuxCompilerPolicyTests
                 "-NoProfile", "-File", Path.Combine(root, "scripts/build-slot.ps1"),
                 "-Label", "c1906-inheritance-fixture", "-NoSlot", "--", "pwsh", "-NoProfile", "-File", probe,
                 "-ResultPath", observation
-            }, DelegateScriptRunner.RepoRoot, overrides);
+            }, DockerStackDocuments.RepoRoot, overrides);
         }
         finally { Environment.SetEnvironmentVariable("ANTIPHON_LINUX_COMPILER_POLICY", previous); }
         (await session.Exited.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe(0, session.SnapshotText());
@@ -112,10 +112,10 @@ public sealed class RunnerLinuxCompilerPolicyTests
         using var fixture = new ComposeFixtureRoot("c1906-compose-");
         var start = new ProcessStartInfo("node")
         {
-            WorkingDirectory = DelegateScriptRunner.RepoRoot,
+            WorkingDirectory = DockerStackDocuments.RepoRoot,
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
         };
-        start.ArgumentList.Add(Path.Combine(DelegateScriptRunner.RepoRoot,
+        start.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot,
             "scripts/fixtures/c1906-compiler-policy-compose.mjs"));
         start.ArgumentList.Add(selection);
         fixture.Bind(start);

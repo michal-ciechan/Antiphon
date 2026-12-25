@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,7 +39,7 @@ public sealed class GrokRulesCompactionAcceptanceTests
         using var ceiling = CancellationTokenSource.CreateLinkedTokenSource(outer);
         ceiling.CancelAfter(TimeSpan.FromMinutes(120)); var ct = ceiling.Token;
         var began = DateTimeOffset.UtcNow; var elapsed = Stopwatch.StartNew();
-        var root = Path.Combine(DelegateScriptRunner.RepoRoot, "tests/Antiphon.Tests/TestOutput/Logs", nameof(GrokRulesCompactionAcceptanceTests), (fileArm ? "file-" : "inline-") + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(DockerStackDocuments.RepoRoot, "tests/Antiphon.Tests/TestOutput/Logs", nameof(GrokRulesCompactionAcceptanceTests), (fileArm ? "file-" : "inline-") + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var home = Path.Combine(root, "home"); Directory.CreateDirectory(home);
         // The installed supported setting was calibrated against genuine native tool exchanges.

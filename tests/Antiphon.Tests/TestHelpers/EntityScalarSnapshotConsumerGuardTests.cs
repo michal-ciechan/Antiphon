@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
@@ -89,7 +90,7 @@ public sealed class EntityScalarSnapshotConsumerGuardTests
     /// <summary>The file's lines without full-line comments; a missing file fails, never passes.</summary>
     private static string CodeOf(string file)
     {
-        var path = Path.Combine(DelegateScriptRunner.RepoRoot, file);
+        var path = Path.Combine(DockerStackDocuments.RepoRoot, file);
         File.Exists(path).ShouldBeTrue($"protected consumer {file} not found at {path}; update Consumers if it moved");
         return string.Join('\n', File.ReadAllLines(path).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
     }

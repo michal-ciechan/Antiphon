@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.TestSupport;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -136,7 +136,7 @@ public sealed class VolumeRetirementApplyGateTests
     [Test]
     public void Multiline_raw_source_needles_are_newline_normalised()
     {
-        var root = Path.Combine(DelegateScriptRunner.RepoRoot, "tests");
+        var root = Path.Combine(DockerStackDocuments.RepoRoot, "tests");
         var failures = new List<string>();
         foreach (var path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
         {
@@ -635,10 +635,10 @@ public sealed class VolumeRetirementApplyGateTests
             C1008_RETIRED_AT=2026-10-03T09:30:00Z
             C1008_TARGETS=(antiphon-runner-temp_work antiphon-runner-temp_runner-tmp antiphon-runner-temp_dind-data antiphon-runner-temp_runner-state)
             root={{VolumeRetirementFixture.Quote(root)}}
-            docker() { bash {{VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1008-fake-docker.sh"))}} "$@"; }
+            docker() { bash {{VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-fake-docker.sh"))}} "$@"; }
             sudo() { [ "$1" = -n ] && shift; "$@"; }
             c1008_volume() { docker volume inspect "$1" | jq -c '.[0]'; }
-            source {{VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh"))}}
+            source {{VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh"))}}
             {{mutation}}
             c1609_recheck_target antiphon-runner-temp_work
             """);
@@ -713,7 +713,7 @@ public sealed class VolumeRetirementApplyGateTests
         SourceLines(text).Replace("\n", "\r\n", StringComparison.Ordinal);
 
     private static string Read(string relative) =>
-        File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, relative));
+        File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, relative));
 
     private static int Count(string text, string token)
     {

@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
 using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
@@ -143,9 +142,9 @@ public sealed partial class RefreshGithubTokenScriptTests
         var procedure = DockerStackDocuments.Read("docs/superpowers/plans/2026-10-05-card-0817-https-token-push-credential-plan.md")
             .Replace("\r\n", "\n");
         procedure.ShouldContain("sh -s <<'VERIFY'", Case.Sensitive, "c1245-verify-block-present");
-        var root = Path.Combine(DelegateScriptRunner.RepoRoot, "docs");
+        var root = Path.Combine(DockerStackDocuments.RepoRoot, "docs");
         var offenders = Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories)
-            .SelectMany(path => File.ReadAllLines(path).Select(line => (Path.GetRelativePath(DelegateScriptRunner.RepoRoot, path), line)))
+            .SelectMany(path => File.ReadAllLines(path).Select(line => (Path.GetRelativePath(DockerStackDocuments.RepoRoot, path), line)))
             .Where(entry => Regex.IsMatch(entry.line, @"\bdocker exec\b.*\b(?:ba)?sh -s\b.*<<") && !KeepsStdin(entry.line))
             .Select(entry => entry.Item1 + ": " + entry.line.Trim())
             .ToArray();

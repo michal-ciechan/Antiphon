@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Services;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 
@@ -46,11 +47,11 @@ public sealed class GrokComposerScreenTests
 
     private static string Fixture() =>
         File.ReadAllText(Path.Combine(
-            DelegateScriptRunner.RepoRoot, "tests", "Antiphon.Tests", "Fixtures", "grok-empty-composer.txt"));
+            DockerStackDocuments.RepoRoot, "tests", "Antiphon.Tests", "Fixtures", "grok-empty-composer.txt"));
 
     private static string SquareFixture() =>
         File.ReadAllText(Path.Combine(
-            DelegateScriptRunner.RepoRoot, "tests", "Antiphon.Tests", "Agents", "Fixtures", "grok-1.0.92",
+            DockerStackDocuments.RepoRoot, "tests", "Antiphon.Tests", "Agents", "Fixtures", "grok-1.0.92",
             "windows-dashboard-120x30.txt"));
 
     private static string WithPrompt(string screen, string body)

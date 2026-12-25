@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Client.Testing;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Markdig;
 using Markdig.Extensions.Tables;
@@ -35,7 +36,7 @@ public sealed class ReviewEngineRouteDocumentationTests(ReviewEngineRouteDocumen
         var registered = ReviewRoutes(endpoints.Endpoints);
         registered.ShouldNotBeEmpty();
 
-        var docs = Path.Combine(DelegateScriptRunner.RepoRoot, "docs");
+        var docs = Path.Combine(DockerStackDocuments.RepoRoot, "docs");
         foreach (var document in new[] { "antiphon-api.md", "features/012-review-engine/api.md" })
         {
             AssertDocumentedRoutes(document, File.ReadLines(Path.Combine(docs, document)), registered, registered);

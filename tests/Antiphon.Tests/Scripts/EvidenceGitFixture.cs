@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 
@@ -20,7 +20,7 @@ internal sealed class EvidenceGitFixture : IAsyncDisposable
     internal string Root { get; } = Path.Combine(Path.GetTempPath(), "c1015-" + Guid.NewGuid().ToString("N"));
     internal string Repo => Path.Combine(Root, "repo");
     internal string Base { get; private set; } = "";
-    internal static string Source => DelegateScriptRunner.RepoRoot;
+    internal static string Source => DockerStackDocuments.RepoRoot;
     internal record Result(int Exit, byte[] Bytes, string Error)
     {
         internal string Output => Encoding.UTF8.GetString(Bytes) + Error;

@@ -1,5 +1,5 @@
 using Antiphon.Server.Application.Settings;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 
@@ -16,7 +16,7 @@ public sealed class SiblingInspectionDeadlineWitnessTests
     [Test]
     public void C1749_NullSettingsFallbackIsTheGitSettingsDefault()
     {
-        var root = DelegateScriptRunner.RepoRoot;
+        var root = DockerStackDocuments.RepoRoot;
         var settings = File.ReadAllText(Path.Combine(root, "server", "Application", "Settings", "GitSettings.cs"));
         var land = File.ReadAllText(Path.Combine(root, "server", "Application", "Services", "AgentTaskLandService.cs"));
         var methodAt = land.IndexOf("CollectUnlandedSiblingsAsync(", StringComparison.Ordinal);

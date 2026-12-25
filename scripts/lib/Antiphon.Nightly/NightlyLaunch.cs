@@ -4,7 +4,7 @@
 // calls it: Start-Process -NoNewWindow -Wait -PassThru, so the child shares this console, stdin, stdout and stderr, and
 // the call returns its exit code once it has exited. W2-nightly S04: OwnedLauncher runs Owned custody (a private job,
 // the log and the drain of NativeProcessOwner), the twin of Invoke-NightlyOwnedProcess over Start-NightlyNativeOwner.
-// Tests record launches with RecordingLauncher (tests/Antiphon.Tests/Scripts/Nightly). Plain C#: no PowerShell types.
+// Tests record launches with RecordingLauncher (tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly). Plain C#: no PowerShell types.
 // ASCII only.
 #nullable disable
 using System;

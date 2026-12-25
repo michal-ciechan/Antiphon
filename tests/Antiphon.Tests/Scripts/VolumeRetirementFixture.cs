@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 
 namespace Antiphon.Tests.Scripts;
@@ -135,7 +135,7 @@ internal static class VolumeRetirementFixture
         using var output = new StringWriter();
         using var error = new StringWriter();
         var files = new System.IO.Abstractions.FileSystem();
-        var session = new Antiphon.Nightly.C590Bridge.Session(DelegateScriptRunner.RepoRoot, Antiphon.Nightly.NightlyHost.Production(output, error), files,
+        var session = new Antiphon.Nightly.C590Bridge.Session(DockerStackDocuments.RepoRoot, Antiphon.Nightly.NightlyHost.Production(output, error), files,
             new Antiphon.Nightly.C590BridgeSeams
             {
                 World = new Antiphon.Nightly.C590BridgeOs(output, error, environment),

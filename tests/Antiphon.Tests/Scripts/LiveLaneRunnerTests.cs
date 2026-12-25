@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using Antiphon.Checkpoints;
 using Antiphon.LiveLane;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 
@@ -20,7 +20,7 @@ namespace Antiphon.Tests.Scripts;
 [Category("Integration")]
 public sealed class LiveLaneRunnerTests
 {
-    private static readonly string Repo = DelegateScriptRunner.RepoRoot;
+    private static readonly string Repo = DockerStackDocuments.RepoRoot;
 
     // The CLI's census reader (scripts/lib/Antiphon.Scripts/LiveLaneInputCensusReader.cs, compiled into this assembly).
     private static readonly LiveLaneCensusReader CensusReader = global::Antiphon.Scripts.LiveLaneInputCensusReader.Read;

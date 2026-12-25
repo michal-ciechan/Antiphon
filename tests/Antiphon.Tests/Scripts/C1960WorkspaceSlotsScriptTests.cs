@@ -2,7 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -205,7 +205,7 @@ public sealed class C1960WorkspaceSlotsScriptTests
         return (exit, output.ToString().Replace("\r\n", "\n"), http, token.Value);
     }
 
-    private static string SourcePath => Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Nightly", "WorkspaceSlots.cs");
+    private static string SourcePath => Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "lib", "Antiphon.Nightly", "WorkspaceSlots.cs");
 
     // The command as the CLI runs it: ANTIPHON_API the stub, the token file, no task token or task id; a usage error is exit 2.
     private static async Task<(int ExitCode, string Output)> RunAsync(StubApi server, TokenFile token, params string[] args)

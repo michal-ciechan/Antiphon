@@ -9,6 +9,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -801,7 +802,7 @@ public sealed class AgentTaskMidTurnRefineTests
         runner.SnapshotAcceptedStartedAt = started;
         runner.LastSequence = 41;
         runner.RenderedScreen = File.ReadAllText(Path.Combine(
-            DelegateScriptRunner.RepoRoot, "tests", "Antiphon.Tests", "Fixtures", "grok-empty-composer.txt"));
+            DockerStackDocuments.RepoRoot, "tests", "Antiphon.Tests", "Fixtures", "grok-empty-composer.txt"));
         return new Prepared(scope, runner, settings, task, sessionId, started, clock);
     }
 

@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using TUnit.Core;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -70,7 +70,7 @@ internal static class RemoteScriptContractSupport
         if (ForceNoLinuxPwsh.Value)
             throw new InvalidOperationException("A Linux script block ran before the CARD-0905 pwsh skip.");
         var windows = OperatingSystem.IsWindows();
-        var input = PrepareLinuxShellScript(script, repositoryVariable, DelegateScriptRunner.RepoRoot, windows)
+        var input = PrepareLinuxShellScript(script, repositoryVariable, DockerStackDocuments.RepoRoot, windows)
             .Replace("\r\n", "\n");
         var executable = windows ? WslExecutable : "bash";
         RequireLinuxShell();

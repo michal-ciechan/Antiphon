@@ -12,6 +12,7 @@ using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
 using Antiphon.Tests.Agents;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -669,7 +670,7 @@ public sealed class WorktreeDefaultCallerTests
         start.ArgumentList.Add("-NoProfile");
         start.ArgumentList.Add("-NonInteractive");
         start.ArgumentList.Add("-File");
-        start.ArgumentList.Add(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "nightly-run.ps1"));
+        start.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "nightly-run.ps1"));
         start.ArgumentList.Add("-NoSync");
         start.ArgumentList.Add("-NoReport");
         start.ArgumentList.Add("-Trigger");

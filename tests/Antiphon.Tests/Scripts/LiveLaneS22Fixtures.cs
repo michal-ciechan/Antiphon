@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using Antiphon.LiveLane;
 using Antiphon.Scripts;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 
 namespace Antiphon.Tests.Scripts;
 
@@ -119,7 +119,7 @@ internal static class LiveLaneTestSources
 {
     public static LiveLaneSources Create() => LiveLaneNightlySources.Create();
 
-    public static string RepoRoot => DelegateScriptRunner.RepoRoot;
+    public static string RepoRoot => DockerStackDocuments.RepoRoot;
 }
 
 /// <summary>The lane roster and manifest the live lane's attestation, receipt and status tests share.</summary>

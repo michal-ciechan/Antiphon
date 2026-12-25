@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.Scripts.Nightly;
 using Shouldly;
 using TUnit.Core;
@@ -22,7 +22,7 @@ namespace Antiphon.Tests.Scripts;
 [Category("Unit")]
 public sealed class QualificationGraphTests
 {
-    private static readonly string Repo = DelegateScriptRunner.RepoRoot;
+    private static readonly string Repo = DockerStackDocuments.RepoRoot;
     private static readonly string Fixtures = Path.Combine(Repo, "scripts", "fixtures", "qualification-graph", "s1");
     private static readonly Lazy<QualificationGraphSchema> SchemaFile =
         new(() => QualificationGraphSchema.Parse(File.ReadAllText(Path.Combine(Repo, QualificationGraphSchema.RelativePath))));

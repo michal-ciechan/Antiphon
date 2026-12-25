@@ -1,4 +1,5 @@
 using Antiphon.Checkpoints.Coverage;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
@@ -175,7 +176,7 @@ public sealed class PlanCoveragePcTests
                 using var fixture = new C983Fixture();
                 var scripts = Directory.CreateDirectory(Path.Combine(fixture.Root, "scripts")).FullName;
                 var driver = Path.Combine(scripts, "test-deploy-server2-jq.ps1");
-                File.Copy(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/test-deploy-server2-jq.ps1"), driver);
+                File.Copy(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/test-deploy-server2-jq.ps1"), driver);
                 File.WriteAllText(Path.Combine(scripts, "test-deploy-server2.ps1"), "fixture driver");
                 var vectors = new (string Switch, string Probe, int Exit, string Label)[]
                 {

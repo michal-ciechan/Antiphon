@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -637,7 +637,7 @@ public sealed class RollingVolumeRecycleScriptTests
             partial.State["statuses"]!["server2"]!["dispatchEligible"] = false;
             partial.State["statuses"]!["server2"]!["runnerSessions"] = null;
             partial.State["statuses"]!["server2-temp"] = JsonNode.Parse(File.ReadAllText(Path.Combine(
-                DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1008-recycle-cases.json")))!["tempAccepting"]!.DeepClone();
+                DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-recycle-cases.json")))!["tempAccepting"]!.DeepClone();
             partial.State["allowClear"] = true;
             partial.State["failDeploy"] = fail == "deploy";
             partial.State["wrongDeploySha"] = fail == "wrong-sha";
@@ -757,7 +757,7 @@ public sealed class RollingVolumeRecycleScriptTests
         foreach (var script in new[] { "lib/Antiphon.Nightly/Server2RollingDeploy.cs", "lib/Antiphon.Nightly/Server2RollingCensus.cs",
                      "lib/Antiphon.Nightly/Server2RollingPs.cs", "lib/Antiphon.Nightly/Server2RollingOs.cs", "lib/Antiphon.Nightly/C590Bridge.cs", "c590-remote.sh",
                      "verify-docker-stack.ps1" })
-            File.ReadAllBytes(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", script)).All(x => x < 128)
+            File.ReadAllBytes(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", script)).All(x => x < 128)
                 .ShouldBeTrue("recycle-doc-contract: ASCII transport " + script);
     }
 
@@ -1841,8 +1841,8 @@ public sealed class RollingVolumeRecycleScriptTests
 
     private static string C1317HostCensusScript()
     {
-        var remote = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "c590-remote.sh"));
-        var fixture = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "fixtures", "c1087-host-http.sh"));
+        var remote = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c590-remote.sh"));
+        var fixture = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "fixtures", "c1087-host-http.sh"));
         return C1317ShellFunction(fixture, "c1087_fixture_body") + "\n" + """
             c1008_http() {
                 printf '%s\n' "$1" >> "$C1008_FIXTURE_ROOT/http-trace"
@@ -2024,7 +2024,7 @@ public sealed class RollingVolumeRecycleScriptTests
 
     private static string C1319HostCensusScript()
     {
-        var remote = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "c590-remote.sh"));
+        var remote = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c590-remote.sh"));
         return """
             c1008_http() {
                 printf '%s\n' "$1" >> "$root/http-trace"
@@ -2234,7 +2234,7 @@ public sealed class RollingVolumeRecycleScriptTests
 
     private static string C1324HostCensusScript()
     {
-        var remote = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "c590-remote.sh"));
+        var remote = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c590-remote.sh"));
         return """
             c1008_http() {
                 printf '%s\n' "$1" >> "$root/http-trace"
@@ -2423,7 +2423,7 @@ public sealed class RollingVolumeRecycleScriptTests
 
     private static string C1326HostCensusScript()
     {
-        var remote = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "c590-remote.sh"));
+        var remote = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c590-remote.sh"));
         return """
             c1008_http() {
                 printf '%s\n' "$1" >> "$root/http-trace"
@@ -2558,7 +2558,7 @@ public sealed class RollingVolumeRecycleScriptTests
 
     private static string C1353HostCensusScript()
     {
-        var remote = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "c590-remote.sh"));
+        var remote = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c590-remote.sh"));
         return """
             c1008_http() {
                 printf '%s\n' "$1" >> "$root/http-trace"
@@ -3099,7 +3099,7 @@ internal sealed class C1008WrapperFixture : IDisposable
     internal C1008WrapperFixture()
     {
         using var setupPhase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "seed");
-        var vectors = JsonNode.Parse(File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot,
+        var vectors = JsonNode.Parse(File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot,
             "scripts/fixtures/c1008-recycle-cases.json")))!;
         _world = new Server2RollingWorld(new JsonObject
         {
@@ -3120,7 +3120,7 @@ internal sealed class C1008WrapperFixture : IDisposable
 
     internal void MainDrained()
     {
-        var vectors = JsonNode.Parse(File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1008-recycle-cases.json")))!;
+        var vectors = JsonNode.Parse(File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-recycle-cases.json")))!;
         State["statuses"]!["server2"] = vectors["mainDrained"]!.DeepClone();
         State["statuses"]!["server2-temp"] = vectors["tempAccepting"]!.DeepClone();
     }
@@ -3193,7 +3193,7 @@ internal sealed class C1008HostFixture : IDisposable
         using var setupPhase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "seed");
         Root = root ?? Directory.CreateTempSubdirectory("c1008-host-").FullName;
         Directory.CreateDirectory(Root);
-        Vectors = JsonNode.Parse(File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot,
+        Vectors = JsonNode.Parse(File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot,
             "scripts/fixtures/c1008-recycle-cases.json")))!.AsObject();
         TaskScopes["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"] = Vectors["emptyTasks"]!.DeepClone();
         Statuses = new JsonObject
@@ -3305,7 +3305,7 @@ internal sealed class C1008HostFixture : IDisposable
 
     internal static JsonObject LoadComposeV218(string root)
     {
-        var text = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot,
+        var text = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot,
             // The root lands inside JSON strings: a Windows root's backslashes must be escaped or the parse throws
             // (rc run 7f01f9b0: the RepositoryInvariant row runs this on Windows too).
             "scripts/fixtures/c1105-compose-v218-config.json")).Replace("/inert/c1105", root.Replace("\\", "\\\\"), StringComparison.Ordinal);
@@ -3324,21 +3324,21 @@ internal sealed class C1008HostFixture : IDisposable
         var dockerCli = Path.Combine(dockerBin, "docker");
         // CARD-1984 B-1: created by a child, so no write handle of this process can meet its exec.
         await FixtureExecutable.WriteAsync(dockerCli, "#!/bin/sh\nexec bash " +
-            VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1008-fake-docker.sh")) + " \"$@\"\n");
+            VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-fake-docker.sh")) + " \"$@\"\n");
         File.WriteAllText(StatePath, Docker.ToJsonString());
         File.WriteAllText(Path.Combine(Root, "statuses.json"), Statuses.ToJsonString());
         File.WriteAllText(Path.Combine(Root, "tasks.json"), new JsonObject
             { ["scopes"] = TaskScopes.DeepClone(), ["details"] = TaskDetails.DeepClone(), ["faults"] = HttpFaults.DeepClone() }.ToJsonString());
-        var runnerCompose = Path.Combine(DelegateScriptRunner.RepoRoot, "docker-compose.server2-runner.yml");
-        var tempCompose = Path.Combine(DelegateScriptRunner.RepoRoot, "docker-compose.server2-runner.temp.yml");
-        var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+        var runnerCompose = Path.Combine(DockerStackDocuments.RepoRoot, "docker-compose.server2-runner.yml");
+        var tempCompose = Path.Combine(DockerStackDocuments.RepoRoot, "docker-compose.server2-runner.temp.yml");
+        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
         // A caller-local defect witness may transform only this fixture's disposable copy.
         if (sourceTransform is not null) source = sourceTransform(source);
         var injection = $$"""
             C1008_FIXTURE_ROOT='{{Root}}'; export C1008_FIXTURE_ROOT
-            C1609_CONTENT_AUDIT_FILE='{{DelegateScriptRunner.RepoRoot}}/scripts/c1008-content-audit.sh'; export C1609_CONTENT_AUDIT_FILE
-            C1609_VOLUME_METADATA_FILE='{{DelegateScriptRunner.RepoRoot}}/scripts/c1008-volume-metadata.sh'; export C1609_VOLUME_METADATA_FILE
-            C1609_RETIREMENT_FILE='{{DelegateScriptRunner.RepoRoot}}/scripts/c1008-retirement.sh'; export C1609_RETIREMENT_FILE
+            C1609_CONTENT_AUDIT_FILE='{{DockerStackDocuments.RepoRoot}}/scripts/c1008-content-audit.sh'; export C1609_CONTENT_AUDIT_FILE
+            C1609_VOLUME_METADATA_FILE='{{DockerStackDocuments.RepoRoot}}/scripts/c1008-volume-metadata.sh'; export C1609_VOLUME_METADATA_FILE
+            C1609_RETIREMENT_FILE='{{DockerStackDocuments.RepoRoot}}/scripts/c1008-retirement.sh'; export C1609_RETIREMENT_FILE
             SERVER2_ROOT='{{Root}}/server'; ROOT='{{Root}}'; EVIDENCE_ROOT='{{Root}}/evidence'; CASE_DIR="$EVIDENCE_ROOT/$CASE"
             SERVER2_ENV='{{Root}}/main.env'; SERVER2_TEMP_ENV='{{Root}}/temp.env'; mkdir -p "$CASE_DIR"
             DEPLOY_KEY='{{Root}}/deploy-key'; PHONE_HOME_SECRET='{{Root}}/phone-home'
@@ -3349,7 +3349,7 @@ internal sealed class C1008HostFixture : IDisposable
             C994_VERSION=1; C994_OPERATION=c99400000000000000000000000000000001; C994_PROJECT=antiphon-runner-temp
             C994_PROJECT_ID=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1; C994_RETIRED_AT=2026-10-03T09:30:00Z; C994_DRY_RUN={{(dryRun ? "1" : "0")}}
             C1008_DRY_RUN={{(dryRun && hostCase != "retire-temp-containers" ? "1" : "0")}}; C590_TEMP_RETIRED_AT=2026-10-03T09:30:00Z
-            docker() { bash '{{DelegateScriptRunner.RepoRoot}}/scripts/fixtures/c1008-fake-docker.sh' "$@"; }
+            docker() { bash '{{DockerStackDocuments.RepoRoot}}/scripts/fixtures/c1008-fake-docker.sh' "$@"; }
             SERVER2_COMPOSE='{{Root}}/target-compose.yml'
             SERVER2_TEMP_COMPOSE='{{Root}}/target-compose.temp.yml'
             cp -f -- '{{runnerCompose}}' "$SERVER2_COMPOSE"
@@ -3370,7 +3370,7 @@ internal sealed class C1008HostFixture : IDisposable
             c849_budget_gate() { :; }
             c849_status_body() { jq -ec --arg runner "$1" '.[$runner]' '{{Root}}/statuses.json'; }
             C1087_REAL_HTTP={{(ExerciseHttpClassifier ? "1" : "0")}}
-            source '{{DelegateScriptRunner.RepoRoot}}/scripts/fixtures/c1087-host-http.sh'
+            source '{{DockerStackDocuments.RepoRoot}}/scripts/fixtures/c1087-host-http.sh'
             C1008_LAND_WAIT_SECONDS=1; C1008_LAND_POLL_SECONDS=1
             sudo() { [ "$1" = -n ] && shift; if [ "$1" = install ]; then mkdir -p "${@: -1}"; elif [ "$1" = df ]; then printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 99999999 1 25000000 1%% /fixture\n'; else "$@"; fi; }
             {{extra}}

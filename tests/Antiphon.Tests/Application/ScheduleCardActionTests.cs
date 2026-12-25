@@ -11,6 +11,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Pty;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.WorkspaceHooks;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -61,7 +62,7 @@ public class ScheduleCardActionTests
         CreatedBy: "operator",
         AcceptSpend: acceptSpend,
         Delegate: new CreateAgentTaskRequest("Review last week's merged changes.", Title: "Weekly review", Role: AgentTaskRole.Review,
-            WorkingDirectory: DelegateScriptRunner.RepoRoot),
+            WorkingDirectory: DockerStackDocuments.RepoRoot),
         SkipIfPreviousOpen: skipIfPreviousOpen);
 
     [Test]
@@ -113,7 +114,7 @@ public class ScheduleCardActionTests
         var request = DelegateSchedule(acceptSpend: true, skipIfPreviousOpen: true) with
         {
             Delegate = new CreateAgentTaskRequest("c2192 scheduled real-adapter task", Title: "c2192 real adapter", Role: AgentTaskRole.Code,
-                Workspace: WorkspaceMode.Worktree, WorkingDirectory: DelegateScriptRunner.RepoRoot),
+                Workspace: WorkspaceMode.Worktree, WorkingDirectory: DockerStackDocuments.RepoRoot),
         };
         var created = await world.Schedules.CreateAsync(request, CancellationToken.None);
 
@@ -145,7 +146,7 @@ public class ScheduleCardActionTests
         var request = DelegateSchedule(acceptSpend: true) with
         {
             Delegate = new CreateAgentTaskRequest("c2194 failing create", Role: AgentTaskRole.Code,
-                Workspace: WorkspaceMode.Worktree, WorkingDirectory: DelegateScriptRunner.RepoRoot),
+                Workspace: WorkspaceMode.Worktree, WorkingDirectory: DockerStackDocuments.RepoRoot),
         };
         var created = await world.Schedules.CreateAsync(request, CancellationToken.None);
 
@@ -566,7 +567,7 @@ public class ScheduleCardActionTests
             {
                 InternalTrackerRepositoryPathPrefix = tempRoot,
             }));
-            services.AddSingleton(Options.Create(new DelegationSettings { AllowedRoots = [DelegateScriptRunner.RepoRoot] }));
+            services.AddSingleton(Options.Create(new DelegationSettings { AllowedRoots = [DockerStackDocuments.RepoRoot] }));
             services.AddSingleton(Options.Create(new SupervisionSettings()));
             services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
             services.AddSingleton(Options.Create(new CardWorkTransitionSettings { Enabled = true }));

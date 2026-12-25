@@ -6,6 +6,7 @@ using System.Xml.Linq;
 using Antiphon.Nightly;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.CodeAnalysis;
@@ -357,9 +358,9 @@ public sealed class WindowsUnitPlatformAdmissionTests
         var psi = new ProcessStartInfo("dotnet")
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = DelegateScriptRunner.RepoRoot,
+            WorkingDirectory = DockerStackDocuments.RepoRoot,
         };
-        var root = Path.Combine(DelegateScriptRunner.RepoRoot, ".antiphon", "c1210-audit", Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(DockerStackDocuments.RepoRoot, ".antiphon", "c1210-audit", Guid.NewGuid().ToString("N"));
         foreach (var argument in new[] { "exec", assemblyPath, "--treenode-filter", ChildFilter, "--report-trx", "--report-trx-filename", "raw.trx",
                      "--results-directory", root, "--output", "Detailed" }) psi.ArgumentList.Add(argument);
         string[] expected = ["exec", typeof(WindowsUnitPlatformAdmissionTests).Assembly.Location, "--treenode-filter",
@@ -372,10 +373,10 @@ public sealed class WindowsUnitPlatformAdmissionTests
         executable.ShouldBe("dotnet", "c1210-receipt-host");
         argv.ShouldBe(expected, "c1210-receipt-arguments");
 
-        var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DelegateScriptRunner.RepoRoot);
+        var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DockerStackDocuments.RepoRoot);
         source.DirtyFiles.ShouldBe(0, "c1210-child-source-stamp: clean source");
         source.CaptureStatus.ShouldBe("known", "c1210-child-source-stamp");
-        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DelegateScriptRunner.RepoRoot, source);
+        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DockerStackDocuments.RepoRoot, source);
         var launch = PrepareChildLaunch(Path.IsPathFullyQualified(assemblyPath) && File.Exists(assemblyPath),
             binding.Check() == "verified", psi.Environment);
         ValidateLaunch(launch);

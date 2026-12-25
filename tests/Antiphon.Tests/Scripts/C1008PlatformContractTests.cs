@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -83,7 +83,7 @@ public sealed class C1008PlatformContractTests
 
     private static void AssertFirstStatements(string file, string[] roster)
     {
-        var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "tests/Antiphon.Tests/Scripts", file));
+        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "tests/Antiphon.Tests/Scripts", file));
         var syntax = CSharpSyntaxTree.ParseText(source).GetRoot();
         foreach (var identity in roster)
         {
@@ -121,7 +121,7 @@ public sealed class C1008PlatformContractTests
         CancellationToken cancellationToken)
     {
         var evidenceRoot = Environment.GetEnvironmentVariable("C1050_EVIDENCE_ROOT")
-            ?? Path.Combine(DelegateScriptRunner.RepoRoot, ".antiphon/c1050-audit");
+            ?? Path.Combine(DockerStackDocuments.RepoRoot, ".antiphon/c1050-audit");
         var root = Directory.CreateDirectory(Path.Combine(evidenceRoot, Guid.NewGuid().ToString("N"))).FullName;
         var assembly = typeof(C1008PlatformContractTests).Assembly;
         var assemblyPath = assembly.Location;
@@ -131,7 +131,7 @@ public sealed class C1008PlatformContractTests
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = DelegateScriptRunner.RepoRoot,
+            WorkingDirectory = DockerStackDocuments.RepoRoot,
         };
         foreach (var argument in new[] { "exec", assemblyPath, "--treenode-filter", filter, "--report-trx", "--report-trx-filename",
                      "raw.trx", "--results-directory", root, "--output", "Detailed" })
@@ -155,8 +155,8 @@ public sealed class C1008PlatformContractTests
         executable.ShouldBe("dotnet", "c1050-receipt-host");
         argv.ShouldBe(expected, "c1050-receipt-arguments");
 
-        var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DelegateScriptRunner.RepoRoot);
-        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DelegateScriptRunner.RepoRoot, source);
+        var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DockerStackDocuments.RepoRoot);
+        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DockerStackDocuments.RepoRoot, source);
         var stampPath = binding.PathName;
         var stamp = Path.Combine(root, "checkpoint-build-source.json");
         File.Copy(stampPath, stamp);

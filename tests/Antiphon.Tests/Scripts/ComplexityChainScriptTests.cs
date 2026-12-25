@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 
@@ -513,12 +513,12 @@ public sealed class ComplexityChainScriptTests
     {
         foreach (var name in new[] { "ComplexityChainCli.cs", "StagePinMigration.cs", "OrchestratorWorkspace.cs" })
         {
-            var path = Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Nightly", name);
+            var path = Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "lib", "Antiphon.Nightly", name);
             File.Exists(path).ShouldBeTrue(path);
             var bytes = File.ReadAllBytes(path);
             Array.FindIndex(bytes, static b => b > 127).ShouldBe(-1, name + " has a non-ASCII byte");
         }
-        File.Exists(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "complexity-chain.ps1")).ShouldBeFalse("the command replaced the script; no shim stays");
+        File.Exists(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "complexity-chain.ps1")).ShouldBeFalse("the command replaced the script; no shim stays");
     }
 
     private const string EmptyToken = "00000000-0000-0000-0000-000000000000";

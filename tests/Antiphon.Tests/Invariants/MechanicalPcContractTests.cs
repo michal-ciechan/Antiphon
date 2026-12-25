@@ -1,4 +1,4 @@
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
@@ -20,7 +20,7 @@ public sealed class MechanicalPcContractTests
         InstructionBundleComposer.Compose(InstructionBundles.ForDelegate(AgentTaskKind.Worker, role)).Text;
 
     private static string Read(string relative) =>
-        File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, relative));
+        File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, relative));
 
     [Test]
     public void C479_V05_MutationBundleFailsClosedAtLow()

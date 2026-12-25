@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Antiphon.TestSupport;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -87,9 +87,9 @@ public sealed class VolumeRetirementDockerEnvironment : IAsyncDisposable
         var psi = new ProcessStartInfo("node")
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = DelegateScriptRunner.RepoRoot
+            WorkingDirectory = DockerStackDocuments.RepoRoot
         };
-        psi.ArgumentList.Add(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1609-retirement-real-cases.mjs"));
+        psi.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1609-retirement-real-cases.mjs"));
         foreach (var arg in args) psi.ArgumentList.Add(arg);
         using var span = TestTiming.BeginProcess("node", psi.ArgumentList.Count, "cli");
         using var child = Process.Start(psi)!;

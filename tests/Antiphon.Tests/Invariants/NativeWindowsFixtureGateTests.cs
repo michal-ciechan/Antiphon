@@ -1,5 +1,4 @@
 using Antiphon.Tests.TestHelpers;
-using Antiphon.Tests.Application;
 using Antiphon.Tests.Infrastructure;
 using Antiphon.TestSupport;
 using Microsoft.CodeAnalysis;
@@ -57,7 +56,7 @@ public sealed class NativeWindowsFixtureGateTests
     public void C588_Named_fixture_gates_before_work_and_keeps_windows_prerequisites(string fixture)
     {
         var site = Sites.Single(s => s.Class == fixture);
-        var root = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, site.File))).GetRoot();
+        var root = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, site.File))).GetRoot();
         var type = root.DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == site.Class);
         var reason = type.Members.OfType<FieldDeclarationSyntax>()
             .SelectMany(f => f.Declaration.Variables, (f, v) => (Field: f, Variable: v))

@@ -14,6 +14,7 @@ using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using static Antiphon.Tests.Application.LandNonCodeSkipTests;
 
 namespace Antiphon.Tests.Invariants;
@@ -32,7 +33,7 @@ public sealed class LandNonCodeSkipInvariantTests
     [Test]
     public async Task C1385_RegistryMatchesNarrowGraph()
     {
-        var root = DelegateScriptRunner.RepoRoot;
+        var root = DockerStackDocuments.RepoRoot;
         var raw = await ReadHeadTreeAsync(root);
         raw.EndsWith('\0').ShouldBeTrue();
         var graph = new LandVerificationBuildGraph();

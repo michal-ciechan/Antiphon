@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -43,7 +43,7 @@ public sealed class RollingProductionMountInvariantTests
     [ParallelLimiter<ScriptModelSpawnLimit>]
     public void Shipped_v218_compose_has_eleven_bind_entries()
     {
-        var accept = C1008HostFixture.LoadComposeV218(DelegateScriptRunner.RepoRoot);
+        var accept = C1008HostFixture.LoadComposeV218(DockerStackDocuments.RepoRoot);
         SessionVolumeBinds(accept).ShouldBe(11);
     }
 }

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 
@@ -186,7 +187,7 @@ public class AgentTaskGetPollMetricsTests
         AgentTaskGetPollMetrics.UnknownLabel.ShouldBe("unknown");
         AgentTaskGetPollMetrics.MaxLabels.ShouldBe(64);
 
-        var root = DelegateScriptRunner.RepoRoot;
+        var root = DockerStackDocuments.RepoRoot;
         var endpoints = await File.ReadAllTextAsync(Path.Combine(root, "server", "Api", "Endpoints", "AgentTaskEndpoints.cs"));
         var start = endpoints.IndexOf("tasks.MapGet(\"/{id}\",", StringComparison.Ordinal);
         start.ShouldBeGreaterThanOrEqualTo(0);
@@ -305,7 +306,7 @@ public class AgentTaskGetPollMetricsTests
     [Test]
     public async Task C2004_list_route_is_not_counted()
     {
-        var root = DelegateScriptRunner.RepoRoot;
+        var root = DockerStackDocuments.RepoRoot;
         var endpoints = await File.ReadAllTextAsync(Path.Combine(root, "server", "Api", "Endpoints", "AgentTaskEndpoints.cs"));
         CountOf(endpoints, "polls.Record(").ShouldBe(1);
 

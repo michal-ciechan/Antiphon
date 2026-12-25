@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Antiphon.TestSupport;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -255,7 +255,7 @@ public sealed class PostLandEarlyWarningTests
     [Test]
     public async Task Manifest_uses_no_letter_or_and_partitions_unit_classes()
     {
-        var root = DelegateScriptRunner.RepoRoot;
+        var root = DockerStackDocuments.RepoRoot;
         var manifestPath = Path.Combine(root, "tests", "post-land-unit-shards.json");
         var manifest = await File.ReadAllTextAsync(manifestPath);
         manifest.ShouldNotContain(ForbiddenLetterOr);
@@ -733,7 +733,7 @@ public sealed class PostLandEarlyWarningTests
     {
         // POST_LAND_WARNING_SLOT_SCRIPT takes a non-.ps1 fake: a .dll runs under dotnet, any other path directly.
         var helper = SlotHelper;
-        PostLandSettings.FromEnvironment(name => name == "POST_LAND_WARNING_SLOT_SCRIPT" ? helper : null, DelegateScriptRunner.RepoRoot)
+        PostLandSettings.FromEnvironment(name => name == "POST_LAND_WARNING_SLOT_SCRIPT" ? helper : null, DockerStackDocuments.RepoRoot)
             .SlotCommand.ShouldBe(new[] { "dotnet", helper });
         PostLandSettings.SlotCommandFor("/opt/fake-slot").ShouldBe(new[] { "/opt/fake-slot" });
 
@@ -865,7 +865,7 @@ public sealed class PostLandEarlyWarningTests
     [Test]
     public async Task Doc_sentences_are_present_in_both_owner_files()
     {
-        var root = DelegateScriptRunner.RepoRoot;
+        var root = DockerStackDocuments.RepoRoot;
         var testing = await File.ReadAllTextAsync(Path.Combine(root, "docs", "testing-and-build.md"));
         var loop = await File.ReadAllTextAsync(Path.Combine(root, "docs", "orchestration-loop.md"));
         testing.ShouldContain(TestingSentence, Case.Sensitive);
@@ -1227,7 +1227,7 @@ public sealed class PostLandEarlyWarningTests
         {
             var settings = PostLandSettings.FromEnvironment(
                 name => env != null && env.TryGetValue(name, out var value) ? value : null,
-                DelegateScriptRunner.RepoRoot);
+                DockerStackDocuments.RepoRoot);
             settings.Selector = selector ?? TableSelector;
             if (slot != null)
                 settings.SlotCommand = slot;
@@ -1286,7 +1286,7 @@ public sealed class PostLandEarlyWarningTests
         {
             if (_deleteRepo && Directory.Exists(Repo))
                 ReadOnlyDirectory.Delete(Repo);
-            if (Directory.Exists(ReceiptRoot) && !ReceiptRoot.StartsWith(DelegateScriptRunner.RepoRoot, StringComparison.Ordinal))
+            if (Directory.Exists(ReceiptRoot) && !ReceiptRoot.StartsWith(DockerStackDocuments.RepoRoot, StringComparison.Ordinal))
                 ReadOnlyDirectory.Delete(ReceiptRoot);
         }
 

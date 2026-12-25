@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Antiphon.Agents.Pty;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -20,7 +21,7 @@ public class GrokSizeCaptureTests
     {
         Environment.GetEnvironmentVariable("C861_CAPTURE").ShouldBe("1");
         Environment.GetEnvironmentVariable("ANTIPHON_PTY_AUDIT").ShouldNotBe("1");
-        var repo = Antiphon.Tests.Application.DelegateScriptRunner.RepoRoot;
+        var repo = DockerStackDocuments.RepoRoot;
         var output = Path.Combine(repo, ".antiphon", "c861-captures");
         Directory.CreateDirectory(output);
         var captured = new List<object>();

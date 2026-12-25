@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 
@@ -189,8 +189,8 @@ public sealed class RcQualificationStatusTests
         using var fx = new Fixture();
         var rows = new Nightly.NightlyCaseRows();
         var ascii = new[] { "RcQualificationRecords.cs", "RcQualificationStatus.cs" }
-            .Select(name => Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Nightly", name))
-            .Append(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Scripts", "RcQualificationStatusCommand.cs"))
+            .Select(name => Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "lib", "Antiphon.Nightly", name))
+            .Append(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "lib", "Antiphon.Scripts", "RcQualificationStatusCommand.cs"))
             .All(path => File.ReadAllBytes(path).All(b => b <= 127));
         rows.Check(ascii, "C1500 production-ascii");
         var before = File.ReadAllBytes(fx.Native);

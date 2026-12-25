@@ -1,4 +1,4 @@
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
@@ -59,7 +59,7 @@ public sealed class ProviderEndpointDocumentationTests
         Regex.Matches(cell, "`([^`]+)`").Select(match => match.Groups[1].Value);
 
     private static string Read(string name) =>
-        File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "docs", name)).ReplaceLineEndings("\n");
+        File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "docs", name)).ReplaceLineEndings("\n");
 
     private static string Section(string document, string start, string end)
     {

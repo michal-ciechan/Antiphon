@@ -9,6 +9,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -1793,7 +1794,7 @@ public sealed class LandNonCodeSkipTests
     // the shared targets, a stub project at every ProjectReference and the two card-0449 docs files.
     private static async Task<Dictionary<string, string>> BuildRealTestProjectTreeAsync()
     {
-        var repo = DelegateScriptRunner.RepoRoot;
+        var repo = DockerStackDocuments.RepoRoot;
         var real = await File.ReadAllTextAsync(Path.Combine(repo, RealTestProjectPath.Replace('/', Path.DirectorySeparatorChar)));
         var files = new Dictionary<string, string>
         {
@@ -2216,7 +2217,7 @@ public sealed class LandNonCodeSkipTests
     [Test]
     public async Task C1409_NormaliserAndItemOperationTablesHaveWitnesses()
     {
-        var plan = await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "docs", "superpowers", "plans",
+        var plan = await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "docs", "superpowers", "plans",
             "2026-10-22-card-1409-import-fail-closed-plan.md"));
         var rows = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (Match row in Regex.Matches(plan, @"^\| ((?:N|O)-\d+) \|(.*)\|\s*$", RegexOptions.Multiline))
@@ -2963,7 +2964,7 @@ public sealed class LandNonCodeSkipTests
 
     private static async Task SeedGraphAsync(LandingGitFixture fixture)
     {
-        await CopyGraphAsync(fixture, DelegateScriptRunner.RepoRoot);
+        await CopyGraphAsync(fixture, DockerStackDocuments.RepoRoot);
         await fixture.RequiredAsync(fixture.Repository, "commit", "-m", "audited build graph");
         await fixture.RequiredAsync(fixture.Repository, "push", "origin", "master");
         await fixture.RequiredAsync(fixture.Source, "rebase", "master");
@@ -2991,7 +2992,7 @@ public sealed class LandNonCodeSkipTests
 
     private static readonly Lazy<string> RealHeadTree = new(() =>
     {
-        var start = GitStart(DelegateScriptRunner.RepoRoot, "rev-parse", "HEAD^{tree}");
+        var start = GitStart(DockerStackDocuments.RepoRoot, "rev-parse", "HEAD^{tree}");
         using var process = Process.Start(start)!;
         var tree = process.StandardOutput.ReadToEnd().Trim();
         process.WaitForExit();

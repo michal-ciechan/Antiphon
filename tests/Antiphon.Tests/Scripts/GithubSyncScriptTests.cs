@@ -1,5 +1,5 @@
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 
@@ -124,7 +124,7 @@ public sealed class GithubSyncScriptTests
         var options = GithubSyncOptions.Parse([]);
         (options.BaseUrl, options.BoardId, options.Notify).ShouldBe(("http://localhost:17202", (Guid?)null, false));
         foreach (var path in new[] { "scripts/lib/Antiphon.Nightly/GithubSync.cs", "scripts/github-sync.ps1" })
-            File.ReadAllBytes(Path.Combine(DelegateScriptRunner.RepoRoot, path)).Count(b => b > 127).ShouldBe(0, path + " is ASCII-only");
+            File.ReadAllBytes(Path.Combine(DockerStackDocuments.RepoRoot, path)).Count(b => b > 127).ShouldBe(0, path + " is ASCII-only");
     }
 
     private static string CleanBody() =>

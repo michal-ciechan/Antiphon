@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using Antiphon.TestSupport;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -2254,15 +2254,15 @@ public sealed class VolumeRetirementContentTests
                 "#!/bin/sh\ncase \"$*\" in *rollout.lock*) printf 'C1008_LOCKED\\n'; read -r release; exit 0 ;; esac\nprintf '%s\\n' \"$*\" > \"$W_ROOT/argv\"\ncat > \"$W_ROOT/stdin\"\ncat \"$W_ROOT/reply\"\n");
             const string reply = "{\"volumes\":[],\"journals\":[]}\n";
             File.WriteAllText(Path.Combine(root, "reply"), reply);
-            var os = new Antiphon.Nightly.Server2RollingOs(DelegateScriptRunner.RepoRoot, new Dictionary<string, string>
+            var os = new Antiphon.Nightly.Server2RollingOs(DockerStackDocuments.RepoRoot, new Dictionary<string, string>
             {
                 ["PATH"] = bin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"), ["W_ROOT"] = root,
             });
             var census = os.TempRetirementRead(new Antiphon.Nightly.Server2RollingCall { Sha = new string('a', 40), RunId = "c727witness00", Operation = "" });
             File.Exists(Path.Combine(root, "argv")).ShouldBeTrue("the fake ssh answered");
             var packet = Antiphon.Nightly.RollingPs.NewC1609RetirementReadPacket(
-                File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "c1008-retirement.sh")),
-                File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "c590-remote.sh")), "", true);
+                File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c1008-retirement.sh")),
+                File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c590-remote.sh")), "", true);
             (census.Exit, census.Stdout).ShouldBe((0, reply), "OUTPUT census count=1 types=System.String");
             File.ReadAllText(Path.Combine(root, "stdin")).ShouldBe(packet, "streamed=True");
             var proof = os.TempRetirementRead(new Antiphon.Nightly.Server2RollingCall { Sha = new string('a', 40), RunId = "c727witness00", Operation = VolumeRetirementFixture.Operation });
@@ -2453,7 +2453,7 @@ public sealed class VolumeRetirementContentTests
                 set -euo pipefail
                 SERVER2_ROOT={{VolumeRetirementFixture.Quote(Path.Combine(root, "server"))}}
                 C1008_PROJECT_ID={{VolumeRetirementFixture.Quote(ExchangeProject)}}
-                . {{VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh"))}}
+                . {{VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh"))}}
                 requests={{VolumeRetirementFixture.Quote(ExchangeOperationRoot(root) + "/inventory-" + ExchangeNonce + "/private-origins.txt")}}
                 unused={{VolumeRetirementFixture.Quote(Path.Combine(root, "memory-must-not-be-written.json"))}}
                 body="$(sync() { return 99; }; c1609_export_trusted_origins "$requests" "$unused" memory)"
@@ -2597,7 +2597,7 @@ public sealed class VolumeRetirementContentTests
                 cat -- {{VolumeRetirementFixture.Quote(inventoryFile)}}
                 return {{inventoryExit}}
             }
-            source {{VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh"))}}
+            source {{VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh"))}}
             (umask 077; mkdir -p -- "$(c1609_retirement_root)")
             {{(registry.Length == 0 ? ":" : registry)}}
             code=0

@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -545,7 +545,7 @@ public sealed class RollingProductionMountTests
     private static JsonObject MaterializePrevious(string root, string project, bool temp)
     {
         var psi = new ProcessStartInfo("node") { UseShellExecute = false, RedirectStandardOutput = true,
-            RedirectStandardError = true, WorkingDirectory = DelegateScriptRunner.RepoRoot };
+            RedirectStandardError = true, WorkingDirectory = DockerStackDocuments.RepoRoot };
         foreach (var arg in new[] { "scripts/fixtures/c994-production-compose-model.mjs", root, project,
                      temp ? "true" : "false", "previous" }) psi.ArgumentList.Add(arg);
         using var process = Process.Start(psi)!;

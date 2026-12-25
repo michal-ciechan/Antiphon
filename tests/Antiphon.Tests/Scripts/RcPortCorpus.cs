@@ -13,7 +13,7 @@ using System.Dynamic;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Nodes;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Tests.Scripts;
@@ -89,7 +89,7 @@ internal static class RcPortCorpus
     static JsonArray Cases()
     {
         if (cases != null) return cases;
-        var path = Path.Combine(DelegateScriptRunner.RepoRoot, "tests", "Antiphon.Tests", "Scripts", "Fixtures", "card-1836-s6c-rc-port-golden.json");
+        var path = Path.Combine(DockerStackDocuments.RepoRoot, "tests", "Antiphon.Tests", "Scripts", "Fixtures", "card-1836-s6c-rc-port-golden.json");
         var root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         if (Str(root, "format") != "antiphon-rc-port-golden-v1")
             throw new InvalidOperationException("golden format");
@@ -131,7 +131,7 @@ internal static class RcPortCorpus
     {
         var chunks = Materialize(input["chunks"]);
         var seed = Str(input, "seed");
-        var root = DelegateScriptRunner.RepoRoot;
+        var root = DockerStackDocuments.RepoRoot;
         var result = Invoke(ShadowType, "Proposal", out var error, chunks, seed, "", root);
         if (!string.IsNullOrEmpty(Str(expect, "error")))
         {

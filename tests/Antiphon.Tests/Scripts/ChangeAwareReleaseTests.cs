@@ -1,6 +1,6 @@
 using System.Collections;
 using Antiphon.Nightly;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -70,7 +70,7 @@ public sealed class ChangeAwareReleaseTests
             if (ReleaseGateCredit.Verdict(state).Ok) rejected = false;
         }
         rows.Check(rejected, "C1313 unqualified-no-credit");
-        var launcherPath = Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/release-cut.ps1");
+        var launcherPath = Path.Combine(DockerStackDocuments.RepoRoot, "scripts/release-cut.ps1");
         var launcher = File.ReadAllText(launcherPath);
         using (var world = ReleaseCutWorld.Real("c1313-default-full"))
         {

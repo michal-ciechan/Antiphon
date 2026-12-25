@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 using Antiphon.TestSupport;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -89,7 +89,7 @@ public sealed class VolumeRetirementReceiptTests
 
     private static string CustodyScript(string root)
     {
-        var retirement = Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh");
+        var retirement = Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh");
         return """
             set -euo pipefail
             root='__ROOT__'
@@ -561,7 +561,7 @@ public sealed class VolumeRetirementReceiptTests
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         var errors = new List<string>();
-        var script = Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh");
+        var script = Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh");
         using var fixture = new C1008HostFixture(main: false);
         await VolumeRetirementFixture.ReadyPreview(fixture);
         fixture.Docker["fault"] = "c1609-late-temp-busy";
@@ -630,8 +630,8 @@ public sealed class VolumeRetirementReceiptTests
         {
             var checkedAudit = await VolumeRetirementFixture.Bash($$"""
                 set -euo pipefail
-                source {{VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh"))}}
-                source <(sed -n '/^c1008_audit_checked() {/,/^}/p' {{VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"))}})
+                source {{VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh"))}}
+                source <(sed -n '/^c1008_audit_checked() {/,/^}/p' {{VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"))}})
                 C1008_PROJECT={{project}}; TEMP_PROJECT=antiphon-runner-temp; C1008_RESUME=1
                 C1008_RECORD="$(jq -cn --arg name "$C1008_PROJECT"_work '{phase:"removing",volumes:{($name):{outcome:"pending"} },audit:"old-audit"}')"
                 c1008_volume() { printf null; }
@@ -682,7 +682,7 @@ public sealed class VolumeRetirementReceiptTests
                 : cut == "after-rm"
                     ? "c1609_target_result() { return 1; }"
                     : "docker() { if [ \"$1 $2\" = 'volume rm' ]; then return 1; fi; bash " +
-                      VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1008-fake-docker.sh")) + " \"$@\"; }";
+                      VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-fake-docker.sh")) + " \"$@\"; }";
             var interrupted = await fixture.Run("retire-temp-runner", "c1609_load_retirement\n" + hook);
             interrupted.Exit.ShouldNotBe(0, "J8 injected persistence/effect cut " + cut + "; " + interrupted.Output);
             fixture.ReloadDocker();
@@ -749,9 +749,9 @@ public sealed class VolumeRetirementReceiptTests
         var psi = new System.Diagnostics.ProcessStartInfo("node")
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = DelegateScriptRunner.RepoRoot
+            WorkingDirectory = DockerStackDocuments.RepoRoot
         };
-        psi.ArgumentList.Add(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures", driver));
+        psi.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures", driver));
         psi.ArgumentList.Add(root);
         using var timing = TestTiming.BeginProcess("node", psi.ArgumentList.Count, "cli");
         using var child = System.Diagnostics.Process.Start(psi)!;
@@ -931,7 +931,7 @@ public sealed class VolumeRetirementReceiptTests
                 }
                 """;
             await File.WriteAllTextAsync(module,
-                await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh")) + "\n" + hooks + "\n");
+                await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh")) + "\n" + hooks + "\n");
             var run = await fixture.Run("retire-temp-runner", "export C1609_RETIREMENT_FILE=" +
                 VolumeRetirementFixture.Quote(module), dryRun: true);
             var events = await File.ReadAllLinesAsync(trace);
@@ -1048,8 +1048,8 @@ public sealed class VolumeRetirementReceiptTests
         var packet = Path.Combine(f.Root, "read-packet.sh");
         // Unit 67: the read packet is RollingPs.NewC1609RetirementReadPacket (scripts/c1609-read-packet.ps1 before, run in pwsh).
         var readPacket0 = Antiphon.Nightly.RollingPs.NewC1609RetirementReadPacket(
-            await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh")),
-            await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh")), VolumeRetirementFixture.Operation, clearable: false);
+            await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh")),
+            await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh")), VolumeRetirementFixture.Operation, clearable: false);
         await File.WriteAllTextAsync(packet, readPacket0.Replace("/home/mc/antiphon-server2", Path.Combine(f.Root, "server"), StringComparison.Ordinal));
         var readPacket = await f.Run("bash", [packet]);
         readPacket.Exit.ShouldNotBe(0, "the public wrapper must also refuse admission; " + readPacket.Output);
@@ -1366,7 +1366,7 @@ public sealed class VolumeRetirementReceiptTests
     {
         var module = Path.Combine(f.Root, "fence-module.sh");
         await File.WriteAllTextAsync(module,
-            await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh")) + "\n" + hooks + "\n");
+            await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh")) + "\n" + hooks + "\n");
         return module;
     }
 
@@ -1592,10 +1592,10 @@ public sealed class VolumeRetirementReceiptTests
             C1008_RETIRED_AT=2026-10-03T09:30:00Z
             C1008_TARGETS=(antiphon-runner-temp_work antiphon-runner-temp_runner-tmp antiphon-runner-temp_dind-data antiphon-runner-temp_runner-state)
             CASE_DIR="$C1008_FIXTURE_ROOT/evidence/retire-temp-runner"
-            docker() { bash {{VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1008-fake-docker.sh"))}} "$@"; }
+            docker() { bash {{VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-fake-docker.sh"))}} "$@"; }
             sudo() { [ "$1" = -n ] && shift; "$@"; }
             c1008_volume() { docker volume inspect "$1" | jq -c '.[0]'; }
-            source {{VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh"))}}
+            source {{VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh"))}}
             root="$SERVER2_ROOT/retirement/$C1008_OPERATION"; file="$root/receipt.json"
             {{mutation}}
             c1609_require_ready_preview
@@ -1613,10 +1613,10 @@ public sealed class VolumeRetirementReceiptTests
             C1008_RETIRED_AT=2026-10-03T09:30:00Z
             C1008_TARGETS=(antiphon-runner-temp_work antiphon-runner-temp_runner-tmp antiphon-runner-temp_dind-data antiphon-runner-temp_runner-state)
             CASE_DIR="$C1008_FIXTURE_ROOT/evidence/retire-temp-runner"
-            docker() { bash {{VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1008-fake-docker.sh"))}} "$@"; }
+            docker() { bash {{VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-fake-docker.sh"))}} "$@"; }
             sudo() { [ "$1" = -n ] && shift; "$@"; }
             c1008_volume() { docker volume inspect "$1" | jq -c '.[0]'; }
-            source {{VolumeRetirementFixture.Quote(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh"))}}
+            source {{VolumeRetirementFixture.Quote(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh"))}}
             c1609_phase_begin
             """);
     }

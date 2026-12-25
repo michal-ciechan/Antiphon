@@ -1,5 +1,5 @@
 using Antiphon.TestSupport;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -767,7 +767,7 @@ public sealed class VolumeRetirementPublicationTests
             """;
         var delayedModule = Path.Combine(f.Root, "delayed-binding-module.sh");
         await File.WriteAllTextAsync(delayedModule,
-            await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh")) +
+            await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh")) +
             "\n" + delayedBindings + "\n");
         var refused = await f.Preview(proof, extra: "export C1609_RETIREMENT_FILE=" +
             VolumeRetirementPublicationFixture.Q(delayedModule) + "\n");
@@ -818,8 +818,8 @@ public sealed class VolumeRetirementPublicationTests
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         var root = Directory.CreateTempSubdirectory("c1901-clock-").FullName;
-        var retirement = Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh");
-        var content = await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-content-audit.sh"));
+        var retirement = Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh");
+        var content = await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-content-audit.sh"));
         const string header = "c1609_emit_binding_clock() {\n";
         var start = content.IndexOf(header, StringComparison.Ordinal);
         var end = content.IndexOf("\n}\n", start, StringComparison.Ordinal);
@@ -966,7 +966,7 @@ public sealed class VolumeRetirementPublicationTests
         (await f.Git(nested, "rev-parse", "HEAD")).Length.ShouldBe(40);
         (await f.Git(nested, "status", "--porcelain", "--untracked-files=all")).ShouldBeEmpty("V8/V9 independent fixture is clean");
         (await f.Git(f.Repo, "status", "--porcelain", "--untracked-files=all")).ShouldBeEmpty("V8/V9 enclosing parent is clean and published");
-        var source = await File.ReadAllTextAsync(Path.Combine(Antiphon.Tests.Application.DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+        var source = await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
         var script = "set -euo pipefail\nC1609_CONTENT_V2=1\nroot=" + VolumeRetirementPublicationFixture.Q(f.Work) +
             "\ntop=" + VolumeRetirementPublicationFixture.Q(admin) + "\ngitdir=" + VolumeRetirementPublicationFixture.Q(admin) + "\n" +
             ProductionFunction(source, "path_of") + "\n" + ProductionFunction(source, "selector_fixture") +

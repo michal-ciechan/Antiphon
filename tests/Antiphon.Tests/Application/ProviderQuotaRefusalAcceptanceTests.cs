@@ -6,6 +6,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -102,7 +103,7 @@ public class ProviderQuotaRefusalAcceptanceTests
 
     private static (string Text, DateTimeOffset Timestamp, string Zone, int Count) LastFixtureError(string sessionPrefix)
     {
-        var path = Path.Combine(DelegateScriptRunner.RepoRoot, "docs", "superpowers", "plans", "fixtures", "card-0719-transcript-tails.json");
+        var path = Path.Combine(DockerStackDocuments.RepoRoot, "docs", "superpowers", "plans", "fixtures", "card-0719-transcript-tails.json");
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var session = doc.RootElement.GetProperty("sessions").EnumerateArray()
             .Single(s => s.GetProperty("sessionId").GetString()!.StartsWith(sessionPrefix, StringComparison.Ordinal));
@@ -117,7 +118,7 @@ public class ProviderQuotaRefusalAcceptanceTests
 
     private static JsonElement FixtureSession(string sessionPrefix)
     {
-        var path = Path.Combine(DelegateScriptRunner.RepoRoot, "docs", "superpowers", "plans", "fixtures", "card-0719-transcript-tails.json");
+        var path = Path.Combine(DockerStackDocuments.RepoRoot, "docs", "superpowers", "plans", "fixtures", "card-0719-transcript-tails.json");
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         return doc.RootElement.GetProperty("sessions").EnumerateArray()
             .Single(s => s.GetProperty("sessionId").GetString()!.StartsWith(sessionPrefix, StringComparison.Ordinal))

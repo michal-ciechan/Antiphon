@@ -56,6 +56,7 @@
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Gateway\Antiphon.Messaging.Gateway.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Slack\Antiphon.Messaging.Slack.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Scripts/Antiphon.Tests.Support.Scripts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -118,13 +119,7 @@
     <Compile Include="../Antiphon.Tests/Agents/RealCliStubProcess.cs" Link="Agents/RealCliStubProcess.cs" />
     <Compile Include="../Antiphon.Tests/Agents/ScriptedClaudeInputGuard.cs" Link="Agents/ScriptedClaudeInputGuard.cs" />
     <Compile Include="../Antiphon.Tests/Agents/ScriptedCodexRunnerClient.cs" Link="Agents/ScriptedCodexRunnerClient.cs" />
-    <Compile Include="../Antiphon.Tests/Application/DelegateScriptRunner.cs" Link="Application/DelegateScriptRunner.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/LinuxScriptHarnessProcess.cs" Link="Scripts/LinuxScriptHarnessProcess.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeGit.cs" Link="Scripts/Nightly/FakeGit.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeProcessTable.cs" Link="Scripts/Nightly/FakeProcessTable.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeTestHost.cs" Link="Scripts/Nightly/FakeTestHost.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs" Link="Scripts/Nightly/NightlyFixture.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Nightly/RecordingLauncher.cs" Link="Scripts/Nightly/RecordingLauncher.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ScriptHarness.cs" Link="Scripts/ScriptHarness.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessHandleProbe.cs" Link="Scripts/ScriptHarnessHandleProbe.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessProcess.cs" Link="Scripts/ScriptHarnessProcess.cs" />

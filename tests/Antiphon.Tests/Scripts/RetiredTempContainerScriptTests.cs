@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -329,7 +329,7 @@ public sealed class RetiredTempContainerScriptTests
         File.WriteAllText(Path.Combine(host.Root,"temp.env"),"RUNNER_GROK_STORE_DIR="+host.Root+"/grok\nSOURCE_REVISION="+sha+"\n");
         var cleaned=await host.Run("retire-temp-containers");cleaned.Exit.ShouldBe(0,"c994-literal-transport: host evidence; "+cleaned.Output);
         await CheckLiveBridge(host,false);
-        foreach(var file in new[]{"scripts/lib/Antiphon.Nightly/Server2RollingDeploy.cs","scripts/lib/Antiphon.Nightly/Server2RollingPs.cs","scripts/lib/Antiphon.Nightly/C590Bridge.cs","scripts/lib/Antiphon.Nightly/C590BridgeOs.cs","scripts/verify-docker-stack.ps1"})File.ReadAllBytes(Path.Combine(DelegateScriptRunner.RepoRoot,file)).All(b=>b<128).ShouldBeTrue("c994-literal-transport: ASCII");
+        foreach(var file in new[]{"scripts/lib/Antiphon.Nightly/Server2RollingDeploy.cs","scripts/lib/Antiphon.Nightly/Server2RollingPs.cs","scripts/lib/Antiphon.Nightly/C590Bridge.cs","scripts/lib/Antiphon.Nightly/C590BridgeOs.cs","scripts/verify-docker-stack.ps1"})File.ReadAllBytes(Path.Combine(DockerStackDocuments.RepoRoot,file)).All(b=>b<128).ShouldBeTrue("c994-literal-transport: ASCII");
     }
     [Test, ParallelLimiter<ProcessSpawnLimit>]
     public async Task C994_Separate_invocations_preserve_audit_identity(){
@@ -395,7 +395,7 @@ public sealed class RetiredTempContainerScriptTests
             using var error = new StringWriter();
             var files = new System.IO.Abstractions.FileSystem();
             var raw = File.ReadAllText(root + "/manifest.json");
-            var exit = Antiphon.Nightly.C590Bridge.LiveCase("retire-temp-containers", Antiphon.Nightly.RollingPs.ParseEnumerated(raw), raw, false, DelegateScriptRunner.RepoRoot,
+            var exit = Antiphon.Nightly.C590Bridge.LiveCase("retire-temp-containers", Antiphon.Nightly.RollingPs.ParseEnumerated(raw), raw, false, DockerStackDocuments.RepoRoot,
                 Antiphon.Nightly.NightlyHost.Production(output, error), files, new Antiphon.Nightly.C590BridgeSeams
                 {
                     World = new Antiphon.Nightly.C590BridgeOs(output, error, environment),

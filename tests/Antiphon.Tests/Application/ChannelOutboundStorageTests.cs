@@ -5,6 +5,7 @@ using Antiphon.Messaging;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Infrastructure.Files;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.Tests.TestHelpers;
@@ -160,7 +161,7 @@ public sealed class ChannelOutboundStorageTests
 
     private static void RequireLinkFixtureRoute(string methodName, string route)
     {
-        var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot,
+        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot,
             "tests/Antiphon.Tests/Application/ChannelOutboundStorageTests.cs"));
         var method = CSharpSyntaxTree.ParseText(source).GetRoot().DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == methodName);

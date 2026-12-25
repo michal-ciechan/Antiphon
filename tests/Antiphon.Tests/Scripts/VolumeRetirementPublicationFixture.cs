@@ -5,7 +5,7 @@ using System.IO.Abstractions;
 using System.Text.Json;
 using Antiphon.Nightly;
 using Antiphon.TestSupport;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 
@@ -84,7 +84,7 @@ internal sealed class VolumeRetirementPublicationFixture : IDisposable
             f.Tree = await f.Git(f.Repo, "rev-parse", "HEAD^{tree}");
             f.U = await f.Commit("original", f.A, "unique original bytes");
             f.X = await f.Commit("sibling", f.A, "unique sibling bytes");
-            await File.WriteAllTextAsync(Path.Combine(root, "source-sha"), await f.Git(DelegateScriptRunner.RepoRoot, "rev-parse", "HEAD"));
+            await File.WriteAllTextAsync(Path.Combine(root, "source-sha"), await f.Git(DockerStackDocuments.RepoRoot, "rev-parse", "HEAD"));
             return f;
         }
         catch
@@ -313,10 +313,10 @@ internal sealed class VolumeRetirementPublicationFixture : IDisposable
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.OurCode, "run");
         var revision = sourceRevision ?? (baseline ? TaskBase : null);
-        var source = revision is not null ? await Git(DelegateScriptRunner.RepoRoot, "show", revision + ":scripts/c590-remote.sh") :
-            await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
-        var content = revision is not null ? await Git(DelegateScriptRunner.RepoRoot, "show", revision + ":scripts/c1008-content-audit.sh") :
-            await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-content-audit.sh"));
+        var source = revision is not null ? await Git(DockerStackDocuments.RepoRoot, "show", revision + ":scripts/c590-remote.sh") :
+            await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
+        var content = revision is not null ? await Git(DockerStackDocuments.RepoRoot, "show", revision + ":scripts/c1008-content-audit.sh") :
+            await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-content-audit.sh"));
         const string start = "<<'C1008_AUDIT_BODY' || :\n";
         var offset = source.IndexOf(start, StringComparison.Ordinal) + start.Length;
         offset.ShouldBeGreaterThan(start.Length);

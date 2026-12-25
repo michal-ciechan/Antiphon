@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using TUnit.Core;
 
@@ -38,7 +38,7 @@ internal sealed class C1008ComposeSeed
                 var psi = new ProcessStartInfo("node")
                 {
                     UseShellExecute = false, RedirectStandardOutput = true,
-                    RedirectStandardError = true, WorkingDirectory = DelegateScriptRunner.RepoRoot
+                    RedirectStandardError = true, WorkingDirectory = DockerStackDocuments.RepoRoot
                 };
                 foreach (var arg in new[] { "scripts/fixtures/c994-production-compose-model.mjs", _root, project,
                              project == "antiphon-runner-temp" ? "true" : "false" }) psi.ArgumentList.Add(arg);

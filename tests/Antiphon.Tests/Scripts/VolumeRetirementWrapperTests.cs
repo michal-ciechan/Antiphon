@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
 using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -106,9 +107,9 @@ public sealed class VolumeRetirementWrapperTests
         var psi = new ProcessStartInfo("node")
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = DelegateScriptRunner.RepoRoot
+            WorkingDirectory = DockerStackDocuments.RepoRoot
         };
-        psi.ArgumentList.Add(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1609-wrapper-v2-cases.mjs"));
+        psi.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1609-wrapper-v2-cases.mjs"));
         psi.ArgumentList.Add(native.Root);
         var real = await Wait(psi, TimeSpan.FromSeconds(360));
         real.Exit.ShouldBe(0, "W1 real wrapper, private A->B proof, long-scan renewal and locked inventory: " + real.Output);
@@ -191,14 +192,14 @@ public sealed class VolumeRetirementWrapperTests
     {
         // Unit 67: the Close packet is RetireRunnerVolumes.CloseScript (scripts/retire-runner-volumes.ps1's New-C1609CloseScript): the
         // wire it builds is LF and ASCII, as the script's here-string was.
-        var source = await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/lib/Antiphon.Nightly/RetireRunnerVolumes.cs"));
+        var source = await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/lib/Antiphon.Nightly/RetireRunnerVolumes.cs"));
         Encoding.UTF8.GetBytes(source).Any(b => b > 127).ShouldBeFalse("c1609-w3: close source is ASCII");
         await AssertCensusBeforeClear();
         using var world = new RetireRunnerVolumesWorld();
         var reason = WriteReason(world.Root, "line one\npath C:\\temp\\note \"quoted\"");
         var text = await File.ReadAllTextAsync(reason);
-        var packet = RetireRunnerVolumes.Packet(await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh")),
-            await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh")));
+        var packet = RetireRunnerVolumes.Packet(await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh")),
+            await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh")));
         packet.ShouldNotBeNull("c1609-w3: the four tooling functions are found");
         var wire = RetireRunnerVolumes.CloseScript(Operation, new string('a', 64), text.Trim(), "operator", "operator-token", packet);
         wire.Contains('\r').ShouldBeFalse("c1609-w3: close script is LF");
@@ -216,7 +217,7 @@ public sealed class VolumeRetirementWrapperTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Retire_temp_ignores_missing_stack_and_historical_compose()
     {
-        var remote = await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+        var remote = await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
         remote.ShouldContain("C994_IMAGE_HISTORICAL reason=observed-container-image");
         remote.Contains("[ \"$C994_IMAGE\" = \"$image\" ] || c994_refuse TempContainerReceiptUnavailable", StringComparison.Ordinal)
             .ShouldBeFalse("c1609-w4: container cleanup no longer refuses on historical image equality");
@@ -232,7 +233,7 @@ public sealed class VolumeRetirementWrapperTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Main_recycle_and_existing_deploy_contracts_are_preserved()
     {
-        var remote = await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+        var remote = await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
         remote.ShouldContain("c1008_refuse RecycleGenerationMismatch");
         using (var world = new Server2RollingWorld())
         {
@@ -243,7 +244,7 @@ public sealed class VolumeRetirementWrapperTests
 
         using var same = new C1008WrapperFixture();
         same.State["statuses"]!["server2"] = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(
-            DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1008-recycle-cases.json")))!["mainAccepting"]!.DeepClone();
+            DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-recycle-cases.json")))!["mainAccepting"]!.DeepClone();
         var kept = await same.Run("redeploy-old");
         kept.Exit.ShouldBe(0, "c1609-w5: matching main SHA does not recycle; " + kept.Output);
         kept.Trace.Any(row => row["kind"]?.GetValue<string>() == "case" &&
@@ -323,7 +324,7 @@ public sealed class VolumeRetirementWrapperTests
     public async Task Retained_volumes_block_deploy_and_completion()
     {
         await AssertCensusBeforeClear();
-        var remote = await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+        var remote = await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
         var body = Extract(remote, "case_deploy_temp_runner");
         var guard = body.IndexOf("c849_no_temp_containers", StringComparison.Ordinal);
         var recheck = body.IndexOf("c1609_temp_retirement_clearable", StringComparison.Ordinal);

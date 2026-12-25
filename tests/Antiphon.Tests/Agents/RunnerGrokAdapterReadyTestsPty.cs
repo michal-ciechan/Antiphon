@@ -6,7 +6,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.TestSupport;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -110,11 +110,11 @@ public class RunnerGrokAdapterReadyTestsPty
         try
         {
             File.Exists(exe).ShouldBeTrue("The real Grok CLI must be installed; missing setup is incomplete qualification");
-            source = (await GitAsync(DelegateScriptRunner.RepoRoot, ["rev-parse", "HEAD"], deadline.Token)).Trim();
-            await GitAsync(DelegateScriptRunner.RepoRoot, ["worktree", "add", "--detach", cwd, source], deadline.Token);
+            source = (await GitAsync(DockerStackDocuments.RepoRoot, ["rev-parse", "HEAD"], deadline.Token)).Trim();
+            await GitAsync(DockerStackDocuments.RepoRoot, ["worktree", "add", "--detach", cwd, source], deadline.Token);
             worktreeCreated = true;
             // Immediately before this single launch; retain complete build/channel output.
-            version = await RunAsync(exe, ["--version"], DelegateScriptRunner.RepoRoot, deadline.Token);
+            version = await RunAsync(exe, ["--version"], DockerStackDocuments.RepoRoot, deadline.Token);
             version.ShouldNotBeNullOrWhiteSpace("cli-version");
             phase = "launch";
             await adapter.StartAsync(new AgentLaunchSpec("grok", AgentKind.Grok, exe,
@@ -209,7 +209,7 @@ public class RunnerGrokAdapterReadyTestsPty
                 if (worktreeCreated && (!started || releaseConfirmed))
                 {
                     using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                    await GitAsync(DelegateScriptRunner.RepoRoot, ["worktree", "remove", cwd], cleanup.Token);
+                    await GitAsync(DockerStackDocuments.RepoRoot, ["worktree", "remove", cwd], cleanup.Token);
                 }
                 Console.WriteLine($"C1011 WQ-3 session={sessionId:D} evidence={root} releaseConfirmed={releaseConfirmed}");
             }

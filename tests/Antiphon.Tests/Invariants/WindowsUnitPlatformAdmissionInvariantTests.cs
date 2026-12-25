@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Antiphon.Nightly;
 using Antiphon.Tests.Agents;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.Scripts;
 using Antiphon.Tests.Scripts.Nightly;
 using Microsoft.CodeAnalysis;
@@ -153,7 +153,7 @@ public sealed class WindowsUnitPlatformAdmissionInvariantTests
         observed.ShouldBe(expected, "c1210-host-roster");
 
         string[] decided = ["VolumeRetirementContentTests", "VolumeRetirementDockerTests", "VolumeRetirementReceiptTests"];
-        using var policy = JsonDocument.Parse(File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "tests/test-execution-policy.json")));
+        using var policy = JsonDocument.Parse(File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "tests/test-execution-policy.json")));
         var exclusions = policy.RootElement.GetProperty("profiles").GetProperty("rc").GetProperty("exclusions");
         foreach (var name in decided)
         {
@@ -172,7 +172,7 @@ public sealed class WindowsUnitPlatformAdmissionInvariantTests
     [Test]
     public void C1226_Pin_inspection_methods_skip_off_linux()
     {
-        var path = Path.Combine(DelegateScriptRunner.RepoRoot,
+        var path = Path.Combine(DockerStackDocuments.RepoRoot,
             "tests/Antiphon.SessionRunner.Tests/AgentPinWorkspaceStoreTests.cs");
         var root = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
         var methods = root.DescendantNodes().OfType<MethodDeclarationSyntax>()

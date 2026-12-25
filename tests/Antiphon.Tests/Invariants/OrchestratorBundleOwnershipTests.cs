@@ -1,4 +1,4 @@
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Server.Application.Services;
 using System.Text.RegularExpressions;
 using Shouldly;
@@ -303,7 +303,7 @@ public sealed class OrchestratorBundleOwnershipTests
         probeUnits.ShouldBe(OrchestratorBodyAllocation, "c1332-body-utf16");
 
         // The actual source, as checked out here and as a CRLF checkout would hold it.
-        var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "server", "Bundles", "orchestrator.md"));
+        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "server", "Bundles", "orchestrator.md"));
         if (crlfCheckout)
             source = source.ReplaceLineEndings("\r\n");
         var (_, units) = Measure(source);
@@ -341,7 +341,7 @@ public sealed class OrchestratorBundleOwnershipTests
     // ---- helpers ------------------------------------------------------------------------------
 
     private static string Owner() =>
-        File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "docs", "orchestration-loop.md"));
+        File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "docs", "orchestration-loop.md"));
 
     private static string Collapse(string text) => Regex.Replace(text, @"\s+", " ");
 

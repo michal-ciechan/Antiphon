@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -24,10 +24,10 @@ public sealed class RetiredTempContainerDockerTests
     {
         NativeLinuxGate.Require("C994/C1008 real Docker lifecycle qualification requires native Linux inside its owned daemon (POSIX paths and process groups).");
         var psi = new ProcessStartInfo("node") {
-            WorkingDirectory = DelegateScriptRunner.RepoRoot,
+            WorkingDirectory = DockerStackDocuments.RepoRoot,
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
         };
-        psi.ArgumentList.Add(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c994-retired-temp-real-cases.mjs"));
+        psi.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c994-retired-temp-real-cases.mjs"));
         psi.ArgumentList.Add("--shard");
         psi.ArgumentList.Add(shard.ToString(System.Globalization.CultureInfo.InvariantCulture));
         using var child = Process.Start(psi)!;
@@ -41,7 +41,7 @@ public sealed class RetiredTempContainerDockerTests
             if (ownedRoot.Success) {
                 var cleanupInfo = new ProcessStartInfo("node") { UseShellExecute = false,
                     RedirectStandardOutput = true, RedirectStandardError = true };
-                cleanupInfo.ArgumentList.Add(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1008-recycle-cleanup.mjs"));
+                cleanupInfo.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-recycle-cleanup.mjs"));
                 cleanupInfo.ArgumentList.Add(ownedRoot.Groups[1].Value);
                 using var cleanup = Process.Start(cleanupInfo)!;
                 var cleanupOutput = cleanup.StandardOutput.ReadToEndAsync();

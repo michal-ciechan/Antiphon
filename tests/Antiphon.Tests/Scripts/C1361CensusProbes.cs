@@ -2,7 +2,7 @@ using static Antiphon.Tests.TestHelpers.RemoteScriptContractSupport;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -585,7 +585,7 @@ internal static class C1361CensusProbes
     private static string HostProgram(string root, bool wait)
     {
         SkipWithoutHostShell();
-        var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
         var functions = Regex.Matches(source, @"(?ms)^c1008_tasks(?:_\w+)?\(\) \{\n.*?^\}").Select(m => m.Value);
         return string.Join('\n', functions) + "\n" + $$"""
             set -u
@@ -669,7 +669,7 @@ internal static class C1361CensusProbes
         }
         else
         {
-            var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+            var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
             var matches = Regex.Matches(source, @"(?s)# C1361 predicate begin\n(.*?)# C1361 predicate end");
             matches.Count.ShouldBe(2, "both real qualification call sites");
             matches[0].Groups[1].Value.ShouldBe(matches[1].Groups[1].Value);
@@ -773,7 +773,7 @@ internal static class C1361CensusProbes
         }
         else
         {
-            var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+            var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
             var predicate = Regex.Matches(source, @"(?s)# C1361 predicate begin\n(.*?)# C1361 predicate end");
             var block = Regex.Matches(source, @"(?s)# C1361 reconciliation begin\n(.*?)# C1361 reconciliation end");
             predicate.Count.ShouldBe(2); block.Count.ShouldBe(1);
@@ -797,7 +797,7 @@ internal static class C1361CensusProbes
         string body;
         if (host)
         {
-            var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+            var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
             // CARD-1693 / CARD-1697: one open branch, bound-only for either runner, then the land branch.
             var expressions = Regex.Matches(source,
                 @"(?s)'(?<body>if \$kind==""open"" then\s+\{scopes:\{\},tasks:.*?\s+else .*? end)'");
@@ -873,7 +873,7 @@ internal static class C1361CensusProbes
         string body;
         if (host)
         {
-            var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+            var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
             source = source[source.IndexOf("c1008_tasks_collect() {", StringComparison.Ordinal)..source.IndexOf("c1008_tasks_match_record() {", StringComparison.Ordinal)];
             var predicates = Regex.Matches(source, @"def count:.*?;");
             predicates.Count.ShouldBe(1, "actual shared count type/range validator");
@@ -922,7 +922,7 @@ internal static class C1361CensusProbes
         string body;
         if (host)
         {
-            var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+            var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
             var start = source.IndexOf("if printf '%s' \"$detail\" | jq -e --argjson row \"$row\" --arg runner \"$C1008_RUNNER\" '.landRequest!=null", StringComparison.Ordinal);
             start.ShouldBeGreaterThanOrEqualTo(0, "real pending-detail guard");
             var end = source.IndexOf("\n                fi", start, StringComparison.Ordinal);
@@ -978,7 +978,7 @@ internal static class C1361CensusProbes
         var prior = Snapshot(false); var current = Snapshot(true);
         File.WriteAllText(Path.Combine(scratch.Root, "prior.json"), prior.ToJsonString());
         File.WriteAllText(Path.Combine(scratch.Root, "current.json"), current.ToJsonString());
-        var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
         var programs = Regex.Matches(source, @"(?s)if forgiven=""\$\(printf '%s' ""\$previous"" \| jq -Sc --argjson current ""\$snapshot"" '\n(.*?)\n            '\)");
         programs.Count.ShouldBe(1, "unique real appearance program");
         var body = "jq --slurpfile live '" + scratch.Root + "/current.json' '$live[0] as $current | " + programs[0].Groups[1].Value +

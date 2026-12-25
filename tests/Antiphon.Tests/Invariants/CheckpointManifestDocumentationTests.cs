@@ -1,4 +1,4 @@
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using System.Text.RegularExpressions;
 using Antiphon.Checkpoints;
 using Antiphon.Server.Application.Services;
@@ -23,7 +23,7 @@ public sealed class CheckpointManifestDocumentationTests
     private static string Collapse(string text) => Regex.Replace(text, @"\s+", " ");
 
     private static string ReadRepoFile(params string[] relative) =>
-        File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, Path.Combine(relative)));
+        File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, Path.Combine(relative)));
 
     private static string ReadCollapsed(params string[] relative) => Collapse(ReadRepoFile(relative));
 
