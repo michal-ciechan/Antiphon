@@ -42,7 +42,7 @@ PC-1 residual volume/container/network confirmation bypass; PC-2 failed list/ins
 | CP-41 | Fixed | `CP-33` | linux-receipt-exclusion | `/*/*/RemoteScriptContractTests/C849_Cache_receipts_exclude_credentials_and_payloads` | R-9 | 1 executed, 0 failed/skipped | 1 | 1 |
 | CP-42 | Fixed | `CP-33` | linux-receipt-consumer | `/*/*/RemoteScriptContractTests/C913_Receipts_reject_mixed_digest_types_and_false_smoke_claims` | R-10 | 1 executed, 0 failed/skipped | 1 | 2 |
 | CP-43 | Fixed | `CP-33` | linux-fixture-inventory | `/*/*/RemoteScriptContractTests/C913_Fixture_uses_owned_payloads_and_proven_absent_temp` | R-11 | 1 executed, 0 failed/skipped | 1 | 1 |
-| CP-44 | Fixed | `CP-33` | linux-adjacent | `/*/*/RemoteScriptContractTests/(C1189_*\|C1191_*\|C1193_*\|C1194_*\|C1195_*\|C1192_Summary_*\|C1192_Foreign_*\|C1192_Harness_*\|C1192_Helper_*)*` | R-12 | 19 executed, 0 failed/skipped | 19 | 2 |
+| CP-44 | Fixed | `CP-33` | linux-adjacent | `/*/*/RemoteScriptContractTests/(C1189_*)\|(C1191_*)\|(C1193_*)\|(C1194_*)\|(C1195_*)\|(C1192_Summary_*)\|(C1192_Foreign_*)\|(C1192_Harness_*)\|(C1192_Helper_*)` | R-12 | 19 executed, 0 failed/skipped | 19 | 2 |
 | CP-45 | Fixed | `CP-33` | linux-cleanup-consumer | `/*/*/RemoteScriptContractTests/C1192_Cleanup_consumer_requires_positive_absence` | R-13 | 1 executed, 0 failed/skipped | 1 | 1 |
 | CP-46 | Fixed | `CP-33` | linux-cleanup-helper | `/*/*/RemoteScriptContractTests/C1192_Cleanup_helper_requires_positive_absence` | R-14 | 1 executed, 0 failed/skipped | 1 | 1 |
 | CP-47 | Fixed | `CP-33` | linux-cleanup-masked | `/*/*/RemoteScriptContractTests/C1192_Cleanup_masked_requires_positive_absence` | R-15 | 1 executed, 0 failed/skipped | 1 | 1 |
