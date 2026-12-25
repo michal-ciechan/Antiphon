@@ -16,8 +16,39 @@ internal static class RunnerWorkspaceNoFollowDelete
     {
         internal string Reason { get; } = reason;
     }
-    private sealed record Metadata(string Identity, bool Directory, bool Regular, long Size, string WriteStamp,
-        DateTime? ModifiedUtc = null, int Kind = 0, long Device = 0);
+    internal sealed record Metadata(string Identity, bool Directory, bool Regular, long Size, string WriteStamp,
+        DateTime? ModifiedUtc = null, int Kind = 0, long Device = 0, long Links = 0, string Attributes = "");
+
+    // CARD-2688. Unlinking one name of an inode changes the ctime and link count of its other names, and nothing
+    // else. One instance per slot clean records each such unlink, so a later name of an inode the clean removed
+    // itself may differ from its inventory in exactly that: same inventoried stamp, same metadata as validated
+    // before the last unlink apart from ctime, and one link fewer. Size, mtime, mode, owner, inode and device hold.
+    internal sealed class LinkRemovals
+    {
+        private readonly Dictionary<string, (string Inventoried, Metadata Last)> _removed = new(StringComparer.Ordinal);
+
+        internal void Removed(string? inventoried, Metadata before)
+        {
+            if (inventoried is null || !before.Regular || before.Links < 2)
+                return;
+            _removed[before.Identity] = (_removed.TryGetValue(before.Identity, out var earlier) ? earlier.Inventoried : inventoried,
+                before);
+        }
+
+        internal bool Explains(string? inventoried, Metadata current) =>
+            inventoried is not null && _removed.TryGetValue(current.Identity, out var removed) && removed.Inventoried == inventoried
+            && Mtime(current.WriteStamp) == Mtime(removed.Last.WriteStamp)
+            && current with { WriteStamp = removed.Last.WriteStamp } == removed.Last with { Links = removed.Last.Links - 1 };
+
+        // ValidateRemainingAsync has entries only. The full metadata check runs before that name's unlink.
+        internal bool Explains(Entry inventoried, Entry current) =>
+            inventoried.WriteStamp is { } stamp && current.WriteStamp is { } now && current.Identity is { } identity
+            && _removed.TryGetValue(identity, out var removed) && removed.Inventoried == stamp
+            && Mtime(now) == Mtime(stamp) && current with { WriteStamp = stamp } == inventoried;
+
+        // WriteStamp is mtime sec:nsec:ctime sec:nsec.
+        private static string Mtime(string stamp) => stamp[..stamp.IndexOf(':', stamp.IndexOf(':') + 1)];
+    }
     internal sealed record LinuxLeaf(string ParentIdentity, ulong Mount, string Identity, string WriteStamp,
         int Kind, long Size, DateTime ModifiedUtc);
     private sealed class InventoryBudget(bool metadataOnly)
@@ -349,12 +380,15 @@ internal static class RunnerWorkspaceNoFollowDelete
 
     internal static async Task ValidateRemainingAsync(string root, IReadOnlyList<Entry> expected, CancellationToken ct,
         bool allowLinks = false, bool metadataOnly = false, Func<int, string, ulong?>? readMount = null,
-        Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false)
+        Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false,
+        LinkRemovals? links = null)
     {
         var allowed = expected.ToDictionary(e => e.Path, StringComparer.Ordinal);
         foreach (var entry in await InventoryAsync(root, null, ct, allowLinks, metadataOnly, readMount, refuseEntry,
                      protectRepositoriesUnder, registration))
-            if (!allowed.TryGetValue(entry.Path, out var original) || original != entry) Changed(entry.Path);
+            if (!allowed.TryGetValue(entry.Path, out var original)
+                || original != entry && !(metadataOnly && links?.Explains(original, entry) == true))
+                Changed(entry.Path);
     }
 
     private static void RequireSupported(Metadata info, string path)
@@ -389,11 +423,12 @@ internal static class RunnerWorkspaceNoFollowDelete
         bool metadataOnly = false, Func<CancellationToken, Task>? beforeDisposition = null,
         LinuxLeaf? expectedLeaf = null, Func<int, string, ulong?>? readMount = null, Func<string, bool>? refuseEntry = null,
         Func<CancellationToken, Task>? authorizeUnlink = null, Action? confirmBeforeUnlink = null,
-        string? protectRepositoriesUnder = null, bool registration = false, bool detachBuildOutput = false)
+        string? protectRepositoriesUnder = null, bool registration = false, bool detachBuildOutput = false,
+        LinkRemovals? links = null)
     {
         if (Identity(root) != identity) Changed(root);
         await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly, readMount, refuseEntry,
-            protectRepositoriesUnder, registration);
+            protectRepositoriesUnder, registration, links);
         if (beforeDisposition is not null)
             await beforeDisposition(ct);
         var allowed = entries.ToDictionary(e => e.Path, StringComparer.Ordinal);
@@ -437,7 +472,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             await DeleteLinuxAsync(fd, name, "", root, allowed, beforeEntry, identity, ct, metadataOnly,
                 parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink, confirmBeforeUnlink,
                 strictLinks: expectedLeaf is not null, protectRepositories: protectRepositoriesUnder is not null && registration,
-                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration);
+                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration, links: metadataOnly ? links : null);
         }
     }
 
@@ -445,7 +480,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         Dictionary<string, Entry> allowed, Action<string>? beforeEntry, string? rootIdentity, CancellationToken ct,
         bool metadataOnly, long device, ulong mount, Func<int, string, ulong?> readMount, Action checkParent,
         Func<CancellationToken, Task>? authorizeUnlink, Action? confirmBeforeUnlink, bool strictLinks,
-        bool protectRepositories, bool allowRepositoryRoot = false, bool registration = false)
+        bool protectRepositories, bool allowRepositoryRoot = false, bool registration = false, LinkRemovals? links = null)
     {
         ct.ThrowIfCancellationRequested();
         if (relative.Length != 0 && !allowed.ContainsKey(relative)) Changed(relative);
@@ -488,7 +523,9 @@ internal static class RunnerWorkspaceNoFollowDelete
         {
             var entry = allowed[relative];
             if (entry.Identity != info.Identity || entry.Directory != info.Directory || entry.Size != info.Size) Changed(relative);
-            if (metadataOnly && (entry.Hash == "link" || entry.WriteStamp != info.WriteStamp)) Changed(relative);
+            if (metadataOnly && (entry.Hash == "link"
+                    || entry.WriteStamp != info.WriteStamp && links?.Explains(entry.WriteStamp, info) != true))
+                Changed(relative);
             if (!metadataOnly && info.Regular && await HashAsync(handle, info, relative, ct) != entry.Hash) Changed(relative);
         }
         if (info.Directory)
@@ -516,7 +553,7 @@ internal static class RunnerWorkspaceNoFollowDelete
                     RequireNoLinuxGitEntry(Path.Combine(relative, childName), allowRepositoryRoot, registration);
                 await DeleteLinuxAsync(childFd, childName, Path.Combine(relative, childName),
                     root, allowed, beforeEntry, null, ct, metadataOnly, device, mount, readMount, CheckDirectory,
-                    authorizeUnlink, confirmBeforeUnlink, strictLinks, protectRepositories);
+                    authorizeUnlink, confirmBeforeUnlink, strictLinks, protectRepositories, links: links);
             }
         }
         ct.ThrowIfCancellationRequested();
@@ -535,6 +572,8 @@ internal static class RunnerWorkspaceNoFollowDelete
         if ((!info.Directory && current != info) || named != current) Changed(relative);
         CheckMount(parent, name, named, device, mount, readMount);
         UnlinkLinux(parent, name, info.Directory);
+        if (relative.Length != 0)
+            links?.Removed(allowed[relative].WriteStamp, current);
     }
 
     private static SafeFileHandle OpenLinuxEntry(int parent, string name, bool pathOnly = false)
@@ -569,14 +608,16 @@ internal static class RunnerWorkspaceNoFollowDelete
         try
         {
             if (LinuxStat(fd, name, buffer, directStore) != 0) throw Failure("stat", name ?? "owned descriptor");
-            var mode = Marshal.ReadInt32(buffer, 24) & 0xf000;
+            var fullMode = Marshal.ReadInt32(buffer, 24);
+            var mode = fullMode & 0xf000;
             var directory = mode == 0x4000; var regular = mode == 0x8000;
             var device = Marshal.ReadInt64(buffer, 0);
             return new($"{device:x}:{Marshal.ReadInt64(buffer, 8):x}", directory, regular,
                 regular ? Marshal.ReadInt64(buffer, 48) : 0,
                 $"{Marshal.ReadInt64(buffer, 88):x}:{Marshal.ReadInt64(buffer, 96):x}:{Marshal.ReadInt64(buffer, 104):x}:{Marshal.ReadInt64(buffer, 112):x}",
                 DateTimeOffset.FromUnixTimeSeconds(Marshal.ReadInt64(buffer, 88)).UtcDateTime.AddTicks(Marshal.ReadInt64(buffer, 96) / 100),
-                mode, device);
+                mode, device, Marshal.ReadInt64(buffer, 16),
+                $"{fullMode:x}:{Marshal.ReadInt32(buffer, 28):x}:{Marshal.ReadInt32(buffer, 32):x}");
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }
