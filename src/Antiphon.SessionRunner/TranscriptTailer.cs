@@ -136,6 +136,9 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     /// <summary>CARD-2738: the bound loop of an exited session is waiting to be woken instead of polling.</summary>
     internal bool IsAsleep { get { lock (_gate) return _wake is not null; } }
 
+    /// <summary>CARD-2745 test seam: parsed entries this tailer holds in memory.</summary>
+    internal int HeldEntries { get { lock (_gate) return _entries.Count; } }
+
     /// <summary>CARD-1756: delay the bound loop will wait after the poll that set it.</summary>
     internal TimeSpan CurrentBoundPollDelay => _boundPollDelay;
 
