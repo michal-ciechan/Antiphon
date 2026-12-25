@@ -26747,9 +26747,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 844,
+      "classes": 845,
       "reason": "cap",
-      "owed": 819,
+      "owed": 820,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
@@ -27553,6 +27553,7 @@
         "TeamHomeSchemaTests",
         "TestDbFixtureIsolationTests",
         "TestDbRuntimeWarmupTests",
+        "TestDbServerSettingsTests",
         "TestSchemaSnapshotTests",
         "TrackerBidirectionalSyncTests",
         "TrackerCardStatePushServiceTests",
@@ -58341,6 +58342,7 @@
     {
       "path": "src/Antiphon.SessionRunner/RunnerAbsenceEvidenceStore.cs",
       "classes": [
+        "DelegationDispatchRecoveryBoundaryTests",
         "RunnerAbsenceEvidenceRuntimeTests",
         "RunnerAbsenceEvidenceTests"
       ]
@@ -69469,6 +69471,12 @@
         "TestDbBakedImageLifecycleTests",
         "TestDbClonePoolTests",
         "TestDbFixtureSchemaCacheLifecycleTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/TestDbServerSettings.cs",
+      "classes": [
+        "TestDbServerSettingsTests"
       ]
     },
     {
