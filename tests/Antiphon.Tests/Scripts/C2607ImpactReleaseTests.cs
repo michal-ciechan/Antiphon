@@ -626,8 +626,9 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         w.NonAncestor = true;
         w.Refuse("impact-ancestry", "non-ancestor");
         w.NonAncestor = false;
+        // CARD-2741: these fixture UIDs omit the class, so the same planned cases skip K2 and the carry method check refuses the move.
         Replace(w.Discovery, "\"namespace\":\"Cases\",\"type\":\"KTests\"", "\"namespace\":\"Other\",\"type\":\"KTests\"", () =>
-            Replace(w.Plan, "Cases.KTests", "Other.KTests", () => w.Refuse("impact-obligation", "changed-class")));
+            Replace(w.Plan, "Cases.KTests", "Other.KTests", () => w.Refuse("impact-carry-membership", "changed-class")));
         foreach (var i in Enumerable.Range(0, 4))
             Vary(w.Schedule, d => d["entries"]!.AsArray().RemoveAt(i), () =>
                 w.Reject(w.Summary, d => d["suites"]!.AsArray().RemoveAt(i), "impact-obligation", "new-obligation"));
