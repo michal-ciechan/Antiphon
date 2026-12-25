@@ -599,7 +599,7 @@ public sealed class PostLandEarlyWarningTests
         }
         finally
         {
-            try { Directory.Delete(root, recursive: true); }
+            try { ReadOnlyDirectory.Delete(root); }
             catch (IOException) { }
         }
     }
