@@ -110,7 +110,7 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
         });
         try
         {
-            await barrier.Entered.Task.WaitAsync(HangGuard);
+            await Reached(barrier.Entered.Task, main, output);
             caller.CanBeCanceled.ShouldBeTrue();
             console.Raise().Cancel.ShouldBeTrue();
             console.Raise().Cancel.ShouldBeTrue();
@@ -206,11 +206,17 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
         File.Exists(Path.Combine(refusedRun, "state.json")).ShouldBeFalse();
     }
 
+    // CARD-2731: each phase also runs under a runner's checkpoint binding (CARD-2269 sets it in every server2 delegate),
+    // so the bound admission path is exercised in every lane, not only where the binding happens to be set.
     [Test]
     public async Task Direct_row_cancel_reaches_slot_and_driver()
     {
+        foreach (var bound in new[] { false, true })
         foreach (var phase in new[] { "probe", "acquire", "driver" })
         {
+            var label = (bound ? "bound " : "unbound ") + phase;
+            var repo = bound ? Directory.CreateDirectory(Path.Combine(TempDir(), "worktrees", "ws")).FullName : TempDir();
+            var output = new StringWriter();
             using var cancel = new CancellationTokenSource();
             var barrier = new CancelBarrier();
             var slots = new ObservedSlots { Barrier = barrier, Phase = phase };
@@ -220,21 +226,22 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
                 await barrier.Hold(token);
                 return new DriverResult(0, "", "");
             });
-            var command = Antiphon.Checkpoints.Program.RunAsync(RowArgs(TempDir()), new CheckpointApp.Runtime
+            var command = Antiphon.Checkpoints.Program.RunAsync(RowArgs(repo), new CheckpointApp.Runtime
             {
                 CancellationToken = cancel.Token, Slots = slots, Driver = driver,
-                SourceCapture = _ => CheckpointFixtures.CleanSource(), Output = TextWriter.Null,
+                SourceCapture = _ => CheckpointFixtures.CleanSource(), Output = output,
+                EnvironmentLookup = bound ? RunnerBinding(repo) : Environment.GetEnvironmentVariable,
             });
             try
             {
-                await barrier.Entered.Task.WaitAsync(HangGuard);
-                barrier.Token.CanBeCanceled.ShouldBeTrue(phase);
+                await Reached(barrier.Entered.Task, command, output, label);
+                barrier.Token.CanBeCanceled.ShouldBeTrue(label);
                 cancel.Cancel();
-                (await command.WaitAsync(HangGuard)).ShouldBe(130, phase);
-                barrier.Token.IsCancellationRequested.ShouldBeTrue(phase);
-                driver.InFlight.ShouldBe(0);
-                driver.Calls.Count.ShouldBe(phase == "driver" ? 1 : 0);
-                slots.Releases.ShouldBe(phase == "driver" ? 1 : 0);
+                (await command.WaitAsync(HangGuard)).ShouldBe(130, label);
+                barrier.Token.IsCancellationRequested.ShouldBeTrue(label);
+                driver.InFlight.ShouldBe(0, label);
+                driver.Calls.Count.ShouldBe(phase == "driver" ? 1 : 0, label);
+                slots.Releases.ShouldBe(phase == "driver" ? 1 : 0, label);
             }
             finally
             {
@@ -333,6 +340,23 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
     }
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // A row that ends before its barrier fails at once with its exit code and output, not at the hang guard.
+    private static async Task Reached(Task entered, Task<int> command, StringWriter output, string? label = null)
+    {
+        await Task.WhenAny(entered, command).WaitAsync(HangGuard);
+        if (!entered.IsCompleted)
+            entered.IsCompleted.ShouldBeTrue($"{label} row ended with exit {await command} before its barrier: {output}");
+    }
+
+    // The binding a server2 delegate carries (CARD-2269), admitting a row in this repository.
+    private static Func<string, string?> RunnerBinding(string repo) => name => name switch
+    {
+        "ANTIPHON_CHECKPOINT_WORKTREE" => repo,
+        "ANTIPHON_CHECKPOINT_HOLD_GIB" => "0",
+        "ANTIPHON_TASK_ID" => "33333333-3333-4333-8333-333333333333",
+        _ => null,
+    };
 
     private static string[] RowArgs(string repo) =>
     [
