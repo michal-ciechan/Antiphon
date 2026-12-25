@@ -77,6 +77,24 @@ public class C2742OverflowRecoveryTests
             .ToListAsync();
     }
 
+    [Test]
+    public async Task C2742_Never_typed_row_cannot_append_to_an_overflowed_draft()
+    {
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ClockSpeed = 5 });
+        var id = await h.SeedPendingMessageAsync("new message");
+        h.Adapter.PrimeComposer(Body);
+        h.Adapter.RenderedScreenOverride = FinalFrame;
+
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+
+        h.Adapter.Inputs.ShouldBeEmpty();
+        h.Adapter.ComposerText.ShouldBe(Body);
+        var message = await MessageAsync(id);
+        message.Status.ShouldBe(QueuedMessageStatus.Pending);
+        message.DeliveryAttempts.ShouldBe(0);
+        message.LastDeliveryStartedAt.ShouldBeNull();
+    }
+
     // V-18, new server and new runner. Red before S1: Inputs empty, the withhold held the row.
     [Test]
     public async Task C2742_Interrupted_overflowed_composer_presses_enter_only()
@@ -132,6 +150,7 @@ public class C2742OverflowRecoveryTests
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
 
         h.Adapter.Inputs.ShouldBeEmpty("an unreadable box is never typed into or submitted");
+        (await AlarmsAsync(h)).ShouldBeEmpty("the runner reports Clear, so the S2 withhold alarm is silent");
         var message = await MessageAsync(id);
         message.Status.ShouldBe(QueuedMessageStatus.Sent);
         message.DeliveryVerdict.ShouldBeNull();

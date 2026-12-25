@@ -53,6 +53,31 @@ public class C2742OverflowedComposerTests
         }
     }
 
+    [Test]
+    public void C2742_Overflowed_body_above_a_slash_palette_is_not_clear()
+    {
+        var (body, chrome) = SplitFinalFrame();
+        var screen = string.Join('\n', body.Append(chrome[0]).Append("> /clear  Clear conversation"));
+
+        ClaudeScreen.TryReadHighlightedSlashCommand(screen, out var command).ShouldBeTrue();
+        command.ShouldBe("/clear");
+        ClaudeDialogObservation.Observe(screen).State.ShouldNotBe(ClaudeDialogState.Clear);
+        ClaudeScreen.TryReadOverflowedComposer(screen, out _).ShouldBeFalse();
+    }
+
+    [Test]
+    public void C2742_Overflow_requires_three_non_blank_indented_rows()
+    {
+        var (_, chrome) = SplitFinalFrame();
+        var two = "  first\n\n  second\n" + string.Join('\n', chrome);
+        ClaudeScreen.TryReadOverflowedComposer(two, out _).ShouldBeFalse();
+        ClaudeDialogObservation.Observe(two).State.ShouldBe(ClaudeDialogState.Unknown);
+
+        var three = "  another\n" + two;
+        ClaudeScreen.TryReadOverflowedComposer(three, out _).ShouldBeTrue();
+        ClaudeDialogObservation.Observe(three).State.ShouldBe(ClaudeDialogState.Clear);
+    }
+
     // V-16 (control). Without a recognised hint row under the bottom rule the box is not live.
     [Test]
     public void C2742_Overflow_without_a_hint_row_stays_unknown()
