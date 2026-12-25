@@ -332,7 +332,7 @@ namespace Antiphon.Nightly
                         .Select(chunk => PsValue.Str(PsValue.Prop(chunk, "id"))).Where(prior.Add).ToArray();
                     if (failed.Length > 0) priorityMembers = priorityMembers.Append(PsValue.Record(("suite", id), ("chunks", failed))).ToArray();
                 }
-                var chosen = RcImpactSelection.SelectChunks(plan, SuiteProject(suite), all, prior, id);
+                var chosen = RcImpactSelection.SelectChunks(plan, SuiteProject(suite), all, prior, id, suite);
                 if (chosen.Length == 0) continue;
                 var view = PsValue.Record(("id", id), ("chunks", chosen));
                 narrowed.Add(view);

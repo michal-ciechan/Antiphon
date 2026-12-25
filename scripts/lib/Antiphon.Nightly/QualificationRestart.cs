@@ -8,7 +8,9 @@
 //      class, or a selection that is not complete, counts as impacted),
 // and skips every passed chunk the range does not impact. A skipped chunk is carried (restart-carry.json, with the SHA it
 // passed at): the next restart passes --carry, and a carried chunk that its recut did not run stays skipped until a later
-// range impacts it.
+// range impacts it. CARD-2741: a skip and carry row also holds "cases", the CaseDigest of the group's planned test UIDs
+// (the stopped run's planned manifest); the executor skips only a chunk planning exactly those cases. A passed group whose
+// cases are not known runs (unrun, reason cases-unknown), and a carry entry matches only a chunk with its cases.
 //
 // qualification-plan-restart (--stopped-run-directory <dir> | --seed <stopped-run seed.json>) --old-sha <sha> --new-sha <sha>
 //   --output-directory <empty dir> [--carry <restart-carry.json>] [--impacted <impacted-classes json>] [--repo <dir>]
@@ -54,7 +56,7 @@ namespace Antiphon.Nightly
 
         private sealed class Row
         {
-            public string Suite = "", Chunk = "", Why = "", PassedSha = "", EvidenceReason = "";
+            public string Suite = "", Chunk = "", Why = "", PassedSha = "", EvidenceReason = "", Cases = "";
             public string[] Classes = Array.Empty<string>();
             public double? Seconds;
         }
@@ -87,6 +89,7 @@ namespace Antiphon.Nightly
                 Directory.CreateDirectory(outDir);
                 object seed;
                 IReadOnlyDictionary<string, double> durations = null;
+                IReadOnlyDictionary<string, string> cases = null;
                 try
                 {
                     var supplied = seedPath.Length == 0 ? null : StoppedSeedFiles.Read(seedPath, "");
@@ -94,7 +97,7 @@ namespace Antiphon.Nightly
                     {
                         seedPath = Path.Combine(outDir, SeedFile);
                         var candidate = flags.Value("--source-candidate-id", "");
-                        StoppedSeedFiles.Export(runDirectory, seedPath, "", candidate, "", "", out durations);
+                        StoppedSeedFiles.Export(runDirectory, seedPath, "", candidate, "", "", out durations, out cases);
                         seed = StoppedSeedFiles.Read(seedPath, "");
                         if (supplied != null && new[] { "sourceRunId", "sourceCandidateId", "sourceSha" }
                             .Any(field => !string.Equals(PsValue.Str(PsValue.Prop(seed, field)), PsValue.Str(PsValue.Prop(supplied, field)), StringComparison.Ordinal)))
@@ -107,7 +110,7 @@ namespace Antiphon.Nightly
                 if (!string.Equals(pin, oldSha, StringComparison.OrdinalIgnoreCase))
                     throw new NightlyRefusal("restart-pin-mismatch: the stopped run is pinned at " + pin + ", not --old-sha " + oldSha);
 
-                var rows = Classify(seed, impact, carry, oldSha, runDirectory.Length > 0);
+                var rows = Classify(seed, impact, carry, oldSha, runDirectory.Length > 0, cases);
                 foreach (var row in rows)
                     if (durations != null && durations.TryGetValue(row.Suite + "/" + row.Chunk, out var seconds)) row.Seconds = seconds;
                 Write(output, outDir, seed, seedPath, impact, rows, oldSha, newSha);
@@ -121,7 +124,8 @@ namespace Antiphon.Nightly
         }
 
         // The stopped run's chunks: failed (any failed test), passed (completed, no failure) and unrun (the rest).
-        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha, bool rawEvidence)
+        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha, bool rawEvidence,
+            IReadOnlyDictionary<string, string> cases)
         {
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
                 .Select(t => PsValue.Str(PsValue.Prop(t, "suite")) + "/" + PsValue.Str(PsValue.Prop(t, "chunk"))), StringComparer.Ordinal);
@@ -136,6 +140,7 @@ namespace Antiphon.Nightly
                     Classes = PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).Where(c => c.Length > 0).ToArray(),
                 };
                 var key = row.Suite + "/" + row.Chunk;
+                row.Cases = cases != null && cases.TryGetValue(key, out var digest) ? digest : "";
                 var evidence = PsValue.Prop(chunk, "verdict");
                 var state = PsValue.Str(PsValue.Prop(evidence, "state"));
                 var complete = PsValue.IsTrue(PsValue.Prop(chunk, "completed"));
@@ -145,6 +150,7 @@ namespace Antiphon.Nightly
                 else if (state == ChunkEvidenceResolver.Passed || rawEvidence && state.Length == 0 && complete)
                 {
                     if (Hit(row)) row.Why = "impacted";
+                    else if (row.Cases.Length == 0) (row.Why, row.EvidenceReason) = ("unrun", "cases-unknown");
                     else row.PassedSha = oldSha;
                 }
                 else if (state == ChunkEvidenceResolver.Unrun)
@@ -166,18 +172,10 @@ namespace Antiphon.Nightly
             return rows;
         }
 
-        // The carried entry an unrun chunk is: one of its suite whose classes hold every class of the chunk (by simple name),
-        // the same id preferred; a chunk naming no class matches only its own id.
-        private static Row CarryMatch(List<Row> carry, Row row)
-        {
-            var mine = carry.Where(c => string.Equals(c.Suite, row.Suite, StringComparison.OrdinalIgnoreCase)).ToList();
-            var same = mine.FirstOrDefault(c => string.Equals(c.Chunk, row.Chunk, StringComparison.Ordinal));
-            if (row.Classes.Length == 0) return same;
-            var names = new HashSet<string>(mine.SelectMany(c => c.Classes).Select(RcImpactSelection.SimpleName), StringComparer.Ordinal);
-            if (!row.Classes.All(c => names.Contains(RcImpactSelection.SimpleName(c)))) return null;
-            var first = RcImpactSelection.SimpleName(row.Classes[0]);
-            return same ?? mine.First(c => c.Classes.Any(k => RcImpactSelection.SimpleName(k) == first));
-        }
+        // The carried entry an unrun chunk is: one of its suite with exactly the chunk's planned cases (CARD-2741); a chunk or
+        // an entry without its cases matches none.
+        private static Row CarryMatch(List<Row> carry, Row row) => row.Cases.Length == 0 ? null : carry.FirstOrDefault(c =>
+            string.Equals(c.Suite, row.Suite, StringComparison.OrdinalIgnoreCase) && string.Equals(c.Cases, row.Cases, StringComparison.Ordinal));
 
         private static List<Row> ReadCarry(string path, string oldSha)
         {
@@ -189,15 +187,16 @@ namespace Antiphon.Nightly
                 throw new NightlyRefusal("restart-carry-pin-mismatch: the carry is for " + Text(carry["sha"]) + ", the stopped run is pinned at " + oldSha);
             return chunks.OfType<JsonObject>().Select(c => new Row
             {
-                Suite = Text(c["suite"]), Chunk = Text(c["chunk"]), PassedSha = Text(c["passedSha"]),
+                Suite = Text(c["suite"]), Chunk = Text(c["chunk"]), PassedSha = Text(c["passedSha"]), Cases = Text(c["cases"]),
                 Classes = (c["classes"] as JsonArray ?? new JsonArray()).Select(Text).Where(t => t.Length > 0).ToArray(),
             }).ToList();
         }
 
-        internal static (string Selection, string Carry) Replay(object seed, RcImpactPlan impact, string incoming, string oldSha, string newSha)
+        internal static (string Selection, string Carry) Replay(object seed, RcImpactPlan impact, string incoming, string oldSha, string newSha,
+            IReadOnlyDictionary<string, string> cases)
         {
             var carry = string.IsNullOrEmpty(incoming) ? new List<Row>() : ReadCarry(incoming, oldSha);
-            var rendered = Render(seed, Classify(seed, impact, carry, oldSha, rawEvidence: true), oldSha, newSha);
+            var rendered = Render(seed, Classify(seed, impact, carry, oldSha, rawEvidence: true, cases), oldSha, newSha);
             return (rendered.Selection, rendered.Carry);
         }
 
@@ -210,6 +209,7 @@ namespace Antiphon.Nightly
             {
                 var o = new JsonObject { ["suite"] = r.Suite, ["chunk"] = r.Chunk, ["classes"] = new JsonArray(r.Classes.Select(c => (JsonNode)c).ToArray()) };
                 o[skipped ? "passedSha" : "why"] = skipped ? r.PassedSha : r.Why;
+                if (skipped) o["cases"] = r.Cases;
                 return (JsonNode)o;
             }).ToArray());
             var runId = PsValue.Str(PsValue.Prop(seed, "sourceRunId"));
