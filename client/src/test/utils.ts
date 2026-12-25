@@ -147,6 +147,14 @@ export async function pasteInto(element: HTMLElement, text: string): Promise<voi
   await user.paste(text);
 }
 
+/**
+ * The one budget for "the page (or panel) has mounted": pass it as the options of the first find or waitFor after a render.
+ * A page needs its first fake API answers (250 ms each, some in a row), and the first mount in a file runs its components'
+ * code for the first time: 2 to 6 s alone on a loaded host and more in a full parallel run, past the 1 s default. Waits
+ * after the mount keep the default. It is not a test timeout: the suite's testTimeout stays the only hang detector.
+ */
+export const MOUNT = { timeout: 8000 };
+
 // Re-export everything from @testing-library/react for convenience
 export { screen, waitFor, within, act } from '@testing-library/react';
 export { default as userEvent } from '@testing-library/user-event';

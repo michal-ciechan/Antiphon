@@ -2,7 +2,7 @@ import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { httpReviewApi } from '../../../api/reviewEngine'
 import { server } from '../../../test/mocks/server'
-import { renderWithProviders, screen, userEvent, waitFor } from '../../../test/utils'
+import { MOUNT, renderWithProviders, screen, userEvent, waitFor } from '../../../test/utils'
 import { createFakeReviewApi } from '../fake/fakeReviewApi'
 import { fakeReviewApi, forceReviewApiMode } from '../reviewApi'
 import { ReviewRunsPage } from '../ReviewRunsPage'
@@ -40,7 +40,7 @@ describe('GH116 show finished runs', () => {
 
     renderWithProviders(<ReviewRunsPage />)
 
-    expect(await screen.findByText(new RegExp(` ${expected} finished hidden `))).toBeInTheDocument()
+    expect(await screen.findByText(new RegExp(` ${expected} finished hidden `), {}, MOUNT)).toBeInTheDocument()
     expect(await openFilters()).not.toBeChecked()
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ active: true }))
     expect(list.mock.calls.every(([filter]) => filter?.active === true)).toBe(true)
