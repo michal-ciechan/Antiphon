@@ -66195,6 +66195,7 @@
       "path": "tests/Antiphon.Tests/Layering/LayeringGuardEngine.cs",
       "classes": [
         "C1729LayeringGuardTests",
+        "ClaudeStartupReadinessTests",
         "ImpactedClassesSelectorTests",
         "LinkedTestHelperClosureTests",
         "SpecialistRoleContractTests"
