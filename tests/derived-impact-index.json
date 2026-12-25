@@ -21752,16 +21752,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Abstractions/SessionRunnerEventHub.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "RunnerCustodyReleaseTests",
         "RunnerSessionGenerationTests",
         "RunnerTaskConversationTests",
         "TranscriptSinceReadTests",
         "TranscriptTailerBoundPollTests"
       ],
       "owedClasses": [
+        "RunnerCustodyReleaseTests",
         "RunnerSessionGenerationTests",
         "RunnerTaskConversationTests",
         "TranscriptSinceReadTests",
@@ -23229,9 +23231,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs",
-      "classes": 96,
+      "classes": 97,
       "reason": "cap",
-      "owed": 71,
+      "owed": 72,
       "first": [
         "SessionBufferBoundsTests",
         "C1022BackendLaunchTests",
@@ -23269,6 +23271,7 @@
         "CompactionContinuationStopTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
+        "ExitedSessionRetentionTests",
         "FirstWriteRaceTests",
         "GrokHerdrRealCliStubProxyCanaryTests",
         "GrokLaunchArgsValidationTests",
@@ -56939,6 +56942,7 @@
         "Card1653RefusalRetainsHostTests",
         "ClaudeDialogInputGuardTests",
         "CodexTranscriptTailerTests",
+        "ExitedSessionRetentionTests",
         "GrokRulesCompactionRecoveryTests",
         "GrokRulesTransactionTests",
         "GrokTranscriptTailerTests",
@@ -56949,7 +56953,6 @@
         "PtyConditionalReadTests",
         "ResumeReceiptReadinessTests",
         "RunnerCapacityCountTests",
-        "RunnerCustodyReleaseTests",
         "SessionRunnerCpuTests",
         "SessionRunnerEventHubTests",
         "TerminalSeatReleaseTests",
@@ -58542,6 +58545,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner/PackedText.cs",
+      "classes": [
+        "ExitedSessionRetentionTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner/PhoneHomeCommandDispatcher.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
@@ -59379,6 +59388,7 @@
         "BlockedParkWireTests",
         "CandidateProbeRetentionTests",
         "CompactionContinuationStopTests",
+        "ExitedSessionRetentionTests",
         "LiveLaneIsolationTests",
         "NativeResumeGuardTests",
         "ResumeReceiptReadinessTests",
@@ -62038,6 +62048,7 @@
       "path": "tests/Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests.cs",
       "classes": [
         "BlockedParkWireTests",
+        "ExitedSessionRetentionTests",
         "ResumeReceiptReadinessTests",
         "SessionRunnerCpuTests",
         "TerminalSeatReleaseTests",

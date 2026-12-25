@@ -67,6 +67,9 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     private static readonly TimeSpan DefaultRefusalFaultRepeat = TimeSpan.FromMinutes(5);
     // A dead child writes no more transcript; give the last flush a moment, then stop looking.
     private static readonly TimeSpan ChildExitSettle = TimeSpan.FromSeconds(3);
+    // CARD-2738: how long the transcript of an exited session must stay quiet before the bound loop
+    // stops polling it. Long enough for a late flush and for two or more fork scans.
+    private static readonly TimeSpan DefaultExitedSleepAfter = TimeSpan.FromSeconds(30);
     private const int MaxReadChunkBytes = 1 << 20; // 1 MiB per poll
     // Slack on rule C3 for clock skew between the process-start stamp and Claude's own timestamps.
     private static readonly TimeSpan EpochSkewSlack = TimeSpan.FromSeconds(2);
@@ -122,6 +125,16 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     private DateTime _lastIdentityCheckUtc;
     private bool _identityCurrent;
     private string? _boundStatPath;
+    private DateTime _lastBoundChangeUtc;
+    // CARD-2738: both set while the bound loop sleeps, and guarded by _gate.
+    private TaskCompletionSource? _wake;
+    private RunnerTranscriptReadiness? _asleepAt;
+
+    /// <summary>CARD-2738: how long after the exit, and after the last change, the bound loop falls asleep.</summary>
+    internal TimeSpan ExitedSleepAfter { get; init; } = DefaultExitedSleepAfter;
+
+    /// <summary>CARD-2738: the bound loop of an exited session is waiting to be woken instead of polling.</summary>
+    internal bool IsAsleep { get { lock (_gate) return _wake is not null; } }
 
     /// <summary>CARD-1756: delay the bound loop will wait after the poll that set it.</summary>
     internal TimeSpan CurrentBoundPollDelay => _boundPollDelay;
@@ -255,6 +268,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
 
         _claimRevokedBy = newOwner;
         _claimRevoked = true;
+        lock (_gate) Wake();
     }
 
     /// <summary>Full ordered snapshot of everything parsed so far (for catch-up after a missed stream).</summary>
@@ -270,8 +284,11 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         Interlocked.Increment(ref _snapshots);
         lock (_gate)
         {
+            // Before completion is read: a sleeping loop has not looked at the file since it fell asleep.
+            var readiness = ObserveReadiness();
+            WakeIfChanged(readiness);
             var metadata = new RunnerTranscriptDto(_sessionId, [], _seq,
-                _completion.IsComplete && !_claimRevoked, Readiness: ObserveReadiness());
+                _completion.IsComplete && !_claimRevoked, Readiness: readiness);
             return paged ? TranscriptEntries.Page(metadata, _entries, since, format)
                 : metadata with { Entries = TranscriptEntries.After(_entries, since) };
         }
@@ -463,6 +480,11 @@ internal sealed class TranscriptTailer : ITranscriptTailer
 
     public Task<TerminalTranscriptObservation> ObserveTerminalSeatAsync(CancellationToken ct)
     {
+        lock (_gate)
+        {
+            if (_asleepAt is not null)
+                WakeIfChanged(ObserveReadiness());
+        }
         return TerminalObservation.ObserveAsync(
             () => BoundTranscriptPath is { } path && !_claimRevoked
                 && (_claims is null || _claims.OwnerOf(path)?.Owner == _sessionId)
@@ -491,6 +513,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                     if (TerminalObservation.BeforePoll is { } beforePoll)
                         await beforePoll(ct);
                     await TerminalObservation.ReadGate.WaitAsync(ct);
+                    Task? sleep = null;
                     try
                     {
                         lock (_gate) _reading = true;
@@ -519,6 +542,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                                 path = fork;
                                 offset = 0;
                                 pending.Clear();
+                                _lastBoundChangeUtc = UtcNow;
                             }
                         }
 
@@ -565,6 +589,9 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                             _completion.Observe(path, offset, pending.Count, _childExitedAtUtc, ChildExitSettle,
                                 currentFile, exists, length);
                             _boundPollDelay = NextBoundPollDelay(grew);
+                            if (grew)
+                                _lastBoundChangeUtc = UtcNow;
+                            sleep = FallAsleepIfFinished();
                         }
                         catch (IOException)
                         {
@@ -574,7 +601,13 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                     }
                     finally { TerminalObservation.ReadGate.Release(); }
 
-                    await Task.Delay(_boundPollDelay, _time, ct);
+                    if (sleep is null)
+                    {
+                        await Task.Delay(_boundPollDelay, _time, ct);
+                        continue;
+                    }
+                    await sleep.WaitAsync(ct);
+                    _lastBoundChangeUtc = UtcNow;
                 }
 
                 if (!dropped)
@@ -620,6 +653,55 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         _boundStatLength = length;
         _boundStatWriteUtc = writeUtc;
         return _identityCurrent;
+    }
+
+    /// <summary>
+    /// CARD-2738: an exited session keeps its tailer until its slot is released, often for days, and
+    /// this loop went on polling its file and scanning for forks all that time. Once the file has been
+    /// quiet for <see cref="ExitedSleepAfter"/> it waits instead, and drops the candidates it kept for
+    /// the fork scan. A revoked claim wakes it, and so does a reader that finds the file different from
+    /// what the loop last saw. Returns the wait, or null to go on polling.
+    /// </summary>
+    private Task? FallAsleepIfFinished()
+    {
+        if (_childExitedAtUtc is not { } exited
+            || UtcNow - exited < ExitedSleepAfter || UtcNow - _lastBoundChangeUtc < ExitedSleepAfter)
+            return null;
+        Task wake;
+        lock (_gate)
+        {
+            if (_claimRevoked)
+                return null;
+            var readiness = ObserveReadiness();
+            // Never sleep on an answer that another poll would change: unread bytes, or a whole file
+            // this poll could not certify (its identity check failed on a transient fault).
+            if (readiness.Status == "Behind" || (readiness.Status == "Ready" && !_completion.IsComplete))
+                return null;
+            _asleepAt = readiness;
+            _wake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            wake = _wake.Task;
+        }
+        _probes.Clear();
+        _probes.TrimExcess();
+        return wake;
+    }
+
+    // Caller must hold _gate. Completion is withdrawn until the woken loop has read the file again.
+    private void WakeIfChanged(RunnerTranscriptReadiness readiness)
+    {
+        if (_asleepAt is not null && readiness != _asleepAt)
+            Wake();
+    }
+
+    // Caller must hold _gate.
+    private void Wake()
+    {
+        if (_wake is not { } wake)
+            return;
+        _wake = null;
+        _asleepAt = null;
+        _completion.Invalidate();
+        wake.TrySetResult();
     }
 
     private TimeSpan NextBoundPollDelay(bool grew)

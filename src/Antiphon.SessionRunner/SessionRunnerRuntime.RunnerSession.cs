@@ -64,7 +64,11 @@ public sealed partial class SessionRunnerRuntime
         private readonly SessionRunnerEventHub _events;
         private readonly ILogger _logger;
         private readonly object _gate = new();
-        private readonly StringBuilder _liveBuffer = new();
+        private StringBuilder _liveBuffer = new();
+        // CARD-2738: the live buffer of an exited session, compressed. An exited session stays until its
+        // slot is released, often for days, and its buffer is up to 1 MB. Never set while _liveBuffer
+        // holds text. Guarded by _gate.
+        private PackedText? _packedBuffer;
         // Completes true once the pty-host pipe is connected and the child launched; false once
         // the session is dead (failed start, exit, vanish, dispose). Input that arrives during
         // the cold-start window waits on this instead of failing (live miss 2026-08-09: the boot
@@ -1458,6 +1462,7 @@ public sealed partial class SessionRunnerRuntime
 
             lock (_gate)
             {
+                _packedBuffer = null;
                 _liveBuffer.Clear();
                 _liveBuffer.Append(replay);
                 _screen?.Feed(replay);
@@ -1479,6 +1484,37 @@ public sealed partial class SessionRunnerRuntime
             var cap = Math.Max(1, _settings.ReplayBufferMaxChars);
             if (_liveBuffer.Length > cap * 2L)
                 _liveBuffer.Remove(0, _liveBuffer.Length - cap);
+        }
+
+        /// <summary>Compress the buffer of a session whose child has exited. Reads are unchanged.</summary>
+        private void PackLiveBuffer()
+        {
+            lock (_gate)
+            {
+                if (_status != "Exited" || _liveBuffer.Length == 0)
+                    return;
+                _packedBuffer = PackedText.Pack(_liveBuffer);
+                _liveBuffer = new StringBuilder();
+            }
+        }
+
+        /// <summary>Put a packed buffer back before it changes. Caller must hold <see cref="_gate"/>.</summary>
+        private void UnpackLiveBuffer()
+        {
+            if (_packedBuffer is not { } packed)
+                return;
+            _packedBuffer = null;
+            _liveBuffer.Append(packed.Unpack());
+        }
+
+        /// <summary>Test seam: bytes the live buffer takes, and whether it is packed.</summary>
+        internal (long Bytes, bool Packed) HeldLiveBuffer
+        {
+            get
+            {
+                lock (_gate)
+                    return (_liveBuffer.Capacity * 2L + (_packedBuffer?.PackedBytes ?? 0), _packedBuffer is not null);
+            }
         }
 
         internal ITranscriptTailer? Tailer
@@ -1532,7 +1568,8 @@ public sealed partial class SessionRunnerRuntime
             _clientReady.TrySetResult(true);
         }
 
-        internal void OutputForTest(long sequence) => HandleOutput(sequence, "fixture output");
+        internal void OutputForTest(long sequence, string chunk = "fixture output") => HandleOutput(sequence, chunk);
+        internal void ExitForTest(ExitedMessage exited) => HandleExited(exited);
 
         // Controlled child I/O plus rendered bytes; no eligibility verdict is injected.
         internal void BindDialogChildForTest(ISessionChild child, DateTime generation, string screen, bool adopted = false)
@@ -1745,7 +1782,7 @@ public sealed partial class SessionRunnerRuntime
                 Interlocked.Increment(ref LiveBufferMaterializations);
                 return new(false, etag, new RunnerSnapshotDto(
                     _sessionId,
-                    _liveBuffer.ToString(),
+                    _packedBuffer?.Unpack() ?? _liveBuffer.ToString(),
                     _screen?.GetScreenText() ?? "",
                     _lastSequence,
                     _startedAt,
@@ -1855,6 +1892,7 @@ public sealed partial class SessionRunnerRuntime
         {
             lock (_gate)
             {
+                _packedBuffer = null;
                 _liveBuffer.Clear();
                 _ptyContentEpoch++;
             }
@@ -1989,6 +2027,7 @@ public sealed partial class SessionRunnerRuntime
             _clientReady.TrySetResult(false);
             _exited.TrySetResult();
             _tailer?.NotifyChildExited();
+            PackLiveBuffer();
 
             if (_herdrChild is not null)
             {
@@ -2094,6 +2133,7 @@ public sealed partial class SessionRunnerRuntime
             lock (_gate)
             {
                 _lastSequence = Math.Max(_lastSequence, seq);
+                UnpackLiveBuffer();
                 _liveBuffer.Append(chunk);
                 TrimLiveBuffer();
                 _screen?.Feed(chunk);
@@ -2151,6 +2191,7 @@ public sealed partial class SessionRunnerRuntime
             // A dead child writes no more transcript: stop hunting for one (and say so if input was
             // delivered and nothing ever bound).
             _tailer?.NotifyChildExited();
+            PackLiveBuffer();
             // Fate is recorded — ack so the host deletes its manifest and exits. Run outside the
             // client's read loop (this handler IS the read loop).
             _ = Task.Run(AckExitedHostAsync);
