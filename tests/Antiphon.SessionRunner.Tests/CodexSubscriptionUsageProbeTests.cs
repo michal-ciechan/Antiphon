@@ -137,6 +137,32 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         }
     }
 
+    // CARD-2737 D-3: only a canceled join may count a child that has already exited as stopped. Any other
+    // failure (a kill that threw for a surviving descendant) keeps the child retained, so the read is Unavailable.
+    [Test]
+    [Arguments(true, CodexQuotaReadStatus.TimedOut)]
+    [Arguments(false, CodexQuotaReadStatus.Unavailable)]
+    public async Task C2737_Only_a_canceled_join_releases_an_exited_child(bool canceled, CodexQuotaReadStatus expected,
+        CancellationToken ct)
+    {
+        var killAttempts = 0;
+        await using var fixture = new Replay("timeout", child =>
+        {
+            ++killAttempts;
+            child.Kill(entireProcessTree: true);
+            child.WaitForExit();
+            throw canceled
+                ? new OperationCanceledException("synthetic late join")
+                : new AggregateException(new System.ComponentModel.Win32Exception("synthetic descendant survived"));
+        });
+
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        killAttempts.ShouldBe(1);
+        fixture.Child.ShouldNotBeNull().HasExited.ShouldBeTrue();
+        answer.Status.ShouldBe(expected, $"C2737 canceled={canceled} logs={ProbeTail(fixture)}");
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]

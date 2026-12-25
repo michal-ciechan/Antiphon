@@ -45,6 +45,8 @@ public sealed class TestSelectionTests
         var refused = fx.Command(a, fx.B, json: true);
         (refused.Exit == 2 && refused.Out.Length == 0 && refused.Error.Contains("git-read-failed:diff", StringComparison.Ordinal))
             .ShouldBeTrue("C1313 git-read-refused: " + refused.Error);
+        // CARD-2737: the reason is a fixed token (live-lane status and the release journals keep it); git stderr stays out.
+        refused.Error.ShouldBe("selection refused: git-read-failed:diff:128", "C2737 refusal reason without git stderr");
     }
 
     [Test]
