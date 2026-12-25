@@ -1,6 +1,6 @@
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { renderWithProviders, screen, userEvent, within } from '../../test/utils'
+import { MOUNT, renderWithProviders, screen, userEvent, within } from '../../test/utils'
 import { runIdFor } from './fake/seed'
 import { ReviewRunPage } from './ReviewRunPage'
 import { forceReviewApiMode } from './reviewApi'
@@ -9,12 +9,8 @@ import { forceReviewApiMode } from './reviewApi'
 beforeEach(() => forceReviewApiMode('fake'))
 afterEach(() => forceReviewApiMode(null))
 
-/**
- * How long the page may take to mount. The fake answers each call after 250 ms, and the since tab needs the run and the
- * viewer, then the visit (two calls in a row). The whole page then renders in jsdom: 1 to 5 s on a loaded host
- * (docs/investigations/2026-12-25-review-run-page-first-time-wait.md). Only a wait for the page to mount uses it.
- */
-const MOUNT = { timeout: 8000 }
+// The since tab needs the run and the viewer, then the visit (two fake calls in a row), before the page has mounted
+// (docs/investigations/2026-12-25-review-run-page-first-time-wait.md).
 
 function open(n: number, query = '') {
   window.history.replaceState(null, '', `/reviews/${runIdFor(n)}${query}`)
