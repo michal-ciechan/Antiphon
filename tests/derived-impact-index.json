@@ -21751,15 +21751,17 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Abstractions/SessionRunnerEventHub.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "RunnerSessionGenerationTests",
         "RunnerTaskConversationTests",
         "TranscriptSinceReadTests",
         "TranscriptTailerBoundPollTests"
       ],
       "owedClasses": [
+        "RunnerSessionGenerationTests",
         "RunnerTaskConversationTests",
         "TranscriptSinceReadTests",
         "TranscriptTailerBoundPollTests"
@@ -56874,6 +56876,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Abstractions/SessionInputLog.cs",
       "classes": [
+        "CandidateProbeRetentionTests",
         "CodexTranscriptTailerTests",
         "PromptSubmissionMatchTests",
         "ResumeReceiptReadinessTests",
@@ -56887,6 +56890,7 @@
       "classes": [
         "BlockedParkWireTests",
         "C1677TempSweepNativeTests",
+        "CandidateProbeRetentionTests",
         "Card1619LinuxStopIntentTests",
         "Card1653RefusalRetainsHostTests",
         "ClaudeDialogInputGuardTests",
@@ -56902,7 +56906,6 @@
         "ResumeReceiptReadinessTests",
         "RunnerCapacityCountTests",
         "RunnerCustodyReleaseTests",
-        "RunnerSessionGenerationTests",
         "SessionRunnerCpuTests",
         "SessionRunnerEventHubTests",
         "TerminalSeatReleaseTests",
@@ -56949,6 +56952,7 @@
       "path": "src/Antiphon.SessionRunner.Abstractions/TranscriptClaimRegistry.cs",
       "classes": [
         "BlockedParkWireTests",
+        "CandidateProbeRetentionTests",
         "CodexTranscriptTailerTests",
         "TerminalSeatReleaseTests",
         "TranscriptAdoptionSafetyTests",
@@ -57078,6 +57082,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Codex/CodexRolloutProbe.cs",
+      "classes": [
+        "CandidateProbeRetentionTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Codex/CodexSubscriptionUsageProbe.cs",
       "classes": [
         "CodexSubscriptionUsageProbeTests"
@@ -57096,6 +57106,7 @@
       "path": "src/Antiphon.SessionRunner.Codex/CodexTranscriptTailer.cs",
       "classes": [
         "BlockedParkWireTests",
+        "CandidateProbeRetentionTests",
         "CodexTranscriptTailerTests",
         "TerminalSeatReleaseTests"
       ]
@@ -59298,6 +59309,7 @@
     {
       "path": "src/Antiphon.SessionRunner/TranscriptCandidateProbe.cs",
       "classes": [
+        "CandidateProbeRetentionTests",
         "TranscriptAdoptionSafetyTests"
       ]
     },
@@ -59319,6 +59331,7 @@
       "path": "src/Antiphon.SessionRunner/TranscriptTailer.cs",
       "classes": [
         "BlockedParkWireTests",
+        "CandidateProbeRetentionTests",
         "CompactionContinuationStopTests",
         "LiveLaneIsolationTests",
         "NativeResumeGuardTests",
