@@ -24,7 +24,7 @@ public sealed class C0824RefOnlyContinuationTests
     [Test]
     public async Task Pending_park_debt_keeps_exact_publication_and_mode()
     {
-        await using var w = await TaskParkPublicationTests.PublicationWorld.CreateAsync(remote: true, refOnly: true);
+        await using var w = await TaskParkPublicationKit.PublicationWorld.CreateAsync(remote: true, refOnly: true);
         var source = await w.CommitAsync("park-source.txt");
         var result = await w.PrepareAsync();
         result.Evidence.ShouldNotBeNull("reached:C2:RefOnly:publication:" + result.Reason).SourceSha.ShouldBe(source);
@@ -256,7 +256,7 @@ public sealed class C0824RefOnlyContinuationTests
         }
     }
 
-    private static async Task<int> RecoverAsync(TaskParkPublicationTests.PublicationWorld w)
+    private static async Task<int> RecoverAsync(TaskParkPublicationKit.PublicationWorld w)
     {
         await using var db = w.Fixture.Db();
         var workspace = new RemoteWorkspaceService(w.Directory, w.Git,

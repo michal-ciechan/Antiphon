@@ -144,7 +144,7 @@ public sealed class DelegateBranchDeliveryTests
             c => $"modern={c.modern}/busy={c.busy}", ct, async c =>
         {
             var (modern, busy) = c;
-            await using var park = await TaskParkPublicationTests.PublicationWorld.CreateAsync(remote: true, cardBranch: modern);
+            await using var park = await TaskParkPublicationKit.PublicationWorld.CreateAsync(remote: true, cardBranch: modern);
             await using var wire = await Wire.CreateForParkAsync(park, ct);
             park.RemoteDirectoryOverride = new ParkWireDirectory(park.Directory, wire);
             var tip = await park.CommitAsync("park.txt");
@@ -242,7 +242,7 @@ public sealed class DelegateBranchDeliveryTests
             c => $"modern={c.modern}/cut={c.cut}", ct, async c =>
         {
             var (modern, cut) = c;
-            await using var park = await TaskParkPublicationTests.PublicationWorld.CreateAsync(remote: true, cardBranch: modern);
+            await using var park = await TaskParkPublicationKit.PublicationWorld.CreateAsync(remote: true, cardBranch: modern);
             await using var wire = await Wire.CreateForParkAsync(park, ct);
             park.RemoteDirectoryOverride = new ParkWireDirectory(park.Directory, wire);
             var tip = await park.CommitAsync("recovery.txt");
@@ -349,7 +349,7 @@ public sealed class DelegateBranchDeliveryTests
     private static async Task<TaskWorktreeMirrorBinding> ReadMirrorAsync(IsolatedTestSchema schema, Guid taskId, CancellationToken ct)
     { var rows = await MirrorRowsAsync(schema, taskId, ct); rows.ShouldHaveSingleItem(); rows[0].BindingId.ShouldNotBe(Guid.Empty, "recipient durable binding"); return rows[0]; }
 
-    private sealed class ParkWireDirectory(TaskParkPublicationTests.ParkDirectory source, Wire wire) : ISessionRunnerDirectory
+    private sealed class ParkWireDirectory(TaskParkPublicationKit.ParkDirectory source, Wire wire) : ISessionRunnerDirectory
     {
         public ISessionRunnerClient Local => wire.Client;
         public ISessionRunnerClient Resolve(string? runnerId) => wire.Client;
@@ -409,7 +409,7 @@ public sealed class DelegateBranchDeliveryTests
             var w = new Wire(Path.Combine(world.Root, "wire-state"), repo, Path.Combine(world.Root, "recipient"), world.Origin, Guid.NewGuid(), old, reportedPlatform);
             try { await w.StartAsync(ct); return w; } catch { await w.DisposeAsync(); throw; }
         }
-        public static async Task<Wire> CreateForParkAsync(TaskParkPublicationTests.PublicationWorld park, CancellationToken ct)
+        public static async Task<Wire> CreateForParkAsync(TaskParkPublicationKit.PublicationWorld park, CancellationToken ct)
         {
             await using var db = park.Fixture.Db();
             var session = await db.AgentSessions.SingleAsync(s => s.Id == park.Fixture.SessionId, ct);
