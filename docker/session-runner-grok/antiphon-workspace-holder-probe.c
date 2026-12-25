@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/prctl.h>
 #include <sys/statfs.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #define PROC_SUPER_MAGIC 0x9fa0
@@ -99,9 +100,18 @@ static int observe(int directory, const char *name, const char *path, size_t len
         && beneath(link, size - suffix, path, length);
 }
 
-static void scan_thread(int task, int pid, int tid, const char *path, size_t length, bool ignore_fds, char *holder)
+/* 0: same descriptor table. 1: a different table. -1: not proven, so the caller must read it. */
+static int same_descriptors(int a, int b)
 {
-    if (cannot_hold(task)) return;
+    long compared = syscall(SYS_kcmp, a, b, 2 /* KCMP_FILES */, 0, 0);
+    if (compared < 0) return -1;
+    return compared == 0 ? 0 : 1;
+}
+
+/* Returns 1 only when this thread's descriptor table was read without a new failure. */
+static int scan_thread(int task, int pid, int tid, const char *path, size_t length, bool read_fds, char *holder)
+{
+    if (cannot_hold(task)) return 0;
     /* CARD-2623 D-1: an exiting thread drops its fs before it turns Z, so its cwd link reads
      * ENOENT while stat still says R/S. It cannot pin the path through its cwd; its descriptors
      * and the other threads are still scanned. Any other error of a live thread fails closed. */
@@ -109,12 +119,13 @@ static void scan_thread(int task, int pid, int tid, const char *path, size_t len
     int error = errno;
     if (cwd < 0 && !gone(error) && !cannot_hold(task)) note("cwd", pid, tid, error);
     if (cwd == 1) *holder = 'c';
-    if (ignore_fds) return;
+    if (!read_fds) return 0;
+    unsigned before = failure.count;
     DIR *entries = open_dir(task, "fd");
     if (!entries) {
         error = errno;
         if (!cannot_hold(task)) note("fd-dir", pid, tid, error);
-        return;
+        return 0;
     }
     for (;;) {
         errno = 0;
@@ -129,6 +140,7 @@ static void scan_thread(int task, int pid, int tid, const char *path, size_t len
         if (result == 1 && !*holder) *holder = 'f';
     }
     closedir(entries);
+    return failure.count == before ? 1 : 0;
 }
 
 static bool scan_process(int process, const char *path, size_t length, int pid, bool ignore_fds)
@@ -139,6 +151,20 @@ static bool scan_process(int process, const char *path, size_t length, int pid, 
         return true;
     }
     char holder = 0;
+    /* CARD-2695: read a process's descriptor table once. A thread is read on its own only when
+     * its table is separate, or when that cannot be shown. An unread table stays a failure. */
+    bool table_read = false;
+    bool leader_done = false;
+    char leader_name[16];
+    snprintf(leader_name, sizeof leader_name, "%d", pid);
+    int leader = openat(dirfd(threads), leader_name, O_PATH | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
+    if (leader < 0) {
+        if (!gone(errno)) note("task", pid, pid, errno);
+    } else {
+        table_read = scan_thread(leader, pid, pid, path, length, !ignore_fds, &holder) == 1;
+        close(leader);
+        leader_done = true;
+    }
     for (;;) {
         errno = 0;
         struct dirent *entry = readdir(threads);
@@ -147,13 +173,16 @@ static bool scan_process(int process, const char *path, size_t length, int pid, 
             break;
         }
         int tid = positive_number(entry->d_name);
-        if (!tid) continue;
+        if (!tid || (leader_done && tid == pid)) continue;
         int task = openat(dirfd(threads), entry->d_name, O_PATH | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
         if (task < 0) {
             if (!gone(errno)) note("task", pid, tid, errno);
             continue;
         }
-        scan_thread(task, pid, tid, path, length, ignore_fds, &holder);
+        bool read_fds = !ignore_fds;
+        if (read_fds && table_read && same_descriptors(pid, tid) == 0)
+            read_fds = false;
+        scan_thread(task, pid, tid, path, length, read_fds, &holder);
         close(task);
     }
     closedir(threads);
