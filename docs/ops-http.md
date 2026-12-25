@@ -1372,3 +1372,44 @@ cap binds first. The CapsPersist fixture still caps the spool at 8192 bytes;
 one eight-row sample fits inside that fixture. Those caps are unchanged.
 `GET /host-stats` repeats the same rows on `current.topConsumers`. The `processes`
 list remains only `runner`, `session`, and `pty-host`.
+
+## Switch the master CI check on (CARD-0271)
+
+The check stays off until `MasterCiSweep:Repository` is set. While
+`Hangfire:ServerEnabled` is true, server startup registers the recurring job
+`antiphon:master-ci-sweep` (`MasterCiSweep:RecurringJobId`) on
+`MasterCiSweep:Cron`. The default cron is `*/5 * * * *`. Startup is what adds
+or removes the job, so a settings change applies on the next server start.
+
+Fill in the `MasterCiSweep` section:
+
+- `Repository` is `github.com/OWNER/REPO`. A non-empty value is the switch. A
+  value that is not that shape still registers the job, and each read ends
+  `InvalidTarget` without starting `gh`.
+- `WorkflowId` is the numeric id of the CI workflow
+  (`.github/workflows/ci.yml`). Zero or negative ends the read `InvalidTarget`
+  without starting `gh`.
+- `GhExecutable` is the `gh` binary the server runs. The default is `gh`.
+- `TokenPath` is the GitHub sign-in for the account the server runs as. Each
+  attempt reads that file and passes the contents only as the child process's
+  `GH_TOKEN`, with `GH_HOST` set to `github.com`. The file is one trimmed line
+  of printable characters, at most 4 KiB. A missing, empty, or unreadable file
+  is signed out (`CredentialUnavailable`): `gh` does not start.
+- `Cron` is a five-field cron. The default is every five minutes.
+
+See that it works after the restart. `/hangfire` lists
+`antiphon:master-ci-sweep`. Each attempt logs `Master CI read {Outcome}`.
+While the latest finished CI push run on `master` failed, timed out, or failed
+to start, `GET /api/attention` includes one Error item whose `kind` is
+`MasterCiFailed`. The condition key is
+`master-ci:<repository>:<workflowId>:master` and the title is
+`Master CI red: run #<number>`. The headline names the attempt, the first
+twelve characters of the commit, the conclusion, and the run page. A later
+green run, or a green rerun of that same run, removes the row. The row is kept
+in memory, so after a restart it is absent until the next successful read. A
+failed or signed-out read logs one warning, `Master CI could not be read
+({Outcome})`, and keeps the last row until a read succeeds.
+
+Clear `MasterCiSweep:Repository` and restart the server to switch the check
+off. Startup removes `antiphon:master-ci-sweep`. The sweep returns before any
+GitHub read, and `GET /api/attention` has no `MasterCiFailed` row.
