@@ -2595,6 +2595,10 @@ public sealed partial class SessionMessageQueueService
         {
             if (flushWithhold.ChargeAttempt)
                 await ChargeDurableWithholdAsync(store, sessionId, flushWithhold.Text, ct);
+            // CARD-2742: a typed, unconfirmed row held here past the transcript deadline gets the
+            // same one-per-attempt Error as a composerless kind. No write, no charge, no kill.
+            if (await LoadInterruptedSentRunAsync(store, sessionId, ct) is { Count: > 0 } held)
+                await RecordUnknownInputAttentionAsync(sessionId, held, ct, flushWithhold.Text);
             return TemporaryBlock();
         }
 
@@ -3586,7 +3590,7 @@ public sealed partial class SessionMessageQueueService
     }
 
     private async Task RecordUnknownInputAttentionAsync(
-        Guid sessionId, IReadOnlyList<SessionQueuedMessage> remaining, CancellationToken ct)
+        Guid sessionId, IReadOnlyList<SessionQueuedMessage> remaining, CancellationToken ct, string? heldBy = null)
     {
         var started = remaining.Min(m => m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt);
         if (UtcNow() - started < InterruptedAttemptAge) return;
@@ -3601,9 +3605,13 @@ public sealed partial class SessionMessageQueueService
             var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, sessionId, ct);
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
                 owner, sessionId, AgentIncidentKind.DeliveryTransportFailed, AlertSeverity.Error,
-                "Input delivery is still unknown after the transcript confirmation deadline; "
-                + "orchestrator decision required. The attempt is held for a complete UserPrompt "
-                + "or explicit recovery. No automatic Enter, retype, or process stop is authorized.",
+                heldBy is null
+                    ? "Input delivery is still unknown after the transcript confirmation deadline; "
+                        + "orchestrator decision required. The attempt is held for a complete UserPrompt "
+                        + "or explicit recovery. No automatic Enter, retype, or process stop is authorized."
+                    : $"Typed input is still unconfirmed after the transcript deadline: the screen reads '{heldBy}', "
+                        + "so Enter is withheld. Recovery presses Enter only, never retypes, once the composer "
+                        + "reads again. Orchestrator decision required.",
                 failureReason: reason, ct: ct);
             await store.SaveAsync(ct);
             if (owner is Guid agentId)
