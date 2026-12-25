@@ -2379,8 +2379,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 proof = new(owned.AdminDir, adminLeaf, pointer, adminEntries);
             }
             PhaseCut?.Invoke(quarantine is null ? "after-idle-retirement-inventory" : "before-quarantine-removal");
+            // CARD-2688: the other names of an inode this delete removed may show the new ctime and link count.
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.Path, treeLeaf.Identity, entries, null, null, ct,
                 allowLinks: true, metadataOnly: true, expectedLeaf: treeLeaf, protectRepositoriesUnder: owned.Path,
+                links: new RunnerWorkspaceNoFollowDelete.LinkRemovals(),
                 beforeDisposition: async token =>
                 {
                     if (ProveOwnership(slot, requireLease).Owned != owned
