@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { PersonDto, PersonProfileDto } from '../../api/people'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders } from '../../test/utils'
@@ -82,6 +82,10 @@ describe('GH289 UserAvatar', () => {
   })
 
   it('GH289_hovering_shows_the_details_teams_status_and_links', async () => {
+    // 14:05 UTC is 14:05 in London in December. The card prints it in the viewer's own clock: 24-hour (en-GB) or
+    // 12-hour (en-US, the default of a Node with no LANG, as on server2).
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-16T14:05:00Z') })
+    onTestFinished(() => { vi.useRealTimers() })
     withPeople()
     renderWithProviders(<UserAvatar login="mchan" />)
     await userEvent.hover(await screen.findByRole('link', { name: 'Mary Chan (@mchan)' }))
@@ -91,7 +95,7 @@ describe('GH289 UserAvatar', () => {
     expect(card).toHaveTextContent('Teams: acme/payments')
     expect(card).toHaveTextContent('reviewing 1 · 2 PRs waiting')
     expect(card).toHaveTextContent('github @mchan · slack Mary')
-    expect(card).toHaveTextContent(/Local time \d\d:\d\d \(Europe\/London\)/)
+    expect(card).toHaveTextContent(/Local time (14:05|02:05 PM) \(Europe\/London\)/)
     expect(within(card).getByRole('link', { name: 'Their PRs' })).toHaveAttribute('href', '/reviews?q=author%3Amchan')
     expect(within(card).getByRole('link', { name: 'Their queue' })).toHaveAttribute('href', '/people/mchan#queue')
   })
