@@ -78,6 +78,7 @@
       "server-dispatch-concurrency",
       "server-card-files",
       "server-expectations",
+      "server-post-land-mutation",
       "operator-cli",
       "desktop",
       "server-stack"

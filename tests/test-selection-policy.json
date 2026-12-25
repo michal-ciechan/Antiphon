@@ -549,6 +549,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.PostLandMutation\\.Tests/.*$",
+      "sets": [
+        "server.post-land-mutation"
+      ],
+      "full": false,
+      "id": "P-SERVER-POST-LAND-MUTATION"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.OperatorCli\\.Tests/.*$",
       "sets": [
         "operator.cli",
@@ -5178,6 +5187,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.expectations",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5az selects the post-land mutation tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.post-land-mutation",
       "platforms": [
         "any"
       ],

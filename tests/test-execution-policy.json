@@ -74,6 +74,7 @@
     "server-dispatch-concurrency",
     "server-card-files",
     "server-expectations",
+    "server-post-land-mutation",
     "operator-cli",
     "desktop",
     "server-stack"
@@ -153,6 +154,7 @@
         "server-dispatch-concurrency",
         "server-card-files",
         "server-expectations",
+        "server-post-land-mutation",
         "operator-cli",
         "desktop",
         "server-stack"
@@ -237,6 +239,7 @@
         "server-dispatch-concurrency",
         "server-card-files",
         "server-expectations",
+        "server-post-land-mutation",
         "operator-cli",
         "desktop",
         "server-stack"
@@ -2482,6 +2485,7 @@
     "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
     "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
     "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj",
+    "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj",
     "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj",
     "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj"
@@ -3039,6 +3043,13 @@
       "name": "Antiphon.Server.Expectations.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Expectations.Tests",
+      "mode": "unattended"
+    },
+    "server-post-land-mutation": {
+      "project": "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
+      "name": "Antiphon.Server.PostLandMutation.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.PostLandMutation.Tests",
       "mode": "unattended"
     },
     "operator-cli": {
@@ -3644,6 +3655,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj",
       "reason": "Smaller builds step 5av gives the expectation watchdog tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
+      "reason": "Smaller builds step 5az gives the tests of mutation tasks and post-land mutation their own nightly and rc suite."
     },
     {
       "role": "primary",
