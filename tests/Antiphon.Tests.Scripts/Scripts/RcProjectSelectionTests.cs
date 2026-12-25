@@ -22,6 +22,11 @@ namespace Antiphon.Tests.Scripts;
 public sealed class RcProjectSelectionTests
 {
 
+    // CARD-2727: Roslyn's first compilation and the pinned inputs are paid once here, not inside
+    // whichever case runs first under its timeout.
+    [Before(Class)]
+    public static void WarmCompiler() => ReleaseImpactTypeProofFixture.Warm();
+
     [Test, BothEndpointsTimeout]
     [Arguments(ProofScenario.Composition)]
     [Arguments(ProofScenario.RosterAndIdentity)]

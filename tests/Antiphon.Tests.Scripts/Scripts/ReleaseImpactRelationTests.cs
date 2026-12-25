@@ -12,6 +12,11 @@ namespace Antiphon.Tests.Scripts;
 public sealed class ReleaseImpactRelationTests
 {
 
+    // CARD-2727: Roslyn's first compilation and the pinned inputs are paid once here, not inside
+    // whichever case runs first under its timeout.
+    [Before(Class)]
+    public static void WarmCompiler() => ReleaseImpactTypeProofFixture.Warm();
+
     [Test]
     [Timeout(18_000)]
     public void UniqueBindingsPruneOnlyTheirOwnContributions(CancellationToken cancellationToken)
@@ -415,7 +420,9 @@ public sealed class ReleaseImpactRelationTests
                 generated, contexts, refusal, proposal, maximumCandidates, unavailableGenerated);
     }
 
-    [Test, Timeout(9_000)]
+    // CARD-2727: one dotnet msbuild child dominates this case, so sharing the compiler inputs barely helps it. Five runs on
+    // server2 at load 26-55 (alone and as one of four concurrent copies) took 3.7-5.5 s; twice that, rounded up.
+    [Test, Timeout(11_000)]
     public async Task SdkGeneratedUsingsRetainOnlyPinnedBindings(CancellationToken cancellationToken)
     {
         const string project = "tests/T/T.csproj";
