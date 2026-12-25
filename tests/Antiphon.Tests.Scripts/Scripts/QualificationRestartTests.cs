@@ -713,7 +713,7 @@ public sealed class QualificationRestartTests
     {
         foreach (var text in new[] { plan.Out, File.ReadAllText(Path.Combine(plan.Directory, QualificationRestart.SummaryFile)) })
         {
-            var lines = text.Split('\n');
+            var lines = text.ReplaceLineEndings().Split(Environment.NewLine);
             lines[1].ShouldBe(counts, text);
             lines.Where(line => line.StartsWith("EVIDENCE ", StringComparison.Ordinal)).ShouldBe(reasons, text);
             lines.Skip(2).Take(reasons.Length).ShouldBe(reasons, text);
