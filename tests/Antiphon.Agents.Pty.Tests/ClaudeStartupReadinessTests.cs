@@ -138,6 +138,26 @@ public class ClaudeStartupReadinessTests
             head.ShouldContain(word, Case.Sensitive, head);
     }
 
+    // CARD-2735 (CARD-0453 review): in a boxed dialog every row reaches the right border, so a
+    // border counted as text made every row "full width" and lost its last and first word.
+    [Test]
+    public void C2735_screen_head_does_not_treat_a_box_border_as_text()
+    {
+        const string screen = """
+            ╭──────────────────────────────────────────╮
+            │ Do you want to continue with setup?      │
+            │ Choose an option below to proceed        │
+            │ Key: sk-ant-oat01-Zq9Xw8Vu7Ts6           │
+            │ > Yes, continue                          │
+            ╰──────────────────────────────────────────╯
+            """;
+        var head = ClaudeStartupReadiness.ScreenHead(screen);
+        foreach (var row in new[] { "Do you want to continue with setup?", "Choose an option below to proceed", "Key: <redacted ", "> Yes, continue" })
+            head.ShouldContain(row, Case.Sensitive, head);
+        head.ShouldNotContain("Zq9Xw8Vu7Ts6", Case.Sensitive, head);
+        head.Split("<redacted ").Length.ShouldBe(2, head);
+    }
+
     [Test]
     public void C0453_screen_head_keeps_ordinary_dialog_text_readable()
     {
