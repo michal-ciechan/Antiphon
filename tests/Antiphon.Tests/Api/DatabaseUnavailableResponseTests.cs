@@ -171,7 +171,9 @@ public sealed class DatabaseUnavailableResponseTests
         problem.RootElement.GetProperty("detail").GetString().ShouldBe("An unexpected error occurred.");
         var entry = logger.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Error);
-        loggedFailure(entry.Exception.ShouldNotBeNull());
+        // Npgsql EF's default execution strategy wraps a transient provider error in one InvalidOperationException.
+        var logged = entry.Exception.ShouldNotBeNull();
+        loggedFailure(logged is InvalidOperationException { InnerException: { } provider } ? provider : logged);
     }
 
     private static async Task<(DefaultHttpContext Context, MemoryStream Body, RecordingLogger<ExceptionMiddleware> Logger)> Invoke(
