@@ -59290,6 +59290,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Agents.Pty.Tests/ClaudeEffortPromptTests.cs",
+      "classes": [
+        "ClaudeEffortDismissalReplayTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Agents.Pty.Tests/ClaudeHeadedTests.cs",
       "classes": [
         "ProcessSpawnLimitInvariantTests"
