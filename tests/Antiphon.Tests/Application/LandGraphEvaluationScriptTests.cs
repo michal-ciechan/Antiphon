@@ -97,7 +97,7 @@ public sealed partial class LandGraphEvaluationTests
     }
 
     [Test]
-    [Timeout(300_000)]
+    [Timeout(600_000)]
     public async Task C1483_S5_CheckRequiresEvaluationRecord()
     {
         await using var repo = await ScriptRepoAsync(new() { ["App/App.csproj"] = SdkProject("") });
@@ -322,8 +322,8 @@ public sealed partial class LandGraphEvaluationTests
         floor.Ceiling.ShouldBe(63);
 
         var host = await PrintBudgetAsync(null, null, null);
-        host.Pass.ShouldBe(OperatingSystem.IsWindows() ? 120 : 45);
-        host.Copy.ShouldBe(OperatingSystem.IsWindows() ? 68 : 77);
+        host.Pass.ShouldBe(OperatingSystem.IsWindows() ? 120 : 88);
+        host.Copy.ShouldBe(OperatingSystem.IsWindows() ? 68 : 158);
         host.Total.ShouldBe(host.Pass * 2 + host.Copy);
         host.Grace.ShouldBe(60);
         host.Ceiling.ShouldBe(host.Total + host.Grace);
@@ -339,7 +339,7 @@ public sealed partial class LandGraphEvaluationTests
         command.ShouldContain("\"--evaluation-budget-seconds\", options.EvaluationBudgetSeconds.ToString(CultureInfo.InvariantCulture)", Case.Sensitive);
         var budgetSource = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "tools", "Antiphon.LandGraphAudit.Core", "EvaluationBudget.cs"));
         budgetSource.ShouldContain("public const int MeasuredCopyP95Milliseconds = 2253;", Case.Sensitive);
-        budgetSource.ShouldContain("public const int MeasuredLinuxCopyP95Milliseconds = 38305;", Case.Sensitive);
+        budgetSource.ShouldContain("public const int MeasuredLinuxCopyP95Milliseconds = 79000;", Case.Sensitive);
         budgetSource.ShouldContain("public const int WindowsCopyMeasurementMultiplier = 30;", Case.Sensitive);
         budgetSource.ShouldContain("PROVISIONAL", Case.Sensitive);
     }
@@ -503,7 +503,7 @@ public sealed partial class LandGraphEvaluationTests
     // this process's with the overrides applied (the audit's children then drop the MSBuild* names), and the tool, git
     // and the evaluator are real children whose output lands in the run's text.
     internal static async Task<ToolRun> RunGraphScriptAsync(string root, IReadOnlyList<string> arguments,
-        IReadOnlyDictionary<string, string?>? environment = null, int timeoutSeconds = 360)
+        IReadOnlyDictionary<string, string?>? environment = null, int? timeoutSeconds = null)
     {
         return await Task.Run(() =>
         {
@@ -521,7 +521,7 @@ public sealed partial class LandGraphEvaluationTests
                 code = 2;
             }
             return new ToolRun(code, stdout.ToString() + stderr.ToString()) { StandardOutput = stdout.ToString(), StandardError = stderr.ToString() };
-        }).WaitAsync(TimeSpan.FromSeconds(timeoutSeconds));
+        }).WaitAsync(TimeSpan.FromSeconds(timeoutSeconds ?? ToolCallerSeconds));
     }
 
     private static async Task<(int Pass, int Copy, int Total, int Grace, int Ceiling)> PrintBudgetAsync(int? passMs, int? copyMs, bool? windows)
@@ -714,8 +714,12 @@ public sealed partial class LandGraphEvaluationTests
                 StandardOutput = stdout.ToString(),
                 StandardError = stderr.ToString(),
             };
-        }).WaitAsync(TimeSpan.FromSeconds(360));
+        }).WaitAsync(TimeSpan.FromSeconds(ToolCallerSeconds));
     }
+
+    // Past the tool ceiling, so this wait does not end a pass the tool still allows.
+    // EvaluationBudgetRefusesSlowDotnet and CopyTimeoutExits2NamesTheCopy still end a runaway.
+    private static int ToolCallerSeconds => EvaluationBudget.ToolCeilingSeconds + 30;
 
     // LandAuditTool.Resolve's answer where it needs no rebuild: an explicit DLL that exists, or (a fixture, which has no
     // tool project) the copied bin-land-audit DLL. Anything else is the command's to resolve.

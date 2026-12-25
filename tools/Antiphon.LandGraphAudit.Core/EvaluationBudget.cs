@@ -7,13 +7,10 @@ namespace Antiphon.LandGraphAudit;
 /// </summary>
 internal static class EvaluationBudget
 {
-    // server2 Linux, 24 CPUs, HEAD 8004259c, Antiphon.sln, 2026-10-29.
-    // Unloaded wall ms: 31730, 29499, 26271.
-    // Wall ms with 8 CPU burners: 26551, 34593, 34761 (nearest-rank p95 34761, 2x = 70s).
-    // Loaded time to the first not-built line (expression scan + pass 1): 11848, 19267, 22328.
-    // Nearest-rank p95 for n=3 is rank ceil(0.95*n)=3, so 22328. Twice that is 45s.
-    // Loaded time after that line (copy + pass 2): 14703, 12433, 15326.
-    public const int MeasuredLoadedPassP95Milliseconds = 22328;
+    // server2 Linux, task 359ea86b, load 55-68, 2026-12-25: one loaded pass measured 43.7 s.
+    // That observation is the p95, 43700 ms. TwiceSeconds(43700) is 88 s.
+    // The 2026-10-29 sample at 8004259c (nearest-rank p95 22328 ms, 45 s) is the prior budget.
+    public const int MeasuredLoadedPassP95Milliseconds = 43700;
 
     // Plain byte copy of this tree on server2, 2026-10-29. Three samples of the
     // tracked set (9138 paths, 182462478 bytes): 1957, 2253, 2249 ms. Userspace
@@ -28,12 +25,12 @@ internal static class EvaluationBudget
     // Re-measure on the next native qualification; see docs/orchestration-loop.md.
     public const int MeasuredCopyP95Milliseconds = 2253;
 
-    // server2 Linux, 24 CPUs, Antiphon.sln at 77ba2e55, 2026-11-26 (Debug task 9695a5d3).
-    // Timed CanaryRepository.Create inside the audit with a 90 s diagnostic copy deadline.
-    // Start load ranged from 19.62 to 68.19. Of 21 samples, 20 finished and one exceeded 90 s.
-    // With that timeout ranked above all completions, nearest-rank p95 is rank 20: 38305 ms.
-    // TwiceSeconds(38305) is 77 s. The 2026-11-19 sample at 42d7af1f gave the prior 8 s budget.
-    public const int MeasuredLinuxCopyP95Milliseconds = 38305;
+    // This clock does not follow MeasuredLoadedPassP95Milliseconds.
+    // 2026-12-25: one Linux copy stopped at 79.0 s of the 77 s budget.
+    // That single observation is the p95, 79000 ms. TwiceSeconds(79000) is 158 s.
+    // PROVISIONAL (n=1). The 2026-11-26 sample (task 9695a5d3, nearest-rank p95 38305 ms, 77 s)
+    // is the prior budget. The 2026-11-19 sample at 42d7af1f gave the 8 s budget before that.
+    public const int MeasuredLinuxCopyP95Milliseconds = 79000;
 
     public const int WindowsCopyMeasurementMultiplier = 30;
 

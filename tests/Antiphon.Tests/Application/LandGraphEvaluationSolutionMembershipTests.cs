@@ -101,7 +101,7 @@ public sealed partial class LandGraphEvaluationTests
     // The real repository changes whenever a project joins the solution, so this asserts the
     // invariant rather than a snapshot: every outside-solution reference is allow-listed with a reason.
     [Test]
-    [Timeout(300_000)]
+    [Timeout(600_000)]
     public async Task C1780_RealRepositoryFlagsReferencesOutsideTheSolution()
     {
         var run = await AuditRepo.RealRepositoryRunAsync();
