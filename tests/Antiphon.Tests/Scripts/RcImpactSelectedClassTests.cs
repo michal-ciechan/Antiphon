@@ -27,7 +27,7 @@ public sealed class RcImpactSelectedClassTests
 
     private static void Refused(string label, params (string Path, string Text)[] files) =>
         Should.Throw<NightlyRefusal>(() => RcImpactSelectedClass.Owners(Sources(files), Main, "LostTests"), label)
-            .Message.ShouldBe("impact-selected-class", label);
+            .Message.ShouldBe("impact-selected-class: declared in the booked project, compiled into it or under no project", label);
 
     [Test]
     public void Text_that_only_names_the_class_owes_nothing()
@@ -82,7 +82,7 @@ public sealed class RcImpactSelectedClassTests
         static ExecutionPolicy Policy(params PolicyProjectDisposition[] rows) => new() { ProjectDispositions = rows };
         static PolicyProjectDisposition Row(string role, string reason) => new() { Project = Other + "/Other.Tests.csproj", Role = role, Reason = reason };
         void Refuse(string label, ExecutionPolicy policy) =>
-            Should.Throw<NightlyRefusal>(() => RcImpactSelectedClass.OutsideReason(policy, Other), label).Message.ShouldBe("impact-selected-class", label);
+            Should.Throw<NightlyRefusal>(() => RcImpactSelectedClass.OutsideReason(policy, Other), label).Message.ShouldBe("impact-selected-class: no child row with a reason keeps the declaring project out of the rc", label);
 
         RcImpactSelectedClass.OutsideReason(Policy(Row("child", "Live lane only.")), Other).ShouldBe("Live lane only.");
         Refuse("no-list", new ExecutionPolicy());
