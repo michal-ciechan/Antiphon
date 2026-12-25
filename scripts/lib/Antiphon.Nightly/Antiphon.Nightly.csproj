@@ -19,6 +19,8 @@
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="9.0.21" />
     <PackageReference Include="Npgsql" Version="9.0.3" />
     <PackageReference Include="PowerShellStandard.Library" Version="5.1.1" IncludeAssets="compile" PrivateAssets="all" />
+    <!-- CARD-2743: qualification-start-supervisor leaves a Job Object through WMI Win32_Process Create (Windows only). -->
+    <PackageReference Include="System.Management" Version="9.0.21" />
     <ProjectReference Include="../../../src/Antiphon.IO.WriteBehind/Antiphon.IO.WriteBehind.csproj" />
     <ProjectReference Include="../../../src/Antiphon.IO.ReadThrough/Antiphon.IO.ReadThrough.csproj" />
     <ProjectReference Include="../../../src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj" />

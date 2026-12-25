@@ -108,6 +108,11 @@
       "reasonPrefix": "non-UTF-8 file names need a byte-named filesystem"
     },
     {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Scripts.QualificationJobTests.A_starter_in_a_real_kill_on_close_job_leaves_it_or_refuses",
+      "reasonPrefix": "CARD-2743: Job Objects and Win32_Process Create are Windows only"
+    },
+    {
       "platform": "windows",
       "test": "Antiphon.Tests.Scripts.QualificationTimingTests.Hostile_files_keep_the_publication_inside_the_budget",
       "reasonPrefix": "FIFOs and unix mode 000 are POSIX properties"

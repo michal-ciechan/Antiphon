@@ -465,17 +465,23 @@ namespace Antiphon.Nightly
     {
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "qualification-supervise --task-root <dir> --launch-record <json> --log-root <dir> --state-root <dir> --run-id <id>"
-            + " [--poll-seconds 30] [--progress-minutes 10] [--hang-minutes 20] [--detach new-console|setsid|none] [--powershell-path <pwsh>]";
+            + " [--poll-seconds 30] [--progress-minutes 10] [--hang-minutes 20] [--detach new-console|win32-process-create|setsid|none] [--environment-pipe <name>]"
+            + " [--powershell-path <pwsh>]";
 
-        /// <summary>How the starter detached this process: new-console, setsid or none.</summary>
+        /// <summary>How the starter detached this process: new-console, win32-process-create, setsid or none.</summary>
         public string Detach { get; init; } = "none";
+
+        /// <summary>CARD-2743: the pipe that carries the starter's environment (a Win32_Process Create start); null: inherited.</summary>
+        public string EnvironmentPipe { get; init; }
 
         /// <summary>The arguments after the command name.</summary>
         public static QualificationSuperviseOptions Parse(IReadOnlyList<string> arguments)
         {
-            var flags = NightlyArgs.Parse(arguments, SharedValued.Concat(new[] { "--detach" }), Array.Empty<string>());
+            var flags = NightlyArgs.Parse(arguments, SharedValued.Concat(new[] { "--detach", QualificationEnvironmentCarry.Flag }), Array.Empty<string>());
             var detach = flags.Value("--detach", "none");
-            if (detach != "new-console" && detach != "setsid" && detach != "none") throw new NightlyUsageException("--detach expects new-console, setsid or none, not '" + detach + "'");
+            if (detach != "new-console" && detach != "win32-process-create" && detach != "setsid" && detach != "none")
+                throw new NightlyUsageException("--detach expects new-console, win32-process-create, setsid or none, not '" + detach + "'");
+            var pipe = flags.Value(QualificationEnvironmentCarry.Flag);
             return new QualificationSuperviseOptions
             {
                 TaskRoot = flags.Required("--task-root"),
@@ -487,6 +493,7 @@ namespace Antiphon.Nightly
                 ProgressMinutes = QualificationFlags.Whole(flags, "--progress-minutes", 10, 1, 120),
                 HangMinutes = QualificationFlags.Number(flags, "--hang-minutes", 20, 1, 600),
                 Detach = detach,
+                EnvironmentPipe = string.IsNullOrWhiteSpace(pipe) ? null : pipe,
                 PowerShellPath = string.IsNullOrWhiteSpace(flags.Value("--powershell-path")) ? "pwsh" : flags.Value("--powershell-path"),
             };
         }
@@ -585,6 +592,19 @@ namespace Antiphon.Nightly
                 var finished = identity != null && files.File.Exists(files.Path.Combine(options.TaskRoot, "commission-exit.txt"));
                 return (string)record["observation"] == "alive" || finished ? 0 : 1;
             }
+        }
+
+        /// <summary>
+        /// CARD-2743: the PowerShell command that starts this starter (the CLI given, the same arguments, this directory)
+        /// through Win32_Process Create, outside the caller's Job Object.
+        /// </summary>
+        public static string OutsideCommand(IReadOnlyList<string> cli, QualificationStartOptions options, IFileSystem files)
+        {
+            if (options == null) throw new ArgumentNullException(nameof(options));
+            var line = QualificationDetach.CommandLine((cli ?? Array.Empty<string>()).Concat(new[] { "qualification-start-supervisor" }).Concat(options.SharedArguments())
+                .Concat(new[] { "--identity-timeout-seconds", options.IdentityTimeoutSeconds.ToString(CultureInfo.InvariantCulture) }));
+            return "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '" + line.Replace("'", "''")
+                + "'; CurrentDirectory = '" + files.Directory.GetCurrentDirectory().Replace("'", "''") + "' }";
         }
 
         private static int Refuse(NightlyHost host, string message)
