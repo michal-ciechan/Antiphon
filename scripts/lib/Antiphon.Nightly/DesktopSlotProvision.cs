@@ -2,6 +2,12 @@
 // W8 slice C; it replaced scripts/desktop-slot-provision.ps1, which nothing started by path). The CLI runs it as
 //
 //   antiphon-scripts desktop-slot-provision [--root C:\Antiphon\slots] [--execute] [--what-if] [--remove-empty] [--disk-budget-gib 32]
+//                                           [--direct-runner [--secret-path <file>] [--settings-path <file>]]
+//
+// CARD-2140 S4: --direct-runner also prepares the desktop direct runner, each step only when its file is absent: the
+// root's workspace-store-id (a new GUID), the transport secret (an owner-private file with a random value, default
+// %LOCALAPPDATA%\Antiphon\workspace-slot-secret; never printed), and the settings file DirectSlotRunnerSettings reads
+// (default C:\Antiphon\direct-slots.json) with enabled false. Switching on is editing enabled to true, then a runner restart.
 //
 // The default is a dry run. --execute is what changes the disk; --what-if forces a dry run even with --execute.
 //
@@ -34,7 +40,8 @@ namespace Antiphon.Nightly
     public sealed class DesktopSlotProvisionOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "desktop-slot-provision [--root C:\\Antiphon\\slots] [--execute] [--what-if] [--remove-empty] [--disk-budget-gib 32]";
+        public const string Usage = "desktop-slot-provision [--root C:\\Antiphon\\slots] [--execute] [--what-if] [--remove-empty] [--disk-budget-gib 32]"
+            + " [--direct-runner [--secret-path <file>] [--settings-path <file>]]";
 
         /// <summary>The script's default root.</summary>
         public const string DefaultRoot = "C:\\Antiphon\\slots";
@@ -54,10 +61,24 @@ namespace Antiphon.Nightly
         /// <summary>The free space the root's drive must have, in GiB.</summary>
         public int DiskBudgetGiB { get; init; } = 32;
 
+        /// <summary>CARD-2140 S4: also write the store id, the transport secret and the off settings file for the direct runner.</summary>
+        public bool DirectRunner { get; init; }
+
+        /// <summary>The transport secret file the direct runner and the server share.</summary>
+        public string SecretPath { get; init; } = DefaultSecretPath();
+
+        /// <summary>The direct runner's settings file.</summary>
+        public string SettingsPath { get; init; } = DirectSlotRunnerSettings.DefaultPath;
+
+        /// <summary>%LOCALAPPDATA%\Antiphon\workspace-slot-secret (beside the operator token).</summary>
+        public static string DefaultSecretPath() =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Antiphon", "workspace-slot-secret");
+
         /// <summary>The flags after the command name.</summary>
         public static DesktopSlotProvisionOptions Parse(IReadOnlyList<string> arguments)
         {
-            var flags = NightlyArgs.Parse(arguments, new[] { "--root", "--disk-budget-gib" }, new[] { "--execute", "--what-if", "--remove-empty" });
+            var flags = NightlyArgs.Parse(arguments, new[] { "--root", "--disk-budget-gib", "--secret-path", "--settings-path" },
+                new[] { "--execute", "--what-if", "--remove-empty", "--direct-runner" });
             return new DesktopSlotProvisionOptions
             {
                 Root = flags.Value("--root", DefaultRoot) ?? "",
@@ -65,6 +86,9 @@ namespace Antiphon.Nightly
                 WhatIf = flags.Switch("--what-if"),
                 RemoveEmpty = flags.Switch("--remove-empty"),
                 DiskBudgetGiB = flags.Int("--disk-budget-gib", 32),
+                DirectRunner = flags.Switch("--direct-runner"),
+                SecretPath = flags.Value("--secret-path", DefaultSecretPath()) ?? "",
+                SettingsPath = flags.Value("--settings-path", DirectSlotRunnerSettings.DefaultPath) ?? "",
             };
         }
     }
@@ -176,6 +200,7 @@ namespace Antiphon.Nightly
 
             var clone = JoinChild(JoinChild(comparable, "repos"), "antiphon");
             var code = ClonePlan(files, seams, clone, lines, mutating);
+            if (code == Done && options.DirectRunner) code = DirectRunner(options, files, comparable, lines, mutating);
             return new DesktopSlotResult(code, lines);
         }
 
@@ -404,6 +429,47 @@ namespace Antiphon.Nightly
                 // The script's catch around the call operator: the reason is the text, the code 1.
                 return (1, e.Message.Trim());
             }
+        }
+
+        // CARD-2140 S4: the direct runner's store id, transport secret and settings file, each written only when absent. The
+        // secret is created owner-private on the real disk (OwnerPrivateCredentialFile) and its value is never printed.
+        private static int DirectRunner(DesktopSlotProvisionOptions options, IFileSystem files, string root, List<string> lines, bool mutating)
+        {
+            var store = JoinChild(root, "workspace-store-id");
+            var secret = options.SecretPath ?? "";
+            var settings = options.SettingsPath ?? "";
+            if (!System.IO.Path.IsPathFullyQualified(secret) || !System.IO.Path.IsPathFullyQualified(settings))
+                return Refuse(lines, "refused: direct-runner-path").ExitCode;
+            foreach (var (path, write) in new (string, Action)[]
+                     {
+                         (store, () => files.File.WriteAllText(store, Guid.NewGuid().ToString("D"))),
+                         (secret, () => WriteSecret(secret)),
+                         (settings, () => files.File.WriteAllText(settings, DirectSlotRunnerSettings.Template(root, secret))),
+                     })
+            {
+                if (Exists(files, path)) { lines.Add("unchanged: " + path); continue; }
+                if (!mutating) { lines.Add("would-create: " + path); continue; }
+                try
+                {
+                    var directory = System.IO.Path.GetDirectoryName(path);
+                    if (!string.IsNullOrEmpty(directory)) files.Directory.CreateDirectory(directory);
+                    write();
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is NotSupportedException || e is ArgumentException
+                                          || e is InvalidOperationException)
+                {
+                    return Refuse(lines, "refused: direct-runner-write " + path).ExitCode;
+                }
+                lines.Add("created: " + path);
+            }
+            return Done;
+        }
+
+        private static void WriteSecret(string path)
+        {
+            using var stream = Antiphon.SessionRunner.Contracts.OwnerPrivateCredentialFile.Create(path);
+            stream.Write(System.Text.Encoding.ASCII.GetBytes(Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant()));
+            stream.Flush(flushToDisk: true);
         }
 
         // Add-SlotClonePlan.

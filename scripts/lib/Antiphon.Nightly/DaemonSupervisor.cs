@@ -92,6 +92,9 @@ namespace Antiphon.Nightly
         /// </summary>
         public IReadOnlyList<KeyValuePair<string, string>> ServiceEnvironment { get; init; } = Array.Empty<KeyValuePair<string, string>>();
 
+        /// <summary>CARD-2140 S4: the direct runner's slot settings file, read before every session-runner launch (DirectSlotRunnerSettings).</summary>
+        public string DirectSlotSettingsPath { get; init; } = DirectSlotRunnerSettings.DefaultPath;
+
         /// <summary>The service's arguments, split at whitespace.</summary>
         public IReadOnlyList<string> ExeArgList => (ExeArgs ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
 
@@ -332,6 +335,14 @@ namespace Antiphon.Nightly
                     environment["ANTIPHON_STARTUP_ATTEMPT"] = _attempt;
                     environment["ANTIPHON_STARTUP_SUPERVISOR_PID"] = Pid(_supervisorPid);
                     if (_producerStart != null) environment["ANTIPHON_STARTUP_SUPERVISOR_START"] = _producerStart;
+                    // CARD-2140 S4: the direct runner's slot settings, checked before each launch so a restart applies a change;
+                    // a phone-home runner (CARD-1744) never takes them. Off unless the settings file is valid.
+                    if (!environment.ContainsKey("PhoneHome__Enabled"))
+                    {
+                        var slots = DirectSlotRunnerSettings.Resolve(_files, _options.DirectSlotSettingsPath);
+                        WriteLog(slots.Summary);
+                        foreach (var pair in slots.Environment) environment[pair.Key] = pair.Value;
+                    }
                 }
                 // cmd.exe /s /c handles .cmd shims (npm, npx) and the >> redirection in a detached process: /s strips the
                 // outer quotes, and stdout and stderr are appended to the log the Aspire tailer reads.

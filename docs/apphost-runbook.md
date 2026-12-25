@@ -187,6 +187,83 @@ wait expired, not that startup stopped; continue with
 See [runner restart observation](bootstrap.md#runner-restart-observation-card-0420)
 for result JSON, logs and exit codes; these differ from AppHost's table below.
 
+## Desktop direct workspace slots (CARD-2140)
+
+Reusable `ws-NN` checkouts for tasks on the desktop's direct runner (17204). Off by default on both halves: the runner
+advertises `workspaceSlotV1` only with a valid `C:\Antiphon\direct-slots.json`, and the server admits a task only with
+`Delegation:DesktopWorkspaceSlotsEnabled` true. Prerequisite: the serving rc contains CARD-2140 S1-S4 (check
+`/api/version` and `:17204/capabilities` against the rc tip), and no native qualification holds the desktop.
+
+**One place.** The runner supervisor reads `C:\Antiphon\direct-slots.json` before every launch of the runner (logon
+autostart, AppHost `run-daemon`, soft or `--hard` restart) and checks it: `enabled`, `root` (a provisioned slot root
+with its own clone and `workspace-store-id`), `secretPath` (the transport secret file) and optional
+`operatorTokenPath` (default: the same `%LOCALAPPDATA%\Antiphon\operator-token` the server and CLI use). Valid, it
+passes `DirectWorkspaceSlots__Enabled=true`, `DirectWorkspaceSlots__Root`, `SessionRunner__WorkspaceSlotSecretPath`
+and `Operator__TokenPath`. Absent, disabled or wrong, it passes `DirectWorkspaceSlots__Enabled=false` and the runner
+starts without slots. Either way `logs\session-runner.log` gets one `Direct workspace slots on: ...` or
+`Direct workspace slots off: <reason>` line, and `restart-session-runner` prints the same verdict as `direct-slots: ...`.
+Paths are printed, secrets and tokens never. A phone-home runner never receives these settings.
+
+**Provision** (canonical checkout, `C:\src\Antiphon`):
+
+```powershell
+scripts\antiphon.cmd desktop-slot-provision --root C:\Antiphon\slots --direct-runner            # preview
+git clone https://github.com/michal-ciechan/Antiphon C:\Antiphon\slots\repos\antiphon            # if the preview printed it
+scripts\antiphon.cmd desktop-slot-provision --root C:\Antiphon\slots --direct-runner --execute  # dirs, core.longpaths, store id, secret, settings (enabled false)
+dotnet user-secrets set "SessionRunner:WorkspaceSlotSecretPath" "$env:LOCALAPPDATA\Antiphon\workspace-slot-secret" --id antiphon-server
+scripts\antiphon.cmd restart-apphost                                                             # the server reads the secret path at startup
+```
+
+Each `--direct-runner` file is written only when absent; a rerun prints `unchanged:`. If the server already names a
+transport secret for desktop repo commands (GitHub #256), pass that file as `--secret-path` instead.
+
+**Switch on.** Runner first, then admission:
+
+```powershell
+(Get-Content C:\Antiphon\direct-slots.json -Raw) -replace '"enabled": false', '"enabled": true' | Set-Content C:\Antiphon\direct-slots.json -NoNewline
+scripts\antiphon.cmd restart-session-runner                    # prints direct-slots: Direct workspace slots on: root=C:\Antiphon\slots ...
+curl.exe -s http://localhost:17204/capabilities                # features has workspaceSlotV1 and workspaceStoreId is set
+scripts\antiphon.cmd workspace-slots list --runner desktop     # answers with the store and no open quarantine
+dotnet user-secrets set "Delegation:DesktopWorkspaceSlotsEnabled" "true" --id antiphon-server   # read live
+```
+
+`off: <reason>` after the restart names the wrong value (`clone-missing`, `store-id-missing`, `secret-missing`, ...);
+fix it and restart the runner again. A runner that logs `Direct workspace slot transport secret refused` found the file
+but not owner-private: recreate it with `desktop-slot-provision` (delete the old file first).
+
+**Canary.** One Worktree task on the desktop, then a second one after it settles:
+
+```powershell
+scripts\antiphon.cmd delegate create --role Investigate --runner desktop --platform Windows --worktree --title "[canary] CARD-2140 desktop slot 1" --goal "Read docs/apphost-runbook.md and report its first heading; commit nothing."
+scripts\antiphon.cmd delegate watch <id> --heartbeat-minutes 2
+scripts\antiphon.cmd workspace-slots list --runner desktop     # ws-01 Leased to the task, generation g
+```
+
+Check: the task's events show `WorkspaceSlotLeased`, its session cwd is `C:\Antiphon\slots\worktrees\ws-NN`, the
+transcript shows the prompt, and after it settles the release is stamped (`list` shows the slot `Free`). Run the same
+command with `slot 2` in the title: it leases the same `ws-NN` at a greater generation. Then a Code canary that pushes a
+commit, and a late land of that task's branch after the slot was reused.
+
+**Switch off.** `dotnet user-secrets set "Delegation:DesktopWorkspaceSlotsEnabled" "false" --id antiphon-server` stops
+new slot tasks at once; admitted tasks keep their slots and the release pass keeps releasing. To stop the runner side
+too, wait until `workspace-slots list --runner desktop` shows no `Leased` slot, set `"enabled": false` in
+`C:\Antiphon\direct-slots.json` and run `scripts\antiphon.cmd restart-session-runner`. Keep `C:\Antiphon\slots` (clone,
+ledger, quarantines) for evidence.
+
+**A stuck slot.** Read it first: `scripts\antiphon.cmd workspace-slots inspect --runner desktop --slot ws-01`.
+
+- A task warning `workspace_slot_release_stuck` names the slot, task and generation. Record it:
+  `scripts\antiphon.cmd workspace-slots record --runner desktop --slot ws-01 --task-id <guid> --generation <n> --reason "why"`.
+  Rerun the same command until `runnerRelease=` is `released`, `already_free` or `quarantined: ...`; `not_held` means
+  the slot already moved on, and `unknown (...)` or `deferred` means ask again.
+- `workspace_slot_quarantined` (unpushed work): the runner kept the directory. Publish or rescue the work from the path in
+  the warning, then `scripts\antiphon.cmd workspace-slots release --runner desktop --dir-id <12hex> --disposition Pushed --reason "why"`.
+  `AcceptLoss` keeps the diff under the retained folder; `Removed` is only for a fixed blocker.
+- A slot to rebuild from scratch: `scripts\antiphon.cmd workspace-slots cold-reset --runner desktop --slot ws-01 --reason "why"`
+  (a leased slot only records it; it runs inside that slot's release).
+- `workspace_slot_runner_operator_mismatch`: the runner's `operatorTokenPath` names a different token than the server's;
+  drop the key (both then use the default file) and restart the runner.
+
 ## Verify health and the code actually loaded
 
 Use `scripts\antiphon.cmd deploy-local --report` to compare the checkout's EF

@@ -29,7 +29,7 @@
 // GET /api/session-runners/desktop/workspace-slots; cold-reset and release go to the same routes as on server2, and the server
 // forwards them to the direct runner. record calls POST /api/session-runners/{runnerId}/workspace-slots/{slotId}/record-release
 // for a workspace_slot_release_stuck slot; on runner desktop the server then asks the runner to free the lease and the answer is
-// printed as runnerRelease=<outcome> (not_held: the runner no longer holds it; unknown (...): run the same record again).
+// printed as runnerRelease=<outcome> (already_free: freed before; not_held: the slot moved on; unknown (...): run it again).
 //   workspace-slots list --runner desktop
 //   workspace-slots inspect --runner desktop --slot ws-01
 //   workspace-slots record --runner desktop --slot ws-01 --task-id <guid> --generation <n> --reason "why"
