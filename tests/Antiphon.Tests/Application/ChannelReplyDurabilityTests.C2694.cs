@@ -331,7 +331,7 @@ public partial class ChannelReplyDurabilityTests
         const string waiting = "[System note from Antiphon: your context was compacted; carry on with the work in hand.]";
         await C2694QueueBeforeRelaunchAsync(h, waiting, QueuedMessageOrigin.System);
 
-        var typed = await C2694RelaunchAsync(h, s => C2694Answers(h, s));
+        var typed = (await C2694RelaunchAsync(h, s => C2694Answers(h, s))).ToList();
         typed.ShouldContain(waiting, "precondition: the waiting note was typed");
         typed.IndexOf(waiting).ShouldBeLessThan(typed.IndexOf(C2694ContinuePrompt(h)), "precondition: the note went first");
         await C2694ShouldAnswerXOnceAsync(h, chatX, xId);
