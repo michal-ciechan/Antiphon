@@ -24,6 +24,13 @@ public static class ApiErrorRecoveryComposition
     {
         public Task<bool> HasTurnPromptAfterAsync(Guid sessionId, long sequence, CancellationToken ct) =>
             TranscriptPromptSpan.HasTurnPromptAfterAsync(store, work, sessionId, sequence, ct);
+
+        public async Task<IReadOnlyList<ApiErrorPromptRow>> LoadTurnPromptsAfterAsync(
+            Guid sessionId, long afterSequence, CancellationToken ct) =>
+            (await TranscriptPromptSpan.LoadAsync(store, work, sessionId, dispatchedAt: null, ct)).TurnPrompts
+                .Where(p => p.Sequence > afterSequence)
+                .Select(p => new ApiErrorPromptRow(p.Sequence, p.Text))
+                .ToList();
     }
 
     // CapacityRecoveryService's caller-store methods run on the scoped context's store, which keeps

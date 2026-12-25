@@ -113,7 +113,7 @@ internal sealed class InMemoryApiErrorRecoveryStore : IApiErrorRecoveryStore
                 && row.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
             .Select(row => (Guid?)row.Id).FirstOrDefault());
 
-    public Task<DateTime?> LoadDeadSinceAsync(Guid sessionId, CancellationToken ct)
+    public Task<ApiErrorParkWindow> LoadParkWindowAsync(Guid sessionId, CancellationToken ct)
     {
         var session = Transcript.Snapshot().Where(row => row.AgentSessionId == sessionId
             && row.Kind == TranscriptKinds.TurnEnd).ToList();
@@ -122,8 +122,10 @@ internal sealed class InMemoryApiErrorRecoveryStore : IApiErrorRecoveryStore
             Recoveries.Snapshot().Where(row => row.AgentSessionId == sessionId
                     && row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked)
                 .Select(row => row.StubSequence).DefaultIfEmpty().Max());
-        return Task.FromResult(session.Where(row => row.IsApiError == true && row.Sequence > floor)
-            .Select(row => (DateTime?)row.CreatedAt).Min());
+        return Task.FromResult(new ApiErrorParkWindow(floor, Recoveries.Snapshot()
+            .Where(row => row.AgentSessionId == sessionId && row.StubSequence > floor)
+            .OrderBy(row => row.StubSequence)
+            .Select(row => new ApiErrorParkRow(row.StubSequence, row.Classification, row.DetectedAt)).ToList()));
     }
 
     public async Task<bool> HasOpenTaskAsync(Guid sessionId, CancellationToken ct) =>

@@ -325,7 +325,7 @@ public sealed class ApiErrorRecoveryService
         }
 
         if (recovery.Classification is ApiErrorClassification.Transient or ApiErrorClassification.Unknown
-            && await store.LoadDeadSinceAsync(recovery.AgentSessionId, ct) is { } deadSince
+            && await LoadTransientDeadSinceAsync(services, store, recovery.AgentSessionId, ct) is { } deadSince
             && ApiErrorRetrySchedule.TransientIsParked(deadSince, UtcNow()))
         {
             Resolve(recovery, UtcNow(), ApiErrorRecoveryReasons.TransientParked);
@@ -334,7 +334,7 @@ public sealed class ApiErrorRecoveryService
                 services, store, recovery.AgentSessionId, AlertSeverity.Critical,
                 $"Session {recovery.AgentSessionId} has had no healthy turn for "
                 + $"{(int)ApiErrorRetrySchedule.TransientParkAfter.TotalHours}h of {recovery.Classification} API errors "
-                + $"({recovery.ApiErrorClass ?? "no error class"}); automatic resumes have stopped. "
+                + $"({recovery.ApiErrorClass ?? "no error class"}) and its automatic resumes kept dying; they have stopped. "
                 + "A manual prompt or restart starts the count again.",
                 ApiErrorRecoveryReasons.TransientParked, ct);
             return false;
@@ -405,6 +405,16 @@ public sealed class ApiErrorRecoveryService
             recovery.AgentSessionId, recovery.StubSequence, recovery.AttemptCount,
             recovery.NextAttemptAt, recovery.Classification);
         return true;
+    }
+
+    private async Task<DateTime?> LoadTransientDeadSinceAsync(
+        IServiceProvider services, IApiErrorRecoveryStore store, Guid sessionId, CancellationToken ct)
+    {
+        var window = await store.LoadParkWindowAsync(sessionId, ct);
+        var prompts = await services.GetRequiredService<IApiErrorRecoveryPromptReader>()
+            .LoadTurnPromptsAfterAsync(sessionId, window.Floor, ct);
+        return ApiErrorRetrySchedule.TransientDeadSince(
+            window, prompts.Select(p => (p.Sequence, IsResumePrompt(p.Text, _settings))).ToList());
     }
 
     private async Task<ApiErrorRecovery> BuildNewRowAsync(
