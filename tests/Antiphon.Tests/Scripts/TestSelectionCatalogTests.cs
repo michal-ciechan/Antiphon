@@ -99,6 +99,7 @@ public sealed class TestSelectionCatalogTests
             (Suite: "server-expectations", Project: "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj"),
             (Suite: "server-post-land-mutation", Project: "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj"),
             (Suite: "server-standing-sessions", Project: "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj"),
+            (Suite: "server-task-parking", Project: "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj"),
             (Suite: "operator-cli", Project: "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj"),
             (Suite: "desktop", Project: "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj"),
             (Suite: "server-stack", Project: "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj"),

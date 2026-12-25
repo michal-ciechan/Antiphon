@@ -473,7 +473,7 @@ public sealed partial class ImpactedClassesSelectorTests
         "/*/*/(AgentTaskDispatchBaseGuardTests*)"
         + "|(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)"
         + "|(AgentTaskReplyIntegrationTests*)"
-        + "|(BlockedTaskParkDeliveryTests*)|(C0747LandReceiptReplayTests*)"
+        + "|(C0747LandReceiptReplayTests*)"
         + "|(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
         + "|(C1729LayeringGuardTests*)"
@@ -617,6 +617,7 @@ public sealed partial class ImpactedClassesSelectorTests
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
             ("tests/Antiphon.Server.PostLandMutation.Tests", "/*/*/(PostLandMutationDeliveryTests*)/*"),
             ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)/*"),
+            ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
         ]);
         FilterRows(json.RootElement, "windowsFilters").ShouldBe([

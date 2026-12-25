@@ -56,6 +56,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.Expectations.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.PostLandMutation.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.StandingSessions.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.TaskParking.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
   </ItemGroup>
   <ItemGroup>

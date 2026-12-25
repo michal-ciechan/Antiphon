@@ -65,7 +65,6 @@ public class ProcessSpawnLimitTests
         typeof(CodexProviderEndpointProjectionTests), // slice 18: the real-CLI CodexRealCliStubProxyCanaryTests moved to Antiphon.Agents.Codex.Tests
         // Unit 33: TestDurationTripwireTests runs the tripwire in process (no pwsh child) and left this floor.
         typeof(SessionQueueReceiptPlumbingTests),
-        typeof(TaskSupervisionReceiptTests),
         typeof(TestClassificationPolicyTests),
         typeof(TestDbFixtureLazyInitializationTests),
         typeof(CheckCompactionCrashTests),
