@@ -1,6 +1,7 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
@@ -12,6 +13,7 @@ namespace Antiphon.Tests.Application;
 /// CARD-2742 S2. A typed, unconfirmed Claude row held behind a dialog withhold used to wait in
 /// silence until the dispatcher's 10-minute watchdog. Past the 80 s transcript deadline the queue
 /// now records one input-delivery-unknown Error naming the withhold, and still types nothing.
+/// V-19 (Review 673aab6e D-1): a held row the transcript confirms is late-confirmed, no Error.
 /// V-7 and V-8 are controls: a young typed row and a withhold with no typed row stay silent.
 /// </summary>
 [Category("Integration")]
@@ -75,6 +77,24 @@ public class C2742UnconfirmedTypingAlarmTests
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
 
         (await AlarmsAsync(h)).Count.ShouldBe(1, "one Error per typed attempt, not one per pass");
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    // Review 673aab6e D-1: the transcript already proves the held row went in, so the withhold
+    // late-confirms it and records no Error.
+    [Test]
+    public async Task C2742_A_held_row_the_transcript_confirms_records_nothing()
+    {
+        await using var h = await CreateAsync();
+        await SeedTypedRowAsync(h, TimeSpan.FromSeconds(81));
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, Body, timestamp: h.Now);
+
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+
+        (await AlarmsAsync(h)).ShouldBeEmpty("a delivered row is not stuck");
+        await using var db = CreateContext();
+        (await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == h.SessionId))
+            .DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
         h.Adapter.Inputs.ShouldBeEmpty();
     }
 
