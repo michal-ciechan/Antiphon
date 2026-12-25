@@ -30,7 +30,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     }
 
     public Task<WorkspaceSlotLedgerView> GetWorkspaceSlotLedgerAsync(CancellationToken ct) =>
-        SendWorkspaceSlotAsync<WorkspaceSlotLedgerView>("ledger", null, ct);
+        SendWorkspaceSlotAsync<WorkspaceSlotLedgerView>("ledger", new { }, ct); // red stub (Review ac67d67a D-1): posts
 
     public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>
         SendWorkspaceSlotAsync<PhoneHomeWorkspacePublishResponse>("publish", request, ct);

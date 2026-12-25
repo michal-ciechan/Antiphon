@@ -73,6 +73,9 @@ public sealed class C0824WorkspaceSlotServerTests
             var unauthorized = await Should.ThrowAsync<RunnerProblemException>(() => missing.LeaseWorkspaceSlotAsync(leaseRequest, ct));
             unauthorized.StatusCode.ShouldBe(401);
             unauthorized.Code.ShouldBe("workspace_slot_unauthorized");
+            // Review ac67d67a D-1: the operator ledger read goes through the same real client and secret check.
+            var unread = await Should.ThrowAsync<RunnerProblemException>(() => missing.GetWorkspaceSlotLedgerAsync(ct));
+            (unread.StatusCode, unread.Code).ShouldBe((401, "workspace_slot_unauthorized"));
             File.Exists(Path.Combine(root, "workspace-slots", "ledger.json")).ShouldBeFalse();
             var producer = Client(app, baseClient, secretPath, drop);
             await Should.ThrowAsync<HttpRequestException>(() => producer.LeaseWorkspaceSlotAsync(leaseRequest, ct));
@@ -85,6 +88,12 @@ public sealed class C0824WorkspaceSlotServerTests
         var replay = await retry.LeaseWorkspaceSlotAsync(leaseRequest, ct);
         replay.ShouldBe(drop.Receipt);
         File.ReadAllText(Path.Combine(replay.Path, "fixture-owner.txt")).Trim().ShouldBe(task.ToString("N"));
+        // Review ac67d67a D-1: after the replay the real client reads the lease the operator commands act on.
+        var ledger = await retry.GetWorkspaceSlotLedgerAsync(ct);
+        ledger.StoreId.ShouldBe(store);
+        var held = ledger.Slots.Where(slot => slot.SlotId == replay.SlotId).ShouldHaveSingleItem();
+        (held.Generation, held.TaskId, held.State).ShouldBe((replay.Generation!.Value, (Guid?)task, "Leased"));
+        held.PreparationId.ShouldBe(leaseRequest.Binding!.PreparationId);
         var release = new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>(
             Guid.NewGuid(), new(replay.SlotId!, replay.Generation!.Value, task));
         var conflict = await Should.ThrowAsync<ConflictException>(() => retry.ReleaseWorkspaceSlotAsync(release, ct));
@@ -95,6 +104,12 @@ public sealed class C0824WorkspaceSlotServerTests
             () => retry.ReleaseWorkspaceSlotQuarantineAsync(quarantine, operatorToken: null, ct));
         forbidden.StatusCode.ShouldBe(403);
         forbidden.Code.ShouldBe("workspace_slot_operator_required");
+        // Review ac67d67a A-3: a token the server accepted but the runner does not hold names the runner's token file.
+        var mismatch = await Should.ThrowAsync<RunnerProblemException>(
+            () => retry.ReleaseWorkspaceSlotQuarantineAsync(quarantine, operatorToken: "not-the-runner-token", ct));
+        (mismatch.StatusCode, mismatch.Code).ShouldBe((502, "workspace_slot_runner_operator_mismatch"));
+        mismatch.Message.ShouldContain("runner's operator token");
+        mismatch.Message.ShouldNotContain("not-the-runner-token");
         var reset = new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest>(
             Guid.NewGuid(), new(Guid.NewGuid(), ["ws-01"], false, "fixture", "operator check"));
         (await Should.ThrowAsync<RunnerProblemException>(
