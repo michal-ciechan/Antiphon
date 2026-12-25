@@ -192,6 +192,8 @@ internal static class DirectWorkspaceSlotRoutes
             group, "/quarantine-release", (executor, body, store, ct) => executor.ReleaseQuarantineAsync(body, ct, store));
     }
 
+    internal static WorkspaceSlotLedgerView View(Guid store, WorkspaceSlotLedgerState state) => new(store, [], []);
+
     private static void MapBound<TRequest, TReply>(RouteGroupBuilder group, string path,
         Func<RunnerWorkspaceSlotExecutor, TRequest, Guid, CancellationToken, Task<TReply>> run) where TRequest : class =>
         group.MapPost(path, (HttpContext context, DirectWorkspaceSlotRequest<TRequest> body) =>

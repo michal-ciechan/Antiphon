@@ -281,6 +281,38 @@ public sealed class C0824WorkspaceSlotCustodyTests
         Tree(entry.Path).ShouldBe(before);
     }
 
+    /// <summary>
+    /// CARD-2140 S3b-2. The operator's ledger view names each slot with the coordinates a direct cold reset needs (lease generation
+    /// and preparation) and only the open quarantined directories, each with the directory generation its release must prove.
+    /// </summary>
+    [Test]
+    public async Task C2140_Ledger_view_names_reset_and_quarantine_coordinates(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var store = Guid.NewGuid();
+        pool.OpenDirect(() => store);
+        var request = scratch.RequestA();
+        var leased = await pool.LeaseAsync(request, ct);
+        var held = DirectWorkspaceSlotRoutes.View(store, pool.Ledger());
+        held.StoreId.ShouldBe(store);
+        var slot = held.Slots.ShouldHaveSingleItem();
+        (slot.SlotId, slot.State, slot.Generation, slot.TaskId, slot.Branch, slot.Sha)
+            .ShouldBe((leased.SlotId, "Leased", leased.Generation, (Guid?)TaskA, (string?)BranchA, (string?)scratch.ShaA));
+        slot.PreparationId.ShouldBe(request.PreparationId, "the preparation a direct cold reset must name");
+
+        Plant(leased.Path, "keep.txt", "quarantine bytes");
+        (await Release(pool, leased, TaskA)).Outcome.ShouldBe("quarantined");
+        var state = pool.Ledger();
+        var open = state.QuarantinedDirectories.ShouldHaveSingleItem();
+        state.QuarantinedDirectories.Add(new QuarantinedDirectoryRecord { DirId = "closed000000", SlotId = leased.SlotId, ClosedAt = DateTimeOffset.UtcNow });
+        var view = DirectWorkspaceSlotRoutes.View(store, state);
+        var entry = view.Quarantines.ShouldHaveSingleItem("a closed quarantine is not listed");
+        (entry.DirId, entry.SlotId, entry.DirectoryGeneration, entry.Path, entry.TaskId, entry.Branch)
+            .ShouldBe((open.DirId, open.SlotId, open.DirectoryGeneration, open.Path, open.TaskId, open.Branch));
+        view.Slots.ShouldNotContain(item => item.TaskId == TaskA && item.State == "Leased", "the quarantined lease is no longer held");
+    }
+
     [Test]
     public async Task C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply(CancellationToken ct)
     {
@@ -463,11 +495,27 @@ public sealed class C0824WorkspaceSlotCustodyTests
             }
         }
         Tree(scratch.Work).ShouldBe(before);
+        // CARD-2140 S3b-2: the ledger read sits behind the same transport secret, and answers the advertised store.
+        (await LedgerAsync(null)).Status.ShouldBe(HttpStatusCode.Unauthorized);
+        (await LedgerAsync(Guid.NewGuid().ToString("N"))).Status.ShouldBe(HttpStatusCode.Unauthorized);
+        var read = await LedgerAsync(transportSecret);
+        read.Status.ShouldBe(HttpStatusCode.OK);
+        read.View.ShouldNotBeNull().StoreId.ShouldBe((await http.GetFromJsonAsync<RunnerCapabilitiesDto>("capabilities", ct))!.WorkspaceStoreId!.Value);
         File.Delete(secretPath);
         foreach (var (route, body) in requests)
             (await SendAsync(route, body, transportSecret, operatorToken)).ShouldBe(HttpStatusCode.Unauthorized, route);
+        (await LedgerAsync(transportSecret)).Status.ShouldBe(HttpStatusCode.Unauthorized);
         (await http.GetFromJsonAsync<RunnerCapabilitiesDto>("capabilities", ct))!.WorkspaceStoreId.ShouldBeNull();
         Tree(scratch.Work).ShouldBe(before);
+
+        async Task<(HttpStatusCode Status, WorkspaceSlotLedgerView? View)> LedgerAsync(string? secret)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, DirectWorkspaceSlotWire.Route + "/ledger");
+            if (secret is not null)
+                request.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
+            using var reply = await http.SendAsync(request, ct);
+            return (reply.StatusCode, reply.IsSuccessStatusCode ? await reply.Content.ReadFromJsonAsync<WorkspaceSlotLedgerView>(ct) : null);
+        }
 
         async Task<HttpStatusCode> SendAsync(string route, object body, string? secret, string? suppliedOperator = null)
         {

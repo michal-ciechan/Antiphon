@@ -29,6 +29,9 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         return lease;
     }
 
+    public Task<WorkspaceSlotLedgerView> GetWorkspaceSlotLedgerAsync(CancellationToken ct) =>
+        SendWorkspaceSlotAsync<WorkspaceSlotLedgerView>("ledger", null, ct);
+
     public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>
         SendWorkspaceSlotAsync<PhoneHomeWorkspacePublishResponse>("publish", request, ct);
 
@@ -44,14 +47,16 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest> request, string? operatorToken, CancellationToken ct) =>
         SendWorkspaceSlotAsync<PhoneHomeWorkspaceSlotQuarantineReleaseResponse>("quarantine-release", request, ct, operatorToken);
 
-    private async Task<T> SendWorkspaceSlotAsync<T>(string operation, object request, CancellationToken ct, string? operatorToken = null)
+    private async Task<T> SendWorkspaceSlotAsync<T>(string operation, object? request, CancellationToken ct, string? operatorToken = null)
     {
         var address = _httpClient.BaseAddress!;
         if (!address.IsLoopback)
             throw new InvalidOperationException("Direct workspace operations require the loopback runner.");
         using var client = _httpClientFactory.CreateClient(WorkspaceSlotClientName);
-        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(address, DirectWorkspaceSlotWire.Route + "/" + operation))
-            { Content = JsonContent.Create(request, options: JsonOptions) };
+        // A null request is the ledger read (GET); every other operation posts its body.
+        using var message = new HttpRequestMessage(request is null ? HttpMethod.Get : HttpMethod.Post,
+            new Uri(address, DirectWorkspaceSlotWire.Route + "/" + operation))
+            { Content = request is null ? null : JsonContent.Create(request, options: JsonOptions) };
         if (RunnerHttpCredentials.Read(_settings.WorkspaceSlotSecretPath) is { } secret)
             message.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
         if (operatorToken is not null)

@@ -491,6 +491,50 @@ public sealed class C0824WindowsSlotAdmissionTests
     }
 
     /// <summary>
+    /// CARD-2140 S3b-2, Review 90496e19 N-2. Recording a stuck desktop slot released also asks the desktop runner to free the
+    /// lease, with the slot, generation and task its ledger still shows for that task; the runner's preservation check decides.
+    /// An ask that did not complete is answered <c>unknown</c> and the same record asks again; once the runner no longer holds
+    /// the lease nothing more is sent.
+    /// </summary>
+    [Test]
+    public async Task C2140_Desktop_record_release_frees_the_runner_lease(CancellationToken ct)
+    {
+        var (rig, direct, taskId, _) = await SettledDirectSlotAsync(ct);
+        await using var owned = rig;
+        for (var attempt = 1; attempt <= WorkspaceSlotReleaseService.UnknownSlotAttempts; attempt++)
+        {
+            direct.ReleaseFailures.Enqueue(new ConflictException(WorkspaceSlotCodes.GenerationMismatch + ": slot ws-01 is at generation 2."));
+            (await ReleasePassAsync(rig, ct)).ShouldBe(0);
+        }
+        var asked = direct.Releases.Count;
+        direct.LedgerSlots.Add(new("ws-01", "Leased", 1, Guid.NewGuid(), taskId, null, null, "/slots/worktrees/ws-01", null, false, null));
+
+        direct.ReleaseFailures.Enqueue(new RunnerProblemException(503, "busy", "workspace_slot_unavailable"));
+        (await RecordAsync()).ShouldBe("unknown (workspace_slot_unavailable)");
+        var recorded = await rig.ReadTaskAsync(taskId);
+        recorded.RemoteWorkspaceSlotReleasedAt.ShouldNotBeNull("the record stands even when the runner did not answer");
+        recorded.WorktreePath.ShouldBe(WindowsSlotCheckout.Released(taskId));
+
+        direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-01", 1));
+        (await RecordAsync()).ShouldBe("released", "the same record asks the runner again");
+        direct.Releases.Count.ShouldBe(asked + 2);
+        direct.Releases[^1].ShouldBe(new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>(direct.Store,
+            new("ws-01", 1, taskId, TaskSettled: true)));
+
+        direct.LedgerSlots.Clear();
+        (await RecordAsync()).ShouldBe("not_held");
+        direct.Releases.Count.ShouldBe(asked + 2, "a lease the runner no longer holds is not asked for");
+
+        async Task<string?> RecordAsync()
+        {
+            await using var db = rig.NewDb();
+            return await WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(new WorkspaceSlotReleaseStore(db), new EfUnitOfWork(db),
+                new EfSetBasedWriter(db), rig.Clock, RunnerPlatformWire.DesktopId, "ws-01", taskId, 1, "re-leased by the runner", "operator", ct,
+                direct);
+        }
+    }
+
+    /// <summary>
     /// Review 84f428f4 D-1. The canonical branch can no longer reach the pushed tip by itself: it stopped being an ancestor of
     /// the origin branch (a force-push) or the origin branch is gone. Each pass then records a warning naming the reason, and
     /// after the bounded attempts the release is <c>ReleaseStuck</c> with the record-release route on runner <c>desktop</c>,
@@ -686,6 +730,11 @@ public sealed class C0824WindowsSlotAdmissionTests
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
             Task.FromResult<RunnerCapabilitiesDto?>(new RunnerCapabilitiesDto("ModernConPty", "ModernConPty", "test", false,
                 Features: [RunnerCapabilityFeatures.WorkspaceSlotV1], Platform: RunnerPlatformWire.Windows, WorkspaceStoreId: Store));
+
+        /// <summary>The runner's slot rows the ledger read answers (CARD-2140 S3b-2).</summary>
+        public List<WorkspaceSlotLedgerSlot> LedgerSlots { get; } = [];
+        public Task<WorkspaceSlotLedgerView> GetWorkspaceSlotLedgerAsync(CancellationToken ct) =>
+            Task.FromResult(new WorkspaceSlotLedgerView(Store, [.. LedgerSlots], []));
 
         public Task<PhoneHomeWorkspaceMirrorResponse> LeaseWorkspaceSlotAsync(PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct)
         {
