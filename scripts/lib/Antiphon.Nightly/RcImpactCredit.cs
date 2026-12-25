@@ -195,6 +195,7 @@ internal sealed class RcImpactCredit
         internal readonly HashSet<Key> Selected = new();
         internal readonly Dictionary<string, HashSet<string>> Discovered = new();
         internal readonly HashSet<(string Project, string Class)> Elsewhere = new();
+        internal readonly HashSet<string> Missing = new(StringComparer.Ordinal);
         internal readonly HashSet<Key> Scheduled = new();
         internal readonly Dictionary<Key, string> Carried = new();
         internal readonly Dictionary<string, int> Passes = new(), Skips = new();
@@ -240,7 +241,7 @@ internal sealed class RcImpactCredit
         {
             // NightlyRunParts.RunDirectoryName. The sibling timing-<id> ends alike and holds the phase summary.
             var matches = Directory.GetDirectories(logs, "*-" + id.Substring(0, Math.Min(8, id.Length)))
-                .Where(d => Regex.IsMatch(Path.GetFileName(d), "^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}-" + Regex.Escape(id.Substring(0, Math.Min(8, id.Length))) + "$"))
+                .Where(d => Regex.IsMatch(Path.GetFileName(d), "^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}-" + Regex.Escape(id.Substring(0, Math.Min(8, id.Length))) + @"\z"))
                 .Where(d => File.Exists(Path.Combine(d, "summary.json")) || File.Exists(Path.Combine(d, "owner.json"))).ToArray();
             Require(matches.Length == 1, "impact-log-ambiguous");
             log = matches[0];
@@ -502,6 +503,7 @@ internal sealed class RcImpactCredit
             .Select(e => RcImpactSelection.SimpleName(e.Class)).ToHashSet(StringComparer.Ordinal);
         foreach (var name in selected.Except(r.Discovered[suite]).ToArray())
         {
+            r.Missing.Add(name);
             foreach (var owner in RcImpactSelectedClass.Owners(r.Inputs, project, name)) r.Elsewhere.Add((owner, name));
             selected.Remove(name);
         }
@@ -510,24 +512,33 @@ internal sealed class RcImpactCredit
 
     // A class really declared in another project is owed there: its suite discovers it and runs every group holding it.
     // A first cut never dispatches such a class, and its restart runs the group as one that never ran. So a prior run
-    // hands on what it did not schedule, and the admitted run may leave nothing.
+    // hands on what it did not schedule, and the admitted run may leave nothing. What a suite discovered outranks the
+    // parse: every suite that discovered a missing name owes it, and text alone or a project outside the rc lets a name
+    // through only when no suite discovered it.
     private void Elsewhere(Run r, bool current)
     {
         if (r.Prior != null) r.Elsewhere.UnionWith(r.Prior.Elsewhere);
+        foreach (var name in r.Missing)
+            foreach (var suite in r.Discovered.Keys.Where(s => r.Discovered[s].Contains(name)))
+                r.Elsewhere.Add((RcImpactSelection.ProjectDirectory(r.Policy.Object.Suites[suite].Project), name));
         foreach (var (project, name) in r.Elsewhere.ToArray())
         {
             var suites = r.Discovered.Keys.Where(s => string.Equals(project,
                 RcImpactSelection.ProjectDirectory(r.Policy.Object.Suites[s].Project), StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (suites.Length == 0) _outside.Add(name + " | " + project + " | " + RcImpactSelectedClass.OutsideReason(r.Policy.Object, project));
+            if (suites.Length == 0)
+            {
+                var reason = RcImpactSelectedClass.OutsideReason(r.Policy.Object, project);
+                if (!r.Discovered.Values.Any(d => d.Contains(name))) _outside.Add(name + " | " + project + " | " + reason);
+            }
             else
             {
-                Require(suites.Any(s => r.Discovered[s].Contains(name)), RcImpactSelectedClass.Refusal);
+                Require(suites.Any(s => r.Discovered[s].Contains(name)), RcImpactSelectedClass.Undiscovered);
                 if (!r.Groups.Where(g => suites.Contains(g.Key.Suite) && g.Value.Uids.Any(uid =>
                     RcImpactSelection.SimpleName(Value(r.Nodes[g.Key.Suite][uid], "ClassName")) == name)).All(g => r.Scheduled.Contains(g.Key))) continue;
             }
             r.Elsewhere.Remove((project, name));
         }
-        Require(!current || r.Elsewhere.Count == 0, RcImpactSelectedClass.Refusal);
+        Require(!current || r.Elsewhere.Count == 0, RcImpactSelectedClass.OwnerUndispatched);
     }
 
     // The platform's TRX writer spells each UTF-16 unit that XML cannot hold as \uXXXX; the diagnostic keeps it raw.
@@ -566,7 +577,7 @@ internal sealed class RcImpactCredit
             r.Scheduled.Add(key);
             if (current) Verdict(r, key, false);
         }
-        Require(r.Selected.IsSubsetOf(r.Scheduled), "impact-selected-class");
+        Require(r.Selected.IsSubsetOf(r.Scheduled), RcImpactSelectedClass.BookedUndispatched);
         Elsewhere(r, current);
         var prefixCount = r.Scheduled.Count(k => r.Groups[k].Invariant);
         if (prefixCount > 0 || schedule["invariantPrefix"] != null)

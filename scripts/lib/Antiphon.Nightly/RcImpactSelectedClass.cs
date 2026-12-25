@@ -17,7 +17,13 @@ namespace Antiphon.Nightly;
 /// </summary>
 internal static class RcImpactSelectedClass
 {
-    internal const string Refusal = "impact-selected-class";
+    // One refusal code; the text after it names the place that refused.
+    private const string Refusal = "impact-selected-class: ";
+    internal const string Declared = Refusal + "declared in the booked project, compiled into it or under no project";
+    internal const string Outside = Refusal + "no child row with a reason keeps the declaring project out of the rc";
+    internal const string Undiscovered = Refusal + "no suite of the declaring project discovered it";
+    internal const string OwnerUndispatched = Refusal + "a group of a suite that discovered it was not dispatched";
+    internal const string BookedUndispatched = Refusal + "a group of its booked suite that holds it was not dispatched";
 
     /// <summary>
     /// The other project directories that really declare the class; none when it exists only in text (a string or a comment).
@@ -35,7 +41,7 @@ internal static class RcImpactSelectedClass
                 .Where(dir => path.StartsWith(dir + "/", StringComparison.OrdinalIgnoreCase)).MaxBy(dir => dir.Length) ?? "";
             if (owner.Length == 0 || Same(owner, project)
                 || mayHoldTests && projects.Any(p => Same(RcImpactSelection.ProjectDirectory(p), project) && Compiles(inputs[p], project, path)))
-                throw new NightlyRefusal(Refusal);
+                throw new NightlyRefusal(Declared);
             owners.Add(owner);
         }
         return owners.ToArray();
@@ -48,7 +54,7 @@ internal static class RcImpactSelectedClass
     internal static string OutsideReason(ExecutionPolicy policy, string project)
     {
         var rows = (policy.ProjectDispositions ?? []).Where(r => Same(RcImpactSelection.ProjectDirectory(r.Project), project)).ToArray();
-        if (rows.Length != 1 || rows[0].Role != "child" || string.IsNullOrWhiteSpace(rows[0].Reason)) throw new NightlyRefusal(Refusal);
+        if (rows.Length != 1 || rows[0].Role != "child" || string.IsNullOrWhiteSpace(rows[0].Reason)) throw new NightlyRefusal(Outside);
         return rows[0].Reason;
     }
 
