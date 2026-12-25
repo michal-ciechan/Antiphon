@@ -108,13 +108,18 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
         if (!File.Exists(project))
             return new(false, false, "missing-generator", Elapsed());
 
-        // Use the checkout's SDK selection. The dotnet host can be present in a runtime-only image.
+        // CARD-2723 D-1: `dotnet --list-sdks` ignores global.json. Only an answered, empty list (the runtime-only image,
+        // whose dotnet host is on PATH) means no SDK; a non-zero exit or a dotnet missing from PATH refuses as a failure,
+        // and a global.json the host cannot satisfy goes on to fail the driver build.
         using (var probeBudget = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             probeBudget.CancelAfter(TimeSpan.FromSeconds(10));
             try
             {
-                if (!await ToolAvailableAsync(landWorktree, "dotnet", "--version", probeBudget.Token))
+                var sdks = await ListSdksAsync(landWorktree, probeBudget.Token);
+                if (sdks is null)
+                    return new(false, false, "toolchain-check-failed", Elapsed());
+                if (string.IsNullOrWhiteSpace(sdks))
                     return new(false, false, "dotnet-sdk", Elapsed(), ToolchainUnavailable: true);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -182,19 +187,20 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
         }
     }
 
-    private async Task<bool> ToolAvailableAsync(string cwd, string file, string arg, CancellationToken ct)
+    /// <summary>The `dotnet --list-sdks` output, or null when dotnet did not answer (non-zero exit, not on PATH).</summary>
+    private async Task<string?> ListSdksAsync(string cwd, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         try
         {
-            var outcome = await _run(cwd, file, [arg], ct);
+            var outcome = await _run(cwd, "dotnet", ["--list-sdks"], ct);
             ct.ThrowIfCancellationRequested();
-            return outcome.Ok;
+            return outcome.Ok ? outcome.StdOut : null;
         }
         catch (Win32Exception)
         {
             ct.ThrowIfCancellationRequested();
-            return false;
+            return null;
         }
     }
 

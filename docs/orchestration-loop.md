@@ -2314,11 +2314,13 @@ publish stage. A clean land whose change moves an index input (CARD-2706) on tha
 reviewed commits without the regeneration commit and records a `Warning` on the landing naming
 `index-regen-unavailable:dotnet-sdk` (CARD-2723); the release cut's first check and the early-warning
 lane catch the stale index, and the fix is a regenerated index landed from an SDK-equipped runner.
+"No SDK" means `dotnet --list-sdks` exited 0 with an empty list; a non-zero exit or a dotnet missing
+from PATH (`toolchain-check-failed`) and a `global.json` the host cannot satisfy (`build-failed`) refuse.
 An index-only conflict on that server leaves the request in `NeedsResolution`; read `landing.reason`
 or the conflict receipt for `index-regen-unavailable:dotnet-sdk`. With the SDK present, a failed
 regeneration still refuses, and the owner's status names it ("Landing could not regenerate
 tests/derived-impact-index.json (index-regen-failed:<why>)."). A timeout (`timeout`, `slot-timeout`,
-`toolchain-check-timeout`: a `dotnet --version` probe that did not answer is not proof the SDK is
+`toolchain-check-timeout`: a `dotnet --list-sdks` probe that did not answer is not proof the SDK is
 absent) is a plain `LandRefused` without a Merge helper; land again when the host is less loaded.
 A change to the driver itself (its project folder, the root `Directory.Build.*`, `global.json`) counts
 as an index input. The regeneration starts only dotnet
