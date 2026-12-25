@@ -324,6 +324,22 @@ public sealed class ApiErrorRecoveryService
             return false;
         }
 
+        if (recovery.Classification is ApiErrorClassification.Transient or ApiErrorClassification.Unknown
+            && await store.LoadDeadSinceAsync(recovery.AgentSessionId, ct) is { } deadSince
+            && ApiErrorRetrySchedule.TransientIsParked(deadSince, UtcNow()))
+        {
+            Resolve(recovery, UtcNow(), ApiErrorRecoveryReasons.TransientParked);
+            await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
+            await RecordSessionIncidentAsync(
+                services, store, recovery.AgentSessionId, AlertSeverity.Critical,
+                $"Session {recovery.AgentSessionId} has had no healthy turn for "
+                + $"{(int)ApiErrorRetrySchedule.TransientParkAfter.TotalHours}h of {recovery.Classification} API errors "
+                + $"({recovery.ApiErrorClass ?? "no error class"}); automatic resumes have stopped. "
+                + "A manual prompt or restart starts the count again.",
+                ApiErrorRecoveryReasons.TransientParked, ct);
+            return false;
+        }
+
         var prompt = recovery.Classification == ApiErrorClassification.Wall
             ? _settings.WallPrompt
             : _settings.TransientPrompt;

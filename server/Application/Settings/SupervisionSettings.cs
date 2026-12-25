@@ -241,7 +241,7 @@ public sealed class ApiErrorRecoverySettings
     public int CyberPolicyResumeCap { get; set; } = 2;
 
     /// <summary>
-    /// Transient: the ladder runs hourly indefinitely, but a Warning incident (Critical when
+    /// Transient: the ladder runs hourly until a day without a healthy turn (CARD-0373), and a Warning incident (Critical when
     /// channel-bound) fires once total dead time crosses this threshold.
     /// </summary>
     public int DeadTimeWarningHours { get; set; } = 2;

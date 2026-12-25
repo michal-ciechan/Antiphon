@@ -41,6 +41,12 @@ public interface IApiErrorRecoveryStore
 
     Task<Guid?> FindOpenTaskIdAsync(Guid sessionId, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-0373 S4: CreatedAt of the session's first API-error TurnEnd after both its last healthy
+    /// TurnEnd and its last <see cref="ApiErrorRecoveryReasons.TransientParked"/> stub; null when none.
+    /// </summary>
+    Task<DateTime?> LoadDeadSinceAsync(Guid sessionId, CancellationToken ct);
+
     Task<bool> IsQuotaBlockedAsync(Guid taskId, CancellationToken ct);
 
     Task<int> CountWallDeathsAsync(Guid sessionId, CancellationToken ct);
