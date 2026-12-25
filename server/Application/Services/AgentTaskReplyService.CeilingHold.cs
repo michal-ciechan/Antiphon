@@ -13,12 +13,13 @@ internal sealed record CeilingOperatorAuthorization(string Actor);
 
 public sealed partial class AgentTaskReplyService
 {
-    internal async Task<T> WithSessionSettlementAsync<T>(Guid sessionId, Func<Task<T>> action, CancellationToken ct)
+    internal async Task<T> WithSessionSettlementAsync<T>(Guid sessionId, Func<Task<T>> action, CancellationToken ct,
+        string entry = "ceiling")
     {
-        var gate = _settleLocks.GetOrAdd(sessionId, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        // CARD-2720: record the holder so "settlement already in flight" names this ceiling decision.
+        var gate = await EnterSettleAsync(sessionId, entry, ct);
         try { return await action(); }
-        finally { gate.Release(); }
+        finally { ExitSettle(sessionId, gate); }
     }
 
     internal async Task<AgentTaskSummaryDto> AnswerCeilingAsync(Guid taskId, ReplyToAgentTaskRequest request,
@@ -70,7 +71,7 @@ public sealed partial class AgentTaskReplyService
                 return await scope.ServiceProvider.GetRequiredService<AgentTaskService>().GetSummaryAsync(task, family);
             }
             finally { recipient.Release(); }
-        }, ct);
+        }, ct, "ceiling-answer");
     }
 
     private static ConflictException StaleCeilingEpisode() =>

@@ -197,6 +197,9 @@ public interface IAgentTaskReplyStore
 
     Task<AgentTaskLandRequest?> FindLandRequestTrackedAsync(Guid requestId, CancellationToken ct);
 
+    /// <summary>CARD-2720: the land request untracked, for reads that span slow git work.</summary>
+    Task<AgentTaskLandRequest?> ReadLandRequestAsync(Guid requestId, CancellationToken ct);
+
     Task<Agent?> FindAgentTrackedAsync(Guid agentId, CancellationToken ct);
 
     Task<ReplyPersistedTask?> ReadPersistedTaskAsync(Guid taskId, CancellationToken ct);
