@@ -294,8 +294,15 @@ qualification-eta --timing-root <dir>` prints it once). This status reader
 does not walk a timing root, and lastActivityAt does not supply an ETA.
 
 `qualification-eta`, `watch-qual` and the operator's `antiphon status` use the
-same sequential forecast. It prices the unfinished entries in
-`dispatch-schedule.json` from the previous run's TRX elapsed times. The matched
+same sequential forecast, for Windows Full and Impact runs. Each call recalculates
+it from the run as it is then. It prices the unfinished entries in
+`dispatch-schedule.json` from the elapsed times of earlier runs: the complete previous
+run first, then up to eight others, newest first, stopped ones included. A `group-N`
+name can hold other classes in the next run, so a time counts only when
+`groups-planned-<suite>.json` shows the same classes and at least nine tenths of the
+same tests. Otherwise the chunk's classes are priced from the chunks that held them.
+The client suite is timed from its `client-all.timing.json`. The mean time between
+chunks in this run is added for each one left. The matched
 live/previous duration ratio is damped toward 1 early in the run. From 20
 effective matches, P95 includes the observed uncertainty in that ratio.
 Until then, the estimate is provisional. Unpriced work is named in an

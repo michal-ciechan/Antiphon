@@ -1,4 +1,5 @@
-// CARD-2093: scheduled TRX progress and ETA shared by status, qualification-eta and watch-qual.
+// CARD-2093: scheduled TRX progress and ETA shared by status, qualification-eta and watch-qual. QualificationHistory
+// prices each chunk from earlier runs; the finished chunks' pace and the time between chunks come from the live run.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -18,6 +19,9 @@ namespace Antiphon.Nightly
         private const int MinimumMatchedPriorSeconds = 20;
         private const int MinimumPercentileMatches = 20;
         private const double NormalP95 = 1.645;
+        private const int MinimumGaps = 5;
+        // A longer wait (a paused host, a build slot) is not the usual cost of starting a chunk.
+        private static readonly TimeSpan LongestGap = TimeSpan.FromMinutes(10);
         private static readonly StringComparer ChunkNames = StringComparer.OrdinalIgnoreCase;
 
         private sealed record ChunkTime(DateTimeOffset Start, DateTimeOffset Finish)
@@ -35,7 +39,8 @@ namespace Antiphon.Nightly
                     && (file.Attributes & FileAttributes.ReparsePoint) == 0);
 
         internal static Observation Read(IFileSystem files, string logDir, JsonObject schedule, JsonObject active, DateTimeOffset now,
-            DateTimeOffset? started, bool completed, JsonObject state, string previousRunLogDir, List<string> errors, bool reportFailures)
+            DateTimeOffset? started, bool completed, JsonObject state, string previousRunLogDir, List<string> errors, bool reportFailures,
+            string timingRoot = null, QualificationHistory history = null)
         {
             IFileInfo[] current;
             try
@@ -66,18 +71,27 @@ namespace Antiphon.Nightly
             if (completed) return observation;
             if (!OperatorRcStatus.IsEtaEligible(files, logDir, schedule, state, errors))
             {
-                errors.Add("rc historical ETA requires a sequential Windows Full run.");
+                errors.Add("rc historical ETA requires a sequential Windows Full or Impact run.");
                 return observation;
             }
 
-            var previous = ReadPrevious(files, logDir, previousRunLogDir, errors, out var path);
-            return observation with { Eta = Project(planned, live, previous, path, active, now, errors) };
+            var previous = ReadPrevious(files, logDir, previousRunLogDir, errors, out var path, out var readable);
+            var supplied = !string.IsNullOrEmpty(previousRunLogDir) && path != null;
+            var others = supplied ? Array.Empty<string>() : EarlierRuns(files, logDir);
+            var prices = (history ?? new QualificationHistory()).Price(files, logDir, timingRoot, OperatorRcStatus.Text(schedule, "runId"),
+                schedule["entries"].AsArray().Select(entry => new QualificationHistory.Chunk(
+                    OperatorRcStatus.Text(entry, "suite"), OperatorRcStatus.Text(entry, "chunk"))).ToArray(),
+                path, previous.Where(chunk => chunk.Value != null).ToDictionary(chunk => chunk.Key, chunk => chunk.Value.Duration, ChunkNames), others);
+            if (path == null && readable && prices.Elapsed.Count == 0)
+                errors.Add("Previous rc run not found; supply --previous-run-log-dir (status: --rc-previous-run-log-dir) if its logs are available.");
+            return observation with { Eta = Project(planned, live, prices, path, active, now, errors) };
         }
 
         private static Dictionary<string, ChunkTime> ReadPrevious(
-            IFileSystem files, string logDir, string supplied, List<string> errors, out string path)
+            IFileSystem files, string logDir, string supplied, List<string> errors, out string path, out bool readable)
         {
             path = null;
+            readable = true;
             try
             {
                 if (!string.IsNullOrEmpty(supplied))
@@ -109,26 +123,55 @@ namespace Antiphon.Nightly
                         break;
                     }
                 }
-                errors.Add("Previous rc run not found; supply --previous-run-log-dir (status: --rc-previous-run-log-dir) if its logs are available.");
             }
             catch (Exception error) when (OperatorRcStatus.ReadError(error))
             {
+                readable = false;
                 errors.Add("Previous rc run could not be fully read; historical timings may be incomplete.");
             }
             return new Dictionary<string, ChunkTime>(ChunkNames);
         }
 
-        private static QualificationEtaReading Project(string[] planned, Dictionary<string, ChunkTime> live,
-            Dictionary<string, ChunkTime> previous, string previousPath, JsonObject active, DateTimeOffset now, List<string> errors)
+        private static string[] EarlierRuns(IFileSystem files, string logDir)
         {
+            try
+            {
+                return OperatorRcStatus.PreviousRunsByStart(files, logDir).SelectMany(group => group).ToArray();
+            }
+            catch (Exception error) when (OperatorRcStatus.ReadError(error))
+            {
+                return Array.Empty<string>();
+            }
+        }
+
+        /// <summary>
+        /// The mean time between one chunk's finish and the next one's start in this run (launch, discovery, reports), null
+        /// until there are enough. Overlapping times are not a sequence and count for nothing.
+        /// </summary>
+        private static double? SecondsBetweenChunks(IEnumerable<ChunkTime> live)
+        {
+            var gaps = new List<double>();
+            DateTimeOffset? finished = null;
+            foreach (var chunk in live.Where(time => time != null).OrderBy(time => time.Start))
+            {
+                if (chunk.Start >= finished && chunk.Start - finished <= LongestGap) gaps.Add((chunk.Start - finished.Value).TotalSeconds);
+                if (finished == null || chunk.Finish > finished) finished = chunk.Finish;
+            }
+            return gaps.Count >= MinimumGaps ? gaps.Average() : null;
+        }
+
+        private static QualificationEtaReading Project(string[] planned, Dictionary<string, ChunkTime> live,
+            QualificationHistory.Prices prices, string previousPath, JsonObject active, DateTimeOffset now, List<string> errors)
+        {
+            var previous = prices.Elapsed;
             var remaining = planned.Where(chunk => !live.ContainsKey(chunk)).ToArray();
-            var known = remaining.Where(chunk => previous.GetValueOrDefault(chunk) != null)
-                .Select(chunk => (Chunk: chunk, Seconds: previous[chunk].Seconds))
+            var known = remaining.Where(previous.ContainsKey)
+                .Select(chunk => (Chunk: chunk, Seconds: previous[chunk].TotalSeconds))
                 .OrderByDescending(chunk => chunk.Seconds).ThenBy(chunk => chunk.Chunk, ChunkNames).ToArray();
-            var unknown = remaining.Where(chunk => previous.GetValueOrDefault(chunk) == null).ToArray();
-            var finishedWithoutBaseline = planned.Count(chunk => live.ContainsKey(chunk) && previous.GetValueOrDefault(chunk) == null);
-            var matched = planned.Where(chunk => live.GetValueOrDefault(chunk) != null && previous.GetValueOrDefault(chunk)?.Seconds > 0)
-                .Select(chunk => (Live: live[chunk].Seconds, Prior: previous[chunk].Duration)).ToArray();
+            var unknown = remaining.Where(chunk => !previous.ContainsKey(chunk)).ToArray();
+            var finishedWithoutBaseline = planned.Count(chunk => live.ContainsKey(chunk) && !previous.ContainsKey(chunk));
+            var matched = planned.Where(chunk => live.GetValueOrDefault(chunk) != null && previous.GetValueOrDefault(chunk) > TimeSpan.Zero)
+                .Select(chunk => (Live: live[chunk].Seconds, Prior: previous[chunk])).ToArray();
 
             double ratio = 1;
             double? upperRatio = null;
@@ -168,6 +211,8 @@ namespace Antiphon.Nightly
             var baselineSeconds = known.Sum(chunk => chunk.Seconds);
             var activeKey = OperatorRcStatus.Text(active, "state") == "Active" ? ScheduleKey(active) : null;
             var running = activeKey != null && remaining.Contains(activeKey, ChunkNames) ? 1 : 0;
+            var between = SecondsBetweenChunks(live.Values);
+            var betweenSeconds = (between ?? 0) * remaining.Length;
             double? point = null;
             DateTimeOffset? p50 = null;
             DateTimeOffset? p95 = null;
@@ -177,16 +222,17 @@ namespace Antiphon.Nightly
             if (known.Length > 0 || remaining.Length == 0)
             {
                 var observationMillisecond = DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
-                var projectedMilliseconds = Math.Round(baselineSeconds * ratio * 1000);
+                var projectedMilliseconds = Math.Round((baselineSeconds * ratio + betweenSeconds) * 1000);
                 p50 = Finish(observationMillisecond, projectedMilliseconds, errors);
                 if (p50 != null) point = projectedMilliseconds / 1000;
                 if (upperRatio.HasValue)
-                    p95 = Finish(observationMillisecond, Math.Round(baselineSeconds * upperRatio.Value * 1000), errors);
+                    p95 = Finish(observationMillisecond, Math.Round((baselineSeconds * upperRatio.Value + betweenSeconds) * 1000), errors);
             }
 
             var confidence = point == null ? "unavailable" : upperRatio == null ? "provisional" : "matched";
             return new QualificationEtaReading(remaining.Length - running, running, planned.Length - remaining.Length,
-                unknown, known, finishedWithoutBaseline, matched.Length, previousPath, ratio, baselineSeconds, point, p50, p95, confidence);
+                unknown, known, finishedWithoutBaseline, matched.Length, previousPath, ratio, baselineSeconds, point, p50, p95, confidence,
+                between, prices.Sources);
         }
 
         private static DateTimeOffset? Finish(DateTimeOffset now, double milliseconds, List<string> errors)
@@ -224,6 +270,13 @@ namespace Antiphon.Nightly
             eta["p95FinishUtc"] = projected.P95Utc?.ToString("O", CultureInfo.InvariantCulture);
             eta["confidence"] = projected.Confidence;
             eta["lowerBound"] = projected.LowerBound;
+            eta["secondsBetweenChunks"] = projected.SecondsBetweenChunks;
+            eta["startupOverheadNote"] = projected.OverheadNote;
+            eta["timingSources"] = new JsonArray(projected.TimingSources.Select(source => (JsonNode)new JsonObject
+            {
+                ["runLogDir"] = source.Key,
+                ["chunks"] = source.Value,
+            }).ToArray());
             eta["biggestRemaining"] = new JsonArray(projected.KnownRemaining.Take(BiggestChunkCount).Select(chunk => (JsonNode)new JsonObject
             {
                 ["chunk"] = chunk.Chunk,
@@ -270,7 +323,7 @@ namespace Antiphon.Nightly
             {
                 var suite = OperatorRcStatus.Text(entry, "suite");
                 var chunk = OperatorRcStatus.Text(entry, "chunk");
-                if (chunk != "all" || suite is not ("client" or "scripts")) continue;
+                if (!IsCommandSuite(suite, chunk)) continue;
 
                 var name = suite + "-" + chunk;
                 var path = files.Path.Combine(directory, name + ".timing.json");
@@ -284,8 +337,21 @@ namespace Antiphon.Nightly
                     && (attempt == null || scheduledAttempt == null || attempt == scheduledAttempt)
                     && OperatorRcStatus.Text(sidecar, "lastPhase") == "complete"
                     && OperatorRcStatus.Time(OperatorRcStatus.Text(sidecar, "completedAt")) != null)
-                    observed.TryAdd(name, null);
+                    observed.TryAdd(name, CommandTime(sidecar));
             }
+        }
+
+        /// <summary>A suite that runs a command and writes no TRX; its timing sidecar has its time.</summary>
+        internal static bool IsCommandSuite(string suite, string chunk) => chunk == "all" && suite is ("client" or "scripts");
+
+        internal static TimeSpan? CommandElapsed(JsonObject sidecar) => CommandTime(sidecar)?.Duration;
+
+        private static ChunkTime CommandTime(JsonObject sidecar)
+        {
+            var start = OperatorRcStatus.Time(OperatorRcStatus.Text(sidecar, "startedAt"));
+            return OperatorRcStatus.Text(sidecar, "lastPhase") == "complete" && start != null
+                && sidecar["runWallSeconds"] is JsonValue value && value.TryGetValue<double>(out var seconds) && seconds > 0
+                ? new ChunkTime(start.Value, start.Value.AddSeconds(seconds)) : null;
         }
 
         private static string[] ScheduleKeys(JsonObject schedule)
@@ -353,7 +419,7 @@ namespace Antiphon.Nightly
             return (time, failures);
         }
 
-        private static XmlReaderSettings ReaderSettings() => new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+        internal static XmlReaderSettings ReaderSettings() => new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
 
         private static bool IsTrx(XmlReader reader) => reader.MoveToContent() == XmlNodeType.Element && IsElement(reader, "TestRun");
 

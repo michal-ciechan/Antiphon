@@ -135,6 +135,7 @@ namespace Antiphon.Nightly
                 }
             }
             var heartbeat = new HeartbeatState();
+            var history = new QualificationHistory();
             var deadline = host.UtcNow.AddMinutes(options.MaxMinutes);
             var ended = false;
             do
@@ -144,7 +145,7 @@ namespace Antiphon.Nightly
                 if (!string.IsNullOrWhiteSpace(options.TimingRoot))
                 {
                     var eta = new QualificationEtaOptions { TimingRoot = options.TimingRoot, RunLogDir = options.LogDir };
-                    if (!QualificationEta.TryWrite(eta, host, files, out var error))
+                    if (!QualificationEta.TryWrite(eta, host, files, out var error, history))
                         host.Out.WriteLine("ETA-ERROR " + error);
                 }
                 var summary = files.Path.Combine(options.LogDir, "summary.json");
