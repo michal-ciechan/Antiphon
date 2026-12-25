@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "c95ab352cb94ac22442d9b3da0ebd090c4800e397f26e7243f9abe02321125fa",
+  "policyHash": "128f8728093f451fb8fc9a9f05e7fa04f82361786f0562d79fb242985a46e2c4",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1243,6 +1243,16 @@
           "owner": "CARD-0824"
         },
         {
+          "suite": "session-runner",
+          "class": "LinuxProcFileTests",
+          "methods": [
+            "Reaped_stat_read_is_an_exited_slot_process"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: ESRCH on a reaped /proc stat file is how a slot process that exits during the read is seen. The case remains required on Linux.",
+          "owner": "CARD-0824"
+        },
+        {
           "suite": "antiphon",
           "class": "C0824TransportGitTests",
           "methods": [
@@ -1558,6 +1568,17 @@
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: Linux link(2) and mkfifo sentinels. The case remains required on Linux.",
+          "owner": "CARD-0590"
+        },
+        {
+          "suite": "checkpoints",
+          "class": "ProcStatVanishedReadTests",
+          "methods": [
+            "Reaped_between_open_and_read_is_the_missing_file",
+            "Live_start_token_still_reads"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: a reaped /proc read is ESRCH and the start token is the Linux /proc starttime field. The cases remain required on Linux.",
           "owner": "CARD-0590"
         },
         {

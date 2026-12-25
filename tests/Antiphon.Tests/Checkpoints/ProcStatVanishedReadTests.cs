@@ -51,7 +51,7 @@ public sealed class ProcStatVanishedReadTests
 
     [Test]
     [NativeLinuxOnly("ESRCH is the kernel answer for a reaped /proc file")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<CheckpointToolSpawnLimit>]
     public void Reaped_between_open_and_read_is_the_missing_file()
     {
         using var child = Process.Start(new ProcessStartInfo("/bin/sleep") { ArgumentList = { "60" }, UseShellExecute = false })
