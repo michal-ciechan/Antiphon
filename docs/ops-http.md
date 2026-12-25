@@ -572,11 +572,15 @@ eligibility and cleanup policy are unchanged.
   two (CARD-1670), none of them a control, format, line or paragraph separator
   character, and never the token in any letter case; CARD-1656 A-3, A-4) is recorded in the audit event (A-2).
   Nothing is sent to a named runner; a held drain rebind moves on the next tick. On runner `desktop` (a direct slot,
-  CARD-2140 S3b-2, Review 90496e19 N-2) the route then asks the runner to free that lease while its ledger still shows
-  the task on that slot and generation, and answers `{ "runnerRelease": "<outcome>" }`: the runner's `released`,
-  `already_free`, `deferred` or `quarantined: ...` (its preservation check keeps unpushed work), `not_held`, or
+  CARD-2140 S3b-2, Review 90496e19 N-2) the route then asks the runner to free that lease (task, slot, generation) and
+  answers `{ "runnerRelease": "<outcome>" }`. The runner's own owner check decides (Review ac67d67a A-1): `released`,
+  `deferred` or `quarantined: ...` (its preservation check keeps unpushed work); `already_free` once it has freed that
+  lease; `not_held` when the slot moved on to another generation or task (the runner refused it, nothing was freed);
   `unknown (<code>)` when the ask did not complete. A desktop record already stamped asks again instead of refusing,
-  so rerun the same command.
+  so rerun the same command until it answers `released`, `already_free` or `quarantined`. A runner that refuses the
+  operator token the server accepted answers 502 `workspace_slot_runner_operator_mismatch` on the desktop cold-reset and
+  quarantine-release routes (Review ac67d67a A-3): the runner's `Operator:TokenPath` names a different token file than
+  the server's.
 - `POST /api/session-runners/{runnerId}/workspace-slots/quarantine/{dirId}/release` (operator token; CARD-1960) with
   `{ "disposition": "Pushed", "reason": "...", "requester": "..." }` sends the runner's
   `WorkspaceSlotQuarantineRelease` for one open quarantined directory (`dirId` from the ledger's

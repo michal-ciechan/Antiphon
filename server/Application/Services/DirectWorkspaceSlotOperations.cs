@@ -57,10 +57,10 @@ public static class DirectWorkspaceSlotOperations
 
     /// <summary>
     /// Review 90496e19 N-2. After the operator recorded a stuck direct slot released, ask the desktop runner to free the lease
-    /// too, but only while its ledger still shows that task on that slot and generation. The runner's CARD-2689 check decides as
-    /// for any release: work not on origin is quarantined (the directory is kept), never discarded. Returns the runner's outcome,
-    /// <c>not_held</c> when the runner no longer holds that lease, or <c>unknown (code)</c> when the ask did not complete;
-    /// running the same record again asks again.
+    /// too. The runner's own owner check decides (Review ac67d67a A-1): it answers <c>already_free</c> once it freed that lease
+    /// and refuses a slot that moved on to another generation or task, which reads <c>not_held</c>. Its CARD-2689 check decides
+    /// as for any release: work not on origin is quarantined (the directory is kept), never discarded. <c>unknown (code)</c>
+    /// means the ask did not complete; running the same record again asks again.
     /// </summary>
     public static async Task<string> FreeRecordedLeaseAsync(IDirectWorkspaceSlotClient? client, Guid taskId, string slotId,
         int generation, CancellationToken ct)
@@ -68,10 +68,12 @@ public static class DirectWorkspaceSlotOperations
         try
         {
             var ledger = await ReadAsync(client, ct);
-            if (!ledger.Slots.Any(slot => slot.SlotId == slotId && slot.TaskId == taskId && slot.Generation == generation))
-                return "not_held";
             var answer = await client!.ReleaseWorkspaceSlotAsync(new(ledger.StoreId, new(slotId, generation, taskId, TaskSettled: true)), ct);
             return string.IsNullOrWhiteSpace(answer.Detail) ? answer.Outcome : answer.Outcome + ": " + answer.Detail;
+        }
+        catch (ConflictException ex) when (ex.Code is WorkspaceSlotCodes.GenerationMismatch or WorkspaceSlotCodes.TaskMismatch)
+        {
+            return "not_held";
         }
         catch (Exception ex) when (ex is HttpException or HttpRequestException or System.Text.Json.JsonException or InvalidOperationException
                                        || ex is OperationCanceledException && !ct.IsCancellationRequested)

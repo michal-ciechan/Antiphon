@@ -30,7 +30,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     }
 
     public Task<WorkspaceSlotLedgerView> GetWorkspaceSlotLedgerAsync(CancellationToken ct) =>
-        SendWorkspaceSlotAsync<WorkspaceSlotLedgerView>("ledger", new { }, ct); // red stub (Review ac67d67a D-1): posts
+        SendWorkspaceSlotAsync<WorkspaceSlotLedgerView>("ledger", null, ct);
 
     public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>
         SendWorkspaceSlotAsync<PhoneHomeWorkspacePublishResponse>("publish", request, ct);
@@ -64,8 +64,13 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         using var response = await client.SendAsync(message, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new RunnerProblemException(401, "Direct workspace slot authentication failed.", "workspace_slot_unauthorized");
+        // Review ac67d67a A-3: the server forwards only a token it already accepted, so the runner refusing it means the
+        // runner reads a different operator token file, not that the operator's token is wrong.
         if (response.StatusCode == HttpStatusCode.Forbidden)
-            throw new RunnerProblemException(403, "An operator credential is required.", "workspace_slot_operator_required");
+            throw operatorToken is null
+                ? new RunnerProblemException(403, "An operator credential is required.", "workspace_slot_operator_required")
+                : new RunnerProblemException(502, "The desktop runner refused the operator token this server accepted: the runner's operator token file (Operator:TokenPath) does not hold the server's token.",
+                    "workspace_slot_runner_operator_mismatch");
         await ThrowForRunnerProblemAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct)
             ?? throw new JsonException("Missing workspace slot receipt.");
