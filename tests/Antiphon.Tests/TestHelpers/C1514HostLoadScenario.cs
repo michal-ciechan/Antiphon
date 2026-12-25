@@ -19,6 +19,7 @@ internal sealed class C1514HostLoadScenario : IDisposable
     private static readonly AsyncLocal<C1514HostLoadScenario?> Ambient = new();
     public static C1514HostLoadScenario? Current => Ambient.Value;
     public long Completed => Interlocked.Read(ref _completed);
+    public TimeSpan Quiet => _quiet;
     public CancellationToken Token => _stop.Token;
     public C1514HostLoadScenario(TimeSpan quiet, CancellationToken cancellationToken = default, TimeProvider? time = null)
     {

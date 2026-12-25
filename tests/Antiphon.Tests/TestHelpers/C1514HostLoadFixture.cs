@@ -287,13 +287,22 @@ internal sealed class C1514HostLoadWorld : IAsyncDisposable
         HostLoadSample? sample = null;
         // The receipt includes the fallible history read. LastAppendedAt alone
         // does not guarantee the spool's short reader lock can be acquired.
-        await EventuallyAsync(() =>
+        try
         {
-            if (Capture.LastAppendedAt != at) return false;
-            try { sample = Capture.ReadHistory(null, 120).Samples.LastOrDefault(); }
-            catch (IOException e) when (e.Message == "host_load_history_busy") { return false; }
-            return sample?.Source.Sequence == LastSequence;
-        }, () => _completed, Token);
+            await EventuallyAsync(() =>
+            {
+                if (Capture.LastAppendedAt != at) return false;
+                try { sample = Capture.ReadHistory(null, 120).Samples.LastOrDefault(); }
+                catch (IOException e) when (e.Message == "host_load_history_busy") { return false; }
+                return sample?.Source.Sequence == LastSequence;
+            }, () => _completed, Token);
+        }
+        catch (Exception e) when (e is OperationCanceledException or TimeoutException)
+        {
+            // A lost sample (append failure) and a slow append look alike from here.
+            Console.WriteLine($"C1514 collector when sample {LastSequence} was not durable: {Capture.Diagnostics}");
+            throw;
+        }
         LastSource = sample!.Source; Progress("durable sample " + LastSequence); return sample;
     }
     public async Task SeedPrefixAsync()
@@ -394,7 +403,10 @@ internal sealed class C1514HostLoadWorld : IAsyncDisposable
     {
         var parent = C1514HostLoadScenario.Current;
         progress ??= () => parent?.Completed ?? 0;
-        using var wait = new C1514HostLoadScenario(quiet ?? TimeSpan.FromSeconds(15), cancellationToken);
+        // CARD-2737: inside a scenario the wait shares the class's measured quiet budget. A fixed
+        // 15 s here fired first in the 60 s classes: a busy server2 held one durable append that long
+        // (BoundarySamplesRespectFifteenSeconds, 2026-12-25), while the same test takes 8 s alone at load 57.
+        using var wait = new C1514HostLoadScenario(quiet ?? parent?.Quiet ?? TimeSpan.FromSeconds(15), cancellationToken);
         await wait.RunAsync(async ct =>
         {
             var last = progress();
