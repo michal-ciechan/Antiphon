@@ -1,5 +1,5 @@
-using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Antiphon.Tests.TestHelpers;
 using Antiphon.Server.Application.Services;
 using Shouldly;
 using TUnit.Core;
@@ -71,7 +71,7 @@ public sealed class ServerGitAssemblyTests
         var movedClasses = mirror.Where(file => Path.GetFileName(file) is "GitIndexLockTests.cs" or "ServerGitAssemblyTests.cs");
         // CARD-2730: which tests, not how many. Each moved method and the witness is still a test of these classes,
         // declared once (above); a test added to them needs no edit here.
-        MovedMethodNames.Append(witness).Except(TestNames(movedClasses), StringComparer.Ordinal).ShouldBeEmpty();
+        MovedMethodNames.Append(witness).Except(DeclaredTestNames.From(movedClasses), StringComparer.Ordinal).ShouldBeEmpty();
         foreach (var name in StayedMethodNames)
         {
             CountDeclarations(antiphon, name).ShouldBe(1, name);
@@ -123,26 +123,6 @@ public sealed class ServerGitAssemblyTests
         }
 
         return files.ToArray();
-    }
-
-    /// <summary>The name of each method under a <c>[Test]</c> line.</summary>
-    private static string[] TestNames(IEnumerable<string> files)
-    {
-        var names = new List<string>();
-        foreach (var file in files)
-        {
-            var lines = File.ReadAllLines(file);
-            for (var i = 0; i < lines.Length; i++)
-            {
-                if (lines[i].Trim() != "[Test]")
-                    continue;
-                var signature = lines.Skip(i + 1).Select(line => line.Trim())
-                    .First(line => line.Length > 0 && !line.StartsWith('[') && !line.StartsWith("//", StringComparison.Ordinal));
-                names.Add(Regex.Match(signature, @"(\w+)\s*\(").Groups[1].Value);
-            }
-        }
-
-        return names.ToArray();
     }
 
     private static int CountDeclarations(IEnumerable<string> files, string name)

@@ -24,6 +24,7 @@
     <PackageReference Include="TUnit" Version="1.44.0" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <ProjectReference Include="..\..\src\Antiphon.Server.GitOperations\Antiphon.Server.GitOperations.csproj" />
     <ProjectReference Include="..\Antiphon.Tests.Support.Core\Antiphon.Tests.Support.Core.csproj" />
@@ -34,6 +35,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Helpers Antiphon.Tests still uses: they stay there and are compiled here by link (CARD-1729 phase 4 pattern). -->
+    <Compile Include="..\Shared\DeclaredTestNames.cs" Link="TestHelpers\DeclaredTestNames.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\GitProcessSpawnLimit.cs" Link="TestHelpers\GitProcessSpawnLimit.cs" />
     <Compile Include="..\Antiphon.Tests.Support\TestHelpers\GitSubcommand.cs" Link="TestHelpers\GitSubcommand.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\InterruptedWorktreeCreation.cs" Link="TestHelpers\InterruptedWorktreeCreation.cs" />

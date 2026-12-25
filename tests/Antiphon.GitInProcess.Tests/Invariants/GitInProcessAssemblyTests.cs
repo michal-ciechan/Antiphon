@@ -1,6 +1,6 @@
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Antiphon.GitInProcess;
 using Shouldly;
@@ -66,9 +66,9 @@ public sealed class GitInProcessAssemblyTests
 
         // CARD-2730: which tests, not how many. Every [Test] written in the mirror is a test of this build (none
         // left out of it, none compiled twice) and none is also a test of Antiphon.Tests. Adding a test needs no edit.
-        var written = TestNames(mirror);
+        var written = DeclaredTestNames.From(mirror);
         written.ShouldBe(CompiledTestNames());
-        TestNames(antiphon).Intersect(written, StringComparer.Ordinal).ShouldBeEmpty();
+        DeclaredTestNames.From(antiphon).Intersect(written, StringComparer.Ordinal).ShouldBeEmpty();
     }
 
     [Test]
@@ -150,26 +150,6 @@ public sealed class GitInProcessAssemblyTests
         }
 
         return files.ToArray();
-    }
-
-    /// <summary>The name of each method under a <c>[Test]</c> line, in order, with repeats.</summary>
-    private static string[] TestNames(IEnumerable<string> files)
-    {
-        var names = new List<string>();
-        foreach (var file in files)
-        {
-            var lines = File.ReadAllLines(file);
-            for (var i = 0; i < lines.Length; i++)
-            {
-                if (lines[i].Trim() != "[Test]")
-                    continue;
-                var signature = lines.Skip(i + 1).Select(line => line.Trim())
-                    .First(line => line.Length > 0 && !line.StartsWith('[') && !line.StartsWith("//", StringComparison.Ordinal));
-                names.Add(Regex.Match(signature, @"(\w+)\s*\(").Groups[1].Value);
-            }
-        }
-
-        return names.Order(StringComparer.Ordinal).ToArray();
     }
 
     private static string[] CompiledTestNames() =>
