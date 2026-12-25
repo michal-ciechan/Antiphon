@@ -443,8 +443,46 @@ public sealed class NightlyTestsParityTests
     }
 
     /// <summary>Null when a recorded file and this run's match, else where they first differ.</summary>
-    private static string? FileDifference(string recorded, string observed) =>
-        recorded == observed ? null : FirstDifference(recorded, observed);
+    private static string? FileDifference(string recorded, string observed)
+    {
+        if (recorded == observed) return null;
+        recorded = MaskedOrder(recorded);
+        observed = MaskedOrder(observed);
+        return recorded == observed ? null : FirstDifference(recorded, observed);
+    }
+
+    /// <summary>
+    /// A JSON file with each list of path rows naming a masked random id (&lt;H32&gt;) sorted by its masked path, nested
+    /// JSON strings (the seed's payload) included. The product sorts by the real path, so where the random id falls among
+    /// its siblings is the id's luck (the journal generation against current.json); every other list keeps its order.
+    /// </summary>
+    private static string MaskedOrder(string text)
+    {
+        var trimmed = text.TrimStart();
+        if (!trimmed.StartsWith('{') && !trimmed.StartsWith('[')) return text;
+        try { return Canonical(MaskedOrder(JsonNode.Parse(text))); }
+        catch (JsonException) { return text; }
+    }
+
+    private static JsonNode? MaskedOrder(JsonNode? node)
+    {
+        static string? RowPath(JsonNode? row) => row is JsonObject o && o["path"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        switch (node)
+        {
+            case JsonObject obj:
+                return new JsonObject(obj.Select(p => KeyValuePair.Create(p.Key, MaskedOrder(p.Value))));
+            case JsonArray array:
+                var items = array.Select(item => MaskedOrder(item)).ToArray();
+                if (items.All(i => RowPath(i) != null) && items.Any(i => RowPath(i)!.Contains("<H32>", StringComparison.Ordinal)))
+                    items = items.OrderBy(RowPath, StringComparer.Ordinal).ToArray();
+                return new JsonArray(items);
+            case JsonValue value when value.TryGetValue<string>(out var text) && (text.StartsWith('{') || text.StartsWith('[')):
+                try { return JsonValue.Create(Canonical(MaskedOrder(JsonNode.Parse(text)))); }
+                catch (JsonException) { return node.DeepClone(); }
+            default:
+                return node?.DeepClone();
+        }
+    }
 
     private static string Content(string path, string root)
     {
