@@ -117,31 +117,35 @@ public sealed partial class ReleaseGatePlatformTests
     {
         var rows = new NightlyCaseRows();
         var shipped = Policy();
-        // Independent expanded roster; check it against source rather than deriving expectations from the exclusions
-        // under test. These are Linux checkpoint obligations, not Windows ones.
-        var roster = new (string Class, (string Method, int Count)[] Methods)[]
+        // Named cases are the floor admission must not drop. Each class is excluded on Windows as a
+        // whole, so every [Test] in the class is a Linux obligation. A later method joins that set;
+        // the witness does not pin a case total (CARD-2730).
+        var floor = new (string Class, (string Method, int Count)[] Methods)[]
         {
             ("UnixPtyArgvAdmissionTests", [("Malformed_inputs_reach_existing_runtime_validation", 1), ("Null_exe_keeps_existing_validation_message_on_launch_routes", 2),
                 ("Nul_request_is_refused_before_effects", 4), ("Nul_refusal_is_named_on_both_launch_routes", 2), ("Phone_home_nul_refusal_is_named", 2),
                 ("Platform_and_backend_boundaries_keep_existing_verdicts", 4)]),
             ("AgentPinPublicationTests", [("V34_PublicationAdmission", 1), ("V14_PublicationReplay", 1), ("V14_PublicationFences", 1),
-                ("V13_PublicationCustody", 1), ("V15_PublicationCleanup", 1), ("V14_PublicationSerialization", 1)]),
+                ("V13_PublicationCustody", 1), ("V15_PublicationCleanup", 1), ("V14_PublicationSerialization", 1),
+                ("C2729_Pin_lock_is_released_while_a_forked_child_holds_a_descriptor_copy", 1),
+                ("C2729_Credential_read_lock_is_released_while_a_forked_child_holds_a_descriptor_copy", 1)]),
             ("AgentPinWorkspaceStoreTests", [("V32_InspectPosixPaths", 1), ("V13_InspectPathSafety", 1), ("V34_InspectProtocolAdmission", 1)]),
         };
-        var sourceMethod = new Regex(@"(?s)\[Test\]\s*(?<attrs>(?:\[Arguments\([^\r\n]*\)\]\s*)*)public async Task (?<method>\w+)\(");
+        var sourceMethod = new Regex(@"(?s)\[Test\]\s*(?<attrs>(?:\[Arguments\([^\r\n]*\)\]\s*)*)public (?:async Task|void) (?<method>\w+)\(");
         var nodes = new List<PlainObject>();
-        foreach (var (cls, methods) in roster)
+        foreach (var (cls, methods) in floor)
         {
             var source = File.ReadAllText(Path.Combine(Repo, "tests", "Antiphon.SessionRunner.Tests", cls + ".cs"));
             var found = sourceMethod.Matches(source);
-            var actual = found.Select(m => m.Groups["method"].Value).ToArray();
-            var countsMatch = found.All(m =>
-            {
-                var count = Math.Max(1, Regex.Matches(m.Groups["attrs"].Value, @"\[Arguments\(").Count);
-                return methods.Any(x => x.Method == m.Groups["method"].Value && x.Count == count);
-            });
-            rows.Check(SameSet(actual, methods.Select(x => x.Method)) && countsMatch, "C1323 linux-runner-source-roster-" + cls);
-            foreach (var (method, count) in methods)
+            var discovered = found.Select(m => (
+                Method: m.Groups["method"].Value,
+                Count: Math.Max(1, Regex.Matches(m.Groups["attrs"].Value, @"\[Arguments\(").Count))).ToArray();
+            var floorHeld = methods.All(x => discovered.Any(d => d.Method == x.Method && d.Count == x.Count));
+            var unique = discovered.Select(d => d.Method).Distinct(StringComparer.Ordinal).Count() == discovered.Length;
+            var missing = methods.Where(x => !discovered.Any(d => d.Method == x.Method && d.Count == x.Count)).Select(x => x.Method);
+            rows.Check(floorHeld && unique && discovered.Length >= methods.Length, "C1323 linux-runner-source-roster-" + cls,
+                !unique ? "duplicate" : string.Join(",", missing));
+            foreach (var (method, count) in discovered)
                 for (var i = 0; i < count; i++)
                 {
                     var node = Node("Antiphon.SessionRunner.Tests." + cls, cls, method, cls + "." + method + "/" + i, "Integration");
@@ -153,7 +157,7 @@ public sealed partial class ReleaseGatePlatformTests
         var sibling = Node("Antiphon.SessionRunner.Tests.PortableSiblingTests", "PortableSiblingTests", "Runs", "portable-sibling", "Integration");
         sibling["State"] = "Discovered";
         nodes.Add(sibling);
-        var rosterClasses = roster.Select(r => r.Class).ToArray();
+        var rosterClasses = floor.Select(r => r.Class).ToArray();
         var policyRows = shipped.Object.Profiles["rc"].Exclusions.Where(r => r.Suite == "session-runner" && rosterClasses.Contains(r.Class, StringComparer.Ordinal)).ToArray();
         rows.Check(policyRows.Length == 3 && SameSet(policyRows.Select(r => r.Class), rosterClasses)
             && !policyRows.Any(r => r.Platform != "windows" || r.Methods.Any(m => !string.IsNullOrEmpty(m)) || string.IsNullOrEmpty(r.Reason) || string.IsNullOrEmpty(r.Owner)),
@@ -181,8 +185,9 @@ public sealed partial class ReleaseGatePlatformTests
         rows.Check(SameSet(ReleaseAuthority.RequiredUids(authorityNodes, authority.Exclusions, "session-runner"), ["portable-sibling"]), "C1323 linux-runner-frozen-windows-authority");
         // A skip alone is insufficient: the coverage verdict deliberately keeps it incomplete.
         var control = CoverageControl(nodes.Select(n => ((string)n["Uid"]!, linuxUids.Contains((string)n["Uid"]!, StringComparer.Ordinal) ? "Skipped" : "Passed")), shipped)[0];
-        rows.Check(!PsValue.IsTrue(PsValue.Prop(control, "coverageComplete")) && Num(control, "skipped") == 24, "C1323 linux-runner-skip-alone-incomplete");
-        rows.Check(linuxUids.Length == 24 && shipped.Object.Profiles["rc"].RequiredSuites.Contains("session-runner", StringComparer.Ordinal), "C1323 linux-runner-24-obligations-retained");
+        var floorCases = floor.Sum(entry => entry.Methods.Sum(method => method.Count));
+        rows.Check(!PsValue.IsTrue(PsValue.Prop(control, "coverageComplete")) && Num(control, "skipped") == linuxUids.Length, "C1323 linux-runner-skip-alone-incomplete");
+        rows.Check(linuxUids.Length >= floorCases && shipped.Object.Profiles["rc"].RequiredSuites.Contains("session-runner", StringComparer.Ordinal), "C1323 linux-runner-obligations-retained");
         rows.ShouldAllPass(13);
     }
 }
