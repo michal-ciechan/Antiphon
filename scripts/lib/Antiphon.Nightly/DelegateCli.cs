@@ -960,7 +960,8 @@ namespace Antiphon.Nightly
                 JsonNode ack;
                 try
                 {
-                    ack = Request("POST", "/api/agent-tasks/caller-notes/ack", new JsonObject { ["ids"] = ids });
+                    ack = Request("POST", "/api/agent-tasks/caller-notes/ack",
+                        new JsonObject { ["ids"] = ids, ["leaseUntil"] = T(page, "leaseUntil") });
                 }
                 catch (DelegateRefusal refusal)
                 {
@@ -968,9 +969,10 @@ namespace Antiphon.Nightly
                         + " collected again.");
                 }
                 var received = BoardCli.Items(BoardCli.Get(ack, "received")).Count;
-                var handled = BoardCli.Items(BoardCli.Get(ack, "alreadyHandled")).Count;
-                Out.WriteLine("Marked " + Number(received) + " note(s) received." + (handled > 0
-                    ? " " + Number(handled) + " had already been typed into your terminal or canceled meanwhile and was left as it was." : ""));
+                var notTaken = BoardCli.Items(BoardCli.Get(ack, "notTaken")).Count;
+                Out.WriteLine("Marked " + Number(received) + " note(s) received." + (notTaken > 0
+                    ? " " + Number(notTaken) + " was not taken (typed meanwhile, canceled, or collected again after its lease ran out)"
+                        + " and stays with the queue." : ""));
                 if (remaining > 0) Out.WriteLine(Number(remaining) + " more pending: run scripts/antiphon delegate inbox again.");
                 return 0;
             }

@@ -92,6 +92,9 @@ internal static class CompletionNoteStamp
     /// CARD-2719: the caller collected these notes itself (nothing typed). A note whose digest is
     /// its task's settled report is the parent reading that report, so it writes the same receipt
     /// as an authenticated parent status read (<c>StampPolledReportAsync</c>): no prompt sequence.
+    /// Like the typed path, a note older than the settlement is never its report. The typed path's
+    /// <see cref="IsCallerCompletionNote"/> is not reused: a CARD-0544 completion obligation's row
+    /// carries its notification id, and the typed path confirms those through the notification scan.
     /// </summary>
     public static async Task RecordCollectedAsync(AppDbContext db, IEnumerable<SessionQueuedMessage> messages,
         DateTime now, CancellationToken ct)
@@ -101,7 +104,8 @@ internal static class CompletionNoteStamp
             if (message.Origin != QueuedMessageOrigin.Delegation || message.SourceTaskId is not Guid taskId
                 || message.ContentDigest is not { } digest) continue;
             var task = await db.AgentTasks.AsNoTracking()
-                .Where(t => t.Id == taskId && t.ParentSessionId == message.AgentSessionId && t.CompletedAt != null)
+                .Where(t => t.Id == taskId && t.ParentSessionId == message.AgentSessionId && t.CompletedAt != null
+                    && t.CompletedAt <= message.CreatedAt)
                 .Select(t => new { t.Result, t.CompletedAt }).SingleOrDefaultAsync(ct);
             if (task?.Result is null || DelegationNoteDigest.Compute(task.Result) != digest) continue;
             await db.AgentTasks.Where(t => t.Id == taskId && t.CompletedAt == task.CompletedAt && t.Result == task.Result)

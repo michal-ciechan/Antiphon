@@ -1226,13 +1226,18 @@ missing session is 404. Use it to fetch withheld notices without sending input.
 A live session collects its OWN held notes with `scripts/antiphon delegate inbox
 [--limit N]` (CARD-2719). It calls `POST /api/agent-tasks/caller-notes/collect`
 with `{"limit":n}` (default 10, at most 50) and then `POST
-/api/agent-tasks/caller-notes/ack` with the printed `{"ids":[...]}`. Both take
+/api/agent-tasks/caller-notes/ack` with the printed `{"ids":[...],"leaseUntil":...}`
+(the page's own `leaseUntil`, at most 50 ids). Both take
 the session from the caller's `X-Antiphon-Task-Token`; there is no session
 parameter, and a capability token is 403. Collect returns the oldest never-typed
-completion, check, system and scheduled notes, counts the other pending notes in
+completion, check and system notes, counts the other pending notes in
 `remaining`, and leases the page for two minutes through `HoldUntil`, which
-the flush already skips. Ack marks only notes still pending and untyped as Sent
-(nothing is typed) and returns the rest as `alreadyHandled`. An unacknowledged
+the flush already skips. Human turns (operator, channel, mention, scheduled),
+supervision input and runtime-owned rows, including deferred original work, are
+never collected. Ack applies the same test and takes only rows still carrying
+that page's lease stamp, marking them Sent (nothing is typed); a lease that ran
+out while the caller read is still taken if nothing touched the row. Everything
+else comes back as `notTaken` and stays with the queue. An unacknowledged
 page is pending again after its lease. A collected completion report writes the
 same parent-read receipt as `delegate status`. `delegate create` prints when
 notes to the caller's session are withheld (`callerNotesWithheld` on the

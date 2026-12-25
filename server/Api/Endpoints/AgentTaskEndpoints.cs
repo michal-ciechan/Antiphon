@@ -78,9 +78,11 @@ public static class AgentTaskEndpoints
         {
             var session = await CallerSessionAsync(http, service, ct);
             var ids = request.Ids ?? [];
-            if (ids.Count == 0 || ids.Count > SessionMessageQueueService.PendingNotePageMax)
-                throw new ValidationException("ids", $"Pass 1 to {SessionMessageQueueService.PendingNotePageMax} collected note ids.");
-            return Results.Ok(await queue.AcknowledgeCallerNotesAsync(session, ids, request.LeaseUntil ?? default, ct));
+            if (ids.Count == 0 || ids.Count > SessionMessageQueueService.CallerNotePageMax)
+                throw new ValidationException("ids", $"Pass 1 to {SessionMessageQueueService.CallerNotePageMax} collected note ids.");
+            if (request.LeaseUntil is not DateTime lease)
+                throw new ValidationException("leaseUntil", "Pass the leaseUntil of the collected page these ids came from.");
+            return Results.Ok(await queue.AcknowledgeCallerNotesAsync(session, ids, lease.ToUniversalTime(), ct));
         });
 
         // Exact caller input is private even though ordinary task status is publicly readable.

@@ -52,9 +52,16 @@ public partial interface ISessionMessageQueueStore
 
     /// <summary>
     /// CARD-2719: the session's oldest never-typed, unheld notes that Antiphon wrote (delegation,
-    /// check, system, scheduled), tracked so the caller can lease them. Runtime-owned rows are excluded.
+    /// check, system), tracked so the caller can lease them. Human turns and runtime-owned rows are excluded.
     /// </summary>
     Task<List<SessionQueuedMessage>> ListCollectableNotesAsync(Guid sessionId, DateTime now, int limit, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2719: of <paramref name="ids"/>, the session's rows that still pass the collect test and
+    /// still carry exactly the lease the collected page set, tracked so they can be marked received.
+    /// </summary>
+    Task<List<SessionQueuedMessage>> ListLeasedNotesAsync(
+        Guid sessionId, IReadOnlyList<Guid> ids, DateTime leaseUntil, CancellationToken ct);
 
     /// <summary>
     /// CARD-2719: a collected completion note whose body is the parent's settled report stamps the

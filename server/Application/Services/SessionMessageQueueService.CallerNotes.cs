@@ -16,13 +16,21 @@ namespace Antiphon.Server.Application.Services;
 /// automatic delivery path already skips, so a note being printed cannot also be typed. Nothing
 /// is marked received until Acknowledge, after the caller printed the page. A lease that is never
 /// acknowledged simply expires: the note is Pending again and the flush or the next collect takes
-/// it. Acknowledge marks only rows that are still Pending and never typed; a row the operator sent
-/// meanwhile is reported back and left as the queue wrote it. Send-now ignores holds, as it always
-/// has, so it is the one way a leased note can also be typed.</para>
+/// it.</para>
 ///
-/// <para>Only notes Antiphon wrote are collected (completions, checks, system and scheduled
-/// notes). Chat, mention, operator and supervision input, and runtime-owned rows (remote-control
-/// arms, rules and pin refreshes, resume notes, specialist briefs) keep their typed delivery.</para>
+/// <para>Acknowledge takes a row only if it passes the same collect test (still Pending, never
+/// typed, a collectable kind) and still carries the exact lease stamp of the page the caller
+/// printed. A lease that ran out while the caller was reading is still acknowledged if nothing
+/// touched the row since. Anything else comes back as not taken and stays with the queue: a row
+/// typed meanwhile was delivered; a row another collect re-leased is printed and acknowledged by
+/// that page; a row whose hold was released is typed or collected again. Each path delivers the
+/// note at least once, so nothing is lost; the worst case is a duplicate. Send-now ignores holds,
+/// as it always has, so it is the one way a leased note can also be typed.</para>
+///
+/// <para>Only notes Antiphon wrote for the caller are collected (completions, checks, system
+/// notes). Human turns (operator, channel, mention and scheduled prompts), supervision input and
+/// runtime-owned rows (remote-control arms, keyed runtime actions, rules and pin refreshes,
+/// specialist briefs, deferred original work) keep their typed delivery.</para>
 /// </summary>
 public sealed partial class SessionMessageQueueService
 {
@@ -59,7 +67,9 @@ public sealed partial class SessionMessageQueueService
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             var now = UtcNow();
+            // Whole milliseconds, so the stamp the caller echoes back compares equal after the round trip.
             var leaseUntil = now + CallerNoteLease;
+            leaseUntil = leaseUntil.AddTicks(-(leaseUntil.Ticks % TimeSpan.TicksPerMillisecond));
             var page = new List<CallerNoteDto>();
             var bytes = 0L;
             foreach (var row in await store.ListCollectableNotesAsync(sessionId, now, limit, ct))
@@ -83,7 +93,10 @@ public sealed partial class SessionMessageQueueService
         }
     }
 
-    /// <summary>Mark printed notes received. Completion notes stamp the parent-read receipt.</summary>
+    /// <summary>
+    /// Mark printed notes received: only rows the page with this <paramref name="leaseUntil"/> handed
+    /// out that still pass the collect test. Completion notes stamp the parent-read receipt.
+    /// </summary>
     public async Task<CallerNoteAckDto> AcknowledgeCallerNotesAsync(
         Guid sessionId, IReadOnlyList<Guid> ids, DateTime leaseUntil, CancellationToken ct)
     {
@@ -96,9 +109,7 @@ public sealed partial class SessionMessageQueueService
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             var now = UtcNow();
-            var rows = await store.ListTrackedMessagesAsync(sessionId, distinct, ct);
-            var marked = rows.Where(m => m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts == 0
-                && m.LastDeliveryStartedAt == null).ToList();
+            var marked = await store.ListLeasedNotesAsync(sessionId, distinct, leaseUntil, ct);
             foreach (var row in marked)
             {
                 row.Status = QueuedMessageStatus.Sent;

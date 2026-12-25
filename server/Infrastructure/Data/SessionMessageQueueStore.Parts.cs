@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -79,21 +80,35 @@ public sealed partial class SessionMessageQueueStore
                 m.LastWithholdReason))
             .ToListAsync(ct);
 
+    // CARD-2719: the one test collect and acknowledge share. A never-typed Pending note Antiphon wrote
+    // for the caller (completion, check or system note). Human turns (operator, channel, mention,
+    // scheduled), supervision and runtime-owned rows (arms, keyed actions, rules and pin refreshes,
+    // specialist briefs, deferred original work) keep their typed delivery.
+    private static readonly Expression<Func<SessionQueuedMessage, bool>> CollectableNote = m =>
+        m.Status == QueuedMessageStatus.Pending
+        && m.DeliveryAttempts == 0
+        && m.LastDeliveryStartedAt == null
+        && (m.Origin == QueuedMessageOrigin.Delegation || m.Origin == QueuedMessageOrigin.Check
+            || m.Origin == QueuedMessageOrigin.System)
+        && m.MaintenanceKind == RemoteControlMaintenanceKind.None
+        && m.RuntimeActionKey == null && m.RulesRefreshKey == null && m.PinRefreshKey == null
+        && m.ExecutionTaskId == null && m.SpecialistInputPolicyJson == null
+        && m.DeferredFromRunAttemptId == null;
+
     public Task<List<SessionQueuedMessage>> ListCollectableNotesAsync(
         Guid sessionId, DateTime now, int limit, CancellationToken ct) =>
         db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Status == QueuedMessageStatus.Pending
-                && m.DeliveryAttempts == 0
-                && m.LastDeliveryStartedAt == null
-                && (m.HoldUntil == null || m.HoldUntil <= now)
-                && (m.Origin == QueuedMessageOrigin.Delegation || m.Origin == QueuedMessageOrigin.Check
-                    || m.Origin == QueuedMessageOrigin.System || m.Origin == QueuedMessageOrigin.Scheduled)
-                && m.MaintenanceKind == RemoteControlMaintenanceKind.None
-                && m.RuntimeActionKey == null && m.RulesRefreshKey == null && m.PinRefreshKey == null
-                && m.ExecutionTaskId == null && m.SpecialistInputPolicyJson == null)
+            .Where(m => m.AgentSessionId == sessionId && (m.HoldUntil == null || m.HoldUntil <= now))
+            .Where(CollectableNote)
             .OrderBy(m => m.Sequence)
             .Take(limit)
+            .ToListAsync(ct);
+
+    public Task<List<SessionQueuedMessage>> ListLeasedNotesAsync(
+        Guid sessionId, IReadOnlyList<Guid> ids, DateTime leaseUntil, CancellationToken ct) =>
+        db.SessionQueuedMessages
+            .Where(m => m.AgentSessionId == sessionId && ids.Contains(m.Id) && m.HoldUntil == leaseUntil)
+            .Where(CollectableNote)
             .ToListAsync(ct);
 
     public Task RecordCollectedReportReceiptsAsync(
