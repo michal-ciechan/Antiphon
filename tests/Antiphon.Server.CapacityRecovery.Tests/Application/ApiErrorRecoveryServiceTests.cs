@@ -1108,6 +1108,8 @@ public class ApiErrorRecoveryServiceTests
             .ShouldHaveSingleItem();
         incident.Severity.ShouldBe(AlertSeverity.Critical);
         incident.SessionId.ShouldBe(h.SessionId);
+        incident.Message.ShouldContain("never more than 3h apart");
+        incident.Message.ShouldContain("the next prompt whose turn dies starts a new 24h count");
     }
 
     [Test]
