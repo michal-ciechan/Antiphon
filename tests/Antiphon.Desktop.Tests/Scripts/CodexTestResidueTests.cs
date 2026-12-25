@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Nightly;
 using Antiphon.Tests.Application;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -16,6 +17,7 @@ namespace Antiphon.Tests.Scripts;
 /// nothing reads this machine's ~/.codex.
 /// </summary>
 [Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public sealed class CodexTestResidueTests
 {
     private const string NowPin = "2026-08-26T14:00:00Z";

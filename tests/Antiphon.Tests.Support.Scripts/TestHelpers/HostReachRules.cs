@@ -15,11 +15,18 @@ internal static class HostReachRules
     // The other production platforms end in Os (AppHostOs, DevStackOs, RunnerRestartOs, QualificationOs, OperatorToolOs, ...).
     private static readonly HashSet<string> DoorTypes = new(StringComparer.Ordinal)
     {
-        "AppHostTasks", "BuildSlotPlatform", "CustodyLauncher", "LiveLanePlainLauncher", "NightlyHostProbe", "NightlyNativeGit",
+        "AppHostHttp", "AppHostTasks", "BuildSlotPlatform", "CustodyLauncher", "LiveLanePlainLauncher", "NightlyHostProbe", "NightlyNativeGit",
         "NightlyProcessTable", "OwnedLauncher", "RunnerProcesses", "ScheduledTaskRegistry", "WatchedLauncher",
     };
 
     private static readonly HashSet<string> Factories = new(StringComparer.Ordinal) { "CancellableHttpTransport", "HttpTransport", "Production" };
+
+    // The production value of a seam, where it is a method of the command's own class.
+    private static readonly HashSet<string> DoorMethods = new(StringComparer.Ordinal)
+    {
+        "AmServiceDeploy.Http", "DaemonSupervisor.StartService", "HostLoad.Transport", "PgQps.Psql", "PhoneHomeRunnerStart.RunProcess",
+        "StatusSnapshot.ReadGit", "ToolchainFloor.VersionText",
+    };
 
     /// <summary>"TestClass: Door" for each top-level type of the assembly whose code, nested types included, names a door.</summary>
     internal static SortedSet<string> Doors(Assembly assembly)
@@ -43,16 +50,23 @@ internal static class HostReachRules
         return found;
     }
 
-    /// <summary>The door types that Antiphon.Nightly no longer has, so a rename cannot switch the rule off.</summary>
-    internal static IEnumerable<string> MissingDoorTypes() =>
-        DoorTypes.Except(System.Reflection.Assembly.Load(Commands).GetTypes().Select(type => type.Name), StringComparer.Ordinal);
+    /// <summary>The listed doors that Antiphon.Nightly no longer has, so a rename cannot switch the rule off.</summary>
+    internal static string[] MissingDoors()
+    {
+        var types = System.Reflection.Assembly.Load(Commands).GetTypes();
+        return
+        [
+            .. DoorTypes.Except(types.Select(type => type.Name), StringComparer.Ordinal),
+            .. DoorMethods.Where(door => !types.Any(type => type.GetMethods().Any(method => type.Name + "." + method.Name == door))),
+        ];
+    }
 
     private static string? Door(MemberInfo member)
     {
         var owner = member as Type ?? member.DeclaringType;
         if (owner is null || owner.Assembly.GetName().Name != Commands)
             return null;
-        if (member is MethodInfo method && Factories.Contains(method.Name))
+        if (member is MethodInfo method && (Factories.Contains(method.Name) || DoorMethods.Contains(owner.Name + "." + method.Name)))
             return owner.Name + "." + method.Name;
         return DoorTypes.Contains(owner.Name) || owner.Name.EndsWith("Os", StringComparison.Ordinal) ? owner.Name : null;
     }

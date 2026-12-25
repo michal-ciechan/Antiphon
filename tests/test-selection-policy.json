@@ -549,6 +549,16 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Desktop\\.Tests/.*$",
+      "sets": [
+        "desktop.commands",
+        "tests.assembly-census"
+      ],
+      "full": false,
+      "id": "P-DESKTOP"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.ServerStack\\.Tests/.*$",
       "sets": [
         "server.stack",
@@ -5175,6 +5185,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ax selects the desktop command tests on edits of their project. Edits of Antiphon.Nightly and the scripts stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "desktop.commands",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5879,7 +5917,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "cd89a20fe83ccb88b8112068ea5f5204dd567215851c2dd333afa5dcf627cb39",
+  "catalogHash": "c97bb65821de7d60528227da3a24286ffd1d9a053adf9145b0e9e28f7769f84b",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

@@ -78,6 +78,7 @@
       "server-dispatch-concurrency",
       "server-card-files",
       "server-expectations",
+      "desktop",
       "server-stack"
     ]
   },

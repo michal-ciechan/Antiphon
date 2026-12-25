@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "28fedc092c5e70e5ff932d6c836c918695ca50277a7e598fa78570715e563128",
+  "policyHash": "8a901c54259bcb11044e030ce0f866142a71c7a9b5948c22691d7f95006fa147",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -74,6 +74,7 @@
     "server-dispatch-concurrency",
     "server-card-files",
     "server-expectations",
+    "desktop",
     "server-stack"
   ],
   "profiles": {
@@ -151,6 +152,7 @@
         "server-dispatch-concurrency",
         "server-card-files",
         "server-expectations",
+        "desktop",
         "server-stack"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
@@ -233,6 +235,7 @@
         "server-dispatch-concurrency",
         "server-card-files",
         "server-expectations",
+        "desktop",
         "server-stack"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
@@ -2364,6 +2367,7 @@
     "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
     "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
     "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj",
+    "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj",
     "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj"
   ],
   "suites": {
@@ -2919,6 +2923,13 @@
       "name": "Antiphon.Server.Expectations.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Expectations.Tests",
+      "mode": "unattended"
+    },
+    "desktop": {
+      "project": "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj",
+      "name": "Antiphon.Desktop.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Desktop.Tests",
       "mode": "unattended"
     },
     "server-stack": {
@@ -3514,12 +3525,18 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj",
+      "reason": "Smaller builds step 5ax gives the tests of the desktop commands (AppHost, dev stack, deploys, runner restart, slot root) their own nightly and rc suite. The project has no server reference."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj",
       "reason": "Smaller builds step 5aw gives the Docker, compose and shell script tests of the server2 stack their own nightly and rc suite. The project has no server reference."
     }
   ],
   "selectionCatalog": {
-    "hash": "cd89a20fe83ccb88b8112068ea5f5204dd567215851c2dd333afa5dcf627cb39",
+    "hash": "c97bb65821de7d60528227da3a24286ffd1d9a053adf9145b0e9e28f7769f84b",
     "path": "tests/test-selection-policy.json"
   }
 }

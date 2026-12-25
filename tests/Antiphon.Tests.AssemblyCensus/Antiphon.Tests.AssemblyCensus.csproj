@@ -34,6 +34,7 @@
     <ProjectReference Include="../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />

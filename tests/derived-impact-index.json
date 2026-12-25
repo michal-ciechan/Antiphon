@@ -12,6 +12,7 @@
     "tests/Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj",
     "tests/Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj",
     "tests/Antiphon.CustodyTestChild/Antiphon.CustodyTestChild.csproj",
+    "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj",
     "tests/Antiphon.DockerStack.Fixture/Antiphon.DockerStack.Fixture.csproj",
     "tests/Antiphon.E2E/Antiphon.E2E.csproj",
     "tests/Antiphon.FakeCodex/Antiphon.FakeCodex.csproj",
@@ -919,7 +920,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 454,
+      "classes": 455,
       "reason": "allowlist"
     },
     {
@@ -31290,6 +31291,7 @@
       "path": "scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj",
       "classes": [
         "CliLauncherTests",
+        "DesktopIsolationTests",
         "LiveLaneProjectIsolationTests",
         "ServerStackProjectDependencyTests"
       ]
@@ -41318,7 +41320,8 @@
     {
       "path": "server/Application/Services/AppHostWatchdogStateDocument.cs",
       "classes": [
-        "AppHostWatchdogStateAttentionServiceTests"
+        "AppHostWatchdogStateAttentionServiceTests",
+        "AppHostWatchdogStateDocumentContractTests"
       ]
     },
     {
@@ -62414,6 +62417,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj",
+      "classes": [
+        "DesktopIsolationTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.DockerStack.Fixture/DeliveryCaseIdentity.cs",
       "classes": [
         "DockerDeliveryObservationTests"
@@ -65427,6 +65437,7 @@
         "AppHostCommonTests",
         "AppHostRestartTaskHandoffTests",
         "AppHostRestartTests",
+        "AppHostWatchdogStateDocumentContractTests",
         "AppHostWatchdogStateObserverScriptTests",
         "AppHostWatchdogTests",
         "AppHostWorktreeGuardTests",
@@ -65862,6 +65873,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/HostReachRules.cs",
+      "classes": [
+        "DesktopIsolationTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/RemoteScriptContractSupport.cs",
       "classes": [
         "DockerStackContractTests"
@@ -65870,6 +65887,7 @@
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/ScriptModelLaneRules.cs",
       "classes": [
+        "DesktopIsolationTests",
         "ProcessSpawnLimitTests",
         "ServerStackScriptLaneTests"
       ]
@@ -65877,6 +65895,7 @@
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/ServerFreeProjectRules.cs",
       "classes": [
+        "DesktopIsolationTests",
         "ServerStackProjectDependencyTests"
       ]
     },

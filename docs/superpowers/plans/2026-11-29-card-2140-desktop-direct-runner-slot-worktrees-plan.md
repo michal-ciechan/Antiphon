@@ -245,7 +245,7 @@ Use the present test classes above so the plan selects declared classes at the d
 | CP-8 | S1-S3 | `tests/Antiphon.SessionRunner.Tests -> bin-c2140-native-locks/` | windows-native-holder | `/*/*/C0824WindowsSlotHolderTests/Rm_lock_defers_release` | R-4 | one native method, 0 failed/skipped | 1 | 5 | 7 | true |
 | CP-9 | S1-S3 | CP-8 | windows-native-longpaths | `/*/*/C0824WindowsSlotLongPathTests/Slot_checkout_passes_longpaths` | R-4 | exact method, 0 failed/skipped | 1 | 1 | 2 | true |
 | CP-10 | S1-S3 | CP-8 | windows-disk-guard | `/*/*/C0824WorkspaceSlotOverflowTests/C0824_DiskBudgetRefuses` | R-4 | all parameter results, 0 failed/skipped | 2 | 1 | 2 | true |
-| CP-11 | S4 | CP-85 | linux-provision | `/*/*/DesktopSlotProvisionTests/(C2140_*)` | V-5a V-5b V-5c R-5 | the three S4 settings and provision methods, 0 failed/skipped | 3 | 9 | | true |
+| CP-11 | S4 | `tests/Antiphon.Desktop.Tests -> bin-c2140-s4-desktop/` | linux-provision | `/*/*/DesktopSlotProvisionTests/(C2140_*)` | V-5a V-5b V-5c R-5 | the three S4 settings and provision methods, 0 failed/skipped | 3 | 9 | | true |
 
 `PhoneHomeRollingRunnerTests` (impacted row `dispatcher-ref-only-composition`, 33 tests) is unbounded on loaded server2 (with the remote and VRHP classes it overran 90 minutes) and the S3b-1 dispatcher change is a six-line hold that does not touch rolling runners, so it stays with the nightly and rc Unit lane, named here rather than run per task.
 

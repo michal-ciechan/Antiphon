@@ -4904,10 +4904,13 @@
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-62; 10 nodes; 64 serial test-seconds; completed 10 of 10 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-418332-bc181748b6d245ee8f76dfdfd8e298ce.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Infrastructure.AmServiceDeployReadinessTests": {
-      "nodes": 6,
-      "seconds": 87,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-66; 6 nodes; 87 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-406644-363ed2afe1074c19bb640a9ad7aef9f5.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 1 failed tests in this run can end early."
+      "nodes": 7,
+      "seconds": 72.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 7 nodes; 72.3 serial test-seconds; completed 7 of 7; not a p95."
     },
     "Antiphon.Tests.Infrastructure.CodexRootExecContractTests": {
       "nodes": 4,
@@ -5250,11 +5253,59 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-1; 1 nodes; 20 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-278876-9e19f7b610c644d590507b2c79ebd7eb.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Scripts.AgentContextCheckTests": {
+      "nodes": 5,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 5 nodes; 0.0 serial test-seconds; completed 5 of 5; not a p95."
+    },
+    "Antiphon.Tests.Scripts.AntiphonLogsTests": {
+      "nodes": 10,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 10 nodes; 0.0 serial test-seconds; completed 10 of 10; not a p95."
+    },
     "Antiphon.Tests.Scripts.AppHostWatchdogStateObserverScriptTests": {
-      "nodes": 6,
-      "seconds": 30,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-76; 6 nodes; 30 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269752-599fe5d8b63c4d4e90e4984d1016150e.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "nodes": 7,
+      "seconds": 0.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 7 nodes; 0.3 serial test-seconds; completed 7 of 7; not a p95."
+    },
+    "Antiphon.Tests.Scripts.AppHostWatchdogTests": {
+      "nodes": 18,
+      "seconds": 0.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 18 nodes; 0.6 serial test-seconds; completed 18 of 18; not a p95."
+    },
+    "Antiphon.Tests.Scripts.AppHostWorktreeGuardTests": {
+      "nodes": 4,
+      "seconds": 9.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 4 nodes; 9.9 serial test-seconds; completed 4 of 4; not a p95."
+    },
+    "Antiphon.Tests.Scripts.AutostartInstallTests": {
+      "nodes": 14,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 14 nodes; 0.0 serial test-seconds; completed 14 of 14; not a p95."
     },
     "Antiphon.Tests.Scripts.BuildSlotScriptTests": {
       "nodes": 19,
@@ -5396,6 +5447,24 @@
       "measuredRunId": "split-batch2-serverstack",
       "source": "measured serial test-seconds; run split-batch2-serverstack; Antiphon.ServerStack.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 6 nodes; 0.4 serial test-seconds; completed 6 of 6; not a p95."
     },
+    "Antiphon.Tests.Scripts.ClientChecksTests": {
+      "nodes": 19,
+      "seconds": 0.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 19 nodes; 0.2 serial test-seconds; completed 19 of 19; not a p95."
+    },
+    "Antiphon.Tests.Scripts.ClientModeTests": {
+      "nodes": 9,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 9 nodes; 0.0 serial test-seconds; completed 9 of 9; not a p95."
+    },
     "Antiphon.Tests.Scripts.CommitOnSettleScriptTests": {
       "nodes": 11,
       "seconds": 9,
@@ -5408,11 +5477,101 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-75; 17 nodes; 24 serial test-seconds; completed 17 of 17 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-158004-b25f992a12e74c24bb1f4c7be0a67a47.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Scripts.DaemonBuildCheckTests": {
+      "nodes": 5,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 5 nodes; 0.0 serial test-seconds; completed 5 of 5; not a p95."
+    },
     "Antiphon.Tests.Scripts.DelegateScriptBindDiagnosisTests": {
       "nodes": 6,
       "seconds": 13,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-76; 6 nodes; 13 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269752-599fe5d8b63c4d4e90e4984d1016150e.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Scripts.DeployAmServiceTests": {
+      "nodes": 71,
+      "seconds": 0.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 71 nodes; 0.8 serial test-seconds; completed 71 of 71; not a p95."
+    },
+    "Antiphon.Tests.Scripts.DeployLocalTests": {
+      "nodes": 29,
+      "seconds": 0.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 29 nodes; 0.4 serial test-seconds; completed 29 of 29; not a p95."
+    },
+    "Antiphon.Tests.Scripts.DesktopIsolationTests": {
+      "nodes": 4,
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 4 nodes; 0.5 serial test-seconds; completed 4 of 4; not a p95."
+    },
+    "Antiphon.Tests.Scripts.DesktopSlotProvisionGitTests": {
+      "nodes": 2,
+      "seconds": 5.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 2 nodes; 5.7 serial test-seconds; completed 2 of 2; not a p95."
+    },
+    "Antiphon.Tests.Scripts.DesktopSlotProvisionTests": {
+      "nodes": 49,
+      "seconds": 0.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 49 nodes; 0.3 serial test-seconds; completed 49 of 49; not a p95."
+    },
+    "Antiphon.Tests.Scripts.DesktopWinAclOsTests": {
+      "nodes": 1,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 1 nodes; 0.0 serial test-seconds; completed 1 of 1; not a p95."
+    },
+    "Antiphon.Tests.Scripts.DesktopWinPhase1SecretsTests": {
+      "nodes": 37,
+      "seconds": 0.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 37 nodes; 0.9 serial test-seconds; completed 37 of 37; not a p95."
+    },
+    "Antiphon.Tests.Scripts.DevAspireTests": {
+      "nodes": 20,
+      "seconds": 0.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 20 nodes; 0.3 serial test-seconds; completed 20 of 20; not a p95."
+    },
+    "Antiphon.Tests.Scripts.DevRestartTests": {
+      "nodes": 11,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 11 nodes; 0.1 serial test-seconds; completed 11 of 11; not a p95."
     },
     "Antiphon.Tests.Scripts.DispatchConcurrencyScriptTests": {
       "nodes": 6,
@@ -5485,6 +5644,15 @@
       "seconds": 140,
       "basis": "observed-bound",
       "source": "CARD-1577: Windows run a779085c09ec4397a4b49941fd3cad07 at a97194ee7a4adf215454fd82c453ba46362596ee; completed-case sum 75.9 s from investigation e60e2f11 embedded on CARD-1577; ceiling(sum x 1.75 / 10) x 10 seconds. Denominator: committed c1410-antiphon-listing.txt class count (not a fresh Windows census). Single watchdog-truncated run, overlapping case durations, not standalone class wall time or p95; provisional until a release-owned complete Windows qualification. docs/superpowers/plans/2026-10-24-card-1577-group-71-costs.md"
+    },
+    "Antiphon.Tests.Scripts.HangfireDashboardCommandTests": {
+      "nodes": 7,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 7 nodes; 0.0 serial test-seconds; completed 7 of 7; not a p95."
     },
     "Antiphon.Tests.Scripts.HerdrPaneScriptTests": {
       "nodes": 10,
@@ -5560,6 +5728,42 @@
       "seconds": 45,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-73; 38 nodes; 45 serial test-seconds; completed 38 of 38 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-116952-128bbc5483804e68a40a2b0c72b326c6.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Scripts.OperatorStatusTests": {
+      "nodes": 14,
+      "seconds": 1.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 14 nodes; 1.9 serial test-seconds; completed 14 of 14; not a p95."
+    },
+    "Antiphon.Tests.Scripts.PgQpsTests": {
+      "nodes": 39,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 39 nodes; 0.1 serial test-seconds; completed 39 of 39; not a p95."
+    },
+    "Antiphon.Tests.Scripts.PhoneHomeRunnerStartTests": {
+      "nodes": 6,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 6 nodes; 0.1 serial test-seconds; completed 6 of 6; not a p95."
+    },
+    "Antiphon.Tests.Scripts.PostgresJitWindowTests": {
+      "nodes": 14,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 14 nodes; 0.0 serial test-seconds; completed 14 of 14; not a p95."
     },
     "Antiphon.Tests.Scripts.ProcessSpawnTimeoutPolicyTests": {
       "nodes": 2,
@@ -5740,6 +5944,24 @@
       "basis": "observed-bound",
       "source": "CARD-1577: Windows run a779085c09ec4397a4b49941fd3cad07 at a97194ee7a4adf215454fd82c453ba46362596ee; completed-case sum 223.116 s from investigation e60e2f11 embedded on CARD-1577; ceiling(sum x 1.75 / 10) x 10 seconds. Denominator: recorded Windows class node count. Single watchdog-truncated run, overlapping case durations, not standalone class wall time or p95; provisional until a release-owned complete Windows qualification. docs/superpowers/plans/2026-10-24-card-1577-group-71-costs.md"
     },
+    "Antiphon.Tests.Scripts.RunnerRestartHealthTests": {
+      "nodes": 61,
+      "seconds": 0.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 61 nodes; 0.4 serial test-seconds; completed 61 of 61; not a p95."
+    },
+    "Antiphon.Tests.Scripts.RunnerRestartOsTests": {
+      "nodes": 24,
+      "seconds": 3.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 24 nodes; 3.2 serial test-seconds; completed 24 of 24; not a p95."
+    },
     "Antiphon.Tests.Scripts.ScriptHarnessCancellationTests": {
       "nodes": 5,
       "seconds": 48,
@@ -5796,9 +6018,12 @@
     },
     "Antiphon.Tests.Scripts.TestClientFilterTests": {
       "nodes": 1,
-      "seconds": 54,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-78; 1 nodes; 54 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-327940-2ac84d07012b4cec80c840462eacb7fb.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 1 nodes; 0.0 serial test-seconds; completed 1 of 1; not a p95."
     },
     "Antiphon.Tests.Scripts.TestSelectionCatalogTests": {
       "nodes": 3,
@@ -5868,6 +6093,15 @@
       "seconds": 33,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-77; 5 nodes; 33 serial test-seconds; completed 5 of 5 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-331368-f65315e35f6948df81e2eeccd9772135.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 2 failed tests in this run can end early."
+    },
+    "Antiphon.Tests.Scripts.ZombieAgentReaperTests": {
+      "nodes": 12,
+      "seconds": 0.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch2-desktop",
+      "source": "measured serial test-seconds; run split-batch2-desktop; Antiphon.Desktop.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 12 nodes; 0.2 serial test-seconds; completed 12 of 12; not a p95."
     },
     "Antiphon.Tests.TestHelpers.C1514HostLoadScenarioTests": {
       "nodes": 2,

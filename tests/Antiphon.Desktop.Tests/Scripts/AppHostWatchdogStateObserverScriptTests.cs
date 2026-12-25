@@ -17,6 +17,7 @@ namespace Antiphon.Tests.Scripts;
 /// Task Scheduler itself (AppHostTasks: a missing name, and a throwaway task created from XML with schtasks.exe, read,
 /// disabled and enabled, then deleted; never run). Detection only: nothing touches the live AppHost watchdog. The installer's
 /// observer selection row is AutostartInstallTests' since the installer became the install-autostart command (unit 36).
+/// AppHostWatchdogStateDocumentContractTests in Antiphon.Tests checks that the server reads the document this command writes.
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
@@ -62,8 +63,6 @@ public sealed class AppHostWatchdogStateObserverScriptTests
         b.GetProperty("observedAtUtc").GetString().ShouldNotBe(a.GetProperty("observedAtUtc").GetString());
         world.Out.ToString().ShouldContain("[watchdog-state] [INFO] state=Missing healthy=False maintenance=False episode=" + episode);
         File.ReadAllText(world.LogPath("apphost-watchdog-state-observer.log")).ShouldContain("state=Missing");
-        Antiphon.Server.Application.Services.AppHostWatchdogStateDocument.TryParse(File.ReadAllText(world.LogPath("apphost-watchdog-state.json")), out var document).ShouldBeTrue();
-        document!.IsUnhealthy.ShouldBeTrue();
     }
 
     [Test]
