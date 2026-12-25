@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A read-through cache for System.IO.Abstractions: whole-file text reads are kept in memory and served again while
+    the file is provably unchanged, and many files can be read at once ahead of use. Kept free of Antiphon
+    dependencies so it can be published on its own.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PackageId>Antiphon.IO.ReadThrough</PackageId>
+    <Description>Read-through IFileSystem decorator: whole-file text reads served from memory while the file is unchanged, with parallel read-ahead on dedicated threads.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.IO.Abstractions" Version="22.1.0" />
+  </ItemGroup>
+</Project>

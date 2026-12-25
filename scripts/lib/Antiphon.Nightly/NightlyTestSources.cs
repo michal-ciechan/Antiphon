@@ -1,12 +1,13 @@
 // Test-source reads for the expected-skip scans (NightlyExpectedSkips), and the source-gap check itself
 // (Get-NightlyExpectedSkipSourceGaps when it was PowerShell).
 //
-// ReadText is File.ReadAllText with a process-wide cache. A cached text is reused only while the file keeps the
-// length and last-write time it had when read, and a text is cached only when that write time was already more
-// than RacySeconds old at read time (git's racy-clean rule): any later rewrite stamps a newer time, so an edit
-// that keeps the length cannot be missed. A nightly run scans the same tree several times (each in-process
-// invocation of nightly-tests.ps1, and the source-gap, reason-gap and class-map walks of each); only the first
-// read of each file pays for the I/O.
+// ReadText is File.ReadAllText through ReadThroughFileSystem.Shared (src/Antiphon.IO.ReadThrough), the process's one
+// read-through cache, which every other reader in the process (the gate scan, the C# index, the test hosts' checkout
+// reads) shares. A kept text is reused only while the file keeps the length and last-write time it had when read, and
+// a text is kept only when that write time was already more than 3 s (RacySeconds) old at read time (git's
+// racy-clean rule): any later rewrite stamps a newer time, so an edit that keeps the length cannot be missed. A nightly
+// run scans the same tree several times (each in-process invocation of nightly-tests.ps1, and the source-gap,
+// reason-gap and class-map walks of each); only the first read of each file pays for the I/O.
 //
 // The source-gap check reads only the files git grep (scripts/lib/SourceGrep.cs) finds a roster class name in, 16 at a
 // time, instead of walking all of tests/ (about 4,400 files) until every name is found: a name no file holds (a stale
@@ -17,6 +18,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection.Metadata;
+using Antiphon.IO.ReadThrough;
 using Antiphon.SourceSearch;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -25,46 +27,12 @@ namespace Antiphon.Nightly
 {
     public static class NightlyTestSources
     {
+        // The racy-clean window, the same as ReadThroughOptions.SettleTime's default (the assembly digest cache in
+        // NightlyCore uses it too).
         public const double RacySeconds = 3;
 
-        private sealed class Entry
-        {
-            public long Length;
-            public long WriteTicks;
-            public string Text;
-        }
-
-        private static readonly object Gate = new object();
-        private static readonly Dictionary<string, Entry> Texts = new Dictionary<string, Entry>(StringComparer.Ordinal);
-
         /// <summary>File.ReadAllText(path), reusing an earlier read while the file is provably unchanged.</summary>
-        public static string ReadText(string path)
-        {
-            var before = new FileInfo(path);
-            if (!before.Exists) return File.ReadAllText(path);
-            var length = before.Length;
-            var ticks = before.LastWriteTimeUtc.Ticks;
-            lock (Gate)
-            {
-                if (Texts.TryGetValue(path, out var hit) && hit.Length == length && hit.WriteTicks == ticks) return hit.Text;
-            }
-            var text = File.ReadAllText(path);
-            var after = new FileInfo(path);
-            var settled = after.Exists && after.Length == length && after.LastWriteTimeUtc.Ticks == ticks
-                && (DateTime.UtcNow - after.LastWriteTimeUtc).TotalSeconds > RacySeconds;
-            lock (Gate)
-            {
-                if (settled) Texts[path] = new Entry { Length = length, WriteTicks = ticks, Text = text };
-                else Texts.Remove(path);
-            }
-            return text;
-        }
-
-        /// <summary>Drops every cached text (tests).</summary>
-        public static void Clear()
-        {
-            lock (Gate) Texts.Clear();
-        }
+        public static string ReadText(string path) => ReadThroughFileSystem.Shared.File.ReadAllText(path);
 
         /// <summary>
         /// Roster identities with no matching qualified [Test] method in the test source tree.
@@ -86,7 +54,7 @@ namespace Antiphon.Nightly
                 classNames.Add(identity.Substring(classStart, (arity < 0 ? methodDot : arity) - classStart));
             }
             var files = SourceGrep.FilesContaining("git", testsRoot, SourceGrep.CSharpFiles, classNames);
-            var texts = SourceGrep.ReadAll(files, ReadText);
+            var texts = ReadThroughFileSystem.Shared.ReadAll(files);
             foreach (var text in texts)
             {
                 if (missing.Count == 0) break;

@@ -164,6 +164,25 @@ internal sealed class TranscriptCandidateProbe
         _checkedPromptsVersion = _promptsVersion;
     }
 
+    /// <summary>
+    /// CARD-2738: gives back what was read of a file whose cwd is not ours. The rejected probe is
+    /// kept so the file is not read again, and there is one per transcript on the machine: its
+    /// 64 KB lead and the prompts in it must not stay. A later Refresh would start from the top.
+    /// </summary>
+    public void ReleaseRead()
+    {
+        _offset = 0;
+        _pending.Clear();
+        _pending.TrimExcess();
+        _recentPrompts.Clear();
+        _recentPrompts.TrimExcess();
+        _promptsVersion++;
+        _observedWriteUtc = null;
+    }
+
+    /// <summary>Test seam: bytes this probe holds of what it read, used or not.</summary>
+    internal int HeldBytes => _pending.Capacity + _recentPrompts.ToArray().Sum(p => p.Length * sizeof(char));
+
     private void Reset()
     {
         _offset = 0;
@@ -194,6 +213,8 @@ internal sealed class TranscriptCandidateProbe
 
         if (start > 0)
             _pending.RemoveRange(0, start);
+        // CARD-2738: RemoveRange keeps the capacity of the largest read (up to 1 MiB).
+        _pending.TrimExcess();
     }
 
     private void ConsumeLine(string line)

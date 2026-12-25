@@ -427,6 +427,23 @@ internal sealed class CodexTranscriptTailer : ITranscriptTailer
     /// </summary>
     private async Task<string?> LocateAsync(CancellationToken ct)
     {
+        // CARD-2738: the candidates serve this search only. An exited session keeps its tailer until
+        // its slot is released, so whatever stays here stays for days. A revoked claim comes back
+        // through here and builds them again.
+        try { return await SearchAsync(ct); }
+        finally
+        {
+            _probes.Clear();
+            _probes.TrimExcess();
+        }
+    }
+
+    /// <summary>Test seam: candidate probes held, and the bytes they hold of what they read.</summary>
+    internal (int Probes, long Bytes) HeldCandidates =>
+        (_probes.Count, _probes.Values.ToArray().Sum(p => (long)p.HeldBytes));
+
+    private async Task<string?> SearchAsync(CancellationToken ct)
+    {
         DateTime? refusingSince = null;
         DateTime? emptySince = null;
         DateTime? lastFault = null;
@@ -659,7 +676,11 @@ internal sealed class CodexTranscriptTailer : ITranscriptTailer
         if (probe.Cwd is null && !probe.Refresh(_inputLog, CodexRolloutProbe.LeadScanBytes))
             return null;
         if (!CwdMatches(probe.Cwd))
+        {
+            if (probe.Cwd is not null)
+                probe.ReleaseRead();
             return null;
+        }
 
         return probe.Refresh(_inputLog) && probe.HasRecords ? probe : null;
     }
