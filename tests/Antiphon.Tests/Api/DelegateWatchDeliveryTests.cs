@@ -202,7 +202,7 @@ public sealed class DelegateWatchDeliveryTests
         return (exit, output.ToString(), error.ToString());
     }
 
-    private static async Task<WebApplication> StartApiAsync(C544DeliveryRig rig)
+    internal static async Task<WebApplication> StartApiAsync(C544DeliveryRig rig)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();

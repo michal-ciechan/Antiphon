@@ -85,7 +85,7 @@ public sealed partial class SessionMessageQueueService
 
     /// <summary>Mark printed notes received. Completion notes stamp the parent-read receipt.</summary>
     public async Task<CallerNoteAckDto> AcknowledgeCallerNotesAsync(
-        Guid sessionId, IReadOnlyList<Guid> ids, CancellationToken ct)
+        Guid sessionId, IReadOnlyList<Guid> ids, DateTime leaseUntil, CancellationToken ct)
     {
         var distinct = ids.Distinct().ToList();
         var received = new List<Guid>();

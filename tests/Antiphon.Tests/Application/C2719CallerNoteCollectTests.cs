@@ -6,6 +6,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -24,7 +25,7 @@ namespace Antiphon.Tests.Application;
 public class C2719CallerNoteCollectTests
 {
     [Test]
-    [Timeout(180_000)]
+    [Timeout(60_000)]
     public async Task C2719_AdoptedCallerCollectsHeldNotesWithoutTyping(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -75,13 +76,14 @@ public class C2719CallerNoteCollectTests
                 .SetProperty(m => m.DeliveryAttempts, 1), ct);
 
         // Another session cannot acknowledge this session's notes.
-        var foreign = await harness.Queue.AcknowledgeCallerNotesAsync(Guid.NewGuid(), [third], ct);
+        var foreign = await harness.Queue.AcknowledgeCallerNotesAsync(Guid.NewGuid(), [third], rest.LeaseUntil!.Value, ct);
         foreign.Received.ShouldBeEmpty();
         (await ReloadAsync(harness, third, ct)).Status.ShouldBe(QueuedMessageStatus.Pending);
 
-        var ack = await harness.Queue.AcknowledgeCallerNotesAsync(harness.SessionId, page.Notes.Select(n => n.Id).ToList(), ct);
+        var ack = await harness.Queue.AcknowledgeCallerNotesAsync(harness.SessionId, page.Notes.Select(n => n.Id).ToList(),
+            page.LeaseUntil!.Value, ct);
         ack.Received.ShouldBe([page.Notes[0].Id]);
-        ack.AlreadyHandled.ShouldBe([second]);
+        ack.NotTaken.ShouldBe([second]);
         var received = await ReloadAsync(harness, page.Notes[0].Id, ct);
         received.Status.ShouldBe(QueuedMessageStatus.Sent);
         received.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
@@ -118,6 +120,96 @@ public class C2719CallerNoteCollectTests
 
         harness.Adapter.DialogAdopted = false;
         (await harness.Queue.ReadNotesWithheldAsync(harness.SessionId, ct)).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// Review c5221b07 D-1/D-2. Collect and acknowledge share one test: operator, channel, mention,
+    /// supervision and scheduled turns, runtime-keyed rows and deferred original work are never
+    /// collected and never taken by an acknowledgement. An acknowledgement takes only rows the page's
+    /// own lease handed out: a note held for another reason is not taken. A lease that ran out while
+    /// the caller was reading still takes its untyped, unchanged rows; once another collect has
+    /// re-leased them, only that page takes them.
+    /// </summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2719_only_collectable_notes_the_page_handed_out_are_taken(CancellationToken ct)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        {
+            ConnectionString = schema.ConnectionString,
+            TimeProvider = clock,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Expire a caller-note lease at an exact time."),
+        });
+        harness.Adapter.DialogAdopted = true;
+
+        var excluded = new List<Guid>();
+        foreach (var origin in new[] { QueuedMessageOrigin.Ui, QueuedMessageOrigin.Channel, QueuedMessageOrigin.Mention,
+                     QueuedMessageOrigin.Supervision, QueuedMessageOrigin.Scheduled })
+            excluded.Add(await SeedAsync(harness, origin, origin + " turn", _ => { }, ct));
+        excluded.Add(await SeedAsync(harness, QueuedMessageOrigin.System, "resume note", m => m.RuntimeActionKey = "resume:c2719", ct));
+        excluded.Add(await SeedAsync(harness, QueuedMessageOrigin.System, "deferred original work",
+            m => m.DeferredFromRunAttemptId = Guid.NewGuid(), ct));
+        var heldUntil = harness.Now.AddMinutes(30);
+        var held = await SeedAsync(harness, QueuedMessageOrigin.Delegation, "completion held for distillation",
+            m => m.HoldUntil = heldUntil, ct);
+        var open = await SeedAsync(harness, QueuedMessageOrigin.Check, "check note", _ => { }, ct);
+
+        var page = await harness.Queue.CollectCallerNotesAsync(harness.SessionId, 50, ct);
+        page.Notes.Select(n => n.Id).ShouldBe([open]);
+        var lease = page.LeaseUntil.ShouldNotBeNull();
+
+        var ack = await harness.Queue.AcknowledgeCallerNotesAsync(harness.SessionId, [.. excluded, held, open], lease, ct);
+        ack.Received.ShouldBe([open]);
+        ack.NotTaken.ShouldBe([.. excluded, held]);
+        foreach (var id in excluded)
+            (await ReloadAsync(harness, id, ct)).Status.ShouldBe(QueuedMessageStatus.Pending, "an excluded row keeps its typed delivery");
+        var stillHeld = await ReloadAsync(harness, held, ct);
+        stillHeld.Status.ShouldBe(QueuedMessageStatus.Pending, "a note held for another reason was never handed out");
+        stillHeld.HoldUntil.ShouldBe(heldUntil);
+
+        // The lease runs out while the caller is still reading: the untyped, unchanged rows are still taken.
+        var late = await SeedAsync(harness, QueuedMessageOrigin.System, "late note", _ => { }, ct);
+        var latePage = await harness.Queue.CollectCallerNotesAsync(harness.SessionId, 50, ct);
+        latePage.Notes.Select(n => n.Id).ShouldBe([late]);
+        clock.Advance(SessionMessageQueueService.CallerNoteLease + TimeSpan.FromSeconds(1));
+        (await harness.Queue.AcknowledgeCallerNotesAsync(harness.SessionId, [late], latePage.LeaseUntil!.Value, ct))
+            .Received.ShouldBe([late]);
+
+        // Once another collect re-leased an expired page, only the new page takes its rows; nothing is lost.
+        var again = await SeedAsync(harness, QueuedMessageOrigin.Check, "again note", _ => { }, ct);
+        var first = await harness.Queue.CollectCallerNotesAsync(harness.SessionId, 50, ct);
+        first.Notes.Select(n => n.Id).ShouldBe([again]);
+        clock.Advance(SessionMessageQueueService.CallerNoteLease + TimeSpan.FromSeconds(1));
+        var second = await harness.Queue.CollectCallerNotesAsync(harness.SessionId, 50, ct);
+        second.Notes.Select(n => n.Id).ShouldBe([again]);
+        var stale = await harness.Queue.AcknowledgeCallerNotesAsync(harness.SessionId, [again], first.LeaseUntil!.Value, ct);
+        stale.Received.ShouldBeEmpty();
+        stale.NotTaken.ShouldBe([again]);
+        (await ReloadAsync(harness, again, ct)).Status.ShouldBe(QueuedMessageStatus.Pending);
+        (await harness.Queue.AcknowledgeCallerNotesAsync(harness.SessionId, [again], second.LeaseUntil!.Value, ct))
+            .Received.ShouldBe([again]);
+
+        harness.Adapter.Inputs.ShouldBeEmpty();
+        harness.Adapter.SubmittedBodies.ShouldBeEmpty();
+    }
+
+    private static async Task<Guid> SeedAsync(BridgeQueueHarness harness, QueuedMessageOrigin origin, string body,
+        Action<SessionQueuedMessage> shape, CancellationToken ct)
+    {
+        await using var db = harness.CreateObserverContext();
+        var sequence = ((await db.SessionQueuedMessages.Where(m => m.AgentSessionId == harness.SessionId)
+            .MaxAsync(m => (long?)m.Sequence, ct)) ?? 0) + 1;
+        var row = new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(), AgentSessionId = harness.SessionId, Sequence = sequence, Origin = origin, Body = body,
+            CreatedAt = harness.Now.AddMinutes(-5), Status = QueuedMessageStatus.Pending,
+        };
+        shape(row);
+        db.SessionQueuedMessages.Add(row);
+        await db.SaveChangesAsync(ct);
+        return row.Id;
     }
 
     private static async Task<Guid> SeedCompletionAsync(BridgeQueueHarness harness, string report, CancellationToken ct)

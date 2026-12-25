@@ -80,7 +80,7 @@ public static class AgentTaskEndpoints
             var ids = request.Ids ?? [];
             if (ids.Count == 0 || ids.Count > SessionMessageQueueService.PendingNotePageMax)
                 throw new ValidationException("ids", $"Pass 1 to {SessionMessageQueueService.PendingNotePageMax} collected note ids.");
-            return Results.Ok(await queue.AcknowledgeCallerNotesAsync(session, ids, ct));
+            return Results.Ok(await queue.AcknowledgeCallerNotesAsync(session, ids, request.LeaseUntil ?? default, ct));
         });
 
         // Exact caller input is private even though ordinary task status is publicly readable.

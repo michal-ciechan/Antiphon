@@ -19,8 +19,8 @@ public sealed partial record AgentTaskCreatedDto
 /// <summary>POST /api/agent-tasks/caller-notes/collect.</summary>
 public sealed record CollectCallerNotesRequest(int? Limit = null);
 
-/// <summary>POST /api/agent-tasks/caller-notes/ack.</summary>
-public sealed record AcknowledgeCallerNotesRequest(IReadOnlyList<Guid>? Ids);
+/// <summary>POST /api/agent-tasks/caller-notes/ack: the ids and the <c>leaseUntil</c> of the collected page they came from.</summary>
+public sealed record AcknowledgeCallerNotesRequest(IReadOnlyList<Guid>? Ids, DateTime? LeaseUntil = null);
 
 /// <summary>One held note, oldest first.</summary>
 public sealed record CallerNoteDto(
@@ -35,7 +35,8 @@ public sealed record CallerNotePageDto(
     Guid SessionId, IReadOnlyList<CallerNoteDto> Notes, int Remaining, string? WithholdReason, DateTime? LeaseUntil);
 
 /// <summary>
-/// <see cref="Received"/> were Pending and are now Sent. <see cref="AlreadyHandled"/> were typed,
-/// canceled or missing by the time of the acknowledgement, so nothing about them changed.
+/// <see cref="Received"/> were handed out by that page, still untyped, and are now Sent.
+/// <see cref="NotTaken"/> are everything else: typed, canceled, re-leased by a later collect, never
+/// collectable, or not this session's. Nothing about them changed; the queue still owns them.
 /// </summary>
-public sealed record CallerNoteAckDto(IReadOnlyList<Guid> Received, IReadOnlyList<Guid> AlreadyHandled);
+public sealed record CallerNoteAckDto(IReadOnlyList<Guid> Received, IReadOnlyList<Guid> NotTaken);

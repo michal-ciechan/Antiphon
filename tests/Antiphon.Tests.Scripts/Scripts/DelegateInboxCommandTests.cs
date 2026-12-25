@@ -48,7 +48,7 @@ public sealed class DelegateInboxCommandTests
                   {"id":"{{Second}}","sequence":42,"body":"[check 50a2affe] working","createdAt":"2026-12-24T11:26:15Z","origin":"System"}]}
                 """),
             "/api/agent-tasks/caller-notes/ack" => new NightlyReportHttpResponse(200,
-                $$"""{"received":["{{First}}"],"alreadyHandled":["{{Second}}"]}"""),
+                $$"""{"received":["{{First}}"],"notTaken":["{{Second}}"]}"""),
             _ => new NightlyReportHttpResponse(404, "{}"),
         });
 
@@ -61,12 +61,15 @@ public sealed class DelegateInboxCommandTests
         JsonDocument.Parse(http.Calls[0].Body!).RootElement.GetProperty("limit").GetInt32().ShouldBe(2);
         JsonDocument.Parse(http.Calls[1].Body!).RootElement.GetProperty("ids").EnumerateArray()
             .Select(e => e.GetString()).ShouldBe([First, Second]);
+        JsonDocument.Parse(http.Calls[1].Body!).RootElement.GetProperty("leaseUntil").GetString()
+            .ShouldBe("2026-12-24T13:12:00Z", "the ack names the page whose lease handed the notes out");
         var text = run.Output.Replace("\r\n", "\n");
         text.ShouldContain("Held notes for this session, oldest first (notes to it are withheld: Claude dialog observation unavailable: adopted session):");
         text.IndexOf("report one", StringComparison.Ordinal).ShouldBeLessThan(text.IndexOf("[check 50a2affe] working", StringComparison.Ordinal));
         text.ShouldContain("=== note 1 of 2: seq 41, Delegation, queued 2026-12-24T11:22:52Z ===\n[task 276926c0 done] plan\n\nreport one\n");
         text.ShouldContain("=== end of held notes ===");
-        text.ShouldContain("Marked 1 note(s) received. 1 had already been typed into your terminal or canceled meanwhile and was left as it was.");
+        text.ShouldContain("Marked 1 note(s) received. 1 was not taken (typed meanwhile, canceled, or collected again after its lease ran out)"
+            + " and stays with the queue.");
         text.ShouldContain("3 more pending: run scripts/antiphon delegate inbox again.");
         text.IndexOf("=== end of held notes ===", StringComparison.Ordinal)
             .ShouldBeLessThan(text.IndexOf("Marked 1", StringComparison.Ordinal));
