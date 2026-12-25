@@ -251,10 +251,10 @@ namespace Antiphon.Nightly
         /// </summary>
         public static object Export(string runDirectory, string outputPath, string sourceRunId, string sourceCandidateId,
             string sourceSha, string timingRoot) =>
-            Export(runDirectory, outputPath, sourceRunId, sourceCandidateId, sourceSha, timingRoot, out _);
+            Export(runDirectory, outputPath, sourceRunId, sourceCandidateId, sourceSha, timingRoot, out _, out _);
 
         internal static object Export(string runDirectory, string outputPath, string sourceRunId, string sourceCandidateId,
-            string sourceSha, string timingRoot, out IReadOnlyDictionary<string, double> durations)
+            string sourceSha, string timingRoot, out IReadOnlyDictionary<string, double> durations, out IReadOnlyDictionary<string, string> cases)
         {
             HistoryLinkCache.Reset();
             var export = new SeedExport(HistoryLinkCache.Current, HistoryNodeIdentity.ForceWindows, ReadBarrier)
@@ -263,6 +263,7 @@ namespace Antiphon.Nightly
             };
             var path = export.Run(runDirectory, outputPath, timingRoot ?? "");
             durations = export.Durations;
+            cases = export.Cases;
             return PsValue.Record(("Path", path), ("Digest", Sha(path)));
         }
 
@@ -300,6 +301,8 @@ namespace Antiphon.Nightly
             private readonly HashSet<string> _unreadable = new(StringComparer.Ordinal);
             private readonly Dictionary<string, string> _inputIssues = new(StringComparer.Ordinal);
             public readonly Dictionary<string, double> Durations = new(StringComparer.Ordinal);
+            /// <summary>CARD-2741: each planned group's RcImpactSelection.CaseDigest of its plannedTestIds, by suite/chunk.</summary>
+            public readonly Dictionary<string, string> Cases = new(StringComparer.Ordinal);
             public readonly HashSet<string> Reusable = new(StringComparer.Ordinal);
             public string ResumeAttempt;
             private string _root;
@@ -471,6 +474,7 @@ namespace Antiphon.Nightly
                         var classes = DispatchSchedule.OrdinalStrings(PsValue.AsArray(PsValue.Prop(group, "classes"))
                             .Select(cls => (object)NightlyClassNames.Bare(PsValue.Str(cls))).ToList());
                         var ids = PsValue.AsArray(PsValue.Prop(group, "plannedTestIds")).Select(PsValue.Str).ToArray();
+                        Cases[key] = RcImpactSelection.CaseDigest(ids);
                         var attempt = PsValue.Str(PsValue.Prop(plan, "attempt"));
                         var verdict = resolver.Resolve(suite, chunk, attempt, planDigests.GetValueOrDefault(plan),
                             PsValue.Str(PsValue.Prop(plan, "assemblyDigest")), ids, classes);

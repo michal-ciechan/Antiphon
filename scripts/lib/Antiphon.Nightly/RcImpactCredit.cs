@@ -363,7 +363,9 @@ internal sealed class RcImpactCredit
         var seed = r.Seed = StoppedSeedFiles.Read(seedPath, r.SeedDigest);
         Require(Value(seed, "sourceSha") == old && Value(seed, "sourceRunId") == source && Value(seed, "sourceCandidateId") == candidate, "impact-seed-identity");
         var prior = r.Prior = Load(old, source, false);
-        var rendered = QualificationRestart.Replay(seed, plan, prior.Carry, old, r.Sha);
+        // The planner read each group's cases from the stopped run's planned manifests, the same ones Plan(prior) verified.
+        var cases = prior.Groups.ToDictionary(g => g.Key.Suite + "/" + g.Key.Chunk, g => RcImpactSelection.CaseDigest(g.Value.Uids), StringComparer.Ordinal);
+        var rendered = QualificationRestart.Replay(seed, plan, prior.Carry, old, r.Sha, cases);
         Require(File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection)), "impact-plan-replay");
         Require(File.ReadAllBytes(r.Carry).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)), "impact-carry-replay");
         r.Plan = RcImpactSelection.Plan(new RcImpactSelectionFile(path));
@@ -590,8 +592,9 @@ internal sealed class RcImpactCredit
             foreach (var pair in r.Groups)
             {
                 if (r.Scheduled.Contains(pair.Key)) continue;
-                var matches = r.Prior.Groups.Where(p => p.Key.Suite == pair.Key.Suite && p.Value.Classes.Length != 0 &&
-                    p.Value.Classes.ToHashSet(StringComparer.Ordinal).SetEquals(pair.Value.Classes)).ToArray();
+                // CARD-2741: carried by case identity, whatever the group's id, classes or how its class is split.
+                var matches = r.Prior.Groups.Where(p => p.Key.Suite == pair.Key.Suite && p.Value.Uids.Length != 0 &&
+                    p.Value.Uids.SequenceEqual(pair.Value.Uids)).ToArray();
                 Require(matches.Length == 1 && matches[0].Value.Uids.SequenceEqual(pair.Value.Uids)
                     && matches[0].Value.Methods.SequenceEqual(pair.Value.Methods), "impact-carry-membership");
                 var origin = matches[0].Key;
