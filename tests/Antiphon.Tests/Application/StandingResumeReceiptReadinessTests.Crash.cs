@@ -21,14 +21,14 @@ public partial class StandingResumeReceiptReadinessTests
         SessionQueuedMessage original;
         Guid owner;
         DateTime generation;
-        await using (var h = await AgentSystemPromptLaunchTests.CreateHarnessAsync(true, new()
+        await using (var h = await SystemPromptLaunchWorld.CreateHarnessAsync(true, new()
         {
             ConnectionString = schema.ConnectionString, PreserveDatabaseOnDispose = true,
             ConfigureDbContext = options => options.AddInterceptors(cut)
         }))
         {
             owner = h.AgentId;
-            await AgentSystemPromptLaunchTests.SetPreambleAsync(h, "Standing agent {agentName}");
+            await SystemPromptLaunchWorld.SetPreambleAsync(h, "Standing agent {agentName}");
             await using var db = h.CreateObserverContext();
             await db.AgentSessions.Where(s => s.Id == h.SessionId)
                 .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
@@ -39,9 +39,9 @@ public partial class StandingResumeReceiptReadinessTests
                 var start = await read.AgentSessions.Where(s => s.Id == id).Select(s => s.StartedAt).SingleAsync(ct);
                 return Snapshot(id, start, "Behind", []);
             };
-            (await AgentSystemPromptLaunchTests.StartAsync(h, false)).PersistentSessionId.ShouldBe(h.SessionId.ToString("D"));
+            (await SystemPromptLaunchWorld.StartAsync(h, false)).PersistentSessionId.ShouldBe(h.SessionId.ToString("D"));
             cut.Hits.ShouldBe(1);
-            var adapter = AgentSystemPromptLaunchTests.Factory(h).Created.ShouldHaveSingleItem();
+            var adapter = SystemPromptLaunchWorld.Factory(h).Created.ShouldHaveSingleItem();
             adapter.Inputs.ShouldBeEmpty();
             adapter.KillGenerationCalls.ShouldBeEmpty();
             var session = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);

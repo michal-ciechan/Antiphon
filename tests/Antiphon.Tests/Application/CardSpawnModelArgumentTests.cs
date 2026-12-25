@@ -26,7 +26,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Card_spawn_installs_the_same_composition_before_its_boot_prompt()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var root = AgentControlServiceIntegrationTests.NewTempRoot();
+        var root = AgentControlServiceFixture.NewTempRoot();
         var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var readyGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var adapter = new FakeAgentProtocolAdapter { StartGate = startGate, ReadyHold = readyGate, PromptOutput = "card work answered" };
@@ -103,7 +103,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             readyGate.TrySetResult(false); startGate.TrySetResult();
             await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(40), CancellationToken.None);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(root);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(root);
         }
     }
 
@@ -111,7 +111,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Card_spawn_prompt_and_launch_metadata_exclude_private_notes()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -134,14 +134,14 @@ public sealed class CardSpawnModelArgumentTests
             bodies.ShouldContain("C408_PUBLIC_PROMPT"); bodies.ShouldNotContain("C408_CURRENT_PRIVATE"); bodies.ShouldNotContain("C408_OLD_PRIVATE");
             JsonSerializer.Serialize(response).ShouldNotContain("C408_CURRENT_PRIVATE");
         }
-        finally { AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot); }
+        finally { AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot); }
     }
 
     [Test]
     public async Task Assigned_card_spawn_composes_instructions_and_authenticates_as_its_own_session()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -182,7 +182,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -190,7 +190,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Codex_assigned_card_spawn_carries_the_reasoning_effort_override()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -215,7 +215,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -223,7 +223,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Grok_assigned_card_spawn_carries_the_reasoning_effort_flag()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -244,7 +244,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -252,7 +252,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Grok_assigned_card_spawn_with_unsafe_inline_profile_rules_is_refused_and_creates_no_session()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -291,7 +291,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -299,7 +299,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Grok_4_5_frontier_card_spawn_clamps_xhigh_to_high()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -320,7 +320,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -328,7 +328,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Claude_assigned_card_spawn_carries_the_effort_flag()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -349,7 +349,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -357,7 +357,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Agentless_card_spawn_has_a_delegation_token_without_agent_composition()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -382,7 +382,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -390,7 +390,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Assigned_card_spawn_with_a_blank_model_uses_the_agents_claude_tier()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -417,7 +417,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -425,7 +425,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Card_spawn_matches_a_cardless_start_for_the_same_tier()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -450,7 +450,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -458,7 +458,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Blank_model_argument_profile_suppresses_a_derived_tier_with_profile_owned_provenance()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -487,7 +487,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -495,7 +495,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Exact_model_on_a_card_spawn_wins_once_over_the_derived_tier()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -514,7 +514,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -522,7 +522,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Spawn_with_remote_control_name_on_a_grok_card_is_refused_and_creates_no_session()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -548,7 +548,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -556,7 +556,7 @@ public sealed class CardSpawnModelArgumentTests
     public async Task Unassigned_card_spawn_offers_no_synthetic_default_tier()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             await using var db = NewDb(schema.ConnectionString);
@@ -575,7 +575,7 @@ public sealed class CardSpawnModelArgumentTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 

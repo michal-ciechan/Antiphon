@@ -154,7 +154,7 @@ public partial class SessionRuntimeActionRoutingTests
                     : f.Entry("CompactBoundary", variant == "manual-compaction" ? "Context compacted (manual)" : "Context compacted (auto)"));
             drain = f.Actions.DrainPageAsync(h.SessionId, default);
             var phase = variant == "sent-refinement" ? 2 : variant == "blocked-exit" ? 8 : 3;
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var db = h.CreateObserverContext();
                 return await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == h.SessionId && a.Phase == phase);
@@ -494,7 +494,7 @@ public partial class SessionRuntimeActionRoutingTests
         await reviews.DispatchAsync(second.Id, default);
         f.H.Adapter.OnSubmitted = body => { f.Runner.Produce(f.Entry("UserPrompt", body)); return Task.CompletedTask; };
         await f.H.Queue.FlushIfIdleAsync(f.H.SessionId, default);
-        await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+        await ShortPoll.UntilAsync(async () =>
         {
             await using var db = f.H.CreateObserverContext();
             return await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == f.H.SessionId
@@ -739,7 +739,7 @@ public partial class SessionRuntimeActionRoutingTests
                 await using var scope = f.H.Provider.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>().ReconcileAsync(noteId, default);
             }
-            async Task WaitParentPromptAsync() => await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            async Task WaitParentPromptAsync() => await ShortPoll.UntilAsync(async () =>
             {
                 await using var db = f.H.CreateObserverContext();
                 return await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == parent && t.Kind == "UserPrompt"
@@ -902,7 +902,7 @@ public partial class SessionRuntimeActionRoutingTests
                     else
                     {
                         await WaitDeliveredAsync();
-                        if (cut == 4) await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                        if (cut == 4) await ShortPoll.UntilAsync(async () =>
                         {
                             await using var db = f.H.CreateObserverContext();
                             return !await db.SessionRuntimeActions.AnyAsync(a => a.Id == reviewActionId);
@@ -924,12 +924,12 @@ public partial class SessionRuntimeActionRoutingTests
                 {
                     await WaitDeliveredAsync();
                     if (cut is not (3 or 4)) await f.StreamAsync(f.Entry("AssistantText", answer), f.Entry("TurnEnd"));
-                    await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                    await ShortPoll.UntilAsync(async () =>
                     {
                         await using var db = f.H.CreateObserverContext();
                         return await db.ReviewComments.AnyAsync(c => c.ThreadId == threadId && c.Author == ReviewCommentAuthor.Agent);
                     });
-                    await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                    await ShortPoll.UntilAsync(async () =>
                     {
                         await using var db = f.H.CreateObserverContext();
                         return !await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == f.H.SessionId);
@@ -957,7 +957,7 @@ public partial class SessionRuntimeActionRoutingTests
                 using var scope = f.H.Provider.CreateScope();
                 (await scope.ServiceProvider.GetRequiredService<ReviewThreadService>().DispatchAsync(threadId, default)).ShouldBeTrue(label);
             }
-            async Task WaitDeliveredAsync() => await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            async Task WaitDeliveredAsync() => await ShortPoll.UntilAsync(async () =>
             {
                 await using var db = f.H.CreateObserverContext();
                 var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == sourceId);
@@ -1055,7 +1055,7 @@ public partial class SessionRuntimeActionRoutingTests
                 {
                     if (busy)
                     {
-                        await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                        await ShortPoll.UntilAsync(async () =>
                         {
                             await using var db = f.H.CreateObserverContext();
                             return await db.SessionRuntimeActions.AnyAsync(a => a.Id == actionId && a.Phase == 8);
@@ -1074,7 +1074,7 @@ public partial class SessionRuntimeActionRoutingTests
                             && t.Text == ChannelPreamble.RecoveryNoteBody)).ShouldBe(1, label);
                         (await db.SessionRuntimeActions.AnyAsync(a => a.Id == actionId && a.Phase == 8)).ShouldBeTrue(label);
                     }
-                    else await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                    else await ShortPoll.UntilAsync(async () =>
                     {
                         await using var db = f.H.CreateObserverContext();
                         return await db.SessionQueuedMessages.AnyAsync(m => m.DeliveryVerdict == DeliveryVerdict.Delivered)
@@ -1100,7 +1100,7 @@ public partial class SessionRuntimeActionRoutingTests
                 await restarted.StartAsync(default);
                 try
                 {
-                    await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                    await ShortPoll.UntilAsync(async () =>
                     {
                         await using var db = f.H.CreateObserverContext();
                         return !await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == f.H.SessionId);
@@ -1179,7 +1179,7 @@ public partial class SessionRuntimeActionRoutingTests
             await worker.StartAsync(default);
             try
             {
-                await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                await ShortPoll.UntilAsync(async () =>
                 {
                     await using var db = f.H.CreateObserverContext();
                     return await db.SessionRuntimeActions.AnyAsync(a => a.Id == fault.ActionId && a.Phase == 5 && a.Attempts == 1);
@@ -1202,7 +1202,7 @@ public partial class SessionRuntimeActionRoutingTests
             await restarted.StartAsync(default);
             try
             {
-                await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                await ShortPoll.UntilAsync(async () =>
                 {
                     await using var db = f.H.CreateObserverContext();
                     return !await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == f.H.SessionId);
@@ -1334,7 +1334,7 @@ public partial class SessionRuntimeActionRoutingTests
         {
             foreach (var entry in entries) Runner.Produce(entry);
             var lastUuid = entries[^1].Uuid;
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var db = H.CreateObserverContext();
                 return await db.TranscriptEntries.AnyAsync(t => t.Uuid == lastUuid);

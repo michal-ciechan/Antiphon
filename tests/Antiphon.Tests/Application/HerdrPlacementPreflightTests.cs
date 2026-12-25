@@ -19,7 +19,7 @@ public class HerdrPlacementPreflightTests
     [Test]
     public async Task Public_start_refused_by_preflight_is_409_before_any_row_or_queue_mutation()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "ws");
@@ -54,15 +54,15 @@ public class HerdrPlacementPreflightTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
     [Test]
     public async Task Preflight_passes_the_chosen_session_id_and_named_options()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "ws");
@@ -86,15 +86,15 @@ public class HerdrPlacementPreflightTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
     [Test]
     public async Task Unpinned_start_never_calls_preflight()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "ws");
@@ -111,15 +111,15 @@ public class HerdrPlacementPreflightTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
     [Test]
     public async Task Already_live_start_stays_idempotent_and_skips_preflight()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "ws");
@@ -142,8 +142,8 @@ public class HerdrPlacementPreflightTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -151,7 +151,7 @@ public class HerdrPlacementPreflightTests
     [Test]
     public async Task A_silent_runner_is_named_as_such_and_not_as_a_placement_problem()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "ws");
@@ -171,15 +171,15 @@ public class HerdrPlacementPreflightTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
     [Test]
     public async Task Runner_409_after_allowed_preflight_fails_the_row_asynchronously_and_never_falls_back()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "ws");
@@ -219,15 +219,15 @@ public class HerdrPlacementPreflightTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
     [Test]
     public async Task Named_launch_refused_when_runner_lacks_named_tab_placement_capability()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "ws");
@@ -252,15 +252,15 @@ public class HerdrPlacementPreflightTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
     [Test]
     public async Task Unpinned_launch_on_an_old_runner_is_unaffected()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "ws");
@@ -279,8 +279,8 @@ public class HerdrPlacementPreflightTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 

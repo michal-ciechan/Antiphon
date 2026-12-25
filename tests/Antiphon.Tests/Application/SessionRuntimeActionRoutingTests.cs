@@ -87,7 +87,7 @@ public partial class SessionRuntimeActionRoutingTests
         async Task PersistAsync(SessionRunnerTranscriptEvent entry)
         {
             runner.Produce(entry);
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var observer = h.CreateObserverContext();
                 return await observer.TranscriptEntries.AnyAsync(t => t.Uuid == entry.Uuid);
@@ -241,7 +241,7 @@ public partial class SessionRuntimeActionRoutingTests
             var during = Entry(TranscriptKinds.TurnEnd, null);
             runner.Produce(during);
             Guid newAction = Guid.Empty;
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var observer = h.CreateObserverContext();
                 var row = await observer.TranscriptEntries.SingleOrDefaultAsync(t => t.Uuid == during.Uuid);
@@ -262,7 +262,7 @@ public partial class SessionRuntimeActionRoutingTests
             h.Adapter.SubmittedBodies.ShouldBe([first]);
             var finished = Entry(TranscriptKinds.TurnEnd, null);
             runner.Produce(finished);
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var observer = h.CreateObserverContext();
                 return await observer.TranscriptEntries.AnyAsync(t => t.Uuid == finished.Uuid);
@@ -274,7 +274,7 @@ public partial class SessionRuntimeActionRoutingTests
             // turn before requiring every retained idle intent to be acknowledged.
             var secondFinished = Entry(TranscriptKinds.TurnEnd, null);
             runner.Produce(secondFinished);
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var observer = h.CreateObserverContext();
                 return await observer.TranscriptEntries.AnyAsync(t => t.Uuid == secondFinished.Uuid);
@@ -427,7 +427,7 @@ public partial class SessionRuntimeActionRoutingTests
             if (variant == "api-error") runner.Produce(Entry(TranscriptKinds.AssistantText, "API Error: interrupted", destination, error: true));
             var end = Entry(TranscriptKinds.TurnEnd, null, destination, error: variant == "api-error");
             runner.Produce(end);
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+            await ShortPoll.UntilAsync(async () =>
             {
                 await using var db = h.CreateObserverContext();
                 return await db.TranscriptEntries.AnyAsync(t => t.Uuid == end.Uuid);
@@ -474,7 +474,7 @@ public partial class SessionRuntimeActionRoutingTests
                 runner.Produce(Entry(TranscriptKinds.AssistantText, answer));
                 end = Entry(TranscriptKinds.TurnEnd, null);
                 runner.Produce(end);
-                await SpecialistTaskRunnerDeadlineTests.UntilAsync(async () =>
+                await ShortPoll.UntilAsync(async () =>
                 {
                     await using var observer = h.CreateObserverContext();
                     return await observer.TranscriptEntries.AnyAsync(t => t.Uuid == end.Uuid);

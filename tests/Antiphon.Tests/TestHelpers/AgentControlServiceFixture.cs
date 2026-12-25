@@ -248,4 +248,128 @@ internal static class AgentControlServiceFixture
 
         public Task<int> PruneStaleAsync(CancellationToken ct) => Task.FromResult(0);
     }
+
+    internal static string NewTempRoot() =>
+        Path.Combine(Path.GetTempPath(), $"antiphon-agent-control-tests-{Guid.NewGuid():N}");
+
+    internal static async Task CleanupProjectsByTempRootAsync(string tempRoot)
+    {
+        await using var db = CreateContext();
+        var workflowTemplateIds = await db.WorkflowTemplates
+            .Where(t => t.Description == tempRoot)
+            .Select(t => t.Id)
+            .ToListAsync();
+        var projectIds = await db.Projects
+            .Where(p => p.LocalRepositoryPath != null && p.LocalRepositoryPath.StartsWith(tempRoot))
+            .Select(p => p.Id)
+            .ToListAsync();
+        if (projectIds.Count == 0)
+        {
+            // Interactive-only tests have no project: clean their agents and cardless sessions directly.
+            await db.Agents
+                .Where(a => a.WorkingDirectory.StartsWith(tempRoot))
+                .ExecuteUpdateAsync(updates => updates.SetProperty(a => a.PersistentSessionId, (string?)null));
+            await db.AgentSessions.Where(s => s.CardId == null && s.Cwd.StartsWith(tempRoot)).ExecuteDeleteAsync();
+            await db.Agents.Where(a => a.WorkingDirectory.StartsWith(tempRoot)).ExecuteDeleteAsync();
+            await db.WorkflowTemplates.Where(t => workflowTemplateIds.Contains(t.Id)).ExecuteDeleteAsync();
+            return;
+        }
+
+        var boardIds = await db.Boards
+            .Where(b => projectIds.Contains(b.ProjectId))
+            .Select(b => b.Id)
+            .ToListAsync();
+        var cardIds = await db.Cards
+            .Where(c => boardIds.Contains(c.BoardId))
+            .Select(c => c.Id)
+            .ToListAsync();
+        var sessionIds = await db.AgentSessions
+            .Where(s => s.CardId != null && cardIds.Contains(s.CardId.Value))
+            .Select(s => s.Id)
+            .ToListAsync();
+        var workflowRunIds = await db.CardWorkflowRuns
+            .Where(r => cardIds.Contains(r.CardId))
+            .Select(r => r.Id)
+            .ToListAsync();
+        var agentIds = await db.Agents
+            .Where(a => a.WorkingDirectory.StartsWith(tempRoot)
+                || (a.CurrentCardId != null && cardIds.Contains(a.CurrentCardId.Value))
+                || db.Cards.Any(c => cardIds.Contains(c.Id) && c.AssignedAgentId == a.Id))
+            .Select(a => a.Id)
+            .ToListAsync();
+        var attemptIds = await db.RunAttempts
+            .Where(a => cardIds.Contains(a.CardId))
+            .Select(a => a.Id)
+            .ToListAsync();
+        var worktreeIds = await db.Worktrees
+            .Where(w => cardIds.Contains(w.CardId))
+            .Select(w => w.Id)
+            .ToListAsync();
+
+        // Agents may reference a board (default board) and cards reference agents/sessions/runs —
+        // null the cross-links before deleting so FK constraints don't block the teardown.
+        await db.Agents
+            .Where(a => agentIds.Contains(a.Id))
+            .ExecuteUpdateAsync(updates => updates
+                .SetProperty(a => a.CurrentCardId, (Guid?)null)
+                .SetProperty(a => a.BoardId, (Guid?)null)
+                .SetProperty(a => a.PersistentSessionId, (string?)null));
+        await db.Cards
+            .Where(c => cardIds.Contains(c.Id))
+            .ExecuteUpdateAsync(updates => updates
+                .SetProperty(c => c.OwnerSessionId, (Guid?)null)
+                .SetProperty(c => c.CurrentWorktreeId, (Guid?)null)
+                .SetProperty(c => c.AssignedAgentId, (Guid?)null)
+                .SetProperty(c => c.ActiveWorkflowRunId, (Guid?)null));
+        await db.CardWorkflowRuns
+            .Where(r => workflowRunIds.Contains(r.Id))
+            .ExecuteUpdateAsync(updates => updates
+                .SetProperty(r => r.CurrentStageId, (Guid?)null));
+        await db.CardWorkflowStages.Where(s => workflowRunIds.Contains(s.CardWorkflowRunId)).ExecuteDeleteAsync();
+        await db.CardWorkflowRuns.Where(r => workflowRunIds.Contains(r.Id)).ExecuteDeleteAsync();
+        await db.TokenUsages.Where(t => attemptIds.Contains(t.RunAttemptId)).ExecuteDeleteAsync();
+        await db.RetrySchedules.Where(r => cardIds.Contains(r.CardId)).ExecuteDeleteAsync();
+        await db.ExternalIssueRefs.Where(r => cardIds.Contains(r.CardId)).ExecuteDeleteAsync();
+        await db.RunAttempts.Where(a => attemptIds.Contains(a.Id)).ExecuteDeleteAsync();
+        await db.AgentSessions.Where(s => sessionIds.Contains(s.Id)).ExecuteDeleteAsync();
+        // Cardless interactive sessions are keyed only by their Cwd inside the temp root.
+        await db.AgentSessions.Where(s => s.CardId == null && s.Cwd.StartsWith(tempRoot)).ExecuteDeleteAsync();
+        await db.Worktrees.Where(w => worktreeIds.Contains(w.Id)).ExecuteDeleteAsync();
+        await db.Cards.Where(c => cardIds.Contains(c.Id)).ExecuteDeleteAsync();
+        await db.BoardWorkflowDefinitions.Where(d => boardIds.Contains(d.BoardId)).ExecuteDeleteAsync();
+        await db.BoardColumns.Where(c => boardIds.Contains(c.BoardId)).ExecuteDeleteAsync();
+        await db.Boards.Where(b => boardIds.Contains(b.Id)).ExecuteDeleteAsync();
+        await db.Agents.Where(a => agentIds.Contains(a.Id)).ExecuteDeleteAsync();
+        await db.Projects.Where(p => projectIds.Contains(p.Id)).ExecuteDeleteAsync();
+        await db.WorkflowTemplates.Where(t => workflowTemplateIds.Contains(t.Id)).ExecuteDeleteAsync();
+    }
+
+    internal static async Task MarkSessionEndedAsync(string sessionId, SessionStatus status)
+    {
+        await using var db = CreateContext();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id.ToString() == sessionId);
+        session.Status = status;
+        session.EndedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+    }
+
+    internal static void DeleteDirectoryBestEffort(string path)
+    {
+        try
+        {
+            if (!Directory.Exists(path))
+                return;
+
+            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                File.SetAttributes(file, FileAttributes.Normal);
+
+            Directory.Delete(path, recursive: true);
+        }
+        catch
+        {
+            // Best-effort cleanup for temp worktree/session directories.
+        }
+    }
+
+    private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 }

@@ -442,7 +442,7 @@ public class AgentSessionBackendTests
     [NotInParallel("AgentControl")]
     public async Task resume_restamps_session_backend_from_the_agent()
     {
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "restamp-workspace");
@@ -469,7 +469,7 @@ public class AgentSessionBackendTests
                 row.SessionBackend.ShouldBe(SessionBackend.PtyHost);
             }
 
-            await AgentControlServiceIntegrationTests.MarkSessionEndedAsync(
+            await AgentControlServiceFixture.MarkSessionEndedAsync(
                 first.PersistentSessionId!, SessionStatus.Failed);
 
             using var scope = harness.Provider.CreateScope();
@@ -498,8 +498,8 @@ public class AgentSessionBackendTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -513,7 +513,7 @@ public class AgentSessionBackendTests
         // is set before the new-session/resume split, so this arm runs the line both arms share. This
         // harness registers no ApiKeyEnvResolver, so the launch projects nothing and the stamp must
         // say so; a stale stamp left behind would let the warm pool match it.
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "c0167-pool-start");
@@ -532,8 +532,8 @@ public class AgentSessionBackendTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -543,7 +543,7 @@ public class AgentSessionBackendTests
     public async Task C1491_control_start_replaces_stale_effort_stamp()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "c1491-pool-start");
@@ -573,7 +573,7 @@ public class AgentSessionBackendTests
         }
         finally
         {
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 

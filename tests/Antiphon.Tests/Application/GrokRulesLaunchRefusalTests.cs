@@ -56,7 +56,7 @@ public sealed class GrokRulesLaunchRefusalTests
     public async Task Named_grok_agent_with_a_single_line_append_composes_the_rendered_line_byte_identical()
     {
         await using var db = CreateContext();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, "grok-safe-workspace");
@@ -82,8 +82,8 @@ public sealed class GrokRulesLaunchRefusalTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 
@@ -104,7 +104,7 @@ public sealed class GrokRulesLaunchRefusalTests
             Skip.Test("CARD-0882: Windows Grok raw-argv refusal policy; cmd.exe fixture");
 
         await using var db = CreateContext();
-        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        var tempRoot = AgentControlServiceFixture.NewTempRoot();
         try
         {
             var workspace = Path.Combine(tempRoot, $"grok-refuse-{backend}");
@@ -151,8 +151,8 @@ public sealed class GrokRulesLaunchRefusalTests
         }
         finally
         {
-            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
-            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+            await AgentControlServiceFixture.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceFixture.DeleteDirectoryBestEffort(tempRoot);
         }
     }
 

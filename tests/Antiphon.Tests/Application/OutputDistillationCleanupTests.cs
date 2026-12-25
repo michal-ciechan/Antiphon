@@ -116,7 +116,7 @@ public class OutputDistillationCleanupTests
             alert.Active.ShouldBeTrue("the second request must finish while incident delivery is still held");
             (await h.LedgerAsync(second.Task.Id)).ShouldHaveSingleItem().Outcome.ShouldBe(DistillationOutcome.DegradedUnavailable);
             h.Clock.Advance(TimeSpan.FromSeconds(2));
-            await SpecialistTaskRunnerDeadlineTests.UntilAsync(() => !alert.Active);
+            await ShortPoll.UntilAsync(() => !alert.Active);
         }
         finally { await worker.StopAsync(CancellationToken.None); }
     }
