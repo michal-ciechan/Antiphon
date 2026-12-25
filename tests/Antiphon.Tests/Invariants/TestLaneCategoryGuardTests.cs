@@ -25,6 +25,8 @@ public sealed class TestLaneCategoryGuardTests
         // CARD-2082 follow-up: so do the server-free repository invariants.
         var invariantsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Tests.Invariants");
         Directory.Exists(invariantsRoot).ShouldBeTrue("lane-guard-invariants-root-exists");
+        var assemblyCensusRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Tests.AssemblyCensus");
+        Directory.Exists(assemblyCensusRoot).ShouldBeTrue("lane-guard-assembly-census-root-exists");
         // CARD-1729 phase 6: so do the agent TUI and adapter classes carved into Antiphon.Tests.Tui.
         var tuiRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Tests.Tui");
         Directory.Exists(tuiRoot).ShouldBeTrue("lane-guard-tui-root-exists");
@@ -108,7 +110,7 @@ public sealed class TestLaneCategoryGuardTests
         Directory.Exists(landCleanupRoot).ShouldBeTrue("lane-guard-landcleanup-root-exists");
         Directory.Exists(projectsRoot).ShouldBeTrue("lane-guard-projects-root-exists");
         Directory.Exists(remoteControlRoot).ShouldBeTrue("lane-guard-remotecontrol-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot, hostingRoot, phonehomeRoot, sessionqueueRoot, reviewwebRoot, routingRoot, channelsRoot, distillationRoot, quotasRoot, bootRoot, worktreeCleanupRoot, heldEventsRoot, workspacePathsRoot, receiptScanRoot, taskProgressRoot, specialistsRoot, settingsRoot, orchestratorRoot, trackerSyncRoot, capacityRecoveryRoot, dataRetentionRoot, outboundDeliveryRoot, contextCompactionRoot, cardsRoot, notificationsRoot, agentInstructionsRoot, workflowsRoot, landDeliveryRoot, landProtocolRoot, landCleanupRoot, projectsRoot, remoteControlRoot }
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, assemblyCensusRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot, hostingRoot, phonehomeRoot, sessionqueueRoot, reviewwebRoot, routingRoot, channelsRoot, distillationRoot, quotasRoot, bootRoot, worktreeCleanupRoot, heldEventsRoot, workspacePathsRoot, receiptScanRoot, taskProgressRoot, specialistsRoot, settingsRoot, orchestratorRoot, trackerSyncRoot, capacityRecoveryRoot, dataRetentionRoot, outboundDeliveryRoot, contextCompactionRoot, cardsRoot, notificationsRoot, agentInstructionsRoot, workflowsRoot, landDeliveryRoot, landProtocolRoot, landCleanupRoot, projectsRoot, remoteControlRoot }
             .SelectMany(root => CheckoutSnapshot.Files(Path.GetRelativePath(RepoRoot, root), IsBuildOutput))
             .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");

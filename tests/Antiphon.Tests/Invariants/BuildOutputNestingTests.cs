@@ -17,7 +17,7 @@ public sealed class BuildOutputNestingTests
     [
         "nightly-owned-child", "custody-child", "script-harness-host", "channel-outbound-probe",
         "checkpoint-lifecycle-host", "checkpoint-filter-host", "checkpoint-repeat-host", "timing-probe",
-        "fakeclaude", "fakegrok", "fake-native-claude", "fake-native-grok", "ptyhost-native", "antiphon-scripts", "live-claude-tests",
+        "fakeclaude", "fakegrok", "fake-native-claude", "fake-native-grok", "ptyhost-native", "antiphon-scripts",
     ];
 
     // Measured 2026-10-14 on server2: 1,468 files for a relative OutputPath build, 2,228 for the
@@ -44,7 +44,6 @@ public sealed class BuildOutputNestingTests
     [Arguments("fakeclaude", "fakeclaude")]
     [Arguments("fakegrok", "fakegrok")]
     [Arguments("antiphon-scripts", "Antiphon.Scripts")]
-    [Arguments("live-claude-tests", "Antiphon.LiveClaude.Tests")]
     public void Own_output_stages_helper_program(string folder, string assembly)
     {
         var dir = Path.Combine(AppContext.BaseDirectory, folder);
@@ -69,7 +68,7 @@ public sealed class BuildOutputNestingTests
         found.ShouldBeEmpty(string.Join(Environment.NewLine, found.Take(20)));
     }
 
-    // CARD-2707: each staged census or probe copy was 0.77 to 0.86 GB (measured on server2 at 9e1128a85), of
+    // CARD-2707: each staged test host or probe copy was 0.77 to 0.86 GB (measured on server2 at 9e1128a85), of
     // which about 0.65 GB were other platforms' native libraries; with them gone a copy is about 0.16 GB.
     internal const long StagedFolderCeilingBytes = 320L * 1024 * 1024;
 

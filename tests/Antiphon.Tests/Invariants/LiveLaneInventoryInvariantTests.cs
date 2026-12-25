@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Antiphon.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -12,14 +11,6 @@ namespace Antiphon.Tests.Invariants;
 [Category("RepositoryInvariant")]
 public sealed class LiveLaneInventoryInvariantTests
 {
-    [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
-    public void ExactCoreRoster()
-    {
-        var result = LiveLaneProcess.Roster("ExactCoreRoster", LiveLaneRoster.LiveClaudeProject, LiveClaudeAssembly);
-        result.Failures.ShouldBeEmpty(string.Join('\n', result.Failures));
-    }
-
     [Test]
     public void EveryLiveGateHasDisposition()
     {

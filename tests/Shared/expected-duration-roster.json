@@ -4764,6 +4764,27 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Invariants.CensusAssembliesTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land"
+    },
+    "Antiphon.Tests.Invariants.CheckpointAssemblyGuardTests": {
+      "seconds": 0.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land"
+    },
+    "Antiphon.Tests.Invariants.CheckpointLaneCensusTests": {
+      "seconds": 3.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land"
+    },
     "Antiphon.Tests.Invariants.DelegationHarnessCensusTests": {
       "seconds": 8,
       "basis": "measured",
@@ -4778,6 +4799,20 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Invariants.HistoricalCheckpointCaseSelectionTests": {
+      "seconds": 20.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land"
+    },
+    "Antiphon.Tests.Invariants.LiveClaudeCoreRosterTests": {
+      "seconds": 1.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land"
+    },
     "Antiphon.Tests.Invariants.ProcessSpawnTimeoutPolicyTests": {
       "seconds": 17,
       "basis": "measured",
@@ -4791,6 +4826,13 @@
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.Invariants.RepositoryInvariantRosterTests": {
+      "seconds": 24.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land"
     },
     "Antiphon.Tests.Invariants.TestLaneCategoryGuardTests": {
       "seconds": 1,

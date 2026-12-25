@@ -5,7 +5,7 @@ namespace Antiphon.Tests.TestHelpers;
 /// <summary>
 /// A lane for repository invariants (<c>Antiphon.Tests.Invariants</c>) whose children only read. Allowed children:
 /// read-only git verbs (<c>ls-files</c>, <c>ls-tree</c>, <c>cat-file</c>, <c>grep</c>, <c>rev-parse</c>) in the shared
-/// checkout; a <c>dotnet exec --list-tests</c> listing of a built assembly, or of a staged copy, whose results and
+/// checkout; a <c>dotnet exec --list-tests</c> listing of a built assembly whose results and
 /// capture stay in a root the test owns; and a Linux shell whose script works under its own <c>mktemp</c> folder.
 /// Apply <c>[ParallelLimiter&lt;RepositoryReaderSpawnLimit&gt;]</c> instead of <see cref="ProcessSpawnLimit"/> only
 /// when no child writes the checkout, its build outputs, its git index or a fixed path under it (such as

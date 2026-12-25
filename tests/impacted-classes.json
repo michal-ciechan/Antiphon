@@ -497,6 +497,7 @@
       "id": "spawn-limit-rosters",
       "globs": [
         "tests/Antiphon.Tests/TestHelpers/*SpawnLimit.cs",
+        "tests/Antiphon.Tests/TestHelpers/CheckpointLaneCensus.cs",
         "tests/Antiphon.Tests/TestHelpers/SharedCheckoutChildAttribute.cs",
         "tests/Antiphon.Tests/Checkpoints/**",
         "tests/Antiphon.Tests.Checkpoints.Contracts/**",
@@ -509,6 +510,7 @@
         ]
       },
       "classes": [
+        "CheckpointLaneCensusTests",
         "ProcessSpawnLimitTests"
       ]
     },
@@ -758,6 +760,7 @@
         "tests/live-lane-inputs.json"
       ],
       "classes": [
+        "LiveClaudeCoreRosterTests",
         "LiveLaneInventoryTests",
         "LiveLaneProjectIsolationTests",
         "LiveLaneFingerprintTests",

@@ -7,14 +7,13 @@ namespace Antiphon.TestSupport.Invariants;
 
 [Category("RepositoryInvariant")]
 [Category("Unit")]
-public sealed partial class NativeLinuxPolicyWitnessTests
+public sealed class NativeLinuxPolicyWitnessTests
 {
     [Test]
     public void Policy_rows_require_pinned_attribute()
     {
         var report = InspectHost();
         report.Success.ShouldBeTrue(report.Text);
-        AssertLinkedAssemblies();
     }
 
     [Test]
@@ -51,8 +50,6 @@ public sealed partial class NativeLinuxPolicyWitnessTests
         var report = InspectHost();
         report.Diagnostics.Any(item => item.Code == "reverse-coverage").ShouldBeFalse(report.Text);
     }
-
-    static partial void AssertLinkedAssemblies();
 
     static InspectionReport InspectHost() => InspectAssembly(typeof(NativeLinuxPolicyWitnessTests).Assembly);
 

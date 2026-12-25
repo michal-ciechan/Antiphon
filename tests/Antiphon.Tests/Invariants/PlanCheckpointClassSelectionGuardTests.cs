@@ -20,55 +20,8 @@ namespace Antiphon.Tests.Invariants;
 [Category("Unit")]
 public sealed class PlanCheckpointClassSelectionGuardTests
 {
+    // The compiled half, the roster of the discovered cases, is RepositoryInvariantRosterTests (Antiphon.Tests.AssemblyCensus).
     [Test]
-    public void Split_destinations_keep_the_retained_methods_execution_metadata()
-    {
-        var failures = RepositoryInvariantRosterAudit.CheckSplitExecutionMetadata(DockerStackDocuments.RepoRoot,
-            typeof(PlanCheckpointClassSelectionGuardTests).Assembly);
-        failures.ShouldBeEmpty(string.Join('\n', failures));
-    }
-
-    [Test]
-    public void Deferred_roster_entries_require_compiled_owners_in_their_assembly()
-    {
-        var root = OwnedTempRoot.CreateOwned();
-        try
-        {
-            var projects = new[] { "Antiphon.Tests", "Antiphon.Agents.Pty.Tests", "Antiphon.E2E", "Antiphon.GitInProcess.Tests",
-                "Antiphon.LiveClaude.Tests", "Antiphon.MarkdownPdf.Tests", "Antiphon.Messaging.Tests", "Antiphon.Observability.Tests",
-                "Antiphon.PtyHost.Tests", "Antiphon.Resilience.Tests", "Antiphon.Server.Git.Tests", "Antiphon.SessionRunner.Tests" };
-            var fixtures = projects.Select(project => new
-            {
-                assembly = project, type = "Fixture.Product.Tests",
-                methods = new object[][] { ["Check", 0, 0, 0, "MOVE"] },
-            }).ToArray();
-            var statuses = projects.ToDictionary(project => project + "/Fixture.Product.Tests/Check", project => new
-            {
-                status = "deferred", phase = "checkout-guards/" + project, reason = "fixture",
-                pendingOwners = new[] { "Fixture.Product.OtherTests/Check" },
-            });
-            Write(root, "docs/superpowers/plans/2026-11-26-card-2082-candidate-roster.json",
-                JsonSerializer.Serialize(new { fixtures, implementation = statuses, earlierMixed = new { fixtures = Array.Empty<object>() } }));
-            LiveLaneNode Case(string project, string type) => new()
-            {
-                Project = project, Namespace = "Fixture.Product", Type = type, Method = "Check", Uid = project + "-arg",
-                Categories = ["Unit"],
-            };
-            var nodes = projects.Select(project => Case(project, "Tests(42)")).ToArray();
-            var accepted = projects.SelectMany(project => RepositoryInvariantRosterAudit.Check(root, project, nodes)).ToArray();
-            accepted.ShouldBeEmpty(string.Join('\n', accepted));
-            var failures = projects.SelectMany(project => RepositoryInvariantRosterAudit.Check(root, project,
-                nodes.Where(node => node.Project != project).Append(Case(project, "UnrelatedTests")).ToArray())).ToArray();
-            failures.ShouldBe(projects.Select(project => project + "/Fixture.Product.Tests/Check: no compiled ordinary owner for deferred disposition"),
-                ignoreOrder: true);
-        }
-        finally { OwnedTempRoot.Release(root); }
-    }
-
-    // Its children are the CompiledCheckoutCases test listings (owned temp roots), shared with
-    // HistoricalCheckpointCaseSelectionTests through the same lazy values.
-    [Test]
-    [ParallelLimiter<RepositoryReaderSpawnLimit>]
     public void C2082_Repository_readers_belong_to_the_invariant_namespace()
     {
         var root = DockerStackDocuments.RepoRoot;
@@ -95,7 +48,7 @@ public sealed class PlanCheckpointClassSelectionGuardTests
             type.Namespace.ShouldBe("Antiphon.Tests.Invariants");
         }
         var stagedHelpers = typeof(BuildOutputNestingTests).GetMethod(nameof(BuildOutputNestingTests.Own_output_stages_helper_program));
-        stagedHelpers.ShouldNotBeNull().GetCustomAttributesData().Count(a => a.AttributeType.Name == "ArgumentsAttribute").ShouldBe(12);
+        stagedHelpers.ShouldNotBeNull().GetCustomAttributesData().Count(a => a.AttributeType.Name == "ArgumentsAttribute").ShouldBe(11);
         foreach (var project in new[] { "Antiphon.Tests", "Antiphon.SessionRunner.Tests" })
         {
             var projectFile = XDocument.Load(Path.Combine(root, "tests", project, project + ".csproj"));
@@ -103,36 +56,9 @@ public sealed class PlanCheckpointClassSelectionGuardTests
                 .ShouldContain("../Shared/TestClassificationGuardTests.cs", project);
         }
 
-        var cases = CompiledCheckoutCases.Main;
-        // CARD-2082 follow-up: applied owners may compile in Antiphon.Tests.Invariants, and the reclassified migration
-        // and model checks are ordinary cases of Antiphon.Server.Persistence.Tests.
-        var rosterFailures = RepositoryInvariantRosterAudit.Check(root, "Antiphon.Tests",
-            [.. cases, .. CompiledCheckoutCases.Checkpoints, .. CompiledCheckoutCases.CheckpointContracts, .. CompiledCheckoutCases.Invariants,
-             .. CompiledCheckoutCases.Persistence, .. CompiledCheckoutCases.HostCleanup, .. CompiledCheckoutCases.Core,
-             .. CompiledCheckoutCases.ReceiptScan,
-             .. CompiledCheckoutCases.DataRetention,
-             .. CompiledCheckoutCases.ContextCompaction,
-             .. CompiledCheckoutCases.Settings]);
-        rosterFailures.ShouldBeEmpty(string.Join('\n', rosterFailures));
-
         var classAudit = CheckoutSnapshot.PlanClasses();
         classAudit.Unresolved.ShouldBeEmpty(string.Join('\n', classAudit.Unresolved));
         classAudit.UnusedRetirements.ShouldBeEmpty(string.Join('\n', classAudit.UnusedRetirements));
-
-        var migrationChecks = CompiledCheckoutCases.Persistence.Where(test => test.Namespace == "Antiphon.Tests.Migrations").ToArray();
-        migrationChecks.ShouldNotBeEmpty("the reclassified migration and model checks compile in Persistence.Tests");
-        migrationChecks.ShouldAllBe(test => !test.Categories.Contains("RepositoryInvariant"), "migration checks are ordinary Persistence cases");
-        foreach (var (type, count) in new[]
-        {
-            (typeof(LandNonCodeSkipInvariantTests), 1),
-        })
-        {
-            var migrated = cases.Where(test => test.Namespace + "." + test.TypeOrClass == type.FullName).ToArray();
-            migrated.Length.ShouldBe(count, type.FullName);
-            foreach (var test in migrated)
-                test.Categories.Order(StringComparer.Ordinal).ToArray()
-                    .ShouldBe(["Integration", "RepositoryInvariant", "Slow"], customMessage: test.Uid);
-        }
     }
 
     [Test]
@@ -320,7 +246,7 @@ public sealed class PlanCheckpointClassSelectionGuardTests
 /// tests/**/*.cs (build output, fixtures and dot directories excluded), and a namespace segment other than * must match
 /// a namespace declared in the same file.
 /// </summary>
-internal static partial class PlanCheckpointClassAudit
+internal static class PlanCheckpointClassAudit
 {
     internal const string PlansPath = "docs/superpowers/plans";
     // A literal, not RetiredSelections.LedgerPath: the derived impact index reads it, so a ledger edit still selects this guard.

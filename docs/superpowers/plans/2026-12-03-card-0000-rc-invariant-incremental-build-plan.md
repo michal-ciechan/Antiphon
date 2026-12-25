@@ -100,11 +100,11 @@ Before enabling the optimized mode for Full, the next owned native Windows quali
 | CP-3 | S1 | `tests/Antiphon.Tests.Checkpoints -> bin-rc-repair-source/` | source-proof | `/*/Antiphon.Tests.Checkpoints/CheckpointSourceStateTests/*` | V-1b | CheckpointSourceStateTests, 0 failed | 13 | 2 |
 | CP-4 | S1 | CP-1 | host-selection | `/*/Antiphon.Tests.Scripts.Nightly/NightlyTestsPlanTests/*` | V-1c | NightlyTestsPlanTests, 0 failed | 12 | 2 |
 | CP-5 | S1 | CP-1 | discovery-evidence | `/*/Antiphon.Tests.Scripts/NightlyDiscoveryParserTests/*` | V-1c | NightlyDiscoveryParserTests, 0 failed | 9 | 2 |
-| CP-6 | S1 | CP-1 | plan-class-bindings | `/*/Antiphon.Tests.Invariants/PlanCheckpointClassSelectionGuardTests/*` | Plan class selection | PlanCheckpointClassSelectionGuardTests, 0 failed | 6 | 3 |
+| CP-6 | S1 | CP-1 | plan-class-bindings | `/*/Antiphon.Tests.Invariants/(PlanCheckpointClassSelectionGuardTests*)\|(RepositoryInvariantRosterTests*)/*` | Plan class selection | PlanCheckpointClassSelectionGuardTests, 0 failed | 6 | 3 |
 | CP-7 | S1 | CP-1 | test-category | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | Lane classification | TestLaneCategoryGuardTests, 0 failed | 2 | 2 |
 | CP-8 | S1 | `tests/Antiphon.Tests.Invariants -> bin-rc-repair-invariants/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | Fixture ownership | TestFixtureCleanupGuardTests, 0 failed | 1 | 5 |
 | CP-9 | S1 | CP-1 | live-lane-catalog | `/*/Antiphon.Tests.Invariants/LiveLaneGateScanInvariantTests/*` | Catalog parity | LiveLaneGateScanInvariantTests, 0 failed | 2 | 3 |
-| CP-10 | S1 | CP-1 | live-lane-inventory | `/*/Antiphon.Tests.Invariants/LiveLaneInventoryInvariantTests/*` | Gate dispositions | LiveLaneInventoryInvariantTests, 0 failed | 4 | 3 |
+| CP-10 | S1 | CP-1 | live-lane-inventory | `/*/Antiphon.Tests.Invariants/(LiveLaneInventoryInvariantTests*)\|(LiveClaudeCoreRosterTests*)/*` | Gate dispositions | LiveLaneInventoryInvariantTests, 0 failed | 4 | 3 |
 | CP-11 | S1 | CP-1 | nightly-live-lane | `/*/Antiphon.Tests.Scripts/LiveLaneRunnerTests/*` | Live-lane proof | LiveLaneRunnerTests, 0 failed | 7 | 2 |
 | CP-12 | S1 | CP-1 | nightly-core | `/*/Antiphon.Tests.Scripts/NightlyCoreGoldenTests/*` | Nightly output parity | NightlyCoreGoldenTests, 0 failed | 30 | 3 |
 | CP-13 | S1 | CP-3 | checkpoint-receipt-safety | `/*/Antiphon.Tests.Checkpoints/CheckpointReceiptSafetyTests/*` | Receipt safety | CheckpointReceiptSafetyTests, 0 failed | 10 | 3 |

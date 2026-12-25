@@ -130,7 +130,8 @@
       "partition": "",
       "pattern": "^(src/Antiphon\\.Server\\.Persistence/|tests/Antiphon\\.Server\\.Persistence\\.Tests/|tests/Antiphon\\.Tests\\.Support\\.Persistence/).*$",
       "sets": [
-        "server.persistence"
+        "server.persistence",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-PERSISTENCE"
@@ -175,7 +176,8 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.ApiKeys\\.Tests/.*$",
       "sets": [
-        "server.apikeys"
+        "server.apikeys",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-APIKEYS"
@@ -202,7 +204,8 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.PhoneHome\\.Tests/.*$",
       "sets": [
-        "server.phonehome"
+        "server.phonehome",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-PHONEHOME"
@@ -301,7 +304,8 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.ReceiptScan\\.Tests/.*$",
       "sets": [
-        "server.receipt-scan"
+        "server.receipt-scan",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-RECEIPT-SCAN"
@@ -328,7 +332,8 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.Settings\\.Tests/.*$",
       "sets": [
-        "server.settings"
+        "server.settings",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-SETTINGS"
@@ -364,7 +369,8 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.DataRetention\\.Tests/.*$",
       "sets": [
-        "server.dataretention"
+        "server.dataretention",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-DATARETENTION"
@@ -382,7 +388,8 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.ContextCompaction\\.Tests/.*$",
       "sets": [
-        "server.contextcompaction"
+        "server.contextcompaction",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-CONTEXTCOMPACTION"
@@ -472,7 +479,8 @@
       "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
-        "host.cleanup"
+        "host.cleanup",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-HOST-CLEANUP"
@@ -593,7 +601,8 @@
       "partition": "",
       "pattern": "^(src/Antiphon\\.Server\\.Core/|tests/Antiphon\\.Server\\.Core\\.Tests/).*$",
       "sets": [
-        "server.core"
+        "server.core",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-CORE"
@@ -638,10 +647,20 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Tests\\.Invariants/.*$",
       "sets": [
-        "tests.invariants"
+        "tests.invariants",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-TESTS-INVARIANTS"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Tests\\.AssemblyCensus/.*$",
+      "sets": [
+        "tests.assembly-census"
+      ],
+      "full": false,
+      "id": "P-TESTS-ASSEMBLY-CENSUS"
     },
     {
       "partition": "",
@@ -5016,6 +5035,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds: an edit under a test project whose compiled assembly the census reads runs the census. Every Merge also runs its RepositoryInvariant rows, whatever the diff.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "tests.assembly-census",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj"
       ],
       "sourceInputs": [
@@ -5496,7 +5543,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "94af5558a8e043db1ba2a640bcd6a5ba79c07e69e37c9ad688e9f7def22558d8",
+  "catalogHash": "5cd7a0344db3cdb3720ff2629b5cc1edf13b1051ba983955db37632014f882f1",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

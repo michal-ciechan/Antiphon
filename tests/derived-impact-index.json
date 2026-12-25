@@ -815,7 +815,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 442,
+      "classes": 447,
       "reason": "allowlist"
     },
     {
@@ -24171,9 +24171,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/ClaudeDialogFixture.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "DispatcherSiblingInspectionSchedulingTests",
         "PendingSettlementDeliveryTests",
@@ -26084,9 +26084,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 66,
+      "classes": 67,
       "reason": "cap",
-      "owed": 41,
+      "owed": 42,
       "first": [
         "RowRedirectTests",
         "CheckpointCleanSourceTests",
@@ -26106,6 +26106,7 @@
         "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
         "CheckpointContractDependencyTests",
+        "CheckpointLaneCensusTests",
         "CheckpointLaunchCleanupTests",
         "CheckpointManifestTests",
         "CheckpointOwnedOutputTests",
@@ -26143,23 +26144,26 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 92,
+      "classes": 97,
       "reason": "cap",
-      "owed": 67,
+      "owed": 72,
       "first": [
-        "RunnerPushCredentialDocsTests",
         "AdditiveMigrationRuleWitnessTests",
         "CodexGpt62LadderTests",
         "CodexRootExecContractInvariantTests",
         "CommitOnSettleDocumentationTests",
         "DockerStackDocumentationTests",
         "EvidencePolicyWorkflowTests",
-        "GrokRunnerImageContractTests"
+        "GrokRunnerImageContractTests",
+        "GrokSha256PinTests"
       ],
       "owedClasses": [
         "AdditiveMigrationRuleWitnessTests",
+        "AntiphonTestsProjectReferenceGuardTests",
         "BootstrapCheckInvariantTests",
         "CardFilePrivacyDocumentationTests",
+        "CensusAssembliesTests",
+        "CheckpointAssemblyGuardTests",
         "CheckpointTaskScriptInvariantTests",
         "ClientModeTests",
         "CodexGpt62LadderTests",
@@ -26185,9 +26189,11 @@
         "JqRunnerImageContractInvariantTests",
         "JqRunnerImageContractTests",
         "KeepSixCommandInvariantTests",
+        "LiveClaudeCoreRosterTests",
         "OrchestratorInstructionsGuidanceTests",
         "OsWitnessCheckInvariantTests",
         "PackageVersionPinContractTests",
+        "PlanCheckpointClassSelectionGuardTests",
         "PostgresConnectionPolicyGuardTests",
         "PostgresRollingStartupTests",
         "PostgresSnapshotJobInvariantTests",
@@ -26202,11 +26208,11 @@
         "RegisterPostgresSnapshotTests",
         "ReleaseBranchModelDocumentationTests",
         "RepositoryChildRecoveryCommandInvariantTests",
+        "RepositoryInvariantRosterTests",
         "ReviewEvalCaseFormatTests",
         "ReviewReplyJudgeTests",
         "ReviewTestQualityChecklistWitnessTests",
         "RunnerDrainScriptInvariantTests",
-        "RunnerPushCredentialDocsTests",
         "RunnerSlotsCommandInvariantTests",
         "SeedSmokeTargetingPackContractTests",
         "SelectorLineEndingAttributeTests",
@@ -26612,9 +26618,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "CheckpointRecoveryWindowsTests",
         "CheckpointScriptedBuildFidelityTests",
@@ -26626,6 +26632,7 @@
         "CheckpointStepDeadlineProcessContractTests"
       ],
       "owedClasses": [
+        "CheckpointLaneCensusTests",
         "CheckpointRecoveryWindowsTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointShadowCustodyTests",
@@ -26945,6 +26952,20 @@
         "RunnerProcessProbeTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "VolumeRetirementReceiptTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/OwnedTempRoot.cs",
+      "classes": 27,
+      "reason": "cap",
+      "owed": 2,
+      "first": [
+        "C2126CloneFamilySweepTests",
+        "C2126EvidenceRetentionTests"
+      ],
+      "owedClasses": [
+        "C2126CloneFamilySweepTests",
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -29147,17 +29168,14 @@
     {
       "path": "docs/superpowers/plans/2026-10-29-card-1610-failed-task-live-session-plan.md",
       "classes": [
-        "HistoricalCheckpointCaseSelectionTests",
-        "PlanCheckpointClassSelectionGuardTests",
-        "ProcessSpawnLimitTests"
+        "PlanCheckpointClassSelectionGuardTests"
       ]
     },
     {
       "path": "docs/superpowers/plans/2026-11-26-card-2082-candidate-roster.json",
       "classes": [
-        "HistoricalCheckpointCaseSelectionTests",
-        "PlanCheckpointClassSelectionGuardTests",
-        "ProcessSpawnLimitTests"
+        "CensusAssembliesTests",
+        "RepositoryInvariantRosterTests"
       ]
     },
     {
@@ -62376,6 +62394,41 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.AssemblyCensus/CensusAssemblies.cs",
+      "classes": [
+        "CensusAssembliesTests",
+        "CheckpointAssemblyGuardTests",
+        "CheckpointLaneCensusTests",
+        "HistoricalCheckpointCaseSelectionTests",
+        "LiveClaudeCoreRosterTests",
+        "RepositoryInvariantRosterTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.AssemblyCensus/Invariants/HistoricalCheckpointCaseSelectionTests.cs",
+      "classes": [
+        "CensusAssembliesTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.AssemblyCensus/Invariants/RepositoryInvariantRosterAudit.cs",
+      "classes": [
+        "RepositoryInvariantRosterTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.AssemblyCensus/Invariants/RepositoryInvariantRosterTests.cs",
+      "classes": [
+        "CensusAssembliesTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -63834,6 +63887,7 @@
     {
       "path": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
       "classes": [
+        "AntiphonTestsProjectReferenceGuardTests",
         "CheckpointToolProjectContractTests",
         "ImpactedClassesSelectorTests",
         "IncrementalSelectionSoundnessInvariantTests",
@@ -66037,8 +66091,8 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointRoster.Compiled.cs",
       "classes": [
-        "CheckpointTempUsageTests",
-        "ReleaseGatePlatformTests"
+        "CheckpointAssemblyGuardTests",
+        "CheckpointTempUsageTests"
       ]
     },
     {
@@ -66050,9 +66104,9 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs",
       "classes": [
+        "CheckpointAssemblyGuardTests",
         "CheckpointTempUsageTests",
-        "HostCleanupCheckpointExtractionTests",
-        "ReleaseGatePlatformTests"
+        "HostCleanupCheckpointExtractionTests"
       ]
     },
     {
@@ -66309,6 +66363,7 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/SharedCheckoutSourceCensus.cs",
       "classes": [
+        "CheckpointLaneCensusTests",
         "ProcessSpawnLimitTests"
       ]
     },
@@ -66371,10 +66426,10 @@
         "KeepSixDocumentationTests",
         "LandGraphAuditProjectInstanceTests",
         "PerTaskFinalUnitLaneWitnessTests",
-        "PlanCheckpointClassSelectionGuardTests",
         "PostgresPoolConfigurationTests",
         "RcBridgeProbePlatformTests",
         "RemoteScriptContractTests",
+        "RunnerPushCredentialDocsTests",
         "Server2PostgresComposeInvariantTests",
         "Server2ProductionServerContractTests",
         "Server2SidecarStandingAgentsTests",
@@ -66526,13 +66581,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Invariants/HistoricalCheckpointCaseSelectionTests.cs",
-      "classes": [
-        "PlanCheckpointClassSelectionGuardTests",
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Invariants/IncrementalSelectionSoundnessInvariantTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
@@ -66547,7 +66595,6 @@
     {
       "path": "tests/Antiphon.Tests/Invariants/LandNonCodeSkipInvariantTests.cs",
       "classes": [
-        "PlanCheckpointClassSelectionGuardTests",
         "ProcessSpawnLimitTests"
       ]
     },
@@ -66555,19 +66602,6 @@
       "path": "tests/Antiphon.Tests/Invariants/NativeLinuxPolicyWitnessMutationTests.cs",
       "classes": [
         "ReleaseGatePlatformTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Invariants/PlanCheckpointClassSelectionGuardTests.cs",
-      "classes": [
-        "HistoricalCheckpointCaseSelectionTests",
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Invariants/RepositoryInvariantRosterAudit.cs",
-      "classes": [
-        "PlanCheckpointClassSelectionGuardTests"
       ]
     },
     {
@@ -66707,6 +66741,13 @@
       "path": "tests/Antiphon.Tests/Scripts/C1008ComposeSeed.cs",
       "classes": [
         "RollingProductionMountInvariantTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Scripts/C1199CheckpointRoster.cs",
+      "classes": [
+        "CheckpointAssemblyGuardTests",
+        "ReleaseGatePlatformTests"
       ]
     },
     {
@@ -68160,11 +68201,10 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/CheckpointCensusAssembly.cs",
+      "path": "tests/Antiphon.Tests/TestHelpers/CheckpointLaneCensus.cs",
       "classes": [
-        "NativeLinuxPolicyWitnessTests",
-        "ProcessSpawnLimitTests",
-        "TestClassificationGuardTests"
+        "CensusAssembliesTests",
+        "CheckpointAssemblyGuardTests"
       ]
     },
     {
@@ -68970,13 +69010,13 @@
       "path": "tests/Antiphon.Tests/TestHelpers/OwnedTempRoot.cs",
       "classes": [
         "AgentTaskDeliveryWatchdogTests",
+        "AntiphonTestsProjectReferenceGuardTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
         "C1677TempSweepTests",
-        "C2126CloneFamilySweepTests",
-        "C2126EvidenceRetentionTests",
         "C2622OutputWriterTests",
+        "CensusAssembliesTests",
         "CheckoutWarmupTests",
         "CheckpointEvidenceContentTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -68989,6 +69029,7 @@
         "PlanCheckpointClassSelectionGuardTests",
         "PostgresRollingStartupTests",
         "RcIncrementalShadowTests",
+        "RepositoryInvariantRosterTests",
         "RollingProductionMountInvariantTests",
         "RunSchedulerTests",
         "TaskWorktreeRetirementTests",
@@ -69473,8 +69514,8 @@
         "HistoricalCheckpointCaseSelectionTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "LandNonCodeSkipInvariantTests",
-        "PlanCheckpointClassSelectionGuardTests",
-        "ProcessSpawnLimitTests"
+        "ProcessSpawnLimitTests",
+        "RepositoryInvariantRosterTests"
       ]
     },
     {
@@ -69585,7 +69626,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/ScriptModelSpawnLimit.cs",
       "classes": [
         "HostJqPrerequisiteScriptTests",
-        "ProcessSpawnLimitTests",
         "RollingProductionMountInvariantTests",
         "RollingProductionMountTests",
         "RollingVolumeRecycleCensusChurnTests",
@@ -70262,6 +70302,7 @@
     {
       "path": "tests/Shared/NativeLinuxPolicyWitness.cs",
       "classes": [
+        "CheckpointAssemblyGuardTests",
         "NativeLinuxPolicyMatcherParityTests",
         "NativeLinuxPolicyWitnessMutationTests",
         "NativeLinuxPolicyWitnessTests",
@@ -70391,6 +70432,7 @@
     {
       "path": "tests/Shared/TestClassificationMetadata.cs",
       "classes": [
+        "CheckpointAssemblyGuardTests",
         "CheckpointTempUsageTests",
         "DockerStackContractTests",
         "SlowTestRegistryMergeTests",
@@ -70513,9 +70555,7 @@
     {
       "path": "tests/checkpoint-retired-selections.json",
       "classes": [
-        "HistoricalCheckpointCaseSelectionTests",
-        "PlanCheckpointClassSelectionGuardTests",
-        "ProcessSpawnLimitTests"
+        "PlanCheckpointClassSelectionGuardTests"
       ]
     },
     {
@@ -70581,9 +70621,8 @@
     {
       "path": "tests/fixtures/checkpoint-historical-case-selections.json",
       "classes": [
-        "HistoricalCheckpointCaseSelectionTests",
-        "PlanCheckpointClassSelectionGuardTests",
-        "ProcessSpawnLimitTests"
+        "CensusAssembliesTests",
+        "HistoricalCheckpointCaseSelectionTests"
       ]
     },
     {

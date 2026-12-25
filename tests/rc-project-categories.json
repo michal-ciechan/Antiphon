@@ -413,6 +413,9 @@
       "git-operations",
       "tooling"
     ],
+    "tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj": [
+      "tooling"
+    ],
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj": [
       "tooling"
     ],
@@ -600,6 +603,7 @@
     "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+    "tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
     "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj"
   ],
@@ -613,7 +617,7 @@
     "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj": "The opt-in Herdr integration lane (owner decision 2026-12-01): its manual suite herdr runs only when the Herdr integration is being tested, never in default, nightly or rc qualification. Not a standalone RC qualification suite.",
     "tests/Antiphon.IO.ReadThrough.Tests/Antiphon.IO.ReadThrough.Tests.csproj": "Standalone tests for the publishable read-through file system library; the same ReadThroughFileSystemTests source is compiled into primary Antiphon.Tests for ordinary qualification. Not a standalone RC qualification suite.",
     "tests/Antiphon.IO.WriteBehind.Tests/Antiphon.IO.WriteBehind.Tests.csproj": "Standalone tests for the publishable write-behind file system library; the same WriteBehindFileSystemTests source is compiled into primary Antiphon.Tests for ordinary qualification. Not a standalone RC qualification suite.",
-    "tests/Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj": "The live Claude core lane (CARD-1545): its tests drive a real Claude and run only through the live lane; Antiphon.Tests lists its discovery for the core roster. Not a standalone RC qualification suite.",
+    "tests/Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj": "The live Claude core lane (CARD-1545): its tests drive a real Claude and run only through the live lane; Antiphon.Tests.AssemblyCensus lists its discovery for the core roster. Not a standalone RC qualification suite.",
     "tests/Antiphon.NativeLinuxPolicy.Probe/Antiphon.NativeLinuxPolicy.Probe.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
     "tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
     "tests/Antiphon.TimeoutAudit.Tests/Antiphon.TimeoutAudit.Tests.csproj": "Standalone CARD-1563 checkpoint host; the same TimeoutAuditTests source is compiled into primary Antiphon.Tests for ordinary qualification. Not a standalone RC qualification suite."

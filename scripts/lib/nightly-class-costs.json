@@ -4162,6 +4162,33 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-76; 4 nodes; 33 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269752-599fe5d8b63c4d4e90e4984d1016150e.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Invariants.CensusAssembliesTests": {
+      "nodes": 3,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land",
+      "source": "measured serial test-seconds; run split-census-land; Antiphon.Tests.AssemblyCensus, whole project, listings at the reader limit; HP laptop, 2026-12-25; 3 nodes; 0.1 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Invariants.CheckpointAssemblyGuardTests": {
+      "nodes": 5,
+      "seconds": 0.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land",
+      "source": "measured serial test-seconds; run split-census-land; Antiphon.Tests.AssemblyCensus, whole project, listings at the reader limit; HP laptop, 2026-12-25; 5 nodes; 0.7 serial test-seconds; completed 5 of 5; not a p95."
+    },
+    "Antiphon.Tests.Invariants.CheckpointLaneCensusTests": {
+      "nodes": 3,
+      "seconds": 3.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land",
+      "source": "measured serial test-seconds; run split-census-land; Antiphon.Tests.AssemblyCensus, whole project, listings at the reader limit; HP laptop, 2026-12-25; 3 nodes; 3.7 serial test-seconds; completed 3 of 3; not a p95."
+    },
     "Antiphon.Tests.Invariants.DelegationHarnessCensusTests": {
       "nodes": 7,
       "seconds": 8,
@@ -4174,6 +4201,24 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 4 nodes; 7 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Invariants.HistoricalCheckpointCaseSelectionTests": {
+      "nodes": 1,
+      "seconds": 20.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land",
+      "source": "measured serial test-seconds; run split-census-land; Antiphon.Tests.AssemblyCensus, whole project, listings at the reader limit; HP laptop, 2026-12-25; 1 nodes; 20.2 serial test-seconds; completed 1 of 1; not a p95."
+    },
+    "Antiphon.Tests.Invariants.LiveClaudeCoreRosterTests": {
+      "nodes": 1,
+      "seconds": 1.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land",
+      "source": "measured serial test-seconds; run split-census-land; Antiphon.Tests.AssemblyCensus, whole project, listings at the reader limit; HP laptop, 2026-12-25; 1 nodes; 1.4 serial test-seconds; completed 1 of 1; not a p95."
+    },
     "Antiphon.Tests.Invariants.ProcessSpawnTimeoutPolicyTests": {
       "nodes": 2,
       "seconds": 17,
@@ -4185,6 +4230,15 @@
       "seconds": 6,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-77; 3 nodes; 6 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-331368-f65315e35f6948df81e2eeccd9772135.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Invariants.RepositoryInvariantRosterTests": {
+      "nodes": 3,
+      "seconds": 24.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-census-land",
+      "source": "measured serial test-seconds; run split-census-land; Antiphon.Tests.AssemblyCensus, whole project, listings at the reader limit; HP laptop, 2026-12-25; 3 nodes; 24.3 serial test-seconds; completed 3 of 3; not a p95."
     },
     "Antiphon.Tests.Invariants.TestLaneCategoryGuardTests": {
       "nodes": 1,

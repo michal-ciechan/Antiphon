@@ -8,7 +8,7 @@
 // identities before) must discover none of the core classes' tests.
 //
 // RunCase is the old ExactCoreRoster / ExactPtyCoreRoster case of scripts/test-live-lane-manifest.ps1:
-// LiveLaneInventoryTests.ExactCoreRoster (the live project's staged assembly) and LiveClaudeInventoryTests.ExactPtyCoreRoster
+// LiveClaudeCoreRosterTests.ExactCoreRoster (the live project's assembly) and LiveClaudeInventoryTests.ExactPtyCoreRoster
 // (the PTY assembly, which must carry none) call it in-process, and
 // "antiphon-scripts live-lane-roster" prints its result line. Text compares as PowerShell's -eq did (the invariant
 // culture, ignoring case); arguments and categories compare ordinally. Plain C#. ASCII-only.
@@ -473,7 +473,7 @@ namespace Antiphon.Nightly
             if (context != null && LiveLaneJson.Same(context.Mode, "candidate") && context.ExportRequired)
             {
                 var pty = LiveLaneJson.Same(project, PtyProject);
-                // The live project's roster is LiveLaneInventoryTests.ExactCoreRoster, the CP-1 row; the PTY one stays CP-25.
+                // The live project's roster is LiveClaudeCoreRosterTests.ExactCoreRoster, the CP-1 row; the PTY one stays CP-25.
                 var exportPath = pty ? context.Cp25Export : context.Cp1Export;
                 if (!string.IsNullOrWhiteSpace(exportPath))
                 {

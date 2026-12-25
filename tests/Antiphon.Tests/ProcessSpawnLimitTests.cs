@@ -7,6 +7,7 @@ using Antiphon.Tests.Scripts;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.TestHelpers.CheckpointLaneCensus;
 
 namespace Antiphon.Tests;
 
@@ -244,10 +245,10 @@ public class ProcessSpawnLimitTests
     }
 
     // A floor, not a census: repository invariants whose children only read (RepositoryReaderSpawnLimit).
+    // CensusAssembliesTests holds the rows of the checks that list built test assemblies.
     private static readonly Type[] RepositoryReaderClasses =
     [
         typeof(Antiphon.Tests.Invariants.C1729LayeringGuardTests),
-        typeof(Antiphon.Tests.Invariants.HistoricalCheckpointCaseSelectionTests),
         typeof(Antiphon.Tests.Invariants.IncrementalSelectionSoundnessInvariantTests),
         typeof(Antiphon.Tests.Invariants.LandNonCodeSkipInvariantTests),
     ];
@@ -255,7 +256,6 @@ public class ProcessSpawnLimitTests
     private static readonly (Type Type, string Method)[] RepositoryReaderMethods =
     [
         (typeof(Antiphon.Tests.Invariants.GrokRunnerImageContractTests), "Image_version_row_accepts_only_the_successful_qualified_version"),
-        (typeof(Antiphon.Tests.Invariants.PlanCheckpointClassSelectionGuardTests), "C2082_Repository_readers_belong_to_the_invariant_namespace"),
     ];
 
     [Test]
@@ -385,17 +385,9 @@ public class ProcessSpawnLimitTests
         new CheckpointGitSpawnLimit().Limit.ShouldBeInRange(CheckpointGitSpawnLimit.MinimumLimit, CheckpointGitSpawnLimit.MaximumLimit);
     }
 
-    [Test]
-    public void Checkpoint_tool_classes_carry_their_own_limiter()
-    {
-        var misses = CheckpointLimiterMisses(CheckpointCensusAssembly.All.SelectMany(LoadableTypes), out var limited);
-        limited.ShouldBeGreaterThan(0, "the Checkpoints namespace has process-limited classes");
-        SharedCheckoutCheckpointClasses().ShouldNotBeEmpty("Checkpoints classes that start a child in the shared checkout carry [SharedCheckoutChild]");
-        misses.ShouldBeEmpty(string.Join(Environment.NewLine, misses));
-    }
-
     // CARD-1807: the census reads only attributes, so a negative fixture is a type emitted in memory with
-    // the attributes a new Checkpoints class would carry. None of these types is in the test assembly.
+    // the attributes a new Checkpoints class would carry. None of these types is in the test assembly. The same census
+    // over the compiled Checkpoints assemblies is CheckpointLaneCensusTests (Antiphon.Tests.AssemblyCensus).
     [Test]
     public void C1807_strict_checkpoint_class_without_the_marker_is_named_with_the_fix()
     {
@@ -506,43 +498,6 @@ public class ProcessSpawnLimitTests
         misses.ShouldContain(
             line => line.Contains(type.FullName!, StringComparison.Ordinal) && line.Contains("[SharedCheckoutChild]", StringComparison.Ordinal),
             string.Join(Environment.NewLine, misses));
-    }
-
-    // Of the seven classes the old roster named, the source walk must still find these, and every class it finds keeps
-    // the marker and the strict limiter. Unit 20 of the 2026-11-22 plan moved the other five off a ProcessStartInfo in the
-    // checkout: their run-checkpoint.ps1 and validate-checkpoint-receipt.ps1 children became the row and validate verbs in
-    // process. CheckpointRepeatBuildIsolationTests keeps its marker by hand (its real leg's row verb builds in the
-    // checkout through the ProcessDriver, which the walk does not see); PhaseJournalKillDiagnosticTests starts no child.
-    // Group-110 round 26: CheckpointSourceExecutionTests had kept its hand marker and the strict lane since unit 20 although
-    // its validators had become Program.RunAsync calls; its only children are `git init` in temp roots, so it is unlimited.
-    private static readonly string[] SharedCheckoutFloor =
-    [
-        "Antiphon.Tests.Checkpoints.CheckpointRepeatHostTests",
-        "Antiphon.Tests.Checkpoints.RerunFilterHostTests",
-    ];
-
-    [Test]
-    public void C1810_shared_checkout_source_keeps_marker_and_strict_limiter()
-    {
-        // Group-110 round 16: the contract classes of the namespace compile from the contracts project's own folder.
-        var starters = SharedCheckoutSourceCensus.ClassesStartingInSharedCheckout(CheckpointSourceDirectories);
-        foreach (var name in SharedCheckoutFloor)
-            starters.ShouldContain(name);
-        var misses = new List<string>();
-        foreach (var name in starters)
-        {
-            var type = CheckpointCensusAssembly.All.Select(assembly => assembly.GetType(name)).FirstOrDefault(found => found is not null);
-            if (type is null
-                || !IsSharedCheckoutChild(type)
-                || !HasSpawnLimiter(type, typeof(ProcessSpawnLimit))
-                || HasSpawnLimiter(type, typeof(CheckpointToolSpawnLimit)))
-            {
-                misses.Add(name + " assigns CheckpointFixtures.RepoRoot to a ProcessStartInfo working directory"
-                    + " and must carry [SharedCheckoutChild] and [ParallelLimiter<ProcessSpawnLimit>]");
-            }
-        }
-
-        misses.ShouldBeEmpty(string.Join(Environment.NewLine, misses));
     }
 
     [Test]
@@ -801,8 +756,6 @@ public class ProcessSpawnLimitTests
             string.Join(Environment.NewLine, misses));
     }
 
-    private const string CheckpointsNamespace = "Antiphon.Tests.Checkpoints";
-
     /// <summary>A public class in its own collectible in-memory assembly, carrying only the given attributes.</summary>
     private static Type FakeClass(string ns, string name, Type? limit, bool marked)
     {
@@ -845,91 +798,10 @@ public class ProcessSpawnLimitTests
             builder.SetCustomAttribute(new CustomAttributeBuilder(typeof(SharedCheckoutChildAttribute).GetConstructor(Type.EmptyTypes)!, []));
     }
 
-    private static bool IsSharedCheckoutChild(Type type) =>
-        Attribute.GetCustomAttribute(type, typeof(SharedCheckoutChildAttribute), inherit: false) is not null;
-
-    /// <summary>The Checkpoints classes the census keeps on the strict lane: those carrying [SharedCheckoutChild].</summary>
-    private static List<Type> SharedCheckoutCheckpointClasses() =>
-        CheckpointCandidateTypes().Where(IsSharedCheckoutChild).ToList();
-
-    /// <summary>
-    /// The Checkpoints limiter census over <paramref name="types"/>, from attributes alone; one line per miss.
-    /// A limited class in <see cref="CheckpointsNamespace"/>, a sub-namespace, or a nested class of either
-    /// carries CheckpointToolSpawnLimit unless it carries [SharedCheckoutChild], which requires ProcessSpawnLimit.
-    /// The marker is refused outside that namespace. A class that lost both attributes is caught by the
-    /// source walk, not by this attribute pass.
-    /// </summary>
-    private static List<string> CheckpointLimiterMisses(IEnumerable<Type> types, out int limited)
-    {
-        const BindingFlags declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
-            | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        var misses = new List<string>();
-        limited = 0;
-        foreach (var type in types)
-        {
-            var shared = IsSharedCheckoutChild(type);
-            if (!IsCheckpointsCensusType(type))
-            {
-                if (shared)
-                    misses.Add(type.FullName + " carries [SharedCheckoutChild] outside " + CheckpointsNamespace
-                        + " (including its sub-namespaces and nested classes); remove it, the marker only selects the strict lane there");
-                continue;
-            }
-
-            var strict = HasSpawnLimiter(type, typeof(ProcessSpawnLimit));
-            var tool = HasSpawnLimiter(type, typeof(CheckpointToolSpawnLimit));
-            var git = HasSpawnLimiter(type, typeof(CheckpointGitSpawnLimit));
-            if (strict || tool || git)
-                limited++;
-            if (git && (strict || tool))
-                misses.Add(type.FullName + " carries [ParallelLimiter<CheckpointGitSpawnLimit>] beside "
-                    + (strict ? "ProcessSpawnLimit" : "CheckpointToolSpawnLimit") + "; a class is on one lane");
-            if (git && shared)
-                misses.Add(type.FullName + " carries [SharedCheckoutChild] and must not be on the checkpoint git lane; keep [ParallelLimiter<ProcessSpawnLimit>]");
-            if (shared)
-            {
-                if (!strict)
-                    misses.Add(type.FullName + " carries [SharedCheckoutChild] and must keep [ParallelLimiter<ProcessSpawnLimit>]");
-                if (tool)
-                    misses.Add(type.FullName + " carries [SharedCheckoutChild] and must not carry [ParallelLimiter<CheckpointToolSpawnLimit>]"
-                        + "; remove the marker if its children run in a fixture-owned root");
-            }
-            else if (strict)
-            {
-                misses.Add(type.FullName + " carries [ParallelLimiter<ProcessSpawnLimit>] without [SharedCheckoutChild]: add [SharedCheckoutChild]"
-                    + " if it starts a child with the shared checkout as its working directory, else use"
-                    + " [ParallelLimiter<CheckpointToolSpawnLimit>] instead");
-            }
-
-            foreach (var method in type.GetMethods(declared))
-            {
-                var methodStrict = HasSpawnLimiter(method, typeof(ProcessSpawnLimit));
-                var methodTool = HasSpawnLimiter(method, typeof(CheckpointToolSpawnLimit));
-                if (HasSpawnLimiter(method, typeof(CheckpointGitSpawnLimit)) && (git || methodStrict || methodTool || strict || tool || shared))
-                    misses.Add(type.FullName + "." + method.Name + " carries [ParallelLimiter<CheckpointGitSpawnLimit>] with another lane"
-                        + " or on a git-lane or [SharedCheckoutChild] class; a method takes the git lane only alone on an otherwise unlimited class");
-                if (!methodStrict && !methodTool)
-                    continue;
-                limited++;
-                if (shared)
-                {
-                    if (!methodStrict || methodTool)
-                        misses.Add(type.FullName + "." + method.Name + " is in a [SharedCheckoutChild] class and must keep only [ParallelLimiter<ProcessSpawnLimit>]");
-                }
-                else if (!methodTool || methodStrict)
-                {
-                    misses.Add(type.FullName + "." + method.Name + " must carry only [ParallelLimiter<CheckpointToolSpawnLimit>]");
-                }
-            }
-        }
-
-        return misses;
-    }
-
     [Test]
     public void Process_spawn_guard_still_covers_classes_outside_the_checkpoint_tool_lane()
     {
-        foreach (var type in StrictClasses.Concat(SharedCheckoutCheckpointClasses()))
+        foreach (var type in StrictClasses)
         {
             HasSpawnLimiter(type, typeof(ProcessSpawnLimit))
                 .ShouldBeTrue($"{type.Name} must carry [ParallelLimiter<ProcessSpawnLimit>]");
@@ -950,7 +822,7 @@ public class ProcessSpawnLimitTests
         StrictClasses.ShouldContain(typeof(Antiphon.Tests.Scripts.BuildSlotScriptTests));
         var seen = new HashSet<Type>();
         var both = new List<string>();
-        foreach (var type in StrictClasses.Concat(GitOnlyClasses).Concat(ScriptModelClasses).Concat(CheckpointCandidateTypes()))
+        foreach (var type in StrictClasses.Concat(GitOnlyClasses).Concat(ScriptModelClasses))
         {
             if (!seen.Add(type))
                 continue;
@@ -978,57 +850,6 @@ public class ProcessSpawnLimitTests
         }
 
         both.ShouldBeEmpty(string.Join(Environment.NewLine, both));
-    }
-
-    private static List<string> ClassLanes(Type type)
-    {
-        var lanes = new List<string>();
-        if (HasSpawnLimiter(type, typeof(ProcessSpawnLimit))) lanes.Add(nameof(ProcessSpawnLimit));
-        if (HasSpawnLimiter(type, typeof(GitProcessSpawnLimit))) lanes.Add(nameof(GitProcessSpawnLimit));
-        if (HasSpawnLimiter(type, typeof(CheckpointToolSpawnLimit))) lanes.Add(nameof(CheckpointToolSpawnLimit));
-        if (HasSpawnLimiter(type, typeof(CheckpointGitSpawnLimit))) lanes.Add(nameof(CheckpointGitSpawnLimit));
-        if (HasSpawnLimiter(type, typeof(ScriptModelSpawnLimit))) lanes.Add(nameof(ScriptModelSpawnLimit));
-        if (HasSpawnLimiter(type, typeof(RepositoryReaderSpawnLimit))) lanes.Add(nameof(RepositoryReaderSpawnLimit));
-        return lanes;
-    }
-
-    private static List<string> MethodLanes(MethodInfo method)
-    {
-        var lanes = new List<string>();
-        if (HasSpawnLimiter(method, typeof(ProcessSpawnLimit))) lanes.Add(nameof(ProcessSpawnLimit));
-        if (HasSpawnLimiter(method, typeof(GitProcessSpawnLimit))) lanes.Add(nameof(GitProcessSpawnLimit));
-        if (HasSpawnLimiter(method, typeof(CheckpointToolSpawnLimit))) lanes.Add(nameof(CheckpointToolSpawnLimit));
-        if (HasSpawnLimiter(method, typeof(CheckpointGitSpawnLimit))) lanes.Add(nameof(CheckpointGitSpawnLimit));
-        if (HasSpawnLimiter(method, typeof(ScriptModelSpawnLimit))) lanes.Add(nameof(ScriptModelSpawnLimit));
-        if (HasSpawnLimiter(method, typeof(RepositoryReaderSpawnLimit))) lanes.Add(nameof(RepositoryReaderSpawnLimit));
-        return lanes;
-    }
-
-    private static bool HasSpawnLimiter(MemberInfo member, Type limit) =>
-        Attribute.IsDefined(member, typeof(ParallelLimiterAttribute<>).MakeGenericType(
-            member.Module.Assembly.GetType(limit.FullName!) ?? limit));
-
-    private static bool IsCheckpointsCensusType(Type type)
-    {
-        var ns = type.Namespace;
-        return ns == CheckpointsNamespace
-            || (ns is not null && ns.StartsWith(CheckpointsNamespace + ".", StringComparison.Ordinal));
-    }
-
-    private static readonly string[] CheckpointSourceDirectories =
-    [
-        Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests", "Checkpoints"),
-        Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests.Checkpoints.Contracts", "Checkpoints"),
-    ];
-
-    private static IEnumerable<Type> CheckpointCandidateTypes()
-    {
-        foreach (var type in CheckpointCensusAssembly.All.SelectMany(LoadableTypes))
-        {
-            if (!IsCheckpointsCensusType(type))
-                continue;
-            yield return type;
-        }
     }
 
     // CARD-1421 repair (Review b529639c D-1): ScriptHarnessProcess starts a pwsh (or C# harness) root, so a class that
@@ -1060,12 +881,6 @@ public class ProcessSpawnLimitTests
         offenders.ShouldBeEmpty(
             "a git-lane class reaches a pwsh-backed helper and belongs on [ParallelLimiter<ProcessSpawnLimit>]:"
             + Environment.NewLine + string.Join(Environment.NewLine, offenders));
-    }
-
-    private static IEnumerable<Type> LoadableTypes(Assembly assembly)
-    {
-        try { return assembly.GetTypes(); }
-        catch (ReflectionTypeLoadException ex) { return ex.Types.Where(type => type is not null).Select(type => type!); }
     }
 
     /// <summary>Every pwsh-backed helper the type, its nested types, their signatures, locals and IL reach.</summary>

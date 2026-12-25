@@ -7,7 +7,7 @@ namespace Antiphon.TestSupport.Invariants;
 
 [Category("RepositoryInvariant")]
 [Category("Unit")]
-public sealed partial class TestClassificationGuardTests
+public sealed class TestClassificationGuardTests
 {
     [Test]
     public void Registry_matches_compiled_metadata()
@@ -24,10 +24,7 @@ public sealed partial class TestClassificationGuardTests
         }
 
         AssertRegistry(assembly);
-        AssertLinkedAssemblies();
     }
-
-    static partial void AssertLinkedAssemblies();
 
     private static void AssertRegistry(Assembly assembly)
     {

@@ -45,6 +45,7 @@ public sealed class TestSelectionCatalogTests
             (Suite: "tui", Project: "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj"),
             (Suite: "antiphon-scripts", Project: "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj"),
             (Suite: "invariants", Project: "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj"),
+            (Suite: "assembly-census", Project: "tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj"),
             (Suite: "review-artifacts-s3", Project: "tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj"),
             (Suite: "review-events-messagepack", Project: "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj"),
             (Suite: "review-extensions-mcp", Project: "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj"),

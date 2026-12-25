@@ -483,10 +483,10 @@ The original CARD-1199 census had 35 checkpoint identities and zero runtime skip
 after S-A, S-B1, S-B2, S-C1 and S-C2 removed their runtime gates. CARD-2006 added
 two portable tests that inspect generated project definitions to count SDK fixtures.
 All 37 checkpoint identities are required on both platforms with no policy exclusions.
-`ReleaseGatePlatformTests.C1199_WindowsRequiredRoster` compares the compiled S/T/O
-roster, minus the existing Windows confinement sibling, with that required set and
-pins the six unrelated Windows and seven Linux runtime-skip patterns. It also
-checks that a NotExecuted result for any of the 37 prevents completeness.
+`CheckpointAssemblyGuardTests.C1199_compiled_roster_is_the_required_one` (Antiphon.Tests.AssemblyCensus)
+compares the compiled S/T roster with that required set, and
+`ReleaseGatePlatformTests.C1199_WindowsRequiredRoster` checks that no policy row
+excludes one of them on either platform. It also checks that a NotExecuted result for any of the 37 prevents completeness.
 Native Windows verification remains owed for those slices and S-F; removing gates
 and passing Linux checks do not grant Windows Full credit. S-F requires final
 source-bound receipts and CP-46's independently built evaluator, exact `approved`

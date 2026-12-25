@@ -22,6 +22,7 @@
       "server-integrations",
       "server-runners",
       "invariants",
+      "assembly-census",
       "server-git",
       "resilience",
       "git-in-process",

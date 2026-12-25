@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The checks that read other test projects' compiled assemblies: their TUnit discovery (expanded arguments) or the
+    attributes of their types. This project builds every assembly it lists and compiles against none of them, so only a
+    run of these checks pays for those builds. The listed assemblies stay in their own output folders and are read there
+    (CensusAssemblies.cs); nothing is staged. Antiphon.Tests is one of them, so Antiphon.Tests must not reference this
+    project or any other test project (AntiphonTestsProjectReferenceGuardTests).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Antiphon.Tests</RootNamespace>
+    <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Reflection over a listed server test assembly may resolve ASP.NET Core types from this host's framework. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <!-- Reflection loads the Checkpoints assemblies into this host, so it must carry the package versions they resolve.
+         They get them from this project; the ones in the shared framework are older. -->
+    <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
+    <ProjectReference Include="../../scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj" />
+    <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
+  </ItemGroup>
+  <!-- The listed projects: built, not referenced. CensusAssemblies.Projects is the same list (CensusAssembliesTests). -->
+  <ItemGroup>
+    <ProjectReference Include="../Antiphon.Tests/Antiphon.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/C1199CheckpointRoster.cs" Link="Scripts/C1199CheckpointRoster.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/CheckpointLaneCensus.cs" Link="TestHelpers/CheckpointLaneCensus.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs" Link="TestHelpers/CheckpointToolSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/OwnedTempRoot.cs" Link="TestHelpers/OwnedTempRoot.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/RepositoryReaderSpawnLimit.cs" Link="TestHelpers/RepositoryReaderSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ScriptModelSpawnLimit.cs" Link="TestHelpers/ScriptModelSpawnLimit.cs" />
+    <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitness.cs" Link="Shared/NativeLinuxPolicyWitness.cs" />
+    <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
+    <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
+    <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
+  </ItemGroup>
+</Project>

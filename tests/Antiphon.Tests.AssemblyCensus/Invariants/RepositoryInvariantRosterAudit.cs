@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
 using Antiphon.Nightly;
-using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Tests.Invariants;
 
@@ -9,12 +8,6 @@ internal static class RepositoryInvariantRosterAudit
 {
     private const string RosterPath = "docs/superpowers/plans/2026-11-26-card-2082-candidate-roster.json";
     private const string Category = "RepositoryInvariant";
-
-    /// <summary>
-    /// CARD-2082 follow-up: the server-free repository invariants of Antiphon.Tests compile in this project. A roster
-    /// owner recorded against Antiphon.Tests is found in either assembly; the namespace stays Antiphon.Tests.Invariants.
-    /// </summary>
-    internal const string InvariantProject = "Antiphon.Tests.Invariants";
 
     internal static IReadOnlyList<string> Check(string root, string project, IReadOnlyList<LiveLaneNode> cases)
     {
@@ -115,10 +108,11 @@ internal static class RepositoryInvariantRosterAudit
         errors.AddRange(statuses.Keys.Select(key => key + ": status has no MOVE or SPLIT obligation"));
         return errors;
 
-        // An applied owner recorded against Antiphon.Tests may compile in the server-free invariant project.
+        // An applied owner recorded against Antiphon.Tests may compile in the server-free invariant project or in this one.
         IEnumerable<LiveLaneNode> OwnerCases(string? assembly, string? owner) =>
-            assembly == "Antiphon.Tests"
-                ? byOwner[assembly + "/" + owner].Concat(byOwner[InvariantProject + "/" + owner])
+            assembly == CensusAssemblies.Main
+                ? byOwner[assembly + "/" + owner].Concat(byOwner[CensusAssemblies.Invariants + "/" + owner])
+                    .Concat(byOwner[CensusAssemblies.Self + "/" + owner])
                 : byOwner[assembly + "/" + owner];
 
         IEnumerable<LiveLaneNode> OwnersOfDeferredCase(string? assembly, string? owner)
@@ -127,9 +121,9 @@ internal static class RepositoryInvariantRosterAudit
             // CARD-1729 moved the linked Checkpoints fixtures out of Antiphon.Tests without
             // renaming their types. The roster records the assembly at the original census pin. Group-110 round 16 moved
             // the real-git and real-build contract classes on to Antiphon.Tests.Checkpoints.Contracts, same namespace.
-            return assembly == "Antiphon.Tests" && owner?.StartsWith(CheckpointCensusAssembly.Project + ".", StringComparison.Ordinal) == true
-                ? original.Concat(byOwner[CheckpointCensusAssembly.Project + "/" + owner])
-                    .Concat(byOwner[CheckpointCensusAssembly.ContractsProject + "/" + owner])
+            return assembly == CensusAssemblies.Main && owner?.StartsWith(CensusAssemblies.Checkpoints + ".", StringComparison.Ordinal) == true
+                ? original.Concat(byOwner[CensusAssemblies.Checkpoints + "/" + owner])
+                    .Concat(byOwner[CensusAssemblies.CheckpointContracts + "/" + owner])
                 : original;
         }
     }
@@ -144,8 +138,9 @@ internal static class RepositoryInvariantRosterAudit
     private static bool Invariant(LiveLaneNode test) =>
         test.Namespace.EndsWith(".Invariants", StringComparison.Ordinal) && Classified(test);
 
-    internal static IReadOnlyList<string> CheckSplitExecutionMetadata(string root, Assembly assembly)
+    internal static IReadOnlyList<string> CheckSplitExecutionMetadata(string root)
     {
+        var assembly = CensusAssemblies.Load(CensusAssemblies.Main);
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, RosterPath)));
         var roster = document.RootElement;
         var statuses = roster.GetProperty("implementation");
@@ -165,8 +160,7 @@ internal static class RepositoryInvariantRosterAudit
                     continue;
                 var extracted = disposition.GetProperty("owner").GetString()!;
                 var (ordinaryProject, ordinaryOwner) = OrdinaryOwner(disposition, project, original);
-                var ordinaryAssembly = ordinaryProject == CompiledCheckoutCases.CoreProject
-                    ? System.Reflection.Assembly.LoadFrom(CompiledCheckoutCases.CorePath) : assembly;
+                var ordinaryAssembly = ordinaryProject == CensusAssemblies.Core ? CensusAssemblies.Load(CensusAssemblies.Core) : assembly;
                 var before = ordinaryAssembly.GetName().Name == ordinaryProject ? Method(ordinaryAssembly, ordinaryOwner) : null;
                 var after = Method(assembly, extracted);
                 if (before is null || after is null)

@@ -60,6 +60,7 @@
     <InternalsVisibleTo Include="Antiphon.Tests.Checkpoints.Contracts" />
     <InternalsVisibleTo Include="Antiphon.Tests.Scripts" />
     <InternalsVisibleTo Include="Antiphon.Tests.Invariants" />
+    <InternalsVisibleTo Include="Antiphon.Tests.AssemblyCensus" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Shared/TestTiming.cs" Link="Shared/TestTiming.cs" />

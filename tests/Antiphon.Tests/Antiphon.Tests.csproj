@@ -88,6 +88,9 @@
     <Compile Include="..\Antiphon.SessionRunner.Tests\ScratchGit.cs" Link="TestHelpers\ScratchGit.cs" />
   </ItemGroup>
 
+  <!-- No other test project is referenced or staged here: every build of this project would build it. A check that reads
+       other test projects' compiled assemblies belongs in Antiphon.Tests.AssemblyCensus, which builds this project too
+       (AntiphonTestsProjectReferenceGuardTests). -->
   <ItemGroup>
     <ProjectReference Include="..\..\server\Antiphon.Server.csproj" Aliases="global,server" />
     <ProjectReference Include="..\..\scripts\fixtures\nightly\owned-child\OwnedChild.csproj" ReferenceOutputAssembly="false" />
@@ -125,9 +128,6 @@
     <ProjectReference Include="..\Antiphon.TestTiming.Probe\Antiphon.TestTiming.Probe.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Antiphon.NativeLinuxPolicy.Probe\Antiphon.NativeLinuxPolicy.Probe.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Antiphon.HostLoad.Probe\Antiphon.HostLoad.Probe.csproj" ReferenceOutputAssembly="false" />
-    <!-- Unit 60: the live Claude core lane's project, built and staged (never referenced or run) so LiveLaneInventoryTests
-         can list its discovery for the core roster. -->
-    <ProjectReference Include="..\Antiphon.LiveClaude.Tests\Antiphon.LiveClaude.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <!-- CARD-1483: net10.0 is this tool's own framework (the SDK MSBuild runtime). It is
          single-targeted, so skipping the test project's framework leaves that framework in
          place. SetTargetFramework would be a second global-property set beside the solution. -->
@@ -161,7 +161,6 @@
     <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.ScriptHarnessHost\Antiphon.ScriptHarnessHost.csproj" Folder="script-harness-host" Glob="**\*" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.ChannelOutbound.Probe\Antiphon.ChannelOutbound.Probe.csproj" Folder="channel-outbound-probe" Glob="**\*" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.HostLoad.Probe\Antiphon.HostLoad.Probe.csproj" Folder="host-load-probe" Glob="**\*" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.LiveClaude.Tests\Antiphon.LiveClaude.Tests.csproj" Folder="live-claude-tests" Glob="**\*" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.Checkpoints.LifecycleHost\Antiphon.Checkpoints.LifecycleHost.csproj" Folder="checkpoint-lifecycle-host" Glob="**\*" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.Checkpoints.FilterHost\Antiphon.Checkpoints.FilterHost.csproj" Folder="checkpoint-filter-host" Glob="**\*" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.Checkpoints.RepeatHost\Antiphon.Checkpoints.RepeatHost.csproj" Folder="checkpoint-repeat-host" Glob="**\*" />
@@ -325,34 +324,6 @@
     <Compile Remove="TestHelpers/CheckpointReportFixture.cs" />
     <Compile Remove="Infrastructure/HostCleanupCheckpointFixture.cs" />
     <Compile Remove="Infrastructure/DockerStackDocuments.cs" />
-    <ProjectReference Include="../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" Folder="ref-checkpoint-census" Glob="**/*" />
-    <!-- Group-110 round 16: the checkpoint contracts split (real git, real builds) is part of the same census. -->
-    <ProjectReference Include="../Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj" Folder="ref-checkpoint-contracts-census" Glob="**/*" />
-    <!-- CARD-2082 follow-up: the roster audit and the historical case check list the server-free invariants and the
-         Persistence migration checks from staged copies, as they list the Checkpoints split. -->
-    <ProjectReference Include="../Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj" Folder="ref-invariant-census" Glob="**/*" />
-    <ProjectReference Include="../Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj" Folder="ref-persistence-census" Glob="**/*" />
-    <!-- Smaller builds 5a, 5b, 5g and 5k moved ordinary owners of CARD-2082 roster and historical checkpoint cases. -->
-    <ProjectReference Include="../Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj" Folder="ref-hostcleanup-census" Glob="**/*" />
-    <ProjectReference Include="../Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj" Folder="ref-core-census" Glob="**/*" />
-    <ProjectReference Include="../Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj" Folder="ref-apikeys-census" Glob="**/*" />
-    <ProjectReference Include="../Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <ProjectReference Include="../Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <ProjectReference Include="../Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <ProjectReference Include="../Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <ProjectReference Include="../Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj" Folder="ref-phonehome-census" Glob="**/*" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj" Folder="ref-receiptscan-census" Glob="**/*" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj" Folder="ref-dataretention-census" Glob="**/*" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj" Folder="ref-contextcompaction-census" Glob="**/*" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj" Folder="ref-settings-census" Glob="**/*" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Shared/ReviewArtifactStoreContract.cs" Link="Shared/ReviewArtifactStoreContract.cs" />

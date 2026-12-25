@@ -288,6 +288,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj", "tui"),
             ("tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj", "antiphon-scripts"),
             ("tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj", "invariants"),
+            ("tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj", "assembly-census"),
             ("tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj", "review-artifacts-s3"),
             ("tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj", "review-events-messagepack"),
             ("tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj", "review-extensions-mcp"),

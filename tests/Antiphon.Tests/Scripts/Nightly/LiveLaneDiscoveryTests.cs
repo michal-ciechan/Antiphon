@@ -10,7 +10,7 @@ namespace Antiphon.Tests.Scripts.Nightly;
 /// W2-nightly S24. The live-lane discovery, roster, export, receipt and scratch of the old live-lane-manifest.ps1, compiled
 /// (scripts/lib/Antiphon.Nightly/LiveLane*.cs): the old ExtraArgumentDecoyFirst, ExportPending, ProducerReceipt,
 /// ScratchResidue, BindManifest and WriteFixture cases of the old driver (scripts/test-live-lane-manifest.ps1), in-process. The
-/// roster rows themselves are LiveLaneInventoryTests.ExactCoreRoster (the live Claude project, unit 60) and
+/// roster rows themselves are LiveClaudeCoreRosterTests.ExactCoreRoster (the live Claude project, unit 60) and
 /// LiveClaudeInventoryTests.ExactPtyCoreRoster.
 /// Scratch lives under .antiphon/live-lane-capture and is removed.
 /// </summary>
@@ -146,8 +146,8 @@ public sealed class LiveLaneDiscoveryTests
 
     /// <summary>
     /// CARD-2491 (duplicates CARD-2354, CARD-2421): a --list-tests child without --results-directory makes an empty
-    /// TestResults folder beside the listed assembly. HistoricalCheckpointCaseSelectionTests lists the main test assembly
-    /// in the checkpoint build output, and a later --no-build row refused that unsealed folder (output_custody_unverified).
+    /// TestResults folder beside the listed assembly. The assembly census lists the test assemblies
+    /// in their build outputs, and a later --no-build row refused that unsealed folder (output_custody_unverified).
     /// The real staged timing-probe host is listed from a private copy; nothing may appear next to it.
     /// </summary>
     [Test]
