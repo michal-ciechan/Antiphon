@@ -213,7 +213,7 @@ namespace Antiphon.LiveLane
         /// The ESRCH /proc read exclusions reseal the policy hash and this pin.
         /// CARD-2759 adds the native retirement recovery probe to the Windows exclusions.
         /// </summary>
-        public const string Pinned = "fe8fafe4799b9dfd2b14db83c02911e66facc3886064ee3618405949b7ee2eaf";
+        public const string Pinned = "89f7a901efe389e3ccec47be88c4f38d120723bab9fa72fad179398f031e80e9";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

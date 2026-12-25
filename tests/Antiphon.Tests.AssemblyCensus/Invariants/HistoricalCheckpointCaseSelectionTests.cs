@@ -23,7 +23,7 @@ public sealed class HistoricalCheckpointCaseSelectionTests
     {
         var root = DockerStackDocuments.RepoRoot;
         var failures = HistoricalCheckpointCaseAudit.Check(root, CensusAssemblies.Cases(CensusAssemblies.Main, CensusAssemblies.Checkpoints,
-            CensusAssemblies.CheckpointContracts, CensusAssemblies.Invariants, CensusAssemblies.ApiKeys, CensusAssemblies.PhoneHome));
+            CensusAssemblies.CheckpointContracts, CensusAssemblies.Invariants, CensusAssemblies.ApiKeys, CensusAssemblies.PhoneHome, CensusAssemblies.ServerStack));
         failures.ShouldBeEmpty(string.Join('\n', failures));
     }
 }
@@ -62,8 +62,8 @@ internal static class HistoricalCheckpointCaseAudit
         // namespace in Antiphon.Tests.Checkpoints.Contracts and answer for the Checkpoints rows recorded before the split.
         string Owner(LiveLaneNode node) => node.Project switch
         {
-            // Historical rows still bind ApiKeys and PhoneHomeDirectoryTests under the original assembly.
-            CensusAssemblies.Invariants or CensusAssemblies.ApiKeys or CensusAssemblies.PhoneHome => CensusAssemblies.Main,
+            // Historical rows still bind ApiKeys, PhoneHomeDirectoryTests and C1008PlatformContractTests under the original assembly.
+            CensusAssemblies.Invariants or CensusAssemblies.ApiKeys or CensusAssemblies.PhoneHome or CensusAssemblies.ServerStack => CensusAssemblies.Main,
             CensusAssemblies.CheckpointContracts => CensusAssemblies.Checkpoints,
             _ => node.Project,
         };

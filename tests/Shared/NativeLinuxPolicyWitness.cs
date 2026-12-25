@@ -97,6 +97,8 @@ public static class NativeLinuxPolicyWitness
     // Warm checkpoint builds (2026-12-21) delete the Linux-only records of CheckpointConfinementLedgerTests,
     // CheckpointStampSafetyTests and the sealed-output OutputCleanupTests methods with those cases (run-owned output, the
     // output ledger and output stamps are gone), and the CARD-2368 companion record becomes the standard-output witnesses.
+    // Smaller builds step 5aw moves the Linux-only records of the server2 stack classes from suite antiphon to suite server-stack.
+    // They are frozen or prefixed rows, so this digest does not change.
     public const string LegacyExclusionDigest = "575bc14cf71641b426eb59eb17196c287e15aa0e8631e1a6cc986468acbcfed1";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
@@ -128,15 +130,15 @@ public static class NativeLinuxPolicyWitness
         "checkpoint-contracts\nDetachedLauncherTests\n",
         "checkpoint-contracts\nSafeDeleteProcessBoundaryTests\n",
         "antiphon\nGrokSha256PinTests\n",
-        "antiphon\nGithubCredentialHelperTests\n",
+        "server-stack\nGithubCredentialHelperTests\n",
         "antiphon\nGitMinimumVersionGuardTests\n",
         "antiphon\nRetiredTempContainerHostTests\n",
         "antiphon\nHostJqPrerequisiteScriptTests\n",
         "antiphon\nScriptHarnessLinuxOwnershipTests\n",
         "antiphon\nNightlyProbeSupervisorTests\n",
-        "antiphon\nRetiredTempContainerDockerTests\n",
-        "antiphon\nRollingVolumeRecycleDockerTests\n",
-        "antiphon\nRollingVolumeRecycleCensusChurnTests\n",
+        "server-stack\nRetiredTempContainerDockerTests\n",
+        "server-stack\nRollingVolumeRecycleDockerTests\n",
+        "server-stack\nRollingVolumeRecycleCensusChurnTests\n",
         "antiphon\nRollingProductionMountTests\n",
         "checkpoint-contracts\nCheckpointRecoveryLinuxTests\n",
         "pty-host\nLinuxCgroupCustodyTests\n",
@@ -149,12 +151,12 @@ public static class NativeLinuxPolicyWitness
         "antiphon\nCodexRootExecContractTests\nEntrypoint_heal_chowns_the_tmp_directory_once\nEntrypoint_heal_never_names_a_path_outside_tmp",
         "antiphon\nFileUseCaptureTests\nC1539_linux_holder\nC1539_absent_inputs\nC1539_budget_and_caps\nC1539_redaction_before_sinks\nC1539_persistence_fail_safe\nC1539_generation_and_ownership",
         "antiphon\nJqRunnerImageContractTests\nVersion_row_accepts_only_exact_successful_pin_without_stderr\nC1054_Jq_row_rejects_home_shadow\nC1054_Jq_row_accepts_canonical_file_and_alias\nC1054_Jq_row_rejects_canonical_leaf_symlink\nC1054_Jq_row_records_found_and_resolved_paths",
-        "antiphon\nRollingVolumeRecycleScriptTests\nC1008_Option_manifest_is_strict\nC1008_Documentation_and_transport_pins_match\nC1008_Refusal_receipts_do_not_leak_secrets\nC1008_Retired_absent_null_is_accepted\nC1008_Dry_run_preview_binds_a_dry_run_cleanup_receipt\nC1594_Cross_sha_cleanup_image_binds_the_retired_temp\nC1594_Older_retirement_receipt_is_ignored\nC1594_Disagreeing_cross_sha_images_refuse\nC1594_Antiphon_evidence_gitdir\nC1008_Preview_helper_removal_is_owned",
-        "antiphon\nRetiredTempContainerScriptTests\nC994_Host_strict_volume_admission_remains_independent\nC994_Host_resume_never_runs_container_cleanup\nC994_Host_bridge_transport_preserves_literal_context",
+        "server-stack\nRollingVolumeRecycleScriptTests\nC1008_Option_manifest_is_strict\nC1008_Documentation_and_transport_pins_match\nC1008_Refusal_receipts_do_not_leak_secrets\nC1008_Retired_absent_null_is_accepted\nC1008_Dry_run_preview_binds_a_dry_run_cleanup_receipt\nC1594_Cross_sha_cleanup_image_binds_the_retired_temp\nC1594_Older_retirement_receipt_is_ignored\nC1594_Disagreeing_cross_sha_images_refuse\nC1594_Antiphon_evidence_gitdir\nC1008_Preview_helper_removal_is_owned",
+        "server-stack\nRetiredTempContainerScriptTests\nC994_Host_strict_volume_admission_remains_independent\nC994_Host_resume_never_runs_container_cleanup\nC994_Host_bridge_transport_preserves_literal_context",
         // CARD-1981 shares this class, so the census key is the ordinal pair with C800.
         "antiphon\nBuildSlotScriptTests\nC1981_LeaseTempDirConfinesSdkScratch\nC800_WrapperInterruptKillsChildAndReleasesLease",
         "antiphon\nC1364BoundLandWaitProofTests\nC1364_Host_recycle_admission_reports_waited\nC1364_Host_recycle_post_removal_reports_waited\nC1364_Host_cleanup_reports_waited\nC1364_Host_recycle_post_removal_reports_waited_resume\nC1364_Host_recycle_post_removal_reports_waited_main_volumes\nC1364_Host_recycle_post_removal_reports_waited_temp_volumes",
-        "antiphon\nRemoteScriptContractTests\nC1374_Host_census_recovers_transient_reads\nC1087_Host_census_filters_and_names_cause\nC1008_Recycle_exact_default_volumes\nC1008_Recycle_refuses_references_and_unknown_census\nC1008_Recycle_audits_work_as_1654\nC1008_Recycle_refuses_unpublished_and_dirty_work\nC1008_Recycle_refuses_uninspectable_git\nC1008_Recycle_reaps_dirty_scratch\nC1008_Recycle_audits_promisor_checkout\nC1105_Git_audit_volume_scale\nC1105_Jq_argv_limit\nC1008_Recycle_preserves_tmp_copyup\nC1105_Verify_tmp_accepts_an_absent_pty_host\nC1008_Recycle_resume_requires_matching_receipt\nC1008_Recycle_resume_requires_matching_receipt_drift\nC1008_Recycle_resume_requires_matching_receipt_recreated\nC1008_Recycle_receipt_records_disk_and_partial_failure\nC1008_Retire_temp_rechecks_absence_and_retirement\nC1008_Retire_temp_reclaims_below_cache_disk_gate\nC1008_Recycle_dry_run_never_mutates\nC1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes\nC1105_Redeploy_accepts_previous_generation_and_requires_new_bind\nC1105_Dry_run_previews_a_generation_change_without_moving_the_checkout\nC1105_V218_dry_run_reaches_the_generation_line\nC1105_Relative_dry_run_refuses_before_removal\nC1105_Generation_identity_refuses_mismatch\nC1105_Main_state_init_without_session_runner_refuses\nC1105_Compose_cmp_refuses_before_removal\nC1105_Resume_identity_refusals\nC1105_Resume_state_init_image_follows_the_journal\nC1105_Resume_foreign_leftover_is_not_an_image_mismatch\nC1105_Resume_digest_pins_previous_sha12\nC1105_Resume_post_removal_census_tracks_open_work\nC1105_Resume_post_removal_census_tracks_open_work_binding\nC1105_Resume_post_removal_census_tracks_open_work_landing\nC849_Deploy_prepares_and_verifies_before_acceptance\nC1105_Git_audit_recovery_tips\nC1105_Git_audit_seed_content\nC1105_Git_audit_index_content\nC1105_Git_audit_object_completeness\nC1105_Git_audit_overall_timeout\nC1105_Git_audit_resume_preserves_proof\nC1105_Git_audit_hidden_locations\nC1335_Mirror_owner_stamp_in_linked_admin",
+        "server-stack\nRemoteScriptContractTests\nC1374_Host_census_recovers_transient_reads\nC1087_Host_census_filters_and_names_cause\nC1008_Recycle_exact_default_volumes\nC1008_Recycle_refuses_references_and_unknown_census\nC1008_Recycle_audits_work_as_1654\nC1008_Recycle_refuses_unpublished_and_dirty_work\nC1008_Recycle_refuses_uninspectable_git\nC1008_Recycle_reaps_dirty_scratch\nC1008_Recycle_audits_promisor_checkout\nC1105_Git_audit_volume_scale\nC1105_Jq_argv_limit\nC1008_Recycle_preserves_tmp_copyup\nC1105_Verify_tmp_accepts_an_absent_pty_host\nC1008_Recycle_resume_requires_matching_receipt\nC1008_Recycle_resume_requires_matching_receipt_drift\nC1008_Recycle_resume_requires_matching_receipt_recreated\nC1008_Recycle_receipt_records_disk_and_partial_failure\nC1008_Retire_temp_rechecks_absence_and_retirement\nC1008_Retire_temp_reclaims_below_cache_disk_gate\nC1008_Recycle_dry_run_never_mutates\nC1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes\nC1105_Redeploy_accepts_previous_generation_and_requires_new_bind\nC1105_Dry_run_previews_a_generation_change_without_moving_the_checkout\nC1105_V218_dry_run_reaches_the_generation_line\nC1105_Relative_dry_run_refuses_before_removal\nC1105_Generation_identity_refuses_mismatch\nC1105_Main_state_init_without_session_runner_refuses\nC1105_Compose_cmp_refuses_before_removal\nC1105_Resume_identity_refusals\nC1105_Resume_state_init_image_follows_the_journal\nC1105_Resume_foreign_leftover_is_not_an_image_mismatch\nC1105_Resume_digest_pins_previous_sha12\nC1105_Resume_post_removal_census_tracks_open_work\nC1105_Resume_post_removal_census_tracks_open_work_binding\nC1105_Resume_post_removal_census_tracks_open_work_landing\nC849_Deploy_prepares_and_verifies_before_acceptance\nC1105_Git_audit_recovery_tips\nC1105_Git_audit_seed_content\nC1105_Git_audit_index_content\nC1105_Git_audit_object_completeness\nC1105_Git_audit_overall_timeout\nC1105_Git_audit_resume_preserves_proof\nC1105_Git_audit_hidden_locations\nC1335_Mirror_owner_stamp_in_linked_admin",
         "checkpoints\nCheckpointTempRootSweepTests\nfifo_or_socket_root_is_reclaimed",
         "checkpoints\nPlanCoverageCommandTests\noutside_project_fifo_is_refused_without_opening",
         "session-runner\nCompletedCardWorkspaceRemovalTests\nC1032_InspectionR3Mode\nC1032_RemovalLinuxIgnoredFifoRefuses",
@@ -171,6 +173,7 @@ public static class NativeLinuxPolicyWitness
         "session-runner",
         "pty-host",
         "agents-pty",
+        "server-stack",
     ];
 
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
@@ -181,6 +184,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.SessionRunner.Tests" => "session-runner",
         "Antiphon.PtyHost.Tests" => "pty-host",
         "Antiphon.Agents.Pty.Tests" => "agents-pty",
+        "Antiphon.ServerStack.Tests" => "server-stack",
         _ => null,
     };
 
@@ -552,6 +556,19 @@ public static class NativeLinuxPolicyWitness
         "SafeDeleteProcessBoundaryTests",
     };
 
+    // Smaller builds step 5aw: baseline classes that moved, namespace unchanged, to the server-stack suite
+    // (tests/Antiphon.ServerStack.Tests) answer under that suite.
+    static readonly HashSet<string> BaselineServerStackClasses = new(StringComparer.Ordinal)
+    {
+        "GithubCredentialHelperTests",
+        "RemoteScriptContractTests",
+        "RetiredTempContainerDockerTests",
+        "RetiredTempContainerScriptTests",
+        "RollingVolumeRecycleCensusChurnTests",
+        "RollingVolumeRecycleDockerTests",
+        "RollingVolumeRecycleScriptTests",
+    };
+
     static string IdentityOf(JsonElement item)
     {
         var suite = item.GetProperty("Suite").GetString() ?? "";
@@ -559,6 +576,8 @@ public static class NativeLinuxPolicyWitness
         // The baseline retains the suite labels from before the Checkpoints carve-out.
         if (suite == "antiphon" && concrete.StartsWith("Antiphon.Tests.Checkpoints.", StringComparison.Ordinal))
             suite = BaselineContractClasses.Contains(concrete.Substring("Antiphon.Tests.Checkpoints.".Length)) ? "checkpoint-contracts" : "checkpoints";
+        else if (suite == "antiphon" && BaselineServerStackClasses.Contains(SimpleClass(concrete)))
+            suite = "server-stack";
         return suite + "|" + concrete
             + "|" + (item.GetProperty("Declaring").GetString() ?? "")
             + "|" + (item.GetProperty("Signature").GetString() ?? "");

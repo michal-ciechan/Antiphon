@@ -87,6 +87,7 @@
     "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
     "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
     "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
+    "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj",
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
     "tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj",
     "tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj",
@@ -918,7 +919,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 453,
+      "classes": 455,
       "reason": "allowlist"
     },
     {
@@ -1740,15 +1741,13 @@
     },
     {
       "path": "docker-compose.server2-runner.yml",
-      "classes": 27,
+      "classes": 26,
       "reason": "cap",
-      "owed": 2,
+      "owed": 1,
       "first": [
-        "VolumeRetirementReceiptTests",
         "VolumeRetirementWrapperTests"
       ],
       "owedClasses": [
-        "VolumeRetirementReceiptTests",
         "VolumeRetirementWrapperTests"
       ]
     },
@@ -22939,9 +22938,9 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 90,
+      "classes": 91,
       "reason": "cap",
-      "owed": 65,
+      "owed": 66,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
@@ -23014,6 +23013,7 @@
         "ScriptProjectDependencyTests",
         "ServerGitProcessTests",
         "ServerImagePushCredentialTests",
+        "ServerStackProjectDependencyTests",
         "TestTraceSummaryTests",
         "WorktreeGuardedCleanupTests",
         "WorktreeManagerGitIntegrationTests",
@@ -24647,9 +24647,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/PhoneHomeSettings.cs",
-      "classes": 60,
+      "classes": 59,
       "reason": "cap",
-      "owed": 35,
+      "owed": 34,
       "first": [
         "AgentTaskInputFallbackTests",
         "BlockedParkWireTests",
@@ -24688,7 +24688,6 @@
         "PhoneHomeSpillTransportTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PtyConditionalReadTests",
-        "RemoteScriptContractTests",
         "RunnerCapacityCountTests",
         "RunnerMultilinePromptDeliveryTests",
         "RunnerReadJsonTests",
@@ -27986,18 +27985,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 145,
+      "classes": 147,
       "reason": "cap",
-      "owed": 120,
+      "owed": 122,
       "first": [
+        "RunnerLinuxCompilerPolicyTests",
         "ScheduleCardActionTests",
         "VolumeRetirementApplyGateTests",
         "VolumeRetirementPublicationTests",
         "WindowsUnitPlatformAdmissionTests",
         "CodexGpt63AstraTests",
         "DotnetToolManifestContractTests",
-        "HostCleanupCheckpointExtractionTests",
-        "KeepSixDocumentationTests"
+        "HostCleanupCheckpointExtractionTests"
       ],
       "owedClasses": [
         "AdditiveMigrationRuleWitnessTests",
@@ -28077,7 +28076,6 @@
         "RegisterPostgresSnapshotInvariantTests",
         "RegisterPostgresSnapshotTests",
         "ReleaseBranchModelDocumentationTests",
-        "RemoteScriptContractTests",
         "RepositoryAnalyzerTableGuardTests",
         "RepositoryAnalyzerWiringGuardTests",
         "RepositoryChildRecoveryCommandInvariantTests",
@@ -28092,6 +28090,7 @@
         "RollingProductionMountTests",
         "RollingVolumeRecycleDockerTests",
         "RunnerDrainScriptInvariantTests",
+        "RunnerLinuxCompilerPolicyTests",
         "RunnerPushCredentialDocsTests",
         "RunnerSlotsCommandInvariantTests",
         "ScheduleCardActionTests",
@@ -28103,6 +28102,8 @@
         "Server2ServerDeployTests",
         "Server2StagingDeployTests",
         "ServerRepositoryMirrorsInvariantTests",
+        "ServerStackProjectDependencyTests",
+        "ServerStackScriptLaneTests",
         "SessionRunnerGrokLineEndingContractTests",
         "ShellFixtureLineEndingContractTests",
         "SiblingInspectionDeadlineWitnessTests",
@@ -28664,18 +28665,6 @@
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/ProductionRunnerGuard.cs",
-      "classes": 26,
-      "reason": "cap",
-      "owed": 1,
-      "first": [
-        "ProductionRunnerIsolationTests"
-      ],
-      "owedClasses": [
-        "ProductionRunnerIsolationTests"
       ]
     },
     {
@@ -30275,7 +30264,6 @@
         "DindRunnerContractTests",
         "DockerStackContractTests",
         "HostJqPrerequisiteScriptTests",
-        "ProcessSpawnLimitTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
@@ -30305,7 +30293,6 @@
         "DockerStackDocumentationTests",
         "HostJqPrerequisiteScriptTests",
         "HostStatsProbeParseTests",
-        "ProcessSpawnLimitTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
@@ -30318,7 +30305,8 @@
         "Server2StagingServerContractTests",
         "VerifyDindRunnerScriptTests",
         "VolumeRetirementApplyGateTests",
-        "VolumeRetirementContentTests"
+        "VolumeRetirementContentTests",
+        "VolumeRetirementReceiptTests"
       ]
     },
     {
@@ -30390,7 +30378,6 @@
         "GrokRunnerImageContractTests",
         "GrokSha256PinTests",
         "JqRunnerImageContractInvariantTests",
-        "JqRunnerImageContractTests",
         "ProcessSpawnLimitTests",
         "SeedSmokeTargetingPackContractTests",
         "VerifyCodexImageCommandTests",
@@ -31087,7 +31074,6 @@
         "ClaudeTokenRefreshOptInTests",
         "DockerStackContractTests",
         "HostJqPrerequisiteScriptTests",
-        "ProcessSpawnLimitTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
@@ -31114,7 +31100,6 @@
         "C1008PlatformContractTests",
         "C1364BoundLandWaitProofTests",
         "HostJqPrerequisiteScriptTests",
-        "ProcessSpawnLimitTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
@@ -31162,7 +31147,6 @@
     {
       "path": "scripts/fixtures/c1008-recycle-real-cases.mjs",
       "classes": [
-        "ProcessSpawnLimitTests",
         "RollingVolumeRecycleCensusChurnTests",
         "RollingVolumeRecycleDockerTests"
       ]
@@ -31176,7 +31160,6 @@
         "C1364BoundLandWaitProofTests",
         "DockerStackDocumentationTests",
         "HostJqPrerequisiteScriptTests",
-        "ProcessSpawnLimitTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
@@ -31313,7 +31296,8 @@
       "path": "scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj",
       "classes": [
         "CliLauncherTests",
-        "LiveLaneProjectIsolationTests"
+        "LiveLaneProjectIsolationTests",
+        "ServerStackProjectDependencyTests"
       ]
     },
     {
@@ -31362,7 +31346,6 @@
         "ClaudeTokenRefreshOptInTests",
         "DockerStackContractTests",
         "RemoteScriptContractTests",
-        "RetiredTempContainerHostTests",
         "RetiredTempContainerScriptTests",
         "VolumeRetirementApplyGateTests"
       ]
@@ -31371,7 +31354,6 @@
       "path": "scripts/lib/Antiphon.Nightly/C590BridgeOs.cs",
       "classes": [
         "DockerStackContractTests",
-        "RetiredTempContainerHostTests",
         "RetiredTempContainerScriptTests"
       ]
     },
@@ -31697,7 +31679,6 @@
     {
       "path": "scripts/lib/Antiphon.Nightly/Server2RollingDeploy.cs",
       "classes": [
-        "RetiredTempContainerHostTests",
         "RetiredTempContainerScriptTests",
         "Server2ProductionServerContractTests",
         "Server2StagingServerContractTests",
@@ -31714,7 +31695,6 @@
     {
       "path": "scripts/lib/Antiphon.Nightly/Server2RollingPs.cs",
       "classes": [
-        "RetiredTempContainerHostTests",
         "RetiredTempContainerScriptTests"
       ]
     },
@@ -32130,7 +32110,6 @@
       "path": "scripts/verify-docker-stack.ps1",
       "classes": [
         "ClaudeTokenRefreshOptInTests",
-        "RetiredTempContainerHostTests",
         "RetiredTempContainerScriptTests"
       ]
     },
@@ -64397,6 +64376,76 @@
       ]
     },
     {
+      "path": "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj",
+      "classes": [
+        "ServerStackProjectDependencyTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.ServerStack.Tests/Infrastructure/DindRunnerContractTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/C1361CensusProbes.cs",
+      "classes": [
+        "RemoteScriptContractTests",
+        "RollingVolumeRecycleScriptTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/C1374CensusProbes.cs",
+      "classes": [
+        "RemoteScriptContractTests",
+        "RollingVolumeRecycleScriptTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/RemoteScriptContractTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/RetirementOriginControlTests.cs",
+      "classes": [
+        "C1964RecoveryPumpStallTests",
+        "C2549TerminalLeaseReleaseTests",
+        "C2682WarmRetentionTests",
+        "Card2060PlacementHandshakeTests",
+        "DelegationDispatchRecoveryBoundaryTests",
+        "HostIoWaitAttentionTests",
+        "PhoneHomeRecoveryEligibilityTests",
+        "PhoneHomeRestartResumeTests",
+        "RunnerRetireJobTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleScriptTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/VolumeRetirementContentTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/VolumeRetirementHostProofTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.SessionRunner.Tests/A2A/ClaudeA2ATestFakes.cs",
       "classes": [
         "ClaudeA2AEndpointTests",
@@ -65378,6 +65427,118 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C1008ComposeSeed.cs",
+      "classes": [
+        "RollingProductionMountInvariantTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C1008HostFixture.cs",
+      "classes": [
+        "C0824BranchDeletionRecycleAuditTests",
+        "C1008HostFixtureSetupInsertionTests",
+        "C1008PlatformContractTests",
+        "C1364BoundLandWaitProofTests",
+        "HostJqPrerequisiteScriptTests",
+        "RemoteScriptContractTests",
+        "RetiredTempContainerHostInvariantTests",
+        "RetiredTempContainerHostTests",
+        "RetiredTempContainerScriptTests",
+        "RollingProductionMountInvariantTests",
+        "RollingProductionMountTests",
+        "RollingVolumeRecycleCensusChurnTests",
+        "RollingVolumeRecycleScriptTests",
+        "VolumeRetirementApplyGateTests",
+        "VolumeRetirementContentTests",
+        "VolumeRetirementReceiptTests",
+        "VolumeRetirementWrapperTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C1609MappedGit.cs",
+      "classes": [
+        "VolumeRetirementHostProofTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C590BridgeWorld.cs",
+      "classes": [
+        "C590BridgeCaptureTests",
+        "C590BridgeTests",
+        "CacheFixtureCompletionTests",
+        "ClaudeTokenRefreshOptInTests",
+        "RemoteScriptContractTests",
+        "RetireTempRunnerTimestampTests",
+        "RetiredTempContainerScriptTests",
+        "RetirementCoordinatorDrainTests",
+        "RetirementOriginControlTests",
+        "Server2RollingDriverTests",
+        "VolumeRetirementHostProofTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C590Harness.cs",
+      "classes": [
+        "C590BridgeTests",
+        "DockerDeliveryRecoveryCommandTests",
+        "DockerStackSmokeCommandTests",
+        "DockerStackVerifyTests",
+        "DockerTestCommandTests",
+        "LinuxTestRosterTests",
+        "RetireRunnerVolumesCaptureTests",
+        "RetireRunnerVolumesTests",
+        "Server2RollingStubTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C849FrontDoorWorld.cs",
+      "classes": [
+        "C849FrontDoorCaptureTests",
+        "RemoteScriptContractTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C994LiveBridge.cs",
+      "classes": [
+        "RetiredTempContainerHostTests",
+        "RetiredTempContainerScriptTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C994ScriptProcess.cs",
+      "classes": [
+        "C0824BranchDeletionRecycleAuditTests",
+        "RetiredTempContainerHostTests",
+        "RollingVolumeRecycleScriptTests",
+        "VolumeRetirementPublicationTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/C994TaskVectors.cs",
+      "classes": [
+        "RemoteScriptContractTests",
+        "RetiredTempContainerHostTests",
+        "RetiredTempContainerScriptTests",
+        "RollingVolumeRecycleScriptTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/CodexImageWorld.cs",
+      "classes": [
+        "CodexRunnerImageContractTests",
+        "GrokRunnerImageContractTests",
+        "JqRunnerImageContractTests",
+        "VerifyCodexImageCommandTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/LinuxServerRestartWorld.cs",
+      "classes": [
+        "LinuxServerRestartGateTests",
+        "LinuxServerRestartTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/FakeGit.cs",
       "classes": [
         "AgentTuiSmokeScriptTests",
@@ -65503,6 +65664,81 @@
         "ReviewEngineScriptsTests",
         "RunnerRestartOsTests",
         "ServerRepositoryMirrorsTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/OuterRowBuildStamp.cs",
+      "classes": [
+        "C1008PlatformContractTests",
+        "OuterRowBuildStampTests",
+        "WindowsUnitPlatformAdmissionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/RetireRunnerVolumesWorld.cs",
+      "classes": [
+        "RetireRunnerVolumesCaptureTests",
+        "RetireRunnerVolumesTests",
+        "VolumeRetirementCloseExemptionTests",
+        "VolumeRetirementWrapperTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Server2RollingWorld.cs",
+      "classes": [
+        "DeployServer2ApiDefaultTests",
+        "RemoteScriptContractTests",
+        "RetiredTempContainerScriptTests",
+        "Server2RollingDriverTests",
+        "Server2RollingWitnessTests",
+        "VolumeRetirementWrapperTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Server2ServerDeployWorld.cs",
+      "classes": [
+        "C1744G1DesktopWinComposeTests",
+        "Server2ProductionServerContractTests",
+        "Server2ServerDeployTests",
+        "Server2StagingDeployTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/VolumeRetirementFixture.cs",
+      "classes": [
+        "C0824BranchDeletionRecycleAuditTests",
+        "C1364BoundLandWaitProofTests",
+        "RemoteScriptContractTests",
+        "RetiredTempContainerHostTests",
+        "RetirementOriginControlTests",
+        "RollingVolumeRecycleScriptTests",
+        "VolumeRetirementApplyGateTests",
+        "VolumeRetirementContentTests",
+        "VolumeRetirementPublicationTests",
+        "VolumeRetirementReceiptTests",
+        "VolumeRetirementWrapperTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/VolumeRetirementPublicationFixture.cs",
+      "classes": [
+        "VolumeRetirementContentTests",
+        "VolumeRetirementHostProofTests",
+        "VolumeRetirementPublicationTests",
+        "VolumeRetirementReceiptTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/RemoteScriptContractSupport.cs",
+      "classes": [
+        "DockerStackContractTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Scripts/TestHelpers/ScriptModelLaneRules.cs",
+      "classes": [
+        "ProcessSpawnLimitTests",
+        "ServerStackScriptLaneTests"
       ]
     },
     {
@@ -69362,13 +69598,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Infrastructure/DindRunnerContractTests.cs",
-      "classes": [
-        "RepositoryAnalyzerTableGuardTests",
-        "TestFixtureCleanupAnalyzerTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
       "classes": [
         "C1008PlatformContractTests",
@@ -69385,8 +69614,8 @@
         "PostLandEarlyWarningTests",
         "PostgresPoolConfigurationTests",
         "RcBridgeProbePlatformTests",
+        "RemoteScriptContractTests",
         "RollingVolumeRecycleScriptTests",
-        "RunnerLinuxCompilerPolicyTests",
         "Server2PostgresComposeInvariantTests",
         "Server2ProductionServerContractTests",
         "Server2SidecarStandingAgentsTests",
@@ -69682,36 +69911,10 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/C1008ComposeSeed.cs",
-      "classes": [
-        "RollingProductionMountInvariantTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/C1199CheckpointRoster.cs",
       "classes": [
         "CheckpointAssemblyGuardTests",
         "ReleaseGatePlatformTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/C1361CensusProbes.cs",
-      "classes": [
-        "RemoteScriptContractTests",
-        "RollingVolumeRecycleScriptTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/C1374CensusProbes.cs",
-      "classes": [
-        "RemoteScriptContractTests",
-        "RollingVolumeRecycleScriptTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/C1609MappedGit.cs",
-      "classes": [
-        "VolumeRetirementHostProofTests"
       ]
     },
     {
@@ -69736,65 +69939,10 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/C590BridgeWorld.cs",
-      "classes": [
-        "C590BridgeCaptureTests",
-        "C590BridgeTests",
-        "CacheFixtureCompletionTests",
-        "ClaudeTokenRefreshOptInTests",
-        "RemoteScriptContractTests",
-        "RetireTempRunnerTimestampTests",
-        "RetiredTempContainerScriptTests",
-        "RetirementCoordinatorDrainTests",
-        "RetirementOriginControlTests",
-        "Server2RollingDriverTests",
-        "VolumeRetirementHostProofTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/C590Harness.cs",
-      "classes": [
-        "C590BridgeTests",
-        "DockerDeliveryRecoveryCommandTests",
-        "DockerStackSmokeCommandTests",
-        "DockerStackVerifyTests",
-        "DockerTestCommandTests",
-        "LinuxTestRosterTests",
-        "RetireRunnerVolumesCaptureTests",
-        "RetireRunnerVolumesTests",
-        "Server2RollingStubTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/C599SnapshotTests.cs",
       "classes": [
         "C1733AllocatorFixtureTests",
         "ReleaseTagAllocatorTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/C849FrontDoorWorld.cs",
-      "classes": [
-        "C849FrontDoorCaptureTests",
-        "RemoteScriptContractTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/C994ScriptProcess.cs",
-      "classes": [
-        "C0824BranchDeletionRecycleAuditTests",
-        "RetiredTempContainerHostTests",
-        "RollingVolumeRecycleScriptTests",
-        "VolumeRetirementPublicationTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/C994TaskVectors.cs",
-      "classes": [
-        "RemoteScriptContractTests",
-        "RetiredTempContainerHostTests",
-        "RetiredTempContainerScriptTests",
-        "RollingVolumeRecycleScriptTests"
       ]
     },
     {
@@ -69881,7 +70029,6 @@
       "classes": [
         "ProcessSpawnLimitTests",
         "RepositoryAnalyzerTableGuardTests",
-        "ScriptModelSpawnLaneTests",
         "TestFixtureCleanupAnalyzerTests"
       ]
     },
@@ -69912,13 +70059,6 @@
       "classes": [
         "ScriptHarnessLinuxOwnershipTests",
         "ScriptHarnessProcessContractTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/LinuxServerRestartWorld.cs",
-      "classes": [
-        "LinuxServerRestartGateTests",
-        "LinuxServerRestartTests"
       ]
     },
     {
@@ -70206,14 +70346,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/OuterRowBuildStamp.cs",
-      "classes": [
-        "C1008PlatformContractTests",
-        "OuterRowBuildStampTests",
-        "WindowsUnitPlatformAdmissionTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/PosixHarnessToolTests.cs",
       "classes": [
         "RcCoverageAdmissionTests"
@@ -70487,78 +70619,9 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/RemoteScriptContractTests.cs",
-      "classes": [
-        "RepositoryAnalyzerTableGuardTests",
-        "TestFixtureCleanupAnalyzerTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/RetireRunnerVolumesWorld.cs",
-      "classes": [
-        "RetireRunnerVolumesCaptureTests",
-        "RetireRunnerVolumesTests",
-        "VolumeRetirementCloseExemptionTests",
-        "VolumeRetirementWrapperTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/RetiredTempContainerScriptTests.cs",
-      "classes": [
-        "RetiredTempContainerHostTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/RetirementOriginControlTests.cs",
-      "classes": [
-        "C1964RecoveryPumpStallTests",
-        "C2549TerminalLeaseReleaseTests",
-        "C2682WarmRetentionTests",
-        "Card2060PlacementHandshakeTests",
-        "DelegationDispatchRecoveryBoundaryTests",
-        "HostIoWaitAttentionTests",
-        "PhoneHomeRecoveryEligibilityTests",
-        "PhoneHomeRestartResumeTests",
-        "RunnerRetireJobTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/RollingProductionMountTests.cs",
       "classes": [
-        "ProcessSpawnLimitTests",
-        "ScriptModelSpawnLaneTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/RollingVolumeRecycleCensusChurnTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests",
-        "ScriptModelSpawnLaneTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/RollingVolumeRecycleScriptTests.cs",
-      "classes": [
-        "C0824BranchDeletionRecycleAuditTests",
-        "C1008HostFixtureSetupInsertionTests",
-        "C1008PlatformContractTests",
-        "C1364BoundLandWaitProofTests",
-        "HostJqPrerequisiteScriptTests",
-        "ProcessSpawnLimitTests",
-        "RemoteScriptContractTests",
-        "RepositoryAnalyzerTableGuardTests",
-        "RetiredTempContainerHostInvariantTests",
-        "RetiredTempContainerHostTests",
-        "RetiredTempContainerScriptTests",
-        "RollingProductionMountInvariantTests",
-        "RollingProductionMountTests",
-        "RollingVolumeRecycleCensusChurnTests",
-        "ScriptModelSpawnLaneTests",
-        "TestFixtureCleanupAnalyzerTests",
-        "VolumeRetirementApplyGateTests",
-        "VolumeRetirementContentTests",
-        "VolumeRetirementReceiptTests",
-        "VolumeRetirementWrapperTests"
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -70662,26 +70725,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/Server2RollingWorld.cs",
-      "classes": [
-        "DeployServer2ApiDefaultTests",
-        "RemoteScriptContractTests",
-        "RetiredTempContainerScriptTests",
-        "Server2RollingDriverTests",
-        "Server2RollingWitnessTests",
-        "VolumeRetirementWrapperTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/Server2ServerDeployWorld.cs",
-      "classes": [
-        "C1744G1DesktopWinComposeTests",
-        "Server2ProductionServerContractTests",
-        "Server2ServerDeployTests",
-        "Server2StagingDeployTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/StatusSnapshotScriptTests.cs",
       "classes": [
         "RegisteredCallerScriptTests"
@@ -70694,53 +70737,6 @@
         "TestSelectionCatalogTests",
         "TestSelectionDependencyTests",
         "TestSelectionExecutionTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/VerifyCodexImageCommandTests.cs",
-      "classes": [
-        "CodexRunnerImageContractTests",
-        "GrokRunnerImageContractTests",
-        "JqRunnerImageContractTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/VolumeRetirementContentTests.cs",
-      "classes": [
-        "RepositoryAnalyzerTableGuardTests",
-        "TestFixtureCleanupAnalyzerTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/VolumeRetirementFixture.cs",
-      "classes": [
-        "C0824BranchDeletionRecycleAuditTests",
-        "C1364BoundLandWaitProofTests",
-        "RemoteScriptContractTests",
-        "RetiredTempContainerHostTests",
-        "RetirementOriginControlTests",
-        "RollingVolumeRecycleScriptTests",
-        "VolumeRetirementApplyGateTests",
-        "VolumeRetirementContentTests",
-        "VolumeRetirementPublicationTests",
-        "VolumeRetirementReceiptTests",
-        "VolumeRetirementWrapperTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/VolumeRetirementHostProofTests.cs",
-      "classes": [
-        "RepositoryAnalyzerTableGuardTests",
-        "TestFixtureCleanupAnalyzerTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/VolumeRetirementPublicationFixture.cs",
-      "classes": [
-        "VolumeRetirementContentTests",
-        "VolumeRetirementHostProofTests",
-        "VolumeRetirementPublicationTests",
-        "VolumeRetirementReceiptTests"
       ]
     },
     {
@@ -72020,7 +72016,6 @@
         "AwayDigestProjectionTests",
         "BlockedSeatEscalationNotifierTests",
         "BlockedTaskNotifierTests",
-        "C1008PlatformContractTests",
         "C2126PhoneHomeHostStatsTests",
         "C2682PendingSlotReleaseTests",
         "ChannelIngressIncidentTests",
@@ -72035,6 +72030,7 @@
         "PhoneHomeServerHeartbeatDeadlineTests",
         "PostgresRollingStartupTests",
         "ProductionRunnerGuardTests",
+        "ProductionRunnerIsolationTests",
         "RoutingPinCandidateDispatchTests",
         "TestDbFixtureLazyInitializationTests",
         "WindowsUnitPlatformAdmissionTests"
@@ -72160,12 +72156,6 @@
       "classes": [
         "LandingGitTests",
         "LandingSourceFreshnessTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/RemoteScriptContractSupport.cs",
-      "classes": [
-        "DockerStackContractTests"
       ]
     },
     {
@@ -73255,6 +73245,7 @@
         "ReviewLayerReviewerCountTests",
         "RunnerChildIsolationTests",
         "ScriptProjectDependencyTests",
+        "ServerStackProjectDependencyTests",
         "TestTraceSummaryTests"
       ]
     },
@@ -73279,6 +73270,7 @@
         "ReviewLayerReviewerCountTests",
         "RunnerChildIsolationTests",
         "ScriptProjectDependencyTests",
+        "ServerStackProjectDependencyTests",
         "TestTraceSummaryTests"
       ]
     },

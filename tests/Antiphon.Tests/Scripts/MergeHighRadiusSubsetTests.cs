@@ -27,8 +27,8 @@ public sealed class MergeHighRadiusSubsetTests
         [
             "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.E2E", "tests/Antiphon.GitInProcess.Tests",
             "tests/Antiphon.MarkdownPdf.Tests", "tests/Antiphon.Messaging.Tests", "tests/Antiphon.PtyHost.Tests",
-            "tests/Antiphon.Resilience.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.SessionRunner.Tests",
-            "tests/Antiphon.Tests", "tests/Antiphon.Tests.AssemblyCensus", "tests/Antiphon.Tests.Invariants",
+            "tests/Antiphon.Resilience.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.ServerStack.Tests",
+            "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.Tests", "tests/Antiphon.Tests.AssemblyCensus", "tests/Antiphon.Tests.Invariants",
         ];
         var standaloneRun = await RunAsync(root, "--repository-invariants", "--json");
         standaloneRun.Exit.ShouldBe(0, standaloneRun.Text);
@@ -664,7 +664,7 @@ public sealed class MergeHighRadiusSubsetTests
         var methods = Filter(root, "CP-merge-subset-RemoteScriptContractTests");
         methods.ShouldStartWith("/*/*/RemoteScriptContractTests/(", Case.Sensitive);
         methods.ShouldContain("(C849_Deploy_ordering_contract_is_pinned*)", Case.Sensitive);
-        Project(root, "CP-merge-subset-RemoteScriptContractTests").ShouldBe("tests/Antiphon.Tests");
+        Project(root, "CP-merge-subset-RemoteScriptContractTests").ShouldBe("tests/Antiphon.ServerStack.Tests");
     }
 
     private static void AssertWindowsLane(JsonElement root)

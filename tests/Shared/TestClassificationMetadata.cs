@@ -259,6 +259,7 @@ public static class TestClassificationMetadata
                     "Antiphon.Server.Attention.Tests" => Path.Combine("tests", "Antiphon.Server.Attention.Tests", "slow-tests-allowlist.txt"),
                     "Antiphon.Server.Supervision.Tests" => Path.Combine("tests", "Antiphon.Server.Supervision.Tests", "slow-tests-allowlist.txt"),
                     "Antiphon.Server.CardFiles.Tests" => Path.Combine("tests", "Antiphon.Server.CardFiles.Tests", "slow-tests-allowlist.txt"),
+                    "Antiphon.ServerStack.Tests" => Path.Combine("tests", "Antiphon.ServerStack.Tests", "slow-tests-allowlist.txt"),
                     "Antiphon.Tests.Checkpoints.Contracts" => Path.Combine("tests", "Antiphon.Tests.Checkpoints.Contracts", "slow-tests-allowlist.txt"),
                     "Antiphon.Tests" => Path.Combine("tests", "Antiphon.Tests", "slow-tests-allowlist.txt"),
                     "Antiphon.SessionRunner.Tests" => Path.Combine("tests", "Antiphon.SessionRunner.Tests", "slow-tests-allowlist.txt"),

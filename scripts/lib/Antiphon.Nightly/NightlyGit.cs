@@ -1,7 +1,7 @@
 // W2-nightly S01: the git seam of the nightly C# (plan 2026-11-21-w2-nightly-port-slices.md, section 2). NightlyHost.Git is
 // a NightlyGit; production uses NightlyNativeGit.Run, the twin of Invoke-NightlyGit (nightly-common.ps1): the same -c
 // options before -C and the caller's arguments, the inherited environment unchanged, and one Output text of stdout and
-// stderr together (its 2>&1 | Out-String). Tests use FakeGit (tests/Antiphon.Tests/Scripts/Nightly).
+// stderr together (its 2>&1 | Out-String). Tests use FakeGit (tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly).
 // Plain C#: no PowerShell types. ASCII only.
 #nullable disable
 using System;

@@ -28,6 +28,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.Tests.Scripts" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support.Scripts" />
+    <InternalsVisibleTo Include="Antiphon.ServerStack.Tests" />
     <Compile Include="../GitIndexFlags.cs" Link="GitIndexFlags.cs" />
     <Compile Include="../ReleaseGateTag.cs" Link="ReleaseGateTag.cs" />
     <Compile Include="../SourceGrep.cs" Link="SourceGrep.cs" />

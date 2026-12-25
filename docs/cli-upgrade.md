@@ -81,8 +81,8 @@ Every repo place that names a model or a CLI version (check all of them in the s
 | `GET /api/complexity-chains` | The role x complexity matrix (cells, not pins). |
 | `docs/agent-kinds.md` §3 and §4-6 | Ladder table, floors, per-kind launch notes. |
 | `docker/session-runner-grok/Dockerfile` | `CODEX_VERSION` + `CODEX_SHA512`, `CLAUDE_CODE_VERSION` + `CLAUDE_CODE_SHA256`, `GROK_VERSION` + `GROK_SHA256`. |
-| `tests/Antiphon.Tests/Infrastructure/CodexRunnerImageContractTests.cs` | Asserts the Codex `Version` and `NpmIntegrity` against the Dockerfile; update both together. |
-| `tests/Antiphon.Tests/Infrastructure/GrokRunnerImageContractTests.cs`, `GrokSha256PinTests.cs`, `DindRunnerContractTests.cs`, `DockerStackContractTests.cs` | Grok and Claude pin contracts. |
+| `tests/Antiphon.ServerStack.Tests/Infrastructure/CodexRunnerImageContractTests.cs` | Asserts the Codex `Version` and `NpmIntegrity` against the Dockerfile; update both together. |
+| `tests/Antiphon.Tests/Invariants/GrokRunnerImageContractTests.cs`, `tests/Antiphon.Tests/Infrastructure/GrokSha256PinTests.cs` and `DockerStackContractTests.cs`, `tests/Antiphon.ServerStack.Tests/Infrastructure/DindRunnerContractTests.cs` | Grok and Claude pin contracts. |
 | Desktop | npm global `codex.cmd` (`server/appsettings.json` Codex `Exe`); Claude and Grok desktop binaries. |
 
 ## Step 1. Upgrade in a throwaway environment and capture the real screens
@@ -150,7 +150,7 @@ scripts/build-slot.ps1 -Label <what> -- <command>`); see
    (83 tests at `bd34a7ff6`).
 2. **Alias and ladder tests** (`Antiphon.Tests`), when a slug or floor changes:
    `CodexGpt62LadderTests`, `ModelAliasTests`, `CodexDelegateDispatchTests`,
-   `CodexCliObservationTests`, and `CodexRunnerImageContractTests` for the image pin.
+   `CodexCliObservationTests`, and `CodexRunnerImageContractTests` (`Antiphon.ServerStack.Tests`) for the image pin.
 3. **Real-CLI boot canary** against the candidate binary. Run this in an isolated Linux
    image environment with the repository test prerequisites and test Postgres fixture. The
    same method runs on Windows with the modern ConPTY redistributable. It is an ordinary

@@ -204,9 +204,11 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
         foreach (var identity in gated)
         {
             var node = new PlainObject(("ClassName", identity[..identity.LastIndexOf('.')]), ("Method", identity[(identity.LastIndexOf('.') + 1)..]));
-            if (!NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", "antiphon", "windows")))
+            // The gated classes run in two suites since the server2 stack split, and a class name is in one of them.
+            string[] suites = ["antiphon", "server-stack"];
+            if (!suites.Any(suite => NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", suite, "windows"))))
                 scheduled.Add(identity);
-            if (NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", "antiphon", "linux")))
+            if (suites.Any(suite => NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", suite, "linux"))))
                 scheduled.Add("linux-excluded:" + identity);
         }
         scheduled.ShouldBeEmpty(string.Join(", ", scheduled));

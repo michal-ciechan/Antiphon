@@ -12,7 +12,7 @@ internal static class C1374CensusProbes
     private const string Id = "11111111-1111-1111-1111-111111111111";
     private const string OtherId = "22222222-2222-2222-2222-222222222222";
     private const string DetailPath = "/api/agent-tasks/" + Id;
-    private static string ListPath(string project, string kind) => RollingVolumeRecycleScriptTests.C1087ListPath(project, kind);
+    private static string ListPath(string project, string kind) => C1008WrapperFixture.C1087ListPath(project, kind);
     private sealed record Vector(string Name, string Path, string[] Faults, int FailedAttempts = 1,
         string Error = "", string Shape = "");
     private static JsonObject Row(string id = Id, string project = Project) => new()

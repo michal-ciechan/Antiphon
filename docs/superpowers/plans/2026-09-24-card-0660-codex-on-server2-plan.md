@@ -374,8 +374,8 @@ trailing class wildcards as required by CARD-0403.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2-red | `tests/Antiphon.Tests -> bin-c660-image/` | image-red | `/*/*/CodexRunnerImageContractTests*/*` | V-1 red | All 3 methods execute; packaging/state assertions fail, no build/fixture errors | 3 | 1.5 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c660-image/` | image-green | `/*/*/(CodexRunnerImageContractTests*)\|(DindRunnerContractTests*)/*` | V-1 | All listed, 0 failed/skipped | 3 | 1.5 |
+| CP-1 | S2-red | `tests/Antiphon.ServerStack.Tests -> bin-c660-image-red/` | image-red | `/*/*/CodexRunnerImageContractTests*/*` | V-1 red | All 3 methods execute; packaging/state assertions fail, no build/fixture errors | 3 | 1.5 |
+| CP-2 | S2 | `tests/Antiphon.ServerStack.Tests -> bin-c660-image/` | image-green | `/*/*/(CodexRunnerImageContractTests*)\|(DindRunnerContractTests*)/*` | V-1 | All listed, 0 failed/skipped | 3 | 1.5 |
 | CP-3 | S3-red | `tests/Antiphon.SessionRunner.Tests -> bin-c660-runner/` | runner-red | `/*/*/(CodexAuthProbeTests*)\|(CodexProviderAuthRoutingTests*)\|(PhoneHomeCommandDispatcherTests*)/*` | V-2,V-3 red | Named Codex admission/probe assertions fail; all listed execute | 12 | 1.5 |
 | CP-4 | S3 | `tests/Antiphon.SessionRunner.Tests -> bin-c660-runner/` | runner-green | `/*/*/(CodexAuthProbeTests*)\|(CodexProviderAuthRoutingTests*)\|(PhoneHomeCommandDispatcherTests*)\|(GrokAuthProbeTests*)\|(ClaudeAuthProbeTests*)/*` | V-2,V-3,R-1 | All listed, 0 failed/skipped | 12 | 1.5 |
 | CP-5 | S4a-red | `tests/Antiphon.Tests -> bin-c660-create/` | create-red | `/*/*/(CodexPhoneHomeProjectionTests*)\|(CodexPhoneHomeCreateTests*)/*` | V-4,V-5 red | Named Codex projection/create assertions fail; all 9 methods execute | 9 | 1.5 |

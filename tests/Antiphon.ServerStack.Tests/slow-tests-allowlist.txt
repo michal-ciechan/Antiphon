@@ -1,0 +1,6 @@
+# CARD-1008: isolated real Docker/Git volume recycle comparison.
+Antiphon.Tests.Scripts.RollingVolumeRecycleDockerTests
+# CARD-0994: real Docker/Git retired-temp lifecycle and ten cleanup outcomes.
+Antiphon.Tests.Scripts.RetiredTempContainerDockerTests
+# CARD-1609: shared owned Docker image, kernel namespace and durable real-volume retirement witnesses; provisional phase collection.
+Antiphon.Tests.Scripts.VolumeRetirementDockerTests

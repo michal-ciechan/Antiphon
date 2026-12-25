@@ -232,10 +232,6 @@ Antiphon.Tests.Application.LandEvidenceWarningDeliveryTests
 # CARD-0992: isolated PostgreSQL weak-arm boundary comparison against the frozen base loader.
 Antiphon.Tests.Application.TaskInputWeakArmBoundaryTests
 
-# CARD-1008: isolated real Docker/Git volume recycle comparison.
-Antiphon.Tests.Scripts.RollingVolumeRecycleDockerTests
-# CARD-0994: real Docker/Git retired-temp lifecycle and ten cleanup outcomes.
-Antiphon.Tests.Scripts.RetiredTempContainerDockerTests
 
 # CARD-1017: real Git, isolated PostgreSQL and worktree preservation boundary vectors.
 Antiphon.Tests.Infrastructure.CompletedCardWorktreeRemovalTests
@@ -335,8 +331,6 @@ Antiphon.Tests.Application.AgentReportStoreBudgetTests
 Antiphon.Tests.Application.AgentReportStoreLoadTests
 
 
-# CARD-1609: shared owned Docker image, kernel namespace and durable real-volume retirement witnesses; provisional phase collection.
-Antiphon.Tests.Scripts.VolumeRetirementDockerTests
 
 
 # FT-5: real Git index-only rebase, isolated PostgreSQL land, and one regenerated index commit.

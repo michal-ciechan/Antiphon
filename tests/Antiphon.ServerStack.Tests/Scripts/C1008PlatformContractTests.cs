@@ -83,7 +83,7 @@ public sealed class C1008PlatformContractTests
 
     private static void AssertFirstStatements(string file, string[] roster)
     {
-        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "tests/Antiphon.Tests/Scripts", file));
+        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "tests/Antiphon.ServerStack.Tests/Scripts", file));
         var syntax = CSharpSyntaxTree.ParseText(source).GetRoot();
         foreach (var identity in roster)
         {
@@ -142,8 +142,9 @@ public sealed class C1008PlatformContractTests
                      || key.StartsWith("C885_", StringComparison.Ordinal)
                      || key == "ANTIPHON_CHECKPOINT_NONCE").ToArray())
             psi.Environment.Remove(key);
-        psi.Environment[ProductionRunnerGuard.BaseUrlEnvVar] = ProductionRunnerGuard.DeadRunnerBaseUrl;
-        psi.Environment[ProductionRunnerGuard.CheckInterpreterEnvVar] = "false";
+        // ProductionRunnerGuard's values: this assembly boots no server, and the child must not find the production runner either.
+        psi.Environment["SessionRunner__BaseUrl"] = "http://127.0.0.1:1";
+        psi.Environment["Delegation__CheckInterpreterEnabled"] = "false";
         string[] expected = ["exec", typeof(C1008PlatformContractTests).Assembly.Location, "--treenode-filter",
             hosts == RemoteHosts ? RemoteFilter : RollingFilter, "--report-trx", "--report-trx-filename",
             "raw.trx", "--results-directory", root, "--output", "Detailed"];
@@ -156,7 +157,7 @@ public sealed class C1008PlatformContractTests
         argv.ShouldBe(expected, "c1050-receipt-arguments");
 
         var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DockerStackDocuments.RepoRoot);
-        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DockerStackDocuments.RepoRoot, source);
+        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DockerStackDocuments.RepoRoot, source, "tests/Antiphon.ServerStack.Tests");
         var stampPath = binding.PathName;
         var stamp = Path.Combine(root, "checkpoint-build-source.json");
         File.Copy(stampPath, stamp);

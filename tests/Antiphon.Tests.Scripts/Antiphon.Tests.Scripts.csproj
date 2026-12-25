@@ -63,13 +63,9 @@
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/AppHostWorld.cs" Link="Scripts/AppHostWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/BoardCommandRun.cs" Link="Scripts/BoardCommandRun.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/C590BridgeWorld.cs" Link="Scripts/C590BridgeWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/DelegateCommandRun.cs" Link="Scripts/DelegateCommandRun.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/C590Harness.cs" Link="Scripts/C590Harness.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/C849FrontDoorWorld.cs" Link="Scripts/C849FrontDoorWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/CardCommandRun.cs" Link="Scripts/CardCommandRun.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/DerivedImpactIndexBuilder.cs" Link="Scripts/DerivedImpactIndexBuilder.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/LinuxServerRestartWorld.cs" Link="Scripts/LinuxServerRestartWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/LiveLaneAttestationExport.cs" Link="Scripts/LiveLaneAttestationExport.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/LiveLaneS22Fixtures.cs" Link="Scripts/LiveLaneS22Fixtures.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/FailedFirstDispatchCases.cs" Link="Scripts/Nightly/FailedFirstDispatchCases.cs" />
@@ -88,12 +84,9 @@
     <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactProjectGraph.cs" Link="Scripts/ReleaseImpactProjectGraph.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactTypeProofFixture.cs" Link="Scripts/ReleaseImpactTypeProofFixture.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactTypeResolver.cs" Link="Scripts/ReleaseImpactTypeResolver.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/RetireRunnerVolumesWorld.cs" Link="Scripts/RetireRunnerVolumesWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/RunnerRestartWorld.cs" Link="Scripts/RunnerRestartWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ScriptedApi.cs" Link="Scripts/ScriptedApi.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessHandleProbe.cs" Link="Scripts/ScriptHarnessHandleProbe.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Server2RollingWorld.cs" Link="Scripts/Server2RollingWorld.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Server2ServerDeployWorld.cs" Link="Scripts/Server2ServerDeployWorld.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/C1514Support.cs" Link="TestHelpers/C1514Support.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/C545World.cs" Link="TestHelpers/C545World.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
@@ -101,7 +94,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/PtyBackendEnvGuard.cs" Link="TestHelpers/PtyBackendEnvGuard.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/RemoteScriptContractSupport.cs" Link="TestHelpers/RemoteScriptContractSupport.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ReportTempWorkspace.cs" Link="TestHelpers/ReportTempWorkspace.cs" />
     <Compile Include="../Shared/ExpectedDurationAttribute.cs" Link="Shared/ExpectedDurationAttribute.cs" />
     <Compile Include="../Shared/ExpectedDurationRoster.cs" Link="Shared/ExpectedDurationRoster.cs" />

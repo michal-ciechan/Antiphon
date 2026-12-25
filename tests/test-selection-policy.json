@@ -549,6 +549,17 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.ServerStack\\.Tests/.*$",
+      "sets": [
+        "server.stack",
+        "release-gate.platform",
+        "tests.assembly-census"
+      ],
+      "full": false,
+      "id": "P-SERVER-STACK"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup",
@@ -1800,7 +1811,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Scripts/RetiredTempContainerDockerTests.cs"
+        "tests/Antiphon.ServerStack.Tests/Scripts/RetiredTempContainerDockerTests.cs"
       ],
       "sets": [
         "docker.operations"
@@ -1810,7 +1821,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Scripts/RollingVolumeRecycleDockerTests.cs"
+        "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs"
       ],
       "sets": [
         "docker.operations"
@@ -1854,8 +1865,8 @@
       "paths": [
         "tests/test-execution-policy.json",
         "tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs",
-        "tests/Antiphon.Tests/Scripts/RetiredTempContainerDockerTests.cs",
-        "tests/Antiphon.Tests/Scripts/RollingVolumeRecycleDockerTests.cs"
+        "tests/Antiphon.ServerStack.Tests/Scripts/RetiredTempContainerDockerTests.cs",
+        "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs"
       ],
       "sets": [
         "release-gate.platform"
@@ -3534,21 +3545,21 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Scripts/RetiredTempContainerDockerTests.cs",
-        "tests/Antiphon.Tests/Scripts/RollingVolumeRecycleDockerTests.cs"
+        "tests/Antiphon.ServerStack.Tests/Scripts/RetiredTempContainerDockerTests.cs",
+        "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.Tests.Scripts.RollingVolumeRecycleDockerTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Scripts/RollingVolumeRecycleDockerTests.cs"
+          "project": "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj",
+          "source": "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs"
         },
         {
           "class": "Antiphon.Tests.Scripts.RetiredTempContainerDockerTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Scripts/RetiredTempContainerDockerTests.cs"
+          "project": "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj",
+          "source": "tests/Antiphon.ServerStack.Tests/Scripts/RetiredTempContainerDockerTests.cs"
         }
       ],
       "prerequisites": [],
@@ -5164,6 +5175,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5aw selects the server2 stack tests on edits of their project. Script, Docker and compose edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.stack",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5840,7 +5879,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "0114f3be579e82b675e415a85dcac17be47950d67e4cf57ce644832150d1cc26",
+  "catalogHash": "cd89a20fe83ccb88b8112068ea5f5204dd567215851c2dd333afa5dcf627cb39",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

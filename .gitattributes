@@ -18,7 +18,7 @@ scripts/antiphon.cmd text eol=crlf
 
 # C1361 compiles raw Bash strings and writes them verbatim to probe.sh.
 # Keep their source newlines LF on Windows as well as Linux.
-tests/Antiphon.Tests/Scripts/C1361CensusProbes.cs text eol=lf
+tests/Antiphon.ServerStack.Tests/Scripts/C1361CensusProbes.cs text eol=lf
 
 # Bundle byte budgets and hashes must not depend on checkout line endings.
 server/Bundles/*.md text eol=lf

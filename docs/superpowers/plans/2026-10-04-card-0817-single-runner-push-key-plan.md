@@ -486,8 +486,8 @@ CLI. The second lane does not need Docker daemon access.
 | CP-1 | S1 | `tests/Antiphon.SessionRunner.Tests -> bin-c0817-admission/` | admission-any | `/*/*/(RepositoryCloneSourceTests)\|(RunnerPushRepositoryAdmissionTests)/*` | V-1, V-2, V-3, V-4, V-5 | 26 results: 21 existing clone-source, 1 new exact-source, 4 new settings; 0 failed/skipped | 26 | 3 |
 | CP-2 | S1 | CP-1 | workspace-any | `/*/*/RunnerWorkspaceServiceTests/(Mirror_refuses_an_unlisted_sibling_before_any_git)\|(Mirror_refuses_a_secondary_repository_the_deploy_key_cannot_push_to)\|(Mirror_accepts_a_secondary_repository_when_push_dry_run_succeeds)\|(Mirror_refuses_a_repository_outside_the_allowed_clone_sources)\|(Mirror_creates_worktree_on_branch_at_sha)\|(Publish_pushes_only_own_fast_forward_branch)` | V-6, V-7, R-1 | all 6 named methods; 0 failed/skipped | 6 | 1 |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c0817-contracts/` | configuration-linux | `/*/*/RunnerSinglePushKeyContractTests/*` | V-8, V-9 | both named methods; 0 failed/skipped | 2 | 6 |
-| CP-4 | S2 | CP-3 | custody-linux | `/*/*/DindRunnerContractTests/(Entrypoint_refuses_missing_deploy_key)\|(Entrypoint_never_prints_the_key)\|(Ssh_config_pins_identity_and_known_hosts)\|(Ssh_config_uses_port_443)\|(Gitconfig_pushes_over_ssh_only)` | R-2 | all 5 named methods; 0 failed/skipped | 5 | 1 |
-| CP-5 | S2 | CP-3 | primary-checkout-linux | `/*/*/RemoteScriptContractTests/Deploy_parent_seeds_or_verifies_runner_checkout` | R-3 | 1 named method; 0 failed/skipped | 1 | 1 |
+| CP-4 | S2 | `tests/Antiphon.ServerStack.Tests -> bin-c0817-serverstack-cp-4/` | custody-linux | `/*/*/DindRunnerContractTests/(Entrypoint_refuses_missing_deploy_key)\|(Entrypoint_never_prints_the_key)\|(Ssh_config_pins_identity_and_known_hosts)\|(Ssh_config_uses_port_443)\|(Gitconfig_pushes_over_ssh_only)` | R-2 | all 5 named methods; 0 failed/skipped | 5 | 1 |
+| CP-5 | S2 | `tests/Antiphon.ServerStack.Tests -> bin-c0817-serverstack-cp-5/` | primary-checkout-linux | `/*/*/RemoteScriptContractTests/Deploy_parent_seeds_or_verifies_runner_checkout` | R-3 | 1 named method; 0 failed/skipped | 1 | 1 |
 
 ## Publication and handoff
 

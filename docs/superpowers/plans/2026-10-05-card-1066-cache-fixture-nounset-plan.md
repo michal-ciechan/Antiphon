@@ -108,7 +108,7 @@ no further unchanged proof repetition is authorized or needed after green.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | all | `tests/Antiphon.Tests -> bin-c1066/` | nounset-regressions | `/*/*/RemoteScriptContractTests/(C1066*)\|(C849_Seed_refuses_invalid_donors_and_partial_payloads)` | V-1, V-2, V-3, R-1 | 12 executed, 0 failed/skipped after S2 | 12 | 3 | true |
+| CP-1 | all | `tests/Antiphon.ServerStack.Tests -> bin-c1066/` | nounset-regressions | `/*/*/RemoteScriptContractTests/(C1066*)\|(C849_Seed_refuses_invalid_donors_and_partial_payloads)` | V-1, V-2, V-3, R-1 | 12 executed, 0 failed/skipped after S2 | 12 | 3 | true |
 | CP-2 | all | CP-1 | remote-contracts | `/*/*/RemoteScriptContractTests/C849_Seed_refuses_invalid_donors_and_partial_payloads` | R-1 | exact adjacent donor method, 1 executed, 0 failed/skipped | 1 | 3 | true |
 | CP-3 | all | CP-1 | unit-final | `/*/*/*/*[Category=Unit]` | R-2 | all Unit cases, 0 failed/skipped | 1 | 10 | true |
 | CP-4 | all | n/a | bash-syntax | `bash -n scripts/c590-remote.sh` | R-3 | exit 0 | n/a | 1 | true |

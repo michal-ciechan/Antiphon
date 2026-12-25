@@ -37,8 +37,8 @@
     {
       "id": "native-linux-gate-roster",
       "globs": [
-        "tests/Antiphon.Tests/Scripts/RemoteScriptContractTests.cs",
-        "tests/Antiphon.Tests/Scripts/RollingVolumeRecycleScriptTests.cs",
+        "tests/Antiphon.*Tests/Scripts/RemoteScriptContractTests.cs",
+        "tests/Antiphon.*Tests/Scripts/RollingVolumeRecycleScriptTests.cs",
         "tests/Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs"
       ],
       "methods": [
@@ -129,7 +129,7 @@
         "tests/Antiphon.*Tests/TestHelpers/C1514HostLoad*.cs",
         "tests/Antiphon.Tests/Scripts/ComposeFixtureRoot.cs",
         "tests/Antiphon.Tests/Scripts/RunnerLinuxCompilerPolicyTests.cs",
-        "tests/Antiphon.Tests/Scripts/C1008ComposeSeed.cs",
+        "tests/Antiphon.Tests*/Scripts/C1008ComposeSeed.cs",
         "scripts/fixtures/compose-fixture-root.mjs",
         "scripts/fixtures/compose-fixture-cleanup.test.mjs",
         "scripts/fixtures/c1906-compiler-policy-compose.mjs",
@@ -843,7 +843,7 @@
       "id": "linux-shared-compiler-policy",
       "globs": [
         "scripts/lib/BuildDriverEnvironment.cs",
-        "tests/Antiphon.Tests/Infrastructure/LinuxSharedCompilerPolicyTests.cs"
+        "tests/Antiphon.*Tests/Infrastructure/LinuxSharedCompilerPolicyTests.cs"
       ],
       "classes": [
         "LinuxSharedCompilerPolicyTests"

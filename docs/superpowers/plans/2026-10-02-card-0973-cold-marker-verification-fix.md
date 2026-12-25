@@ -49,12 +49,15 @@ Final rows share one isolated committed build. jq 1.7.1 is checksum-verified at
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-973-red | S1 | `tests/Antiphon.Tests -> bin-c973-red/` | pruned-image-red | `/*/*/RemoteScriptContractTests*/C973_*` | six ready readers, five helper readers, full context | 12 executed; named assertion reds; 0 skips | 12 | 8 |
+| CP-973-red | S1 | `tests/Antiphon.ServerStack.Tests -> bin-c973-red/` | pruned-image-red | `/*/*/RemoteScriptContractTests*/C973_*` | six ready readers, five helper readers, full context | 12 executed; named assertion reds; 0 skips | 12 | 8 |
 | CP-973-rolling-red | S1 | n/a | rolling-red | `pwsh -NoProfile -File scripts/build-slot.ps1 -Label c973-rolling-red -- pwsh -NoProfile -File scripts/test-deploy-server2.ps1` | T-20 real cold marker after parent cleanup | exit 1; named T-20 assertion, CacheSeedMarkerInvalid | n/a | 2 |
-| CP-973-caches | S1-S2 | `tests/Antiphon.Tests -> bin-c973-final/` | cache-contracts | `/*/*/RemoteScriptContractTests*/(C849_*)\|(C912_*)\|(C973_*)` | existing C849/C912 and new reader matrix | 39 executed, 0 failed/skipped | 39 | 8 |
-| CP-18 | S1-S2 | CP-973-caches | rolling-contracts | `/*/*/(DockerStackContractTests*)\|(DindRunnerContractTests*)\|(RemoteScriptContractTests*)\|(RunnerDrainScriptTests*)\|(DockerStackDocumentationTests*)\|(RunnerDrainScriptInvariantTests*)/*` | affected rolling plan CP-18, DockerStackContractTests | all selected, 0 failed/skipped | 173 | 5 |
+| CP-973-caches | S1-S2 | `tests/Antiphon.ServerStack.Tests -> bin-c973-final/` | cache-contracts | `/*/*/RemoteScriptContractTests*/(C849_*)\|(C912_*)\|(C973_*)` | existing C849/C912 and new reader matrix | 39 executed, 0 failed/skipped | 39 | 8 |
+| CP-18 | S1-S2 | `tests/Antiphon.Tests -> bin-c973-rolling/` | rolling-contracts | `/*/*/DockerStackContractTests*/*` | affected rolling plan CP-18, DockerStackContractTests | Combined with CP-18-serverstack, Combined with CP-18-scripts, Combined with CP-18-invariants, all selected, 0 failed/skipped | 132 | 5 |
+| CP-18-serverstack | S1-S2 | `tests/Antiphon.ServerStack.Tests -> bin-c0973-serverstack-cp-18/` | rolling-contracts-serverstack | `/*/*/(DindRunnerContractTests*)\|(RemoteScriptContractTests*)/*` | affected rolling plan CP-18, DockerStackContractTests | Run all selected cases. Apply the combined expectation in CP-18. | 526 | 5 |
+| CP-18-scripts | S1-S2 | `tests/Antiphon.Tests.Scripts -> bin-c0973-scripts-cp-18/` | rolling-contracts-scripts | `/*/*/RunnerDrainScriptTests*/*` | affected rolling plan CP-18, DockerStackContractTests | Run all selected cases. Apply the combined expectation in CP-18. | 8 | 5 |
+| CP-18-invariants | S1-S2 | `tests/Antiphon.Tests.Invariants -> bin-c0973-invariants-cp-18/` | rolling-contracts-invariants | `/*/*/(DockerStackDocumentationTests*)\|(RunnerDrainScriptInvariantTests*)/*` | affected rolling plan CP-18, DockerStackContractTests | Run all selected cases. Apply the combined expectation in CP-18. | 23 | 5 |
 | CP-20 | S1-S2 | n/a | rolling-harness | `pwsh -NoProfile -File scripts/build-slot.ps1 -Label c973-rolling -- pwsh -NoProfile -File scripts/test-deploy-server2.ps1` | affected rolling plan CP-20, T-1..T-20 | 20 groups/59 invocations/206 assertions, 0 failures | n/a | 6 |
-| CP-21 | S1-S2 | CP-973-caches | rolling-docs | `/*/*/DockerStackDocumentationTests*/*` | affected rolling plan CP-21 | all selected, 0 failed/skipped | 10 | 2 |
+| CP-21 | S1-S2 | `tests/Antiphon.Tests.Invariants -> bin-c973-docs/` | rolling-docs | `/*/*/DockerStackDocumentationTests*/*` | affected rolling plan CP-21 | all selected, 0 failed/skipped | 10 | 2 |
 
 Set `C804_ORPHAN_SWEEP_ROOT=c973-disabled` and `TUNIT_MAX_PARALLEL_TESTS=1` for
 all TUnit rows; pass the clean committed SHA as ExpectedSourceSha. Keep source

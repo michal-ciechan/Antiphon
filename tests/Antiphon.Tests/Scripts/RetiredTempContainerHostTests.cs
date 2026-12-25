@@ -361,7 +361,7 @@ public sealed class RetiredTempContainerHostTests
             var run=await Cleanup(f,extra);run.Exit.ShouldBe(2,"c994-intent-first c994-receipt-copy: "+fault+"; "+run.Output);
             if(fault!="outcome")NoMutation(f,"c994-intent-first");else TempIds(f).Length.ShouldBe(1,"c994-receipt-copy: exact progress");}
         using var bridge=Fixture("session-runner");(await Cleanup(bridge)).Exit.ShouldBe(0,"c994-receipt-copy: real host evidence");
-        await RetiredTempContainerScriptTests.CheckLiveBridge(bridge,true);
+        await C994LiveBridge.CheckLiveBridge(bridge,true);
     }
     [Test, ParallelLimiter<ProcessSpawnLimit>]
     public async Task C994_Host_context_is_strict() {

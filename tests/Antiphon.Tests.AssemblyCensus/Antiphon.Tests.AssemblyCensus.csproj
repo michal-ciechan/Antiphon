@@ -44,6 +44,7 @@
     <ProjectReference Include="../Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />

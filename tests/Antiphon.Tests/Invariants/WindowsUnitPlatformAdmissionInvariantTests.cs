@@ -131,9 +131,12 @@ public sealed class WindowsUnitPlatformAdmissionInvariantTests
 
     private static SyntaxNode[] SourceRoots() => CheckoutSources.Value.Select(tree => tree.GetRoot()).ToArray();
 
-    private static readonly Lazy<SyntaxTree[]> CheckoutSources = new(() => CheckoutSnapshot.ParseAll(CheckoutSnapshot.Files("tests/Antiphon.Tests",
-            part => part == "obj" || part == "bin" || part.StartsWith("bin-", StringComparison.Ordinal))
-        .Where(path => path.EndsWith(".cs", StringComparison.Ordinal))));
+    private static readonly Lazy<SyntaxTree[]> CheckoutSources = new(() => CheckoutSnapshot.ParseAll(
+        // The rostered classes and C1008HostFixture are in three projects since the server2 stack split.
+        new[] { "tests/Antiphon.Tests", "tests/Antiphon.ServerStack.Tests", "tests/Antiphon.Tests.Support.Scripts" }
+            .SelectMany(directory => CheckoutSnapshot.Files(directory,
+                part => part == "obj" || part == "bin" || part.StartsWith("bin-", StringComparison.Ordinal)))
+            .Where(path => path.EndsWith(".cs", StringComparison.Ordinal))));
 
     private static string Identity(MethodDeclarationSyntax method) =>
         (method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString() ?? "") + "."
@@ -160,7 +163,7 @@ public sealed class WindowsUnitPlatformAdmissionInvariantTests
             var rows = 0;
             foreach (var row in exclusions.EnumerateArray())
             {
-                if (row.GetProperty("suite").GetString() != "antiphon" || row.GetProperty("class").GetString() != name) continue;
+                if (row.GetProperty("suite").GetString() != "server-stack" || row.GetProperty("class").GetString() != name) continue;
                 if (!row.TryGetProperty("platform", out var platform) || platform.GetString() != "windows") continue;
                 rows++;
             }

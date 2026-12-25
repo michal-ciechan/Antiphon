@@ -8,22 +8,23 @@ namespace Antiphon.Tests.Scripts;
 // Qualification runs plain `dotnet build`, which writes no build record. A checkpoint build leaves one in the project's
 // standard obj/ (CheckpointBuildBinding, tests/Antiphon.Tests/obj/checkpoint-build-source.json). C1050 and C1210 both
 // require a record for the output they execute: a checkpoint build's, accepted as it is, or one this helper records.
+// C1210 runs Antiphon.Tests and C1050 runs Antiphon.ServerStack.Tests, so the caller names a project other than the first.
 internal static class OuterRowBuildStamp
 {
     private const string Project = "tests/Antiphon.Tests";
 
     public static CheckpointBuildBinding Binding(string repositoryRoot, SourceObservation source,
-        IReadOnlyList<string>? properties = null) =>
-        CheckpointBuildBinding.Expected(repositoryRoot, Project, properties ?? [], source);
+        IReadOnlyList<string>? properties = null, string project = Project) =>
+        CheckpointBuildBinding.Expected(repositoryRoot, project, properties ?? [], source);
 
-    public static CheckpointBuildBinding EnsureForBuildOutput(string repositoryRoot, SourceObservation source)
+    public static CheckpointBuildBinding EnsureForBuildOutput(string repositoryRoot, SourceObservation source, string project = Project)
     {
-        var binding = Binding(repositoryRoot, source);
+        var binding = Binding(repositoryRoot, source, project: project);
         if (File.Exists(binding.PathName) && binding.Check() != "verified")
         {
             // A checkpoint build adds the analyzer default. Derive it from the policy, never from the record being checked.
             var checkpoint = Binding(repositoryRoot, source,
-                ["--property:" + AnalyzerPolicy.Default.Key + "=" + AnalyzerPolicy.Default.Value]);
+                ["--property:" + AnalyzerPolicy.Default.Key + "=" + AnalyzerPolicy.Default.Value], project);
             if (checkpoint.Check() == "verified")
                 return checkpoint;
         }
@@ -32,7 +33,7 @@ internal static class OuterRowBuildStamp
         // or when it is older than an assembly it describes (an earlier build). A checkpoint build's record has no
         // receipt and is written after its build exits, and an edited record no longer matches its receipt, so both
         // stay and are refused.
-        if (File.Exists(binding.PathName) && binding.Check() != "verified" && (WrittenHere(binding) || PredatesAssembly(binding)))
+        if (File.Exists(binding.PathName) && binding.Check() != "verified" && (WrittenHere(binding) || PredatesAssembly(binding, project)))
             File.Delete(binding.PathName);
         if (!File.Exists(binding.PathName))
             WriteMissing(binding);
@@ -54,11 +55,11 @@ internal static class OuterRowBuildStamp
     private static bool WrittenHere(CheckpointBuildBinding binding) =>
         File.Exists(Receipt(binding)) && File.ReadAllText(Receipt(binding)) == Digest(File.ReadAllBytes(binding.PathName));
 
-    private static bool PredatesAssembly(CheckpointBuildBinding binding)
+    private static bool PredatesAssembly(CheckpointBuildBinding binding, string project)
     {
         var recorded = File.GetLastWriteTimeUtc(binding.PathName);
         var bin = Path.Combine(Path.GetDirectoryName(binding.OutputPath)!, "bin");
-        return Directory.Exists(bin) && Directory.EnumerateFiles(bin, "Antiphon.Tests.dll", SearchOption.AllDirectories)
+        return Directory.Exists(bin) && Directory.EnumerateFiles(bin, Path.GetFileName(project) + ".dll", SearchOption.AllDirectories)
             .Any(assembly => File.GetLastWriteTimeUtc(assembly) > recorded);
     }
 

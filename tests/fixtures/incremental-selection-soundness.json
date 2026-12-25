@@ -104,16 +104,16 @@
       "id": "34d41b7e-linux-compiler",
       "run": "34d41b7e",
       "failingClass": "LinuxSharedCompilerPolicyTests",
-      "suiteProject": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+      "suiteProject": "tests/Antiphon.ServerStack.Tests/Antiphon.ServerStack.Tests.csproj",
       "introducingCommit": "ef43415b220607b844d4ed6726092fdfa61ff501",
       "note": "docs/investigations/2026-11-10-why-missed-g121-linuxsharedcompilerpolicy.md",
       "changedPaths": [
         "scripts/lib/BuildDriverEnvironment.cs",
-        "tests/Antiphon.Tests/Infrastructure/LinuxSharedCompilerPolicyTests.cs"
+        "tests/Antiphon.ServerStack.Tests/Infrastructure/LinuxSharedCompilerPolicyTests.cs"
       ],
       "currentMap": "selected",
       "m1": "selected",
-      "reason": "The suite's own test file selects it. scripts/lib/BuildDriverEnvironment.cs is outside every ProjectReference directory and is not a build-graph root, so a commit that changed only that file would miss this suite."
+      "reason": "The suite's own test file selects it; the commit changed it under tests/Antiphon.Tests, and the list has its path since the class moved to Antiphon.ServerStack.Tests. scripts/lib/BuildDriverEnvironment.cs is outside every ProjectReference directory and is not a build-graph root, so a commit that changed only that file would miss this suite."
     },
     {
       "id": "0b292fa4-cardfile",

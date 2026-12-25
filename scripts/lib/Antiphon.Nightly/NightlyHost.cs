@@ -2,7 +2,7 @@
 // NightlyHost carries every observation of the operating system a run makes: the clock (and the sleep that waits on it),
 // git, the launcher, the process table, the host probe and the three writers. It replaces $script:NightlySeams
 // (nightly-common.ps1 Import-NightlySeams): the CLI builds NightlyHost.Production(...), a test builds one from fakes (NightlyFixture in
-// tests/Antiphon.Tests/Scripts/Nightly). Nothing here is static state, so tests run side by side. Seams replace OS
+// tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly). Nothing here is static state, so tests run side by side. Seams replace OS
 // observation only, never decisions, and never cross a process. Plain C#: no PowerShell types. ASCII only.
 #nullable disable
 using System;

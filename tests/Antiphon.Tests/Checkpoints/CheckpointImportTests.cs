@@ -749,7 +749,7 @@ public sealed class CheckpointImportTests : CheckpointTestBase
 
     private static string[] DeclaredWrapperCensusMethods()
     {
-        var source = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests",
+        var source = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.ServerStack.Tests",
             "Scripts", "RollingVolumeRecycleScriptTests.cs");
         var root = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(File.ReadAllText(source)).GetRoot();
         return root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()

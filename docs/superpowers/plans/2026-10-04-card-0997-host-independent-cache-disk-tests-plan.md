@@ -205,7 +205,7 @@ accounted for under the existing lane policy, never introduced by this card.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c997-disk-contract/` | unit-disk-contract | `/*/Antiphon.Tests.Scripts/RemoteScriptContractTests/(C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo*)\|(C849_Saved_donor_*)\|(C849_Prune_preview_is_read_only_and_bounded*)\|(C905_Missing_linux_pwsh_skips_all_five_cases_before_a_script_block*)\|(C997_*)` | R-1, R-2, R-3, R-4, V-1, V-2, V-3 | All 20 listed results, 0 failed/skipped | 20 | 8 | true |
+| CP-1 | S1-S2 | `tests/Antiphon.ServerStack.Tests -> bin-c997-disk-contract/` | unit-disk-contract | `/*/Antiphon.Tests.Scripts/RemoteScriptContractTests/(C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo*)\|(C849_Saved_donor_*)\|(C849_Prune_preview_is_read_only_and_bounded*)\|(C905_Missing_linux_pwsh_skips_all_five_cases_before_a_script_block*)\|(C997_*)` | R-1, R-2, R-3, R-4, V-1, V-2, V-3 | All 20 listed results, 0 failed/skipped | 20 | 8 | true |
 | CP-2 | S1-S2 | `tests/Antiphon.Tests -> bin-c997-unit/` | unit-regression | `/*/*/*/*[Category=Unit]` | R-5 | At least 20 executed, 0 failed; all 20 targeted results present and passing | 20 | 18 | true |
 
 ### Execution and cost

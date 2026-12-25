@@ -2086,12 +2086,12 @@ public sealed class RemoteScriptContractTests
             f.Removed.ShouldBeEmpty();
             f.Trace.Any(a => a[0] == "stop").ShouldBeFalse();
             var paths = File.ReadAllLines(Path.Combine(f.Root, "http-trace"));
-            paths.All(p => p == RollingVolumeRecycleScriptTests.C1087ListPath(project, "open") ||
-                p == RollingVolumeRecycleScriptTests.C1087ListPath(project, "land")).ShouldBeTrue(vector);
+            paths.All(p => p == C1008WrapperFixture.C1087ListPath(project, "open") ||
+                p == C1008WrapperFixture.C1087ListPath(project, "land")).ShouldBeTrue(vector);
             File.ReadAllLines(Path.Combine(f.Root, "http-budgets")).All(b => b == "60").ShouldBeTrue("60 second production read budget");
             if (accepted) paths.Distinct().Order().ShouldBe(new[] {
-                RollingVolumeRecycleScriptTests.C1087ListPath(project, "open"),
-                RollingVolumeRecycleScriptTests.C1087ListPath(project, "land") }.Order());
+                C1008WrapperFixture.C1087ListPath(project, "open"),
+                C1008WrapperFixture.C1087ListPath(project, "land") }.Order());
             else if (bound) run.Output.ShouldContain($"RecycleBoundTasks {id} status={vector} runner=server2");
             else if (vector == "pending") run.Output.ShouldContain("RecycleLandInFlight " + id);
             else
@@ -5516,6 +5516,15 @@ public sealed class RemoteScriptContractTests
         Order(deploy, "verify_runner_git_identity", "write_result true").ShouldBeTrue();
     }
 
+    /// <summary>The string literal that a runner source assigns after the declaration; there must be exactly one.</summary>
+    private static string RunnerDefault(string file, string declaration)
+    {
+        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "src", "Antiphon.SessionRunner", file));
+        var matches = Regex.Matches(source, declaration + "\"([^\"\\\\]+)\";");
+        matches.Count.ShouldBe(1, file + ": " + declaration);
+        return matches[0].Groups[1].Value;
+    }
+
     // CARD-0631 V-7, D-10. deploy-parent accepted a runner whose repository did not exist, so the
     // first mirror crashed with Win32Exception(2). It now verifies the checkout the runner is
     // configured with, as uid 1654, INSIDE the container, and every failure refuses by name before
@@ -5527,11 +5536,12 @@ public sealed class RemoteScriptContractTests
         var verify = Block(text, "verify_runner_checkout");
         var commands = Commands(verify);
 
-        // The runner's own repository setting, with the runner's own default and clone source.
+        // The runner's own repository setting, with the runner's own default and clone source, read from its sources: this
+        // project does not build the runner.
         verify.ShouldContain("${PhoneHome__RunnerRepository:-}");
         verify.ShouldContain("repo=\"${repo:-$RUNNER_CHECKOUT_DEFAULT}\"");
-        text.ShouldContain("RUNNER_CHECKOUT_DEFAULT=\"" + new global::Antiphon.SessionRunner.PhoneHomeSettings().RunnerRepository + "\"");
-        text.ShouldContain("RUNNER_CHECKOUT_ORIGIN=\"" + global::Antiphon.SessionRunner.RunnerWorkspaceService.DefaultCloneSource + "\"");
+        text.ShouldContain("RUNNER_CHECKOUT_DEFAULT=\"" + RunnerDefault("PhoneHomeSettings.cs", @"public string RunnerRepository \{ get; set; \} = ") + "\"");
+        text.ShouldContain("RUNNER_CHECKOUT_ORIGIN=\"" + RunnerDefault("RunnerWorkspaceService.cs", "internal const string DefaultCloneSource = ") + "\"");
 
         // Every probe of the checkout runs in the container as the runner uid.
         var probes = commands.Where(line => line.Contains("\"$repo", StringComparison.Ordinal)
@@ -7468,7 +7478,7 @@ public sealed class RemoteScriptContractTests
         caller.ShouldNotContain("--entrypoint pwsh", customMessage: "C997-CALLER-DEFAULT");
         caller.ShouldNotContain("target=/import.ps1", customMessage: "C997-CALLER-DEFAULT");
 
-        var tests = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "tests", "Antiphon.Tests", "Scripts", "RemoteScriptContractTests.cs"));
+        var tests = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "tests", "Antiphon.ServerStack.Tests", "Scripts", "RemoteScriptContractTests.cs"));
         Regex.IsMatch(tests, @"\[Category\(""Unit""\)\]\s*public sealed class RemoteScriptContractTests").ShouldBeTrue("C997-UNIT-ROSTER");
         foreach (var name in new[]
         {

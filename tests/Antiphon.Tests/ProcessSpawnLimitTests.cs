@@ -111,8 +111,8 @@ public class ProcessSpawnLimitTests
     [
         typeof(Antiphon.Tests.Scripts.HostJqPrerequisiteScriptTests),
         typeof(Antiphon.Tests.Scripts.RollingProductionMountTests),
-        typeof(Antiphon.Tests.Scripts.RollingVolumeRecycleCensusChurnTests),
-        typeof(Antiphon.Tests.Scripts.RollingVolumeRecycleScriptTests),
+        // RollingVolumeRecycleCensusChurnTests and RollingVolumeRecycleScriptTests moved to Antiphon.ServerStack.Tests, where
+        // ServerStackScriptLaneTests holds their lane.
         // Its only children are git (the seeded repositories and the HEAD and restore drift), each in the case's own
         // repository; the row and validate verbs run in process (unit 20). No port, no change to this process's directory,
         // and no file this process wrote is exec'd.
@@ -133,16 +133,16 @@ public class ProcessSpawnLimitTests
     // Antiphon.Server.LandProtocol.Tests checks its own controlled classes. The migration class uses the in-process EF migrator.
     private static readonly (string Relative, string Name)[] SpawnFreeClasses =
     [
-        ("Application/AgentTaskLandBoundaryControlledTests.cs", "AgentTaskLandBoundaryControlledTests"),
+        ("Antiphon.Tests/Application/AgentTaskLandBoundaryControlledTests.cs", "AgentTaskLandBoundaryControlledTests"),
         // W2-nightly S11: the launch-budget cases plan in-process (NightlyTestsPlan); no pwsh harness child.
-        ("Invariants/C1514LandingSplitBudgetTests.cs", "C1514LandingSplitBudgetTests"),
+        ("Antiphon.Tests/Invariants/C1514LandingSplitBudgetTests.cs", "C1514LandingSplitBudgetTests"),
         // W2 slice S21: the live lane's run and outcome cases run in process (Antiphon.LiveLane); no pwsh harness child.
-        ("Scripts/LiveLaneRunnerTests.cs", "LiveLaneRunnerTests"),
-        ("Scripts/LiveLaneOutcomeTests.cs", "LiveLaneOutcomeTests"),
+        ("Antiphon.Tests/Scripts/LiveLaneRunnerTests.cs", "LiveLaneRunnerTests"),
+        ("Antiphon.Tests/Scripts/LiveLaneOutcomeTests.cs", "LiveLaneOutcomeTests"),
         // Unit 64: the CARD-1745 gate and the CARD-1775 deploy witnesses run their commands in process; no pwsh or git child.
-        ("Scripts/LinuxServerRestartGateTests.cs", "LinuxServerRestartGateTests"),
-        ("Infrastructure/Server2ProductionServerContractTests.cs", "Server2ProductionServerContractTests"),
-        ("Infrastructure/C1744G1DesktopWinComposeTests.cs", "C1744G1DesktopWinComposeTests"),
+        ("Antiphon.ServerStack.Tests/Scripts/LinuxServerRestartGateTests.cs", "LinuxServerRestartGateTests"),
+        ("Antiphon.ServerStack.Tests/Infrastructure/Server2ProductionServerContractTests.cs", "Server2ProductionServerContractTests"),
+        ("Antiphon.Tests/Infrastructure/C1744G1DesktopWinComposeTests.cs", "C1744G1DesktopWinComposeTests"),
     ];
 
     [Test]
@@ -151,7 +151,7 @@ public class ProcessSpawnLimitTests
         var misses = new List<string>();
         foreach (var (relative, name) in SpawnFreeClasses)
         {
-            var path = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests", relative);
+            var path = Path.Combine(CheckpointFixtures.RepoRoot, "tests", relative);
             misses.AddRange(SpawnFreeLimiterMisses(File.ReadAllText(path), name));
         }
 
@@ -910,7 +910,7 @@ public class ProcessSpawnLimitTests
                 foreach (var local in body.LocalVariables)
                     if (ReachesHelper(local.LocalType, out var held))
                         yield return $"{method.Name} holds a {held}";
-                foreach (var member in ReferencedMembers(method, body))
+                foreach (var member in ScriptModelLaneRules.ReferencedMembers(method, body))
                 {
                     if (member is Type referencedType)
                     {
@@ -948,49 +948,6 @@ public class ProcessSpawnLimitTests
             }
         }
         return false;
-    }
-
-    private static readonly Dictionary<short, OpCode> OpCodeByValue = typeof(OpCodes)
-        .GetFields(BindingFlags.Public | BindingFlags.Static)
-        .Where(field => field.FieldType == typeof(OpCode))
-        .Select(field => (OpCode)field.GetValue(null)!)
-        .ToDictionary(opCode => opCode.Value);
-
-    /// <summary>The methods, fields and types a body's IL names through metadata tokens.</summary>
-    internal static IEnumerable<MemberInfo> ReferencedMembers(MethodBase method, MethodBody body)
-    {
-        var il = body.GetILAsByteArray();
-        if (il is null)
-            yield break;
-        var typeArguments = method.DeclaringType is { IsGenericType: true } declaring ? declaring.GetGenericArguments() : null;
-        var methodArguments = method.IsGenericMethod ? method.GetGenericArguments() : null;
-        var offset = 0;
-        while (offset < il.Length)
-        {
-            short value = il[offset++];
-            if (value == 0xFE)
-                value = unchecked((short)(0xFE00 | il[offset++]));
-            if (!OpCodeByValue.TryGetValue(value, out var opCode))
-                throw new InvalidOperationException($"{method.DeclaringType?.Name}.{method.Name}: unknown IL opcode 0x{value:X4} at {offset - 1}");
-            var operandSize = opCode.OperandType switch
-            {
-                OperandType.InlineNone => 0,
-                OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
-                OperandType.InlineVar => 2,
-                OperandType.InlineI8 or OperandType.InlineR => 8,
-                OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il, offset),
-                _ => 4,
-            };
-            if (opCode.OperandType is OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineType or OperandType.InlineTok)
-            {
-                MemberInfo? member = null;
-                try { member = method.Module.ResolveMember(BitConverter.ToInt32(il, offset), typeArguments, methodArguments); }
-                catch (ArgumentException) { }
-                if (member is not null)
-                    yield return member;
-            }
-            offset += operandSize;
-        }
     }
 
     [Test]

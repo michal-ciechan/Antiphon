@@ -460,6 +460,7 @@ public sealed class DindRunnerContractTests
     }
 
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Seed_script_merges_onboarding_and_trust_and_keeps_credentials()
     {
         var root = Directory.CreateTempSubdirectory("c628-claude-seed");

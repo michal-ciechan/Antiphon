@@ -20,13 +20,13 @@ public sealed class ProcessSpawnTimeoutPolicyTests
         ("Infrastructure/GrokSha256PinTests.cs", "GrokSha256PinTests"),
         ("Infrastructure/GitMinimumVersionGuardTests.cs", "GitMinimumVersionGuardTests"),
         ("Infrastructure/CodexRootExecContractTests.cs", "CodexRootExecContractTests"),
-        ("Infrastructure/CodexRunnerImageContractTests.cs", "CodexRunnerImageContractTests"),
-        ("Scripts/RollingVolumeRecycleScriptTests.cs", "RollingVolumeRecycleScriptTests"),
-        ("Scripts/C1008PlatformContractTests.cs", "C1008PlatformContractTests"),
+        ("../Antiphon.ServerStack.Tests/Infrastructure/CodexRunnerImageContractTests.cs", "CodexRunnerImageContractTests"),
+        ("../Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleScriptTests.cs", "RollingVolumeRecycleScriptTests"),
+        ("../Antiphon.ServerStack.Tests/Scripts/C1008PlatformContractTests.cs", "C1008PlatformContractTests"),
         ("Scripts/WindowsUnitPlatformAdmissionTests.cs", "WindowsUnitPlatformAdmissionTests"),
         ("../Antiphon.Tests.Invariants/ShellFixtureLineEndingContractTests.cs", "ShellFixtureLineEndingContractTests"),
         ("Application/ChannelOutboundStorageTests.cs", "ChannelOutboundStorageTests"),
-        ("Scripts/RemoteScriptContractTests.cs", "RemoteScriptContractTests")
+        ("../Antiphon.ServerStack.Tests/Scripts/RemoteScriptContractTests.cs", "RemoteScriptContractTests")
     ];
 
     [Test]

@@ -14,7 +14,7 @@ public sealed class C1364BoundLandWaitProofTests
     private const string ProjectId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1";
     private const string LandId = "22222222-2222-2222-2222-222222222222";
     private const string Operation = "c100800000000000000000000000000000001";
-    private static string LandPath => RollingVolumeRecycleScriptTests.C1087ListPath(ProjectId, "land");
+    private static string LandPath => C1008WrapperFixture.C1087ListPath(ProjectId, "land");
 
     [Test, ParallelLimiter<ProcessSpawnLimit>]
     public async Task C1364_Wrapper_redeploy_reports_waited()

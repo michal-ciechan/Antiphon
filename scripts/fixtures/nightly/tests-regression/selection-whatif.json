@@ -77,7 +77,8 @@
       "server-supervision",
       "server-dispatch-concurrency",
       "server-card-files",
-      "server-expectations"
+      "server-expectations",
+      "server-stack"
     ]
   },
   "trace": [
