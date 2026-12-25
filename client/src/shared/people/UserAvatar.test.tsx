@@ -82,9 +82,9 @@ describe('GH289 UserAvatar', () => {
   })
 
   it('GH289_hovering_shows_the_details_teams_status_and_links', async () => {
-    // 14:05 UTC is 14:05 in London in December. The card prints it in the viewer's own clock: 24-hour (en-GB) or
+    // 13:05 UTC is 14:05 in London in July (BST). The card prints it in the viewer's own clock: 24-hour (en-GB) or
     // 12-hour (en-US, the default of a Node with no LANG, as on server2).
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-16T14:05:00Z') })
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-16T13:05:00Z') })
     onTestFinished(() => { vi.useRealTimers() })
     withPeople()
     renderWithProviders(<UserAvatar login="mchan" />)
