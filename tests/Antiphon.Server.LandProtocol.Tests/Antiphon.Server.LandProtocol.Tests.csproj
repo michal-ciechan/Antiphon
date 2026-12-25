@@ -16,6 +16,7 @@
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Antiphon.Tests/TestHelpers/OwnedTempRoot.cs" Link="TestHelpers/OwnedTempRoot.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LoadTimeoutParallelLimit.cs" Link="TestHelpers/LoadTimeoutParallelLimit.cs" />

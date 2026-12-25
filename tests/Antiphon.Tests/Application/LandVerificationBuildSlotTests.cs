@@ -31,7 +31,7 @@ public sealed class LandVerificationBuildSlotTests
     [Test]
     public async Task A_grant_is_taken_before_the_build_which_carries_its_cpu_count_and_released_after_the_tests()
     {
-        var f = new Fixture();
+        using var f = new Fixture();
         f.Client.BuildSlotAcquire = request =>
         {
             f.Timeline.Add("acquire " + request.Label);
@@ -53,7 +53,7 @@ public sealed class LandVerificationBuildSlotTests
     [Test]
     public async Task The_test_run_reuses_the_capped_build_artifacts()
     {
-        var f = new Fixture();
+        using var f = new Fixture();
         f.Client.BuildSlotAcquire = _ => new RunnerBuildSlotAnswer(new BuildSlotGrant(Lease, 3, 1, 2, DateTime.UtcNow.AddMinutes(90)));
 
         var result = await f.VerifyAsync("/*/*/SomeTests/*");
@@ -122,7 +122,7 @@ public sealed class LandVerificationBuildSlotTests
     [Test]
     public async Task The_lease_is_released_after_a_build_failure_and_nothing_else_runs()
     {
-        var f = new Fixture { BuildOk = false };
+        using var f = new Fixture { BuildOk = false };
         f.Client.BuildSlotAcquire = _ => new RunnerBuildSlotAnswer(new BuildSlotGrant(Lease, 5, 1, 2, DateTime.UtcNow.AddMinutes(90)));
 
         var result = await f.VerifyAsync("/*/*/SomeTests/*");
@@ -137,7 +137,7 @@ public sealed class LandVerificationBuildSlotTests
     [Test]
     public async Task An_unreachable_runner_still_builds_unleased_and_never_fails_the_land()
     {
-        var f = new Fixture();
+        using var f = new Fixture();
         f.Client.BuildSlotAcquire = request =>
         {
             f.Timeline.Add("acquire " + request.Label);
@@ -199,7 +199,7 @@ public sealed class LandVerificationBuildSlotTests
     [Test]
     public async Task A_memory_floor_fallback_builds_at_the_fallback_cpu_count_and_releases_nothing()
     {
-        var f = new Fixture
+        using var f = new Fixture
         {
             Settings = new LandingSettings
             {
@@ -299,7 +299,7 @@ public sealed class LandVerificationBuildSlotTests
     [Arguments(int.MaxValue)]
     public async Task C1470_the_fallback_cpu_count_is_clamped_to_the_host_and_at_least_one(int configured)
     {
-        var f = new Fixture
+        using var f = new Fixture
         {
             Settings = new LandingSettings
             {
@@ -333,7 +333,7 @@ public sealed class LandVerificationBuildSlotTests
     [Test]
     public async Task C1470_a_memory_floor_wait_shows_on_the_land_status_and_is_carried_on_the_verification()
     {
-        var f = new Fixture();
+        using var f = new Fixture();
         var polls = 0;
         f.Client.BuildSlotAcquire = _ => Interlocked.Increment(ref polls) <= 3
             ? Floor()
@@ -344,7 +344,7 @@ public sealed class LandVerificationBuildSlotTests
         f.OnBuild = () => duringBuild.Add(waits.Find(request.Id));
 
         var pending = f.Verifier(waits).VerifyAsync(Path.Combine(Path.GetTempPath(), "task-worktree"), "/*/*/SomeTests/*",
-            new LandingVerificationCorrelation(request.TaskId, Guid.NewGuid(), request.Id), CancellationToken.None);
+            new LandingVerificationCorrelation(request.TaskId, Guid.NewGuid(), request.Id, f.Artifacts), CancellationToken.None);
         await AdvanceOneMinuteAsync(f.Time, () => Volatile.Read(ref polls));
 
         var status = LandRequestStatusDto.From(request, f.Time.GetUtcNow().UtcDateTime, [], waits.Find(request.Id));
@@ -370,7 +370,7 @@ public sealed class LandVerificationBuildSlotTests
     [Test]
     public async Task C1470_a_memory_floor_fallback_shows_on_the_land_status_and_is_carried_on_the_verification()
     {
-        var f = new Fixture
+        using var f = new Fixture
         {
             Settings = new LandingSettings
             {
@@ -392,7 +392,7 @@ public sealed class LandVerificationBuildSlotTests
         f.OnBuild = () => duringBuild.Add(waits.Find(requestId));
 
         var pending = f.Verifier(waits).VerifyAsync(Path.Combine(Path.GetTempPath(), "task-worktree"), "/*/*/SomeTests/*",
-            new LandingVerificationCorrelation(Guid.NewGuid(), Guid.NewGuid(), requestId), CancellationToken.None);
+            new LandingVerificationCorrelation(Guid.NewGuid(), Guid.NewGuid(), requestId, f.Artifacts), CancellationToken.None);
         for (var minute = 1; minute <= 5; minute++)
             await AdvanceOneMinuteAsync(f.Time, () => Volatile.Read(ref polls));
         var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
@@ -427,8 +427,11 @@ public sealed class LandVerificationBuildSlotTests
     private static string Head(string entry) =>
         entry.StartsWith("dotnet ", StringComparison.Ordinal) ? string.Join(' ', entry.Split(' ').Take(2)) : entry.Split(' ')[0];
 
-    private sealed class Fixture
+    private sealed class Fixture : IDisposable
     {
+        private readonly string _root = OwnedTempRoot.CreateOwned();
+        /// <summary>The verifier's output. Without a path it keeps an antiphon-land-verify-&lt;guid&gt; folder under the temp root.</summary>
+        public string Artifacts => Path.Combine(_root, "artifacts");
         public List<string> Timeline { get; } = [];
         public List<string[]> Commands { get; } = [];
         public FakeSessionRunnerClient Client { get; } = new();
@@ -441,6 +444,8 @@ public sealed class LandVerificationBuildSlotTests
 
         public Fixture() => Client.BuildSlotReleased = id => Timeline.Add("release " + id);
 
+        public void Dispose() => OwnedTempRoot.Release(_root);
+
         public LandingVerifier Verifier(LandVerificationWaits waits) =>
             new(buildSlots: new SessionRunnerBuildSlotGate(Client, Time, Options.Create(Settings)), waits: waits) { RunProcess = RunAsync };
 
@@ -448,11 +453,13 @@ public sealed class LandVerificationBuildSlotTests
         {
             var gate = new SessionRunnerBuildSlotGate(Client, Time, Options.Create(Settings));
             var worktree = Path.Combine(Path.GetTempPath(), "task-worktree");
-            return AgentTaskLandService.VerifyWithObserverAsync(worktree, filter, Observer, CancellationToken.None, gate, RunAsync);
+            return AgentTaskLandService.VerifyWithObserverAsync(worktree, filter, Observer, CancellationToken.None, gate, RunAsync, Artifacts);
         }
 
         private Task<AgentTaskLandService.ProcessResult> RunAsync(string cwd, ILandingChildObserver? observer, CancellationToken ct, string file, string[] args)
         {
+            // Every child gets the output this fixture owns, so the verifier leaves none of its own behind.
+            args[Array.IndexOf(args, "--artifacts-path") + 1].ShouldBe(Artifacts);
             Commands.Add(args);
             Timeline.Add(file + " " + string.Join(' ', args));
             if (args[0] == "build")

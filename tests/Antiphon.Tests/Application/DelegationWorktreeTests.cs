@@ -665,11 +665,23 @@ public partial class DelegationWorktreeTests
     {
         using var worktree = new TemporaryDirectory("antiphon-land-red");
 
-        var verification = await AgentTaskLandService.VerifyAsync(worktree.Path, null, CancellationToken.None);
+        // An owned output: without a path the verifier keeps an antiphon-land-verify-<guid> folder under the temp root.
+        var output = OwnedTempRoot.CreateOwned();
+        try
+        {
+            var artifacts = Path.Combine(output, "artifacts");
+            var verification = await AgentTaskLandService.VerifyWithObserverAsync(worktree.Path, filter: null, observer: null,
+                CancellationToken.None, artifactsPath: artifacts);
 
-        verification.Ok.ShouldBeFalse();
-        verification.Step.ShouldBe("build");
-        Directory.Exists(worktree.Path).ShouldBeTrue("verification itself must never remove the worktree");
+            verification.Ok.ShouldBeFalse();
+            verification.Step.ShouldBe("build");
+            Directory.Exists(worktree.Path).ShouldBeTrue("verification itself must never remove the worktree");
+            Directory.Exists(artifacts).ShouldBeTrue("the verifier used the output this test owns");
+        }
+        finally
+        {
+            OwnedTempRoot.Release(output);
+        }
     }
 
     [Test]

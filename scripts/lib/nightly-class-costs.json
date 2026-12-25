@@ -1021,9 +1021,12 @@
     },
     "Antiphon.Tests.Application.AgentTaskLandVerifierTests": {
       "nodes": 8,
-      "seconds": 105,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-27; 8 nodes; 105 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-478388-36f7145cab9b40d2a5164df642a73379.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 47.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-landverify-land",
+      "source": "measured serial test-seconds; run split-landverify-land; Antiphon.Server.LandProtocol.Tests, this class alone; HP laptop, 2026-12-25; 8 nodes; 47.5 serial test-seconds; completed 8 of 8; not a p95."
     },
     "Antiphon.Tests.Application.AgentTaskLandingPersistenceTests": {
       "nodes": 2,

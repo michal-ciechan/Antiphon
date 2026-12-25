@@ -1132,11 +1132,11 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.AgentTaskLandVerifierTests": {
-      "seconds": 105,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 47.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-landverify-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandingPersistenceTests": {
       "seconds": 34,

@@ -27237,13 +27237,19 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/OwnedTempRoot.cs",
-      "classes": 26,
+      "classes": 29,
       "reason": "cap",
-      "owed": 1,
+      "owed": 4,
       "first": [
+        "C1677TempSweepNativeTests",
+        "C1677TempSweepTests",
+        "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests"
       ],
       "owedClasses": [
+        "C1677TempSweepNativeTests",
+        "C1677TempSweepTests",
+        "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests"
       ]
     },
@@ -34060,6 +34066,7 @@
       "path": "server/Application/Interfaces/ILandingVerifier.cs",
       "classes": [
         "AgentTaskLandSourceFreshnessRealGitTests",
+        "AgentTaskLandVerifierTests",
         "LandDeliveryFixtureProbeTests",
         "LandVerificationBuildSlotTests",
         "LandWarmArtifactsTests"
@@ -69636,16 +69643,16 @@
       "path": "tests/Antiphon.Tests/TestHelpers/OwnedTempRoot.cs",
       "classes": [
         "AgentTaskDeliveryWatchdogTests",
+        "AgentTaskLandVerifierTests",
         "AntiphonTestsProjectReferenceGuardTests",
         "C1677TempFamilyRegistryTests",
-        "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
-        "C1677TempSweepTests",
-        "C2126CloneFamilySweepTests",
         "C2622OutputWriterTests",
         "CheckoutWarmupTests",
         "CheckpointEvidenceContentTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "DelegationWorktreeTests",
+        "LandVerificationBuildSlotTests",
         "LinuxOwnedGitProcessTests",
         "LiveLaneDiscoveryTests",
         "LiveLaneIsolationInvariantTests",
