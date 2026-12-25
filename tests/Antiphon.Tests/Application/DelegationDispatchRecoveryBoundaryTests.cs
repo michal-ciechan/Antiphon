@@ -32,6 +32,14 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     // rises to this cap. The pace row is not tightened.
     private static readonly TimeSpan LoadWallCap = TimeSpan.FromSeconds(30);
 
+    // CARD-2737: one warm-up per class run, outside every row's 90 s timeout (a class hook is not timed with the
+    // rows). The first rows of a process paid the one-time cost of the evidence host, the EF model and the sweep
+    // graph inside that timeout: at load 35-44 the first four C1153 rows took 20-26 s each (host 3.6 s, seed 6.1 s,
+    // first sweeps 11.7-13.9 s) against 1-2 s for every later row, and on a loaded server2 it ran past 90 s.
+    // The fresh shape walks that whole path; with this hook the first rows took 3.9-4.2 s.
+    [Before(Class)]
+    public static Task WarmAsync() => new DelegationDispatchRecoveryBoundaryTests().C1153_Certificate_age_is_monotonic("fresh");
+
     private static Task WaitForLaunchIdleAsync(AgentSessionLaunchQueue queue)
     {
         // The queue timeout follows this clock. Leaving it unadvanced keeps a launch

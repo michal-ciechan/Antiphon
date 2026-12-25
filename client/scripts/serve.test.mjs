@@ -4,11 +4,15 @@
 // spawn-plan chosen per mode, and the swap decision when the mode file changes. The spawn
 // function is injected throughout so nothing here launches a real Vite process.
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ServeSupervisor, parseMode, planForMode, readMode, shouldSwap } from './serve.mjs'
+
+// CARD-2737: the mode and state files are rewritten in place, and on an ext4 disk that other tasks' builds
+// saturate a rewrite waits for the journal. Memory-backed /dev/shm takes them where it exists.
+const scratch = process.platform === 'linux' && existsSync('/dev/shm') ? '/dev/shm' : tmpdir()
 
 describe('parseMode', () => {
   it('treats "dev" (any case, trimmed) as dev', () => {
@@ -28,7 +32,7 @@ describe('parseMode', () => {
 describe('readMode', () => {
   let dir
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'client-mode-'))
+    dir = mkdtempSync(join(scratch, 'client-mode-'))
   })
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true })
@@ -117,7 +121,7 @@ describe('ServeSupervisor.pollOnce swap behaviour', () => {
   let spawned
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'serve-supervisor-'))
+    dir = mkdtempSync(join(scratch, 'serve-supervisor-'))
     modeFile = join(dir, 'client.mode')
     stateFile = join(dir, 'client.state.json')
     spawned = []

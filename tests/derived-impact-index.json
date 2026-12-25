@@ -58695,6 +58695,7 @@
     {
       "path": "src/Antiphon.SessionRunner/RunnerAbsenceEvidenceStore.cs",
       "classes": [
+        "DelegationDispatchRecoveryBoundaryTests",
         "RunnerAbsenceEvidenceRuntimeTests",
         "RunnerAbsenceEvidenceTests"
       ]

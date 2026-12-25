@@ -8,9 +8,13 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { server as mocks } from '../src/test/mocks/server'
 import { answersMiddleware } from './storybook-answers.mjs'
 
+// CARD-2737: each answer is written and renamed over the last, and on an ext4 disk that other tasks' builds
+// saturate the rename waits for the journal. Memory-backed /dev/shm takes them where it exists.
+const scratch = process.platform === 'linux' && existsSync('/dev/shm') ? '/dev/shm' : tmpdir()
+
 let folder, server, base
 beforeEach(async () => {
-  folder = mkdtempSync(join(tmpdir(), 'storybook-answers-'))
+  folder = mkdtempSync(join(scratch, 'storybook-answers-'))
   server = createServer(answersMiddleware(folder))
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${server.address().port}`
