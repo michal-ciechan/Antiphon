@@ -144,6 +144,20 @@ public static class ClaudeEffortPrompt
     }
 
     /// <summary>
+    /// CARD-0453 D-1: the parsed dialog is the bottom of the screen — the last non-blank row,
+    /// marker removed, is one of its option labels or the wrapped end of one. The runner's key
+    /// gate uses this instead of any wording, so it admits exactly the dialog the answerer parsed.
+    /// </summary>
+    internal static bool EndsScreen(string screen, ClaudeEffortMenu menu)
+    {
+        var last = screen.ReplaceLineEndings("\n").Split('\n').Select(Row).LastOrDefault(r => r.Length > 0) ?? "";
+        var text = Collapse(IsMarked(last) ? last[1..] : last);
+        return text.Length > 0 && new[] { menu.KeepLabel, menu.SwitchLabel }.Any(label =>
+            string.Equals(label, text, StringComparison.OrdinalIgnoreCase)
+            || label.EndsWith(" " + text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// The first screen row that repeats this dialog's own title or an option label — a remnant of
     /// whichever copy was served, beside the CARD-0449 cohort patterns of <see cref="FirstRemnant(string)"/>.
     /// </summary>

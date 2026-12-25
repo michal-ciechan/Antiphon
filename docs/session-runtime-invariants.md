@@ -1796,9 +1796,13 @@ so `ClaudeEffortPrompt.Parse` matches structure, not a sentence: a question row 
 then exactly one block of exactly two option rows before the next rule, each naming one distinct
 level, exactly one saying "keep" (that level is current, the other suggested). The question may
 name no third level and a name in a label must appear elsewhere in the dialog. Anything else is
-not the picker and gets no keys. Remnants include the parsed dialog's own title and labels. A
-failed composer probe (`ProbeFailed`) appends `; screen: <first 10 non-blank rows>`, each capped
-and with token-like runs redacted, to its detail.
+not the picker and gets no keys. The runner's key gate (`ClaudeDialogActions.AllowsEffortKey`,
+via `ClaudeDialogObservation`) uses the same parse: the screen is a blocking effort dialog only
+when its last non-blank row is one of the parsed option labels (or a label's wrapped end), with
+no wording of its own. Remnants include the parsed dialog's own title and labels. A failed
+composer probe (`ProbeFailed`) appends `; screen: <first 10 non-blank rows>`, each capped, to its
+detail; every unbroken run of 16 or more characters is redacted, and a run ending a full-width
+row also redacts the run that starts the next row (a wrapped secret).
 
 ### Preserved Gotcha #49
 

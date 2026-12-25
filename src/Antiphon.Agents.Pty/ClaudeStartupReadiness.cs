@@ -22,18 +22,30 @@ public static class ClaudeStartupReadiness
 {
     /// <summary>
     /// CARD-0453: the first non-blank rows of a screen the launch failed closed on (an unknown
-    /// dialog the probe could not get past), each capped, with token-like runs redacted, so the
-    /// failure names what was showing without a diagnostic build and without copying a secret.
+    /// dialog the probe could not get past), each capped, so the failure names what was showing
+    /// without a diagnostic build and without copying a secret (D-2): every unbroken run of 16 or
+    /// more characters is redacted, and when a full-width row ends in a run (a token the terminal
+    /// may have cut), that run and the run that starts the next row are redacted too.
     /// </summary>
     internal static string ScreenHead(string? screen)
     {
-        var rows = (screen ?? "").ReplaceLineEndings("\n").Split('\n')
-            .Select(r => Regex.Replace(r.Trim(' ', '\t', '│', '┃', '║'), "[─━═]{2,}", "─").Trim())
-            .Where(r => r.Length > 0 && r != "─")
-            .Take(10)
-            .Select(r => Regex.Replace(r, @"[A-Za-z0-9_+/=.-]{24,}", m => m.Value.Any(char.IsDigit) && m.Value.Any(char.IsLetter)
-                ? $"<redacted {m.Length} chars>" : m.Value))
-            .Select(r => r.Length > 120 ? r[..120] + "…" : r);
+        static string Redact(Match m) => $"<redacted {m.Length} chars>";
+        var lines = (screen ?? "").ReplaceLineEndings("\n").Split('\n').Select(r => r.TrimEnd()).ToArray();
+        var width = lines.Max(l => l.Length);
+        var rows = new List<string>();
+        var cut = false;
+        foreach (var line in lines)
+        {
+            var row = Regex.Replace(line.Trim(' ', '\t', '│', '┃', '║'), "[─━═]{2,}", "─").Trim();
+            var continues = cut;
+            cut = line.Length == width && Regex.IsMatch(row, @"\S*[\p{L}\p{N}]\S*$");
+            if (row.Length == 0 || row == "─") continue;
+            if (continues) row = Regex.Replace(row, @"^\S+", Redact);
+            if (cut) row = Regex.Replace(row, @"\S+$", Redact);
+            row = Regex.Replace(row, @"\S{16,}", Redact);
+            rows.Add(row.Length > 120 ? row[..120] + "…" : row);
+            if (rows.Count == 10) break;
+        }
         var head = string.Join(" | ", rows);
         return head.Length > 0 ? head : "(blank)";
     }
