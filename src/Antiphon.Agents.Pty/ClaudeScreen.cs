@@ -84,11 +84,36 @@ public static partial class ClaudeScreen
             return false;
 
         var rows = screen.ReplaceLineEndings("\n").Split('\n');
-        var bottom = LastRuleRow(rows, rows.Length - 1);
+        if (!TryReadBottomChrome(rows, out var bottom, out _))
+            return false;
+        var top = LastRuleRow(rows, bottom - 1);
+        if (top < 0 || bottom - top < 2 || rows[top].Trim().Length != rows[bottom].Trim().Length)
+            return false;
+
+        var first = rows[top + 1].Trim().Trim('│').Trim();
+        if (first.Length == 0 || first[0] is not ('❯' or '>'))
+            return false;
+
+        var lines = new List<string> { first[1..].Trim() };
+        for (var r = top + 2; r < bottom; r++)
+            lines.Add(rows[r].Trim().Trim('│').Trim());
+        content = string.Join('\n', lines).Trim();
+        return true;
+    }
+
+    /// <summary>
+    /// CARD-2742 S1. The live bottom of a Claude screen: the last rule row, and under it only
+    /// recognised hint rows (one to four) or one slash autocomplete opened by the draft.
+    /// <paramref name="bottom"/> is that rule's row index; <paramref name="suggestions"/> counts the
+    /// autocomplete rows.
+    /// </summary>
+    private static bool TryReadBottomChrome(string[] rows, out int bottom, out int suggestions)
+    {
+        suggestions = 0;
+        bottom = LastRuleRow(rows, rows.Length - 1);
         if (bottom < 0)
             return false;
         var below = 0;
-        var suggestions = 0;
         var inSuggestion = false;
         var descriptionColumn = -1;
         for (var r = bottom + 1; r < rows.Length; r++)
@@ -133,27 +158,46 @@ public static partial class ClaudeScreen
         }
         else if (below > MaxHintRowsBelowComposer)
             return false;
-        var top = LastRuleRow(rows, bottom - 1);
-        if (top < 0 || bottom - top < 2 || rows[top].Trim().Length != rows[bottom].Trim().Length)
-            return false;
-
-        var first = rows[top + 1].Trim().Trim('│').Trim();
-        if (first.Length == 0 || first[0] is not ('❯' or '>'))
-            return false;
-
-        var lines = new List<string> { first[1..].Trim() };
-        for (var r = top + 2; r < bottom; r++)
-            lines.Add(rows[r].Trim().Trim('│').Trim());
-        content = string.Join('\n', lines).Trim();
         return true;
     }
 
-    /// <summary>CARD-2742 S1 red: not yet read.</summary>
+    /// <summary>
+    /// CARD-2742 S1. A draft taller than the screen: Claude's top rule and prompt row have scrolled
+    /// off, leaving the draft's indented rows above the live bottom rule and hint bar. True only
+    /// when the bottom is exactly <see cref="TryReadComposer"/>'s without a slash autocomplete, no
+    /// rule row stands anywhere above it, and at least three non-blank rows sit above it, each
+    /// indented by two spaces and none starting with a prompt glyph. <paramref name="tail"/> is the
+    /// visible end of the draft, never empty, so it can never grant a re-type. Callers try
+    /// <see cref="TryReadComposer"/> first.
+    /// </summary>
     public static bool TryReadOverflowedComposer(string screen, out string tail)
     {
         tail = string.Empty;
-        return false;
+        if (string.IsNullOrEmpty(screen))
+            return false;
+        var rows = screen.ReplaceLineEndings("\n").Split('\n');
+        if (!TryReadBottomChrome(rows, out var bottom, out var suggestions) || suggestions > 0)
+            return false;
+        if (LastRuleRow(rows, bottom - 1) >= 0)
+            return false;
+        var lines = new List<string>();
+        for (var r = 0; r < bottom; r++)
+        {
+            if (rows[r].Trim().Length == 0)
+                continue;
+            if (!rows[r].StartsWith("  ", StringComparison.Ordinal)
+                || rows[r].TrimStart()[0] is '❯' or '>')
+                return false;
+            lines.Add(rows[r].Trim());
+        }
+        if (lines.Count < MinOverflowedComposerRows)
+            return false;
+        tail = string.Join('\n', lines);
+        return true;
     }
+
+    /// <summary>Fewer visible draft rows than this is not a composer that overflowed the screen.</summary>
+    private const int MinOverflowedComposerRows = 3;
 
     /// <summary>
     /// True when <see cref="TryReadComposer"/>'s content holds no input: blank, or only Claude's

@@ -49,6 +49,12 @@ public sealed record ClaudeDialogObservation(
             }
             return new(ClaudeDialogState.Clear, EnterCommand: enter);
         }
+        // CARD-2742 S1: a draft taller than the screen is still the live composer. Its tail is
+        // never empty, so it admits only the guarded Enter, and any dialog shape on the screen
+        // keeps it from reading Clear.
+        if (ClaudeScreen.TryReadOverflowedComposer(screen, out _)
+            && !ClaudeScreen.SlashPaletteCarriesAnotherDialog(screen))
+            return new(ClaudeDialogState.Clear);
         var last = rows.LastOrDefault(r => !string.IsNullOrWhiteSpace(r))?.Trim() ?? "";
         if (last.Length > 0 && "✻✽✶✳✢·*".Contains(last[0])
             && ClaudeScreen.IsWorking(last))

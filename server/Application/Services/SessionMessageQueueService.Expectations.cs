@@ -359,11 +359,14 @@ public sealed partial class SessionMessageQueueService
     /// The composer's content for a kind whose rendered composer can be told apart from the
     /// conversation: Claude's bottom box. Codex, Grok and the rest have no reliable region here;
     /// false keeps the whole-screen rule for them. A Claude frame without a readable box holds.
+    /// CARD-2742 S1: a box taller than the screen reads as its visible tail, which is never empty.
     /// </summary>
     private static bool TryReadComposerRegion(AgentKind kind, string renderedScreen, out string content)
     {
         content = string.Empty;
-        return kind == AgentKind.ClaudeCode && ClaudeScreen.TryReadComposer(renderedScreen, out content);
+        return kind == AgentKind.ClaudeCode
+            && (ClaudeScreen.TryReadComposer(renderedScreen, out content)
+                || ClaudeScreen.TryReadOverflowedComposer(renderedScreen, out content));
     }
 
     /// <summary>

@@ -10,3 +10,5 @@ Antiphon.Tests.Application.C2742RefundedTypingTests
 Antiphon.Tests.Application.C2742UnconfirmedTypingAlarmTests
 # CARD-2742 S3: first BridgeQueue harness starts PostgreSQL; scaled-clock confirm windows (3s real each), class 37.4s measured on server2 at 00ff363a8.
 Antiphon.Tests.Application.C2742SwallowedEnterTests
+# CARD-2742 S1: first BridgeQueue harness starts PostgreSQL; three interrupted-recovery flushes, class 34.6s measured on server2 at 0ecbb7b0c.
+Antiphon.Tests.Application.C2742OverflowRecoveryTests
