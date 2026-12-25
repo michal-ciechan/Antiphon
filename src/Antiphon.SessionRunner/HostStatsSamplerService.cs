@@ -568,7 +568,7 @@ internal static class LinuxProcessFacts
         bytes = null;
         try
         {
-            var text = read(path);
+            var text = LinuxProcFile.ReadAllText(path, read);
             var span = text.AsSpan().Trim();
             var first = span.IndexOf(' ');
             if (first <= 0) return false;

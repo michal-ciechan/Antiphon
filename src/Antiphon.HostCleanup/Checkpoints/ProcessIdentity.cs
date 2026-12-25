@@ -49,6 +49,7 @@ public class ProcessIdentityProbe
         {
             // The process may exit after GetProcessById and before /proc is read.
             // On Linux a missing /proc/<pid> directory throws DirectoryNotFoundException.
+            // A process that exits during the read is raised as FileNotFoundException.
             return new(ProcessVerdict.Dead, "identity-dead");
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException

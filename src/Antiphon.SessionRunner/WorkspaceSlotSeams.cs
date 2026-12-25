@@ -323,6 +323,7 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
             return end >= 0 && end + 2 < stat.Length && stat[end + 2] is 'Z' or 'X' or 'x';
         }
         catch (DirectoryNotFoundException) { return true; }
+        catch (IOException ex) when (LinuxProcFile.EndedDuringRead(ex)) { return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 

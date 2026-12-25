@@ -10,6 +10,15 @@ internal static class LinuxProcFile
         && exception is not DirectoryNotFoundException
         && (io.HResult & 0xFFFF) == 3;
 
-    internal static string ReadAllText(string path, Func<string, string>? read = null) =>
-        (read ?? File.ReadAllText)(path);
+    internal static string ReadAllText(string path, Func<string, string>? read = null)
+    {
+        try
+        {
+            return (read ?? File.ReadAllText)(path);
+        }
+        catch (IOException ex) when (EndedDuringRead(ex))
+        {
+            throw new FileNotFoundException("process exited during read", path, ex);
+        }
+    }
 }
