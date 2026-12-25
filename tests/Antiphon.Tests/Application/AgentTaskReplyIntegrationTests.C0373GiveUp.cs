@@ -34,6 +34,11 @@ public partial class AgentTaskReplyIntegrationTests
         await SeedApiErrorStubTurnAsync(sessionId, marker + "\n\nDo the thing.",
             errorText: "API Error: 529 Overloaded.", apiErrorClass: "server_error", apiErrorStatus: 529);
         await service.OnTurnEndAsync(sessionId, CancellationToken.None);
+        // The sweep sent that row its timed resume (a fake terminal would answer it healthily, so the
+        // resume and its dying turn are seeded here, and the row records the send as the sweep does).
+        await using (var sent = CreateContext())
+            await sent.ApiErrorRecoveries.Where(r => r.AgentSessionId == sessionId)
+                .ExecuteUpdateAsync(r => r.SetProperty(x => x.AttemptCount, 1));
         await SeedApiErrorStubTurnAsync(sessionId, $"{marker} {new ApiErrorRecoverySettings().TransientPrompt}",
             errorText: "API Error: 529 Overloaded.", apiErrorClass: "server_error", apiErrorStatus: 529);
         await service.OnTurnEndAsync(sessionId, CancellationToken.None);
