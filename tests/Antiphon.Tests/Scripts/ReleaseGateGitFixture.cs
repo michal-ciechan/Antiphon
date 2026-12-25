@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
+using LibGit2Sharp;
 
 namespace Antiphon.Tests.Scripts;
 
@@ -58,7 +59,8 @@ public sealed record ReleaseGateGitRun(int ExitCode, string Output, string Error
 /// promoter use, rewrites origin to the bare remote, traces every admitted call (GitTrace, the real-git-trace.log lines)
 /// and applies Faults; every git child runs with the credential, provider, hook, signing and protocol environment
 /// scrubbed. This process's own environment is never changed. The publisher's clock is injected (2026-10-15T12:00:00Z,
-/// or SetClock). Every case builds its own fixture; the PowerShell seeded once per kind and cloned per case.
+/// or SetClock). Each kind of fixture is built once per process with real git and kept in
+/// memory; every case gets its own private copy (its own root, repositories and recipients).
 /// </summary>
 public sealed class ReleaseGateGitFixture : IDisposable
 {
@@ -86,6 +88,10 @@ public sealed class ReleaseGateGitFixture : IDisposable
     private bool _inventoryRaceFired;
     private int _clockSamples;
     private int _runClockReads;
+
+    private sealed record GitSeed(ReleaseGateSeed Fixture, string B, string C);
+
+    private static readonly Dictionary<string, GitSeed> Seeds = new(StringComparer.Ordinal);
 
     private ReleaseGateGitFixture(ReleaseGateFixture fx)
     {
@@ -148,13 +154,38 @@ public sealed class ReleaseGateGitFixture : IDisposable
     /// noCandidateRemote) and C at refs/heads/fixture-objects, the checkout detached at Head again, a long-lived candidate's
     /// cutUtc 2026-10-15T00:00:00Z, and the adapter bound as the git seam.
     /// </summary>
-    public static ReleaseGateGitFixture Create(bool stamp = false, bool noCandidateRemote = false)
+    public static ReleaseGateGitFixture Create(bool stamp = false, bool noCandidateRemote = false) =>
+        Copy("stamp=" + stamp + " noCandidateRemote=" + noCandidateRemote, () => Build(stamp, noCandidateRemote));
+
+    // A build that fails is not kept: the next case builds again.
+    private static ReleaseGateGitFixture Copy(string kind, Func<ReleaseGateGitFixture> build)
+    {
+        GitSeed? seed;
+        lock (Seeds)
+        {
+            if (!Seeds.TryGetValue(kind, out seed))
+            {
+                using var built = build();
+                Seeds[kind] = seed = new GitSeed(built.Fx.Seed(), built.B, built.C);
+            }
+        }
+        var fx = new ReleaseGateGitFixture(ReleaseGateFixture.FromSeed(seed.Fixture)) { B = seed.B, C = seed.C };
+        fx.Bind();
+        return fx;
+    }
+
+    private void Bind()
+    {
+        var clock = Instant(SeedUtc);
+        Fx.ClockSource = () => clock;
+        Fx.Git = Transport;
+    }
+
+    private static ReleaseGateGitFixture Build(bool stamp, bool noCandidateRemote)
     {
         var fx = new ReleaseGateGitFixture(ReleaseGateFixture.Create(ReleaseGateFixture.BasePolicyBytes(), longLived: !stamp, repository: FixtureRepository));
         try
         {
-            var seed = Instant(SeedUtc);
-            fx.Fx.ClockSource = () => seed;
             Directory.CreateDirectory(fx.Bare);
             File.WriteAllText(Path.Combine(fx.Root, "empty-git-config"), "");
             fx.LocalGit(["init", "--bare", "-q"], remote: true);
@@ -167,7 +198,7 @@ public sealed class ReleaseGateGitFixture : IDisposable
             // Keep the checkout at A for publication; the other commits remain real and addressable.
             fx.LocalGit(["checkout", "--detach", "-q", fx.Head]);
             if (!stamp) ReleaseGateFixture.UpdateJson(fx.Fx.JournalPath, c => c["cutUtc"] = "2026-10-15T00:00:00Z");
-            fx.Fx.Git = fx.Transport;
+            fx.Bind();
             return fx;
         }
         catch
@@ -181,9 +212,11 @@ public sealed class ReleaseGateGitFixture : IDisposable
     /// New-C1339PromotionFixture: the candidate's reservation published as fixture-pre, the pre-release tag on the remote at
     /// Head, the GitHub store holding that one non-draft release, and the checkout detached at B (not the promoted SHA).
     /// </summary>
-    public static ReleaseGateGitFixture CreatePromotion()
+    public static ReleaseGateGitFixture CreatePromotion() => Copy("promotion", BuildPromotion);
+
+    private static ReleaseGateGitFixture BuildPromotion()
     {
-        var fx = Create();
+        var fx = Build(stamp: false, noCandidateRemote: false);
         try
         {
             fx.InitializePromotionReservation();
@@ -346,13 +379,35 @@ public sealed class ReleaseGateGitFixture : IDisposable
     /// <summary>Add-C1339Tag: an annotated tag written straight into the bare remote (an independent recipient seed).</summary>
     public void AddTag(string tag, string sha) => LocalGit(["tag", "-a", tag, sha, "-m", "fixture"], remote: true);
 
-    /// <summary>Get-C1339Peel: the remote tag's peeled commit through exact show-ref, '' when the tag is absent.</summary>
-    public string Peel(string tag)
+    // The observers read the repositories in process, not through git children: a matrix reads the recipients twice per
+    // variant. Each read opens the repository afresh, so it sees what git last wrote.
+    private T Observe<T>(string directory, Func<Repository, T> read)
     {
-        var obj = LocalGit(["show-ref", "--verify", "--hash", "refs/tags/" + tag], remote: true, allowAbsent: true);
-        if (!ReleaseGateCredit.FullSha(obj)) return "";
-        return LocalGit(["rev-parse", "--verify", obj + "^{}"], remote: true, allowAbsent: true);
+        AssertContained(Root, directory);
+        using var repository = new Repository(directory);
+        return read(repository);
     }
+
+    // The object a tag reference holds (the tag object of an annotated tag), "" when the exact reference is absent.
+    private static string TagObject(Repository repository, string tag) =>
+        repository.Refs["refs/tags/" + tag]?.TargetIdentifier ?? "";
+
+    /// <summary>Get-C1339Peel: the remote tag's peeled commit through its exact reference, '' when the tag is absent.</summary>
+    public string Peel(string tag) => Observe(Bare, repository => Peel(repository, tag));
+
+    private static string Peel(Repository repository, string tag)
+    {
+        var id = TagObject(repository, tag);
+        if (id.Length == 0) return "";
+        // As ^{}: a tag object gives what it names, anything else itself.
+        var found = repository.Lookup(id);
+        while (found is TagAnnotation annotation) found = annotation.Target;
+        return found.Sha;
+    }
+
+    private string Tags(string directory) => Observe(directory, repository => string.Join("\n", repository.Refs
+        .Where(reference => reference.CanonicalName.StartsWith("refs/tags/", StringComparison.Ordinal))
+        .Select(reference => reference.CanonicalName + ":" + reference.TargetIdentifier).Order(StringComparer.Ordinal)));
 
     /// <summary>Test-C1339NoWrites: no tag or push reached the adapter and no GitHub release write reached the recipient.</summary>
     public bool NoWrites() =>
@@ -360,13 +415,12 @@ public sealed class ReleaseGateGitFixture : IDisposable
 
     /// <summary>Get-C1339RecipientState: the remote's tags, the checkout's tags and the GitHub store, read independently.</summary>
     public string RecipientState() => string.Join("\n",
-        LocalGit(["for-each-ref", "--format=%(refname):%(objectname)", "refs/tags"], remote: true),
-        LocalGit(["for-each-ref", "--format=%(refname):%(objectname)", "refs/tags"]),
-        Fx.GitHub.State());
+        Tags(Bare), Tags(Checkout), Fx.GitHub.State());
 
     /// <summary>Get-C1339PreReleaseState: the pre-release tag object, its peel and the GitHub store.</summary>
     public string PreReleaseState() =>
-        LocalGit(["show-ref", "--verify", "--hash", "refs/tags/" + PreTag], remote: true) + "/" + Peel(PreTag) + "/" + Fx.GitHub.State();
+        Observe(Bare, repository => TagObject(repository, PreTag) is { Length: > 0 } tag ? tag + "/" + Peel(repository, PreTag)
+            : throw new InvalidOperationException("fixture-prerelease-tag-absent")) + "/" + Fx.GitHub.State();
 
     // ---- the confined transport ------------------------------------------------------------------------------------
 
