@@ -3091,7 +3091,7 @@ public sealed partial class AgentTaskReplyService
         // CARD-2719 item 3: a refinement still queued to the delegate at settlement was never read.
         if (task.AgentSessionId is Guid delegateSession
             && DelegationReportFormatter.UnreadRefinementWarning(
-                await factsDb.ListUnreadRefinementTimesAsync(task.Id, delegateSession, ct)) is { } unread)
+                await UnreadRefinementTimesAsync(factsDb, task.Id, delegateSession, ct)) is { } unread)
             warning = string.IsNullOrWhiteSpace(warning) ? unread : unread + "\n\n" + warning.Trim();
         var sessionLiveness = task.Status is AgentTaskStatus.Failed or AgentTaskStatus.Blocked
             && task.AgentSessionId is Guid sessionId
@@ -3113,6 +3113,23 @@ public sealed partial class AgentTaskReplyService
             await LandCompletionFacts.LoadAsync(factsDb.LandCompletion, task, ct),
             review, sessionLiveness,
             TaskCompletionNotification.HeaderBit(task, scopeOutcome?.OrdinaryScopeCompleted));
+    }
+
+    /// <summary>
+    /// CARD-2719: when each refinement still Pending on the delegate's session was queued. Interrupt
+    /// refinements carry their own key; ordinary ones share the task-input key with replies, so those
+    /// count only when their event is a Refined one.
+    /// </summary>
+    private static async Task<List<DateTime>> UnreadRefinementTimesAsync(
+        IAgentTaskReplyStore db, Guid taskId, Guid sessionId, CancellationToken ct)
+    {
+        var interrupt = MidTurnInterruptPolicy.ConversationKeyPrefix + taskId.ToString("N") + ":";
+        var rows = await db.ListPendingByKeyPrefixAsync(sessionId, interrupt, AgentTaskInputService.ConversationKeyPrefix(taskId), ct);
+        if (rows.Count == 0) return [];
+        var refined = await db.ListRefinedEventIdsAsync(taskId, ct);
+        return rows.Where(r => r.ConversationKey!.StartsWith(interrupt, StringComparison.Ordinal)
+                || AgentTaskInputService.TryParseConversationKey(r.ConversationKey, out _, out var eventId) && refined.Contains(eventId))
+            .Select(r => r.CreatedAt).ToList();
     }
 
     /// <summary>

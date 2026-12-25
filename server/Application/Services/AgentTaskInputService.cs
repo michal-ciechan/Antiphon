@@ -11,6 +11,9 @@ public sealed class AgentTaskInputService(IAgentTaskInputStore store)
     public static string ConversationKey(Guid taskId, Guid eventId) =>
         $"{Prefix}{taskId:D}:{eventId:D}";
 
+    /// <summary>The key prefix every caller input to this task shares (refinements and replies).</summary>
+    public static string ConversationKeyPrefix(Guid taskId) => $"{Prefix}{taskId:D}:";
+
     public static bool TryParseConversationKey(string? key, out Guid taskId, out Guid eventId)
     {
         taskId = eventId = Guid.Empty;

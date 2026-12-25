@@ -39,9 +39,9 @@ public class C2719CallerNoteCollectTests
 
         var report = "[task 1234abcd done]\n\nPlan written.";
         var taskId = await SeedCompletionAsync(harness, report, ct);
-        var second = (await harness.Queue.EnqueueAsync(harness.SessionId, "check note", MessageSendMode.WhenIdle, ct))
+        var second = (await harness.Queue.EnqueueAsync(harness.SessionId, "check note", MessageSendMode.WhenIdle, ct, QueuedMessageOrigin.Check))
             .Messages.Single(m => m.Body == "check note").Id;
-        var third = (await harness.Queue.EnqueueAsync(harness.SessionId, "settings note", MessageSendMode.WhenIdle, ct))
+        var third = (await harness.Queue.EnqueueAsync(harness.SessionId, "settings note", MessageSendMode.WhenIdle, ct, QueuedMessageOrigin.System))
             .Messages.Single(m => m.Body == "settings note").Id;
         var parked = await harness.SeedPendingMessageAsync("parked note", deliveryAttempts: 3);
         (await OwedAsync(harness, taskId, ct)).ShouldBeTrue();
