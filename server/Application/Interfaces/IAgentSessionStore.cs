@@ -205,6 +205,9 @@ public interface IAgentSessionStore : IAsyncDisposable
 
     Task<long> ReadLaunchPromptCeilingAsync(Guid sessionId, CancellationToken ct);
 
+    /// <summary>CARD-2694: the opening prompt sequence of the turn the newest restart boundary interrupted, or null.</summary>
+    Task<long?> FindInterruptedPromptSequenceAsync(Guid sessionId, CancellationToken ct);
+
     Task<CardBoardRef?> FindCardBoardAsync(Guid cardId, CancellationToken ct);
 
     Task<IReadOnlyList<TranscriptEntryDto>> TranscriptSinceAsync(Guid sessionId, long since, CancellationToken ct);

@@ -9544,9 +9544,9 @@
     },
     {
       "path": "server/Application/Settings/AgentSessionSettings.cs",
-      "classes": 85,
+      "classes": 86,
       "reason": "cap",
-      "owed": 60,
+      "owed": 61,
       "first": [
         "PhoneHomeLaunchTransportTests",
         "RemoteExecutableLaunchTests",
@@ -9570,6 +9570,7 @@
         "Card1761RunnerReadPollTests",
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundRecoveryTests",
+        "ChannelReplyDurabilityTests",
         "ClaudeCredentialProbeDispatcherTests",
         "CodexBootPointerCanaryTests",
         "ContextCompactionServiceUnitTests",
@@ -40070,6 +40071,7 @@
         "ChannelBridgeTests",
         "ChannelContractsTests",
         "ChannelMachineTurnMatchTests",
+        "ChannelReplyDurabilityTests",
         "PolicyRefreshDeltaTests"
       ]
     },
@@ -63476,6 +63478,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/AgentSystemPromptLaunchTests.cs",
       "classes": [
+        "ChannelReplyDurabilityTests",
         "StandingResumeReceiptReadinessTests"
       ]
     },

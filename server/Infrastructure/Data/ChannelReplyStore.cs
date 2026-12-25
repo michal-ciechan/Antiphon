@@ -163,6 +163,14 @@ public sealed class ChannelReplyStore(AppDbContext db) : IChannelReplyStore
             .Where(r => r.AgentSessionId == sessionId && r.StubSequence < beforeSequence)
             .MaxAsync(r => (long?)r.StubSequence, ct);
 
+    public Task<SessionQueuedMessage?> FindResumeContinueRowAsync(Guid sessionId, long promptSequence, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == sessionId && m.ResumesPromptSequence != null
+                && m.Status == QueuedMessageStatus.Sent && m.DeliveryAttempts > 0
+                && m.LastDeliveryBaselineSequence < promptSequence)
+            .OrderByDescending(m => m.LastDeliveryBaselineSequence).ThenByDescending(m => m.Sequence)
+            .FirstOrDefaultAsync(ct);
+
     public Task<long?> FindLastSequenceAsync(Guid sessionId, CancellationToken ct) =>
         db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId)
             .MaxAsync(t => (long?)t.Sequence, ct);

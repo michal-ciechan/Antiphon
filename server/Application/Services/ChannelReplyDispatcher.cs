@@ -1054,23 +1054,41 @@ public sealed class ChannelReplyDispatcher
     /// CARD-0374: the dead turn's prompt when <paramref name="prompt"/> is an API-error resume
     /// (<see cref="ApiErrorRecoveryService.IsResumePrompt"/>) whose newest earlier recovery row names
     /// a dead turn, and this prompt opened the very next turn; otherwise null. The text check runs
-    /// first, so an ordinary prompt costs no read.
+    /// first. CARD-2694: otherwise the interrupted prompt a relaunch continue row carries
+    /// (<see cref="SessionQueuedMessage.ResumesPromptSequence"/>) when this prompt is that row's own
+    /// receipt: the first turn after its delivery baseline, carrying its body. Turns in between
+    /// (notes, commands, other chats, the operator) do not matter; only the continue turn owns the link.
     /// </summary>
     private async Task<TranscriptEntry?> FindResumedDeadPromptAsync(
         IChannelReplyStore store, TranscriptEntry prompt, CancellationToken ct)
     {
         var settings = (_supervision?.Value ?? new Settings.SupervisionSettings()).ApiErrorRecovery;
-        if (!ApiErrorRecoveryService.IsResumePrompt(prompt.Text, settings))
-            return null;
         var sessionId = prompt.AgentSessionId;
-        if (await store.FindLatestApiErrorRecoveryStubAsync(sessionId, prompt.Sequence, ct) is not long stub)
-            return null;
-        var dead = await store.FindOwningPromptAsync(sessionId, stub, ct);
-        if (dead?.Text is null
-            || await store.FindNextTurnOpeningPromptSeqAsync(sessionId, dead.Sequence, ct) != prompt.Sequence)
-            return null;
+        TranscriptEntry? dead;
+        if (ApiErrorRecoveryService.IsResumePrompt(prompt.Text, settings))
+        {
+            if (await store.FindLatestApiErrorRecoveryStubAsync(sessionId, prompt.Sequence, ct) is not long stub)
+                return null;
+            dead = await store.FindOwningPromptAsync(sessionId, stub, ct);
+            if (dead?.Text is null
+                || await store.FindNextTurnOpeningPromptSeqAsync(sessionId, dead.Sequence, ct) != prompt.Sequence)
+                return null;
+        }
+        else
+        {
+            if (await store.FindResumeContinueRowAsync(sessionId, prompt.Sequence, ct) is not
+                    { ResumesPromptSequence: long linked, LastDeliveryBaselineSequence: long floor } row
+                || linked >= prompt.Sequence
+                || !PromptSubmissionMatch.IsConfirmedBy(row.Body, prompt.Text)
+                || await store.FindNextTurnOpeningPromptSeqAsync(sessionId, floor, ct) != prompt.Sequence)
+                return null;
+            dead = (await store.ListPromptPageAsync(sessionId, linked - 1, linked, ct))
+                .FirstOrDefault(p => p.Sequence == linked && p.Text is not null);
+            if (dead is null)
+                return null;
+        }
         _logger.LogInformation(
-            "Prompt seq {PromptSeq} on session {SessionId} resumes the API-error turn of prompt seq {DeadPromptSeq}; "
+            "Prompt seq {PromptSeq} on session {SessionId} resumes the interrupted turn of prompt seq {DeadPromptSeq}; "
             + "it owns that turn's channel correlations",
             prompt.Sequence, sessionId, dead.Sequence);
         return dead;

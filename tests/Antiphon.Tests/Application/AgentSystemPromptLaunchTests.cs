@@ -833,14 +833,14 @@ public class AgentSystemPromptLaunchTests
     }
 
     internal static async Task<AgentDetailDto> StartAsync(
-        BridgeQueueHarness h, bool fresh, string? prompt = null)
+        BridgeQueueHarness h, bool fresh, string? prompt = null, bool remoteControl = false)
     {
         // Fresh scope per start: the harness scope's DbContext tracks stale agent state.
         using var scope = h.Provider.CreateScope();
         var control = scope.ServiceProvider.GetRequiredService<AgentControlService>();
         await control.StartAsync(
             h.AgentId,
-            new StartAgentRequest(RemoteControl: false, Fresh: fresh, Prompt: prompt),
+            new StartAgentRequest(RemoteControl: remoteControl, Fresh: fresh, Prompt: prompt),
             CancellationToken.None);
         await h.Provider.GetRequiredService<AgentSessionLaunchQueue>()
             .WaitForIdleAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
