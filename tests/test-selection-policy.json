@@ -576,6 +576,16 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.DesktopLegacyRelease\\.Tests/.*$",
+      "sets": [
+        "server.desktop-legacy-release",
+        "release-gate.platform"
+      ],
+      "full": false,
+      "id": "P-SERVER-DESKTOP-LEGACY-RELEASE"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.OperatorCli\\.Tests/.*$",
       "sets": [
         "operator.cli",
@@ -5289,6 +5299,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.DesktopLegacyRelease.Tests/Antiphon.Server.DesktopLegacyRelease.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5bc selects the desktop legacy release tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.desktop-legacy-release",
       "platforms": [
         "any"
       ],
