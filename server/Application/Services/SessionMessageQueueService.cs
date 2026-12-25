@@ -4776,6 +4776,12 @@ public sealed partial class SessionMessageQueueService
                     }
                 }
             }
+            else if (!observable && kind == AgentKind.ClaudeCode)
+            {
+                // CARD-2742 S3: without a transcript, a redraw is a submit only once the box no longer
+                // holds the draft. Recomputed every poll (no latch); an unreadable box keeps the advance rule.
+                sawPositiveSubmit = sawSequenceAdvance && await ClaudeBoxHoldsDraftAsync(sessionId, ct) != true;
+            }
             else if (!sawPositiveSubmit)
             {
                 // Claude retains the existing advance-based screen fallback. The baseline is
