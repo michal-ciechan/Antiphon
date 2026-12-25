@@ -38,8 +38,6 @@ namespace Antiphon.Scripts
                 return 1;
             }
             var host = NightlyHost.Production(Console.Out, Console.Error);
-            // CARD-2140 S4: the direct-slot settings the supervisor checks again before it launches the runner (never fails).
-            Console.Out.WriteLine("direct-slots: " + DirectSlotRunnerSettings.Resolve(new FileSystem(), DirectSlotRunnerSettings.DefaultPath).Summary);
             var killGate = new RunnerKillSessionsGate
             {
                 ServerApi = Environment.GetEnvironmentVariable("ANTIPHON_API"),

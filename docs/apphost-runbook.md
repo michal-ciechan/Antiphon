@@ -205,9 +205,8 @@ with its own clone and `workspace-store-id`), `secretPath` (the transport secret
 passes `DirectWorkspaceSlots__Enabled=true`, `DirectWorkspaceSlots__Root`, `SessionRunner__WorkspaceSlotSecretPath`
 and `Operator__TokenPath`. Absent, disabled or wrong, it passes `DirectWorkspaceSlots__Enabled=false` and the runner
 starts without slots. Either way the supervisor writes one `Direct workspace slots on: ...` or
-`Direct workspace slots off: <reason>` line to `logs\session-runner.log` before the launch. `restart-session-runner`
-also prints `direct-slots: ...`, but that is the new CLI reading the file, not what the running supervisor passed: trust
-only the log line and `/capabilities`. The file is capped at 64 KiB and the store id at 1 KiB; a root or credential
+`Direct workspace slots off: <reason>` line to `logs\session-runner.log` before the launch: trust only that line and
+`/capabilities`. The file is capped at 64 KiB and the store id at 1 KiB; a root or credential
 path off a fixed local drive is `off`, and so is anything that fails while reading (`settings-unreadable (<type>)`).
 Paths are printed, secrets and tokens never. A phone-home runner never receives these settings.
 
@@ -229,7 +228,10 @@ restart: the file is read by the `run-daemon` supervisor, and a soft restart kee
 and passes no slot settings. `--hard` also stops the supervisor and restarts it with the runner through the **Antiphon
 Session Runner** Scheduled Task. It ends no session: live sessions keep running in their detached pty-hosts and the new
 runner re-adopts them, as a soft restart does; only `--kill-sessions` stops sessions (idle, older than 24 hours). Later
-switches (on or off) need only the soft restart. Run from `C:\src\Antiphon`:
+switches (on or off) need only the soft restart. Every Claude session the restarted runner adopts stops receiving
+Antiphon's messages (delegate reports, check notes, nudges) until it is stopped and started (CARD-2693): after this
+restart, recover those seats with [section 7 of the standing-agent recovery runbook](incident-runbook-standing-agent-recovery.md#7-adopted-sessions).
+Run from `C:\src\Antiphon`:
 
 ```powershell
 (Get-Content C:\Antiphon\direct-slots.json -Raw) -replace '"enabled": false', '"enabled": true' | Set-Content C:\Antiphon\direct-slots.json -NoNewline
@@ -279,8 +281,10 @@ ordinary docs change.
 **Switch off.** `dotnet user-secrets set "Delegation:DesktopWorkspaceSlotsEnabled" "false" --id antiphon-server` stops
 new slot tasks at once; admitted tasks keep their slots and the release pass keeps releasing. To stop the runner side
 too, wait until `workspace-slots list --runner desktop` shows no `Leased` slot, set `"enabled": false` in
-`C:\Antiphon\direct-slots.json` and run `scripts\antiphon.cmd restart-session-runner`. Keep `C:\Antiphon\slots` (clone,
-ledger, quarantines) for evidence.
+`C:\Antiphon\direct-slots.json` and run `scripts\antiphon.cmd restart-session-runner`. That restart also strands every
+Claude session it adopts (CARD-2693): recover those seats again with
+[section 7 of the standing-agent recovery runbook](incident-runbook-standing-agent-recovery.md#7-adopted-sessions).
+Keep `C:\Antiphon\slots` (clone, ledger, quarantines) for evidence.
 
 **A stuck slot.** Read it first: `scripts\antiphon.cmd workspace-slots inspect --runner desktop --slot ws-01`.
 

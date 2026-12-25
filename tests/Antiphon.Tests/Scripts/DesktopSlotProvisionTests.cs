@@ -565,8 +565,8 @@ public sealed class DesktopSlotProvisionTests
         var cli = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
         using var pe = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(cli));
         var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
-        metadata.TypeReferences.Select(handle => metadata.GetString(metadata.GetTypeReference(handle).Name))
-            .ShouldNotContain(nameof(DirectSlotRunnerSettings), "restart-session-runner resolves the settings outside the launch guard");
+        metadata.TypeReferences.Any(handle => metadata.GetString(metadata.GetTypeReference(handle).Name) == nameof(DirectSlotRunnerSettings))
+            .ShouldBeFalse("restart-session-runner resolves the settings outside the launch guard");
     }
 
     [Test]
