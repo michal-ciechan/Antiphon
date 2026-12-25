@@ -264,7 +264,7 @@ namespace Antiphon.Nightly
             var active = Field(rc, "activeChunk");
             output.WriteLine("rc RUN " + Show(rc, "candidateId") + " pin=" + Show(rc, "pin") + " run=" + Show(rc, "runId")
                 + " phase=" + Show(rc, "phase") + " elapsed=" + Duration(Field(rc, "elapsedSeconds"))
-                + " TRX=" + Show(rc, "trxCount") + "/" + Show(rc, "scheduledEntries") + " active=" + Show(active, "state")
+                + " TRX=" + Show(rc, "trxCount") + "/" + Show(rc, "scheduledEntries") + " finished=" + Show(rc, "finishedChunks") + " active=" + Show(active, "state")
                 + "/" + Show(active, "suite") + "/" + Show(active, "chunk"));
             var heartbeat = Field(rc, "heartbeat");
             output.WriteLine("rc HEARTBEAT at=" + (Text(heartbeat, "observedAtUtc") ?? Show(heartbeat, "utc"))

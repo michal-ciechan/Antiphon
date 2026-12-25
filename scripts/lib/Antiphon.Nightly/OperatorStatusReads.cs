@@ -34,6 +34,7 @@ namespace Antiphon.Nightly
             "status", "previousRunLogDir", "ratio", "matchedFinished", "knownRemaining", "unknownRemaining", "unknownRemainingChunks",
             "finishedWithoutBaseline", "baselineRemainingSeconds", "projectedRemainingSeconds", "projectedFinishUtc", "lowerBound",
             "p95FinishUtc", "confidence", "observedStartupSeconds", "startupOverheadNote", "biggestRemaining",
+            "secondsBetweenChunks", "timingSources",
         };
 
         internal const string OverheadNote = "Sequential test time only. Build and startup overhead are outside the projection.";
