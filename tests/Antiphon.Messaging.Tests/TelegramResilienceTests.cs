@@ -25,9 +25,9 @@ public sealed class TelegramResilienceTests
     };
 
     private static TelegramChannelAdapter Adapter(
-        FakeTelegramServer fake, TelegramSettings settings, TimeSpan? httpTimeout = null) =>
+        FakeTelegramServer fake, TelegramSettings settings, HttpMessageHandler? handler = null) =>
         new(
-            httpTimeout is { } t ? new HttpClient { Timeout = t } : new HttpClient(),
+            handler is not null ? new HttpClient(handler) : new HttpClient(),
             settings,
             NullLogger<TelegramChannelAdapter>.Instance);
 
@@ -96,12 +96,14 @@ public sealed class TelegramResilienceTests
     {
         await using var fake = new FakeTelegramServer();
         await fake.StartAsync();
-        fake.EnqueueGetUpdatesHang(TimeSpan.FromSeconds(5));   // longer than the client timeout below
+        fake.EnqueueGetUpdatesHang(TimeSpan.FromSeconds(5));   // stalls until the client times it out
         fake.EnqueueTextMessage(chatId: 103, fromId: 103, text: "after timeout");
+        var clientTimeout = new TimeOutFirstRequestHandler("/getUpdates", () => fake.GetUpdatesCalls >= 1);
 
-        var adapter = Adapter(fake, Settings(fake), httpTimeout: TimeSpan.FromMilliseconds(500));
+        var adapter = Adapter(fake, Settings(fake), clientTimeout);
         var msg = await FirstMessageAsync(adapter);
 
+        clientTimeout.TimedOut.ShouldBeTrue("the first poll must end in a client timeout");
         msg.ShouldNotBeNull();   // the stream must keep polling past the timeout, not silently end
         msg!.Text.ShouldBe("after timeout");
         fake.GetUpdatesCalls.ShouldBeGreaterThanOrEqualTo(2);
@@ -114,15 +116,20 @@ public sealed class TelegramResilienceTests
     {
         await using var fake = new FakeTelegramServer();
         await fake.StartAsync();
-        fake.EnqueueSendHang(TimeSpan.FromSeconds(5));   // first send stalls past the client timeout
+        fake.EnqueueSendHang(TimeSpan.FromSeconds(5));   // first send stalls until the client times it out
+        // A busy computer: the retry's answer is slow too (slower than the old 500 ms real client timeout)
+        // and must not count as a second timeout.
+        fake.EnqueueSendHang(TimeSpan.FromMilliseconds(1500));
+        var clientTimeout = new TimeOutFirstRequestHandler("/sendMessage", () => fake.SendCalls >= 1);
 
-        var adapter = Adapter(fake, Settings(fake), httpTimeout: TimeSpan.FromMilliseconds(500));
+        var adapter = Adapter(fake, Settings(fake), clientTimeout);
         var result = await adapter.SendAsync(
             new ChannelReply { Channel = "telegram", ConversationId = "100", Text = "timeout retry" },
             CancellationToken.None);
 
+        clientTimeout.TimedOut.ShouldBeTrue("the first send must end in a client timeout");
         result.Ok.ShouldBeTrue();   // a send timeout is transient — retried, not rethrown as a cancellation
-        fake.SendCalls.ShouldBe(2);
+        fake.SendCalls.ShouldBe(2, "exactly one retry after a client timeout");
     }
 
     [Test]

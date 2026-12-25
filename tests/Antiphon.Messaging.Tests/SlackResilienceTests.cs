@@ -27,9 +27,9 @@ public sealed class SlackResilienceTests
         SendRetryAttempts = sendRetries,
     };
 
-    private static SlackChannelAdapter Adapter(FakeSlackServer fake, SlackSettings settings, TimeSpan? httpTimeout = null) =>
+    private static SlackChannelAdapter Adapter(FakeSlackServer fake, SlackSettings settings, HttpMessageHandler? handler = null) =>
         new(
-            httpTimeout is { } t ? new HttpClient { Timeout = t } : new HttpClient(),
+            handler is not null ? new HttpClient(handler) : new HttpClient(),
             settings,
             NullLogger<SlackChannelAdapter>.Instance);
 
@@ -80,11 +80,13 @@ public sealed class SlackResilienceTests
     {
         await using var fake = new FakeSlackServer();
         await fake.StartAsync();
-        fake.EnqueueConnectionsOpenHang(TimeSpan.FromSeconds(5));   // longer than the client timeout below
+        fake.EnqueueConnectionsOpenHang(TimeSpan.FromSeconds(5));   // stalls until the client times it out
         fake.EnqueueMessage("C0ENG", "U0ALICE", "after the timeout");
+        var clientTimeout = new TimeOutFirstRequestHandler("/apps.connections.open", () => fake.ConnectionsOpenCalls >= 1);
 
-        var msg = await FirstMessageAsync(Adapter(fake, Settings(fake), httpTimeout: TimeSpan.FromMilliseconds(500)));
+        var msg = await FirstMessageAsync(Adapter(fake, Settings(fake), clientTimeout));
 
+        clientTimeout.TimedOut.ShouldBeTrue("the first handshake must end in a client timeout");
         msg.ShouldNotBeNull("the stream must keep reconnecting past the timeout, not silently end");
         msg!.Text.ShouldBe("after the timeout");
         fake.ConnectionsOpenCalls.ShouldBeGreaterThanOrEqualTo(2);
@@ -153,14 +155,19 @@ public sealed class SlackResilienceTests
     {
         await using var fake = new FakeSlackServer();
         await fake.StartAsync();
-        fake.EnqueuePostMessageHang(TimeSpan.FromSeconds(5));   // first send stalls past the client timeout
+        fake.EnqueuePostMessageHang(TimeSpan.FromSeconds(5));   // first send stalls until the client times it out
+        // A busy computer: the retry's answer is slow too (slower than the old 500 ms real client timeout)
+        // and must not count as a second timeout.
+        fake.EnqueuePostMessageHang(TimeSpan.FromMilliseconds(1500));
+        var clientTimeout = new TimeOutFirstRequestHandler("/chat.postMessage", () => fake.PostMessageCalls >= 1);
 
-        var result = await Adapter(fake, Settings(fake), httpTimeout: TimeSpan.FromMilliseconds(500)).SendAsync(
+        var result = await Adapter(fake, Settings(fake), clientTimeout).SendAsync(
             new ChannelReply { Channel = "slack", ConversationId = "C0ENG", Text = "timeout retry" },
             CancellationToken.None);
 
+        clientTimeout.TimedOut.ShouldBeTrue("the first post must end in a client timeout");
         result.Ok.ShouldBeTrue("a send timeout is transient — retried, not rethrown as a cancellation");
-        fake.PostMessageCalls.ShouldBe(2);
+        fake.PostMessageCalls.ShouldBe(2, "exactly one retry after a client timeout");
     }
 
     [Test]
