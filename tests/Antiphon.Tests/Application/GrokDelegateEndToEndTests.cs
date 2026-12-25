@@ -1,3 +1,4 @@
+using Antiphon.TestSupport;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Net;
 using System.Runtime.CompilerServices;
@@ -68,10 +69,10 @@ public class GrokDelegateEndToEndTests
     private static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 
     private static string FakeGrokExe =>
-        Path.Combine(AppContext.BaseDirectory, "fakegrok", "fakegrok.exe");
+        TestHelperOutput.PathOf("Antiphon.FakeGrok", "fakegrok.exe");
 
     private static string FakeClaudeExe =>
-        Path.Combine(AppContext.BaseDirectory, "fakeclaude", "fakeclaude.exe");
+        TestHelperOutput.PathOf("Antiphon.FakeClaude", "fakeclaude.exe");
 
     /// <summary>
     /// The backend this deployment runs, and the one that makes the test mean something: on the

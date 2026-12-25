@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -96,7 +97,7 @@ public sealed class ReleaseCandidateGitTests
     private static async Task<(int Exit, string Stdout, string Stderr)> Cli(CancellationToken token, params string[] arguments)
     {
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll"));
+        start.ArgumentList.Add(TestHelperOutput.PathOf("Antiphon.Scripts"));
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var process = Process.Start(start)!;
         var stdout = process.StandardOutput.ReadToEndAsync(token);

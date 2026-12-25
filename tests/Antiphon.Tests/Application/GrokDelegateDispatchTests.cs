@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -265,7 +266,7 @@ public class GrokDelegateDispatchTests
         // and every flag fakegrok/grok.exe would actually receive is asserted — but nothing is
         // spawned, because the value here is the argv, and a spawned TUI would make it a headed
         // test that cannot run in CI. SessionMessageQueueGrokPtyIntegrationTests owns the pty half.
-        var fakeGrok = Antiphon.TestSupport.TestAppHostPath.Require("fakegrok", AppContext.BaseDirectory);
+        var fakeGrok = TestHelperOutput.AppHost("Antiphon.FakeGrok");
 
         var (dispatcher, _) = CreateHarness(grokExe: fakeGrok);
         var task = TaskFor(AgentKind.Grok, AgentModelLevel.Medium, AgentTaskKind.Worker, AgentTaskRole.Check);

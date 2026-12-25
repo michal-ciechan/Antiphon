@@ -1,7 +1,7 @@
 <Project>
-  <!-- Keep the managed project references (notably StdinClipModel) copy-local.
-       Only the Unix apphosts conflict with the full-output staging directories.
-       Windows apphosts have .exe extensions and retain their existing layout. -->
+  <!-- Keep the managed project references (notably StdinClipModel) copy-local, without the Unix apphosts. The tests start
+       the apphost in the fake's own output folder, and an output from before 2026-12-25 may still hold a folder of the
+       same name (fakeclaude/, fakegrok/), which TestHelpers.targets removes only after this copy. -->
   <Target Name="ExcludeRootFakeProviderAppHosts" AfterTargets="GetCopyToOutputDirectoryItems"
           Condition="'$(OS)' != 'Windows_NT'">
     <ItemGroup>
@@ -14,15 +14,5 @@
       <AllItemsFullPathWithTargetPath Remove="@(AllItemsFullPathWithTargetPath)"
           Condition="'%(AllItemsFullPathWithTargetPath.TargetPath)' == 'fakeclaude' or '%(AllItemsFullPathWithTargetPath.TargetPath)' == 'fakegrok'" />
     </ItemGroup>
-  </Target>
-
-  <!-- Recover an output directory left by the old, failed Linux build. Never
-       delete the staged directory on subsequent builds. These are build outputs. -->
-  <Target Name="RemoveObsoleteRootFakeProviderAppHosts" BeforeTargets="CopyFakeClaude;CopyLandFakeGrok"
-          Condition="'$(OS)' != 'Windows_NT'">
-    <Delete Files="$(OutDir)fakeclaude"
-            Condition="Exists('$(OutDir)fakeclaude') and !$([System.IO.Directory]::Exists('$(OutDir)fakeclaude'))" />
-    <Delete Files="$(OutDir)fakegrok"
-            Condition="Exists('$(OutDir)fakegrok') and !$([System.IO.Directory]::Exists('$(OutDir)fakegrok'))" />
   </Target>
 </Project>

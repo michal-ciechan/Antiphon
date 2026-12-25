@@ -12,6 +12,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -997,7 +998,7 @@ public sealed class RunnerCodexCliEvidenceTests
         {
             Starts.Add(actual);
             // The staged custody child's codex-version mode, the fake codex of CodexCliVersionTestFixture (unit 40).
-            var program = Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild.dll");
+            var program = TestHelperOutput.PathOf("Antiphon.CustodyTestChild");
             var child = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardInput = true,
                 RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = actual.WorkingDirectory };
             child.Environment.Clear();

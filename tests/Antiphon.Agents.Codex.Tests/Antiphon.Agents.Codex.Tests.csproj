@@ -74,7 +74,7 @@
     moved from Antiphon.Tests (CodexBootWedgeProbeTests, CodexCommandLengthSessionTests, CodexRealCliStubProxyCanaryTests;
     namespace Antiphon.Tests.Agents, attributes and gates unchanged). Their gate, runner client and process helpers stay in
     Antiphon.Tests, which other classes still use, and are linked; none of them opens the database harness.
-    FakeCodex is staged as fakecodex/ beside the assembly.
+    FakeCodex runs from its own output folder (TestHelperOutput).
   -->
   <ItemGroup>
     <Compile Include="..\Antiphon.Tests\Agents\HeadedClaudeGate.cs" Link="Agents\HeadedClaudeGate.cs" />
@@ -83,23 +83,14 @@
     <Compile Include="..\Antiphon.Tests\Agents\RealCliStubGate.AgentKind.cs" Link="Agents\RealCliStubGate.AgentKind.cs" />
     <Compile Include="..\Antiphon.Tests\Agents\RealCliStubProcess.cs" Link="Agents\RealCliStubProcess.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\DirectSessionRunnerClient.cs" Link="TestSupport\DirectSessionRunnerClient.cs" />
+    <Compile Include="..\Shared\TestHelperOutput.cs" Link="TestSupport\TestHelperOutput.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestOwnedPtyHost.cs" Link="TestSupport\TestOwnedPtyHost.cs" />
     <PackageReference Include="System.Management" Version="9.0.21" />
     <ProjectReference Include="..\Antiphon.FakeCodex\Antiphon.FakeCodex.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.FakeCodex\Antiphon.FakeCodex.csproj" Folder="fakecodex" Glob="**\*" />
   </ItemGroup>
 
-  <Import Project="../Shared/StagedHelpers.targets" />
+  <Import Project="../Shared/TestHelpers.targets" />
 
-  <!-- A Linux build stages FakeCodex's native apphost, as Antiphon.Tests does for fakeclaude and fakegrok. -->
-  <Target Name="CopyOwnedFakeCodexAppHost" AfterTargets="Build" Condition="'$(OS)' != 'Windows_NT'">
-    <MSBuild Projects="$(MSBuildThisFileDirectory)..\Antiphon.FakeCodex\Antiphon.FakeCodex.csproj"
-             Targets="Restore" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true" />
-    <MSBuild Projects="$(MSBuildThisFileDirectory)..\Antiphon.FakeCodex\Antiphon.FakeCodex.csproj"
-             Targets="Build" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true;OutDir=$(TargetDir)fake-native-codex/" />
-    <Copy SourceFiles="$(TargetDir)fake-native-codex/fakecodex"
-          DestinationFiles="$(TargetDir)fakecodex/fakecodex" SkipUnchangedFiles="true" />
-  </Target>
 
   <ItemGroup>
     <!-- Real Codex rollouts captured 2026-08-20 (codex-cli 0.147.0); see CodexTranscriptNormalizerTests. -->
@@ -108,19 +99,6 @@
     <Content Include="..\Antiphon.Agents.Pty.Tests\Fixtures\CodexStartup\**\*" Link="Fixtures\CodexStartup\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <Target Name="CopyCustodyChild" AfterTargets="Build">
-    <MSBuild Projects="$(MSBuildThisFileDirectory)..\Antiphon.CustodyTestChild\Antiphon.CustodyTestChild.csproj"
-             Targets="GetTargetPath" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)">
-      <Output TaskParameter="TargetOutputs" ItemName="_CustodyChildTargetPath" />
-    </MSBuild>
-    <PropertyGroup>
-      <_CustodyChildOutputDir>@(_CustodyChildTargetPath->'%(RootDir)%(Directory)')</_CustodyChildOutputDir>
-    </PropertyGroup>
-    <ItemGroup>
-      <CustodyChildOutput Include="$(_CustodyChildOutputDir)*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(CustodyChildOutput)" DestinationFolder="$(OutDir)custody-child/" />
-  </Target>
 
   <Import Project="../Shared/OwnedPtyHost.targets" />
 

@@ -3,6 +3,7 @@ using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Client.Testing;
 using Antiphon.Messaging.Slack;
 using Antiphon.Messaging.Tests.FakeSlack;
+using Antiphon.TestSupport;
 using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using Antiphon.Server.Application.Services;
@@ -297,8 +298,7 @@ public sealed class ChannelOutboundRecoveryTests
         var evidencePath = Path.Combine(root, "sent.bin");
         var markerPath = Path.Combine(root, "barrier");
         var configPath = Path.Combine(root, "probe.json");
-        var probeDll = Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe",
-            "Antiphon.ChannelOutbound.Probe.dll");
+        var probeDll = TestHelperOutput.PathOf("Antiphon.ChannelOutbound.Probe");
         File.Exists(probeDll).ShouldBeTrue();
         Process? child = null;
         try
@@ -532,8 +532,7 @@ public sealed class ChannelOutboundRecoveryTests
         }
         var configPath = Path.Combine(root, "probe.json");
         var markerPath = Path.Combine(root, "barrier");
-        var probeDll = Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe",
-            "Antiphon.ChannelOutbound.Probe.dll");
+        var probeDll = TestHelperOutput.PathOf("Antiphon.ChannelOutbound.Probe");
         File.Exists(probeDll).ShouldBeTrue();
         Process? child = null;
         try
@@ -659,17 +658,16 @@ public sealed class ChannelOutboundRecoveryTests
         var workerHome = Path.Combine(root, "native-grok");
         var workerGate = Path.Combine(root, "native-gate");
         var workerExe = OperatingSystem.IsWindows()
-            ? Path.Combine(AppContext.BaseDirectory, "fakegrok", "fakegrok.exe")
+            ? TestHelperOutput.PathOf("Antiphon.FakeGrok", "fakegrok.exe")
             : Path.Combine(root, "fakegrok-cli");
-        var probeDll = Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe",
-            "Antiphon.ChannelOutbound.Probe.dll");
+        var probeDll = TestHelperOutput.PathOf("Antiphon.ChannelOutbound.Probe");
         File.Exists(probeDll).ShouldBeTrue();
         if (cut == "conversion-running")
         {
             Directory.CreateDirectory(workerHome);
             if (!OperatingSystem.IsWindows())
             {
-                var fakeDll = Path.Combine(AppContext.BaseDirectory, "fakegrok", "fakegrok.dll");
+                var fakeDll = TestHelperOutput.PathOf("Antiphon.FakeGrok");
                 File.Exists(fakeDll).ShouldBeTrue();
                 await File.WriteAllTextAsync(workerExe,
                     "#!/bin/sh\nstty raw -echo || exit 71\nstty -a > '"
@@ -1288,8 +1286,7 @@ public sealed class ChannelOutboundRecoveryTests
         var configPath = Path.Combine(root, "probe.json");
         var evidencePath = Path.Combine(root, "accepted.bin");
         var markerPath = Path.Combine(root, "barrier");
-        var probeDll = Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe",
-            "Antiphon.ChannelOutbound.Probe.dll");
+        var probeDll = TestHelperOutput.PathOf("Antiphon.ChannelOutbound.Probe");
         File.Exists(probeDll).ShouldBeTrue();
         Process? child = null;
         try

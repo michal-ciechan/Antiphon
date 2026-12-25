@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Antiphon.Agents.Pty;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -35,7 +36,7 @@ public class PtyLargeWriteTests
     private static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 
     private static string FakeClaudeExe =>
-        Path.Combine(AppContext.BaseDirectory, "fakeclaude", "fakeclaude.exe");
+        TestHelperOutput.PathOf("Antiphon.FakeClaude", "fakeclaude.exe");
 
     private static void SkipIfUnavailable()
     {

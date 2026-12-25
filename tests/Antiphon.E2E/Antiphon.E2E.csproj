@@ -42,6 +42,7 @@
     <Compile Include="..\Antiphon.Tests\TestHelpers\LiveFixtureText.cs" Link="TestSupport\LiveFixtureText.cs" />
     <Compile Include="..\Shared\ProgressAwareWait.cs" Link="TestSupport\ProgressAwareWait.cs" />
     <Compile Include="..\Shared\DispatchWaitDiagnostic.cs" Link="TestSupport\DispatchWaitDiagnostic.cs" />
+    <Compile Include="..\Shared\TestHelperOutput.cs" Link="TestSupport\TestHelperOutput.cs" />
     <Compile Include="..\Shared\TestAppHostPath.cs" Link="TestSupport\TestAppHostPath.cs" />
     <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestSupport\RunnerChildDirectories.cs" />
     <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />
@@ -54,15 +55,8 @@
     <None Include="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../Shared/FakeProviderOutput.targets" />
+  <Import Project="../Shared/TestHelpers.targets" />
 
-  <Target Name="CopyLandFakeGrok" AfterTargets="Build">
-    <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\src\Antiphon.FakeGrok\Antiphon.FakeGrok.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)">
-      <Output TaskParameter="TargetOutputs" ItemName="_LandFakeGrokTarget" />
-    </MSBuild>
-    <PropertyGroup><_LandFakeGrokDir>@(_LandFakeGrokTarget->'%(RootDir)%(Directory)')</_LandFakeGrokDir></PropertyGroup>
-    <ItemGroup><LandFakeGrokOutput Include="$(_LandFakeGrokDir)**\*" /></ItemGroup>
-    <Copy SourceFiles="@(LandFakeGrokOutput)" DestinationFiles="@(LandFakeGrokOutput->'$(OutDir)fakegrok\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
-  </Target>
   <!-- The pty-host relaunches itself using Environment.ProcessPath, so a shell/dotnet shim
        cannot replace its native apphost in Linux checkpoint builds (UseAppHost=false). -->
   <Target Name="CopyOwnedPtyHostAppHost" AfterTargets="Build" Condition="'$(OS)' != 'Windows_NT'">

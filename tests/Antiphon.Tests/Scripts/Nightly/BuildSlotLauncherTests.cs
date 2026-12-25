@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -22,7 +23,7 @@ namespace Antiphon.Tests.Scripts.Nightly;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class BuildSlotLauncherTests
 {
-    private static string Echo => Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+    private static string Echo => TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
 
     private sealed record Run(int Exit, int Pid, string Stdout, string Stderr)
     {

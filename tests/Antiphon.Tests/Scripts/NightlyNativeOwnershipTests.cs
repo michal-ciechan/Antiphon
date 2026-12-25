@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
@@ -507,7 +508,7 @@ public sealed class NightlyNativeOwnershipTests
             replaced.Environment["C1045_NULL"].ShouldBe("");
             replaced.WorkingDirectory.ShouldBe(root);
         }, cancellationToken);
-    private static string Fixture => Path.Combine(AppContext.BaseDirectory, "nightly-owned-child", "OwnedChild.exe");
+    private static string Fixture => TestHelperOutput.PathOf("OwnedChild", "OwnedChild.exe");
 
     /// <summary>
     /// CARD-1514 S1 (was Invoke-RcWindowsOwnerExitWitness in scripts/test-rc-speed-os-witness.ps1). Called on every

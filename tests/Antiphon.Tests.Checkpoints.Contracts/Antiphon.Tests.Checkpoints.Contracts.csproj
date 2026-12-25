@@ -17,15 +17,10 @@
     <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
     <ProjectReference Include="../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj" />
     <ProjectReference Include="../Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj" Folder="checkpoint-lifecycle-host" Glob="**/*" />
     <ProjectReference Include="../Antiphon.Checkpoints.FilterHost/Antiphon.Checkpoints.FilterHost.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.FilterHost/Antiphon.Checkpoints.FilterHost.csproj" Folder="checkpoint-filter-host" Glob="**/*" />
     <ProjectReference Include="../Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj" Folder="checkpoint-repeat-host" Glob="**/*" />
     <ProjectReference Include="../Antiphon.Checkpoints.GitFixture/Antiphon.Checkpoints.GitFixture.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.GitFixture/Antiphon.Checkpoints.GitFixture.csproj" Folder="checkpoint-git-fixture" Glob="*" />
     <ProjectReference Include="../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" Folder="script-harness-host" Glob="**/*" />
   </ItemGroup>
   <ItemGroup>
     <!-- Group-110 round 16: the shared Checkpoints fixtures and helpers compile in place from tests/Antiphon.Tests/Checkpoints;
@@ -62,5 +57,5 @@
     <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
     <None Update="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <Import Project="../Shared/StagedHelpers.targets" />
+  <Import Project="../Shared/TestHelpers.targets" />
 </Project>

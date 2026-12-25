@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Antiphon.Checkpoints;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -70,8 +71,10 @@ public sealed class CheckpointRepeatHostTests : CheckpointTestBase
         string? failOrdinal, string? skipOrdinal, CancellationToken cancellationToken)
     {
         var root = TempDir();
-        var staged = Path.Combine(AppContext.BaseDirectory, "checkpoint-repeat-host", "Antiphon.Checkpoints.RepeatHost.dll");
+        var staged = TestHelperOutput.PathOf("Antiphon.Checkpoints.RepeatHost");
         File.Exists(staged).ShouldBeTrue("repeat host must be staged by the parent build");
+        var own = Path.Combine(Path.GetDirectoryName(staged)!, "TestResults");
+        var ownReports = Directory.Exists(own);
         var log = Path.Combine(root, "events.log");
         var nonce = Guid.NewGuid().ToString("N");
         var psi = new ProcessStartInfo("dotnet")
@@ -98,9 +101,8 @@ public sealed class CheckpointRepeatHostTests : CheckpointTestBase
         var stderr = process.StandardError.ReadToEndAsync(cancellationToken);
         await process.WaitForExitAsync(cancellationToken);
         var text = await stdout + "\n" + await stderr;
-        // CARD-1272: the default report directory is beside the staged DLL, inside sealed output.
-        Directory.Exists(Path.Combine(Path.GetDirectoryName(staged)!, "TestResults"))
-            .ShouldBeFalse("the sealed build output must remain unchanged");
+        // CARD-1272: the default report directory is beside the host's DLL, in its own build output.
+        Directory.Exists(own).ShouldBe(ownReports, "the helper's build output must remain unchanged");
         return (process.ExitCode, text, Path.Combine(root, "run.trx"), log, nonce);
     }
 }

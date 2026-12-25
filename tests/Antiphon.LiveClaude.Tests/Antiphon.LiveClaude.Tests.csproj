@@ -66,6 +66,7 @@
     <!-- The PTY canaries: launch, submit, delivery and startup evidence. -->
     <Compile Include="..\Antiphon.Agents.Pty.Tests\ClSession.cs" Link="Linked\Antiphon.Agents.Pty.Tests\ClSession.cs" />
     <Compile Include="..\Antiphon.Agents.Pty.Tests\ClaudeSubmitContractHarness.cs" Link="Linked\Antiphon.Agents.Pty.Tests\ClaudeSubmitContractHarness.cs" />
+    <Compile Include="../Shared/TestHelperOutput.cs" Link="TestSupport/TestHelperOutput.cs" />
     <Compile Include="..\Antiphon.Agents.Pty.Tests\LiveClaudeDeliverySession.cs" Link="Linked\Antiphon.Agents.Pty.Tests\LiveClaudeDeliverySession.cs" />
     <Compile Include="..\Antiphon.Agents.Pty.Tests\LiveClaudeStartupEvidence.cs" Link="Linked\Antiphon.Agents.Pty.Tests\LiveClaudeStartupEvidence.cs" />
     <!-- The live-Claude admission, profile and evidence seams every core test binds. -->

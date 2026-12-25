@@ -47,7 +47,7 @@ public sealed class WarmBuildReuseTests
         {
             WriteLibrary(root, "Lib/Lib.csproj");
             await BuildAsync(root, "Lib/Lib.csproj", [], cancellationToken);
-            StagedHelperBuildTests.Write(root, "Lib/Value.cs", "namespace Lib; public static class Value { public static int Card => 2; }");
+            TestHelperRecordBuildTests.Write(root, "Lib/Value.cs", "namespace Lib; public static class Value { public static int Card => 2; }");
             await BuildAsync(root, "Lib/Lib.csproj", [AnalyzersOff], cancellationToken);
             var withoutAnalyzers = CompiledAt(root, "Lib", "Lib");
             await BuildAsync(root, "Lib/Lib.csproj", [AnalyzersOff], cancellationToken);
@@ -80,16 +80,16 @@ public sealed class WarmBuildReuseTests
         try
         {
             WriteLibrary(root, "src/Lib/Lib.csproj");
-            StagedHelperBuildTests.Write(root, "src/Antiphon.PtyHost/Antiphon.PtyHost.csproj", """
+            TestHelperRecordBuildTests.Write(root, "src/Antiphon.PtyHost/Antiphon.PtyHost.csproj", """
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework></PropertyGroup>
                   <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
                 </Project>
                 """);
-            StagedHelperBuildTests.Write(root, "src/Antiphon.PtyHost/Program.cs", "System.Console.WriteLine(Lib.Value.Card);");
-            StagedHelperBuildTests.Write(root, "tests/Shared/OwnedPtyHost.targets",
-                File.ReadAllText(Path.Combine(StagedHelperBuildTests.FindRepoRoot(), "tests", "Shared", "OwnedPtyHost.targets")));
-            StagedHelperBuildTests.Write(root, "tests/Consumer/Consumer.csproj", """
+            TestHelperRecordBuildTests.Write(root, "src/Antiphon.PtyHost/Program.cs", "System.Console.WriteLine(Lib.Value.Card);");
+            TestHelperRecordBuildTests.Write(root, "tests/Shared/OwnedPtyHost.targets",
+                File.ReadAllText(Path.Combine(TestHelperRecordBuildTests.RepoRoot(), "tests", "Shared", "OwnedPtyHost.targets")));
+            TestHelperRecordBuildTests.Write(root, "tests/Consumer/Consumer.csproj", """
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
                   <ItemGroup><ProjectReference Include="../../src/Antiphon.PtyHost/Antiphon.PtyHost.csproj" ReferenceOutputAssembly="false" /></ItemGroup>
@@ -105,7 +105,7 @@ public sealed class WarmBuildReuseTests
             CompiledAt(root, "src/Lib", "Lib").ShouldBe(library, "an unchanged build compiled the pty-host's reference");
             CompiledAt(root, "src/Antiphon.PtyHost", "Antiphon.PtyHost").ShouldBe(host, "an unchanged build compiled the pty-host");
             var native = Path.Combine(root, "tests", "Consumer", "bin", "Debug", "net9.0", "ptyhost-native");
-            var run = await StagedHelperBuildTests.RunAsync(root, Path.Combine(native, "Antiphon.PtyHost"), [], cancellationToken);
+            var run = await TestHelperRecordBuildTests.RunAsync(root, Path.Combine(native, "Antiphon.PtyHost"), [], cancellationToken);
             run.Exit.ShouldBe(0, run.Text);
             run.Text.Trim().ShouldBe("1", "the staged pty-host runs with its reference beside it");
         }
@@ -118,7 +118,7 @@ public sealed class WarmBuildReuseTests
     // The two targets of the repository's Directory.Build.targets, so the fixture runs what every build runs.
     private static string AnalyzerStampTargets()
     {
-        var project = XDocument.Load(Path.Combine(StagedHelperBuildTests.FindRepoRoot(), "Directory.Build.targets"));
+        var project = XDocument.Load(Path.Combine(TestHelperRecordBuildTests.RepoRoot(), "Directory.Build.targets"));
         string[] names = ["AntiphonReadAssemblyTimeBeforeCompile", "_TouchLastBuildWithSkipAnalyzers"];
         var targets = project.Descendants("Target").Where(target => names.Contains((string?)target.Attribute("Name")));
         return new XDocument(new XElement("Project", targets)).ToString();
@@ -135,12 +135,12 @@ public sealed class WarmBuildReuseTests
 
     private static void WriteLibrary(string root, string project)
     {
-        StagedHelperBuildTests.Write(root, project, """
+        TestHelperRecordBuildTests.Write(root, project, """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
             </Project>
             """);
-        StagedHelperBuildTests.Write(root, Path.Combine(Path.GetDirectoryName(project)!, "Value.cs"),
+        TestHelperRecordBuildTests.Write(root, Path.Combine(Path.GetDirectoryName(project)!, "Value.cs"),
             "namespace Lib; public static class Value { public static int Card => 1; }");
     }
 
@@ -153,7 +153,7 @@ public sealed class WarmBuildReuseTests
 
     private static async Task BuildAsync(string root, string project, string[] properties, CancellationToken cancellationToken)
     {
-        var build = await StagedHelperBuildTests.RunAsync(root, "dotnet",
+        var build = await TestHelperRecordBuildTests.RunAsync(root, "dotnet",
             ["build", project, "--nologo", "-nodeReuse:false", "-tl:off", "-v:minimal", .. properties], cancellationToken);
         build.Exit.ShouldBe(0, build.Text);
     }

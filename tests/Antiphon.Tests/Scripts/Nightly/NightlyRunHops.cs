@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 
 namespace Antiphon.Tests.Scripts.Nightly;
 
@@ -87,7 +88,7 @@ public static class NightlyRunHops
         var shell = pwsh || !OperatingSystem.IsWindows() ? "pwsh" : "powershell.exe";
         var start = new ProcessStartInfo(shell) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = workingDirectory };
         foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", entry }.Concat(parameters)) start.ArgumentList.Add(argument);
-        start.Environment["ANTIPHON_SCRIPTS_DLL"] = Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+        start.Environment["ANTIPHON_SCRIPTS_DLL"] = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
         start.Environment["CLI_ECHO_COMMAND"] = "nightly-run";
         foreach (var pair in environment ?? new Dictionary<string, string>()) start.Environment[pair.Key] = pair.Value;
         using var process = Process.Start(start) ?? throw new InvalidOperationException(shell + " did not start");

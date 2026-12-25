@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Antiphon.TestSupport;
 using Shouldly;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -81,7 +82,7 @@ internal static class C1514Support
     public static string RepoRoot() => Antiphon.Tests.Infrastructure.DockerStackDocuments.RepoRoot;
 
     public static string StagedProbe() =>
-        Path.Combine(AppContext.BaseDirectory, "timing-probe", "Antiphon.TestTiming.Probe.dll");
+        TestHelperOutput.PathOf("Antiphon.TestTiming.Probe");
 
     public static async Task<string> LaunchProbe(string root, bool enabled, CancellationToken cancellationToken)
     {

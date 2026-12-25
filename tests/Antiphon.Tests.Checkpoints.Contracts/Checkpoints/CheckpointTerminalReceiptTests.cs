@@ -325,8 +325,7 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
     /// <summary>The lifecycle host's one-minute clock jump, and the marker the row's own child leaves when it runs.</summary>
     private sealed class ClockJump(string directory)
     {
-        private static readonly string HostDll = Path.Combine(AppContext.BaseDirectory, "checkpoint-lifecycle-host",
-            "Antiphon.Checkpoints.LifecycleHost.dll");
+        private static readonly string HostDll = TestHelperOutput.PathOf("Antiphon.Checkpoints.LifecycleHost");
 
         private readonly string _child = Path.Combine(directory, "child-running");
         private readonly string _jump = Path.Combine(directory, "jump");

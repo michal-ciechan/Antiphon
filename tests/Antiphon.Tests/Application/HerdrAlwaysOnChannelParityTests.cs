@@ -51,10 +51,10 @@ public partial class HerdrAlwaysOnChannelParityTests
     private static string Cmd => TestShell.ShellPath;
 
     private static string FakeClaudeExe =>
-        TestAppHostPath.Require("fakeclaude", AppContext.BaseDirectory);
+        TestHelperOutput.AppHost("Antiphon.FakeClaude");
 
     private static string FakeGrokExe =>
-        TestAppHostPath.Require("fakegrok", AppContext.BaseDirectory);
+        TestHelperOutput.AppHost("Antiphon.FakeGrok");
 
     [Test]
     [Arguments(SessionBackend.Herdr, AgentKind.ClaudeCode)]

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Scripts;
 using Antiphon.Tests.Application;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,7 @@ internal static class C1514HostLoadCrashCases
     {
         using var scenarioStop = CancellationTokenSource.CreateLinkedTokenSource(ct, C1514HostLoadScenario.Current?.Token ?? CancellationToken.None);
         ct = scenarioStop.Token;
-        var probe = Path.Combine(AppContext.BaseDirectory, "host-load-probe", "Antiphon.HostLoad.Probe.dll"); File.Exists(probe).ShouldBeTrue("The probe is staged by the checkpoint build, never built inside a test.");
+        var probe = TestHelperOutput.PathOf("Antiphon.HostLoad.Probe"); File.Exists(probe).ShouldBeTrue("The probe is staged by the checkpoint build, never built inside a test.");
         {
             using var phase = TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "host-load crash " + cut);
             Console.WriteLine("c1514 crash cut=" + cut);

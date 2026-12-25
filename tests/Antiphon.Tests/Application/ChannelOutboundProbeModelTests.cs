@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -56,8 +57,7 @@ public sealed class ChannelOutboundProbeModelTests
                 Barrier = (string?)null, ClockOffsetSeconds = 0, Mode = "model-identity", CompiledModelPath = modelPath,
             }));
             var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardError = true };
-            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe",
-                "Antiphon.ChannelOutbound.Probe.dll"));
+            start.ArgumentList.Add(TestHelperOutput.PathOf("Antiphon.ChannelOutbound.Probe"));
             start.ArgumentList.Add(config);
             using var probe = Process.Start(start)!;
             var stderr = probe.StandardError.ReadToEndAsync();

@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -26,7 +27,7 @@ namespace Antiphon.Tests.Application;
 public sealed class SessionQueueReceiptPlumbingTests
 {
     private static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-    private static string FakeClaudeExe => Path.Combine(AppContext.BaseDirectory, "fakeclaude", "fakeclaude.exe");
+    private static string FakeClaudeExe => TestHelperOutput.PathOf("Antiphon.FakeClaude", "fakeclaude.exe");
 
     [Test]
     [Arguments("insert-fails")]

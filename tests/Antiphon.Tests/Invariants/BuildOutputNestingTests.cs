@@ -1,23 +1,27 @@
 using System.Runtime.InteropServices;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Invariants;
 
-// CARD-1238: under the checkpoint tool's one absolute OutputPath every helper project built into
-// this assembly's own output, so each Copy* target in Antiphon.Tests.csproj copied the whole output
-// (with the earlier helper copies) into the next helper folder: 97,818 files, 38 GB.
+// CARD-1238: helper programs once built into this assembly's own output and were copied into folders below it, each copy
+// with the earlier ones inside: 97,818 files, 38 GB. Since 2026-12-25 nothing is copied: a helper runs from its own output
+// folder (tests/Shared/TestHelpers.targets, TestHelperOutput), so the old folders must be gone. The CARD-2082 roster pins
+// the method names and case numbers of this class; they keep the names from when helpers were staged.
 [Category("Unit")]
 [Category("RepositoryInvariant")]
 public sealed class BuildOutputNestingTests
 {
-    // Helper folders Antiphon.Tests.csproj stages beside this assembly.
+    // Folders below this output that helpers were staged in until 2026-12-25. Only ptyhost-native is still built there.
     internal static readonly string[] HelperFolders =
     [
         "nightly-owned-child", "custody-child", "script-harness-host", "channel-outbound-probe",
         "checkpoint-lifecycle-host", "checkpoint-filter-host", "checkpoint-repeat-host", "timing-probe",
-        "fakeclaude", "fakegrok", "fake-native-claude", "fake-native-grok", "ptyhost-native", "antiphon-scripts",
+        "fakeclaude", "fakegrok", "fakecodex", "fake-native-claude", "fake-native-grok", "fake-native-codex", "ptyhost-native",
+        "antiphon-scripts", "derived-impact-index", "file-use-child", "host-load-probe", "checkpoint-git-fixture",
+        "native-linux-probe", "land-graph-audit",
     ];
 
     // Measured 2026-10-14 on server2: 1,468 files for a relative OutputPath build, 2,228 for the
@@ -30,25 +34,30 @@ public sealed class BuildOutputNestingTests
     {
         var found = BuildOutputNesting.Find(AppContext.BaseDirectory, HelperFolders);
         found.Count.ShouldBe(0, string.Join(Environment.NewLine, found.Take(20)));
+        HelperFolders.Where(folder => folder != "ptyhost-native" && Directory.Exists(Path.Combine(AppContext.BaseDirectory, folder)))
+            .ShouldBeEmpty("helpers run from their own output folders; TestHelpers.targets removes the old copies");
     }
 
     [Test]
-    [Arguments("nightly-owned-child", "OwnedChild")]
-    [Arguments("custody-child", "Antiphon.CustodyTestChild")]
-    [Arguments("script-harness-host", "Antiphon.ScriptHarnessHost")]
-    [Arguments("channel-outbound-probe", "Antiphon.ChannelOutbound.Probe")]
-    [Arguments("checkpoint-lifecycle-host", "Antiphon.Checkpoints.LifecycleHost")]
-    [Arguments("checkpoint-filter-host", "Antiphon.Checkpoints.FilterHost")]
-    [Arguments("checkpoint-repeat-host", "Antiphon.Checkpoints.RepeatHost")]
-    [Arguments("timing-probe", "Antiphon.TestTiming.Probe")]
-    [Arguments("fakeclaude", "fakeclaude")]
-    [Arguments("fakegrok", "fakegrok")]
-    [Arguments("antiphon-scripts", "Antiphon.Scripts")]
-    public void Own_output_stages_helper_program(string folder, string assembly)
+    [Arguments("OwnedChild", "OwnedChild")]
+    [Arguments("Antiphon.CustodyTestChild", "Antiphon.CustodyTestChild")]
+    [Arguments("Antiphon.ScriptHarnessHost", "Antiphon.ScriptHarnessHost")]
+    [Arguments("Antiphon.ChannelOutbound.Probe", "Antiphon.ChannelOutbound.Probe")]
+    [Arguments("Antiphon.HostLoad.Probe", "Antiphon.HostLoad.Probe")]
+    [Arguments("Antiphon.Checkpoints.FilterHost", "Antiphon.Checkpoints.FilterHost")]
+    [Arguments("Antiphon.LandGraphAudit", "Antiphon.LandGraphAudit")]
+    [Arguments("Antiphon.TestTiming.Probe", "Antiphon.TestTiming.Probe")]
+    [Arguments("Antiphon.FakeClaude", "fakeclaude")]
+    [Arguments("Antiphon.FakeGrok", "fakegrok")]
+    [Arguments("Antiphon.Scripts", "Antiphon.Scripts")]
+    public void Own_output_stages_helper_program(string project, string assembly)
     {
-        var dir = Path.Combine(AppContext.BaseDirectory, folder);
-        File.Exists(Path.Combine(dir, assembly + ".dll")).ShouldBeTrue(dir);
-        File.Exists(Path.Combine(dir, assembly + ".runtimeconfig.json")).ShouldBeTrue(dir);
+        // The program and the two files dotnet needs to start it, in the helper's own output folder.
+        var dll = TestHelperOutput.PathOf(project);
+        Path.GetFileNameWithoutExtension(dll).ShouldBe(assembly);
+        File.Exists(Path.ChangeExtension(dll, ".runtimeconfig.json")).ShouldBeTrue(dll);
+        File.Exists(Path.ChangeExtension(dll, ".deps.json")).ShouldBeTrue(dll);
+        Path.GetRelativePath(AppContext.BaseDirectory, dll).ShouldStartWith("..", customMessage: "not below this output");
     }
 
     [Test]

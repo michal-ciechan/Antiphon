@@ -85,6 +85,7 @@
     <ProjectReference Include="../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj" />
     <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
     <Compile Include="../Shared/TestAppHostPath.cs" Link="Shared/TestAppHostPath.cs" />
+    <Compile Include="../Shared/TestHelperOutput.cs" Link="Shared/TestHelperOutput.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/BuildOutputNesting.cs" Link="TestHelpers/BuildOutputNesting.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DescendantLeakScope.cs" Link="TestHelpers/DescendantLeakScope.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/EphemeralHttpListener.cs" Link="TestHelpers/EphemeralHttpListener.cs" />

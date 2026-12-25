@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.E2E.Fixtures;
+using Antiphon.TestSupport;
 using Serilog;
 using Shouldly;
 using TUnit.Core;
@@ -83,7 +84,7 @@ public sealed partial class ChannelOutboundIsolatedTests
                 + "test \"$3\" = '--output' || exit 12\n"
                 + "cp '" + specimen.Replace("'", "'\\''") + "' \"$4\"\n");
             File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            var fake = Path.Combine(AppContext.BaseDirectory, "fakegrok", "fakegrok.dll");
+            var fake = TestHelperOutput.PathOf("Antiphon.FakeGrok");
             File.Exists(fake).ShouldBeTrue("FakeGrok must be staged in the E2E output.");
             var start = new ProcessStartInfo("dotnet")
             {

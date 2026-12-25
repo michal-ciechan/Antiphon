@@ -4,6 +4,7 @@ using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using Antiphon.TestSupport;
 
 namespace Antiphon.Tests.Scripts;
 
@@ -42,7 +43,7 @@ internal sealed class LinuxScriptHarnessProcess : IOwnedScriptProcess
     {
         _request = request;
         _faults = faults;
-        var helper = Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+        var helper = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
         if (!File.Exists(helper)) throw new FileNotFoundException("ScriptHarness Linux owner helper was not staged.", helper);
         Directory.CreateDirectory(request.ControlDirectory);
         var socketPath = Path.Combine(request.ControlDirectory, "owner.sock");

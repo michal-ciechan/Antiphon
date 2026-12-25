@@ -10,6 +10,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
@@ -127,7 +128,7 @@ public partial class CallerWakeTests
         overlay["ANTIPHON_SESSION_GENERATION"] = session.StartedAt.ToString("O");
         overlay["ANTIPHON_API"] = relay.Urls.Single();
         overlay["ANTIPHON_HOOK_STATE_DIR"] = world.CallerDirectory;
-        overlay["WAKE_TEST_CLI"] = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
+        overlay["WAKE_TEST_CLI"] = TestHelperOutput.PathOf("Antiphon.Scripts");
         var (env, unset) = IsolateNativeCaller(overlay, InheritedVariableNames());
         var reportId = Guid.Empty;
         var sawNotice = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

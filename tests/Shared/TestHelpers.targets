@@ -1,0 +1,21 @@
+<Project>
+  <!-- A test project's helper programs run from their own output folders. This target writes where they are, one
+       "project file|assembly" line per helper, for TestHelperOutput (tests/Shared/TestHelperOutput.cs). The helpers are the
+       build-only references (ReferenceOutputAssembly="false") and the fake providers and custody child that a project also
+       references for their types. GetTargetPath gives the producer's own answer, so no framework, assembly name or layout
+       is guessed. Until 2026-12-25 every helper was copied into a folder of each test project's output, about 375 MB for
+       Antiphon.Tests; RemoveDir drops those folders from a warm output. The item name is one the land-graph precheck
+       admits. Guards: TestHelperOutputTests, TestHelperRecordBuildTests, StagedHelperGuardTests. -->
+  <Target Name="RecordTestHelpers" AfterTargets="Build">
+    <RemoveDir Directories="$(OutDir)nightly-owned-child;$(OutDir)antiphon-scripts;$(OutDir)derived-impact-index;$(OutDir)file-use-child;$(OutDir)custody-child;$(OutDir)script-harness-host;$(OutDir)channel-outbound-probe;$(OutDir)host-load-probe;$(OutDir)checkpoint-lifecycle-host;$(OutDir)checkpoint-filter-host;$(OutDir)checkpoint-repeat-host;$(OutDir)checkpoint-git-fixture;$(OutDir)timing-probe;$(OutDir)native-linux-probe;$(OutDir)land-graph-audit;$(OutDir)fakeclaude;$(OutDir)fakegrok;$(OutDir)fakecodex;$(OutDir)fake-native-claude;$(OutDir)fake-native-grok;$(OutDir)fake-native-codex;$(OutDir)fake-native-claude-obj;$(OutDir)fake-native-grok-obj" />
+    <ItemGroup>
+      <_StagedHelperTarget Remove="@(_StagedHelperTarget)" />
+    </ItemGroup>
+    <MSBuild Projects="@(ProjectReference)" Targets="GetTargetPath" RemoveProperties="TargetFramework"
+             Condition="'%(ProjectReference.ReferenceOutputAssembly)' == 'false' or $([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.Filename)', '^Antiphon[.](Fake(Claude|Grok|Codex)|CustodyTestChild)'))">
+      <Output TaskParameter="TargetOutputs" ItemName="_StagedHelperTarget" />
+    </MSBuild>
+    <WriteLinesToFile File="$(OutDir)test-helpers.txt" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="@(_StagedHelperTarget->'%(MSBuildSourceProjectFile)|%(FullPath)')" />
+  </Target>
+</Project>

@@ -223,7 +223,7 @@ internal sealed class PrecheckAudit : IDisposable
         "_AntiphonAssemblyTimeBeforeCompile", "_AntiphonCleanFileChars", "_AntiphonRepeatAdditional", "_AntiphonRepeatFile", "_CustodyChildOutputDir",
         "_F5PtyHostNativeDir", "_FakeClaudeOutputDir", "_FakeGrokOutputDir", "_GitHeadSha", "_GitHeadShaTrimmed",
         "_GitRevParseExitCode", "_LandFakeGrokDir", "_PtyHostNativeDir", "_StagedHelperDest", "_StagedHelperDir", "_StagedHelperFolder",
-        "_StagedHelperFramework", "_StagedHelperGlob", "_StagedHelperShared", "AntiphonCleanFileMaxBytes", "AntiphonMessagingVersion",
+        "_StagedHelperFramework", "_StagedHelperGlob", "AntiphonCleanFileMaxBytes", "AntiphonMessagingVersion",
         "AntiphonNativePlatforms", "DefineConstants",
         "AssemblyName", "Authors", "ConcurrentGarbageCollection", "DefaultItemExcludes", "Description", "EnableSourceLink",
         "EnableMicrosoftTestingPlatformRunner", "EnablePublicApiAnalyzers", "EnableTUnitSourceGeneration", "FakeBrowserOutputDir",
@@ -280,6 +280,8 @@ internal sealed class PrecheckAudit : IDisposable
         ["Compile"] = ["Link"],
         ["EmbeddedResource"] = ["LogicalName"],
         ["None"] = ["Pack", "PackagePath", "CopyToOutputDirectory"],
+        // Retired on 2026-12-25: no project stages a helper (StagedHelperGuardTests). _StagedHelperTarget is still used, by
+        // tests/Shared/TestHelpers.targets, for the paths of the helpers in their own output folders.
         ["StagedHelper"] = ["Folder", "Glob"],
     };
 

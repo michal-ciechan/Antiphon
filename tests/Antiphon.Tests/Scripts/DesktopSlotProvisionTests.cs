@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -562,7 +563,7 @@ public sealed class DesktopSlotProvisionTests
         Should.Throw<ArgumentException>(() => DirectSlotRunnerSettings.Resolve(nul, DirectSlotRunnerSettings.DefaultPath));
 
         // ... so the CLI (restart-session-runner) must never call it unguarded before it restarts the runner: no reference at all.
-        var cli = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
+        var cli = TestHelperOutput.PathOf("Antiphon.Scripts");
         using var pe = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(cli));
         var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
         metadata.TypeReferences.Any(handle => metadata.GetString(metadata.GetTypeReference(handle).Name) == nameof(DirectSlotRunnerSettings))

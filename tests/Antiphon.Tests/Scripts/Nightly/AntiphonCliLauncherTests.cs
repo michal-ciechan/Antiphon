@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -30,9 +31,9 @@ public sealed class AntiphonCliLauncherTests
         exit $code
         """;
 
-    private static string StagedCli => Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
+    private static string StagedCli => TestHelperOutput.PathOf("Antiphon.Scripts");
 
-    private static string StagedEcho => Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+    private static string StagedEcho => TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
 
     private sealed record LauncherRun(int Exit, string Stdout, string Stderr)
     {

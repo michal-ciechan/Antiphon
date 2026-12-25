@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Antiphon.Agents.Pty;
 using Antiphon.FakeLlmApi;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -167,7 +168,7 @@ public class CodexContractTests
         string stdout;
         if (target == CustodyChild)
         {
-            var dll = Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild.dll");
+            var dll = TestHelperOutput.PathOf("Antiphon.CustodyTestChild");
             File.Exists(dll).ShouldBeTrue($"custody-child is staged at {dll}");
             var receipts = Directory.CreateTempSubdirectory("antiphon-codex-contract-version-").FullName;
             try

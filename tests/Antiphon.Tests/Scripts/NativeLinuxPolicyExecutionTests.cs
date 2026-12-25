@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Xml.Linq;
 using Antiphon.Checkpoints;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -51,7 +52,7 @@ public sealed class NativeLinuxPolicyExecutionTests
         string.Join("\n", JudgeWindowsTrx(WindowsProbeTrx(ProbeMarkerReasons, markedRuns: true), portableSentinel))
             .ShouldContain("windows-counts");
 
-        var dll = Path.Combine(AppContext.BaseDirectory, "native-linux-probe", "Antiphon.NativeLinuxPolicy.Probe.dll");
+        var dll = TestHelperOutput.PathOf("Antiphon.NativeLinuxPolicy.Probe");
         File.Exists(dll).ShouldBeTrue(dll);
         var root = Directory.CreateTempSubdirectory("c1613-probe-").FullName;
         var sentinel = Path.Combine(root, "sentinel.txt");

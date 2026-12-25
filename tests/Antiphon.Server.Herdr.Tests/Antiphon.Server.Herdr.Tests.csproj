@@ -18,20 +18,10 @@
     <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
-    <!-- The label-follow launch needs the fakegrok executable to exist; CopyStagedHelpers owns its output. -->
+    <!-- The label-follow launch needs the fakegrok executable to exist; it runs from its own output folder (TestHelperOutput). -->
     <ProjectReference Include="../../src/Antiphon.FakeGrok/Antiphon.FakeGrok.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../../src/Antiphon.FakeGrok/Antiphon.FakeGrok.csproj" Folder="fakegrok" Glob="**/*" />
   </ItemGroup>
-  <Import Project="../Shared/StagedHelpers.targets" />
-  <!-- A Linux build stages FakeGrok's native apphost, as Antiphon.Tests does. -->
-  <Target Name="CopyOwnedHerdrFakeAppHosts" AfterTargets="Build" Condition="'$(OS)' != 'Windows_NT'">
-    <MSBuild Projects="$(MSBuildThisFileDirectory)../../src/Antiphon.FakeGrok/Antiphon.FakeGrok.csproj"
-             Targets="Restore" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true" />
-    <MSBuild Projects="$(MSBuildThisFileDirectory)../../src/Antiphon.FakeGrok/Antiphon.FakeGrok.csproj"
-             Targets="Build" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true;OutDir=$(TargetDir)fake-native-grok/" />
-    <Copy SourceFiles="$(TargetDir)fake-native-grok/fakegrok"
-          DestinationFiles="$(TargetDir)fakegrok/fakegrok" SkipUnchangedFiles="true" />
-  </Target>
+  <Import Project="../Shared/TestHelpers.targets" />
   <ItemGroup>
     <Compile Include="../Antiphon.SessionRunner.Tests/FakeHerdrServer.cs" Link="TestHelpers/FakeHerdrServer.cs" />
     <Compile Include="../Antiphon.SessionRunner.Tests/FakeHerdrTransport.cs" Link="TestHelpers/FakeHerdrTransport.cs" />

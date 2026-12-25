@@ -8,6 +8,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Options;
@@ -254,11 +255,11 @@ internal abstract class CodexContractTarget : IAsyncDisposable
     }
 }
 
-/// <summary>The fake target: the staged FakeCodex apphost.</summary>
+/// <summary>The fake target: the FakeCodex apphost.</summary>
 internal sealed class FakeCodexContractTarget : CodexContractTarget
 {
-    public static string ExecutablePath => Path.Combine(
-        AppContext.BaseDirectory, "fakecodex", OperatingSystem.IsWindows() ? "fakecodex.exe" : "fakecodex");
+    public static string ExecutablePath => TestHelperOutput.PathOf(
+        "Antiphon.FakeCodex", OperatingSystem.IsWindows() ? "fakecodex.exe" : "fakecodex");
 
     public override string Name => CodexContractTargets.Fake;
     public override bool IsReal => false;

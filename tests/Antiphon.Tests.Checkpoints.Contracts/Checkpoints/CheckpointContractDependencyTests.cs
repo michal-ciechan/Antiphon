@@ -34,26 +34,26 @@ public sealed class CheckpointContractDependencyTests
         var xml = await TestTrace.SpanAsync("read contracts project",
             () => File.ReadAllTextAsync(Path.Combine(CheckpointFixtures.RepoRoot, "tests", owner, owner + ".csproj"), ct));
         var items = XDocument.Parse(xml).Descendants()
-            .Where(item => item.Name.LocalName is "ProjectReference" or "StagedHelper")
-            .ToLookup(item => (item.Name.LocalName, ProjectFile(item)));
+            .Where(item => item.Name.LocalName == "ProjectReference")
+            .ToLookup(ProjectFile);
+        // TestHelperOutput finds each host in its own output folder through the record this import writes.
+        if (!xml.Contains("<Import Project=\"../Shared/TestHelpers.targets\" />", StringComparison.Ordinal))
+            differences.Add("missing import TestHelpers.targets");
 
-        foreach (var (name, folder, glob) in new[]
+        foreach (var name in new[]
         {
-            ("Antiphon.Checkpoints.FilterHost", "checkpoint-filter-host", "**/*"),
-            ("Antiphon.Checkpoints.LifecycleHost", "checkpoint-lifecycle-host", "**/*"),
-            ("Antiphon.Checkpoints.RepeatHost", "checkpoint-repeat-host", "**/*"),
-            ("Antiphon.Checkpoints.GitFixture", "checkpoint-git-fixture", "*"),
+            "Antiphon.Checkpoints.FilterHost",
+            "Antiphon.Checkpoints.LifecycleHost",
+            "Antiphon.Checkpoints.RepeatHost",
+            "Antiphon.Checkpoints.GitFixture",
             // CheckpointBoundedReaderTests launches this host through test-checkpoint-bounded-readers.mjs.
-            ("Antiphon.ScriptHarnessHost", "script-harness-host", "**/*")
+            "Antiphon.ScriptHarnessHost",
         })
         {
             var file = name + ".csproj";
-            if (!items[("ProjectReference", file)].Any(item =>
+            if (!items[file].Any(item =>
                     (string?)item.Attribute("ReferenceOutputAssembly") == "false" && (string?)item.Attribute("Private") == "false"))
                 differences.Add($"missing ProjectReference {name}");
-            if (!items[("StagedHelper", file)].Any(item =>
-                    (string?)item.Attribute("Folder") == folder && (string?)item.Attribute("Glob") == glob))
-                differences.Add($"missing StagedHelper {name}");
         }
 
         string.Join(Environment.NewLine, differences.Order(StringComparer.Ordinal)).ShouldBe("", "contracts-dependencies");

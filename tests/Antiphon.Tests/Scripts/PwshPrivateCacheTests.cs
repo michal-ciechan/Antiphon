@@ -764,7 +764,7 @@ public sealed class PwshPrivateCacheTests
     private static async Task<string> ProbeAsync(string tempRoot, string name, Action<IDictionary<string, string?>> configure)
     {
         var output = Path.Combine(tempRoot, name + ".txt");
-        var helper = Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+        var helper = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
         File.Exists(helper).ShouldBeTrue(helper);
         var start = new ProcessStartInfo("dotnet")
         {

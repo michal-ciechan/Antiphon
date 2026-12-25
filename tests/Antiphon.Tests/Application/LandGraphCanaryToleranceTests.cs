@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -152,7 +153,7 @@ public sealed class LandGraphCanaryToleranceTests
 
         private static Type LoadCanaryType()
         {
-            var tool = Path.Combine(AppContext.BaseDirectory, "land-graph-audit", "Antiphon.LandGraphAudit.dll");
+            var tool = TestHelperOutput.PathOf("Antiphon.LandGraphAudit");
             File.Exists(tool).ShouldBeTrue($"staged land-graph audit tool missing: {tool}");
             var context = new ToolLoadContext(Path.GetDirectoryName(tool)!);
             return context.LoadFromAssemblyPath(tool).GetType("Antiphon.LandGraphAudit.CanaryRepository", throwOnError: true)!;

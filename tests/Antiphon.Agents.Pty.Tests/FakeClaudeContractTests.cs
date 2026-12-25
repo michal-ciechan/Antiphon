@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Antiphon.Agents.Pty;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -30,7 +31,7 @@ public class FakeClaudeContractTests
     private static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 
     private static string FakeClaudeExe =>
-        Path.Combine(AppContext.BaseDirectory, "fakeclaude", "fakeclaude.exe");
+        TestHelperOutput.PathOf("Antiphon.FakeClaude", "fakeclaude.exe");
 
     private static void SkipIfUnavailable()
     {
@@ -1943,11 +1944,8 @@ public class FakeClaudeContractTests
     /// </summary>
     private static async Task<string> ReadLooseArgsUnderCaptureEncodingAsync(Encoding ambientConsoleEncoding)
     {
-        var staged = Path.Combine(AppContext.BaseDirectory, "fakeclaude");
-        var exe = Path.Combine(staged, OperatingSystem.IsWindows() ? "fakeclaude.exe" : "fakeclaude");
-        var dll = Path.Combine(staged, "fakeclaude.dll");
-        if (!File.Exists(exe) && !File.Exists(dll))
-            throw new SkipTestException($"fakeclaude not staged under {staged}");
+        var exe = TestHelperOutput.PathOf("Antiphon.FakeClaude", OperatingSystem.IsWindows() ? "fakeclaude.exe" : "fakeclaude");
+        var dll = TestHelperOutput.PathOf("Antiphon.FakeClaude");
 
         var psi = File.Exists(exe)
             ? new ProcessStartInfo(exe)

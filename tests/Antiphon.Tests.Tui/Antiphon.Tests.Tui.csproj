@@ -59,15 +59,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Build the fake providers and the script harness host (ClaudeEffortFixtureTraceTests); CopyStagedHelpers owns their output. -->
+    <!-- Build the fake providers and the script harness host (ClaudeEffortFixtureTraceTests); they run from their own output folders. -->
     <ProjectReference Include="..\Antiphon.ScriptHarnessHost\Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.ScriptHarnessHost\Antiphon.ScriptHarnessHost.csproj" Folder="script-harness-host" Glob="**\*" />
     <ProjectReference Include="..\..\src\Antiphon.FakeClaude\Antiphon.FakeClaude.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\..\src\Antiphon.FakeGrok\Antiphon.FakeGrok.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)..\..\src\Antiphon.FakeClaude\Antiphon.FakeClaude.csproj" Folder="fakeclaude" Glob="**\*" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)..\..\src\Antiphon.FakeGrok\Antiphon.FakeGrok.csproj" Folder="fakegrok" Glob="**\*" />
   </ItemGroup>
-  <Import Project="../Shared/StagedHelpers.targets" />
+  <Import Project="../Shared/TestHelpers.targets" />
 
   <ItemGroup>
     <Content Include="..\Antiphon.Tests\Agents\Fixtures\**" Link="Agents\Fixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

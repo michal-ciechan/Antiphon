@@ -3,7 +3,7 @@
     The checks that read other test projects' compiled assemblies: their TUnit discovery (expanded arguments) or the
     attributes of their types. This project builds every assembly it lists and compiles against none of them, so only a
     run of these checks pays for those builds. The listed assemblies stay in their own output folders and are read there
-    (CensusAssemblies.cs); nothing is staged. Antiphon.Tests is one of them, so Antiphon.Tests must not reference this
+    (CensusAssemblies.cs, TestHelpers.targets); nothing is copied. Antiphon.Tests is one of them, so Antiphon.Tests must not reference this
     project or any other test project (AntiphonTestsProjectReferenceGuardTests).
   -->
   <PropertyGroup>
@@ -61,4 +61,5 @@
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
   </ItemGroup>
+  <Import Project="../Shared/TestHelpers.targets" />
 </Project>

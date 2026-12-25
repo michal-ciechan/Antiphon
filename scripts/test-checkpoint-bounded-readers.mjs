@@ -14,9 +14,14 @@ const fixture=fs.mkdtempSync(path.join(os.tmpdir(),'antiphon-c1199-reader-'));
 fs.mkdirSync(path.join(fixture,'bin'));
 if(held) cp.execFileSync('mkfifo',[path.join(fixture,'fixture.csproj')]);
 else fs.writeFileSync(path.join(fixture,'fixture.csproj'),'<Project><ItemGroup><ProjectReference Include="child.csproj" /></ItemGroup></Project>');
-// The probe is the staged script harness host beside the tool build (checkpoint-bounded-reader); unit 20 deleted the
-// pwsh probe and run-checkpoint.ps1's own readers with it.
-const host=path.join(path.dirname(dll),'script-harness-host','Antiphon.ScriptHarnessHost.dll');
+// The probe is the script harness host in its own build output (checkpoint-bounded-reader); test-helpers.txt beside the
+// tool build says where (tests/Shared/TestHelpers.targets). Unit 20 deleted the pwsh probe and run-checkpoint.ps1's own
+// readers with it.
+const record=path.join(path.dirname(dll),'test-helpers.txt');
+const helper=fs.readFileSync(record,'utf8').split(/\r?\n/).find(line=>/[\\/]Antiphon\.ScriptHarnessHost\.csproj\|/.test(line));
+if(!helper) throw new Error('Antiphon.ScriptHarnessHost is not a helper of the build at '+record);
+const host=helper.slice(helper.indexOf('|')+1);
+if(!fs.existsSync(host)) throw new Error('Antiphon.ScriptHarnessHost is not built: '+host+' is missing');
 const args=['exec',host,'checkpoint-bounded-reader',dll,mode,fixture,held?'held':'ordinary',String(preReadDelayMs),nonce];
 const child=cp.spawn('dotnet',args,{detached:true,stdio:['ignore','pipe','pipe']});
 let stdout='',stderr='',expired=false;

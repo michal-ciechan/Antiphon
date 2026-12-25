@@ -1,3 +1,4 @@
+using Antiphon.TestSupport;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Runtime.InteropServices;
 using Antiphon.Agents.Pty;
@@ -35,7 +36,7 @@ public class GrokSignInRuntimeTests
     private static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 
     private static string FakeGrokExe =>
-        Path.Combine(AppContext.BaseDirectory, "fakegrok", "fakegrok.exe");
+        TestHelperOutput.PathOf("Antiphon.FakeGrok", "fakegrok.exe");
 
     private const string ModernBackend = "modern";
 

@@ -1321,7 +1321,7 @@ public sealed class DerivedImpactIndexTests
     {
         var checkout = RepoRoot();
         var project = Antiphon.Nightly.ImpactIndexRegeneration.ProjectPath(checkout);
-        var driver = Path.Combine(AppContext.BaseDirectory, "derived-impact-index", "Antiphon.DerivedImpactIndex.dll");
+        var driver = TestHelperOutput.PathOf("Antiphon.DerivedImpactIndex");
         File.Exists(driver).ShouldBeTrue($"The test build must stage the index driver at {driver}.");
         var options = Antiphon.Nightly.ImpactIndexRegenerationOptions.Parse(["--repo", fixtureRoot, "--no-build"], checkout, checkout, null);
         var output = new StringWriter();

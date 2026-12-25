@@ -14,7 +14,7 @@ namespace Antiphon.Tests.Checkpoints;
 [SharedCheckoutChild]
 public sealed class CheckpointRepeatBuildIsolationTests : CheckpointTestBase
 {
-    // One real FilterHost build, not three. A loaded Windows repeat-2 invocation
+    // Two real FilterHost builds: the repeat, and the ordinary one that puts the host back. A loaded Windows repeat-2 invocation
     // took 251 s and the 300 s limit cancelled the next build. The 2/1/3 sequence
     // keeps the receipt and fresh-output assertions against a stub dotnet.
     // R5 (CARD-1638): 2x the one measured sample, 355.6s on Windows rc run d47848cc.
@@ -91,19 +91,31 @@ public sealed class CheckpointRepeatBuildIsolationTests : CheckpointTestBase
             properties.ShouldNotContain(item => item!.StartsWith("AntiphonCheckpointRepeat", StringComparison.Ordinal), $"sequence-repeat-{repeat}-record");
     }
 
+    // The real build writes FilterHost's standard bin/ and obj/ in this checkout (operator, 2026-12-21: warm builds), where
+    // RerunFilterHostTests starts the host. The second row therefore leaves the host as an ordinary build makes it, whatever
+    // the first one did: CheckpointRepeat.targets feeds its generated file to the compile cache, so a build without the
+    // repeat compiles the host again.
     private async Task AssertRealRepeatAsync(string root, CancellationToken cancellationToken)
     {
-        const int repeat = 2;
-        var results = Path.Combine(root, "results-real");
+        try
+        {
+            await AssertRealRowAsync(root, 2, 4, cancellationToken);
+        }
+        finally
+        {
+            await AssertRealRowAsync(root, 1, 2, cancellationToken);
+        }
+    }
+
+    private async Task AssertRealRowAsync(string root, int repeat, int expectedExecuted, CancellationToken cancellationToken)
+    {
+        var results = Path.Combine(root, $"results-real-{repeat}");
         var outputName = CheckpointRepeatFixture.OutputName(root) + "-real";
-        // The real build writes FilterHost's standard bin/ and obj/ in this checkout (operator, 2026-12-21: warm builds).
-        // CheckpointRepeat.targets feeds its generated file to the compile cache, so the next ordinary build of the host
-        // rebuilds it without the repeat.
         var assembly = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Checkpoints.FilterHost", "bin", "Debug", "net9.0",
             "Antiphon.Checkpoints.FilterHost.dll");
         var output = new StringWriter();
         var exitCode = await Antiphon.Checkpoints.Program.RunAsync(
-            [.. Arguments("CP-repeat-real", CheckpointFixtures.RepoRoot, "tests/Antiphon.Checkpoints.FilterHost", outputName, results, repeat, "/*/*/FilterHostTests*/*")],
+            [.. Arguments($"CP-repeat-real-{repeat}", CheckpointFixtures.RepoRoot, "tests/Antiphon.Checkpoints.FilterHost", outputName, results, repeat, "/*/*/FilterHostTests*/*")],
             new CheckpointApp.Runtime
             {
                 // In a checkpoint row this row runs in the checkout whose output the outer row holds, so it needs that row's hold.
@@ -111,9 +123,9 @@ public sealed class CheckpointRepeatBuildIsolationTests : CheckpointTestBase
                 CancellationToken = cancellationToken,
             });
         File.Exists(assembly).ShouldBeTrue($"assembly witness: {output}");
-        exitCode.ShouldBe(0, $"real-repeat-2: {output}");
-        AssertReceipt(output.ToString(), results, "CP-repeat-real", repeat, 4, "real-repeat-2");
-        output.ToString().ShouldContain("Build succeeded", Case.Sensitive, "real-repeat-2-build");
+        exitCode.ShouldBe(0, $"real-repeat-{repeat}: {output}");
+        AssertReceipt(output.ToString(), results, $"CP-repeat-real-{repeat}", repeat, expectedExecuted, $"real-repeat-{repeat}");
+        output.ToString().ShouldContain("Build succeeded", Case.Sensitive, $"real-repeat-{repeat}-build");
     }
 
     private static IEnumerable<string> Arguments(string name, string repo, string project, string outputName, string results, int repeat, string filter) =>

@@ -42,7 +42,7 @@ public class CodexProviderEndpointProjectionTests
             await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
             stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedTextTurn("STUBREPLY"));
             using var overlay = RealCliStubEnv.ForCodex(stub.BaseUrl, syntheticKey);
-            var app = TestAppHostPath.Require("fakecodex", AppContext.BaseDirectory);
+            var app = TestHelperOutput.AppHost("Antiphon.FakeCodex");
             var settings = new AgentRegistrySettings
             {
                 DefaultDefinition = "codex-fake",

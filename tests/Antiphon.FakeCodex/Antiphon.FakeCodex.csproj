@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="UseAppHost">
   <!--
     Herdr/Codex extraction slice 18: the interactive Codex fake, the counterpart of fakeclaude and fakegrok. It emits
     fakecodex(.exe), used as a Codex agent definition's Exe so a test drives it through the same RunnerCodexAdapter,
@@ -13,6 +13,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Antiphon.FakeCodex</RootNamespace>
     <AssemblyName>fakecodex</AssemblyName>
+    <!-- The tests start the native executable, so it is built even when the outer build passes UseAppHost=false. -->
+    <UseAppHost>true</UseAppHost>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 </Project>

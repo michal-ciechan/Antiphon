@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Antiphon.Agents.Pty;
+using Antiphon.TestSupport;
 using Porta.Pty;
 using Shouldly;
 using TUnit.Core;
@@ -226,7 +227,7 @@ public class PtyCustodyTests
         try
         {
             var options = Options("");
-            options.App = Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild.exe");
+            options.App = TestHelperOutput.PathOf("Antiphon.CustodyTestChild", "Antiphon.CustodyTestChild.exe");
             options.CommandLine = ["root", prefix, "16777216"];
             connection = ModernConPtyConnection.Spawn(dll, options, new Journal(_ => { }));
             pump = DrainAsync(connection.ReaderStream);
@@ -313,7 +314,7 @@ public class PtyCustodyTests
         try
         {
             await runner.StartTrackedAsync(
-                Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild.exe"),
+                TestHelperOutput.PathOf("Antiphon.CustodyTestChild", "Antiphon.CustodyTestChild.exe"),
                 ["root", prefix, flags.ToString()], AppContext.BaseDirectory,
                 new Dictionary<string, string>(), 80, 24, memoryLimitMb, new Journal(_ => { }));
             foreach (var signal in ready)

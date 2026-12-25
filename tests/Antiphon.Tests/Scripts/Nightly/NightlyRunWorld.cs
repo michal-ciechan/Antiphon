@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Antiphon.Tests.Scripts.Nightly;
@@ -24,7 +25,7 @@ public sealed class NightlyRunWorld : IDisposable
     public static readonly DateTime ProcessStart = new(2026, 9, 1, 6, 0, 0, DateTimeKind.Utc);
 
     /// <summary>The CLI the tests hop names (the staged antiphon-scripts build; the recording launcher starts nothing).</summary>
-    public static string StagedCli => Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
+    public static string StagedCli => TestHelperOutput.PathOf("Antiphon.Scripts");
 
     private readonly object _trace = new();
 

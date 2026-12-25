@@ -362,8 +362,8 @@ Antiphon.Tests.Scripts.C1733AllocatorFixtureTests
 # real Git pre-commit stall. The Windows timeout case uses the product per-command timeout because commit startup exceeds the 2s Linux budget before hook-started; that row is measured above 5s.
 Antiphon.Tests.Application.CardFileGitFailureAcceptanceTests
 
-# CARD-1841: real dotnet builds of a Lib/Helper/Consumer fixture through the shipped CopyStagedHelpers target.
-Antiphon.Tests.TestHelpers.StagedHelperBuildTests
+# Real dotnet builds of a Lib/Helper/Consumer fixture through the shipped RecordTestHelpers target, three output layouts (as CARD-1841 did for the staged copies).
+Antiphon.Tests.TestHelpers.TestHelperRecordBuildTests
 # Operator, 2026-12-25: real dotnet builds of one small project under the shipped custom-output refusal; measured 12 s for both cases.
 Antiphon.Tests.TestHelpers.CustomBuildOutputRefusalTests
 

@@ -64,7 +64,7 @@ public sealed partial class LandDeliveryFixture : IAsyncDisposable
         NativeWindowsGate.Require(NativeWindowsReason);
         _useShortInterruptedAttemptGuard = useShortInterruptedAttemptGuard;
         ConPtyRedistributable.TryLocate(out _, out var why).ShouldBeTrue(why);
-        File.Exists(Path.Combine(AppContext.BaseDirectory, "fakegrok", "fakegrok.exe")).ShouldBeTrue("native FakeGrok must be staged");
+        File.Exists(TestHelperOutput.PathOf("Antiphon.FakeGrok", "fakegrok.exe")).ShouldBeTrue("native FakeGrok must be staged");
         Directory.CreateDirectory(Repository);
         Directory.CreateDirectory(CallerDirectory);
         if (dispatch) await File.WriteAllTextAsync(Path.Combine(Root, "dispatch-task.txt"), TaskId.ToString("N"));
@@ -146,7 +146,7 @@ public sealed partial class LandDeliveryFixture : IAsyncDisposable
         await File.WriteAllTextAsync(Path.Combine(Root, "identities" + _suffix + ".json"), JsonSerializer.Serialize(new {
             taskId = TaskId, callerId = CallerId, sourceSha = SourceSha, serverMvid = typeof(Program).Assembly.ManifestModule.ModuleVersionId,
             runner = _app.OwnedRunnerUrl, runnerDirectory = _app.OwnedRunnerDirectory, server = _address,
-            fakeHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "fakegrok", "fakegrok.dll")))) }));
+            fakeHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(TestHelperOutput.PathOf("Antiphon.FakeGrok")))) }));
         using var runnerIdentity = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(_app.OwnedRunnerDirectory, "runner.json")));
         using var ownedRunner = Process.GetProcessById(runnerIdentity.RootElement.GetProperty("Pid").GetInt32());
         string.Equals(Path.GetFullPath(ownedRunner.MainModule!.FileName), Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Antiphon.SessionRunner.exe")),

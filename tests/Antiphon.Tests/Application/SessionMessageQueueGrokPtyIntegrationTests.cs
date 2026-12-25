@@ -8,6 +8,7 @@ using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -179,7 +180,7 @@ public class SessionMessageQueueGrokPtyIntegrationTests
     private static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 
     private static string FakeGrokExe =>
-        Path.Combine(AppContext.BaseDirectory, "fakegrok", "fakegrok.exe");
+        TestHelperOutput.PathOf("Antiphon.FakeGrok", "fakegrok.exe");
 
     private const string PinnedBackend = "inbox";
 

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -871,7 +872,7 @@ public sealed class PostLandEarlyWarningTests
         loop.ShouldContain(OrchestratorSentence, Case.Sensitive);
     }
 
-    private static string SlotHelper => Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+    private static string SlotHelper => TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
 
     private static int DeadPid()
     {

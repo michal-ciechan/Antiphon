@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Text;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -21,7 +22,7 @@ public sealed class TestSelectionExecutionTests
 {
     private const string Offline = "Antiphon.Tests.FilterHost.C1313Offline";
 
-    private static string FilterHost => Path.Combine(AppContext.BaseDirectory, "checkpoint-filter-host", "Antiphon.Checkpoints.FilterHost.dll");
+    private static string FilterHost => TestHelperOutput.PathOf("Antiphon.Checkpoints.FilterHost");
 
     [Test]
     public void C1313_ExactExpandedExecution()

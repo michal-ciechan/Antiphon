@@ -52,7 +52,7 @@ internal sealed class RemoteControlPtyLane : IAsyncDisposable
     public RemoteControlRecoveryService Recovery => Provider.GetRequiredService<RemoteControlRecoveryService>();
 
     public static string FakeClaudeExe =>
-        Path.Combine(AppContext.BaseDirectory, "fakeclaude", OperatingSystem.IsWindows() ? "fakeclaude.exe" : "fakeclaude");
+        Antiphon.TestSupport.TestHelperOutput.PathOf("Antiphon.FakeClaude", OperatingSystem.IsWindows() ? "fakeclaude.exe" : "fakeclaude");
 
     /// <summary>Real platform PTY plus a staged child; a lane test cannot be faked past either.</summary>
     public static void SkipIfUnavailable()

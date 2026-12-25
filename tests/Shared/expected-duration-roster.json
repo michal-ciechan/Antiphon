@@ -4972,21 +4972,21 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-census-land"
+      "measuredRunId": "split-helpers-land"
     },
     "Antiphon.Tests.Invariants.CheckpointAssemblyGuardTests": {
-      "seconds": 0.7,
+      "seconds": 1.1,
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-census-land"
+      "measuredRunId": "split-helpers-land"
     },
     "Antiphon.Tests.Invariants.CheckpointLaneCensusTests": {
-      "seconds": 3.7,
+      "seconds": 5,
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-census-land"
+      "measuredRunId": "split-helpers-land"
     },
     "Antiphon.Tests.Invariants.DelegationHarnessCensusTests": {
       "seconds": 8,
@@ -5003,18 +5003,18 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Invariants.HistoricalCheckpointCaseSelectionTests": {
-      "seconds": 20.2,
+      "seconds": 28.3,
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-census-land"
+      "measuredRunId": "split-helpers-land"
     },
     "Antiphon.Tests.Invariants.LiveClaudeCoreRosterTests": {
-      "seconds": 1.4,
+      "seconds": 1.6,
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-census-land"
+      "measuredRunId": "split-helpers-land"
     },
     "Antiphon.Tests.Invariants.ProcessSpawnTimeoutPolicyTests": {
       "seconds": 17,
@@ -5031,11 +5031,11 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Invariants.RepositoryInvariantRosterTests": {
-      "seconds": 24.3,
+      "seconds": 33.4,
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-census-land"
+      "measuredRunId": "split-helpers-land"
     },
     "Antiphon.Tests.Invariants.TestLaneCategoryGuardTests": {
       "seconds": 1,
@@ -5645,6 +5645,13 @@
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.TestHelpers.TestHelperRecordBuildTests": {
+      "seconds": 51.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-helpers-land"
     },
     "Antiphon.Tests.TestHelpers.TestLaneCategoryGuardTests": {
       "seconds": 1,

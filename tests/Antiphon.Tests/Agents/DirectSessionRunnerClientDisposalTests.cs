@@ -403,7 +403,7 @@ internal sealed class OwnedPtyFixture : IAsyncDisposable
             fixture.Adapter = CreateAdapter(fixture.Client);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             await fixture.Adapter.StartAsync(new AgentLaunchSpec("fakegrok", AgentKind.Grok,
-                TestAppHostPath.Require("fakegrok", AppContext.BaseDirectory),
+                TestHelperOutput.AppHost("Antiphon.FakeGrok"),
                 ["--session-id", fixture.SessionId.ToString("D"), "--cwd", Path.Combine(fixture.Root, "cwd")],
                 new Dictionary<string, string>
                 {

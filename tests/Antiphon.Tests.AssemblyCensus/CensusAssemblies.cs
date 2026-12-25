@@ -60,28 +60,9 @@ internal static class CensusAssemblies
     /// <summary>Both Checkpoints assemblies: the logic suite, then the contracts suite.</summary>
     internal static IReadOnlyList<Assembly> LoadCheckpoints() => [Load(Checkpoints), Load(CheckpointContracts)];
 
-    internal static string PathOf(string project) => PathOf(AppContext.BaseDirectory, project);
-
-    /// <summary>
-    /// The project's assembly for a census host in <paramref name="baseDirectory"/>. A default, relative or artifacts
-    /// output gives every project its own folder, the same path but for the project's name. One absolute OutputPath
-    /// builds them all into the host's folder.
-    /// </summary>
-    internal static string PathOf(string baseDirectory, string project)
-    {
-        var shared = Path.Combine(baseDirectory, project + ".dll");
-        if (File.Exists(shared))
-            return shared;
-        var segments = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory)).Split(Path.DirectorySeparatorChar);
-        var own = Array.FindLastIndex(segments, segment => segment.Equals(Self, StringComparison.OrdinalIgnoreCase));
-        if (own >= 0)
-            segments[own] = project;
-        var path = Path.Combine(string.Join(Path.DirectorySeparatorChar, segments), project + ".dll");
-        return File.Exists(path)
-            ? path
-            : throw new FileNotFoundException($"{project} is not built: {path} is missing. {Self} builds every project it lists; "
-                + "build it with its project references.", path);
-    }
+    /// <summary>The project's assembly in its own output folder, as this project's build recorded it. The roster also lists this project.</summary>
+    internal static string PathOf(string project) =>
+        project == Self ? typeof(CensusAssemblies).Assembly.Location : Antiphon.TestSupport.TestHelperOutput.PathOf(project);
 
     private static IReadOnlyList<LiveLaneNode> List(string project)
     {

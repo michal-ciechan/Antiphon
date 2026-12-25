@@ -43,13 +43,13 @@
        exceptions; CustomBuildOutputGuardTests lists who builds there and why:
        bin-launcher and bin-land-audit hold installed tools, built aside and published by content, because the running
        tool cannot overwrite itself; land-verify, antiphon-land-verify- and antiphon-land-cold- hold the landing
-       server's outputs, kept outside the land worktree because it is deleted after each land; ptyhost-native and
-       fake-native- are native executables a test project builds into a folder of its own default output on Linux.
+       server's outputs, kept outside the land worktree because it is deleted after each land; ptyhost-native is the
+       native pty-host a test project builds into a folder of its own default output on Linux.
        The names are matched in the path, not passed as a switch: an older server builds newer worktrees.
        Guard: CustomBuildOutputRefusalTests. -->
   <Target Name="AntiphonRefuseCustomBuildOutput" BeforeTargets="PrepareForBuild"
           Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(OutDir)', '^bin[^A-Za-z0-9._-]'))">
-    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(OutDir)', '[^A-Za-z0-9._-](bin-launcher|bin-land-audit|land-verify|ptyhost-native|fake-native-[a-z]+)[^A-Za-z0-9._-]|[^A-Za-z0-9._-]antiphon-land-(verify|cold)-'))"
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(OutDir)', '[^A-Za-z0-9._-](bin-launcher|bin-land-audit|land-verify|ptyhost-native)[^A-Za-z0-9._-]|[^A-Za-z0-9._-]antiphon-land-(verify|cold)-'))"
            Text="$(MSBuildProjectName) would be built into '$(OutDir)'. Custom build outputs are not allowed in this repository: build without -o, --output, --artifacts-path, OutputPath, OutDir or BaseOutputPath, one build at a time per worktree (docs/testing-and-build.md, Build slots)." />
   </Target>
   <!-- CARD-2707: a build without a RuntimeIdentifier copied every package's runtimes/<rid>/native files for all

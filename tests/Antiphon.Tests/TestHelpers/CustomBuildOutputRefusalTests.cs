@@ -42,7 +42,6 @@ public sealed class CustomBuildOutputRefusalTests
         new("antiphon-land-verify-", "ArtifactsPath=<root>/antiphon-land-verify-1", "<root>/antiphon-land-verify-1/bin/App/debug/"),
         new("antiphon-land-cold-", "ArtifactsPath=<root>/antiphon-land-cold-1", "<root>/antiphon-land-cold-1/bin/App/debug/"),
         new("ptyhost-native", "OutDir=<root>/Tests/bin/Debug/net9.0/ptyhost-native/", "<root>/Tests/bin/Debug/net9.0/ptyhost-native/"),
-        new("fake-native-", "OutDir=<root>/Tests/bin/Debug/net9.0/fake-native-claude/", "<root>/Tests/bin/Debug/net9.0/fake-native-claude/"),
     ];
 
     [Test]

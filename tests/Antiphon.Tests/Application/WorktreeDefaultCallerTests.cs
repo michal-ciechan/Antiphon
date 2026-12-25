@@ -10,6 +10,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -686,7 +687,7 @@ public sealed class WorktreeDefaultCallerTests
         if (whatIf)
             start.ArgumentList.Add("-WhatIf");
         // W2-nightly S20: the launcher runs the staged antiphon-scripts build (the nightly-run command) instead of building one.
-        start.Environment["ANTIPHON_SCRIPTS_DLL"] = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
+        start.Environment["ANTIPHON_SCRIPTS_DLL"] = TestHelperOutput.PathOf("Antiphon.Scripts");
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("pwsh did not start.");
         var stdout = process.StandardOutput.ReadToEndAsync();

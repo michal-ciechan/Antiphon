@@ -448,7 +448,7 @@ public sealed partial class LandGraphEvaluationTests
     {
         var configured = Environment.GetEnvironmentVariable("ANTIPHON_LANDGRAPH_TOOL_DLL");
         if (!string.IsNullOrWhiteSpace(configured)) return configured;
-        return Path.Combine(AppContext.BaseDirectory, "land-graph-audit", "Antiphon.LandGraphAudit.dll");
+        return TestHelperOutput.PathOf("Antiphon.LandGraphAudit");
     }
 
     private static string RepoRoot()

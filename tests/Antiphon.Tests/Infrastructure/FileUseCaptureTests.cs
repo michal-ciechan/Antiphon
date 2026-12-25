@@ -295,7 +295,7 @@ public sealed class FileUseCaptureTests
             Path = System.IO.Path.Combine(root, "held file.bin"); File.WriteAllBytes(Path, new byte[4096]);
             var start = new ProcessStartInfo("dotnet") { RedirectStandardInput = true, RedirectStandardOutput = true,
                 RedirectStandardError = true, UseShellExecute = false };
-            foreach (var arg in new[] { System.IO.Path.Combine(AppContext.BaseDirectory, "file-use-child", "Antiphon.FileUseTestChild.dll"), mode, Path, nonce }) start.ArgumentList.Add(arg);
+            foreach (var arg in new[] { TestHelperOutput.PathOf("Antiphon.FileUseTestChild"), mode, Path, nonce }) start.ArgumentList.Add(arg);
             Child = Process.Start(start) ?? throw new IOException("fixture launch failed");
         }
         public async Task Ready() => (await Child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("READY " + nonce);

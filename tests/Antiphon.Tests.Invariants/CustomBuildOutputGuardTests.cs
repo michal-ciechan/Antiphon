@@ -31,13 +31,9 @@ public sealed class CustomBuildOutputGuardTests
         ["scripts/lib/Antiphon.Nightly/LandAuditTool.cs"] = (1, InstalledTool),
         ["server/Infrastructure/Verification/CheckpointValidatorCommand.cs"] = (1, InstalledTool),
         ["server/Application/Services/AgentTaskLandService.cs"] = (3, LandCache),
-        ["tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj"] = (1, NativeExecutable),
-        ["tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj"] = (2, NativeExecutable),
         ["tests/Antiphon.E2E/Antiphon.E2E.csproj"] = (1, NativeExecutable),
         ["tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj"] = (1, NativeExecutable),
-        ["tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj"] = (1, NativeExecutable),
         ["tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"] = (1, NativeExecutable),
-        ["tests/Antiphon.Tests/Antiphon.Tests.csproj"] = (3, NativeExecutable),
         ["tests/Shared/OwnedPtyHost.targets"] = (1, NativeExecutable),
     };
 

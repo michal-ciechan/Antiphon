@@ -36,7 +36,7 @@ public sealed class Card1277PtyHostFixtureTests
         Directory.CreateDirectory(cwd);
         var sessionId = Guid.NewGuid().ToString("D");
         var updates = Path.Combine(home, "sessions", Uri.EscapeDataString(Path.GetFullPath(cwd)), sessionId, "updates.jsonl");
-        var exe = TestAppHostPath.Require("fakegrok", AppContext.BaseDirectory);
+        var exe = TestHelperOutput.AppHost("Antiphon.FakeGrok");
         await using var runner = new PtyAgentRunner("inbox");
         try
         {
@@ -84,7 +84,7 @@ public sealed class Card1277PtyHostFixtureTests
         Directory.CreateDirectory(cwd);
         var sessionId = Guid.NewGuid();
         var transcript = Path.Combine(home, sessionId.ToString("D"), "conversation.jsonl");
-        var exe = TestAppHostPath.Require("fakeclaude", AppContext.BaseDirectory);
+        var exe = TestHelperOutput.AppHost("Antiphon.FakeClaude");
         await using var runner = new PtyAgentRunner("inbox");
         try
         {

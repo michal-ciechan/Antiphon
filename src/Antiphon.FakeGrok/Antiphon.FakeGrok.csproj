@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="UseAppHost">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -9,6 +9,8 @@
     <!-- Emits fakegrok.exe — the value used as an agent definition's Exe so it flows through the
          exact same RunnerGrokAdapter + session-runner path as the real `grok` CLI. -->
     <AssemblyName>fakegrok</AssemblyName>
+    <!-- The tests start the native executable, so it is built even when the outer build passes UseAppHost=false. -->
+    <UseAppHost>true</UseAppHost>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -69,7 +70,7 @@ public class FakeVsRealClipParityTests
     }
 
     private static string FakeClaudeExe =>
-        Path.Combine(AppContext.BaseDirectory, "fakeclaude", "fakeclaude.exe");
+        TestHelperOutput.PathOf("Antiphon.FakeClaude", "fakeclaude.exe");
 
     private static string MarkedBody(int lines) =>
         string.Concat(Enumerable.Range(0, lines).Select(i => $"Q{i:D5}\n"));

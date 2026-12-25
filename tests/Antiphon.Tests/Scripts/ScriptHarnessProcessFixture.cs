@@ -1,3 +1,4 @@
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using System.Diagnostics;
 using Shouldly;
@@ -10,8 +11,7 @@ internal static class ScriptHarnessProcessFixture
     // runs a .dll script as `dotnet <dll> -Case ...`. Until unit 35 of the 2026-11-22 plan it was
     // tests/Antiphon.Tests/Scripts/Fixtures/script-harness-process.ps1 under pwsh.
     internal static string ScriptPath => HelperPath;
-    internal static string HelperPath => Path.Combine(AppContext.BaseDirectory, "script-harness-host",
-        "Antiphon.ScriptHarnessHost.dll");
+    internal static string HelperPath => TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
 
     internal static ScriptHarnessOptions Options(string? payload = null, Action<ScriptProcessRequest>? observe = null) =>
         new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(2), ScriptPath, ResolveDotnet(),

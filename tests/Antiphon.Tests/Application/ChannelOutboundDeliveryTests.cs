@@ -15,6 +15,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Files;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -776,8 +777,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                 && d.State == ChannelOutboundDeliveryState.Pending)
                 .ExecuteUpdateAsync(s => s.SetProperty(d => d.LeaseOwner, restartLease)
                     .SetProperty(d => d.LeaseUntil, DateTime.UtcNow.AddMinutes(5)));
-            var probeDll = Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe",
-                "Antiphon.ChannelOutbound.Probe.dll");
+            var probeDll = TestHelperOutput.PathOf("Antiphon.ChannelOutbound.Probe");
             File.Exists(probeDll).ShouldBeTrue();
             var restartSent = Path.Combine(root, "restart-sent.bin");
             var probeConfig = Path.Combine(root, "restart-probe.json");

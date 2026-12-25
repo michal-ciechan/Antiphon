@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -159,7 +160,7 @@ internal sealed class CodexCliVersionTestFixture : IDisposable
     }
 
     private static string ChildProgram =>
-        Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild.dll") is var path && File.Exists(path)
+        TestHelperOutput.PathOf("Antiphon.CustodyTestChild") is var path && File.Exists(path)
             ? path : throw new InvalidOperationException("missing owned child fixture");
 
     private static bool MatchesReceipt(Process process, JsonElement receipt)

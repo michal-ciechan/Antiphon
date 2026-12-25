@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.ReleaseSelection;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.CodeAnalysis;
@@ -158,7 +159,7 @@ public sealed class ReleaseImpactEvaluationTests
         Denied(sha, expected, "compiler-reference-unbound", "I.reference substituted bytes");
         Store(reference);
 
-        var auditDirectory = Path.Combine(AppContext.BaseDirectory, "land-graph-audit");
+        var auditDirectory = Path.GetDirectoryName(TestHelperOutput.PathOf("Antiphon.LandGraphAudit"))!;
         // The net10.0 evaluator and net9.0 index driver resolve different binaries
         // from the same Roslyn package. Pin the effective compiler for each capture.
         var auditManifest = manifest with
@@ -247,7 +248,7 @@ public sealed class ReleaseImpactEvaluationTests
         async Task<JsonDocument> GraphAsync(string name, string? inputs = null, string? digest = null, bool enabled = true)
         {
             var output = repo.Full(outputRoot + "/" + name + ".json");
-            var driver = Path.Combine(AppContext.BaseDirectory, "derived-impact-index", "Antiphon.DerivedImpactIndex.dll");
+            var driver = TestHelperOutput.PathOf("Antiphon.DerivedImpactIndex");
             var start = new ProcessStartInfo("dotnet", [driver, "--release-graph", repo.Root, sha, output])
             {
                 WorkingDirectory = repo.Root, RedirectStandardOutput = true, RedirectStandardError = true,

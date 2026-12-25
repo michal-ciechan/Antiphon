@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Antiphon.Checkpoints;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -21,11 +22,12 @@ public sealed class RerunFilterHostTests
         ]);
         filters.ShouldBe(["/*/*/FilterHostTests/(alpha*)|(beta*)"]);
 
-        var staged = Path.Combine(AppContext.BaseDirectory, "checkpoint-filter-host",
-            "Antiphon.Checkpoints.FilterHost.dll");
+        var staged = TestHelperOutput.PathOf("Antiphon.Checkpoints.FilterHost");
         File.Exists(staged).ShouldBeTrue("filter host must be staged by the parent build");
-        // CARD-1272: the host's default report directory is beside its DLL, inside sealed
-        // checkpoint build output; each run reports into its own owned sandbox instead.
+        // CARD-1272: the host's default report directory is beside its DLL, in its own build
+        // output; each run reports into its own owned sandbox instead.
+        var own = Path.Combine(Path.GetDirectoryName(staged)!, "TestResults");
+        var ownReports = Directory.Exists(own);
         var scope = new CheckpointTestScope();
         var goodSandbox = scope.TempDir();
         var badSandbox = scope.TempDir();
@@ -47,8 +49,7 @@ public sealed class RerunFilterHostTests
                 Directory.Exists(reports).ShouldBeTrue("the child must write reports inside its owned sandbox");
                 Directory.GetFiles(reports, "*.html", SearchOption.AllDirectories).Length.ShouldBe(html);
             }
-            Directory.Exists(Path.Combine(Path.GetDirectoryName(staged)!, "TestResults"))
-                .ShouldBeFalse("the sealed build output must remain unchanged");
+            Directory.Exists(own).ShouldBe(ownReports, "the helper's build output must remain unchanged");
         }
         finally
         {

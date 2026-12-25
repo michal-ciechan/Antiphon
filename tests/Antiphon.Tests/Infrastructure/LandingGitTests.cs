@@ -753,7 +753,7 @@ public sealed class LandingGitTests
         await repo.AddBareOriginAsync();
         await repo.CommitFileAsync("more.md", "more\n");
         await using var owner = new FixtureHolderConnection();
-        var staged = Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild");
+        var staged = TestHelperOutput.PathOf("Antiphon.CustodyTestChild", "Antiphon.CustodyTestChild");
         var invocation = OperatingSystem.IsWindows()
             ? QuoteHookArgument(staged + ".exe")
             : QuoteHookArgument(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")

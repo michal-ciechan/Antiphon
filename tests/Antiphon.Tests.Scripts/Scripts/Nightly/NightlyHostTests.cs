@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -18,7 +19,7 @@ namespace Antiphon.Tests.Scripts.Nightly;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class NightlyHostTests
 {
-    private static string EchoHost => Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+    private static string EchoHost => TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
 
     private static readonly StringComparison PathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 

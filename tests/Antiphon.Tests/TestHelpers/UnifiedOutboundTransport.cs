@@ -13,6 +13,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Files;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using Microsoft.EntityFrameworkCore;
@@ -71,7 +72,7 @@ internal sealed class UnifiedOutboundTransport : IAsyncDisposable
             { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         // These one-shot probe children reach a cut or finish a few cycles before exiting.
         start.Environment["DOTNET_JitMinOpts"] = "1";
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe", "Antiphon.ChannelOutbound.Probe.dll"));
+        start.ArgumentList.Add(TestHelperOutput.PathOf("Antiphon.ChannelOutbound.Probe"));
         return start;
     }
 

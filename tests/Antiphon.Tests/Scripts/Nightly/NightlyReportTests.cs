@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -1035,7 +1036,7 @@ public sealed class NightlyReportTests
     public async Task The_cli_command_is_registered()
     {
         using var fx = new ReportFx();
-        var cli = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
+        var cli = TestHelperOutput.PathOf("Antiphon.Scripts");
         async Task<(int Exit, string Out, string Error)> Run(params string[] arguments)
         {
             var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };

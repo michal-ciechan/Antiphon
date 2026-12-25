@@ -815,7 +815,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 450,
+      "classes": 453,
       "reason": "allowlist"
     },
     {
@@ -27237,15 +27237,13 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/OwnedTempRoot.cs",
-      "classes": 27,
+      "classes": 26,
       "reason": "cap",
-      "owed": 2,
+      "owed": 1,
       "first": [
-        "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests"
       ],
       "owedClasses": [
-        "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests"
       ]
     },
@@ -28155,6 +28153,58 @@
         "SolutionImpactTests",
         "SourceRevisionStampContractTests",
         "VolumeRetirementContentTests"
+      ]
+    },
+    {
+      "path": "tests/Shared/TestHelperOutput.cs",
+      "classes": 59,
+      "reason": "cap",
+      "owed": 34,
+      "first": [
+        "DerivedImpactIndexTests",
+        "DesktopSlotProvisionTests",
+        "FakeGrokContractTests",
+        "FakeVsRealClipParityTests",
+        "FileUseCaptureTests",
+        "GrokDelegateDispatchTests",
+        "GrokSignInRuntimeTests",
+        "LandGraphCanaryToleranceTests"
+      ],
+      "owedClasses": [
+        "Card1277PtyHostFixtureTests",
+        "CheckpointRepeatHostTests",
+        "CheckpointTempLifecycleTests",
+        "CheckpointTerminalReceiptTests",
+        "DerivedImpactIndexTests",
+        "DesktopSlotProvisionTests",
+        "FakeGrokContractTests",
+        "FakeVsRealClipParityTests",
+        "FileUseCaptureTests",
+        "GrokDelegateDispatchTests",
+        "GrokSignInRuntimeTests",
+        "LandGraphCanaryToleranceTests",
+        "LandGraphEvaluationTests",
+        "LandingGitTests",
+        "NativeLinuxPolicyExecutionTests",
+        "NightlyHostTests",
+        "NightlyNativeOwnershipTests",
+        "NightlyProbeSupervisorTests",
+        "NightlyReportTests",
+        "PostLandEarlyWarningTests",
+        "PostLandMutationCustodyTests",
+        "PtyLargeWriteTests",
+        "PwshPrivateCacheTests",
+        "ReleaseCandidateGitTests",
+        "RerunFilterHostTests",
+        "RunnerCodexCliEvidenceTests",
+        "RunnerCustodyTests",
+        "RunnerLinuxCompilerPolicyTests",
+        "SessionMessageQueueGrokPtyIntegrationTests",
+        "SessionMessageQueuePtyIntegrationTests",
+        "SessionQueueReceiptPlumbingTests",
+        "TestSelectionExecutionTests",
+        "TimingJournalTests",
+        "WorktreeDefaultCallerTests"
       ]
     },
     {
@@ -59924,7 +59974,6 @@
     {
       "path": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
       "classes": [
-        "CustomBuildOutputGuardTests",
         "TestSelectionCatalogTests"
       ]
     },
@@ -60018,7 +60067,6 @@
     {
       "path": "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
       "classes": [
-        "CustomBuildOutputGuardTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "PlanCoverageBindingInvariantTests",
         "RcInputOwnersMapTests"
@@ -60637,7 +60685,8 @@
         "RcInputOwnersMapTests",
         "ReleaseGateE2EEvidenceTests",
         "ReleaseGatePlatformTests",
-        "ReleaseGatePolicyTests"
+        "ReleaseGatePolicyTests",
+        "StagedHelperGuardTests"
       ]
     },
     {
@@ -61158,7 +61207,8 @@
       "path": "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj",
       "classes": [
         "FakeBrowserSolutionInvariantTests",
-        "RcManifestIntegrationTests"
+        "RcManifestIntegrationTests",
+        "StagedHelperGuardTests"
       ]
     },
     {
@@ -61308,7 +61358,8 @@
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipTests",
-        "ReleaseImpactEvaluationTests"
+        "ReleaseImpactEvaluationTests",
+        "StagedHelperGuardTests"
       ]
     },
     {
@@ -61630,7 +61681,6 @@
     {
       "path": "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
       "classes": [
-        "CustomBuildOutputGuardTests",
         "TestSelectionCatalogTests"
       ]
     },
@@ -62336,7 +62386,8 @@
         "NightlyPrerequisiteTests",
         "RcImpactSelectionTests",
         "RcInputOwnersMapTests",
-        "ReleaseImpactEvaluationTests"
+        "ReleaseImpactEvaluationTests",
+        "StagedHelperGuardTests"
       ]
     },
     {
@@ -64499,7 +64550,6 @@
         "AntiphonTestsProjectReferenceGuardTests",
         "BuildLabelTests",
         "CheckpointToolProjectContractTests",
-        "CustomBuildOutputGuardTests",
         "ImpactedClassesSelectorTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphAuditProjectInstanceTests",
@@ -69591,8 +69641,8 @@
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
         "C1677TempSweepTests",
+        "C2126CloneFamilySweepTests",
         "C2622OutputWriterTests",
-        "CensusAssembliesTests",
         "CheckoutWarmupTests",
         "CheckpointEvidenceContentTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -70333,12 +70383,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/StagedHelperBuildTests.cs",
-      "classes": [
-        "WarmBuildReuseTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/StandingBootWatchFixture.cs",
       "classes": [
         "StandingBootAttentionTests",
@@ -70466,6 +70510,12 @@
         "TestDbBakedImageLifecycleTests",
         "TestDbClonePoolTests",
         "TestDbFixtureSchemaCacheLifecycleTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/TestHelperRecordBuildTests.cs",
+      "classes": [
+        "WarmBuildReuseTests"
       ]
     },
     {
@@ -70894,6 +70944,7 @@
       "classes": [
         "CustomBuildOutputGuardTests",
         "LandNonCodeSkipTests",
+        "StagedHelperGuardTests",
         "WarmBuildReuseTests"
       ]
     },
@@ -70965,17 +71016,8 @@
       ]
     },
     {
-      "path": "tests/Shared/StagedHelpers.targets",
-      "classes": [
-        "LandNonCodeSkipTests"
-      ]
-    },
-    {
       "path": "tests/Shared/TestAppHostPath.cs",
       "classes": [
-        "Card1277PtyHostFixtureTests",
-        "CodexProviderEndpointProjectionTests",
-        "HerdrAlwaysOnChannelParityTests",
         "TestAppHostPathTests"
       ]
     },
@@ -70994,6 +71036,42 @@
         "SlowTestRegistryMergeTests",
         "TestClassificationGuardTests",
         "TestClassificationPolicyTests"
+      ]
+    },
+    {
+      "path": "tests/Shared/TestHelperOutput.cs",
+      "classes": [
+        "AntiphonCliLauncherTests",
+        "BuildOutputNestingTests",
+        "BuildSlotLauncherTests",
+        "BuildSlotScriptTests",
+        "C1022TypedInputTests",
+        "CallerWakeTests",
+        "ChannelOutboundDeliveryTests",
+        "ChannelOutboundIsolatedTests",
+        "ChannelOutboundProbeModelTests",
+        "ChannelOutboundRecoveryTests",
+        "CheckpointLauncherTests",
+        "CheckpointReceiptSafetyTests",
+        "CheckpointReceiptStallBudgetTests",
+        "ClaudeVerifiedDeliveryTests",
+        "CodexContractTests",
+        "CodexProviderEndpointProjectionTests",
+        "DelegationBriefCeilingPtyTests",
+        "FakeClaudeContractTests",
+        "GrokDelegateEndToEndTests",
+        "HerdrAlwaysOnChannelParityTests",
+        "PtyCustodyTests",
+        "ReleaseImpactEvaluationTests",
+        "ServerTestsCommandTests",
+        "TestHelperOutputTests",
+        "TestHelperRecordBuildTests"
+      ]
+    },
+    {
+      "path": "tests/Shared/TestHelpers.targets",
+      "classes": [
+        "LandNonCodeSkipTests"
       ]
     },
     {

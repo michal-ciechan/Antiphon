@@ -35,16 +35,13 @@
     <ProjectReference Include="../../src/Antiphon.NightlyWatchdog/Antiphon.NightlyWatchdog.csproj" />
     <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
   </ItemGroup>
-  <!-- Helper programs staged beside the test assembly (see ../Shared/StagedHelpers.targets). -->
+  <!-- Helper programs, run from their own output folders (see ../Shared/TestHelpers.targets). -->
   <ItemGroup>
     <ProjectReference Include="../../scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../../scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj" Folder="antiphon-scripts" Glob="**/*" />
     <ProjectReference Include="../../scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../../scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj" Folder="derived-impact-index" Glob="**/*" />
     <ProjectReference Include="../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" Folder="script-harness-host" Glob="**/*" />
   </ItemGroup>
-  <Import Project="../Shared/StagedHelpers.targets" />
+  <Import Project="../Shared/TestHelpers.targets" />
   <ItemGroup>
     <EmbeddedResource Include="../../scripts/fixtures/nightly/restart-planner/master.json" LogicalName="C2301.RestartPlanner.Master.json" />
     <EmbeddedResource Include="../../scripts/fixtures/nightly/restart-planner/legacy-rc21-master.json" LogicalName="C2301.RestartPlanner.LegacyRc21.json" />

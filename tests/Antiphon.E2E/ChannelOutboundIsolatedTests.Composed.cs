@@ -15,6 +15,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Files;
+using Antiphon.TestSupport;
 using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using Microsoft.EntityFrameworkCore;
@@ -87,7 +88,7 @@ public sealed partial class ChannelOutboundIsolatedTests
         await File.WriteAllTextAsync(Path.Combine(converter, "convert.md"),
             "Read the frozen request and render all sourceFiles with the optional Markdown PDF tool.", ct);
 
-        var fakeDll = Path.Combine(AppContext.BaseDirectory, "fakegrok", "fakegrok.dll");
+        var fakeDll = TestHelperOutput.PathOf("Antiphon.FakeGrok");
         var toolDll = Path.Combine(AppContext.BaseDirectory, "Antiphon.MarkdownPdf.dll");
         File.Exists(fakeDll).ShouldBeTrue();
         File.Exists(toolDll).ShouldBeTrue();

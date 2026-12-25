@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Antiphon.Agents.Pty;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -154,7 +155,7 @@ public class RunnerCustodyTests
         {
             fixture.Request = fixture.Request with
             {
-                Exe = Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild.exe"),
+                Exe = TestHelperOutput.PathOf("Antiphon.CustodyTestChild", "Antiphon.CustodyTestChild.exe"),
                 Args = ["root", prefix, flags.ToString()],
             };
             var dto = await fixture.StartAsync();

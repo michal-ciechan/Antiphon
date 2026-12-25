@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Antiphon.Checkpoints;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -35,6 +36,9 @@ public sealed class CheckpointTempLifecycleTests : CheckpointTestBase
     {
         var scope = new CheckpointTestScope();
         var sandbox = scope.TempDir();
+        // The helper's folder is its own build output: whoever ran the host by hand may have left reports there.
+        var own = TestHelperOutput.PathOf("Antiphon.Checkpoints.LifecycleHost", "TestResults");
+        var before = Reports(own);
         try
         {
             await Verify("LifecycleHostTests", "passing", 1, success: true,
@@ -42,8 +46,7 @@ public sealed class CheckpointTempLifecycleTests : CheckpointTestBase
             var reports = Path.Combine(sandbox, "TestResults");
             Directory.Exists(reports).ShouldBeTrue("the child must write reports inside its owned sandbox");
             Directory.GetFiles(reports, "*.html", SearchOption.AllDirectories).Length.ShouldBe(1);
-            Directory.Exists(Path.Combine(AppContext.BaseDirectory, "checkpoint-lifecycle-host", "TestResults"))
-                .ShouldBeFalse("the sealed build output must remain unchanged");
+            Reports(own).ShouldBe(before, "the helper's build output must remain unchanged");
         }
         finally
         {
@@ -52,14 +55,16 @@ public sealed class CheckpointTempLifecycleTests : CheckpointTestBase
         Directory.Exists(sandbox).ShouldBeFalse("scope disposal must reclaim the child report too");
     }
 
+    private static string[] Reports(string directory) =>
+        Directory.Exists(directory) ? Directory.GetFiles(directory, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray() : [];
+
     private async Task Verify(string className, string method, int expectedRoots, bool success = false,
         bool verifyChild = false, string? sandbox = null, Action<Process>? registerChild = null)
     {
         sandbox ??= TempDir();
         var inventory = Path.Combine(sandbox, "roots.txt");
         var childPid = Path.Combine(sandbox, "child-pid.txt");
-        var hostDll = Path.Combine(AppContext.BaseDirectory, "checkpoint-lifecycle-host",
-            "Antiphon.Checkpoints.LifecycleHost.dll");
+        var hostDll = TestHelperOutput.PathOf("Antiphon.Checkpoints.LifecycleHost");
         File.Exists(hostDll).ShouldBeTrue("lifecycle host must be staged by the parent build");
         var psi = new ProcessStartInfo("dotnet")
         {

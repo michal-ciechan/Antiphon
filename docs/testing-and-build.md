@@ -73,7 +73,7 @@ witnessed by reflection in each of the four suites (`NativeLinuxPolicyWitnessTes
 `scripts/lib/linux-only-gate-witness.cs` is retired. `ReleaseGatePlatformTests.LinuxOnlyWindowsExclusionPolicy`
 derives its census (`LinuxOnlyCensus`) from the shipped rows and the source markers
 (CARD-1686) and checks the census gaps. The native child is
-`tests/Antiphon.NativeLinuxPolicy.Probe`, staged for `NativeLinuxPolicyExecutionTests`.
+`tests/Antiphon.NativeLinuxPolicy.Probe`, built for `NativeLinuxPolicyExecutionTests`.
 
 CARD-0849: the C1192 driver's deadline/go witness projects generated `/fixture` paths
 into its private filesystem model and fakes only the `dotnet` restore boundary. It
@@ -756,7 +756,7 @@ launch, logical root exit, stdout EOF and stderr EOF. Every outcome explicitly
 terminates the owner, even if the logical root has exited or both streams have
 closed; cleanup has a separate total 10-second budget. Native regression cases
 use a 5-second execution budget and 2-second cleanup budget. Their portable
-helper is staged beside the test output in `script-harness-host/`. The Windows
+helper is `tests/Antiphon.ScriptHarnessHost`, run from its own output. The Windows
 owner requires a real `pwsh.exe` path, and the Linux owner requires its confirmed
 private-session supervisor. A failed death or pipe observation retains the
 invocation's results/control directories for diagnosis.
@@ -764,7 +764,7 @@ invocation's results/control directories for diagnosis.
 CARD-1047 Windows qualification uses the plan's four bounded final rows (32
 contract/classification, 21 native ownership, 24 checkpoint callers and 18
 positively selected slot callers), rather than a whole Unit or assembly run.
-Every native Windows test requires an installed regular pwsh.exe and the staged
+Every native Windows test requires an installed regular pwsh.exe and the built
 helper. Fixture observations use retained process handles outside harness-owned
 paths, nonce-checked readiness and a bounded release barrier; each invocation has
 an independent 30-second watchdog (45 seconds for the three-invocation repeat).
@@ -868,7 +868,7 @@ whatever the caller's location, including when the caller used `Push-Location` a
 Relative `-Project` paths resolve from that root, matching the build-source stamp;
 the same child-directory binding applies to `-NoBuild` reuse and the dotnet shim.
 
-**MSBuild properties (CARD-0671).** `-MsBuildProperty Name=Value` is forwarded as `--property:Name=Value` to **both** the build and the `dotnet run`, so a `-NoBuild` row evaluates the same output its build produced. Give several as one comma-separated value (`-MsBuildProperty UseAppHost=false,Foo=bar`), for the same `pwsh -File` binding reason as `-Expect`; a value that itself needs a comma uses MSBuild's `%2C` escape. A token that is not `Name=Value`, or that sets `OutputPath`, `OutDir` or `BaseOutputPath`, exits 2 before any `dotnet` call. Every forwarded property is echoed as a `MSBUILD PROPERTY <Name=Value>` line after the `CHECKPOINT` line. The tool adds no layout properties of its own: a build writes the project's standard `bin/` and `obj/`. CARD-1367: relative isolated builds keep both fake providers out of the consumer root with `Private="false"` project-reference metadata; `CopyStagedHelpers` owns their nested outputs. The checkpoint tool uses a shared absolute output, where a producer can still write an apphost directly into the consumer root, so its `UseAppHost=false` workaround remains. `CopyOwnedHerdrFakeAppHosts` separately stages native `fakeclaude/fakeclaude` and `fakegrok/fakegrok` apphosts on Linux. On Windows with no `-MsBuildProperty` the `dotnet` arguments are exactly the pre-CARD-0671 ones. `RowVerbTests` forces either branch with a fake platform (the `C671_PLATFORM` seam of the deleted PowerShell harness is gone).
+**MSBuild properties (CARD-0671).** `-MsBuildProperty Name=Value` is forwarded as `--property:Name=Value` to **both** the build and the `dotnet run`, so a `-NoBuild` row evaluates the same output its build produced. Give several as one comma-separated value (`-MsBuildProperty UseAppHost=false,Foo=bar`), for the same `pwsh -File` binding reason as `-Expect`; a value that itself needs a comma uses MSBuild's `%2C` escape. A token that is not `Name=Value`, or that sets `OutputPath`, `OutDir` or `BaseOutputPath`, exits 2 before any `dotnet` call. Every forwarded property is echoed as a `MSBUILD PROPERTY <Name=Value>` line after the `CHECKPOINT` line. The tool adds no layout properties of its own: a build writes the project's standard `bin/` and `obj/`. `fakeclaude`, `fakegrok` and `fakecodex` build their native executable even under `UseAppHost=false`, because the tests start it. On Windows with no `-MsBuildProperty` the `dotnet` arguments are exactly the pre-CARD-0671 ones. `RowVerbTests` forces either branch with a fake platform (the `C671_PLATFORM` seam of the deleted PowerShell harness is gone).
 
 CARD-0847: `Antiphon.Tests` also stages a real `Antiphon.PtyHost` apphost on Linux. Its `CopyOwnedPtyHostAppHost` target restores `Antiphon.PtyHost` with `UseAppHost=true` before the inner build, because an outer restore with `UseAppHost=false` does not download the net9 apphost pack. An empty `NUGET_PACKAGES` cache must still build the test project.
 
@@ -1806,10 +1806,12 @@ Hazards, and how each is handled:
 - **Checkpoint rows** build into the native `bin/` and `obj/` like any other build (since 2026-12-21, warm). `--output-path` and `-OutputPath` of older command lines are accepted and ignored, and the row says so in one `OUTPUT PATH` line. A `--no-build` row runs the output only as its build record describes it: under an expected SHA or a repeat it is refused when the source, the properties or the built assemblies differ. A clean build means deleting `bin/` and `obj/` by hand.
 - **Installed tools** build aside and publish by content, because a running tool cannot overwrite itself: the CLI, its entry and the checkpoint tool under `bin-launcher/`, and the land-graph evaluator under `bin-land-audit/`.
 - **Land verification** builds into a cache outside the land worktree (`land-verify`), because that worktree is deleted after each land and the next land reuses the build.
-- **Native test executables**: on Linux some test projects build an apphost into `ptyhost-native/` or `fake-native-*/` inside their own default output.
+- **The native pty-host**: on Linux some test projects build its apphost into `ptyhost-native/` inside their own default output.
 - **Never run a direct build in a worktree while a checkpoint run is in flight there.**
 
 The land-graph evaluator (`scripts/antiphon land-graph-audit`, `scripts\antiphon.cmd` on Windows; it replaced `scripts/audit-land-verification-graph.ps1`) still defaults to `bin-land-audit/Release/net10.0/`, and keeps that DLL current itself: `LandAuditTool` (`scripts/lib/Antiphon.Nightly/LandAuditTool.cs`, formerly `scripts/lib/land-audit-tool.ps1`) hashes the tool's sources (both LandGraphAudit projects and the shared build files) against the `land-audit.source-hash` stamp beside the DLL and rebuilds it (about 10 s, under a lock, into a fresh folder swapped in only after success) when the DLL is missing, unstamped or stale; a failed rebuild refuses with `built evaluator missing:`. An explicit `--tool-path` is used as given and never rebuilt. The command (`LandGraphAuditRun`) is thin: it resolves that DLL and runs its `audit` command as a child process, the former script's body ported to `tools/Antiphon.LandGraphAudit.Core/LandGraphAuditGate.cs` (same steps, messages and exit codes; canary removal in `LandGraphCanaryRemoval.cs`), which runs the emulation pre-check in process and the MSBuild evaluation as its child process. When the DLL must first be rebuilt or cannot be found, the command runs the opening HEAD and source checks itself before resolving it, as the script always did. The flags are `--check`, `--update`, `--repo <dir>` (default: the checkout the CLI was built in), `--tool-path <dll>`, `--evaluation-budget-seconds <n>` and `--land-refresh` (only for `land-graph-land-refresh`); the tool's messages still name the audit modes `-Check` and `-Update`. The emulation pre-check (`scripts/antiphon land-graph-precheck [--check | --update] [--manifest-path <file>]`, formerly `scripts/audit-land-verification-precheck.ps1`) runs that same DLL as its `precheck` command (its rules are `tools/Antiphon.LandGraphAudit.Core/LandGraphPrecheck.cs`); an unknown command word exits 64 (`unknown command ... rebuild it`), which the command refuses, rather than reading like a usage or git failure. The tests call `LandGraphPrecheck.Run` and `LandGraphAuditGate.Run` in-process; the end-to-end, kill, timeout and land-refresh tests run the commands in process (`LandGraphAuditRun`, `LandGraphLandRefresh`) over the real tool and git, and no test runs a `.ps1`. Ignored output inside a project folder (an E2E run's `tests/Antiphon.E2E/TestOutput/`, a `bin-<name>/`) does not refuse the evaluator by itself: its second, differential pass evaluates a copy that holds no ignored file and tolerates only that file's own missing item row, while an item whose condition reads an ignored file still refuses. The copy set and the full tolerance rule are in the land verification build graph section of [the orchestration loop](orchestration-loop.md) (the differential canary paragraph).
+
+**Helper programs run in place (operator, 2026-12-25).** A test that starts a helper program, or loads a helper's assembly, uses it from the helper project's own output folder; nothing copies it beside the test assembly. The test project references the helper with `ReferenceOutputAssembly="false" Private="false"` and imports `tests/Shared/TestHelpers.targets`, which writes each helper's path to `test-helpers.txt` in the test output, and the test asks `TestHelperOutput.PathOf("<project name>")` (or `AppHost` for the native executable). The path comes from MSBuild, so another framework, assembly name, configuration or the land cache's layout needs no code. A helper that is not built, or not referenced, fails with its path and the project to build. Several test projects read one helper folder at once, so a test never writes there: give the helper a results directory or a copy in an owned temp folder. `StagedHelperGuardTests` refuses a new copy and lists the two that stay, the native pty-host and the MarkdownPdf fake browser.
 
 CARD-1629 step 2 (reusing a checkpoint build at the same commit) is separate and is not part of this rule.
 
@@ -2350,11 +2352,11 @@ tracking before commissioning the feature's own PCs; caller-owned rollout cannot
 ## Checkpoint temp custody and usage (CARD-0804/0805)
 
 CARD-1264: every lifecycle-host caller passes `--results-directory` pointing to
-`TestResults` under its owned temp sandbox, rather than beside the staged DLL.
+`TestResults` under its owned temp sandbox, rather than beside the host's DLL.
 The two C# callers and the orphan-usage script also set TMPDIR/TEMP/TMP to that
 sandbox and join the child before removing it. TUnit keeps its generated entry point.
 This keeps HTML reports out of the build output.
-CARD-1272 applies the same rule to the staged filter host (`RerunFilterHostTests`)
+CARD-1272 applies the same rule to the filter host (`RerunFilterHostTests`)
 and repeat host (`CheckpointRepeatHostTests`): each launch passes a results directory
 in its owned sandbox and sets TMPDIR/TEMP/TMP to it.
 

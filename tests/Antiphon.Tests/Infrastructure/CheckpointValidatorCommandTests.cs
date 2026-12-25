@@ -23,7 +23,7 @@ public sealed class CheckpointValidatorCommandTests
     private const string Sha = "0123456789abcdef0123456789abcdef01234567";
     private const string Published = "0123456789abcdef01234567";
 
-    private static string Harness => Path.Combine(AppContext.BaseDirectory, "script-harness-host");
+    private static string Harness => Path.GetDirectoryName(Antiphon.TestSupport.TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost"))!;
 
     // A checkout with the two launchers and, unless bare, a published "CLI" that is cli-echo under the CLI's name.
     private static NightlyFixture Checkout(bool publish = true)

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.Agents.Pty;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -49,7 +50,7 @@ public class FakeGrokContractTests
     }
 
     private static string FakeGrokExe =>
-        Path.Combine(AppContext.BaseDirectory, "fakegrok", "fakegrok.exe");
+        TestHelperOutput.PathOf("Antiphon.FakeGrok", "fakegrok.exe");
 
     private static void SkipIfUnavailable()
     {

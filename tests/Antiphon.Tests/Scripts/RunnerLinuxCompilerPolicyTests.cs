@@ -85,7 +85,7 @@ public sealed class RunnerLinuxCompilerPolicyTests
             File.Copy(Path.Combine(DelegateScriptRunner.RepoRoot, file), Path.Combine(root, file));
         var overrides = new Dictionary<string, string>
         {
-            ["ANTIPHON_SCRIPTS_DLL"] = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll"),
+            ["ANTIPHON_SCRIPTS_DLL"] = TestHelperOutput.PathOf("Antiphon.Scripts"),
             ["ANTIPHON_BUILD_SLOTS_URL"] = "http://127.0.0.1:1/build-slots",
         };
         overrides.ContainsKey("ANTIPHON_LINUX_COMPILER_POLICY").ShouldBeFalse("the session must inherit its runner's setting");

@@ -39,7 +39,7 @@ internal static class ProbeGeneratedModel
     // Build verification must fail if the stage is incomplete, even if runtime generation can recover.
     internal static string RequireStagedArtifact()
     {
-        var probe = Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe");
+        var probe = Path.GetDirectoryName(Antiphon.TestSupport.TestHelperOutput.PathOf("Antiphon.ChannelOutbound.Probe"))!;
         var key = ProbeModel.BuildKey(probe);
         return ProbeModel.FindBuiltArtifact(probe, key)
             ?? throw new InvalidOperationException("Missing or mismatched staged verified probe model for build " + key);
@@ -79,7 +79,7 @@ internal static class ProbeGeneratedModel
         using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "probe-generated-model");
         try
         {
-            var probe = Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe");
+            var probe = Path.GetDirectoryName(Antiphon.TestSupport.TestHelperOutput.PathOf("Antiphon.ChannelOutbound.Probe"))!;
             var root = Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe-model");
             var key = ProbeModel.BuildKey(probe);
             if (ProbeModel.FindBuiltArtifact(probe, key) is { } built)

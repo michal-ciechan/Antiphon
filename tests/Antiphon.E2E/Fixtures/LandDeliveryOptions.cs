@@ -1,3 +1,4 @@
+using Antiphon.TestSupport;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Diagnostics;
 using System.Reflection;
@@ -45,7 +46,7 @@ internal sealed record LandDeliveryOptions(
         // This definition always runs the staged native FakeGrok, which has no credential store.
         settings["Agents:GrokCredentialProbeEnabled"] = "false";
         settings["Agents:Definitions:c467-grok:Kind"] = "Grok";
-        settings["Agents:Definitions:c467-grok:Exe"] = Path.Combine(Path.GetDirectoryName(typeof(LandDeliveryOptions).Assembly.Location)!, "fakegrok", "fakegrok.exe");
+        settings["Agents:Definitions:c467-grok:Exe"] = TestHelperOutput.PathOf("Antiphon.FakeGrok", "fakegrok.exe");
         settings["Agents:Definitions:c467-grok:Env:GROK_HOME"] = Path.Combine(Root, "native");
         settings["Agents:Definitions:c467-grok:Env:ANTIPHON_FAKE_BUSY_GATE"] = Gate;
         settings["Agents:Definitions:c467-grok:Env:ANTIPHON_FAKE_REPORT_HOLD"] = Path.Combine(Root, "review-report-hold");

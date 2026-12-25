@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using Antiphon.Checkpoints;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -331,7 +332,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
     // in a process of its own. It replaced a pwsh script that made the same calls at several times the startup CPU.
     private static Process StartJournalChild(string workingDirectory, string mode, string journalRoot)
     {
-        var host = Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+        var host = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
         File.Exists(host).ShouldBeTrue("the script harness host must be staged by the build");
         var start = new ProcessStartInfo("dotnet")
         {

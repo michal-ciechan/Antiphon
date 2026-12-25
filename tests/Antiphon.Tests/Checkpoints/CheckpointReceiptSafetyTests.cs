@@ -468,7 +468,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
 
         static ProcessStartInfo Harness(string name, string directory)
         {
-            var host = Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+            var host = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
             var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory };
             var nonce = Path.GetFileName(directory);
             File.WriteAllText(Path.Combine(directory, "nonce"), nonce);

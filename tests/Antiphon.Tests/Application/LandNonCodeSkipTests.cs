@@ -1748,6 +1748,47 @@ public sealed class LandNonCodeSkipTests
     private const string RealTestProjectPath = "tests/Antiphon.Tests/Antiphon.Tests.csproj";
     private const string StagedHelpersPath = "tests/Shared/StagedHelpers.targets";
 
+    // Until 2026-12-25 the real project staged its helper programs through this item and this shared target. The audit
+    // still classifies both, and these shapes keep testing it, so the scratch tree carries them itself.
+    private const string RetiredStagedHelperItems = """
+          <ItemGroup>
+            <StagedHelper Include="$(MSBuildThisFileDirectory)..\..\src\Antiphon.FakeGrok\Antiphon.FakeGrok.csproj" Folder="fakegrok" Glob="**\*" />
+            <StagedHelper Include="$(MSBuildThisFileDirectory)..\..\tools\Antiphon.LandGraphAudit\Antiphon.LandGraphAudit.csproj" Folder="land-graph-audit" Glob="**\*" HelperTargetFramework="net10.0" />
+          </ItemGroup>
+          <Import Project="../Shared/StagedHelpers.targets" />
+        </Project>
+        """;
+
+    private const string RetiredStagedHelpersTargets = """
+        <Project>
+          <Target Name="CopyStagedHelpers" AfterTargets="Build" Outputs="%(StagedHelper.Identity)">
+            <ItemGroup>
+              <_StagedHelperTarget Remove="@(_StagedHelperTarget)" />
+              <_StagedHelperFiles Remove="@(_StagedHelperFiles)" />
+            </ItemGroup>
+            <PropertyGroup>
+              <_StagedHelperFramework>%(StagedHelper.HelperTargetFramework)</_StagedHelperFramework>
+              <_StagedHelperFramework Condition="'$(_StagedHelperFramework)' == ''">$(TargetFramework)</_StagedHelperFramework>
+            </PropertyGroup>
+            <MSBuild Projects="@(StagedHelper)" Targets="GetTargetPath"
+                     Properties="Configuration=$(Configuration);TargetFramework=$(_StagedHelperFramework)">
+              <Output TaskParameter="TargetOutputs" ItemName="_StagedHelperTarget" />
+            </MSBuild>
+            <PropertyGroup>
+              <_StagedHelperDir>@(_StagedHelperTarget->'%(RootDir)%(Directory)')</_StagedHelperDir>
+              <_StagedHelperDest>$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), $(OutDir), %(StagedHelper.Folder)))</_StagedHelperDest>
+              <_StagedHelperGlob>%(StagedHelper.Glob)</_StagedHelperGlob>
+              <_StagedHelperFolder>%(StagedHelper.Folder)</_StagedHelperFolder>
+            </PropertyGroup>
+            <ItemGroup>
+              <_StagedHelperFiles Include="$(_StagedHelperDir)$(_StagedHelperGlob)" />
+              <_StagedHelperStale Include="$(OutDir)$(_StagedHelperFolder)/**"
+                                  Exclude="@(_StagedHelperFiles->'$(_StagedHelperDest)%(RecursiveDir)%(Filename)%(Extension)')" />
+            </ItemGroup>
+          </Target>
+        </Project>
+        """;
+
     // The V-20 scratch tree: the real tests/Antiphon.Tests project, the real root Directory.Build.* files and
     // the shared targets, a stub project at every ProjectReference and the two card-0449 docs files.
     private static async Task<Dictionary<string, string>> BuildRealTestProjectTreeAsync()
@@ -1759,7 +1800,8 @@ public sealed class LandNonCodeSkipTests
             ["Directory.Build.props"] = await File.ReadAllTextAsync(Path.Combine(repo, "Directory.Build.props")),
             ["Directory.Build.targets"] = await File.ReadAllTextAsync(Path.Combine(repo, "Directory.Build.targets")),
             ["Directory.Build.rsp"] = await File.ReadAllTextAsync(Path.Combine(repo, "Directory.Build.rsp")),
-            [StagedHelpersPath] = await File.ReadAllTextAsync(Path.Combine(repo, StagedHelpersPath)),
+            [StagedHelpersPath] = RetiredStagedHelpersTargets,
+            ["tests/Shared/TestHelpers.targets"] = await File.ReadAllTextAsync(Path.Combine(repo, "tests", "Shared", "TestHelpers.targets")),
             ["tests/Shared/OwnedPtyHost.targets"] = await File.ReadAllTextAsync(Path.Combine(repo, "tests", "Shared", "OwnedPtyHost.targets")),
             ["tests/Shared/CheckpointRepeat.targets"] = await File.ReadAllTextAsync(Path.Combine(repo, "tests", "Shared", "CheckpointRepeat.targets")),
             ["docs/superpowers/plans/2026-09-08-card-0449-claude-effort-dialog-captures.json"] = "{}",
@@ -1776,7 +1818,7 @@ public sealed class LandNonCodeSkipTests
             }
             files[string.Join('/', stack)] = """<Project Sdk="Microsoft.NET.Sdk"></Project>""";
         }
-        files[RealTestProjectPath] = real;
+        files[RealTestProjectPath] = real.Replace("</Project>", RetiredStagedHelperItems, StringComparison.Ordinal);
         return files;
     }
 
@@ -2647,7 +2689,7 @@ public sealed class LandNonCodeSkipTests
             var realGit = WhichGit();
             if (OperatingSystem.IsWindows())
             {
-                var helper = Path.Combine(AppContext.BaseDirectory, "custody-child");
+                var helper = Path.GetDirectoryName(Antiphon.TestSupport.TestHelperOutput.PathOf("Antiphon.CustodyTestChild"))!;
                 foreach (var file in Directory.GetFiles(helper))
                     File.Copy(file, Path.Combine(bin, Path.GetFileName(file)));
                 File.Copy(Path.Combine(helper, "Antiphon.CustodyTestChild.exe"), Path.Combine(bin, "git.exe"));

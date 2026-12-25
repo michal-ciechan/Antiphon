@@ -183,7 +183,7 @@ public sealed class UnixPtyDeliveryEnvelopeTests
 
     private static async Task<Arrival> MeasureClaudeAsync(int size, int rep, bool paced, bool debug)
     {
-        var exe = RequireFake("fakeclaude");
+        var exe = RequireFake("Antiphon.FakeClaude");
         var body = BuildBody(size, rep, paced);
         var lines = body.Split('\n');
         var env = ChildEnvironment(debug ? [("ANTIPHON_FAKE_DEBUG_INPUT", "1")] : []);
@@ -234,7 +234,7 @@ public sealed class UnixPtyDeliveryEnvelopeTests
 
     private static async Task<Arrival> MeasureMarkersAsync()
     {
-        var exe = RequireFake("fakeclaude");
+        var exe = RequireFake("Antiphon.FakeClaude");
         var body = Line1 + "\r" + Line2 + "\r" + Line3 + "\r" + Line4;
         var env = ChildEnvironment([("ANTIPHON_FAKE_DEBUG_INPUT", "1")]);
         await using var runner = await LaunchAsync(exe, "Fake Claude ready", env);
@@ -265,7 +265,7 @@ public sealed class UnixPtyDeliveryEnvelopeTests
 
     private static async Task<bool> MeasureGrokNewlinesAsync()
     {
-        var exe = RequireFake("fakegrok");
+        var exe = RequireFake("Antiphon.FakeGrok");
         var home = Path.Combine(Path.GetTempPath(), "c1224-grok-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(home);
         var body = Line1 + "\n" + Line2 + "\n" + Line3 + "\n" + Line4;
@@ -452,13 +452,7 @@ public sealed class UnixPtyDeliveryEnvelopeTests
         OperatingSystem.IsLinux().ShouldBeTrue();
     }
 
-    private static string RequireFake(string name)
-    {
-        var path = Path.Combine(AppContext.BaseDirectory, name, name);
-        if (!File.Exists(path))
-            throw new FileNotFoundException($"staged {name} is absent on Linux", path);
-        return path;
-    }
+    private static string RequireFake(string project) => Antiphon.TestSupport.TestHelperOutput.AppHost(project);
 
     private static void RefuseClip()
     {

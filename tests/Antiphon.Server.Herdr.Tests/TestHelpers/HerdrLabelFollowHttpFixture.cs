@@ -11,6 +11,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.SessionRunner.Tests;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.AgentTui;
@@ -155,7 +156,7 @@ internal sealed class HerdrLabelFollowHttpFixture : IAsyncDisposable
             Options.Create(new Antiphon.Server.Application.Settings.SessionRunnerSettings { BaseUrl = _app.Urls.Single() }));
         var registry = new AgentRegistrySettings { DefaultDefinition = "grok", GrokReadyQuietPeriodMs = 150,
             GrokReadyMaxWaitMs = 5000, GrokReadyMinTotalWaitMs = 0,
-            Definitions = { ["grok"] = new() { Kind = "Grok", Exe = Antiphon.TestSupport.TestAppHostPath.Require("fakegrok", AppContext.BaseDirectory) } } };
+            Definitions = { ["grok"] = new() { Kind = "Grok", Exe = TestHelperOutput.AppHost("Antiphon.FakeGrok") } } };
         Harness = AgentControlServiceFixture.BuildHarness(Root, [], defaultKind: "Grok", connectionString: _store.ConnectionString,
             configureServices: s => {
                 s.AddSingleton<IOptions<AgentRegistrySettings>>(Options.Create(registry));

@@ -64,7 +64,7 @@ public sealed class CheckpointReceiptStallBudgetTests : CheckpointTestBase
         if (!OperatingSystem.IsLinux()) Skip.Test("Linux scheduling witness; no native Windows qualification");
         var scratch = TempDir();
         var (assembly, type) = (typeof(CheckpointFileReader).Assembly.Location, typeof(CheckpointFileReader).FullName!);
-        var host = Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+        var host = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
         File.Exists(host).ShouldBeTrue("the script harness host must be staged by the build");
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var arg in new[] { "exec", host, "checkpoint-pool-witness", assembly, type, Path.Combine(scratch, "receipts") })

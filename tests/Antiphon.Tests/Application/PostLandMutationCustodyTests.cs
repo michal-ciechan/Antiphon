@@ -11,6 +11,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -124,7 +125,7 @@ public sealed class PostLandMutationCustodyTests
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var session = await db.AgentSessions.SingleAsync(s => s.Id == binding.Generation.SessionId);
                 var spec = await scope.ServiceProvider.GetRequiredService<VerificationExecutionService>().PrepareLaunchAsync(session,
-                    world.Spec(binding) with { Exe = Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild.exe"),
+                    world.Spec(binding) with { Exe = TestHelperOutput.PathOf("Antiphon.CustodyTestChild", "Antiphon.CustodyTestChild.exe"),
                         Args = ["root", prefix, flags.ToString()] }, default);
                 started = await world.Runner.StartAsync(session.Id, spec, default);
             }

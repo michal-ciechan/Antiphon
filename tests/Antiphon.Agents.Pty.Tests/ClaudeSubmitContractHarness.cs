@@ -2,6 +2,7 @@ using Antiphon.TestSupport.LiveClaude;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Antiphon.Agents.Pty;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core.Exceptions;
 
@@ -18,7 +19,7 @@ internal static class ClaudeSubmitContractHarness
     private static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 
     private static string FakeClaudeExe =>
-        Path.Combine(AppContext.BaseDirectory, "fakeclaude", "fakeclaude.exe");
+        TestHelperOutput.PathOf("Antiphon.FakeClaude", "fakeclaude.exe");
 
     public static string PromptFor(string backend) =>
         backend == "claude" ? "Delivery canary " + Guid.NewGuid().ToString("N") + "\n" + new string('x', 210) + "\nThis is inert fixture text. Do not use any tools, files or commands. Reply with the single word PONG and nothing else. Tail " + Guid.NewGuid().ToString("N") : "hello fake";

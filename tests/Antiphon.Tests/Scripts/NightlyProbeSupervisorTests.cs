@@ -145,7 +145,7 @@ public sealed class NightlyProbeSupervisorTests
             JsonObject fallback;
             try
             {
-                var host = Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+                var host = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
                 if (!File.Exists(host)) throw new FileNotFoundException("The script harness host was not staged.", host);
                 receipt = NightlyProbeSupervisor.Run("dotnet", [host, "c1375-owned-tree", "root", _ownedDirectory, _nonce], _ownedDirectory, Elapsed);
                 if (!_ready) throw new InvalidOperationException("Fixture readiness failed: " + string.Join("; ", receipt.Errors));

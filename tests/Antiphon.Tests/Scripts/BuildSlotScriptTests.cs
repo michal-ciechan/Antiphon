@@ -36,7 +36,7 @@ public sealed class BuildSlotScriptTests
 {
     private const string Lease = "c5890000-0000-4000-8000-000000000001";
 
-    private static string Harness => Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+    private static string Harness => TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
 
     /// <summary>One slot's world: the scripted broker, the recording child and the timeline they share.</summary>
     private sealed class SlotWorld : IDisposable
@@ -523,7 +523,7 @@ public sealed class BuildSlotScriptTests
         using var broker = LoopbackBuildSlots.Start();
         using var fixture = NightlyFixture.Create("c800-interrupt");
         var pidFile = fixture.PathOf("child.pid");
-        var cli = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
+        var cli = TestHelperOutput.PathOf("Antiphon.Scripts");
         // The TUnit host ignores SIGINT, and its children inherit that disposition. Perl resets it before exec, keeping the
         // CLI's pid and literal argv.
         var start = new ProcessStartInfo("perl") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = fixture.Root };

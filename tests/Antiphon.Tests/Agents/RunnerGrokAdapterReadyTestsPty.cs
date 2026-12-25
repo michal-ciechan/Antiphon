@@ -46,7 +46,7 @@ public class RunnerGrokAdapterReadyTestsPty
             }));
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         await adapter.StartAsync(new AgentLaunchSpec("fakegrok", AgentKind.Grok,
-            TestAppHostPath.Require("fakegrok", AppContext.BaseDirectory),
+            TestHelperOutput.AppHost("Antiphon.FakeGrok"),
             ["--session-id", sessionId.ToString("D"), "--cwd", cwd],
             new Dictionary<string, string>
             {
@@ -327,7 +327,7 @@ public class RunnerGrokAdapterReadyTestsPty
             {
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
                 await adapter.StartAsync(new AgentLaunchSpec("fakegrok", AgentKind.Grok,
-                TestAppHostPath.Require("fakegrok", AppContext.BaseDirectory),
+                TestHelperOutput.AppHost("Antiphon.FakeGrok"),
                 ["--session-id", sessionId.ToString("D"), "--cwd", cwd],
                 new Dictionary<string, string>
                 {

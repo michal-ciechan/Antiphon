@@ -8,6 +8,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,8 +88,7 @@ internal static class WorktreeRetirementCrashWorker
     {
         using var span = TestTrace.ChunkSpan("retirement worker load compiled model");
         // The generated model uses the probe's Npgsql element-mapping resolver.
-        ReflectionAssembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "channel-outbound-probe",
-            "Antiphon.ChannelOutbound.Probe.dll"));
+        ReflectionAssembly.LoadFrom(TestHelperOutput.PathOf("Antiphon.ChannelOutbound.Probe"));
         return ProbeModel.Load(ReflectionAssembly.LoadFrom(path));
     }
 

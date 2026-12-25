@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -44,7 +45,7 @@ public class C1022TypedInputTests
         ConPtyRedistributable.TryLocate(out _, out var why).ShouldBeTrue(why);
         NodeStdinProbe.NodeAvailable.ShouldBeTrue("required node.exe");
         NodeStdinProbe.RequireVtInputRuntime();
-        var fake = Path.Combine(AppContext.BaseDirectory, "fakeclaude", "fakeclaude.exe");
+        var fake = TestHelperOutput.PathOf("Antiphon.FakeClaude", "fakeclaude.exe");
         File.Exists(fake).ShouldBeTrue("required clipping fake");
         const string body = "L0000 é中😀\r\nL0001 whole body\r\nL0002 tail";
         foreach (var paste in new[] { false, true })

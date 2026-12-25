@@ -38,7 +38,7 @@ public sealed class ServerTestsCommandTests
                 RedirectStandardError = true,
             };
             start.Environment.Remove("ANTIPHON_CLI_CHECK");
-            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll"));
+            start.ArgumentList.Add(TestHelperOutput.PathOf("Antiphon.Scripts"));
             start.ArgumentList.Add("test-server");
             start.ArgumentList.Add("--help");
 
@@ -499,7 +499,7 @@ public sealed class ServerTestsCommandTests
                 executable = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
                     .Select(directory => Path.Combine(directory, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
                     .First(File.Exists);
-            var cli = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
+            var cli = TestHelperOutput.PathOf("Antiphon.Scripts");
             var windowsCancel = mode == "cancel" && OperatingSystem.IsWindows();
             var start = BuildSlotProcesses.StartInfo(
                 new BuildSlotChild(windowsCancel ? "pwsh.exe" : executable, [], Environment.CurrentDirectory, null, 0));

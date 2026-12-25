@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.ReleaseSelection;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using LibGit2Sharp;
 using Microsoft.CodeAnalysis;
@@ -27,7 +28,7 @@ internal sealed class ReleaseImpactTypeProofFixture : IDisposable
 
     private static readonly Signature Author = new("fixture", "fixture@antiphon.test", DateTimeOffset.UnixEpoch);
     private static readonly Lazy<MethodInfo> ReleaseGraphEntryPoint = new(() =>
-        System.Reflection.Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "derived-impact-index", "Antiphon.DerivedImpactIndex.dll"))
+        System.Reflection.Assembly.LoadFrom(TestHelperOutput.PathOf("Antiphon.DerivedImpactIndex"))
             .EntryPoint ?? throw new InvalidOperationException("The staged release graph driver has no entry point."));
     // CARD-2727: the pinned compiler inputs are the same for every case in the process, so they are
     // read and hashed once. The core reference is the net9.0 reference-pack System.Runtime (about
