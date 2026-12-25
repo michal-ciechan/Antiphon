@@ -156,8 +156,10 @@ public sealed partial class SessionRunnerRuntime
             if (clock is not null)
                 _submittedInput.ObserveEmpty(_screen?.GetScreenText() ?? "", _inputRevision,
                     clock.GetUtcNow(), known && _terminalInputWriters == 0);
+            // CARD-2745: an exited session takes no input and needs no proof; a snapshot poll of it never
+            // parses its released transcript again.
             var proof = _submittedInput.Read(_inputRevision, _acceptedStartedAt, _tailer?.NativeBindingIdentity,
-                _submittedInput.HasSubmittedCapture ? _tailer?.Snapshot() : null,
+                _submittedInput.HasSubmittedCapture && _status != "Exited" ? _tailer?.Snapshot() : null,
                 known && _terminalInputWriters == 0 && !_terminalComposerPending);
             return new(_sessionId, runtimeEpoch, _acceptedStartedAt, _lastSequence, _inputRevision,
                 state, _dialogObservation.Kind.ToString(), _dialogObservation.CanCancel, known, proof,
