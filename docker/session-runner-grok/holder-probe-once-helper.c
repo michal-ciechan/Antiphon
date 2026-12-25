@@ -72,14 +72,17 @@ static void *open_shared(void *path)
     return NULL;
 }
 
-static void *open_private(void *path)
+static char private_stack[65536];
+
+/* pthread_create shares the descriptor table. unshare(CLONE_FILES) is refused in this
+ * kernel, so the private holder is a thread cloned without CLONE_FILES. */
+static int open_private(void *path)
 {
     allow_compare();
-    if (unshare(CLONE_FILES) != 0) _exit(3);
     held = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     mark((int)syscall(SYS_gettid), 1);
     pause();
-    return NULL;
+    return 0;
 }
 
 static int spawn(int count, void *(*fn)(void *), void *arg)
@@ -120,8 +123,21 @@ int main(int argc, char **argv)
     allow_compare();
     int waiters = private_table ? PRIVATE_WAITERS : SHARED_WAITERS;
     if (spawn(waiters, linger, NULL) != 0) return 2;
-    if (spawn(1, private_table ? open_private : open_shared, file) != 0) return 2;
-    if (wait_for(waiters + 1) != waiters + 1 || held < 0 || sibling_tid < 0 || opener_tid < 0) return 2;
+    if (private_table) {
+        long created = clone(open_private, private_stack + sizeof private_stack,
+            CLONE_VM | CLONE_SIGHAND | CLONE_THREAD | CLONE_FS, file);
+        if (created < 0) {
+            fprintf(stderr, "clone errno=%d\n", errno);
+            return 2;
+        }
+    } else if (spawn(1, open_shared, file) != 0) {
+        return 2;
+    }
+    if (wait_for(waiters + 1) != waiters + 1 || held < 0 || sibling_tid < 0 || opener_tid < 0) {
+        fprintf(stderr, "setup started=%d held=%d sibling=%d opener=%d\n",
+            started, held, sibling_tid, opener_tid);
+        return 2;
+    }
     int shared = same_files((int)getpid(), sibling_tid);
     int own = same_files((int)getpid(), opener_tid);
     int opener_ok = private_table ? own == 1 : (own == 0 || own == -1);
