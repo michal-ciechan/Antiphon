@@ -1058,7 +1058,9 @@ public sealed class ChannelReplyDispatcher
     /// (<see cref="ApiErrorRecoveryService.IsResumePrompt"/>) whose newest earlier recovery row names
     /// a dead turn, and this prompt opened the very next turn; otherwise null. CARD-2694: a relaunch
     /// continue (<see cref="Settings.AgentSessionSettings.ResumeContinuePrompt"/>) links the same way
-    /// through the newest earlier restart boundary, the interrupted turn having no end of its own.
+    /// through the newest earlier restart boundary, the interrupted turn having no end of its own,
+    /// and may step over turns the relaunch's own notes opened (<see cref="ChannelPreamble.IsRelaunchNote"/>),
+    /// which the launch types first; any other turn in between breaks the link.
     /// The text check runs first, so an ordinary prompt costs no read.
     /// </summary>
     private async Task<TranscriptEntry?> FindResumedDeadPromptAsync(
@@ -1067,19 +1069,33 @@ public sealed class ChannelReplyDispatcher
         var settings = (_supervision?.Value ?? new Settings.SupervisionSettings()).ApiErrorRecovery;
         var sessionId = prompt.AgentSessionId;
         long? anchor;
+        var relaunch = false;
         if (ApiErrorRecoveryService.IsResumePrompt(prompt.Text, settings))
             anchor = await store.FindLatestApiErrorRecoveryStubAsync(sessionId, prompt.Sequence, ct);
         else if (ApiErrorRecoveryService.IsResumeText(prompt.Text,
                      (_sessions?.Value ?? new Settings.AgentSessionSettings()).ResumeContinuePrompt))
+        {
             anchor = await store.FindLatestRestartBoundaryAsync(sessionId, prompt.Sequence, ct);
+            relaunch = true;
+        }
         else
             return null;
         if (anchor is not long anchorSeq)
             return null;
         var dead = await store.FindOwningPromptAsync(sessionId, anchorSeq, ct);
-        if (dead?.Text is null
-            || await store.FindNextTurnOpeningPromptSeqAsync(sessionId, dead.Sequence, ct) != prompt.Sequence)
+        if (dead?.Text is null)
             return null;
+        for (var after = dead.Sequence; ;)
+        {
+            var next = await store.FindNextTurnOpeningPromptSeqAsync(sessionId, after, ct);
+            if (next == prompt.Sequence)
+                break;
+            if (!relaunch || next is not long seq || seq > prompt.Sequence
+                || !(await store.ListPromptPageAsync(sessionId, seq - 1, seq, ct))
+                    .Any(p => p.Sequence == seq && ChannelPreamble.IsRelaunchNote(p.Text)))
+                return null;
+            after = seq;
+        }
         _logger.LogInformation(
             "Prompt seq {PromptSeq} on session {SessionId} resumes the interrupted turn of prompt seq {DeadPromptSeq}; "
             + "it owns that turn's channel correlations",
