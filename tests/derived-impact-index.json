@@ -60744,6 +60744,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Messaging.Tests/TimeOutFirstRequestHandler.cs",
+      "classes": [
+        "SlackResilienceTests",
+        "TelegramResilienceTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
