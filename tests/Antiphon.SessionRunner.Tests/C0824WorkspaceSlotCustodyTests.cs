@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.AccessControl;
@@ -1253,9 +1254,9 @@ public sealed class C0824WorkspaceSlotCustodyTests
             unpublished = ScratchGit.CommitOnTreeOf(entry.Path, scratch.ShaA, "only copy", "c2744");
             File.AppendAllText(log, scratch.ShaA + " " + unpublished + " c2744 <c2744@localhost> 1700000000 +0000\tcommit\n");
         }
-        Directory.Delete(entry.Path, recursive: true);
+        ReadOnlyDirectory.Delete(entry.Path);
         if (shape == "no registration")
-            Directory.Delete(registration, recursive: true);
+            ReadOnlyDirectory.Delete(registration);
 
         var result = await pool.ReleaseQuarantineAsync(new(entry.DirId, "Pushed", "operator checked"), ct);
         var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
