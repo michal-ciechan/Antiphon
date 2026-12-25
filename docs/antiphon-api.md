@@ -552,6 +552,8 @@ curl -s -X POST http://localhost:17202/api/agents/{id}/attach-herdr \
 
 ```
 POST   /api/agent-tasks                      create (CreateAgentTaskRequest)
+POST   /api/agent-tasks/caller-notes/collect  {limit}: lease and return the token session's oldest held notes, remaining count (CARD-2719)
+POST   /api/agent-tasks/caller-notes/ack      {ids}: mark collected notes still pending and untyped as received (CARD-2719)
 GET    /api/agent-tasks/current-assignment   own assignment for a task credential sent as X-Antiphon-Task-Token. A recognized session credential returns state not-applicable, with null taskId and attempt. The route takes no task, session or runner selector and sends Cache-Control: no-store.
                                             200 { taskId, attempt, state } with state Dispatched, Working or Blocked. A valid credential without work returns null taskId and attempt with state unassigned. A settled task credential returns null taskId and attempt with state ended.
                                             Missing or unrecognized delegation credentials return 401 or 403. BYOA keys are denied.
