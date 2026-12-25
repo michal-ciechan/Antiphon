@@ -125,7 +125,7 @@ internal sealed class InMemoryApiErrorRecoveryStore : IApiErrorRecoveryStore
         return Task.FromResult<IReadOnlyList<ApiErrorParkRow>>(Recoveries.Snapshot()
             .Where(row => row.AgentSessionId == sessionId && row.StubSequence > floor)
             .OrderBy(row => row.StubSequence)
-            .Select(row => new ApiErrorParkRow(row.StubSequence, row.Classification, row.DetectedAt, row.AttemptCount)).ToList());
+            .Select(row => new ApiErrorParkRow(row.StubSequence, row.Classification, row.DetectedAt, row.AttemptCount, row.LastEnqueuedAt)).ToList());
     }
 
     public async Task<bool> HasOpenTaskAsync(Guid sessionId, CancellationToken ct) =>

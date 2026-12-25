@@ -96,7 +96,7 @@ public sealed class ApiErrorRecoveryStore(AppDbContext db) : IApiErrorRecoverySt
         return await db.ApiErrorRecoveries.AsNoTracking()
             .Where(r => r.AgentSessionId == sessionId && r.StubSequence > floor)
             .OrderBy(r => r.StubSequence)
-            .Select(r => new ApiErrorParkRow(r.StubSequence, r.Classification, r.DetectedAt, r.AttemptCount))
+            .Select(r => new ApiErrorParkRow(r.StubSequence, r.Classification, r.DetectedAt, r.AttemptCount, r.LastEnqueuedAt))
             .ToListAsync(ct);
     }
 

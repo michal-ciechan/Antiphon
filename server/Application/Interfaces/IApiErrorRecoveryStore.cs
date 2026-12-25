@@ -89,7 +89,7 @@ public sealed record ApiErrorLaterEntry(string Kind, string? Text, bool? IsApiEr
 public sealed record ApiErrorAgentModel(string? ModelId, AgentModelLevel ModelLevel);
 
 public sealed record ApiErrorParkRow(
-    long StubSequence, ApiErrorClassification Classification, DateTime DetectedAt, int AttemptCount);
+    long StubSequence, ApiErrorClassification Classification, DateTime DetectedAt, int AttemptCount, DateTime? LastEnqueuedAt);
 
 
 public interface IApiErrorRecoveryPromptReader
