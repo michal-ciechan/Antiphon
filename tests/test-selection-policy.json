@@ -558,6 +558,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.StandingSessions\\.Tests/.*$",
+      "sets": [
+        "server.standing-sessions"
+      ],
+      "full": false,
+      "id": "P-SERVER-STANDING-SESSIONS"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.OperatorCli\\.Tests/.*$",
       "sets": [
         "operator.cli",
@@ -5215,6 +5224,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.post-land-mutation",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ba selects the standing session tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.standing-sessions",
       "platforms": [
         "any"
       ],
