@@ -650,7 +650,8 @@ public class AgentTaskServiceIntegrationTests
                 NewRequest("do the remaining epics") with { AutoContinue = true },
                 ManualCaller(workspace.Path),
                 CancellationToken.None));
-        ex.Code.ShouldBe("auto_continue_needs_authority");
+        ex.Code.ShouldBe("auto_continue_not_available");
+        ex.Errors["AutoContinue"].Single().ShouldContain("Omit autoContinue");
     }
 
     [Test]
@@ -679,29 +680,24 @@ public class AgentTaskServiceIntegrationTests
     }
 
     [Test]
-    public async Task auto_continue_true_with_authority_is_stored_without_a_runtime_fire()
+    public async Task auto_continue_with_authority_is_refused_and_stores_nothing()
     {
         await using var db = CreateContext();
         var service = CreateService(db);
         using var workspace = new TempWorkspace();
 
-        var created = await service.CreateAsync(
-            NewRequest("do the remaining epics") with
-            {
-                Authority = "start the remaining epics one after another",
-                AutoContinue = true,
-                InternalDecisionPolicy = InternalDecisionFixtures.Sample(),
-            },
-            ManualCaller(workspace.Path),
-            CancellationToken.None);
-
-        var stored = await db.AgentTasks.SingleAsync(t => t.Id == created.Id);
-        stored.StandingAuthority.ShouldBe("start the remaining epics one after another");
-        stored.AutoContinueOnWait.ShouldBeTrue();
-        stored.AutoContinuedAt.ShouldBeNull();
-        stored.InternalDecisionPolicyJson.ShouldNotBeNull();
-        stored.InternalDecisionPolicyHash.ShouldNotBeNull();
-        stored.InternalDecisionAuditBaselineJson.ShouldBeNull();
+        var ex = await Should.ThrowAsync<ValidationException>(
+            () => service.CreateAsync(
+                NewRequest("do the remaining epics") with
+                {
+                    Authority = "start the remaining epics one after another",
+                    AutoContinue = true,
+                },
+                ManualCaller(workspace.Path),
+                CancellationToken.None));
+        ex.Code.ShouldBe("auto_continue_not_available");
+        ex.Errors["AutoContinue"].Single().ShouldContain("Omit autoContinue");
+        (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
     }
 
     [Test]

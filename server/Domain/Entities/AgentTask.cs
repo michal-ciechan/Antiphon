@@ -673,14 +673,15 @@ public class AgentTask
     public string? StandingAuthority { get; set; }
 
     /// <summary>
-    /// CARD-0294 S3's switch, stored with S1's migration so there is one schema change. Default
-    /// false. The fire-once auto-continue is a follow-on; this column is only copied at create.
+    /// CARD-0294 S3 column. Default false. CARD-0369 refuses <c>autoContinue</c> at create, so new
+    /// rows stay false. Historical rows may still be true. Nothing continues a task from this flag,
+    /// and <see cref="AutoContinuedAt"/> is not set by the server.
     /// </summary>
     public bool AutoContinueOnWait { get; set; }
 
     /// <summary>
-    /// CARD-0294 S3. When auto-continue last fired on this task. Null until then. Shown on a
-    /// later Block so the parent can see the once-only stamp was already used.
+    /// CARD-0294 S3. Reserved for a once-only fire. The server does not set it. A later Block
+    /// can still show a historical stamp.
     /// </summary>
     public DateTime? AutoContinuedAt { get; set; }
 

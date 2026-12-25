@@ -515,12 +515,12 @@ public sealed class AgentTaskService
                 $"Standing authority must be at most {BlockedNote.AuthorityMaxChars} characters (got {standingAuthority.Length}).");
         }
 
-        if (request.AutoContinue && standingAuthority is null)
+        if (request.AutoContinue)
         {
             throw new ValidationException(
                 nameof(request.AutoContinue),
-                "AutoContinue requires Authority — the flag names what to replay, and there is nothing to replay without it.",
-                "auto_continue_needs_authority");
+                "AutoContinue is not available. Omit autoContinue. When the task blocks on a question, use continue or reply.",
+                "auto_continue_not_available");
         }
 
         var parsedCommitOnSettle = CommitOnSettlePolicyResolver.ParseTaskValue(request.CommitOnSettle);
@@ -1699,7 +1699,7 @@ public sealed class AgentTaskService
             // whether the caller declared one. NextCheckAt stays null until dispatch.
             ExpectedDurationMinutes = expectedMinutes,
             StandingAuthority = standingAuthority,
-            AutoContinueOnWait = request.AutoContinue && standingAuthority is not null,
+            AutoContinueOnWait = false,
             CommitOnSettle = parsedCommitOnSettle ?? priorCommitOnSettle,
             // CARD-0544: a snapshot, never a default computed later. Other roles stay null.
             VerificationProfileVersion = verificationRound is null ? null : InterimVerificationPolicy.ProfileVersion,
