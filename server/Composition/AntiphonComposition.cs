@@ -1171,6 +1171,16 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IRepositoryGitMaintenanceStore, RepositoryGitMaintenanceStore>();
         builder.Services.AddScoped<RepositoryGitMaintenanceService>();
         builder.Services.AddScoped<RepositoryGitMaintenanceJob>();
+        // CARD-0271: the master CI sweep. An empty MasterCiSweep:Repository leaves it off.
+        builder.Services.AddOptions<MasterCiSweepSettings>().Bind(builder.Configuration.GetSection(MasterCiSweepSettings.SectionName));
+        builder.Services.AddSingleton<IMasterCiRunReader>(sp =>
+        {
+            var ci = sp.GetRequiredService<IOptions<MasterCiSweepSettings>>().Value;
+            return new GhMasterCiRunReader(ci.GhExecutable, ci.Repository, ci.WorkflowId, ci.TokenPath,
+                sp.GetRequiredService<ILogger<GhMasterCiRunReader>>());
+        });
+        builder.Services.AddSingleton<MasterCiSweep>();
+        builder.Services.AddScoped<MasterCiSweepJob>();
         builder.Services.AddScoped<IWorktreeResidueSweepStore, WorktreeResidueSweepStore>();
         builder.Services.AddScoped<WorktreeResidueSweepService>();
         builder.Services.AddScoped<IAbandonedLandingStore, AbandonedLandingStore>();
