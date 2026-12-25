@@ -1263,8 +1263,9 @@ public sealed class QualificationRestartTests
             var directory = Path.Combine(Root, "out-" + Guid.NewGuid().ToString("N"));
             List<string> args = ["--stopped-run-directory", run, "--old-sha", oldSha, "--new-sha", newSha, "--repo", Repo, "--impacted", impacted, "--output-directory", directory];
             if (carry != null) args.AddRange(["--carry", carry]);
-            var output = new StringWriter();
-            var error = new StringWriter();
+            // The planner prints with WriteLine; "\n" keeps its stdout comparable line by line on Windows too, as in EvidenceWorld.
+            using var output = new StringWriter(CultureInfo.InvariantCulture) { NewLine = "\n" };
+            using var error = new StringWriter(CultureInfo.InvariantCulture) { NewLine = "\n" };
             var code = QualificationRestart.Run(args, output, error);
             return new PlanResult(code, output.ToString(), error.ToString(), directory);
         }
