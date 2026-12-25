@@ -14532,9 +14532,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 971,
+      "classes": 972,
       "reason": "cap",
-      "owed": 946,
+      "owed": 947,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -14847,6 +14847,7 @@
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
         "DatabaseSeederTests",
+        "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
         "DbRateSamplerWiringTests",
         "DecisionCardNotifierTests",
@@ -15586,9 +15587,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 969,
+      "classes": 970,
       "reason": "cap",
-      "owed": 944,
+      "owed": 945,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15900,6 +15901,7 @@
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
         "DatabaseSeederTests",
+        "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
         "DbRateSamplerWiringTests",
         "DecisionCardNotifierTests",
@@ -17038,9 +17040,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 969,
+      "classes": 970,
       "reason": "cap",
-      "owed": 944,
+      "owed": 945,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -17352,6 +17354,7 @@
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
         "DatabaseSeederTests",
+        "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
         "DbRateSamplerWiringTests",
         "DecisionCardNotifierTests",
@@ -18045,9 +18048,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 970,
+      "classes": 971,
       "reason": "cap",
-      "owed": 945,
+      "owed": 946,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18359,6 +18362,7 @@
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
         "DatabaseSeederTests",
+        "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
         "DbRateSamplerWiringTests",
         "DecisionCardNotifierTests",
@@ -19008,9 +19012,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 969,
+      "classes": 970,
       "reason": "cap",
-      "owed": 944,
+      "owed": 945,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -19322,6 +19326,7 @@
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
         "DatabaseSeederTests",
+        "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
         "DbRateSamplerWiringTests",
         "DecisionCardNotifierTests",
@@ -20300,9 +20305,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 969,
+      "classes": 970,
       "reason": "cap",
-      "owed": 944,
+      "owed": 945,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20614,6 +20619,7 @@
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
         "DatabaseSeederTests",
+        "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
         "DbRateSamplerWiringTests",
         "DecisionCardNotifierTests",
@@ -30414,6 +30420,7 @@
         "AgentSessionLaunchFailureTests",
         "AgentTaskInputFallbackTests",
         "BlockedTaskParkDeliveryTests",
+        "DatabaseUnavailableResponseTests",
         "DelegateWatchDeliveryTests",
         "ExpectationHoldReleaseEndpointTests",
         "GitHubCodeHostTests",
@@ -53783,6 +53790,7 @@
       "classes": [
         "C1729LayeringGuardTests",
         "DatabaseReadResilienceTests",
+        "DatabaseUnavailableResponseTests",
         "Phase9LlmProviderStoreTests",
         "Phase9WorkflowTemplateStoreTests",
         "ProcessSpawnLimitTests",
@@ -56394,6 +56402,7 @@
       "path": "src/Antiphon.Resilience/DatabaseAttemptExecutor.cs",
       "classes": [
         "DatabaseReadResilienceTests",
+        "DatabaseUnavailableResponseTests",
         "Phase9LlmProviderStoreTests",
         "Phase9WorkflowTemplateStoreTests",
         "ResilienceCircuitTests"
@@ -56416,6 +56425,7 @@
       "path": "src/Antiphon.Resilience/ResilienceNames.cs",
       "classes": [
         "DatabaseReadResilienceTests",
+        "DatabaseUnavailableResponseTests",
         "HttpReadResilienceTests",
         "HttpResilienceRegistrationTests",
         "ResilienceBudgetTests",
@@ -56458,6 +56468,7 @@
       "path": "src/Antiphon.Resilience/ResilienceSettings.cs",
       "classes": [
         "DatabaseReadResilienceTests",
+        "DatabaseUnavailableResponseTests",
         "HttpReadResilienceTests",
         "HttpResilienceRegistrationTests",
         "Phase9LlmProviderStoreTests",
