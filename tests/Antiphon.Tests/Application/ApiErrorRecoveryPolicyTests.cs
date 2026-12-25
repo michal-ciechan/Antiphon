@@ -160,12 +160,13 @@ public sealed class ApiErrorRecoveryPolicyTests
     {
         await using var world = new World();
         world.SeedStub();
-        await world.SweepAsync();
-        await world.SweepHourlyAsync(hours: 25);
-        world.Recoveries.Snapshot().ShouldHaveSingleItem().ResolvedReason.ShouldBe(ApiErrorRecoveryReasons.TransientParked);
+        var start = world.Clock.GetUtcNow();
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(25));
+        world.Recoveries.Snapshot().ShouldContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
         var delivered = world.Deliveries.Count;
 
         // An operator prompt whose turn dies on the same passing error.
+        world.SeedOperatorPrompt("Carry on.");
         world.SeedStub();
         await world.SweepAsync();
         world.Clock.Advance(TimeSpan.FromMinutes(1));
@@ -174,6 +175,57 @@ public sealed class ApiErrorRecoveryPolicyTests
         world.Deliveries.Count.ShouldBe(delivered + 1);
         var fresh = world.Recoveries.Snapshot().Single(row => row.ResolvedAt == null);
         fresh.AttemptCount.ShouldBe(1);
+    }
+
+    // CARD-0373 S4 review D-1: only a run of passing deaths in which one of our own resumes has
+    // died counts towards the day. Each case below was given up on its first due resume.
+    [Test]
+    public async Task A_wall_resumed_after_a_day_is_not_given_up_on_its_first_passing_error()
+    {
+        await using var world = new World();
+        world.SeedStub(apiErrorClass: "rate_limit", status: 429, age: TimeSpan.FromHours(30),
+            text: "You've hit your weekly limit. Your limit will reset at 9am (UTC).");
+        world.Recoveries.Insert(new ApiErrorRecovery
+        {
+            Id = Guid.NewGuid(), AgentSessionId = world.SessionId, StubSequence = 1,
+            Classification = ApiErrorClassification.Wall, DetectedAt = world.Clock.GetUtcNow().UtcDateTime.AddHours(-30),
+            AttemptCount = 1, ResolvedAt = world.Clock.GetUtcNow().UtcDateTime, ResolvedReason = ApiErrorRecoveryReasons.Superseded,
+        });
+        world.SeedOperatorPrompt(new ApiErrorRecoverySettings().WallPrompt);
+        await AssertFirstResumeIsSentAsync(world);
+    }
+
+    [Test]
+    public async Task An_operator_prompt_days_after_a_sign_in_error_starts_at_zero()
+    {
+        await using var world = new World();
+        world.SeedStub(apiErrorClass: "authentication_failed", status: 401, text: "Login expired. Please run /login");
+        await world.SweepAsync();
+        world.Clock.Advance(TimeSpan.FromDays(2));
+
+        world.SeedOperatorPrompt("Signed in again; carry on.");
+        await AssertFirstResumeIsSentAsync(world);
+    }
+
+    [Test]
+    public async Task A_server_that_was_down_for_a_day_resumes_before_it_gives_up()
+    {
+        await using var world = new World();
+        world.SeedStub();
+        await world.SweepAsync();
+
+        world.Clock.Advance(TimeSpan.FromHours(25));
+        (await world.SweepAsync()).ShouldBe(1, "no resume has died yet, so the outage is not dead time");
+        world.Recoveries.Snapshot().ShouldNotContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
+    }
+
+    private static async Task AssertFirstResumeIsSentAsync(World world)
+    {
+        world.SeedStub();
+        await world.SweepAsync();
+        world.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await world.SweepAsync()).ShouldBe(1, "the first passing error after the prompt gets its resume");
+        world.Recoveries.Snapshot().ShouldNotContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
     }
 
     private sealed record Delivery(Guid SessionId, string Prompt, MessageSendMode Mode, QueuedMessageOrigin Origin);
@@ -215,6 +267,7 @@ public sealed class ApiErrorRecoveryPolicyTests
         public List<Delivery> Deliveries { get; } = [];
 
         private long _sequence;
+        private readonly List<ApiErrorPromptRow> _prompts = [];
 
         public void SeedStub(bool isApiError = true, TimeSpan age = default, string apiErrorClass = "server_error",
             int? status = 529, string text = "API Error: 529 Overloaded.")
@@ -267,13 +320,21 @@ public sealed class ApiErrorRecoveryPolicyTests
 
         public Task CatchUpTranscriptAsync(Guid sessionId, CancellationToken ct) => Task.CompletedTask;
 
+        /// <summary>A delivered resume lands in the transcript as a prompt, the way production records it.</summary>
         public Task EnqueueAsync(Guid sessionId, string prompt, MessageSendMode mode, QueuedMessageOrigin origin, CancellationToken ct)
         {
             Deliveries.Add(new Delivery(sessionId, prompt, mode, origin));
+            _prompts.Add(new ApiErrorPromptRow(++_sequence, prompt));
             return Task.CompletedTask;
         }
 
-        public Task<bool> HasTurnPromptAfterAsync(Guid sessionId, long sequence, CancellationToken ct) => Task.FromResult(false);
+        public void SeedOperatorPrompt(string text) => _prompts.Add(new ApiErrorPromptRow(++_sequence, text));
+
+        public Task<bool> HasTurnPromptAfterAsync(Guid sessionId, long sequence, CancellationToken ct) =>
+            Task.FromResult(_prompts.Any(prompt => prompt.Sequence > sequence));
+
+        public Task<IReadOnlyList<ApiErrorPromptRow>> LoadTurnPromptsAfterAsync(Guid sessionId, long afterSequence, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ApiErrorPromptRow>>(_prompts.Where(prompt => prompt.Sequence > afterSequence).ToList());
 
         public ValueTask DisposeAsync() => _provider.DisposeAsync();
     }
