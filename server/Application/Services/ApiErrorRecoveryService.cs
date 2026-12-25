@@ -324,6 +324,24 @@ public sealed class ApiErrorRecoveryService
             return false;
         }
 
+        if (recovery.Classification is ApiErrorClassification.Transient or ApiErrorClassification.Unknown
+            && ApiErrorRetrySchedule.TransientDeadSince(await store.LoadParkRowsAsync(recovery.AgentSessionId, ct), UtcNow()) is { } deadSince
+            && ApiErrorRetrySchedule.TransientIsParked(deadSince, UtcNow()))
+        {
+            Resolve(recovery, UtcNow(), ApiErrorRecoveryReasons.TransientParked);
+            await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
+            await RecordSessionIncidentAsync(
+                services, store, recovery.AgentSessionId, AlertSeverity.Critical,
+                $"Session {recovery.AgentSessionId} has had no healthy turn for "
+                + $"{(int)ApiErrorRetrySchedule.TransientParkAfter.TotalHours}h: its turns kept dying on {recovery.Classification} "
+                + $"API errors ({recovery.ApiErrorClass ?? "no error class"}), never more than "
+                + $"{(int)ApiErrorRetrySchedule.TransientRunGap.TotalHours}h apart, and its automatic resumes died too. "
+                + "Automatic resumes have stopped; the next prompt whose turn dies starts a new "
+                + $"{(int)ApiErrorRetrySchedule.TransientParkAfter.TotalHours}h count.",
+                ApiErrorRecoveryReasons.TransientParked, ct);
+            return false;
+        }
+
         var prompt = recovery.Classification == ApiErrorClassification.Wall
             ? _settings.WallPrompt
             : _settings.TransientPrompt;

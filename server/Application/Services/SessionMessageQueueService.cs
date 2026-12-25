@@ -1532,14 +1532,6 @@ public sealed partial class SessionMessageQueueService
     }
 
     /// <summary>
-    /// CARD-0354: after boot successfully arms remote-control (or finds the bridge already live),
-    /// drop leftover queued <c>/remote-control</c> rows. Health-watch enqueues that body WhenIdle
-    /// as Ui origin; a kill/restart leaves the row on the persistent session, and delivering it
-    /// again after the preamble already armed opens the CARD-0292 management menu. The body also
-    /// writes no UserPrompt, so CARD-0055 used to <c>NoTranscriptRecord</c>-kill the always-on
-    /// agent — the ClaudeBot-Antiphon restart loop.
-    /// </summary>
-    /// <summary>
     /// CARD-2694: cancels the relaunch continues still pending and untyped on the session and returns
     /// the oldest one's interrupted prompt, which the new launch's continue takes over.
     /// </summary>
@@ -1571,6 +1563,14 @@ public sealed partial class SessionMessageQueueService
         }
     }
 
+    /// <summary>
+    /// CARD-0354: after boot successfully arms remote-control (or finds the bridge already live),
+    /// drop leftover queued <c>/remote-control</c> rows. Health-watch enqueues that body WhenIdle
+    /// as Ui origin; a kill/restart leaves the row on the persistent session, and delivering it
+    /// again after the preamble already armed opens the CARD-0292 management menu. The body also
+    /// writes no UserPrompt, so CARD-0055 used to <c>NoTranscriptRecord</c>-kill the always-on
+    /// agent — the ClaudeBot-Antiphon restart loop.
+    /// </summary>
     public async Task<int> CancelPendingRemoteControlAsync(Guid sessionId, CancellationToken ct)
     {
         var sem = GetLock(sessionId);
