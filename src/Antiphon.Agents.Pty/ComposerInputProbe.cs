@@ -93,11 +93,23 @@ public static class ComposerInputProbe
     public const string KillLine = "\x15";
 
     /// <summary>
-    /// A token that cannot be mistaken for anything else the TUI acts on: letters and digits only,
-    /// so it never begins with <c>/</c> (a slash command), <c>!</c> (bash) or <c>#</c> (memory), and
-    /// session-derived so a screen collision is negligible and a log line is attributable.
+    /// Sixteen lowercase letters no agent CLI binds as a single dialog key (CARD-2735). An unknown
+    /// dialog standing when the token is typed takes each character as a keystroke, so the token
+    /// holds no digit (numbered options, the 0-3 feedback survey), no j/k (Select navigation), no
+    /// y/n (confirm prompts, Grok trust), no a (Codex approve-for-session), and none of h, l, i, q, x
+    /// (vim neighbours of j/k; install, quit and stop keys of TUI lists).
     /// </summary>
-    public static string TokenFor(Guid sessionId) => "zz" + sessionId.ToString("N")[..8];
+    private const string TokenLetters = "bcdefgmoprstuvwz";
+
+    /// <summary>
+    /// A token that cannot be mistaken for anything else the TUI acts on: lowercase letters only,
+    /// so it never begins with <c>/</c> (a slash command), <c>!</c> (bash) or <c>#</c> (memory), and
+    /// none a dialog takes as a choice (<see cref="TokenLetters"/>). Session-derived — the first
+    /// eight hex digits of the id, each mapped to one letter — so a screen collision is negligible
+    /// and a log line is attributable.
+    /// </summary>
+    public static string TokenFor(Guid sessionId) =>
+        "zz" + string.Concat(sessionId.ToString("N")[..8].Select(c => TokenLetters[Convert.ToInt32(c.ToString(), 16)]));
 
     /// <param name="token">The probe token — see <see cref="TokenFor"/>.</param>
     /// <param name="snapshotScreen">Returns the current rendered screen.</param>
