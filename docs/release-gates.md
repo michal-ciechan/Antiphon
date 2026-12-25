@@ -438,12 +438,17 @@ The first complete companion is 63 executed and passed. A receipt on an older or
 skipped platform row or a missing roster entry has no credit. Rosters, oracles and costs:
 [the CARD-2368 plan](superpowers/plans/2026-12-08-card-2368-checkpoint-output-layout-plan.md#native-linux-rc-companion-and-rollout).
 
-The three Linux-native SessionRunner classes `UnixPtyArgvAdmissionTests` (15 cases,
-CARD-0863), `AgentPinPublicationTests` (6) and `AgentPinWorkspaceStoreTests` (3,
-both CARD-0262) have Windows-only RC exclusions. All 24 cases remain required on
-Linux; their Linux checkpoint manifests and separate Windows native obligations
-are unchanged. `ReleaseGatePlatformTests.LinuxSessionRunnerAdmission` checks the
-source roster, both platform censuses and launch plans, and frozen Windows authority.
+The three Linux-native SessionRunner classes `UnixPtyArgvAdmissionTests`
+(CARD-0863), `AgentPinPublicationTests` and `AgentPinWorkspaceStoreTests`
+(both CARD-0262) have Windows-only RC exclusions of the whole class. Every
+`[Test]` in those classes remains required on Linux. The named cases,
+including the CARD-2729 pin and credential lock methods, are a floor:
+admission cannot drop one, and a later `[Test]` in the same class is a
+further obligation. The witness does not pin a case total (CARD-2730).
+Their Linux checkpoint manifests and separate Windows native obligations
+are unchanged. `ReleaseGatePlatformTests.LinuxSessionRunnerAdmission` checks
+the source roster, both platform censuses and launch plans, and frozen
+Windows authority.
 A runtime skip alone leaves required coverage incomplete, so this admission belongs
 in the profile policy. These exclusions are dispositions, not execution receipts.
 
