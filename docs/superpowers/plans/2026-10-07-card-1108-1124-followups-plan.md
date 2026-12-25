@@ -487,7 +487,7 @@ time with the checkpoint importer (`import --plan`, tool built through `scripts/
 | CP-17 | S4 | CP-16 | park-s4 | `/*/*/(BlockedTaskParkReleaseTests*)\|(BlockedTaskSyncRecoveryTests*)\|(BlockedTaskParkResumeTests*)\|(BlockedTaskParkDeliveryTests*)/*` | R-3 | exact 14 results (3 + 2 + 4 + 5), 0 failed/skipped | 14 | 7 | true |
 | CP-18 | S4 | CP-16 | publication-s4 | `/*/*/(TaskParkPublicationTests*)\|(TaskParkRunnerIdentityTests*)\|(BlockedTaskParkProjectionTests*)/*` | V-13, R-4, R-5 | exact 7 results, 0 failed/skipped | 7 | 2 | true |
 | CP-19 | S4 | CP-16 | lifetime-s4 | `/*/*/(DispatcherSweepLifetimeTests*)\|(DispatcherSweepLifetimeRegistrationTests*)/*` | R-6 | exact 7 results, 0 failed/skipped | 7 | 3 | true |
-| CP-20 | S5 | `tests/Antiphon.Tests -> bin-c1108f-cp20/` | sampler-s5 | `/*/*/SeatOccupancySamplerTests/C1138_*` | V-9 | exact 1 result, 0 failed/skipped | 1 | 4 | true |
+| CP-20 | S5 | `tests/Antiphon.Tests -> bin-c1108f-cp20/` | sampler-s5 | `/*/*/SeatOccupancySamplerPostgresTests/C1138_*` | V-9 | exact 1 result, 0 failed/skipped | 1 | 4 | true |
 | CP-21 | S5 | CP-20 | join-s5 | `/*/*/SeatDesktopJoinTests/C1138_*` | V-10 | exact 1 result, 0 failed/skipped | 1 | 2 | true |
 | CP-22 | S5 | CP-20 | seat-family-s5 | `/*/*/(SeatDesktopJoinTests*)\|(SeatOccupancySamplerTests*)\|(SeatOccupancySamplerPostgresTests*)\|(SeatOccupancyAttentionTests*)\|(SeatOccupancyProjectionTests*)\|(RunnerSlotRulesTests*)/*` | R-8 | exact 43 results (5 + 11 + 10 + 15 + 2), 0 failed/skipped | 43 | 8 | true |
 | CP-23 | S5 | CP-20 | slots-s5 | `/*/*/RunnerSlotEndpointTests/*` | R-7 | exact 10 results, 0 failed/skipped | 10 | 5 | true |

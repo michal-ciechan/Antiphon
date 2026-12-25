@@ -544,6 +544,9 @@
     ],
     "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj": [
       "server"
+    ],
+    "tests/Antiphon.Server.RunnerCapacity.Tests/Antiphon.Server.RunnerCapacity.Tests.csproj": [
+      "server"
     ]
   },
   "batches": [
@@ -609,6 +612,7 @@
     "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
     "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
     "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj",
+    "tests/Antiphon.Server.RunnerCapacity.Tests/Antiphon.Server.RunnerCapacity.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj",

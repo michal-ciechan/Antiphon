@@ -211,7 +211,7 @@ public sealed class BlockedTaskSyncRecoveryTests
             var original = await HistoryAsync(w);
             var clock = new FakeTimeProvider(new DateTimeOffset(park.SyncNextAttemptAt.Value));
             var bus = new SyncEvents(w.Fixture.Db);
-            var observedGit = new TaskParkPublicationTests.ParkGit(w.Leases);
+            var observedGit = new ParkGit(w.Leases);
             var endpointChanged = false;
             if (scenario == "endpoint-race")
             {
@@ -426,10 +426,10 @@ public sealed class BlockedTaskSyncRecoveryTests
 
     private static async Task<int> RecoverAsync(TaskParkPublicationTests.PublicationWorld w, FakeTimeProvider clock,
         SyncEvents bus, Func<string, CancellationToken, Task>? boundary = null,
-        TaskParkPublicationTests.ParkGit? git = null)
+        ParkGit? git = null)
     {
         await using var db = w.Fixture.Db();
-        git ??= new TaskParkPublicationTests.ParkGit(w.Leases);
+        git ??= new ParkGit(w.Leases);
         var workspace = new RemoteWorkspaceService(w.Directory, w.Git, NullLogger<RemoteWorkspaceService>.Instance,
             git, w.Leases, w.Reservations) { Clock = clock };
         var service = new BlockedTaskSyncRecoveryService(

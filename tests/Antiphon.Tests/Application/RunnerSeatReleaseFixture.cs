@@ -215,9 +215,9 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                     services.TryAddScoped<IBlockedTaskParkingStore, BlockedTaskParkingStore>();
                     services.TryAddScoped<ICurrentTaskWorkspaceReader, TaskWorkspaceContextResolver>();
                     services.AddScoped<BlockedTaskParkingService>();
-                    services.AddSingleton<ITaskProgressGit>(_ => new TaskParkPublicationTests.ParkGit { Clock = clock });
+                    services.AddSingleton<ITaskProgressGit>(_ => new ParkGit { Clock = clock });
                     services.AddSingleton<IRepositoryMutationLease>(sp => new RepositoryMutationLease(
-                        (TaskParkPublicationTests.ParkGit)sp.GetRequiredService<ITaskProgressGit>()));
+                        (ParkGit)sp.GetRequiredService<ITaskProgressGit>()));
                     if (reservationGate is null)
                         services.AddSingleton<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
                     else
@@ -275,7 +275,7 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                         services.AddScoped(sp => new RemoteWorkspaceService(directory,
                             sp.GetRequiredService<ITaskProgressGit>() as ILandingGit ?? throw new InvalidOperationException(),
                             sp.GetRequiredService<ILogger<RemoteWorkspaceService>>(),
-                            new TaskParkPublicationTests.ParkGit(sp.GetRequiredService<IRepositoryMutationLease>()) { Clock = clock },
+                            new ParkGit(sp.GetRequiredService<IRepositoryMutationLease>()) { Clock = clock },
                             sp.GetRequiredService<IRepositoryMutationLease>(), sp.GetRequiredService<IWorkspaceReservationJournal>(),
                             mirrorPublisher: new SeatMirrorPublisher(),
                             workspaceContexts: sp.GetRequiredService<TaskWorkspaceContextResolver>())

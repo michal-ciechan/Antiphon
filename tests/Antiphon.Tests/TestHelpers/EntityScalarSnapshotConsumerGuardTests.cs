@@ -25,7 +25,7 @@ public sealed class EntityScalarSnapshotConsumerGuardTests
     [
         // The delivery comparison moved onto the reservation fake. Keep enforcing the
         // serializer allow-list for the remaining PostgreSQL seat tests.
-        ("tests/Antiphon.Tests/Application/TerminalRunnerSeatReleaseTests.cs", 0),
+        ("tests/Antiphon.Server.RunnerCapacity.Tests/Application/TerminalRunnerSeatReleaseTests.cs", 0),
         ("tests/Antiphon.Tests/Application/ReviewEvidenceRecoveryTests.cs", 6),
         ("tests/Antiphon.Tests/Application/CardFilePrivacySyncAcceptanceTests.cs", 4),
         // CARD-1158: one receipts comparison of the episode list. No Allowed token.
@@ -36,7 +36,7 @@ public sealed class EntityScalarSnapshotConsumerGuardTests
     private static readonly (string File, string Token)[] Allowed =
     [
         // Phone-home Error frame payload: an anonymous literal, not an entity.
-        ("tests/Antiphon.Tests/Application/TerminalRunnerSeatReleaseTests.cs",
+        ("tests/Antiphon.Server.RunnerCapacity.Tests/Application/TerminalRunnerSeatReleaseTests.cs",
             "JsonSerializer.SerializeToElement(new { code = \"unsupported_operation\" })"),
         // ReviewRecoveryWorld.RowsAsync is List<StageOutcome>; StageOutcome has no navigation
         // (pinned by Allow_list_premises_hold), so no entity graph is walked. Predates CARD-1137.

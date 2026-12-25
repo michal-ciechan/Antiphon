@@ -71,7 +71,8 @@
       "server-projects",
       "server-remotecontrol",
       "server-herdr",
-      "server-attention"
+      "server-attention",
+      "server-runner-capacity"
     ]
   },
   "trace": [

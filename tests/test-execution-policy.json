@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "91274f63529a71932ec5ae4300c4a6c8a54d33765cb1ae6ed65bf823925667a0",
+  "policyHash": "a20e863561b12a710e319c89751a212df89ae4d0d9b18546ddc310b9a986e682",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -67,7 +67,8 @@
     "server-projects",
     "server-remotecontrol",
     "server-herdr",
-    "server-attention"
+    "server-attention",
+    "server-runner-capacity"
   ],
   "profiles": {
     "nightly": {
@@ -137,7 +138,8 @@
         "server-projects",
         "server-remotecontrol",
         "server-herdr",
-        "server-attention"
+        "server-attention",
+        "server-runner-capacity"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -212,7 +214,8 @@
         "server-projects",
         "server-remotecontrol",
         "server-herdr",
-        "server-attention"
+        "server-attention",
+        "server-runner-capacity"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2325,7 +2328,8 @@
     "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj",
     "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
     "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
-    "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj"
+    "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj",
+    "tests/Antiphon.Server.RunnerCapacity.Tests/Antiphon.Server.RunnerCapacity.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2838,6 +2842,13 @@
       "name": "Antiphon.Server.Attention.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Attention.Tests",
+      "mode": "unattended"
+    },
+    "server-runner-capacity": {
+      "project": "tests/Antiphon.Server.RunnerCapacity.Tests/Antiphon.Server.RunnerCapacity.Tests.csproj",
+      "name": "Antiphon.Server.RunnerCapacity.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.RunnerCapacity.Tests",
       "mode": "unattended"
     }
   },
@@ -3386,10 +3397,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj",
       "reason": "Smaller builds step 5ap gives the attention feed tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.RunnerCapacity.Tests/Antiphon.Server.RunnerCapacity.Tests.csproj",
+      "reason": "Smaller builds step 5aq gives the runner slot and capacity tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "1ffd7525abed3650ffc46b2ecab8560201f29e75526b00bf34f405a39fb6f7db",
+    "hash": "687bbd4541b8c442e201e6ad2aaa98139a0d631863b881615ca223c627e1edc0",
     "path": "tests/test-selection-policy.json"
   }
 }

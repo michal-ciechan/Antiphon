@@ -495,6 +495,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.RunnerCapacity\\.Tests/.*$",
+      "sets": [
+        "server.runner-capacity"
+      ],
+      "full": false,
+      "id": "P-SERVER-RUNNER-CAPACITY"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup",
@@ -4942,6 +4951,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.RunnerCapacity.Tests/Antiphon.Server.RunnerCapacity.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5aq selects the runner slot and capacity tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.runner-capacity",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5618,7 +5655,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "1ffd7525abed3650ffc46b2ecab8560201f29e75526b00bf34f405a39fb6f7db",
+  "catalogHash": "687bbd4541b8c442e201e6ad2aaa98139a0d631863b881615ca223c627e1edc0",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",
