@@ -59,6 +59,9 @@ Not changed: the global `testTimeout`, the 1 s default, shared build files, and 
 
 Risk: in the same file on loaded server2, `C2110 S3 adds a Prompt step…` took 18.4 s and
 `C2109_S2_compares_the_local_draft…` took 14.1 s. Both are close to 20 s.
+In the full suite at `20098db1a8` (load about 37), `review/queue/queueSections.test.tsx`
+GH281_a_hidden_section_stays_hidden… timed out at 22.9 s. Alone at load 35 it passed twice, in 10.4 and 10.9 s. It mounts
+the page twice and never changes the list query, so the summary fix cannot reach it. It is left for its own task.
 
 ## Exemption
 
