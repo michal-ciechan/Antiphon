@@ -4636,12 +4636,12 @@
       "owed": 139,
       "first": [
         "AgentTaskMidTurnRefineTests",
+        "AgentTaskReplyIntegrationTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "AgentChannelServiceIntegrationTests",
         "AgentSupervisionTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskPoolTests",
-        "AgentTaskReplyIntegrationTests",
         "AgentTaskStandingAgentDispatchTests"
       ],
       "owedClasses": [
@@ -4792,12 +4792,12 @@
       "reason": "cap",
       "owed": 142,
       "first": [
+        "AgentTaskReplyIntegrationTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "AgentChannelServiceIntegrationTests",
         "AgentSupervisionTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskPoolTests",
-        "AgentTaskReplyIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
         "CardReviewServiceIntegrationTests"
       ],
@@ -13939,14 +13939,14 @@
       "reason": "cap",
       "owed": 154,
       "first": [
+        "DelegateCheckProbeTests",
         "GhostSeatReleaseTests",
         "ReviewLoopTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingSessionQueueSwitchTests",
-        "TaskSupervisionVisibilityTests",
-        "AgentTaskCheckInterpreterTests"
+        "TaskSupervisionVisibilityTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -13969,7 +13969,6 @@
         "AgentTaskReplyIntegrationTests",
         "AgentTaskSettlementRaceTests",
         "AgentTaskStallEscalationTests",
-        "ApiErrorRecoveryPolicyTests",
         "ApiErrorRecoveryStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
@@ -13992,6 +13991,7 @@
         "ClaudeRealCliStubProxyCanaryTests",
         "CodexCliObservationGapTests",
         "DataRetentionPolicyTests",
+        "DelegateCheckProbeTests",
         "DelegationCostBackfillTests",
         "DelegationSequencingE2ETests",
         "DiagnosticsBundleServiceTests",
@@ -48609,6 +48609,7 @@
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandReceiptTests",
         "AgentTaskPoolTests",
+        "ApiErrorRecoveryPolicyTests",
         "ApiErrorRecoveryServiceTests",
         "AttentionServiceTests",
         "ChannelBridgeTests",
@@ -48618,7 +48619,6 @@
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DataRetentionServiceTests",
-        "DelegateCheckProbeTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "Phase9ExpectationSnapshotStoreTests",
         "PostLandMutationDeliveryTests",
@@ -64213,6 +64213,15 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/AgentTaskReplyCyberPolicyLoopTests.cs",
+      "classes": [
+        "ChannelOutboundRecoveryTests",
+        "ChannelOutboundUnifiedPathTests",
+        "ChannelOutboundUnifiedTransportTests",
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C0373GiveUp.cs",
       "classes": [
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundUnifiedPathTests",
