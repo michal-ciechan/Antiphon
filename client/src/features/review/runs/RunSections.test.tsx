@@ -239,11 +239,7 @@ describe('GH344 ignored PRs', () => {
     const runs = useReviewRuns({ active: true }).data
     const view = useSectionView()
     if (!me || !runs) return null
-    return (
-      <div data-testid="review-run-sections">
-        <RunSectionsView builtIn={sectionRuns(runs.items, { login: me.login, teams: me.teams ?? [] })} view={view} login={me.login} />
-      </div>
-    )
+    return <RunSectionsView builtIn={sectionRuns(runs.items, { login: me.login, teams: me.teams ?? [] })} view={view} login={me.login} />
   }
 
   // The sections alone: the whole page took 7.7 s alone and 19.2 s in a full run. The page shows the same sections (GH226 above).
