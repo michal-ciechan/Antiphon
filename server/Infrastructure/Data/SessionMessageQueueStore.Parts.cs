@@ -78,6 +78,27 @@ public sealed partial class SessionMessageQueueStore
                 m.LastWithholdReason))
             .ToListAsync(ct);
 
+    public Task<List<SessionQueuedMessage>> ListCollectableNotesAsync(
+        Guid sessionId, DateTime now, int limit, CancellationToken ct) =>
+        db.SessionQueuedMessages
+            .Where(m => m.AgentSessionId == sessionId
+                && m.Status == QueuedMessageStatus.Pending
+                && m.DeliveryAttempts == 0
+                && m.LastDeliveryStartedAt == null
+                && (m.HoldUntil == null || m.HoldUntil <= now)
+                && (m.Origin == QueuedMessageOrigin.Delegation || m.Origin == QueuedMessageOrigin.Check
+                    || m.Origin == QueuedMessageOrigin.System || m.Origin == QueuedMessageOrigin.Scheduled)
+                && m.MaintenanceKind == RemoteControlMaintenanceKind.None
+                && m.RuntimeActionKey == null && m.RulesRefreshKey == null && m.PinRefreshKey == null
+                && m.ExecutionTaskId == null && m.SpecialistInputPolicyJson == null)
+            .OrderBy(m => m.Sequence)
+            .Take(limit)
+            .ToListAsync(ct);
+
+    public Task RecordCollectedReportReceiptsAsync(
+        IReadOnlyList<SessionQueuedMessage> messages, DateTime now, CancellationToken ct) =>
+        CompletionNoteStamp.RecordCollectedAsync(db, messages, now, ct);
+
     public async Task<ResumeObligationRow?> FindUnresolvedResumeAsync(Guid sessionId, string key, CancellationToken ct)
     {
         var row = await UnresolvedResume()

@@ -50,6 +50,18 @@ public partial interface ISessionMessageQueueStore
     Task<List<PendingNoteDto>> ListPendingNotePageAsync(
         Guid sessionId, long since, int limit, string? reason, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-2719: the session's oldest never-typed, unheld notes that Antiphon wrote (delegation,
+    /// check, system, scheduled), tracked so the caller can lease them. Runtime-owned rows are excluded.
+    /// </summary>
+    Task<List<SessionQueuedMessage>> ListCollectableNotesAsync(Guid sessionId, DateTime now, int limit, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2719: a collected completion note whose body is the parent's settled report stamps the
+    /// same parent-read receipt an authenticated status read does.
+    /// </summary>
+    Task RecordCollectedReportReceiptsAsync(IReadOnlyList<SessionQueuedMessage> messages, DateTime now, CancellationToken ct);
+
     Task<ResumeObligationRow?> FindUnresolvedResumeAsync(Guid sessionId, string key, CancellationToken ct);
 
     Task<bool> HasUnresolvedResumeAsync(Guid sessionId, string key, CancellationToken ct);

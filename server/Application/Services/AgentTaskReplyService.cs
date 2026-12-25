@@ -3088,6 +3088,11 @@ public sealed partial class AgentTaskReplyService
 
         await using var factsScope = _scopeFactory.CreateAsyncScope();
         var factsDb = factsScope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
+        // CARD-2719 item 3: a refinement still queued to the delegate at settlement was never read.
+        if (task.AgentSessionId is Guid delegateSession
+            && DelegationReportFormatter.UnreadRefinementWarning(
+                await factsDb.ListUnreadRefinementTimesAsync(task.Id, delegateSession, ct)) is { } unread)
+            warning = string.IsNullOrWhiteSpace(warning) ? unread : unread + "\n\n" + warning.Trim();
         var sessionLiveness = task.Status is AgentTaskStatus.Failed or AgentTaskStatus.Blocked
             && task.AgentSessionId is Guid sessionId
             ? await SessionLivenessAsync(factsDb, sessionId, ct)

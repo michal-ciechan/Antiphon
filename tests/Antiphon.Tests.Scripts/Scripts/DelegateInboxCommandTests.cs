@@ -66,7 +66,7 @@ public sealed class DelegateInboxCommandTests
         text.IndexOf("report one", StringComparison.Ordinal).ShouldBeLessThan(text.IndexOf("[check 50a2affe] working", StringComparison.Ordinal));
         text.ShouldContain("=== note 1 of 2: seq 41, Delegation, queued 2026-12-24T11:22:52Z ===\n[task 276926c0 done] plan\n\nreport one\n");
         text.ShouldContain("=== end of held notes ===");
-        text.ShouldContain("Marked 1 note(s) received. 1 had already been typed into your terminal meanwhile and was left as it was.");
+        text.ShouldContain("Marked 1 note(s) received. 1 had already been typed into your terminal or canceled meanwhile and was left as it was.");
         text.ShouldContain("3 more pending: run scripts/antiphon delegate inbox again.");
         text.IndexOf("=== end of held notes ===", StringComparison.Ordinal)
             .ShouldBeLessThan(text.IndexOf("Marked 1", StringComparison.Ordinal));

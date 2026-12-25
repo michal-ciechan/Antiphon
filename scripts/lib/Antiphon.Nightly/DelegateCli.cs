@@ -19,6 +19,8 @@
 //   status   <task>
 //   watch    <task> [<task> ...] [--ids-file p] [--state-file p] [--until all-terminal|any-terminal|never]
 //            [--timeout-minutes N] [--heartbeat-minutes N] [--json]
+//   inbox    [--limit N]   this session's own held notes (CARD-2719), oldest first, nothing typed: printed, then marked received.
+//            create says when notes to your session are withheld (an adopted session); collect its report here, or with watch/status.
 //   land     <task> [--expected-source-sha sha] [--review-evidence-id guid] [--verify filter]
 //            [--from-task id | --recover-reviewed-source] [--ignore-known-broken-target]
 //   reply    <task> <answer> | --message-file p
@@ -114,7 +116,7 @@ namespace Antiphon.Nightly
     public sealed class DelegateCliOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "delegate <create|status|watch|land|reply|continue|refine|finding|flag|reroute|list-areas|worktree-health|cleanup-verification>"
+        public const string Usage = "delegate <create|status|watch|inbox|land|reply|continue|refine|finding|flag|reroute|list-areas|worktree-health|cleanup-verification>"
             + " [<task>] [<message>] [flags: scripts/lib/Antiphon.Nightly/DelegateCli.cs lists them per verb]";
 
         public const string WatchUsage = "delegate watch [<id> ...] [--ids-file <path>] [--state-file <path>]"
@@ -123,7 +125,8 @@ namespace Antiphon.Nightly
         /// <summary>The verbs, in their listed spelling.</summary>
         public static readonly IReadOnlyList<string> Verbs = new[]
         {
-            "create", "status", "watch", "land", "reply", "continue", "refine", "finding", "flag", "reroute", "list-areas", "worktree-health", "cleanup-verification",
+            "create", "status", "watch", "inbox", "land", "reply", "continue", "refine", "finding", "flag", "reroute", "list-areas", "worktree-health",
+            "cleanup-verification",
         };
 
         /// <summary>The roles --role takes (the server's AgentRole names a delegate may send).</summary>
@@ -167,7 +170,7 @@ namespace Antiphon.Nightly
             "--ceiling-minutes", "--ceiling-reason", "--complexity", "--env-override", "--authority", "--authority-file", "--stage", "--message",
             "--message-file", "--ceiling-action", "--episode-id", "--extend-minutes", "--verify", "--expected-source-sha", "--review-evidence-id",
             "--from-task", "--reviewed-source-sha", "--reviewed-source-clean", "--found", "--verdict", "--note", "--areas-dir",
-            "--ids-file", "--state-file", "--until", "--timeout-minutes", "--heartbeat-minutes",
+            "--ids-file", "--state-file", "--until", "--timeout-minutes", "--heartbeat-minutes", "--limit",
         };
 
         private static readonly string[] Switches =
@@ -193,6 +196,7 @@ namespace Antiphon.Nightly
             },
             ["status"] = Array.Empty<string>(),
             ["watch"] = new[] { "--ids-file", "--state-file", "--until", "--timeout-minutes", "--heartbeat-minutes", "--json" },
+            ["inbox"] = new[] { "--limit" },
             ["land"] = new[] { "--verify", "--expected-source-sha", "--review-evidence-id", "--from-task", "--recover-reviewed-source", "--ignore-known-broken-target" },
             ["reply"] = new[] { "--message", "--message-file", "--ceiling-action", "--episode-id", "--extend-minutes", "--operator-extend", "--ceiling-reason" },
             ["continue"] = Array.Empty<string>(),
@@ -323,6 +327,11 @@ namespace Antiphon.Nightly
             {
                 var minutes = flags.Int("--expect-about", 0);
                 if (minutes < 1 || minutes > 1440) throw new NightlyUsageException("--expect-about must be from 1 to 1440 minutes, not " + minutes.ToString(CultureInfo.InvariantCulture));
+            }
+            if (flags.Has("--limit"))
+            {
+                var limit = flags.Int("--limit", 0);
+                if (limit < 1 || limit > 50) throw new NightlyUsageException("--limit must be from 1 to 50 notes, not " + limit.ToString(CultureInfo.InvariantCulture));
             }
             if (flags.Has("--reviewed-source-clean") && !bool.TryParse(flags.Value("--reviewed-source-clean"), out _))
                 throw new NightlyUsageException("--reviewed-source-clean must be true or false, not '" + flags.Value("--reviewed-source-clean") + "'");
@@ -471,6 +480,8 @@ namespace Antiphon.Nightly
                         return 0;
                     case "status":
                         return Status();
+                    case "inbox":
+                        return Inbox();
                     case "watch":
                         return new DelegateWatch(_o, _host, _files, _watchHttp, _headers).Run(watchStarted);
                     case "land":
@@ -918,6 +929,52 @@ namespace Antiphon.Nightly
                 return 0;
             }
 
+            // CARD-2719: this session's own held notes (the token names the session), oldest first. The server leases the page so
+            // nothing types it meanwhile; it is marked received only after it was printed. An unacknowledged page comes back
+            // after its lease, typed or collected again, so a failed acknowledgement loses nothing.
+            private int Inbox()
+            {
+                var limit = _o.Has("--limit") ? int.Parse(_o.Text("--limit"), CultureInfo.InvariantCulture) : 10;
+                var page = Request("POST", "/api/agent-tasks/caller-notes/collect", new JsonObject { ["limit"] = limit });
+                var notes = BoardCli.Items(BoardCli.Get(page, "notes"));
+                var remaining = IsNull(BoardCli.Get(page, "remaining")) ? 0 : Int(BoardCli.Get(page, "remaining"));
+                if (notes.Count == 0)
+                {
+                    Out.WriteLine("No held notes for this session." + (remaining > 0
+                        ? " " + Number(remaining) + " pending note(s) are still held or retried by the queue; run it again later." : ""));
+                    return 0;
+                }
+                var withheld = Truthy(page, "withholdReason") ? " (notes to it are withheld: " + T(page, "withholdReason") + ")" : "";
+                Out.WriteLine("Held notes for this session, oldest first" + withheld + ":");
+                var ids = new JsonArray();
+                for (var i = 0; i < notes.Count; i++)
+                {
+                    var note = notes[i];
+                    Out.WriteLine("=== note " + Number(i + 1) + " of " + Number(notes.Count) + ": seq " + T(note, "sequence") + ", " + T(note, "origin")
+                        + ", queued " + T(note, "createdAt") + " ===");
+                    Out.WriteLine(T(note, "body"));
+                    ids.Add(T(note, "id"));
+                }
+                Out.WriteLine("=== end of held notes ===");
+                Out.Flush();
+                JsonNode ack;
+                try
+                {
+                    ack = Request("POST", "/api/agent-tasks/caller-notes/ack", new JsonObject { ["ids"] = ids });
+                }
+                catch (DelegateRefusal refusal)
+                {
+                    throw new DelegateRefusal(refusal.Message + " - these notes were NOT marked received; after their lease they are typed or"
+                        + " collected again.");
+                }
+                var received = BoardCli.Items(BoardCli.Get(ack, "received")).Count;
+                var handled = BoardCli.Items(BoardCli.Get(ack, "alreadyHandled")).Count;
+                Out.WriteLine("Marked " + Number(received) + " note(s) received." + (handled > 0
+                    ? " " + Number(handled) + " had already been typed into your terminal or canceled meanwhile and was left as it was." : ""));
+                if (remaining > 0) Out.WriteLine(Number(remaining) + " more pending: run scripts/antiphon delegate inbox again.");
+                return 0;
+            }
+
             private int Refine()
             {
                 var message = MessageText();
@@ -1263,9 +1320,14 @@ namespace Antiphon.Nightly
                 var kindNote = Truthy(created, "agentKind") && !Same(T(created, "agentKind"), "ClaudeCode") ? " [" + T(created, "agentKind") + "]" : "";
                 // Where the report goes is a fact about THIS task, not a constant. A token-less caller has no parent task and no
                 // parent session, so nothing is routed anywhere and the result only lands on the board (CARD-0020 S1).
+                // CARD-2719: notes to the caller's own session are withheld (an adopted session, for one), so the report would wait
+                // unseen. Said in plain words with what still works; the task is created either way.
+                var withheld = Truthy(created, "callerNotesWithheld");
                 var routing = Truthy(created, "noReplyRouting")
                     ? " - NO REPLY WILL BE ROUTED: read the result on the board (antiphon task get " + T(created, "shortId") + ")"
-                    : " - its report will arrive in your session";
+                    : withheld
+                        ? " - its report will NOT be typed into your session: notes to it are withheld (" + T(created, "callerNotesWithheld") + ")"
+                        : " - its report will arrive in your session";
                 // Which card this task will move (CARD-0040), said HERE because this is the last moment the caller can still
                 // correct a mis-binding - the alternative is discovering it on the board.
                 var cardNote = Truthy(created, "cardIdentifier") ? " - bound to " + T(created, "cardIdentifier") : "";
@@ -1280,6 +1342,9 @@ namespace Antiphon.Nightly
                 }
                 Out.WriteLine("queued task " + T(created, "shortId") + " (" + T(body, "kind").ToLowerInvariant() + " " + T(body, "role").ToLowerInvariant() + " on "
                     + T(created, "modelLevel") + kindNote + ")" + routing + cardNote);
+                if (withheld && !Truthy(created, "noReplyRouting"))
+                    Out.WriteLine("  collect it with: scripts/antiphon delegate inbox (your held notes, nothing typed), delegate watch " + T(created, "shortId")
+                        + ", or delegate status " + T(created, "shortId"));
                 var preview = BoardCli.Get(created, "worktreeBase");
                 if (BoardCli.Truthy(preview))
                 {

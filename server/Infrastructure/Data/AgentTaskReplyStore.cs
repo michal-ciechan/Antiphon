@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
@@ -372,6 +373,28 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
 
     public Task<SessionQueuedMessage?> FindQueuedByConversationKeyAsync(string conversationKey, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking().FirstOrDefaultAsync(m => m.ConversationKey == conversationKey, ct);
+
+    public async Task<List<DateTime>> ListUnreadRefinementTimesAsync(Guid taskId, Guid sessionId, CancellationToken ct)
+    {
+        // Interrupt refinements carry their own key; ordinary ones share task-input: with replies,
+        // so those count only when their event is a Refined one.
+        var interrupt = MidTurnInterruptPolicy.ConversationKeyPrefix + taskId.ToString("N") + ":";
+        var input = "task-input:" + taskId.ToString("D") + ":";
+        var rows = await db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending
+                && m.ConversationKey != null
+                && (m.ConversationKey.StartsWith(interrupt) || m.ConversationKey.StartsWith(input)))
+            .OrderBy(m => m.CreatedAt)
+            .Select(m => new { m.ConversationKey, m.CreatedAt })
+            .ToListAsync(ct);
+        if (rows.Count == 0) return [];
+        var refined = await db.AgentTaskEvents.AsNoTracking()
+            .Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Refined)
+            .Select(e => e.Id).ToListAsync(ct);
+        return rows.Where(r => r.ConversationKey!.StartsWith(interrupt, StringComparison.Ordinal)
+                || AgentTaskInputService.TryParseConversationKey(r.ConversationKey, out _, out var eventId) && refined.Contains(eventId))
+            .Select(r => r.CreatedAt).ToList();
+    }
 
     public Task<List<string>> ListRefinedDetailsAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskEvents.AsNoTracking()

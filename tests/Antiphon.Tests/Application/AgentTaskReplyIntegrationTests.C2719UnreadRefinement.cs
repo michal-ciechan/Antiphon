@@ -29,15 +29,29 @@ public partial class AgentTaskReplyIntegrationTests
             db.SessionQueuedMessages.Add(new SessionQueuedMessage
             {
                 Id = Guid.NewGuid(), AgentSessionId = session, Sequence = 1, Origin = QueuedMessageOrigin.Delegation,
-                ConversationKey = AgentTaskInputService.ConversationKey(task.Id, Guid.NewGuid()),
+                ConversationKey = MidTurnInterruptPolicy.ConversationKey(task.Id, Guid.NewGuid()),
                 Body = "an earlier refinement", Status = QueuedMessageStatus.Sent, SentAt = unread.AddMinutes(-9),
                 CreatedAt = unread.AddMinutes(-10), DeliveryVerdict = DeliveryVerdict.Delivered, DeliveryAttempts = 1,
             });
+            // An ordinary refinement shares the task-input key with replies; its Refined event names it.
+            var refined = new AgentTaskEvent
+            {
+                Id = Guid.NewGuid(), AgentTaskId = task.Id, AgentSessionId = session, Type = AgentTaskEventType.Refined,
+                Detail = "Caller refined the running task: use multiple runner ids", At = unread,
+            };
+            db.AgentTaskEvents.Add(refined);
             db.SessionQueuedMessages.Add(new SessionQueuedMessage
             {
                 Id = Guid.NewGuid(), AgentSessionId = session, Sequence = 2, Origin = QueuedMessageOrigin.Delegation,
-                ConversationKey = MidTurnInterruptPolicy.ConversationKey(task.Id, Guid.NewGuid()),
+                ConversationKey = AgentTaskInputService.ConversationKey(task.Id, refined.Id),
                 Body = "use multiple runner ids", Status = QueuedMessageStatus.Pending, CreatedAt = unread,
+            });
+            // A pending reply on the same key shape is not a refinement.
+            db.SessionQueuedMessages.Add(new SessionQueuedMessage
+            {
+                Id = Guid.NewGuid(), AgentSessionId = session, Sequence = 3, Origin = QueuedMessageOrigin.Delegation,
+                ConversationKey = AgentTaskInputService.ConversationKey(task.Id, Guid.NewGuid()),
+                Body = "an answer", Status = QueuedMessageStatus.Pending, CreatedAt = unread.AddMinutes(1),
             });
             await db.SaveChangesAsync();
         }
@@ -52,6 +66,7 @@ public partial class AgentTaskReplyIntegrationTests
         var stamp = unread.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
         note.NoteHeader.ShouldNotBeNull().ShouldContain($"A refinement sent at {stamp} was not read before this task settled");
         note.Body.ShouldContain($"A refinement sent at {stamp} was not read before this task settled");
-        note.Body.ShouldNotContain((unread.AddMinutes(-10)).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
+        note.Body.ShouldNotContain(unread.AddMinutes(-10).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
+        note.Body.ShouldNotContain(unread.AddMinutes(1).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
     }
 }

@@ -177,6 +177,9 @@ public interface IAgentTaskReplyStore
 
     Task<SessionQueuedMessage?> FindQueuedByConversationKeyAsync(string conversationKey, CancellationToken ct);
 
+    /// <summary>CARD-2719: when each refinement sent to this task that is still Pending on its session was queued, oldest first.</summary>
+    Task<List<DateTime>> ListUnreadRefinementTimesAsync(Guid taskId, Guid sessionId, CancellationToken ct);
+
     Task<List<string>> ListRefinedDetailsAsync(Guid taskId, CancellationToken ct);
 
     Task<bool> HasWarningContainingAsync(Guid taskId, string needle, CancellationToken ct);
