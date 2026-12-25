@@ -387,7 +387,8 @@ export function idleLine(idleCount: number): string {
 
 /**
  * CARD-2733 suggestion: a list with more than `keep` rows is busy and folds. Blocked rows always stay
- * in sight; the other rows fill the remaining room in their usual order. Short lists stay whole.
+ * in sight; the other rows fill the remaining room in their usual order. Short lists stay whole, and
+ * so does a list that would fold a single row: its "1 more" line would save nothing.
  */
 export function foldRows(
   rows: PipelineRowView[],
@@ -402,7 +403,7 @@ export function foldRows(
     else if (room-- > 0) shown.push(row)
     else folded.push(row)
   }
-  return { shown, folded }
+  return folded.length === 1 ? { shown: rows, folded: [] } : { shown, folded }
 }
 
 /** `3 running · 2 queued` for rows that are folded away; kinds in the usual row order. */

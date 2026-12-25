@@ -4,7 +4,7 @@ import type { Suggestion } from '../registry'
 const night = 'orchestrator-pipeline-stages--busy-night'
 const screens = (name: string, height: number) => [
   { id: night, name: `${name}, on a phone`, phone: true, height },
-  { id: `${night}-desktop`, name: `${name}, on a desktop`, height: 1000 },
+  { id: `${night}-desktop`, name: `${name}, on a desktop`, height },
 ]
 const asked = 'A busy stage should not grow without limit. One or two tasks keep their titles; a busy one is short, with a way to open the rest.'
 
@@ -13,11 +13,12 @@ export default [
     id: 'pipeline-fold-more', area: 'Pipeline', title: 'A busy stage shows two tasks and “more”',
     asked,
     changed: [
-      'A stage with three or more tasks shows its first two. One line below says how many more and what they are doing.',
+      'A busy stage shows its first two tasks. One line below says how many more and what they are doing.',
+      'A stage of three stays whole: hiding one task would save nothing.',
       'Tap that line to open the whole stage. “Show fewer” closes it again.',
       'A blocked task is always shown. The five Backlog candidates fold the same way.',
     ],
-    stories: screens('A busy night', 1400),
+    stories: screens('A busy night', 1260),
     parts: ['Two tasks per busy stage', 'The “more” line', 'Blocked always shown'],
   },
   {
@@ -28,7 +29,7 @@ export default [
       'A blocked task is still shown on its own line.',
       'This is the shortest list: most of the night fits on one phone screen.',
     ],
-    stories: screens('A busy night', 1000),
+    stories: screens('A busy night', 1260),
     parts: ['One line per busy stage', 'Blocked always shown'],
   },
   {
@@ -39,7 +40,7 @@ export default [
       '“titles” opens the stage with full titles.',
       'A blocked task is still shown on its own line.',
     ],
-    stories: screens('A busy night', 1100),
+    stories: screens('A busy night', 1260),
     parts: ['Card numbers in a row', 'Tap a number to open it', 'Blocked always shown'],
   },
   {

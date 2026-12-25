@@ -75,6 +75,7 @@ describe('CARD-2733 pipeline suggestions', () => {
   it('pipeline-fold-more keeps two rows and the blocked one, then opens and closes the rest', async () => {
     await show(['pipeline-fold-more'])
     expect(taskRows('TestDesign')).toHaveLength(2)
+    expect(taskRows('Plan')).toHaveLength(3)
     expect(taskRows('Code').map((r) => r.getAttribute('aria-label'))).toEqual(['Open #2701 — running', 'Open #2702 — blocked'])
     const more = stage('Code').getByRole('button', { name: 'Show all 8 in Execute' })
     expect(more).toHaveTextContent('6 more3 running · 3 queued')
@@ -121,7 +122,8 @@ describe('CARD-2733 pipeline model', () => {
     const { shown, folded } = foldRows(busy)
     expect(shown.map((r) => r.key)).toEqual(['c', 'd', 'e'])
     expect(folded.map((r) => r.key)).toEqual(['a', 'b', 'f'])
-    expect(foldRows(busy.slice(0, 3)).shown.map((r) => r.key)).toEqual(['a', 'c'])
+    expect(foldRows(busy.slice(0, 4)).shown.map((r) => r.key)).toEqual(['c', 'd'])
+    expect(foldRows(busy.slice(0, 3))).toEqual({ shown: busy.slice(0, 3), folded: [] })
     expect(foldedCountLine(folded)).toBe('2 running · 1 queued')
   })
 
