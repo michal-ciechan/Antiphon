@@ -558,9 +558,7 @@ public sealed class ChannelOutboundRecoveryTests
                 }
             child.Id.ShouldBe(childPid);
             child.StartTime.ShouldBe(childStarted);
-            child.Kill(entireProcessTree: true);
-            using (var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
-                await child.WaitForExitAsync(watchdog.Token);
+            await KillAndJoinAsync(child);
             child.Dispose();
             child = null;
 
@@ -890,9 +888,7 @@ public sealed class ChannelOutboundRecoveryTests
             }
             child.Id.ShouldBe(childPid);
             child.StartTime.ShouldBe(childStarted);
-            child.Kill(entireProcessTree: true);
-            using (var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
-                await child.WaitForExitAsync(watchdog.Token);
+            await KillAndJoinAsync(child);
             child.Dispose();
             child = null;
             if (running)
@@ -1324,9 +1320,7 @@ public sealed class ChannelOutboundRecoveryTests
                     "the probe must reach the database commit interceptor after acceptance");
             child.Id.ShouldBe(childPid);
             child.StartTime.ShouldBe(childStarted);
-            child.Kill(entireProcessTree: true);
-            using (var exitWatchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
-                await child.WaitForExitAsync(exitWatchdog.Token);
+            await KillAndJoinAsync(child);
             child.Dispose();
             child = null;
 
@@ -1475,6 +1469,20 @@ public sealed class ChannelOutboundRecoveryTests
         row.TaskId.ShouldBe(taskId);
         row.Severity.ShouldBe(state == ChannelOutboundDeliveryState.PublishUncertain
             ? AlertSeverity.Critical : AlertSeverity.Error);
+    }
+
+    // CARD-2737: the kill is the test's own crash; the join waits for the kernel's exit and our SIGCHLD
+    // continuation. 10 s expired once on a busy server2 (conversion-dispatched, 2026-12-25) although no
+    // product deadline is involved. The bound only stops a hung test; the printed time is the measurement.
+    private static readonly TimeSpan KilledProbeExitBound = TimeSpan.FromSeconds(60);
+
+    private static async Task KillAndJoinAsync(Process child)
+    {
+        var watch = Stopwatch.StartNew();
+        child.Kill(entireProcessTree: true);
+        using var watchdog = new CancellationTokenSource(KilledProbeExitBound);
+        await child.WaitForExitAsync(watchdog.Token);
+        Console.WriteLine($"C2737 killed probe exited ms={watch.ElapsedMilliseconds}");
     }
 
     private static Process StartProbe(string dll, string config)
