@@ -495,26 +495,24 @@ public sealed class C0824WorkspaceSlotCustodyTests
             }
         }
         Tree(scratch.Work).ShouldBe(before);
-        // CARD-2140 S3b-2: the ledger read sits behind the same transport secret, and answers the advertised store.
-        (await LedgerAsync(null)).Status.ShouldBe(HttpStatusCode.Unauthorized);
-        (await LedgerAsync(Guid.NewGuid().ToString("N"))).Status.ShouldBe(HttpStatusCode.Unauthorized);
-        var read = await LedgerAsync(transportSecret);
-        read.Status.ShouldBe(HttpStatusCode.OK);
-        read.View.ShouldNotBeNull().StoreId.ShouldBe((await http.GetFromJsonAsync<RunnerCapabilitiesDto>("capabilities", ct))!.WorkspaceStoreId!.Value);
+        // CARD-2140 S3b-2: the ledger read sits behind the same transport secret (the authorized read is in the lease test).
+        (await LedgerAsync(null)).ShouldBe(HttpStatusCode.Unauthorized);
+        (await LedgerAsync(Guid.NewGuid().ToString("N"))).ShouldBe(HttpStatusCode.Unauthorized);
         File.Delete(secretPath);
         foreach (var (route, body) in requests)
             (await SendAsync(route, body, transportSecret, operatorToken)).ShouldBe(HttpStatusCode.Unauthorized, route);
-        (await LedgerAsync(transportSecret)).Status.ShouldBe(HttpStatusCode.Unauthorized);
+        (await LedgerAsync(transportSecret)).ShouldBe(HttpStatusCode.Unauthorized);
+        Tree(scratch.Work).ShouldBe(before);
         (await http.GetFromJsonAsync<RunnerCapabilitiesDto>("capabilities", ct))!.WorkspaceStoreId.ShouldBeNull();
         Tree(scratch.Work).ShouldBe(before);
 
-        async Task<(HttpStatusCode Status, WorkspaceSlotLedgerView? View)> LedgerAsync(string? secret)
+        async Task<HttpStatusCode> LedgerAsync(string? secret)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, DirectWorkspaceSlotWire.Route + "/ledger");
             if (secret is not null)
                 request.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
             using var reply = await http.SendAsync(request, ct);
-            return (reply.StatusCode, reply.IsSuccessStatusCode ? await reply.Content.ReadFromJsonAsync<WorkspaceSlotLedgerView>(ct) : null);
+            return reply.StatusCode;
         }
 
         async Task<HttpStatusCode> SendAsync(string route, object body, string? secret, string? suppliedOperator = null)
@@ -611,6 +609,11 @@ public sealed class C0824WorkspaceSlotCustodyTests
         using var replay = await retry.PostAsJsonAsync(routes + "/lease", request, ct);
         replay.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await replay.Content.ReadFromJsonAsync<PhoneHomeWorkspaceMirrorResponse>(ct)).ShouldBe(first);
+        // CARD-2140 S3b-2: the operator's ledger read names the advertised store and this lease.
+        var ledgerView = (await retry.GetFromJsonAsync<WorkspaceSlotLedgerView>(routes + "/ledger", ct)).ShouldNotBeNull();
+        ledgerView.StoreId.ShouldBe(store);
+        ledgerView.Slots.ShouldContain(slot => slot.SlotId == first.SlotId && slot.Generation == first.Generation
+            && slot.TaskId == TaskA && slot.State == "Leased");
 
         using var changed = await retry.PostAsJsonAsync(routes + "/lease", request with { Sha = scratch.ShaB }, ct);
         changed.StatusCode.ShouldBe(HttpStatusCode.Conflict);
