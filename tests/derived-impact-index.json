@@ -61159,6 +61159,38 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Herdr.Tests/TestHelpers/HerdrLabelFollowDbFixture.cs",
+      "classes": [
+        "HerdrLabelFollowConcurrencyTests",
+        "HerdrLabelFollowPostgresTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Herdr.Tests/TestHelpers/HerdrLabelFollowHttpFixture.cs",
+      "classes": [
+        "HerdrLabelFollowFlowTests",
+        "HerdrLabelFollowWireTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Herdr.Tests/TestHelpers/HerdrLabelFollowMemoryFixture.cs",
+      "classes": [
+        "HerdrLabelFollowTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Herdr.Tests/TestHelpers/InMemoryHerdrSupervisionStateStore.cs",
+      "classes": [
+        "HerdrSupervisionStateUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -63661,10 +63693,17 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Agents/GrokLinuxStartupReadinessTests.cs",
+      "path": "tests/Antiphon.Tests/Agents/GrokLinuxStartupFixture.cs",
       "classes": [
         "GrokLinuxBlockingPromptTests",
+        "GrokLinuxStartupReadinessTests",
         "HerdrAlwaysOnChannelParityTests",
+        "RunnerGrokAdapterReadyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Agents/GrokLinuxStartupReadinessTests.cs",
+      "classes": [
         "RunnerGrokAdapterReadyTests"
       ]
     },
@@ -68654,26 +68693,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/HerdrLabelFollowDbFixture.cs",
-      "classes": [
-        "HerdrLabelFollowConcurrencyTests",
-        "HerdrLabelFollowPostgresTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/HerdrLabelFollowHttpFixture.cs",
-      "classes": [
-        "HerdrLabelFollowFlowTests",
-        "HerdrLabelFollowWireTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/HerdrLabelFollowMemoryFixture.cs",
-      "classes": [
-        "HerdrLabelFollowTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/IdentityProbeCounter.cs",
       "classes": [
         "AgentSessionRuntimeTests"
@@ -69101,12 +69120,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryHerdrSupervisionStateStore.cs",
-      "classes": [
-        "HerdrSupervisionStateUnitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryHostBudgetStore.cs",
       "classes": [
         "C1514HostLoadRecommendationTests",
@@ -69408,7 +69421,6 @@
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
-        "HerdrSupervisionStateUnitTests",
         "RemoteControlRecoveryPtyIntegrationTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewLayerReviewerCountTests"
@@ -70036,6 +70048,12 @@
         "ChannelOutboundUnifiedCrashTests",
         "ChannelOutboundUnifiedTransportTests",
         "ReviewGateAskIdentityDeliveryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/UnownedLaunches.cs",
+      "classes": [
+        "HerdrSupervisionStateUnitTests"
       ]
     },
     {

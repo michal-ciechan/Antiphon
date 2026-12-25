@@ -33,6 +33,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.Server" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Herdr.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />
   </ItemGroup>

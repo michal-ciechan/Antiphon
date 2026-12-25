@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "a3e29ece45dc26bd3af0410f8ab13852b741f37b06ef9eb49882fe908f4ad9b0",
+  "policyHash": "3231e713d865f601cf3c591a4548cf8b4565d3ef3724f38ed96e82ab1ba617c3",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -65,7 +65,8 @@
     "server-landprotocol",
     "server-landcleanup",
     "server-projects",
-    "server-remotecontrol"
+    "server-remotecontrol",
+    "server-herdr"
   ],
   "profiles": {
     "nightly": {
@@ -133,7 +134,8 @@
         "server-landprotocol",
         "server-landcleanup",
         "server-projects",
-        "server-remotecontrol"
+        "server-remotecontrol",
+        "server-herdr"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -206,7 +208,8 @@
         "server-landprotocol",
         "server-landcleanup",
         "server-projects",
-        "server-remotecontrol"
+        "server-remotecontrol",
+        "server-herdr"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2296,7 +2299,8 @@
     "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
     "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
     "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj",
-    "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj"
+    "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
+    "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2795,6 +2799,13 @@
       "name": "Antiphon.Server.RemoteControl.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.RemoteControl.Tests",
+      "mode": "unattended"
+    },
+    "server-herdr": {
+      "project": "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
+      "name": "Antiphon.Server.Herdr.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Herdr.Tests",
       "mode": "unattended"
     }
   },
@@ -3331,10 +3342,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
       "reason": "Smaller builds step 5an gives Claude remote control tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
+      "reason": "Smaller builds step 5ao gives the server Herdr label, supervision, status and launch context tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "5cd7a0344db3cdb3720ff2629b5cc1edf13b1051ba983955db37632014f882f1",
+    "hash": "6cd207631845224fed2023fb75802e266c07e97c46a65385b379d076b9b3ffc9",
     "path": "tests/test-selection-policy.json"
   }
 }

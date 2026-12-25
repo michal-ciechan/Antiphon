@@ -477,6 +477,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Herdr\\.Tests/.*$",
+      "sets": [
+        "server.herdr"
+      ],
+      "full": false,
+      "id": "P-SERVER-HERDR-TESTS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup",
@@ -508,7 +517,8 @@
       "pattern": "^src/Antiphon\\.Server\\.Herdr/.*$",
       "sets": [
         "herdr.remainder",
-        "main.remainder"
+        "main.remainder",
+        "server.herdr"
       ],
       "full": false,
       "id": "P-SERVER-HERDR"
@@ -4867,6 +4877,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ao selects the server Herdr tests on mirror edits and on src/Antiphon.Server.Herdr edits. Other server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.herdr",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5543,7 +5581,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "5cd7a0344db3cdb3720ff2629b5cc1edf13b1051ba983955db37632014f882f1",
+  "catalogHash": "6cd207631845224fed2023fb75802e266c07e97c46a65385b379d076b9b3ffc9",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

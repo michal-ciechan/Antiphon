@@ -41,6 +41,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.LandCleanup.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Projects.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.RemoteControl.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Herdr.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.AgentTui.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ApiKeys.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Hosting.Tests" />

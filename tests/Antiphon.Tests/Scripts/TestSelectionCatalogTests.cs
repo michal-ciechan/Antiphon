@@ -89,6 +89,7 @@ public sealed class TestSelectionCatalogTests
             (Suite: "server-landcleanup", Project: "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj"),
             (Suite: "server-projects", Project: "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj"),
             (Suite: "server-remotecontrol", Project: "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj"),
+            (Suite: "server-herdr", Project: "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj"),
         }.Where(entry => File.Exists(Path.Combine(Repo, entry.Project))).ToArray();
         var rc = policy.Object.Profiles["rc"].RequiredSuites;
         var nightly = policy.Object.Profiles["nightly"].RequiredSuites;

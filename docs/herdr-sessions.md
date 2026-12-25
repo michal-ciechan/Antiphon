@@ -60,6 +60,7 @@ Activation requires both server and runner restart after the normal review/landi
 | Event pump | `src/Antiphon.SessionRunner.Herdr/HerdrEventPumpService.cs` |
 | Live probe results | `.antiphon/card-0160-probe-results.md` |
 | Runner-side Herdr tests | `tests/Antiphon.Herdr.Tests`, the manual `herdr` suite: it runs only when the Herdr integration is deliberately tested (`dotnet run --project tests/Antiphon.Herdr.Tests`), never in default, nightly or rc qualification (owner decision 2026-12-01). The shared fakes stay in `tests/Antiphon.SessionRunner.Tests` |
+| Server-side Herdr tests | `tests/Antiphon.Server.Herdr.Tests` (suite `server-herdr`, nightly and rc): label following, supervision evidence and state, status corroboration, the lane and the launch context. The pane disposal, placement, attach and supervision backoff classes are still in `Antiphon.Tests`. |
 
 ## Herdr boundary
 

@@ -69,7 +69,8 @@
       "server-landprotocol",
       "server-landcleanup",
       "server-projects",
-      "server-remotecontrol"
+      "server-remotecontrol",
+      "server-herdr"
     ]
   },
   "trace": [

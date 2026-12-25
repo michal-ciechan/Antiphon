@@ -1,0 +1,6 @@
+# CARD-0462: independent PostgreSQL connections and row-lock schedules; measured 19.13s cold case.
+Antiphon.Tests.Application.HerdrLabelFollowConcurrencyTests
+# CARD-0462: real launch queue, random-loopback HTTP, database and relaunch receipts; measured 24.00s cold case.
+Antiphon.Tests.Application.HerdrLabelFollowFlowTests
+# CARD-0462: named resolver database cases, including nullable intent; measured 23.89-24.94s cold cases.
+Antiphon.Tests.Application.HerdrLaunchContextResolverTests

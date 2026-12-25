@@ -2566,6 +2566,13 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.HerdrAgentKindMapTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
+    },
     "Antiphon.Tests.Application.HerdrAlwaysOnChannelParityTests": {
       "seconds": 78,
       "basis": "measured",
@@ -2573,26 +2580,68 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.HerdrLabelFollowConcurrencyTests": {
+      "seconds": 3.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
+    },
     "Antiphon.Tests.Application.HerdrLabelFollowFlowTests": {
-      "seconds": 44,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 54.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
+    },
+    "Antiphon.Tests.Application.HerdrLabelFollowPostgresTests": {
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
     },
     "Antiphon.Tests.Application.HerdrLabelFollowTests": {
-      "seconds": 162,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
     },
     "Antiphon.Tests.Application.HerdrLabelFollowWireTests": {
-      "seconds": 5,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 3.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
+    },
+    "Antiphon.Tests.Application.HerdrLaneUnitTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
+    },
+    "Antiphon.Tests.Application.HerdrLaunchContextResolverTests": {
+      "seconds": 0.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
+    },
+    "Antiphon.Tests.Application.HerdrLaunchContextResolverUnitTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
+    },
+    "Antiphon.Tests.Application.HerdrLaunchContextTitleTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
     },
     "Antiphon.Tests.Application.HerdrPlacementSettingsTests": {
       "seconds": 21,
@@ -2600,6 +2649,34 @@
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.Application.HerdrStatusCorroborationUnitTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
+    },
+    "Antiphon.Tests.Application.HerdrStatusDisagreementTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
+    },
+    "Antiphon.Tests.Application.HerdrSupervisionFailureEvidenceTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
+    },
+    "Antiphon.Tests.Application.HerdrSupervisionStateUnitTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ao-land"
     },
     "Antiphon.Tests.Application.HomeTaskServiceIntegrationTests": {
       "seconds": 56,

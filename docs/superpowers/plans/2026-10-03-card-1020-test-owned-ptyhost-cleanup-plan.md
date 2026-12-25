@@ -250,7 +250,8 @@ which of those phases accounts for every historic leak.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1020-linux-lifecycle/` | linux-lifecycle | `/*/*/(DirectSessionRunnerClientDisposalTests*)\|(TestOwnedPtyHostIdentityTests*)/*` | V-1–V-7 | all 10 listed results, 0 failed/skipped | 10 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-2 | S1-S2 | `tests/Antiphon.Tests -> bin-c1020-linux-callers/` | linux-callers | `/*/*/(RunnerGrokAdapterReadyTestsPty*)\|(HerdrLabelFollowWireTests*)/*` | R-1, R-2 | all 6 listed results, 0 failed/skipped | 6 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-2 | S1-S2 | `tests/Antiphon.Tests -> bin-c1020-linux-callers/` | linux-callers | `/*/*/RunnerGrokAdapterReadyTestsPty*/*` | R-1, R-2 | Combined with CP-2-herdr, all listed results, 0 failed/skipped | 4 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-2-herdr | S1-S2 | `tests/Antiphon.Server.Herdr.Tests -> bin-c1020-herdr-cp-2/` | linux-callers-herdr | `/*/*/HerdrLabelFollowWireTests*/*` | R-1, R-2 | Run all selected cases. Apply the combined expectation in CP-2. | 4 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-3 | S1-S2 | `tests/Antiphon.Tests -> bin-c1020-windows-lifecycle/` | windows-modern-lifecycle | `/*/*/(DirectSessionRunnerClientDisposalTests*)\|(TestOwnedPtyHostIdentityTests*)/*` | V-1–V-7 | all 10 listed results with Windows console witnesses, 0 failed/skipped | 10 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-4 | S1-S2 | `tests/Antiphon.Tests -> bin-c1020-windows-grok/` | windows-modern-grok | `/*/*/RunnerGrokAdapterReadyTestsPty/Fake_dashboard_marker_reaches_ready_and_complete_first_prompt` | R-1 | both marker cases, 0 failed/skipped | 2 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 

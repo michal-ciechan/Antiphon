@@ -446,12 +446,3 @@ internal sealed class ChildOutputRcProbe : IRcBridgeProbe
         return new RcProbeResult(armed, armed ? 2 : 0, StateFileFound);
     }
 }
-
-/// <summary>No launch in this process owns anything: the lane starts its child directly.</summary>
-internal sealed class UnownedLaunches : ILaunchOwnership
-{
-    public bool Owns(Guid sessionId) => false;
-    public void ResumeInterrupted(Guid sessionId, Guid agentId) { }
-    public bool TryRegister(Guid sessionId) => true;
-    public void Unregister(Guid sessionId) { }
-}

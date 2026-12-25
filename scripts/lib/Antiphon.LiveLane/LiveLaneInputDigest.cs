@@ -209,8 +209,9 @@ namespace Antiphon.LiveLane
         /// The Antiphon.IO.ReadThrough.Tests child row (compiled into Antiphon.Tests) reseals the policy hash and this pin.
         /// Step 5an added server-remotecontrol and resealed the policy hash and this pin.
         /// The assembly-census suite resealed the policy hash and this pin.
+        /// Step 5ao added server-herdr and resealed the policy hash and this pin.
         /// </summary>
-        public const string Pinned = "b6e049fa7a9971f796a4756bc963429d1973995c6bf57ae7c5fcd04b145d7ac6";
+        public const string Pinned = "d2cb99d57e0db54cefd306add62d5534bfc89eb96f750ab1e9f028c0fecea824";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
