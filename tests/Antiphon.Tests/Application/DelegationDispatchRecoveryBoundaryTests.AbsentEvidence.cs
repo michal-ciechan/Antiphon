@@ -1117,6 +1117,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             settings.AbsenceEvidence.KeyPath = keyPath;
             var runtime = new SessionRunnerRuntime(Options.Create(settings), NullLogger<SessionRunnerRuntime>.Instance,
                 timeProvider: clock);
+            runtime.AbsenceEvidence!.Store.Files = NonDurableEvidenceFiles.Instance;
             await runtime.AdoptOrphanedHostsAsync(new SystemProcessLivenessProbe(), CancellationToken.None);
             clock.Advance(RunnerAbsenceEvidence.RequestFreshness + TimeSpan.FromSeconds(1));
 
@@ -1175,6 +1176,37 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             await _app.DisposeAsync();
             await Runtime.DisposeAsync();
             try { Directory.Delete(_root, recursive: true); } catch (Exception) { }
+        }
+    }
+
+    /// <summary>
+    /// CARD-2737: the runner's evidence files with every flush and directory sync left out. Durability across a
+    /// crash is the store's own tests' subject (Antiphon.SessionRunner.Tests), and no test here crashes the runner.
+    /// Each case's store initialization, prepare and certify made about a dozen fsyncs, and an fsync on a disk other
+    /// tasks' builds saturate waits for the whole journal.
+    /// </summary>
+    private sealed class NonDurableEvidenceFiles : IRunnerAbsenceEvidenceFiles
+    {
+        public static readonly NonDurableEvidenceFiles Instance = new();
+        private static readonly RunnerAbsenceEvidenceFiles Real = RunnerAbsenceEvidenceFiles.Instance;
+
+        public bool DirectoryExists(string path) => Real.DirectoryExists(path);
+        public void CreateDirectory(string path) => Real.CreateDirectory(path);
+        public byte[]? ReadIfExists(string path) => Real.ReadIfExists(path);
+        public IReadOnlyList<string> FileNames(string path) => Real.FileNames(path);
+        public void SyncDirectory(string path) { }
+
+        public void WriteAtomic(string path, byte[] bytes)
+        {
+            File.WriteAllBytes(path + ".tmp", bytes);
+            File.Move(path + ".tmp", path, overwrite: true);
+        }
+
+        public void AppendDurable(string path, byte[] bytes)
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None);
+            stream.Seek(0, SeekOrigin.End);
+            stream.Write(bytes);
         }
     }
 
