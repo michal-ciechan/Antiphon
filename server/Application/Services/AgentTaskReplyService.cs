@@ -2706,7 +2706,7 @@ public sealed partial class AgentTaskReplyService
 
     /// <summary>
     /// CARD-2720: inside the settlement's save transaction, take the owner-task row lock the land monitor takes,
-    /// reload the request and recheck it is the same pending NeedsResolution attempt, then supersede it. Any other
+    /// load the request afresh and recheck it is the same pending NeedsResolution attempt, then supersede it. Any other
     /// state is a real writer: return the reason, and the settlement gives way for a later pass.
     /// </summary>
     private async Task<Exception?> SupersedeOwnerRequestAsync(IAgentTaskReplyStore db, ResolvedOwner resolved,
@@ -2715,9 +2715,8 @@ public sealed partial class AgentTaskReplyService
         if (resolved.RequestId is not Guid requestId)
             return null;
         await db.RowLocks.LockAsync<AgentTask>(resolved.Owner.Id, ct);
+        // The first tracked load of the request in this settlement, so it reads the row as it stands under the lock.
         var request = await db.FindLandRequestTrackedAsync(requestId, ct);
-        if (request is not null)
-            await db.ReloadAsync(request, ct);
         if (request is not { IsPending: true, State: LandRequestState.NeedsResolution }
             || request.Attempt != resolved.Attempt)
             return new InvalidOperationException(
