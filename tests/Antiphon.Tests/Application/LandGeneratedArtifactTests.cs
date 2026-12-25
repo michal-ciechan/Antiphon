@@ -119,17 +119,15 @@ public class LandGeneratedArtifactTests
         (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim().ShouldBe(target);
     }
 
+    // CARD-2723 D-1: "no SDK" is only `dotnet --list-sdks` exiting 0 with an empty list, answered here by the child seam.
     [Test]
     public async Task Missing_selected_sdk_names_toolchain_in_conflict_and_status()
     {
         const string reason = "index-regen-unavailable:dotnet-sdk";
-        await using var world = await World.CreateAsync("no-sdk", new DerivedImpactIndexRegenerator(null),
-            seedUnavailableSdk: true);
-        await File.WriteAllTextAsync(Path.Combine(world.Task.WorktreePath!, DerivedImpactIndexRegen.RelativePath), "candidate-index\n");
-        await RequiredGitAsync(world.Task.WorktreePath!, "add", DerivedImpactIndexRegen.RelativePath);
-        await RequiredGitAsync(world.Task.WorktreePath!, "commit", "-m", "candidate index");
-        await world.Repo.CommitFileAsync(DerivedImpactIndexRegen.RelativePath, "target-index\n");
-        await world.Repo.GitAsync("push", "origin", "master");
+        var children = new NoSdkChildren();
+        await using var world = await World.CreateAsync("no-sdk", new DerivedImpactIndexRegenerator(null, children.RunAsync),
+            seedDriver: true);
+        await SeedIndexConflictAsync(world);
         var target = (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim();
         var (request, sourceSha, _, _, sourceFullRef) = await PublishAndRequestAsync(world.Land, world.Task);
 
@@ -148,6 +146,40 @@ public class LandGeneratedArtifactTests
             && o.Stage == OrchestrationStage.Rebase);
         outcome.Detail.ShouldContain(reason);
         (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim().ShouldBe(target);
+        children.Lines.ShouldBe(["dotnet --list-sdks"]);
+    }
+
+    // CARD-2723 A-4 on the index-only conflict path: a timeout is a plain refusal, no NeedsResolution and no Merge helper.
+    [Test]
+    public async Task Index_only_conflict_regeneration_timeout_refuses_without_a_merge_helper()
+    {
+        var regenerator = new FailingRegenerator("timeout");
+        await using var world = await World.CreateAsync("conflict-timeout", regenerator);
+        await SeedIndexConflictAsync(world);
+        var target = (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim();
+        var (request, sourceSha, _, _, sourceFullRef) = await PublishAndRequestAsync(world.Land, world.Task);
+
+        (await world.Land.RunAsync(world.Task.Id, null, CancellationToken.None)).ShouldBe(LandRunResult.Complete);
+
+        regenerator.Calls.ShouldBe(1);
+        var operation = await AssertBoundOperationAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef);
+        operation.Phase.ShouldBe(LandPhase.Refused);
+        operation.LastReason.ShouldBe("index-regen-failed:timeout");
+        (await AssertRequestAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef)).State
+            .ShouldNotBe(LandRequestState.NeedsResolution);
+        (await world.Db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == world.Task.Id
+            && e.Type == AgentTaskEventType.Conflicted)).ShouldBe(0);
+        (await world.Db.AgentTasks.AsNoTracking().CountAsync(t => t.Role == AgentTaskRole.Merge)).ShouldBe(0);
+        (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim().ShouldBe(target);
+    }
+
+    private static async Task SeedIndexConflictAsync(World world)
+    {
+        await File.WriteAllTextAsync(Path.Combine(world.Task.WorktreePath!, DerivedImpactIndexRegen.RelativePath), "candidate-index\n");
+        await RequiredGitAsync(world.Task.WorktreePath!, "add", DerivedImpactIndexRegen.RelativePath);
+        await RequiredGitAsync(world.Task.WorktreePath!, "commit", "-m", "candidate index");
+        await world.Repo.CommitFileAsync(DerivedImpactIndexRegen.RelativePath, "target-index\n");
+        await world.Repo.GitAsync("push", "origin", "master");
     }
 
     // CARD-2706: a clean rebase whose landed change moves a builder input regenerates the index and lands it
@@ -208,8 +240,9 @@ public class LandGeneratedArtifactTests
     [Test]
     public async Task Clean_rebase_without_the_sdk_lands_unregenerated_with_a_warning()
     {
-        await using var world = await World.CreateAsync("clean-no-sdk", new DerivedImpactIndexRegenerator(null),
-            seedUnavailableSdk: true);
+        var children = new NoSdkChildren();
+        await using var world = await World.CreateAsync("clean-no-sdk", new DerivedImpactIndexRegenerator(null, children.RunAsync),
+            seedDriver: true);
         await AddTestClassAsync(world);
         var (request, sourceSha, _, _, sourceFullRef) = await PublishAndRequestAsync(world.Land, world.Task);
 
@@ -227,6 +260,31 @@ public class LandGeneratedArtifactTests
         warning.LandRequestId.ShouldBe(request.RequestId);
         (await world.Db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == world.Task.Id
             && e.Type == AgentTaskEventType.Conflicted)).ShouldBe(0);
+        children.Lines.ShouldBe(["dotnet --list-sdks"]);
+    }
+
+    // CARD-2723 D-1: a global.json the host cannot satisfy is not "no SDK". The real dotnet still lists its SDKs, so the
+    // land builds the driver, the build fails, and the land refuses; it never lands unregenerated with a Warning.
+    [Test]
+    public async Task Clean_rebase_with_a_mismatched_global_json_on_an_sdk_host_refuses()
+    {
+        await using var world = await World.CreateAsync("clean-mismatch", new DerivedImpactIndexRegenerator(new GrantingSlots()),
+            seedDriver: true, mismatchedGlobalJson: true);
+        await AddTestClassAsync(world);
+        var target = (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim();
+        var (request, sourceSha, _, _, sourceFullRef) = await PublishAndRequestAsync(world.Land, world.Task);
+
+        (await world.Land.RunAsync(world.Task.Id, null, CancellationToken.None)).ShouldBe(LandRunResult.Complete);
+
+        var operation = await AssertBoundOperationAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef);
+        operation.Phase.ShouldBe(LandPhase.Refused);
+        operation.Publication.ShouldNotBe(LandPublicationOutcome.Landed);
+        var conflict = await world.Db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.AgentTaskId == world.Task.Id
+            && e.Type == AgentTaskEventType.Conflicted);
+        conflict.Detail.ShouldContain("index-regen-failed:build-failed");
+        (await world.Db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == world.Task.Id
+            && e.Type == AgentTaskEventType.Warning)).ShouldBe(0);
+        (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim().ShouldBe(target);
     }
 
     // CARD-2723 A-4: a timed-out regeneration refuses the land without a Merge helper; a helper's regenerated index
@@ -335,7 +393,7 @@ public class LandGeneratedArtifactTests
         const string project = "scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj";
         var driver = "dotnet run --project " + project + " --no-build -p:UseAppHost=false -- " + Path.GetFullPath(land.Path);
         children.Lines.ShouldBe([
-            "dotnet --version",
+            "dotnet --list-sdks",
             "dotnet build " + project + " -p:UseAppHost=false --nologo -maxcpucount:2",
             driver,
         ]);
@@ -376,6 +434,30 @@ public class LandGeneratedArtifactTests
         runs.ShouldBe(1);
     }
 
+    // CARD-2723 D-1: only an answered, empty `dotnet --list-sdks` is the unavailable toolchain; a non-zero exit (a host
+    // that cannot answer) or a dotnet missing from PATH refuses as a failure, and neither starts a build.
+    [Test]
+    [Arguments("empty", "dotnet-sdk", true)]
+    [Arguments("nonzero", "toolchain-check-failed", false)]
+    [Arguments("missing", "toolchain-check-failed", false)]
+    public async Task Regenerator_reports_no_sdk_only_for_an_empty_sdk_list(string probe, string reason, bool unavailable)
+    {
+        using var land = new TemporaryDirectory("antiphon-ft5-listsdks");
+        SeedDriverProject(land.Path);
+        var lines = new List<string>();
+
+        var result = await new DerivedImpactIndexRegenerator(new GrantingSlots(), (_, file, args, _) =>
+        {
+            lines.Add(file + " " + string.Join(" ", args));
+            return probe == "missing"
+                ? throw new System.ComponentModel.Win32Exception(2)
+                : Task.FromResult(new DerivedImpactRegenProcess(probe == "empty", ""));
+        }).RegenerateAsync(land.Path, CancellationToken.None);
+
+        (result.Succeeded, result.Reason, result.ToolchainUnavailable).ShouldBe((false, reason, unavailable));
+        lines.ShouldBe(["dotnet --list-sdks"]);
+    }
+
     [Test]
     public async Task Regenerator_without_the_driver_project_is_missing_generator()
     {
@@ -409,8 +491,21 @@ public class LandGeneratedArtifactTests
         {
             Lines.Add(file + " " + string.Join(" ", args));
             Directories.Add(cwd);
-            var stdout = args[0] == "run" ? driverOutputs[Math.Min(_runs++, driverOutputs.Length - 1)] : "";
+            var stdout = args[0] == "run" ? driverOutputs[Math.Min(_runs++, driverOutputs.Length - 1)]
+                : args[0] == "--list-sdks" ? "10.0.405 [/usr/share/dotnet/sdk]\n" : "";
             return Task.FromResult(new DerivedImpactRegenProcess(true, stdout));
+        }
+    }
+
+    // A host whose dotnet answers `--list-sdks` with no SDK (the runtime-only server image). Any other child fails.
+    private sealed class NoSdkChildren
+    {
+        public List<string> Lines { get; } = [];
+
+        public Task<DerivedImpactRegenProcess> RunAsync(string cwd, string file, IReadOnlyList<string> args, CancellationToken ct)
+        {
+            Lines.Add(file + " " + string.Join(" ", args));
+            return Task.FromResult(new DerivedImpactRegenProcess(args is ["--list-sdks"], ""));
         }
     }
 
@@ -481,7 +576,7 @@ public class LandGeneratedArtifactTests
         }
 
         public static async Task<World> CreateAsync(string name, IDerivedImpactIndexRegenerator regenerator,
-            bool seedUnavailableSdk = false)
+            bool seedDriver = false, bool mismatchedGlobalJson = false)
         {
             var repo = new ScratchGitRepo("antiphon-ft5-" + name);
             var remote = new TemporaryDirectory("antiphon-ft5-" + name + "-remote");
@@ -494,9 +589,10 @@ public class LandGeneratedArtifactTests
                 await repo.CommitFileAsync("tests/SampleTests.cs", SampleTests);
                 await repo.CommitFileAsync(DerivedImpactIndexRegen.RelativePath, "base-index\n");
                 await repo.CommitFileAsync("notes.md", "base\n");
-                if (seedUnavailableSdk)
-                {
+                if (mismatchedGlobalJson)
                     await repo.CommitFileAsync("global.json", """{"sdk":{"version":"99.0.100","rollForward":"disable"}}""");
+                if (seedDriver)
+                {
                     Directory.CreateDirectory(Path.Combine(repo.Path, Path.GetDirectoryName(DerivedImpactIndexRegen.ProjectRelative)!));
                     await repo.CommitFileAsync(DerivedImpactIndexRegen.ProjectRelative, "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
                 }
