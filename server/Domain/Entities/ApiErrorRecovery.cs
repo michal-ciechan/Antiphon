@@ -61,6 +61,13 @@ public static class ApiErrorRecoveryReasons
 
     public const string NeedsHuman = "NeedsHuman";
     public const string UnknownExhausted = "UnknownExhausted";
+
+    /// <summary>
+    /// CARD-0373 S4: a Transient or Unknown ladder gave up because the session has had no healthy
+    /// turn for <c>ApiErrorRetrySchedule.TransientParkAfter</c>. A later stub starts again at zero.
+    /// </summary>
+    public const string TransientParked = "TransientParked";
+
     public const string WallParked = "WallParked";
     public const string QuotaBlocked = "QuotaBlocked";
 

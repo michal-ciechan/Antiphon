@@ -136,6 +136,6 @@ internal sealed class InMemoryApiErrorRecoveryStore : IApiErrorRecoveryStore
     public Task<AgentTaskStatus?> LoadLatestTaskStatusAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
     public Task<ApiErrorAgentModel?> FindAgentModelAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
     public Task<AgentModelLevel?> LoadLatestTaskModelLevelAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
-    public Task<bool> HasDeadTimeIncidentAsync(Guid sessionId, string reason, CancellationToken ct) => throw new NotSupportedException();
+    public Task<bool> HasDeadTimeIncidentAsync(Guid sessionId, string reason, CancellationToken ct) => Task.FromResult(false);
     public Task<bool> HasChannelAsync(Guid agentId, CancellationToken ct) => throw new NotSupportedException();
 }

@@ -110,6 +110,72 @@ public sealed class ApiErrorRecoveryPolicyTests
         world.Recoveries.Snapshot().ShouldHaveSingleItem().AttemptCount.ShouldBe(1);
     }
 
+    // CARD-0373 S4: a provider outage that kills every resume must not be given up overnight;
+    // a day without one healthy turn is the limit. Each resumed turn dies again here, so every
+    // death is a new stub and a fresh row whose own ladder restarts at one minute.
+    [Test]
+    public async Task Transient_deaths_without_a_healthy_turn_give_up_after_a_day_and_not_before()
+    {
+        await using var world = new World();
+        world.SeedStub();
+        var start = world.Clock.GetUtcNow();
+
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(23));
+        world.Recoveries.Snapshot().ShouldNotContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
+        world.Recoveries.Snapshot().ShouldContain(row => row.ResolvedAt == null && row.NextAttemptAt != null);
+        var resumedOvernight = world.Deliveries.Count;
+        resumedOvernight.ShouldBeGreaterThan(50, "the early ladder steps stay as they are");
+
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(25));
+        var parked = world.Recoveries.Snapshot()
+            .Where(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked).ShouldHaveSingleItem();
+        parked.NextAttemptAt.ShouldBeNull();
+        world.Recoveries.Snapshot().ShouldNotContain(row => row.ResolvedAt == null);
+
+        var delivered = world.Deliveries.Count;
+        await world.SweepHourlyAsync(hours: 6);
+        world.Deliveries.Count.ShouldBe(delivered, "a given-up session is not resumed again");
+    }
+
+    [Test]
+    public async Task A_healthy_turn_starts_the_day_again()
+    {
+        await using var world = new World();
+        world.SeedStub();
+        var start = world.Clock.GetUtcNow();
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(20));
+
+        world.SeedHealthyTurnEnd();
+        world.SeedStub();
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(43));
+        world.Recoveries.Snapshot().ShouldNotContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked,
+            "the count runs from the healthy answer at hour 20, not from the session's first death");
+
+        await world.RunOutageAsync(until: start + TimeSpan.FromHours(45));
+        world.Recoveries.Snapshot().ShouldContain(row => row.ResolvedReason == ApiErrorRecoveryReasons.TransientParked);
+    }
+
+    [Test]
+    public async Task A_manual_start_after_giving_up_begins_again_at_zero()
+    {
+        await using var world = new World();
+        world.SeedStub();
+        await world.SweepAsync();
+        await world.SweepHourlyAsync(hours: 25);
+        world.Recoveries.Snapshot().ShouldHaveSingleItem().ResolvedReason.ShouldBe(ApiErrorRecoveryReasons.TransientParked);
+        var delivered = world.Deliveries.Count;
+
+        // An operator prompt whose turn dies on the same passing error.
+        world.SeedStub();
+        await world.SweepAsync();
+        world.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await world.SweepAsync()).ShouldBe(1);
+
+        world.Deliveries.Count.ShouldBe(delivered + 1);
+        var fresh = world.Recoveries.Snapshot().Single(row => row.ResolvedAt == null);
+        fresh.AttemptCount.ShouldBe(1);
+    }
+
     private sealed record Delivery(Guid SessionId, string Prompt, MessageSendMode Mode, QueuedMessageOrigin Origin);
 
     private sealed class World : IAsyncDisposable, ApiErrorRecoveryService.IRecoveryDelivery, IApiErrorRecoveryPromptReader
@@ -148,15 +214,46 @@ public sealed class ApiErrorRecoveryPolicyTests
         public InMemoryRows<AgentTask> Tasks { get; }
         public List<Delivery> Deliveries { get; } = [];
 
+        private long _sequence;
+
         public void SeedStub(bool isApiError = true, TimeSpan age = default, string apiErrorClass = "server_error",
             int? status = 529, string text = "API Error: 529 Overloaded.")
         {
             _transcript.Insert(new TranscriptEntry
             {
-                Id = Guid.NewGuid(), AgentSessionId = SessionId, Sequence = 1,
+                Id = Guid.NewGuid(), AgentSessionId = SessionId, Sequence = ++_sequence,
                 Kind = TranscriptKinds.TurnEnd, IsApiError = isApiError, ApiErrorClass = apiErrorClass,
                 ApiErrorStatus = status, Text = text, CreatedAt = Clock.GetUtcNow().UtcDateTime - age,
             });
+        }
+
+        public void SeedHealthyTurnEnd() =>
+            _transcript.Insert(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = SessionId, Sequence = ++_sequence,
+                Kind = TranscriptKinds.TurnEnd, StopReason = "end_turn", CreatedAt = Clock.GetUtcNow().UtcDateTime,
+            });
+
+        /// <summary>Sweep every ten minutes; every resume that is delivered dies again on a new stub.</summary>
+        public async Task RunOutageAsync(DateTimeOffset until)
+        {
+            while (Clock.GetUtcNow() < until)
+            {
+                Clock.Advance(TimeSpan.FromMinutes(10));
+                var before = Deliveries.Count;
+                await SweepAsync();
+                if (Deliveries.Count > before)
+                    SeedStub();
+            }
+        }
+
+        public async Task SweepHourlyAsync(int hours)
+        {
+            for (var i = 0; i < hours; i++)
+            {
+                Clock.Advance(TimeSpan.FromHours(1));
+                await SweepAsync();
+            }
         }
 
         public async Task<int> SweepAsync()
