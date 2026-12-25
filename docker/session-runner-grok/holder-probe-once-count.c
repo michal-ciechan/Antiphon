@@ -26,7 +26,8 @@ static void note(int dirfd, const char *path)
     if (prefix_length > 0 && strncmp(target, prefix, (size_t)prefix_length) == 0) hits++;
 }
 
-int openat(int fd, const char *path, int flags)
+/* glibc declares openat variadic. The probe calls it with three arguments. */
+int openat(int fd, const char *path, int flags, ...)
 {
     if (!real_openat) real_openat = (int (*)(int, const char *, int))dlsym(RTLD_NEXT, "openat");
     int opened = real_openat(fd, path, flags);
