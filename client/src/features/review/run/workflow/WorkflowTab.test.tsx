@@ -302,6 +302,9 @@ test('C2109_S1_no_policy_for_missing_revision', async () => {
   expect(missingPolicyCalls).not.toHaveBeenCalled()
 })
 
+// About 40 steps through the Change menu and typed fields, each re-rendering the graph: 11 to 13 s alone on server2 and
+// 18 to 26.5 s at load 22 to 25 on 24 cores, with no step stalled. The suite default of 20 s is too short; 55 s is about
+// twice the slowest measured run.
 test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
   const initialRequest = deferred<WorkflowGraphDto>()
   const initialResponse = deferred<WorkflowValidationDto>()
@@ -373,7 +376,7 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
   } finally {
     initialResponse.resolve({ valid: true, diagnostics: [] })
   }
-})
+}, 55_000)
 
 test('C2109_S2_edits_typed_publish_inputs_and_restores_implicit_lookup', async () => {
   const submitted = vi.fn<(candidate: WorkflowGraphDto) => void>()
