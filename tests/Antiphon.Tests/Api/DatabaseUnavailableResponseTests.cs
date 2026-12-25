@@ -47,6 +47,17 @@ public sealed class DatabaseUnavailableResponseTests
     }
 
     [Test]
+    [Arguments("28P01", "password authentication failed for user \"fake\"")]
+    [Arguments("3D000", "database \"fake\" does not exist")]
+    [Arguments("08P01", "invalid length of startup packet")]
+    public async Task A_startup_refusal_that_is_not_an_outage_keeps_the_500(string sqlState, string message)
+    {
+        await using var server = FakePostgres.Start(Startup.Fatal, sqlState, message);
+        await AssertDefect(() => Query(server.ConnectionString()),
+            logged => logged.ShouldBeOfType<PostgresException>().SqlState.ShouldBe(sqlState));
+    }
+
+    [Test]
     public async Task A_connection_lost_during_startup_answers_503()
     {
         // A port proxy whose backend is gone (Docker Desktop during a WSL restart) accepts and then closes.
