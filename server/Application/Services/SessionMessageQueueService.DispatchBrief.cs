@@ -32,14 +32,22 @@ public sealed partial class SessionMessageQueueService
     {
         var gate = GetLock(request.SessionId);
         await gate.WaitAsync(ct);
+        DispatchBriefEnsureResult result;
+        var flush = FlushResult.Nothing;
         try
         {
-            return await EnsureDispatchBriefUnderLockAsync(request, ct);
+            result = await EnsureDispatchBriefUnderLockAsync(request, ct);
+            if (request.Recovery && result.Kind == DispatchBriefKind.Reuse)
+                flush = await FlushIfIdleLockedAsync(request.SessionId, ct);
         }
         finally
         {
             gate.Release();
         }
+
+        if (flush == FlushResult.Nothing) return result;
+        await PublishQueueChangedAsync(await GetQueueAsync(request.SessionId, ct), ct);
+        return result with { InputDelivered = CompletedInput(flush) };
     }
 
     private static readonly TimeSpan DispatchBriefHandoffDeadline = TimeSpan.FromSeconds(60);
@@ -65,6 +73,7 @@ public sealed partial class SessionMessageQueueService
             task = await store.FindTaskTrackedAsync(request.TaskId, ct);
             if (task is null)
             {
+                reading = false;
                 await tx.CommitAsync(ct);
                 committed = true;
                 return new DispatchBriefEnsureResult(DispatchBriefKind.Uncertain, null, false);
@@ -125,8 +134,6 @@ public sealed partial class SessionMessageQueueService
             }
             else
             {
-                if (request.Recovery && decision.Kind == DispatchBriefKind.Reuse)
-                    probe = session; // Use the same single post-commit delivery as an insert.
                 if (decision.Hold && task.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
                     StageBriefHold(store, task, decision.Reason ?? DispatchBriefEvidence.EvidenceUncertainReason);
                 if (store.HasChanges)
