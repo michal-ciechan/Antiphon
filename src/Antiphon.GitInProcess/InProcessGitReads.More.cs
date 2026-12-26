@@ -44,14 +44,14 @@ internal static partial class InProcessGitReads
             using var remote = new Repository(endpoint);
             if (Unusual(remote) || HidesRefs(remote)) return null;
             var lines = new List<(string Name, string Sha)>();
-            foreach (var reference in remote.Refs)
+            if (CommonDirectory(remote.Info.Path) is not { } common
+                || RefNamesUnder(remote, [], RefsIgnoreCase(remote.Info.Path)) is not { } names) return null;
+            foreach (var (name, packed) in names)
             {
-                var name = reference.CanonicalName;
-                if (!name.StartsWith("refs/", StringComparison.Ordinal)) continue;
                 // ls-remote matches "/<ref>" against "*/<pattern>": the pattern is the whole name or a tail after a '/'.
                 if (!patterns.Any(p => name == p || name.EndsWith("/" + p, StringComparison.Ordinal))) continue;
-                if (reference.ResolveToDirectReference()?.TargetIdentifier is not { } sha || !GitText.IsOid(sha)) return null;
-                lines.Add((name, sha));
+                if (ValueOf(remote, common, name, packed) is not { } value) return null;
+                lines.Add((name, value.Sha));
             }
             if (lines.Count == 0) return exitCode ? Exit(2) : Ok("");
             var output = new StringBuilder();
@@ -252,7 +252,7 @@ internal static partial class InProcessGitReads
         ? (ById(repo, end) as LibGit2Sharp.Commit)?.Sha
         : Commit(repo, end, peel: true) is { ExitCode: 0, Output: var sha } ? sha.Trim() : null;
 
-    private static LandingGitResult? ForEachRef(Repository repo, IReadOnlyList<string> a, bool everyRef = false)
+    private static LandingGitResult? ForEachRef(Repository repo, IReadOnlyList<string> a)
     {
         if (a.Count < 2) return null;
         var format = a[1] switch
@@ -277,19 +277,10 @@ internal static partial class InProcessGitReads
         var patterns = a.Skip(skip).ToList();
         if (patterns.Any(p => p.Length == 0 || p.StartsWith('-') || p.IndexOfAny(GlobCharacters) >= 0)) return null;
         var lines = new List<(string Name, string Sha, string Symref)>();
-        // Two names that differ only in case (a loose Foo beside a packed foo): where the file system ignores case,
-        // libgit2 reads one through the other's loose file while git's iterator keeps both values apart. A loose name
-        // outside the pattern (Feat/a for feat/) still shadows a packed one inside it, so both listings look past case.
         var ignoreCase = RefsIgnoreCase(repo.Info.Path);
-        var seen = ignoreCase ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
-        var names = everyRef ? null : RefNamesUnder(repo, patterns, ignoreCase);
-        foreach (var reference in names?.Select(n => repo.Refs[n]) ?? repo.Refs)
+        if (CommonDirectory(repo.Info.Path) is not { } common || RefNamesUnder(repo, patterns, ignoreCase) is not { } names) return null;
+        foreach (var (name, packed) in names)
         {
-            // Listed a moment ago and gone now: git's.
-            if (reference is null) return null;
-            var name = reference.CanonicalName;
-            if (seen is not null && !seen.Add(name)) return null;
-            if (!name.StartsWith("refs/", StringComparison.Ordinal)) continue;
             // A literal pattern matches the whole name or a prefix ending at a '/'.
             if (patterns.Count > 0 && !patterns.Any(p => name == p || name.StartsWith(p, StringComparison.Ordinal)
                     && (p.EndsWith('/') || name[p.Length] == '/'))) continue;
@@ -298,20 +289,18 @@ internal static partial class InProcessGitReads
             // Per-worktree refs, and refs git skips as broken (a missing object, a dangling symref), are git's.
             if (name.StartsWith("refs/worktree/", StringComparison.Ordinal) || name.StartsWith("refs/bisect/", StringComparison.Ordinal)
                 || name.StartsWith("refs/rewritten/", StringComparison.Ordinal)) return null;
-            if (reference.ResolveToDirectReference()?.TargetIdentifier is not { } sha || !GitText.IsOid(sha)
-                || !repo.ObjectDatabase.Contains(new ObjectId(sha))) return null;
+            if (ValueOf(repo, common, name, packed) is not { } value || !repo.ObjectDatabase.Contains(new ObjectId(value.Sha))) return null;
+            var sha = value.Sha;
             // %(symref): a symbolic ref's own target, here only one that is itself a direct ref (no chain).
             var symref = "";
-            if (reference is SymbolicReference symbolic)
+            if (value.Target is { } target)
             {
-                // A target outside the names checked here (or a chain, which can leave them) can have a twin of its own.
-                if (names is not null && ignoreCase && !(names.Contains(symbolic.TargetIdentifier)
-                        && repo.Refs[symbolic.TargetIdentifier] is DirectReference))
-                    return ForEachRef(repo, a, everyRef: true);
-                if (shape == RefFormat.NameShaSymref && (!IsPlainRef(symbolic.TargetIdentifier)
-                        || repo.Refs[symbolic.TargetIdentifier] is not DirectReference))
+                // Where case is ignored, a target outside the names checked above can have a twin of its own; a chain's
+                // further targets are not looked at.
+                if (ignoreCase && !names.ContainsKey(target) && RefNamesUnder(repo, [target], ignoreCase) is null) return null;
+                if ((ignoreCase || shape == RefFormat.NameShaSymref) && (!IsPlainRef(target) || Ref(repo, target) is not DirectReference))
                     return null;
-                symref = symbolic.TargetIdentifier;
+                symref = target;
             }
             if (merged is not null)
             {
@@ -419,10 +408,11 @@ internal static partial class InProcessGitReads
     private static LandingGitResult? ReflogIds(Repository repo, IReadOnlyList<string> a)
     {
         if (a is not ["reflog", "show", "--format=%H", var name] || name != "HEAD" && !IsPlainRef(name)) return null;
-        if (LogIds(repo, name) is not { } ids) return null;
+        // git reads the ref before its log: one that resolves to nothing is its error, whatever the log holds.
+        if (Ref(repo, name)?.ResolveToDirectReference() is null || LogIds(repo, name) is not { } ids) return null;
         if (ids.Length > 0 || name != "HEAD") return ids.Length > 0 ? Ok(ids) : null;
         if (HeadReadOtherwise(repo) || RefFileIsLink(repo, "HEAD")) return null;
-        return repo.Refs["HEAD"] switch
+        return Ref(repo, "HEAD") switch
         {
             DirectReference => Ok(""),
             SymbolicReference { TargetIdentifier: var branch } when IsPlainRef(branch) && !RefFileIsLink(repo, branch)
@@ -652,7 +642,7 @@ internal static partial class InProcessGitReads
         // git's first rule is the file $GIT_DIR/<name> (libgit2's Refs[hex] reads the hex as an object id instead).
         if (HasLooseRef(repo, sha)) return null;
         foreach (var name in new[] { "refs/" + sha, "refs/tags/" + sha, "refs/heads/" + sha, "refs/remotes/" + sha, "refs/remotes/" + sha + "/HEAD" })
-            if (repo.Refs[name] is not null || HasLooseRef(repo, name)) return null;
+            if (Ref(repo, name) is not null || HasLooseRef(repo, name)) return null;
         return new ObjectId(sha);
     }
 

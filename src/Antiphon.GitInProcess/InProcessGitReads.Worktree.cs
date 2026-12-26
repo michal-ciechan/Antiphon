@@ -85,9 +85,8 @@ internal static partial class InProcessGitReads
             {
                 branchRef = "refs/heads/" + branch;
                 if (!IsPlainRef(branchRef) || RefFileIsLink(repo, branchRef)) return Declined("branch name");
-                if (RefsIgnoreCase(repo.Info.Path) && repo.Refs.Any(r => r.CanonicalName != branchRef
-                        && string.Equals(r.CanonicalName, branchRef, StringComparison.OrdinalIgnoreCase))) return Declined("case-folded branch");
-                var existing = repo.Refs[branchRef];
+                if (MayHaveTwin(repo, branchRef)) return Declined("case-folded branch");
+                var existing = Ref(repo, branchRef);
                 if (existing is not null and not DirectReference) return Declined("symbolic branch");
                 branchBefore = (existing as DirectReference)?.TargetIdentifier;
                 if (CheckedOutSomewhere(common, branchRef)) return Declined("branch checked out");
@@ -184,7 +183,7 @@ internal static partial class InProcessGitReads
                 try
                 {
                     using var repo = new Repository(repository);
-                    if (repo.Refs[branchRef] is DirectReference now && now.TargetIdentifier == shape.Sha)
+                    if (Ref(repo, branchRef) is DirectReference now && now.TargetIdentifier == shape.Sha)
                     {
                         if (branchBefore is null) repo.Refs.Remove(now);
                         else

@@ -338,8 +338,8 @@ internal static partial class InProcessGitReads
             case "rev-parse" when a is [_, "--verify", "--quiet", "HEAD"]:
                 if (HeadReadOtherwise(repo)) return null;
                 if (repo.Lookup("HEAD") is Commit headCommit) return Ok(headCommit.Sha + "\n");
-                return repo.Refs["HEAD"] is SymbolicReference { TargetIdentifier: var branch } && IsPlainRef(branch)
-                    && repo.Refs[branch] is null && !HasLooseRef(repo, branch) ? Exit(1) : null;
+                return Ref(repo, "HEAD") is SymbolicReference { TargetIdentifier: var branch } && IsPlainRef(branch)
+                    && Ref(repo, branch) is null && !HasLooseRef(repo, branch) ? Exit(1) : null;
             // rev-parse --show-prefix at a checkout root: the empty prefix, after --is-inside-work-tree's checks.
             case "rev-parse" when a is [_, "--show-prefix"]:
                 return InsideWorkTree(repo, repository) is null ? null : Ok("\n");
@@ -356,7 +356,7 @@ internal static partial class InProcessGitReads
                 if (!OnlyReading(repo, a[3])) return null;
                 if (Direct(repo, a[3]) is { } quiet) return Ok(quiet + "\n");
                 // A name no ref answers may still be a describe name (<anything>-g<hex>) git resolves to a commit.
-                return repo.Refs[a[3]] is null && !HasLooseRef(repo, a[3]) && !DescribeName.IsMatch(a[3]) ? Exit(1) : null;
+                return Ref(repo, a[3]) is null && !HasLooseRef(repo, a[3]) && !DescribeName.IsMatch(a[3]) ? Exit(1) : null;
 
             // Paths, printed as git prints them (real path, forward slashes on Windows).
             case "rev-parse" when a.Count == 2 && a[1] == "--absolute-git-dir":
@@ -380,7 +380,7 @@ internal static partial class InProcessGitReads
             // anywhere git would look (no packed or loose ref, not even a broken one).
             case "show-ref" when a.Count == 4 && a[1] == "--verify" && a[2] == "--quiet" && IsPlainRef(a[3]):
                 if (Direct(repo, a[3]) is not null) return Ok("");
-                return repo.Refs[a[3]] is null && !HasLooseRef(repo, a[3]) ? Exit(1) : null;
+                return Ref(repo, a[3]) is null && !HasLooseRef(repo, a[3]) ? Exit(1) : null;
 
             // show-ref --verify --hash <ref>  |  show-ref --verify <ref>...  |  show-ref --exists <ref>
             case "show-ref" when a.Count == 4 && a[1] == "--verify" && a[2] == "--hash":
@@ -396,18 +396,18 @@ internal static partial class InProcessGitReads
                 return Ok(lines.ToString());
             }
             case "show-ref" when a.Count == 3 && a[1] == "--exists" && IsPlainRef(a[2]):
-                return repo.Refs[a[2]] is null ? Exit(2) : Ok("");
+                return Ref(repo, a[2]) is null ? Exit(2) : Ok("");
 
             // symbolic-ref -q|--quiet <ref>: 0 + target when it points at a direct or missing ref, 1 when the
             // ref itself is direct. A chain (target is itself symbolic) is git's: git follows it.
             case "symbolic-ref" when a.Count == 3 && a[1] is ("-q" or "--quiet") && (a[2] == "HEAD" || IsPlainRef(a[2])):
             {
                 if (RefFileIsLink(repo, a[2])) return null;
-                var found = repo.Refs[a[2]];
+                var found = Ref(repo, a[2]);
                 if (found is DirectReference) return Exit(1);
                 if (found is not SymbolicReference symbolic || !IsPlainRef(symbolic.TargetIdentifier)) return null;
                 // A target that is a link is a symref to git, which follows it to the next name.
-                return repo.Refs[symbolic.TargetIdentifier] is SymbolicReference || RefFileIsLink(repo, symbolic.TargetIdentifier)
+                return Ref(repo, symbolic.TargetIdentifier) is SymbolicReference || RefFileIsLink(repo, symbolic.TargetIdentifier)
                     ? null : Ok(symbolic.TargetIdentifier + "\n");
             }
             // symbolic-ref -q --short HEAD: the branch's short name, only for a refs/heads/ target whose short name no
@@ -416,16 +416,16 @@ internal static partial class InProcessGitReads
             case "symbolic-ref" when a is [_, "-q" or "--quiet", "--short", "HEAD"]:
             {
                 if (RefFileIsLink(repo, "HEAD")) return null;
-                var found = repo.Refs["HEAD"];
+                var found = Ref(repo, "HEAD");
                 if (found is DirectReference) return Exit(1);
                 if (found is not SymbolicReference { TargetIdentifier: var target } || !IsPlainRef(target)
                     || !target.StartsWith("refs/heads/", StringComparison.Ordinal)) return null;
-                if (repo.Refs[target] is SymbolicReference || RefFileIsLink(repo, target)) return null;
+                if (Ref(repo, target) is SymbolicReference || RefFileIsLink(repo, target)) return null;
                 var shortName = target["refs/heads/".Length..];
                 if (shortName is "HEAD" or "FETCH_HEAD" or "ORIG_HEAD" or "MERGE_HEAD" || shortName.Length == 0) return null;
                 foreach (var shadow in new[] { "refs/" + shortName, "refs/tags/" + shortName, "refs/remotes/" + shortName,
                              "refs/remotes/" + shortName + "/HEAD" })
-                    if (repo.Refs[shadow] is not null || HasLooseRef(repo, shadow)) return null;
+                    if (Ref(repo, shadow) is not null || HasLooseRef(repo, shadow)) return null;
                 return Ok(shortName + "\n");
             }
 
@@ -591,7 +591,7 @@ internal static partial class InProcessGitReads
         // even under --quiet.
         if (revision == "HEAD" && HeadReadOtherwise(repo)) return null;
         // A full ref only as its name's only reading: another one makes git warn of ambiguity on stderr.
-        if (revision != "HEAD" && IsPlainRef(revision) && (repo.Refs[revision] is null || !OnlyReading(repo, revision)))
+        if (revision != "HEAD" && IsPlainRef(revision) && (Ref(repo, revision) is null || !OnlyReading(repo, revision)))
             return null;
         var target = repo.Lookup(revision);
         var commit = target as Commit ?? (peel ? target?.Peel<Commit>() : null);
@@ -625,7 +625,7 @@ internal static partial class InProcessGitReads
         string? found = null;
         foreach (var candidate in new[] { "refs/" + name, "refs/tags/" + name, "refs/heads/" + name, "refs/remotes/" + name, "refs/remotes/" + name + "/HEAD" })
         {
-            var reference = repo.Refs[candidate];
+            var reference = Ref(repo, candidate);
             if (reference is null)
             {
                 if (HasLooseRef(repo, candidate)) return null;
@@ -648,7 +648,7 @@ internal static partial class InProcessGitReads
     // warn that the name is ambiguous, read a broken ref, or resolve a missing name through another reading.
     private static bool OnlyReading(Repository repo, string name) =>
         new[] { "refs/" + name, "refs/tags/" + name, "refs/heads/" + name, "refs/remotes/" + name, "refs/remotes/" + name + "/HEAD" }
-            .All(candidate => repo.Refs[candidate] is null && !HasLooseRef(repo, candidate));
+            .All(candidate => Ref(repo, candidate) is null && !HasLooseRef(repo, candidate));
 
     // git prints --git-path through strbuf_realpath_forgiving: each component below the git dir that exists is
     // printed as it is on disk (its case, Windows' trailing dots and spaces, links resolved). Answered only when each
@@ -715,7 +715,7 @@ internal static partial class InProcessGitReads
     /// </summary>
     private static bool HeadReadOtherwise(Repository repo) =>
         new[] { "refs/HEAD", "refs/tags/HEAD", "refs/heads/HEAD", "refs/remotes/HEAD", "refs/remotes/HEAD/HEAD" }
-            .Any(name => repo.Refs[name] is not null || HasLooseRef(repo, name));
+            .Any(name => Ref(repo, name) is not null || HasLooseRef(repo, name));
 
     /// <summary>
     /// A ref file that is a link (core.preferSymlinkRefs, older repositories), in the git directory or the common
@@ -737,7 +737,7 @@ internal static partial class InProcessGitReads
 
     /// <summary>The commit id a direct, existing ref points at; null for symbolic or missing refs.</summary>
     private static string? Direct(Repository repo, string name) =>
-        IsPlainRef(name) && repo.Refs[name] is DirectReference direct && GitText.IsOid(direct.TargetIdentifier)
+        IsPlainRef(name) && Ref(repo, name) is DirectReference direct && GitText.IsOid(direct.TargetIdentifier)
             ? direct.TargetIdentifier : null;
 
     /// <summary>A full ref name git would accept as written (libgit2 normalises some it would refuse).</summary>
