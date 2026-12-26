@@ -9681,11 +9681,11 @@
       "reason": "cap",
       "owed": 2,
       "first": [
-        "SessionStateWarmupTests",
+        "SessionStateProjectionTests",
         "WorkingTranscriptRecoveryTests"
       ],
       "owedClasses": [
-        "SessionStateWarmupTests",
+        "SessionStateProjectionTests",
         "WorkingTranscriptRecoveryTests"
       ]
     },
@@ -22365,9 +22365,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 120,
+      "classes": 121,
       "reason": "cap",
-      "owed": 95,
+      "owed": 96,
       "first": [
         "CodexStartupDeliveryTests",
         "DataRetentionServiceTests",
@@ -44163,7 +44163,7 @@
         "SessionRunnerEventPumpTests",
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
-        "SessionStateProjectionTests",
+        "SessionStateWarmupTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingResumeReceiptReadinessTests",
         "TerminalRunnerSeatReservationPolicyTests"
@@ -54517,6 +54517,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Supervision/SessionStateWarmupService.cs",
+      "classes": [
+        "SessionStateWarmupTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Supervision/StaleWorkingTranscriptHostedService.cs",
       "classes": [
         "StaleWorkingTranscriptWatchdogTests"
@@ -55499,6 +55505,22 @@
     },
     {
       "path": "src/Antiphon.GitInProcess/InProcessGitReads.Push.cs",
+      "classes": [
+        "GitInProcessAssemblyTests",
+        "InProcessGitCommandsTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
+        "LibGit2VsGitDifferentialTests",
+        "LibGit2VsGitInspectionTests",
+        "LibGit2VsGitJunctionTests",
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
+        "ServerGitProcessTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitInProcess/InProcessGitReads.RefNames.cs",
       "classes": [
         "GitInProcessAssemblyTests",
         "InProcessGitCommandsTests",
