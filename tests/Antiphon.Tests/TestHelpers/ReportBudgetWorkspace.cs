@@ -44,7 +44,7 @@ internal sealed class ReportBudgetWorkspace : IAsyncDisposable
             while (_users != 0 || _exclusive != 0)
             {
                 TemplateLock.Release();
-                await Task.Delay(20);
+                await System.Threading.Tasks.Task.Delay(20);
                 await TemplateLock.WaitAsync();
             }
             _exclusive = 1;
@@ -162,7 +162,7 @@ internal sealed class ReportBudgetWorkspace : IAsyncDisposable
             while (_exclusive != 0 && ExclusiveDepth.Value == 0)
             {
                 TemplateLock.Release();
-                await Task.Delay(20);
+                await System.Threading.Tasks.Task.Delay(20);
                 await TemplateLock.WaitAsync();
             }
             _users++;
@@ -197,7 +197,7 @@ internal sealed class ReportBudgetWorkspace : IAsyncDisposable
             _users--;
         if (_users == 0)
             RemoveTemplate();
-        return Task.CompletedTask;
+        return System.Threading.Tasks.Task.CompletedTask;
     }
 
     private static async Task ReleaseOneAsync()
