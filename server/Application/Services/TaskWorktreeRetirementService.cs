@@ -35,6 +35,8 @@ public sealed class TaskWorktreeRetirementService
     private readonly IRetirementCommandJournal? _commands;
     private readonly IWorktreeManager? _worktrees;
     private readonly IRepositoryMutationLease? _leases;
+    private readonly RepositoryLeaseWaiters? _leaseWaiters;
+    private const string Yielded = "retirement_yielded_to_waiter";
     private readonly WorkspaceUseAdmission? _admission;
     private readonly ILogger<TaskWorktreeRetirementService> _logger;
     private readonly RemoteWorkspaceService? _remoteWorkspace;
@@ -75,7 +77,8 @@ public sealed class TaskWorktreeRetirementService
         // CARD-0824 S4a T-D-6: the runners whose mirrors CARD-1677 retention owns.
         IOptionsMonitor<RunnerWorktreeRetentionSettings>? retention = null,
         // CARD-1717 D-1: absent, a system release fails closed rather than deleting.
-        IOptionsMonitor<WorktreeLegacyReleaseSettings>? legacyRelease = null)
+        IOptionsMonitor<WorktreeLegacyReleaseSettings>? legacyRelease = null,
+        RepositoryLeaseWaiters? leaseWaiters = null)
     {
         _remoteWorkspace = remoteWorkspace;
         _retention = retention;
@@ -94,6 +97,7 @@ public sealed class TaskWorktreeRetirementService
         _commands = commands;
         _worktrees = worktrees;
         _leases = leases;
+        _leaseWaiters = leaseWaiters;
         _admission = admission;
     }
 
@@ -414,8 +418,10 @@ public sealed class TaskWorktreeRetirementService
 
         var purpose = retirement.CallerIdentity == SystemCallerIdentity
             ? RepositoryLeasePurposes.DesktopLegacyRelease : RepositoryLeasePurposes.WorktreeRetirement;
-        await using var lease = await _leases.TryAcquireAsync(retirement.RepositoryPath,
-            new RepositoryLeaseOwnerTag(retirement.TaskId, purpose), ct);
+        await using var scope = new RetirementLeaseScope(_leases, retirement.RepositoryPath,
+            new RepositoryLeaseOwnerTag(retirement.TaskId, purpose),
+            purpose == RepositoryLeasePurposes.DesktopLegacyRelease ? _leaseWaiters : null, _clock, ct);
+        var lease = await scope.AcquireAsync(ct);
         if (lease is null) return new(false, false, false, "repository_lease_required");
 
         // The sweep passes an untracked snapshot. Re-read under the lease before deciding
@@ -432,7 +438,10 @@ public sealed class TaskWorktreeRetirementService
         if (retirement.Active && retirement.CommandIntentId is Guid durableIntent
             && retirement.ClaimAttemptId is Guid durableAttempt
             && await _store.HasCompletedRemovalAsync(retirement.Id, durableIntent, durableAttempt, ct))
+        {
+            if (system) await scope.ReleaseAsync();
             return await PersistRemovalOutcomeAsync(retirement, WorktreeRemoval.Clean, endpointId, system, ct);
+        }
 
         if (system)
         {
@@ -445,7 +454,7 @@ public sealed class TaskWorktreeRetirementService
 
         var attempt = await GetOrCreateAttemptAsync(retirement, runId, ct);
         if (system && endpointId is null && attempt.CommandIntentId is not null
-            && await NothingRemovedAsync(retirement, attempt, ct))
+            && (attempt.Residue == Yielded || await NothingRemovedAsync(retirement, attempt, ct)))
             attempt = await ReopenAttemptAsync(retirement, attempt, runId, ct);
         if (endpointId is null && attempt.CommandIntentId is Guid spent
             && attempt.DirectoryRemoved is not true)
@@ -486,6 +495,7 @@ public sealed class TaskWorktreeRetirementService
         if (afterCommand is not null)
             return new(false, false, false, afterCommand);
 
+        scope.IntentId = retirement.CommandIntentId;
         var request = new WorktreeRemovalRequest(
             WorktreeRemovalPurpose.SettledTask,
             new LandSourceCoordinates(retirement.TaskId, retirement.RepositoryPath, retirement.WorktreePath,
@@ -498,11 +508,32 @@ public sealed class TaskWorktreeRetirementService
                 ? token => new ValueTask<string?>(LegacyReleaseAdmissionAsync(systemTaskId, pace: true, token))
                 : null,
             // CARD-1708: only the automatic release salvages reflog-only commits before it removes the tree.
-            SalvageScope: system ? systemTaskId.ToString("D") : null);
-        var removed = await _worktrees.TryRemoveAsync(request, ct);
+            SalvageScope: system ? systemTaskId.ToString("D") : null)
+        {
+            Retirement = system ? scope : null,
+        };
+        WorktreeRemoval removed;
+        try
+        {
+            scope.Token.ThrowIfCancellationRequested();
+            removed = await _worktrees.TryRemoveAsync(request, scope.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && scope.Token.IsCancellationRequested)
+        {
+            removed = new(false, false, false, "repository_lease_required");
+        }
+        if (system && removed.Residue == "repository_lease_required")
+        {
+            // Leave the claim and any set-aside receipt intact. Only this explicit deferral
+            // can resume past a move. The next tick gets a new intent and fresh authority.
+            await scope.ReleaseAsync();
+            await _commands.RecordComponentAsync(attempt.Id, null, null, null, Yielded, ct);
+            return removed;
+        }
         await _commands.RecordComponentAsync(attempt.Id, removed.DirectoryGone, null, null, removed.Residue, ct);
         await _commands.RecordComponentAsync(attempt.Id, null, removed.Unregistered, null, removed.Residue, ct);
         await _commands.RecordComponentAsync(attempt.Id, null, null, removed.BranchDeleted, removed.Residue, ct);
+        if (system) await scope.ReleaseAsync();
         return await PersistRemovalOutcomeAsync(retirement, removed, endpointId, system, ct);
     }
 
@@ -654,6 +685,7 @@ public sealed class TaskWorktreeRetirementService
     {
         var now = UtcNow();
         spent.FinishedAt = now;
+        retirement.ConcurrencyToken = Guid.NewGuid();
         var attempt = new TaskWorktreeRetirementAttempt
         {
             Id = Guid.NewGuid(),

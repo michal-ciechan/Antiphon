@@ -18,4 +18,7 @@ public sealed record WorktreeRemovalRequest(WorktreeRemovalPurpose Purpose,
     Func<CancellationToken, ValueTask<string?>>? LiveAuthorization = null,
     // CARD-1708. Set for a system:desktop-legacy-policy release: before anything moves, each commit only the tree's
     // HEAD reflog or its branch reflog reaches gets refs/antiphon/salvage/<SalvageScope>/<sha>; a failure refuses.
-    string? SalvageScope = null);
+    string? SalvageScope = null)
+{
+    internal Services.RetirementLeaseScope? Retirement { get; init; }
+}
