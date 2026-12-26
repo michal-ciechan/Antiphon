@@ -6,6 +6,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.SessionRunner.Tests.TestHelpers;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -18,6 +19,42 @@ namespace Antiphon.Tests.Application;
 public class PhoneHomeServerHeartbeatDeadlineTests
 {
     private static readonly DateTimeOffset Start = new(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
+
+    [Test]
+    [Arguments(PhoneHomeFrameKind.Result)]
+    [Arguments(PhoneHomeFrameKind.Heartbeat)]
+    public async Task wrong_epoch_warns_once_across_header_drain_and_decoded_frames(PhoneHomeFrameKind first)
+    {
+        var clock = new FakeTimeProvider(Start);
+        var logger = new RecordingLogger<PhoneHomeLiveConnection>();
+        var socket = new PhoneHomeTestWebSocket();
+        await using var connection = Connection(socket, clock, TimeSpan.FromSeconds(60));
+        var health = connection.RequestAsync(PhoneHomeOperation.Health, null, CancellationToken.None);
+        var id = socket.Sent.Single().RequestId;
+        clock.Advance(TimeSpan.FromSeconds(59));
+        var stale = new PhoneHomeFrame(first, 0, id, Payload: JsonSerializer.SerializeToElement("private-body"));
+        socket.Enqueue(stale);
+        socket.Enqueue(stale with
+        {
+            Kind = first == PhoneHomeFrameKind.Result ? PhoneHomeFrameKind.Heartbeat : PhoneHomeFrameKind.Result,
+            Epoch = 9,
+        });
+        socket.Enqueue(new PhoneHomeFrame(PhoneHomeFrameKind.Result, 4, id, StatusCode: 200));
+        socket.CompleteIncoming();
+
+        await connection.ReceiveLoopAsync(CancellationToken.None, logger);
+
+        health.IsCompletedSuccessfully.ShouldBeTrue();
+        (await health).StatusCode.ShouldBe(200);
+        connection.LastHeartbeatUtc.ShouldBe(Start);
+        var warning = logger.Entries.ShouldHaveSingleItem();
+        warning.Level.ShouldBe(LogLevel.Warning);
+        warning.State["ExpectedEpoch"].ShouldBe(4L);
+        warning.State["ReceivedEpoch"].ShouldBe(0L);
+        warning.State["Kind"].ShouldBe(first);
+        warning.Message.ShouldNotContain("private-body");
+        warning.Message.ShouldNotContain(id.ToString());
+    }
 
     [Test]
     public async Task silent_socket_aborts_inside_the_deadline()
