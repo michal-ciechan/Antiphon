@@ -44,7 +44,7 @@ public class PhoneHomeServerHeartbeatDeadlineTests
 
         await connection.ReceiveLoopAsync(CancellationToken.None, logger);
 
-        health.IsCompletedSuccessfully.ShouldBeTrue();
+        connection.PendingWaiters.ShouldBe(0);
         (await health).StatusCode.ShouldBe(200);
         connection.LastHeartbeatUtc.ShouldBe(Start);
         var warning = logger.Entries.ShouldHaveSingleItem();
