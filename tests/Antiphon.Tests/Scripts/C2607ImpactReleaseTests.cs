@@ -522,6 +522,21 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         finally { File.Move(held, path); }
     }
 
+    // de5b80e9ff731394c948eeeda396e0285486cf7e..ee1243de4de533f9b85e835eddd2cfd1ba561cd1
+    // HostLoadModel's capped remainder selected LiveStartupIntegrationTests. The catalog omitted its project.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void C2753_Green_dispatch_earns_credit_for_observability(bool firstCut)
+    {
+        using var w = new World(history, direct: firstCut, live: true);
+        w.StageGreen("observability");
+        Doc(w.Schedule)["entries"]!.AsArray().Select(e => e!["suite"] + "/" + e["chunk"]).ShouldContain("observability/all");
+        var selected = JsonNode.Parse(w.LiveSelection!)!["classes"]!.AsArray();
+        selected.Select(e => e!["class"] + "/" + e["project"]).ShouldBe(
+            ["KTests/tests/Antiphon.Tests", "LiveStartupIntegrationTests/tests/Antiphon.Observability.Tests"]);
+    }
+
     // Repair round 2 of the CARD-1781 fixture branch: Impact 9bdb52ca completed checkpoint-contracts-all-group-2 with a
     // Windows skip its roster did not hold. Without the roster in the range the restart carries that group, and credit,
     // validating the carried result against its own pin, rejects it (the cold world). A range that repairs the roster
@@ -1028,13 +1043,34 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal Action<NightlyTestsOptions>? OnHop;
         internal NightlyRunResult? Child;
         private readonly bool _badCold, _wrongRange;
+        internal readonly string? LiveSelection;
+        private readonly Dictionary<string, string> _inputs;
+        private const string Model = "server/Infrastructure/Data/HostLoadModel.cs";
         private readonly bool _direct, _whole, _windowsExclusions, _elsewhere, _text;
 
         internal World(ImpactHistory h, bool impactSource = false, bool direct = false, bool whole = false,
             bool badCold = false, bool wrongRange = false, bool packs = true, bool stopped = false,
-            bool windowsExclusions = false, bool? earlierFailure = null, bool substituteBeforeExport = false, bool elsewhere = false, bool text = false)
+            bool windowsExclusions = false, bool? earlierFailure = null, bool substituteBeforeExport = false, bool elsewhere = false, bool text = false, bool live = false)
         {
             _history = h;
+            _inputs = h.Files;
+            if (live)
+            {
+                _inputs = new(h.Files)
+                {
+                    ["tests/test-selection-policy.json"] = """{"sets":[]}""",
+                    ["tests/impacted-classes.json"] = """{"schema":1,"kinds":[{"id":"hit","globs":["server/**"],"classes":["KTests"]}]}""",
+                    ["tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj"] = "<Project />",
+                    ["tests/Antiphon.Observability.Tests/LiveStartupIntegrationTests.cs"] = "public class LiveStartupIntegrationTests { [Test] public void Run() {} }",
+                    ["tests/derived-impact-index.json"] = """
+                        {"schema":1,"testProjects":["tests/Antiphon.Tests/Antiphon.Tests.csproj","tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj"],
+                         "edges":[],"cappedPaths":[{"path":"server/Infrastructure/Data/HostLoadModel.cs","reason":"cap","owed":2,
+                         "owedClasses":["LiveStartupIntegrationTests","PhantomTests"]}]}
+                        """
+                };
+                LiveSelection = QualificationRestart.Impacted(h.Repo.Root, direct ? h.A : h.B, direct ? h.B : h.C, _inputs,
+                    (_, args) => new(0, args[1] == "--name-only" ? Model : ""));
+            }
             _badCold = badCold;
             _wrongRange = wrongRange;
             _direct = direct;
@@ -1055,7 +1091,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             if (direct)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Selection)!);
-                File.WriteAllText(Selection, whole ? h.Whole : windowsExclusions ? h.WindowsDirect : elsewhere ? h.Elsewhere : text ? h.Text : h.Direct);
+                File.WriteAllText(Selection, live ? LiveSelection : whole ? h.Whole : windowsExclusions ? h.WindowsDirect : elsewhere ? h.Elsewhere : text ? h.Text : h.Direct);
                 return;
             }
             var timing = Path.Combine(Night.Logs, "timing-" + Source);
@@ -1146,7 +1182,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         private void Restart(string log, string old, string? incoming = null)
         {
             var hits = Path.Combine(Night.Root, "hits.json");
-            if (_elsewhere) File.WriteAllText(hits, _history.Elsewhere);
+            if (LiveSelection != null) File.WriteAllText(hits, LiveSelection);
+            else if (_elsewhere) File.WriteAllText(hits, _history.Elsewhere);
             else Write(hits, new { ok = true, mode = "release-uncapped", schema = 1, complete = true,
                 classes = _wrongRange ? [] : new[] { new { @class = "HTests", project = "tests/Antiphon.Tests" } },
                 filters = Array.Empty<string>(), owed = Array.Empty<string>() });
@@ -1196,13 +1233,27 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             Directory.CreateDirectory(log);
             var attempt = Path.Combine(ReleaseGateCredit.CandidateRoot(Root, Id(sha)), "attempts", run);
             var selector = Doc(Path.Combine(attempt, "selection.json"));
+            string[] Names(string suite) => suite is "client" or "scripts" ? ["all"] : suite == "antiphon"
+                ? first ? ["F", "U", "H", "K"] : ["F", "U", "H", "K", "N"]
+                : LiveSelection != null && suite == "observability" ? ["LiveStartupIntegration"] : [suite.Replace("-", "")];
+            string Chunk(string name) => name == "LiveStartupIntegration" ? "all" : name + (!first && name is "F" or "K" ? "2" : "");
+            HashSet<string>? dispatched = null;
+            if (LiveSelection != null && !old)
+            {
+                var prepared = policy.RequiredSuites.Select(s => (object)new PlainObject(("id", s), ("project", policy.Object.Suites[s].Project),
+                    ("chunks", Names(s).Select(n => (object)new PlainObject(("id", Chunk(n)), ("classes", new[] { "Cases." + n + "Tests" }),
+                        ("nodes", (n == "K" ? new[] { n, "K-B" } : new[] { n }).Select(uid => (object)new PlainObject(("Uid", uid))).ToArray()))).ToArray()))).ToArray();
+                var schedule = NightlyDispatch.ImpactSchedule(prepared, RcImpactSelection.Plan(new RcImpactSelectionFile(Selection)), [], [],
+                    first ? "" : NightlyPaths.FileSha256(Seed), first ? null : StoppedSeedFiles.Read(Seed, ""), "", run, "1", sha, NightTime, _ => { }, out _);
+                NightlyDispatch.WriteSchedule(schedule, log);
+                dispatched = Doc(Path.Combine(log, "dispatch-schedule.json"))["entries"]!.AsArray().Select(e => e!["suite"] + "/" + e["chunk"]).ToHashSet();
+            }
             foreach (var suite in policy.RequiredSuites)
             {
                 var process = suite is "client" or "scripts";
                 var groups = new List<object>();
                 var nodes = new List<object>();
-                string[] names = process ? ["all"] : suite == "antiphon" ? first ? ["F", "U", "H", "K"] : ["F", "U", "H", "K", "N"] : [suite.Replace("-", "")];
-                foreach (var name in names)
+                foreach (var name in Names(suite))
                 {
                     if (OmitSelected && name == "K") continue;
                     var invariant = Invariant && name == "K";
@@ -1210,9 +1261,9 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     var cls = ns + "." + name + "Tests";
                     var type = name + "Tests" + (Decorated && name == "H" ? "(WebAppFactory)" : "");
                     var parameter = name == "K";
-                    var chunk = name + (!first && name is "F" or "K" ? "2" : "");
+                    var chunk = Chunk(name);
                     if (invariant) chunk = "invariant-K";
-                    var skip = name == "H" && !first && !_elsewhere || name == "K" && _badCold;
+                    var skip = name == "H" && !first && !_elsewhere && LiveSelection == null || name == "K" && _badCold;
                     if (!process)
                     {
                         void Node(string uid, string method) => nodes.Add(new { uid, @namespace = ns, type, method, assembly = suite,
@@ -1222,7 +1273,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                         if (parameter) { Node("K-B", "Run"); ids.Add("K-B"); }
                         if (skip) { Node(name + "L", "Linux"); ids.Add(name + "L"); }
                         groups.Add(new { chunk, classes = new[] { cls }, plannedTestIds = ids });
-                        if (!old && !(_direct ? _whole || name == "K" : _elsewhere ? name is "F" or "U" or "N" or "K" or "markdownpdf"
+                        if (dispatched != null ? !dispatched.Contains(suite + "/" + chunk) : !old && !(_direct ? _whole || name == "K" : _elsewhere ? name is "F" or "U" or "N" or "K" or "markdownpdf"
                             : name == "H" && !_wrongRange || sha != _history.D && name is "F" or "U" or "N")) continue;
                     }
                     var i = entries.Count;
@@ -1287,7 +1338,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 Write(Path.Combine(timing, "groups-planned-" + suite + ".json"), new { version = 1, runId = run, attempt = "1", suite,
                     sourceDigest = sha, assemblyDigest = TestSelectionJson.Sha256Text(sha + suite), policyDigest = policy.PolicyHash, groups, requiredPartitionExact = true });
             }
-            Write(Path.Combine(log, "dispatch-schedule.json"), new { format = "antiphon-nightly-dispatch-v1", runId = run, attempt = "1",
+            if (dispatched == null) Write(Path.Combine(log, "dispatch-schedule.json"), new { format = "antiphon-nightly-dispatch-v1", runId = run, attempt = "1",
                 invariantPrefix = Invariant ? new { complete = true, executedGroups = 1 } : null, preparationComplete = true, unresolved = Array.Empty<string>(), historyFallbackReason = first ? "history-not-requested" : "", historyDigest = first ? "" : NightlyPaths.FileSha256(Seed), entries });
             var summary = JsonSerializer.SerializeToNode(new { runId = run, attempt = "1", candidateId = Id(sha), sha, expectedSha = sha,
                 gitRef = "origin/" + Line, logDir = log, timingRoot = timing, profile = "rc", trigger = "rc", startedAt = Now,
@@ -1511,6 +1562,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             if (args[0] == "remote") return new(0, Origin);
             if (args[0] == "status") return new(0, Status);
             if (args[0] == "merge-base") return new(NonAncestor ? 1 : 0, "");
+            if (args[0] == "diff" && LiveSelection != null) return new(0, args[1] == "--name-only" ? Model : "");
             if (args[0] == "diff") return new(0, args[1] != "--name-only" ? "" : args[2].StartsWith(_history.A)
                 ? !_direct || _whole ? "Directory.Build.props" : _windowsExclusions ? "windows-direct.txt" : _elsewhere ? "elsewhere.txt" : _text ? "text.txt" : "direct.txt"
                 : _windowsExclusions ? "windows-restart.txt" : _elsewhere ? "elsewhere.txt" : "change.txt");
@@ -1531,7 +1583,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             Out = Night.Fixture.Out, Clock = Night.Clock, CardReader = (_, _) => throw new InvalidOperationException("unexpected card read"),
             Seams = new ReleaseGateSeams
             {
-                Git = Git, PolicyBlob = _ => _history.Blob, SelectorInputs = _ => _history.Files,
+                Git = Git, PolicyBlob = _ => _history.Blob, SelectorInputs = _ => _inputs,
                 ValidatePack = args =>
                 {
                     Validations.Add(args.ToArray());
