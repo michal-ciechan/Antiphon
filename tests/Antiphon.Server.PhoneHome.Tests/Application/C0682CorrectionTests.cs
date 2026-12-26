@@ -20,6 +20,84 @@ public class C0682CorrectionTests
     private const string Correction = "Stop after the first row.\nKeep its receipt.";
 
     [Test]
+    [Arguments(AgentKind.ClaudeCode, "empty")]
+    [Arguments(AgentKind.Codex, "empty")]
+    [Arguments(AgentKind.ClaudeCode, "draft")]
+    [Arguments(AgentKind.ClaudeCode, "unreadable")]
+    [Arguments(AgentKind.ClaudeCode, "paste")]
+    [Arguments(AgentKind.ClaudeCode, "stale")]
+    public async Task Correction_repeats_enter_only_for_our_remaining_paste(AgentKind kind, string composer)
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        using var http = h.Http;
+        var task = await WorkingAsync(h, kind);
+        var adapter = h.Bridge.Adapter;
+        if (composer is "paste" or "stale") adapter.SwallowSubmits = 1;
+        if (composer == "paste")
+            adapter.ConditionalInputWritten = _ => adapter.RenderedScreenOverride = adapter.ComposerText.Length == 0
+                ? null : ClaudeDialogFixture.ComposerScreen(draft: $"[Pasted text #4 +{adapter.ComposerText.Count(c => c == '\n')} lines]");
+        if (composer == "stale")
+            adapter.BeforeConditionalAdmission = (request, _) =>
+            {
+                if (request.Input == "\r" && adapter.Inputs.Contains("\r") && adapter.ComposerText != "private draft")
+                {
+                    adapter.PrimeComposer("private draft");
+                    adapter.SnapshotSequence++;
+                }
+                return Task.CompletedTask;
+            };
+        adapter.OnSubmitted = body =>
+        {
+            if (composer == "draft") adapter.PrimeComposer("private draft");
+            if (composer == "unreadable") adapter.RenderedScreenOverride = "partial redraw";
+            return h.Bridge.InsertTranscriptEntryAsync(TranscriptKinds.QueueEnqueue, body);
+        };
+        using var send = await http.PostAsJsonAsync($"/api/agent-tasks/{task}/refine", new { message = Correction, now = true });
+        send.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        h.QueueClock.Advance(TimeSpan.FromSeconds(8));
+        var row = (await h.RowsAsync()).Single();
+        adapter.Inputs.Count(i => i == "\r").ShouldBe(composer == "paste" ? 2 : 1);
+        adapter.ComposerText.ShouldBe(composer is "draft" or "stale" ? "private draft" : "");
+        adapter.SubmittedBodies.ShouldBe(composer == "stale" ? Array.Empty<string>() : [row.Body]);
+        row.DeliveryVerdict.ShouldBeNull();
+        adapter.Killed.ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Send_now_twice_after_refused_enter_never_retypes_an_unconfirmed_correction()
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        using var http = h.Http;
+        var task = await WorkingAsync(h, AgentKind.ClaudeCode);
+        var adapter = h.Bridge.Adapter;
+        adapter.BeforeConditionalAdmission = (request, _) =>
+        {
+            if (request.Input == "\r") adapter.SnapshotSequence++;
+            return Task.CompletedTask;
+        };
+        using var send = await http.PostAsJsonAsync($"/api/agent-tasks/{task}/refine", new { message = Correction, now = true });
+        send.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var row = (await h.RowsAsync()).Single();
+        row.Status.ShouldBe(QueuedMessageStatus.Pending);
+        adapter.ComposerText.ShouldBe(row.Body);
+        adapter.BeforeConditionalAdmission = null;
+        adapter.OnSubmitted = body => h.Bridge.InsertTranscriptEntryAsync(TranscriptKinds.QueueEnqueue, body);
+        var url = $"/api/sessions/{h.SessionId}/messages/{row.Id}/send-now";
+        using var first = await http.PostAsJsonAsync(url, new { });
+        first.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        h.QueueClock.Advance(TimeSpan.FromSeconds(51));
+        var held = (await h.RowsAsync()).Single();
+        using var second = await http.PostAsJsonAsync(url, new { });
+        second.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        adapter.Inputs.Where(i => i != "\r").ShouldBe([Antiphon.Agents.Pty.PtyInputEncoding.WrapIfMultiline(row.Body)]);
+        adapter.SubmittedBodies.ShouldBe([row.Body]);
+        held.Status.ShouldBe(QueuedMessageStatus.Sent);
+        held.DeliveryVerdict.ShouldBeNull();
+        held.DeliveryVerdictAt.ShouldBeNull();
+        (await first.Content.ReadAsStringAsync()).ShouldContain("Do not resend");
+    }
+
+    [Test]
     [Arguments("flush")]
     [Arguments("swallowed")]
     [Arguments("interrupted")]
