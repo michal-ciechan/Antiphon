@@ -1032,12 +1032,7 @@ public sealed partial class SessionMessageQueueService
             // (CARD-0574 D-10). The launch path flushes the queue itself the moment boot completes
             // (FlushSessionAsync).
             var resumeReady = !deliverIfIdle || await CanWriteResumeInputAsync(store, sessionId, ct);
-            // A mention is queued with deliverIfIdle false and is not a supervision compact, so this
-            // read cannot change the decision. Asking it here holds the session lock through the
-            // transcript seed, which is what left the route at target-query-returned with nothing typed.
-            var askWorking = deliverIfIdle
-                || (origin == QueuedMessageOrigin.Supervision && sourceTaskSupervisionNoticeId is null);
-            var working = askWorking && await ReadWorkingAsync(store, sessionId, ct);
+            var working = await ReadWorkingAsync(store, sessionId, ct);
             if (deliverIfIdle
                 && resumeReady
                 && await _runtime.IsLiveOrUnknownAsync(session, ct)
