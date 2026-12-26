@@ -78,6 +78,83 @@ public sealed class VolumeRetirementContentTests
         host.Removed.ShouldBeEmpty();
     }
 
+    // CARD-2764 D-1. consider_gitdir does not open these admin directories, and a
+    // HEAD under the registered bare repository was treated as its own pseudoref.
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Tmp_published_bare_repository_refuses_a_hidden_store()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (origin, outer) = await VolumeRetirementFixture.SeedPublishedOuter(host);
+        var tmp = Path.Combine(VolumeRetirementFixture.TmpMount(host), "b");
+        const string relative = "./tmp/b";
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, relative, origin);
+        var copy = Path.Combine(host.Root, "checkout");
+        Directory.Move(outer, copy);
+        await fixture.Git(host.Root, "clone", "-q", "--bare", copy, tmp);
+        await fixture.Git(tmp, "remote", "set-url", "origin", VolumeRetirementFixture.OriginUrl);
+        var head = await fixture.Git(tmp, "rev-parse", "HEAD");
+        var donor = Path.Combine(host.Root, "donor");
+        var q = VolumeRetirementFixture.Quote;
+        var planted = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            git init -q -b main {{q(donor)}}
+            git -C {{q(donor)}} config user.name Someone
+            git -C {{q(donor)}} config user.email someone@example.invalid
+            printf 'private\n' > {{q(Path.Combine(donor, "private.txt"))}}
+            git -C {{q(donor)}} add private.txt
+            git -C {{q(donor)}} -c commit.gpgsign=false commit -qm private
+            """);
+        planted.Exit.ShouldBe(0, planted.Output);
+        var proof = await fixture.WriteProof();
+        proof.Exit.ShouldBe(0, proof.Output);
+        var clean = await fixture.Preview(proof);
+        clean.Exit.ShouldBe(0, clean.Output);
+        clean.Output.ShouldContain($"C1609_PROVED_OBJECT repo={relative} object={head} type=commit");
+        clean.Output.ShouldContain(VolumeRetirementFixture.ReadyMarker);
+        host.Removed.ShouldBeEmpty();
+
+        foreach (var folder in new[] { "hooks", "objects", "branches", "rr-cache", "antiphon" })
+        {
+            var store = Path.Combine(tmp, folder, "store");
+            var moved = await VolumeRetirementFixture.Bash($$"""
+                set -euo pipefail
+                b={{q(tmp)}}
+                for name in hooks objects branches rr-cache antiphon; do rm -rf -- "$b/$name/store"; done
+                mkdir -p -- "$b/{{folder}}"
+                cp -a -- {{q(Path.Combine(donor, ".git"))}} {{q(store)}}
+                bare=$(git config --file {{q(Path.Combine(store, "config"))}} --bool core.bare 2>/dev/null || true)
+                test "$bare" != true
+                oid=$(git --git-dir={{q(store)}} rev-parse HEAD)
+                if git --git-dir={{q(tmp)}} cat-file -e "$oid^{commit}" 2>/dev/null; then
+                    printf 'hidden commit is already published\n'
+                    exit 1
+                fi
+                """);
+            moved.Exit.ShouldBe(0, folder + "; " + moved.Output);
+            var run = await fixture.Preview(proof);
+            run.Exit.ShouldBe(2, folder + "; " + run.Output);
+            run.Output.ShouldContain("audit check=git-dir-shape status=0 repo=/tmp/b/" + folder + "/store", customMessage: run.Output);
+            run.Output.ShouldContain("RecycleGitAuditUnknown");
+            run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+            host.Removed.ShouldBeEmpty();
+        }
+
+        var lone = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            b={{q(tmp)}}
+            for name in hooks objects branches rr-cache antiphon; do rm -rf -- "$b/$name/store"; done
+            printf 'ref: refs/heads/main\n' > "$b/hooks/HEAD"
+            """);
+        lone.Exit.ShouldBe(0, lone.Output);
+        var headOnly = await fixture.Preview(proof);
+        headOnly.Exit.ShouldBe(0, headOnly.Output);
+        headOnly.Output.ShouldContain(VolumeRetirementFixture.ReadyMarker);
+        headOnly.Output.ShouldNotContain("check=git-dir-shape");
+        host.Removed.ShouldBeEmpty();
+    }
+
     [Test]
     [Arguments("exact")]
     [Arguments("dirty")]
