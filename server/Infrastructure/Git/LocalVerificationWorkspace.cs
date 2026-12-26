@@ -20,7 +20,8 @@ public sealed class LocalVerificationWorkspace(
     public async Task<VerificationWorkspaceCreation> CreateAsync(
         string repositoryPath, string identifier, string landedSha, CancellationToken ct)
     {
-        await using var lease = await leases.TryAcquireAsync(repositoryPath, ct)
+        await using var lease = await leases.TryAcquireAsync(repositoryPath,
+            new RepositoryLeaseOwnerTag(null, RepositoryLeasePurposes.VerificationCreate), ct)
             ?? throw new Application.Exceptions.ConflictException("repository_lease_required");
         var info = await worktrees.CreateVerificationAsync(repositoryPath, identifier, landedSha, lease, ct);
         var creation = await worktrees.ReadVerificationCreationAsync(info.Path, ct)

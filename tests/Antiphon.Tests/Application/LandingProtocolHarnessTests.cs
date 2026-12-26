@@ -336,7 +336,6 @@ public sealed class LandingProtocolHarnessTests
         public Task<RepositoryVerificationWindow?> OpenVerificationWindowAsync(RepositoryLease lease,
             IAsyncDisposable executionLease, RepositoryVerificationIdentity identity, CancellationToken ct)
             => Target.OpenVerificationWindowAsync(lease, executionLease, identity, ct);
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) => Target.TryAcquireAsync(repository, ct);
         public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
             => Target.TryAcquireAsync(repository, owner, ct);
         public bool Owns(RepositoryLease lease, string commonDirectory)

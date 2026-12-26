@@ -144,7 +144,8 @@ public class TaskProgressGit : LandingGit, ITaskProgressGit
                 return LeaseBusy();
 
             await using var acquiredLease = heldLease is null
-                ? await _leases.TryAcquireAsync(repository, ct) : null;
+                ? await _leases.TryAcquireAsync(repository,
+                    new RepositoryLeaseOwnerTag(taskId, RepositoryLeasePurposes.ProgressFetch), ct) : null;
             if (heldLease is not null
                 && !_leases.Owns(heldLease, await CommonDirectoryAsync(repository, ct)))
                 return LeaseBusy();
@@ -242,7 +243,8 @@ public class TaskProgressGit : LandingGit, ITaskProgressGit
         // when capturing the baseline; pinning must still proceed.
         RepositoryLease? lease = null;
         if (_leases is not null)
-            lease = await _leases.TryAcquireAsync(repository, ct);
+            lease = await _leases.TryAcquireAsync(repository,
+                new RepositoryLeaseOwnerTag(taskId, RepositoryLeasePurposes.ProgressPin), ct);
         await using var owned = lease;
 
         // CARD-1432 G2: create-if-absent first (expected old value all zeros); only git's refusal reads the ref

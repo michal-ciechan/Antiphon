@@ -1722,7 +1722,7 @@ public sealed class LandingRemovalPolicyControlTests
             Task.FromResult<AgentTask?>(new AgentTask { Id = taskId });
         public Task<AgentTaskLanding?> ReadAsync(Guid id, CancellationToken ct) => Task.FromResult<AgentTaskLanding?>(Operation);
         public bool Owns(RepositoryLease lease, string commonDirectory) => ValidLease && ReferenceEquals(lease, Request.Lease) && commonDirectory == Root;
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) => Task.FromResult<RepositoryLease?>(Request.Lease);
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) => Task.FromResult<RepositoryLease?>(Request.Lease);
         public Task<string> CommonDirectoryAsync(string repository, CancellationToken ct) => Task.FromResult(Root);
         public Task<LandingRemoteObservation> ObserveAsync(string repository, LandingDestination destination, string sourceSha, string observationRef, CancellationToken ct)
             => Task.FromResult(new LandingRemoteObservation(Sha, true, null));

@@ -877,7 +877,7 @@ public sealed class C0824PublishedBranchDeletionTests
 
     private sealed class BusyLease : IRepositoryMutationLease
     {
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) => Task.FromResult<RepositoryLease?>(null);
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) => Task.FromResult<RepositoryLease?>(null);
         public bool Owns(RepositoryLease lease, string repository) => false;
     }
 
@@ -885,10 +885,10 @@ public sealed class C0824PublishedBranchDeletionTests
     {
         private readonly FreeLease _inner = new();
         public int Acquired { get; private set; }
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct)
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
         {
             Acquired++;
-            return _inner.TryAcquireAsync(repository, ct);
+            return _inner.TryAcquireAsync(repository, owner, ct);
         }
         public bool Owns(RepositoryLease lease, string repository) => _inner.Owns(lease, repository);
     }
@@ -952,7 +952,7 @@ public sealed class C0824PublishedBranchDeletionTests
 
     internal sealed class FreeLease : IRepositoryMutationLease
     {
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) =>
             Task.FromResult<RepositoryLease?>(new Held());
         public bool Owns(RepositoryLease lease, string repository) => lease is Held;
         private sealed class Held : RepositoryLease

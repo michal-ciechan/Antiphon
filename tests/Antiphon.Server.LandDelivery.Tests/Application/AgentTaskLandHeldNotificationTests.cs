@@ -62,8 +62,8 @@ public sealed class AgentTaskLandHeldNotificationTests
         await h.InitializeAsync();
         var a = await AddWriterAsync(h, "A");
         var steps = variant == "unknown-first"
-            ? new[] { Observation.Untagged, Observation.Writer, Observation.Foreign, Observation.Writer, Observation.Untagged }
-            : new[] { Observation.Writer, Observation.Foreign, Observation.Writer, Observation.Untagged, Observation.Writer };
+            ? new[] { Observation.Taskless, Observation.Writer, Observation.Foreign, Observation.Writer, Observation.Taskless }
+            : new[] { Observation.Writer, Observation.Foreign, Observation.Writer, Observation.Taskless, Observation.Writer };
         var anchors = new List<string?>();
         foreach (var step in steps)
         {
@@ -98,7 +98,7 @@ public sealed class AgentTaskLandHeldNotificationTests
         (await RequestAsync(h)).HoldNotificationOwnerKey.ShouldBe(Key(b));
         notes.OrderBy(n => n.CreatedAt).Last().Body.ShouldContain(b.ToString("N"));
 
-        await HoldAsync(h, Observation.Untagged);
+        await HoldAsync(h, Observation.Taskless);
         await HoldAsync(h, Observation.Known, b);
         await HoldAsync(h, Observation.Writer);
         (await HeldNotesAsync(h, request.Id)).Count.ShouldBe(2, "B across reason and identity-unknown flips stays one holder");
@@ -152,7 +152,7 @@ public sealed class AgentTaskLandHeldNotificationTests
         var leases = h.Services.GetRequiredService<IRepositoryMutationLease>();
         const int perGroup = 3;
         var runs = new List<Task<LandRunResult>>();
-        // Group one observes A's tagged lease, group two an untagged lease. Every racer parks after
+        // Group one observes A's tagged lease, group two a taskless lease. Every racer parks after
         // its observation and before the task lock, so distinct Held decisions (holder A versus
         // unknown) all contend at that lock with the request still unanchored.
         try
@@ -164,9 +164,9 @@ public sealed class AgentTaskLandHeldNotificationTests
                 runs.AddRange(Enumerable.Range(0, perGroup).Select(_ => Task.Run(h.RunAsync)));
                 await gate.ArrivalsAsync(perGroup);
             }
-            await using (var untagged = await leases.TryAcquireAsync(h.Fixture.Repository, CancellationToken.None))
+            await using (var taskless = await leases.TryAcquireAsync(h.Fixture.Repository, CancellationToken.None))
             {
-                untagged.ShouldNotBeNull();
+                taskless.ShouldNotBeNull();
                 runs.AddRange(Enumerable.Range(0, perGroup).Select(_ => Task.Run(h.RunAsync)));
                 await gate.ArrivalsAsync(perGroup);
             }
@@ -352,7 +352,7 @@ public sealed class AgentTaskLandHeldNotificationTests
     {
         Writer,
         Known,
-        Untagged,
+        Taskless,
         Foreign,
     }
 
@@ -365,7 +365,7 @@ public sealed class AgentTaskLandHeldNotificationTests
         {
             Observation.Known => await leases.TryAcquireAsync(h.Fixture.Repository,
                 new RepositoryLeaseOwnerTag(owner!.Value, RepositoryLeasePurposes.Dispatch), CancellationToken.None),
-            Observation.Untagged => await leases.TryAcquireAsync(h.Fixture.Repository, CancellationToken.None),
+            Observation.Taskless => await leases.TryAcquireAsync(h.Fixture.Repository, CancellationToken.None),
             Observation.Foreign => await new RepositoryMutationLease(h.Fixture.Git).TryAcquireAsync(h.Fixture.Repository, CancellationToken.None),
             _ => null,
         };

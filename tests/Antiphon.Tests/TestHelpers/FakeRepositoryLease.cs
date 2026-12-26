@@ -14,9 +14,6 @@ internal sealed class FakeRepositoryLease : IRepositoryMutationLease
     /// <summary>The tag of the current holder, null when free.</summary>
     public RepositoryLeaseOwnerTag? HeldBy { get { lock (_gate) return _holder?.Owner; } }
 
-    public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
-        TryAcquireAsync(repository, new RepositoryLeaseOwnerTag(null, "untagged"), ct);
-
     public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
     {
         lock (_gate)
@@ -60,9 +57,6 @@ internal sealed class RefusingRepositoryLease(IRepositoryMutationLease inner, in
 
     /// <summary>How many acquisitions were refused so far.</summary>
     public int Refused => Volatile.Read(ref _refused);
-
-    public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
-        TryAcquireAsync(repository, new RepositoryLeaseOwnerTag(null, "untagged"), ct);
 
     public async Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
     {

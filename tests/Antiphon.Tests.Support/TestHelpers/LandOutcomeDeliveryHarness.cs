@@ -272,11 +272,11 @@ internal sealed class LandOutcomeDeliveryHarness : IAsyncDisposable
         public volatile bool Arm;
         public int Count => _count;
 
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct)
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
         {
             if (Arm)
                 Interlocked.Increment(ref _count);
-            return inner.TryAcquireAsync(repository, ct);
+            return inner.TryAcquireAsync(repository, owner, ct);
         }
 
         public bool Owns(RepositoryLease lease, string commonDirectory) => inner.Owns(lease, commonDirectory);

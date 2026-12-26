@@ -146,13 +146,13 @@ public sealed class RepositoryMutationLeaseOwnerTests
         var common = held.CommonDirectory;
         var owner = await leases.FindOwnerAsync(repo.Path, ct);
         owner.ShouldNotBeNull();
-        owner.State.ShouldBe(RepositoryLeaseOwnerState.Untagged);
+        owner.State.ShouldBe(RepositoryLeaseOwnerState.Known);
         owner.TaskId.ShouldBeNull();
-        owner.Purpose.ShouldBeNull();
+        owner.Purpose.ShouldBe("test-holder");
         leases.Owns(held, common).ShouldBeTrue();
         other.Owns(held, common).ShouldBeFalse();
         (await other.TryAcquireAsync(repo.Path, ct)).ShouldBeNull();
-        (await leases.FindOwnerAsync(repo.Path, ct))!.State.ShouldBe(RepositoryLeaseOwnerState.Untagged);
+        (await leases.FindOwnerAsync(repo.Path, ct))!.State.ShouldBe(RepositoryLeaseOwnerState.Known);
         (await other.TryAcquireAsync(repo.Path, ct)).ShouldBeNull();
 
         await held.DisposeAsync();
@@ -409,14 +409,6 @@ public sealed class RepositoryMutationLeaseOwnerTests
         public async Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
         {
             var lease = await ((IRepositoryMutationLease)inner).TryAcquireAsync(repository, owner, ct);
-            if (lease is not null)
-                await NoteAsync(repository);
-            return lease;
-        }
-
-        public async Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct)
-        {
-            var lease = await inner.TryAcquireAsync(repository, ct);
             if (lease is not null)
                 await NoteAsync(repository);
             return lease;

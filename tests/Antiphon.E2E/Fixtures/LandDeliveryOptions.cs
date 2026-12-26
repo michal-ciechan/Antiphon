@@ -174,7 +174,7 @@ internal sealed record LandDeliveryOptions(
     {
         private int _fired;
 
-        public async Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct)
+        public async Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
         {
             var path = Path.Combine(root, "move-default-on-lease.json");
             if (File.Exists(path) && Interlocked.Exchange(ref _fired, 1) == 0)
@@ -189,7 +189,7 @@ internal sealed record LandDeliveryOptions(
                 await File.WriteAllTextAsync(Path.Combine(root, "move-default-on-lease.fired.json"),
                     JsonSerializer.Serialize(new { projectId, baseBranch, at = DateTime.UtcNow, pid = Environment.ProcessId }), ct);
             }
-            return await inner.TryAcquireAsync(repository, ct);
+            return await inner.TryAcquireAsync(repository, owner, ct);
         }
 
         public bool Owns(RepositoryLease lease, string commonDirectory) =>
@@ -209,7 +209,7 @@ internal sealed record LandDeliveryOptions(
     {
         private int _fired;
 
-        public async Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct)
+        public async Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
         {
             var path = Path.Combine(root, "delete-default-on-lease.json");
             if (File.Exists(path) && Interlocked.Exchange(ref _fired, 1) == 0)
@@ -238,7 +238,7 @@ internal sealed record LandDeliveryOptions(
                 if (process.ExitCode != 0)
                     throw new IOException($"git branch -D {branch} in {repository} exited {process.ExitCode}: {error}");
             }
-            return await inner.TryAcquireAsync(repository, ct);
+            return await inner.TryAcquireAsync(repository, owner, ct);
         }
 
         public bool Owns(RepositoryLease lease, string commonDirectory) =>

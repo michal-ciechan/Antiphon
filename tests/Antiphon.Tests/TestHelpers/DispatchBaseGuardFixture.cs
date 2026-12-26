@@ -30,11 +30,11 @@ internal static class DispatchBaseGuardFixture
     {
         private int _fired;
 
-        public async Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct)
+        public async Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
         {
             if (Interlocked.Exchange(ref _fired, 1) == 0)
                 await onAcquired();
-            return await inner.TryAcquireAsync(repository, ct);
+            return await inner.TryAcquireAsync(repository, owner, ct);
         }
 
         public bool Owns(RepositoryLease lease, string commonDirectory) =>

@@ -290,7 +290,7 @@ public sealed class RemoteWorktreeMirrorTests
 
     private sealed class FakeLeases : IRepositoryMutationLease
     {
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) =>
             System.Threading.Tasks.Task.FromResult<RepositoryLease?>(new FakeLease());
         public bool Owns(RepositoryLease lease, string commonDirectory) => lease is FakeLease;
 
