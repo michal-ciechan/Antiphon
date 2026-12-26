@@ -1326,7 +1326,13 @@ public sealed class VolumeRetirementContentTests
                     echo unpublished > {{q(fixture.Work)}}/wt/new.txt ;;
                 clean-linked) git worktree add -q --detach "$tmp/wt" ;;
                 bare) git config core.bare true; echo unpublished > new.txt ;;
-                redirect) cp note "$tmp/"; git config core.worktree "$tmp"; echo unpublished > new.txt ;;
+                redirect)
+                    mkdir "$tmp/clean"
+                    cp note "$tmp/clean/"
+                    git config core.worktree "$tmp/clean"
+                    echo unpublished > new.txt
+                    status=$(git status --porcelain)
+                    test -z "$status" ;;
                 stray) echo unpublished > .git/save ;;
                 hidden-bare)
                     git clone -q --bare . .git/hooks/hidden.git
@@ -1364,6 +1370,20 @@ public sealed class VolumeRetirementContentTests
         {
             run.Exit.ShouldBe(2, run.Output);
             run.Output.ShouldMatch("Recycle(GitAuditUnknown|WorktreeDirty)");
+            run.Output.ShouldContain(shape switch
+            {
+                "tmp-dirty" or "missing-pointer" => "RecycleWorktreeDirty",
+                "clean-linked" => "reason=linked",
+                "bare" => "check=bare-index",
+                "redirect" => "check=core-worktree",
+                "stray" => "check=gitdir-entry",
+                "hidden-bare" or "nested" => "reason=layout",
+                "sequencer" => "check=lock-sequencer",
+                "missing-parent" => "check=rev-list-objects",
+                "tag" or "blob-tag" => "reason=tip-type",
+                "amended" or "mailmap" or "pseudoref" => "reason=author",
+                _ => throw new ArgumentOutOfRangeException(nameof(shape))
+            }, customMessage: run.Output);
         }
         run.Output.ShouldNotContain("disposable-fixture classifier=v1");
     }
