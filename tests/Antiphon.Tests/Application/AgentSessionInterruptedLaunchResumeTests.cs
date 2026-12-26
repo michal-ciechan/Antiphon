@@ -305,6 +305,7 @@ public class AgentSessionInterruptedLaunchResumeTests
         }
 
         runner.AcceptedStartedAt = startedAt;
+        fixture.Runtime.SetTestAcceptedStartedAt(fixture.SessionId, startedAt);
         await fixture.ResumeAsync();
 
         adapter.Attached.ShouldBeTrue();
@@ -639,7 +640,7 @@ public class AgentSessionInterruptedLaunchResumeTests
         public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) =>
             Task.FromResult(new SessionRunnerSnapshotDto(sessionId, "", "", 0, DateTime.UtcNow));
         public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>
-            Task.FromResult(new SessionRunnerTranscriptDto(sessionId, [], 0));
+            Task.FromResult(new SessionRunnerTranscriptDto(sessionId, [], 0, AcceptedStartedAt: AcceptedStartedAt));
         public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) => Task.CompletedTask;
         public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) => Task.CompletedTask;
         public Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct) => Task.CompletedTask;

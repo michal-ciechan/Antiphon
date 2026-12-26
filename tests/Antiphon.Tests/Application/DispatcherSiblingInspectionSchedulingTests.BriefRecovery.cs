@@ -323,7 +323,8 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         { Kills++; throw new NotSupportedException(); }
         public Task<SessionRunnerBufferDto> GetBufferAsync(Guid id, CancellationToken ct) => Task.FromResult(new SessionRunnerBufferDto(id, "", 0));
         public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid id, CancellationToken ct) => Task.FromResult(new SessionRunnerSnapshotDto(id, "", "", 0, DateTime.UtcNow));
-        public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid id, CancellationToken ct) => Task.FromResult(new SessionRunnerTranscriptDto(id, [], 0));
+        public async Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid id, CancellationToken ct) =>
+            new(id, [], 0, AcceptedStartedAt: (await GetAsync(id, ct)).AcceptedStartedAt);
         public Task SendInputAsync(Guid id, string input, CancellationToken ct) => Task.CompletedTask;
         public Task ClearLiveBufferAsync(Guid id, CancellationToken ct) => Task.CompletedTask;
         public Task ResizeAsync(Guid id, int cols, int rows, CancellationToken ct) => Task.CompletedTask;

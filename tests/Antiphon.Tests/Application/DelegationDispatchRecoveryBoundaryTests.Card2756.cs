@@ -190,7 +190,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         session.StartedAt = seed.StartedAt;
         session.GrokRulesState.ShouldBe(GrokRulesState.None);
         await db.SaveChangesAsync();
-        var adapter = new FakeAgentProtocolAdapter();
+        var adapter = new FakeAgentProtocolAdapter { CodexComposerChrome = kind == AgentKind.Codex };
         await using var world = await OpenRecoveryAsync(schema.ConnectionString, adapter, runner, null);
         WirePrompt(adapter, world, seed.SessionId, history.Count);
         world.Harness.Runtime.SetTestAcceptedStartedAt(seed.SessionId, seed.StartedAt);
