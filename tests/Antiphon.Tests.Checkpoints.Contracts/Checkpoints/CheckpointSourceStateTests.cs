@@ -42,7 +42,21 @@ public sealed class CheckpointSourceStateTests
         // APFS (macOS) also refuses a name that is not valid UTF-8 (EILSEQ), so no such file can exist there.
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
             Skip.Test("non-UTF-8 file names need a byte-named filesystem");
-        using var repo = new GitFixture();
+        var repo = new GitFixture();
+        try { NonUtf8NameIsNotRead(repo); }
+        finally
+        {
+            // .NET cannot name this file, so it cannot delete it: without this it kept its fixture and the run's
+            // /tmp/aslot-* lease on disk for good.
+            using (var remove = Process.Start(new ProcessStartInfo("/bin/sh", ["-c", "rm -f -- bad*name"]) { WorkingDirectory = repo.Root })!)
+                remove.WaitForExit();
+            repo.Dispose();
+        }
+        Directory.Exists(repo.Root).ShouldBeFalse("the fixture leaves nothing behind");
+    }
+
+    private static void NonUtf8NameIsNotRead(GitFixture repo)
+    {
         var before = Directory.GetFiles(repo.Root).Length;
         var touch = new ProcessStartInfo("/bin/sh") { WorkingDirectory = repo.Root, UseShellExecute = false };
         foreach (var argument in new[] { "-c", "printf 'x' > \"$(printf 'bad\\377name')\"" })

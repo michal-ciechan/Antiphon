@@ -29,12 +29,14 @@ namespace Antiphon.Scripts
 
         internal static int Run(string[] args)
         {
+            using var temp = BuildSlotCommands.OwnTemp();
             var options = LandGraphAuditRunOptions.Parse(args.Skip(1).ToArray(), SourceCheckout.Root() ?? Environment.CurrentDirectory, EnvironmentSnapshot());
             return LandGraphAuditRun.Run(options, NightlyHost.Production(Console.Out, Console.Error), new FileSystem()).ExitCode;
         }
 
         internal static int RunPrecheck(string[] args)
         {
+            using var temp = BuildSlotCommands.OwnTemp();
             var options = LandGraphPrecheckRunOptions.Parse(args.Skip(1).ToArray(), SourceCheckout.Root() ?? Environment.CurrentDirectory);
             return LandGraphAuditRun.Precheck(options, NightlyHost.Production(Console.Out, Console.Error), new FileSystem());
         }
