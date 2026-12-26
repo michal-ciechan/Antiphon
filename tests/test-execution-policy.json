@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "99f3b1f57311d17e612c8cb3b246a1d3fa1d50387de20f8b39c51b0c8587b7a4",
+  "policyHash": "671c859c004e54cafe0e2fc4c3a4fab040ccc79fdd70e70b59222b9b2821dc77",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -72,7 +72,8 @@
     "server-host-load",
     "server-supervision",
     "server-dispatch-concurrency",
-    "server-card-files"
+    "server-card-files",
+    "server-expectations"
   ],
   "profiles": {
     "nightly": {
@@ -147,7 +148,8 @@
         "server-host-load",
         "server-supervision",
         "server-dispatch-concurrency",
-        "server-card-files"
+        "server-card-files",
+        "server-expectations"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -227,7 +229,8 @@
         "server-host-load",
         "server-supervision",
         "server-dispatch-concurrency",
-        "server-card-files"
+        "server-card-files",
+        "server-expectations"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2345,7 +2348,8 @@
     "tests/Antiphon.Server.HostLoad.Tests/Antiphon.Server.HostLoad.Tests.csproj",
     "tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj",
     "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
-    "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj"
+    "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
+    "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2893,6 +2897,13 @@
       "name": "Antiphon.Server.CardFiles.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.CardFiles.Tests",
+      "mode": "unattended"
+    },
+    "server-expectations": {
+      "project": "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj",
+      "name": "Antiphon.Server.Expectations.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Expectations.Tests",
       "mode": "unattended"
     }
   },
@@ -3471,10 +3482,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
       "reason": "Smaller builds step 5au gives the card file and private note tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj",
+      "reason": "Smaller builds step 5av gives the expectation watchdog tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "8a61dbaed3bbd3eb45b46ff6169e14850dac2842fdb256e11fd8b47b47222ce6",
+    "hash": "0114f3be579e82b675e415a85dcac17be47950d67e4cf57ce644832150d1cc26",
     "path": "tests/test-selection-policy.json"
   }
 }

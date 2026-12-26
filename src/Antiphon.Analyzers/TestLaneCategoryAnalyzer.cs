@@ -69,7 +69,8 @@ public sealed class TestLaneCategoryAnalyzer : DiagnosticAnalyzer
         "Antiphon.Server.HostLoad.Tests",
         "Antiphon.Server.Supervision.Tests",
         "Antiphon.Server.DispatchConcurrency.Tests",
-        "Antiphon.Server.CardFiles.Tests");
+        "Antiphon.Server.CardFiles.Tests",
+        "Antiphon.Server.Expectations.Tests");
 
     private static readonly DiagnosticDescriptor Rule = new(
         Id,

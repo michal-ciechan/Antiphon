@@ -341,6 +341,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj", "server-supervision"),
             ("tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj", "server-dispatch-concurrency"),
             ("tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj", "server-card-files"),
+            ("tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj", "server-expectations"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

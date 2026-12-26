@@ -565,6 +565,9 @@
     ],
     "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj": [
       "server"
+    ],
+    "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj": [
+      "server"
     ]
   },
   "batches": [
@@ -635,6 +638,7 @@
     "tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj",
     "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
     "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
+    "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj",

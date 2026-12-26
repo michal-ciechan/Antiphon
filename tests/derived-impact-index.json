@@ -53,6 +53,7 @@
     "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
     "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
     "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+    "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj",
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
     "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
     "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
@@ -62023,6 +62024,30 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Expectations.Tests/Application/ExpectationEscalationTests.cs",
+      "classes": [
+        "ExpectationOperatorDeliveryUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Expectations.Tests/TestHelpers/Ports/InMemoryExpectationLedgerStore.cs",
+      "classes": [
+        "ExpectationLedgerPolicyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Expectations.Tests/TestHelpers/Ports/InMemoryExpectationResponseStore.cs",
+      "classes": [
+        "ExpectationResponseTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
       "classes": [
         "IncrementalSelectionSoundnessInvariantTests",
@@ -66450,12 +66475,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/ExpectationEscalationTests.cs",
-      "classes": [
-        "ExpectationOperatorDeliveryUnitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/Fixtures/land-graph-c1528.json",
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
@@ -70301,18 +70320,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryDelegationCostBackfillStore.cs",
       "classes": [
         "DelegationCostBackfillTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryExpectationLedgerStore.cs",
-      "classes": [
-        "ExpectationLedgerPolicyTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryExpectationResponseStore.cs",
-      "classes": [
-        "ExpectationResponseTests"
       ]
     },
     {

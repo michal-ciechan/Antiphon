@@ -35,6 +35,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.LandProtocol.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.LandCleanup.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.CardFiles.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Expectations.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ReviewWeb.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />

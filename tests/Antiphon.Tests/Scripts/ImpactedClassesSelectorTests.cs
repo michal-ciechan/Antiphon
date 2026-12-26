@@ -461,9 +461,11 @@ public sealed partial class ImpactedClassesSelectorTests
     private static readonly string[] LandNotificationClasses =
     [
         "AgentTaskLandNotificationRecoveryTests",
-        "ExpectationDebtTests", "PreDispatchFailureDeliveryTests",
+        "PreDispatchFailureDeliveryTests",
         "ReceiptScanDestinationIntegrationTests",
     ];
+
+    private static readonly string[] ExpectationClasses = ["ExpectationDebtTests"];
 
     // CARD-1820. Undeclared classes stay on this Linux row. The hand windows:only e2e class does not.
     private const string LandNotificationDerivedFilter =
@@ -476,7 +478,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(C1729LayeringGuardTests*)"
         + "|(CheckNoteDeliveryHandoffTests*)"
         + "|(CompletionNoteDurableSweepTests*)"
-        + "|(DispatchBaseNotificationTests*)|(ExpectationDebtTests*)"
+        + "|(DispatchBaseNotificationTests*)"
         + "|(LandEvidenceWarningDeliveryTests*)"
         + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
         + "|(PostLandMutationDeliveryTests*)|(PreDispatchFailureDeliveryTests*)"
@@ -610,6 +612,7 @@ public sealed partial class ImpactedClassesSelectorTests
         FilterRows(json.RootElement, "filters").ShouldBe([
             ("tests/Antiphon.E2E", e2e),
             ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(C0747QueueRowExpiryTests*)|(DataRetentionServiceTests*)/*"),
+            ("tests/Antiphon.Server.Expectations.Tests", "/*/*/(ExpectationDebtTests*)/*"),
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
             ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
@@ -676,7 +679,7 @@ public sealed partial class ImpactedClassesSelectorTests
             lane.ShouldBe(row.Windows ? "required" : null, row.Kind + " windows lane");
         }
 
-        Strings(kinds["land-notification"], "classes").ShouldBe(LandNotificationClasses.Concat(LandDeliveryClasses).Concat(ReceiptScanClasses), ignoreOrder: true);
+        Strings(kinds["land-notification"], "classes").ShouldBe(LandNotificationClasses.Concat(LandDeliveryClasses).Concat(ReceiptScanClasses).Concat(ExpectationClasses), ignoreOrder: true);
         Strings(kinds["server-git-start-sites"], "globs").ShouldBe(ServerGitStartSites, ignoreOrder: true);
         var migrations = Strings(kinds["migrations"], "classes");
         foreach (var name in DowngradeCallerClasses)
@@ -712,6 +715,7 @@ public sealed partial class ImpactedClassesSelectorTests
         }
 
         // The why-missed witnesses stay required as reverse edges change with the checkout.
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.Expectations.Tests", ExpectationClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.ReceiptScan.Tests", ReceiptScanClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests",

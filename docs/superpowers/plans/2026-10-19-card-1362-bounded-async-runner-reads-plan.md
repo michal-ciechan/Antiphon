@@ -302,7 +302,7 @@ Portable rows; the orchestrator reads `GET /api/runner-defaults` and
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1362-s1/` | bounded-reads | `/*/*/AgentSessionRuntimeBoundedReadTests/*` | V-1, V-2 | 3 executed, 0 failed | 3 | 15 |
 | CP-2 | S1 | CP-1 | watchdog-s1 | `/*/*/WatchdogServiceTests/*` | R-1 | 10 executed, 0 failed | 10 | 4 |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1362-s2/` | queue-wedged | `/*/*/SessionMessageQueueWedgedHeadTests/*` | R-2 | all listed, 0 failed | 34 | 20 |
-| CP-4 | S2 | CP-3 | expectations | `/*/*/ExpectationSchedulingTests/*` | R-2 | 5 executed, 0 failed | 5 | 3 |
+| CP-4 | S2 | `tests/Antiphon.Server.Expectations.Tests -> bin-c1362-expectations/` | expectations | `/*/*/ExpectationSchedulingTests/*` | R-2 | 5 executed, 0 failed | 2 | 3 |
 | CP-5 | S2 | CP-3 | pin-s2 | `/*/*/RunnerReadSourcePinTests/S2_queue_service_awaits_runner_reads` | R-5 | 1 executed, 0 failed | 1 | 2 |
 | CP-6 | S3 | `tests/Antiphon.Tests -> bin-c1362-s3/` | sweeps | `/*/*/BootReplyWatchdogTests/*` | R-3 | Combined with CP-6-remotecontrol, Combined with CP-6-quotas, Combined with CP-6-channels, 49 executed, 0 failed | 14 | 18 |
 | CP-6-remotecontrol | S3 | `tests/Antiphon.Server.RemoteControl.Tests -> bin-c1362-remotecontrol-cp-6/` | sweeps-remotecontrol | `/*/*/RemoteControlRecoveryTests/*` | R-3 | Run all selected cases. Apply the combined expectation in CP-6. | 17 | 18 |

@@ -212,7 +212,7 @@ namespace Antiphon.LiveLane
         /// Step 5ao added server-herdr and resealed the policy hash and this pin.
         /// The ESRCH /proc read exclusions reseal the policy hash and this pin.
         /// </summary>
-        public const string Pinned = "da2744d61db042ffe419ec95d0ef8600fb245fec2d1d1f2d4b9a1372bedbee55";
+        public const string Pinned = "6d3f322724897d54e22c6ee33b158a657a11d5dddf30e0131044fee721a55027";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

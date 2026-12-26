@@ -540,6 +540,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Expectations\\.Tests/.*$",
+      "sets": [
+        "server.expectations"
+      ],
+      "full": false,
+      "id": "P-SERVER-EXPECTATIONS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup",
@@ -5127,6 +5136,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Expectations.Tests/Antiphon.Server.Expectations.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5av selects the expectation watchdog tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.expectations",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5803,7 +5840,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "8a61dbaed3bbd3eb45b46ff6169e14850dac2842fdb256e11fd8b47b47222ce6",
+  "catalogHash": "0114f3be579e82b675e415a85dcac17be47950d67e4cf57ce644832150d1cc26",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",
