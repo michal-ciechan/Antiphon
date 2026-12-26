@@ -655,6 +655,62 @@ public sealed class C0824WorkspaceSlotServerTests
 
     [Test]
     [ParallelLimiter<Antiphon.Tests.TestHelpers.ProcessSpawnLimit>]
+    public async Task Cold_reset_route_resets_only_the_named_slot_of_a_real_pool()
+    {
+        // Operator route -> socket -> real dispatcher -> real pool. The Free slot is reset at once, the leased one inside
+        // its release, and neither request touches the other slot.
+        await using var world = await C0824SlotTransportWorld.StartAsync(
+            configureHost: services => services.AddSingleton<ISessionRunnerDirectory>(
+                provider => provider.GetRequiredService<PhoneHomeRunnerDirectory>()),
+            slotProcesses: new WindowsWorkspaceSlotProcessProbe(_ => new HolderScan(true, [])));
+        var leasedTask = await world.SeedAsync();
+        await world.Rig.TickAsync().WaitAsync(Bound);
+        await world.Rig.Preparer.WhenIdleAsync().WaitAsync(Bound);
+        var (_, leased) = await LeasedAsync(world, leasedTask);
+        // The rig dispatches one task at a time, so the second slot comes from the pool itself.
+        var freeTask = await world.SeedAsync();
+        await world.Pool.LeaseAsync(new(freeTask, Guid.NewGuid(), RemoteWorkspaceService.OwnedBranch(freeTask), world.Base, false),
+            CancellationToken.None);
+        var free = world.Pool.Ledger().Slots.Single(slot => slot.TaskId == freeTask);
+        (await world.Pool.ReleaseAsync(new(free.Id, free.LeaseGeneration, freeTask), CancellationToken.None)).Outcome.ShouldBe("released");
+        static string Output(Antiphon.SessionRunner.WorkspaceSlotRecord slot) => Path.Combine(slot.Path, "bin", "Debug", "a.dll");
+        void Plant(Antiphon.SessionRunner.WorkspaceSlotRecord slot)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Output(slot))!);
+            File.WriteAllText(Output(slot), "output");
+        }
+        Plant(free);
+        Plant(leased);
+        var token = OperatorTokenFile.ReadOrCreate(world.Rig.Host.OperatorTokenPath);
+        async Task<string> ResetAsync(string slotId)
+        {
+            using var response = await world.Rig.Host.PostOperatorAsync(
+                "/api/session-runners/" + world.Rig.RunnerId + "/workspace-slots/cold-reset",
+                new WorkspaceSlotColdResetRouteRequest([slotId], false, "stale output", "orchestrator"), token).WaitAsync(Bound);
+            response.EnsureSuccessStatusCode();
+            var outcome = (await response.Content.ReadFromJsonAsync<PhoneHomeWorkspaceSlotColdResetResponse>(PhoneHomeFraming.Json))!
+                .Slots.ShouldHaveSingleItem();
+            outcome.SlotId.ShouldBe(slotId);
+            return outcome.Outcome;
+        }
+
+        (await ResetAsync(free.Id)).ShouldBe("cold_reset");
+        File.Exists(Output(free)).ShouldBeFalse();
+        File.Exists(Output(leased)).ShouldBeTrue("the neighbour keeps its output");
+        var neighbour = world.Pool.Ledger().Slot(leased.Id)!;
+        (neighbour.State, neighbour.ColdResetPending, neighbour.LastColdReset).ShouldBe((WorkspaceSlotStates.Leased, null, null));
+
+        Plant(free);
+        (await ResetAsync(leased.Id)).ShouldBe("pending");
+        File.Exists(Output(leased)).ShouldBeTrue("a leased slot is never cleaned");
+        world.Pool.Ledger().Slot(free.Id)!.ColdResetPending.ShouldBeNull();
+        (await world.Pool.ReleaseAsync(new(leased.Id, leased.LeaseGeneration, leasedTask), CancellationToken.None)).Outcome.ShouldBe("released");
+        File.Exists(Output(leased)).ShouldBeFalse();
+        File.Exists(Output(free)).ShouldBeTrue("the neighbour keeps its output");
+    }
+
+    [Test]
+    [ParallelLimiter<Antiphon.Tests.TestHelpers.ProcessSpawnLimit>]
     public async Task C0824_LeaseRoundTripRealRunner()
     {
         // V-40 (D-A). Server tick -> preparer -> socket -> real runner pool: the runner ledger and the tree agree with the row.

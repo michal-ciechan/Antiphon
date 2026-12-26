@@ -17,8 +17,8 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-0824 S1 D-A/D-B producer-to-recipient world. The server half is the real
 /// <see cref="RemoteWorkspacePreparerFixture.Rig"/> (real dispatcher tick, preparer, phone-home host and
-/// ClientWebSocket). Its peer hands every <c>WorkspaceMirror</c>, <c>WorkspaceSlotRelease</c> and (CARD-1960)
-/// <c>WorkspaceSlotQuarantineRelease</c> frame to a
+/// ClientWebSocket). Its peer hands every <c>WorkspaceMirror</c>, <c>WorkspaceSlotRelease</c>,
+/// <c>WorkspaceSlotColdReset</c> and (CARD-1960) <c>WorkspaceSlotQuarantineRelease</c> frame to a
 /// real runner <see cref="PhoneHomeCommandDispatcher"/> whose <see cref="RunnerWorkspaceService"/> and
 /// <see cref="RunnerWorkspaceSlotPool"/> run on a scratch origin and clone, so recipient evidence is the
 /// runner ledger and the on-disk tree, never the server's request alone.
@@ -133,7 +133,7 @@ internal sealed class C0824SlotTransportWorld : IAsyncDisposable
     {
         if (frame.Kind != PhoneHomeFrameKind.Request
             || frame.Operation is not (PhoneHomeOperation.WorkspaceMirror or PhoneHomeOperation.WorkspaceSlotRelease
-                or PhoneHomeOperation.WorkspaceSlotQuarantineRelease))
+                or PhoneHomeOperation.WorkspaceSlotColdReset or PhoneHomeOperation.WorkspaceSlotQuarantineRelease))
             return null;
         if (Intercept?.Invoke(frame) is { } answered)
             return answered;

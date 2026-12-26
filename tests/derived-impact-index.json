@@ -60987,7 +60987,8 @@
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "PhoneHomeMirrorJoinTests",
-        "RunnerWorkspaceBindingTests"
+        "RunnerWorkspaceBindingTests",
+        "SlotResetHolderScanTests"
       ]
     },
     {
