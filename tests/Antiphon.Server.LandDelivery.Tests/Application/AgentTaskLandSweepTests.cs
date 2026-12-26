@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Server.Infrastructure.Orchestration;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +29,15 @@ public class AgentTaskLandSweepTests
     [Test]
     [Arguments("first-parent")]
     [Arguments("merge")]
+    [Arguments("all-picked")]
+    [Arguments("partial-pick")]
+    [Arguments("unrelated-reset")]
+    [Arguments("edited")]
+    [Arguments("reviewed-merge")]
+    [Arguments("bad-cherry")]
+    [Arguments("short-cherry")]
+    [Arguments("failed-cherry")]
+    [Arguments("new-carrier")]
     [Arguments("different-owner-tip")]
     [Arguments("not-ancestor")]
     [Arguments("indirect-ancestor")]
@@ -42,19 +52,25 @@ public class AgentTaskLandSweepTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero));
+        await using var caller = scenario == "all-picked"
+            ? await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString })
+            : null;
+        if (caller is not null) await caller.MarkWorkingAsync();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var now = clock.GetUtcNow().UtcDateTime;
         var owner = await SeedPendingAsync(db, startedAt: now, attempt: 1);
         owner.LandRequestedAt = now.AddDays(-2);
         var request = new AgentTaskLandRequest
         {
             Id = Guid.NewGuid(), TaskId = owner.Id, RequestedAt = owner.LandRequestedAt.Value,
-            State = LandRequestState.NeedsResolution, Attempt = 1, SchemaVersion = 2,
-            ExpectedSourceSha = new string('a', 40), RecoveryMode = LandRecoveryMode.AdoptReviewedSource,
+            State = LandRequestState.NeedsResolution, Attempt = 1, SchemaVersion = 2, LastProgressAt = now,
+            ExpectedSourceSha = scenario is "first-parent" or "merge" ? Published : Reviewed,
+            RecoveryMode = LandRecoveryMode.AdoptReviewedSource,
             RecoveryPatchesContained = scenario switch { "missing-patch" => false, "unknown-patches" => null, _ => true },
             RecoveryUncontainedPatches = scenario == "missing-patch" ? new string('b', 40) : "",
             RepositoryPathSnapshot = owner.RepoPath, SourceFullRefSnapshot = "refs/heads/" + owner.WorktreeBranch,
-            TargetFullRefSnapshot = "refs/heads/master", ReplyTo = AgentTaskReplyTo.None,
+            TargetFullRefSnapshot = "refs/heads/master", ParentSessionId = caller?.SessionId,
+            ReplyTo = caller is null ? AgentTaskReplyTo.None : AgentTaskReplyTo.Session,
         };
         owner.CurrentLandRequestId = request.Id;
         db.AgentTaskLandRequests.Add(request);
@@ -76,7 +92,17 @@ public class AgentTaskLandSweepTests
         op.DestinationFullRef = op.TargetFullRef;
         op.RecoveryRefPrefix = $"refs/antiphon/land/{carrier.Id:N}/{op.Id:N}";
         if (scenario == "invalid-receipt") op.ConfirmationMethod = null;
-        db.AgentTaskLandings.Add(op);
+        if (scenario == "new-carrier")
+        {
+            var other = (AgentTaskLanding)db.Entry(op).CurrentValues.ToObject();
+            other.Id = Guid.NewGuid();
+            other.Active = false;
+            other.OriginalSourceSha = other.VerifiedSourceSha = other.ObservedRemoteTargetSha = First;
+            other.RecoveryRefPrefix = $"refs/antiphon/land/{carrier.Id:N}/{other.Id:N}";
+            other.RemoteConfirmedAt = now.AddMinutes(-1);
+            db.AgentTaskLandings.Add(other);
+        }
+        else db.AgentTaskLandings.Add(op);
         await db.SaveChangesAsync();
         var replacementId = Guid.NewGuid();
         var git = new CarrierGit(scenario, owner.WorktreeBranch!, async () =>
@@ -111,10 +137,39 @@ public class AgentTaskLandSweepTests
 
         await land.SweepAsync(default);
 
+        if (scenario is "wrong-target" or "invalid-receipt")
+        {
+            git.Leases.ShouldBe(0);
+            git.Calls.ShouldBe(0);
+        }
+        if (scenario is "not-ancestor" or "new-carrier")
+        {
+            git.Leases.ShouldBe(1);
+            var calls = git.Calls;
+            calls.ShouldBeGreaterThan(0);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await CreateLand(db, queue, clock, git: git).SweepAsync(default);
+            git.Leases.ShouldBe(1);
+            git.Calls.ShouldBe(calls);
+            if (scenario == "new-carrier")
+            {
+                db.AgentTaskLandings.Add(op);
+                await db.SaveChangesAsync();
+            }
+            else clock.Advance(TimeSpan.FromMinutes(5));
+            await CreateLand(db, queue, clock, git: git).SweepAsync(default);
+            git.Leases.ShouldBe(2);
+            git.Calls.ShouldBeGreaterThan(calls);
+        }
         queue.PendingCount.ShouldBe(0);
         var pending = await census.LoadListCandidatesAsync(null, null, false, null, true, default);
+        if (scenario == "edited")
+        {
+            await new AgentTaskLandMonitorService(new AgentTaskLandMonitorStore(db), new EfUnitOfWork(db),
+                new EfRowLocks(db), clock, Options.Create(new DelegationSettings()), new MockEventBus()).SweepAsync(default);
+        }
         var stored = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.Id);
-        if (scenario is "first-parent" or "merge")
+        if (scenario is "first-parent" or "merge" or "all-picked" or "new-carrier")
         {
             stored.State.ShouldBe(LandRequestState.Superseded);
             stored.IsPending.ShouldBeFalse();
@@ -135,7 +190,8 @@ public class AgentTaskLandSweepTests
             var note = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync();
             note.SourceEventId.ShouldBe(terminal.Id);
             note.Kind.ShouldBe(LandNotificationKind.Outcome);
-            note.State.ShouldBe(LandNotificationState.NotRequired);
+            if (caller is null) note.State.ShouldBe(LandNotificationState.NotRequired);
+            else await AssertCallerReceiptAsync(db, caller, note);
             return;
         }
         pending.Single().CurrentLandRequestId.ShouldBe(scenario == "replacement" ? replacementId : request.Id);
@@ -146,21 +202,62 @@ public class AgentTaskLandSweepTests
             stored.State.ShouldBe(LandRequestState.NeedsResolution);
             stored.IsPending.ShouldBeTrue();
             if (scenario == "another-attempt") stored.Attempt.ShouldBe(2);
+            if (scenario is "partial-pick" or "edited" or "unrelated-reset" or "reviewed-merge")
+            {
+                var reason = stored.ReconciliationError.ShouldNotBeNull();
+                reason.ShouldContain(Reviewed);
+                if (scenario is "edited" or "unrelated-reset") reason.ShouldContain(First);
+                else reason.ShouldNotContain(First);
+            }
         }
         stored.TerminalEventId.ShouldBeNull();
         (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
         (await db.AgentTaskLandNotifications.AnyAsync()).ShouldBeFalse();
     }
 
+    private static async Task AssertCallerReceiptAsync(AppDbContext db, BridgeQueueHarness caller, AgentTaskLandNotification note)
+    {
+        note.ParentSessionId.ShouldBe(caller.SessionId);
+        note.State.ShouldBe(LandNotificationState.Queued);
+        note.Body.ShouldContain("LandSuperseded");
+        note.Body.ShouldContain(Published);
+        var notifier = new AgentTaskLandNotificationService(new LandNotificationStore(db), new EfUnitOfWork(db),
+            caller.Queue, new CompletionNoteFlushQueue(), caller.Runtime, caller.Clock);
+        await notifier.ReconcileAsync(note.Id, default);
+        await caller.Queue.FlushIfIdleAsync(caller.SessionId, default);
+        var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceLandNotificationId == note.Id);
+        row.AgentSessionId.ShouldBe(caller.SessionId);
+        row.Status.ShouldBe(QueuedMessageStatus.Pending);
+        row.DeliveryAttempts.ShouldBe(0);
+        caller.Adapter.SubmittedBodies.ShouldBeEmpty();
+        (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync()).ConfirmedAt.ShouldBeNull();
+
+        await caller.MarkIdleAsync(stopReason: "end_turn");
+        await caller.Queue.OnTurnEndAsync(caller.SessionId, default);
+        await notifier.ReconcileAsync(note.Id, default);
+        var receipt = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync();
+        receipt.QueueMessageId.ShouldBe(row.Id);
+        receipt.State.ShouldBe(LandNotificationState.Confirmed);
+        var prompt = await db.TranscriptEntries.SingleAsync(p => p.AgentSessionId == caller.SessionId
+            && p.Sequence == receipt.ConfirmingPromptSequence && p.Kind == TranscriptKinds.UserPrompt);
+        PromptSubmissionMatch.IsConfirmedBy(note.Body, prompt.Text).ShouldBeTrue();
+        caller.Adapter.SubmittedBodies.Count.ShouldBe(1);
+    }
+
+    private static readonly string First = new('1', 40);
+    private static readonly string Reviewed = new('a', 40);
     private static readonly string Published = new('d', 40);
 
     private sealed class CarrierGit(string scenario, string branch, Func<Task> duringWalk) : LandingGit, IRepositoryMutationLease
     {
-        private readonly string _target = new('e', 40);
+        private readonly string _target = scenario == "unrelated-reset" ? Published : new('e', 40);
         private readonly string _other = new('f', 40);
+        public int Calls { get; private set; }
+        public int Leases { get; private set; }
 
         public override async Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> args, CancellationToken ct)
         {
+            Calls++;
             switch (args[0])
             {
                 case "fetch":
@@ -170,13 +267,31 @@ public class AgentTaskLandSweepTests
                         return new(0, scenario == "different-owner-tip" ? _other : Published, "");
                     return new(0, _target, "");
                 case "merge-base":
-                    return new(scenario == "not-ancestor" || args[^1] != _target ? 1 : 0, "", "");
+                    return new(scenario == "not-ancestor" || args[^2] != Published || args[^1] != _target ? 1 : 0, "", "");
+                case "rev-list" when args[^1] == $"{_target}..{Published}":
+                    return new(0, "", "");
+                case "rev-list" when args[^1] == $"{_target}..{Reviewed}":
+                    var parents = scenario == "reviewed-merge" ? $"{First} {_other}" : First;
+                    return new(0, $"{Reviewed} {parents}\n{First} {_other}\n", "");
+                case "cherry" when args[^2] == _target && args[^1] == Reviewed:
+                    return scenario switch
+                    {
+                        "partial-pick" => new(0, $"- {First}\n+ {Reviewed}\n", ""),
+                        "edited" or "unrelated-reset" => new(0, $"+ {First}\n+ {Reviewed}\n", ""),
+                        "reviewed-merge" or "short-cherry" => new(0, $"- {First}\n", ""),
+                        "bad-cherry" => new(0, $"- {First}\n? {Reviewed}\n", ""),
+                        "failed-cherry" => new(128, "", "git_exit_128"),
+                        _ => new(0, $"- {First}\n- {Reviewed}\n", ""),
+                    };
+                case "cherry" when args[^2] == _target && args[^1] == Published:
+                    return new(0, "", "");
                 case "rev-list":
                     await duringWalk();
                     return scenario switch
                     {
                         "unreadable" => new(128, "", "git_exit_128"),
                         "merge" => new(0, $"{_target} {_other} {Published}\n", ""),
+                        "unrelated-reset" => new(0, $"{Published} {_other}\n{_other}\n", ""),
                         "indirect-ancestor" => new(0, $"{_target} {_other}\n", ""),
                         _ => new(0, $"{_target} {Published}\n{Published} {_other}\n{_other}\n", ""),
                     };
@@ -184,8 +299,11 @@ public class AgentTaskLandSweepTests
             }
         }
 
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
-            Task.FromResult<RepositoryLease?>(new Lease(repository));
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct)
+        {
+            Leases++;
+            return Task.FromResult<RepositoryLease?>(new Lease(repository));
+        }
         public bool Owns(RepositoryLease lease, string commonDirectory) => lease.CommonDirectory == commonDirectory;
         private sealed class Lease(string repository) : RepositoryLease
         {
