@@ -104,11 +104,13 @@ namespace Antiphon.Nightly
         /// Read-NightlyTrxIdentities: the identity rows of the TRX file at path. Refuses (NightlyRefusal) a missing file,
         /// anything but a regular file, XML that does not load, and a row the identity walk refuses.
         /// </summary>
-        public static TrxIdentity[] ReadIdentities(string path)
+        public static TrxIdentity[] ReadIdentities(string path) => ReadIdentities(path, out _);
+
+        internal static TrxIdentity[] ReadIdentities(string path, out XmlDocument doc)
         {
             if (string.IsNullOrEmpty(path) || (!File.Exists(path) && !Directory.Exists(path))) throw new NightlyRefusal("missing TRX " + path);
             if (TestPhaseFiles.Kind(path, out _) != "regular") throw new NightlyRefusal("refused TRX " + path);
-            var doc = new XmlDocument();
+            doc = new XmlDocument();
             try { doc.LoadXml(File.ReadAllText(path)); }
             catch (Exception ex) when (ex is XmlException || ex is IOException || ex is UnauthorizedAccessException)
             {
