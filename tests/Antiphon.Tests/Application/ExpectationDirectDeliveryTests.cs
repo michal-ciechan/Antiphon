@@ -297,17 +297,26 @@ public sealed class ExpectationDirectDeliveryTests
     [Test]
     public async Task C650_No_baseline_screen_only_submit_holds_until_the_transcript_shows_it()
     {
-        // No transcript floor and every Enter swallowed. The screen redrew (Claude's screen-only
-        // submit verdict) but no record carries the prompt, so the body may still stand whole in
-        // the composer: it holds, and the operator is paged.
+        // CARD-2742: a readable Claude box still holding the draft means NoSubmitOutput.
+        // Keep the box readable for the guarded writes, then show only the swallowed Enter's
+        // redraw during confirmation. Without a transcript this leaves the watchdog prompt held.
         await using var f = await ExpectationDeliveryFixture.CreateAsync(observable: false);
         var adapter = f.Harness.Adapter;
         adapter.SwallowSubmits = 99;
         adapter.SubmitAck = "\nclaude submit redraw";
+        adapter.ConditionalInputWritten = request =>
+        {
+            if (request.Input == "\r")
+                adapter.RenderedScreenOverride = adapter.SubmitAck;
+        };
         var unbased = await f.NudgeAsync();
         var sent = await f.DeliverAsync(unbased.Id);
+        adapter.ConditionalInputWritten = null;
+        adapter.RenderedScreenOverride = null;
         sent.Outcome.ShouldBe(ExpectationSendOutcome.Unconfirmed);
-        sent.Reason.ShouldBe("screen_only_submit", "a redraw is the screen-only verdict, which is not submit evidence without a record");
+        sent.Reason.ShouldBe("screen_only_submit", "a redraw with no readable box gives only screen evidence");
+        adapter.Inputs.ShouldBe([unbased.Body, "\r"], "screen evidence stops Enter retries");
+        adapter.ComposerText.ShouldBe(unbased.Body, "the swallowed Enter left the draft intact");
         var stored = await f.ReloadAsync(unbased.Id);
         stored.BaselineSequence.ShouldBeNull("sanity: no floor");
         stored.AttemptState.ShouldBe(ExpectationAttemptState.Unconfirmed, "no positive submit evidence");
@@ -338,7 +347,10 @@ public sealed class ExpectationDirectDeliveryTests
         adapter.ClaudeComposerChrome = true;
         await f.Harness.Queue.FlushSessionAsync(f.SessionId, CancellationToken.None);
         adapter.SubmittedBodies.ShouldBe(["land note for CARD-0641"]);
-        (await f.ReloadAsync(unbased.Id)).ReceiptAt.ShouldBeNull("releasing the hold is not a receipt without a floor");
+        await using var db = f.Db();
+        var page = await db.ExpectationNudges.SingleAsync(n => n.OperatorOutboxState == ExpectationOperatorOutboxState.Due);
+        page.Id.ShouldBe(unbased.Id, "the original nudge still owes exactly one operator page");
+        page.ReceiptAt.ShouldBeNull("releasing the hold is not a receipt without a floor");
         adapter.KillCount.ShouldBe(0);
     }
 
