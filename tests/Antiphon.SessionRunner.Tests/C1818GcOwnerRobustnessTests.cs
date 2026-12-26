@@ -57,6 +57,8 @@ public sealed class C1818GcOwnerRobustnessTests
         {
             if (Interlocked.Increment(ref calls) == 1)
                 throw new InvalidOperationException("owner-fault");
+            // Red proof only: hold the second pass open after the call count moves and before Last is assigned.
+            Thread.Sleep(TimeSpan.FromSeconds(5));
         };
         var service = new RunnerRepositoryMaintenanceService(
             maintenance,
