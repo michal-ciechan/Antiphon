@@ -1410,7 +1410,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return;
 
         var resumedGeneration = SessionGeneration.Normalize(session.StartedAt);
-        if (!await _runtime.CatchUpForCeilingAsync(session.Id, resumedGeneration, ct))
+        if (!await _runtime.CatchUpForCeilingAsync(session.Id, resumedGeneration, ct, allowUnbound: true))
             return;
 
         if (await _store.IsWorkingAsync(session.Id, ct))

@@ -333,7 +333,6 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         var wire = new BriefRunner(schema.ConnectionString);
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         await wire.BindAsync(db, seed);
-        wire.BindIdleTranscript(seed);
         await using var host = wire.Open(new FakeTimeProvider(seed.DispatchedAt.AddMinutes(11)));
         await wire.HandoffAsync(host, seed);
         wire.Adapter.ReadyWaits.ShouldBe(1);
@@ -374,7 +373,6 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         await using var host = wire.Open(clock, scenario == "slow-start" ? fault : null);
         if (scenario == "early-outage")
         {
-            wire.BindIdleTranscript(seed);
             await wire.HandoffAsync(host, seed);
             wire.Adapter.ReadyWaits.ShouldBe(1);
             wire.Offline = true;
@@ -578,14 +576,6 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             Runner.ReadTranscript = sid => Task.FromResult(UnboundTranscript(sid, startedAt));
         }
 
-        public void BindIdleTranscript(CurrentBrief seed)
-        {
-            Runner.Sessions[0] = Runner.Sessions[0] with { TranscriptBound = true, TranscriptUnboundReason = null };
-            var end = new SessionRunnerTranscriptEvent(seed.SessionId, 1, TranscriptKinds.TurnEnd,
-                Guid.NewGuid().ToString(), null, seed.StartedAt, null, null, null, null, null, null, "end_turn");
-            Runner.ReadTranscript = sid => Task.FromResult(new SessionRunnerTranscriptDto(
-                sid, [end], 1, AcceptedStartedAt: seed.StartedAt, Readiness: new("Ready", "fixture", 1, 1)));
-        }
 
         public void Enqueue(Guid sessionId, Guid agentId, DateTime generation, AgentLaunchSpec spec) =>
             Launches.Add((sessionId, agentId, spec));

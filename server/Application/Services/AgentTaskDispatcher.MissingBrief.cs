@@ -39,9 +39,11 @@ public sealed partial class AgentTaskDispatcher
                 || rows[0].CreatedAt < generation || rows[0].RulesCoveredByMessageId is not null))
                 return MissingBriefResult.Unclear;
 
-            if (await ReadDispatchRecoveryListingAsync(sessionId, session.RunnerId, generation, null, ct)
-                    != DispatchRecoveryListing.Eligible
-                || !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct))
+            var listing = await ReadDispatchRecoveryListingAsync(sessionId, session.RunnerId, generation, null, ct);
+            if (session.AgentKind == AgentKind.Grok
+                || listing is not (DispatchRecoveryListing.Eligible or DispatchRecoveryListing.AwaitingInput)
+                || !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct,
+                    allowUnbound: listing == DispatchRecoveryListing.AwaitingInput))
             {
                 _admission?.SetTried(sessionId, task.Id, generation, false);
                 return MissingBriefResult.Unclear;

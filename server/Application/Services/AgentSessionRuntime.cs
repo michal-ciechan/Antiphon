@@ -956,20 +956,24 @@ public sealed partial class AgentSessionRuntime
     public async Task<bool> CatchUpTranscriptAsync(Guid sessionId, CancellationToken ct) =>
         (await PullAndPersistAsync(sessionId, ct)).Persisted.LastStoredSeq is not null;
 
-    /// <summary>A current complete read, including duplicate replay, for a ceiling decision.</summary>
-    internal async Task<bool> CatchUpForCeilingAsync(Guid sessionId, DateTime generation, CancellationToken ct)
+    /// <summary>A complete read for a ceiling. Only initial brief recovery can admit an unbound tailer.</summary>
+    internal async Task<bool> CatchUpForCeilingAsync(
+        Guid sessionId, DateTime generation, CancellationToken ct, bool allowUnbound = false)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
             var snapshot = await _runnerClient.GetTranscriptAsync(sessionId, budget.Token);
+            // Claude creates the file on first input. Codex and Grok omit reader progress.
+            var unbound = allowUnbound && snapshot.Entries.Count == 0
+                && snapshot.Readiness is null or { Status: "Unknown", Reason: "unbound_or_revoked" };
             if (snapshot.SessionId != sessionId || snapshot.AcceptedStartedAt is not { } accepted
                 || !SessionGeneration.Equal(accepted, generation)
                 || snapshot.Entries.Any(e => e.SessionId != sessionId)
                 || snapshot.LastSequence != (snapshot.Entries.LastOrDefault()?.Sequence ?? 0)
-                || snapshot.Readiness is not { Status: "Ready", BindingId.Length: > 0 } readiness
-                || readiness.ParsedThrough != readiness.ObservedLength) return false;
+                || !unbound && (snapshot.Readiness is not { Status: "Ready", BindingId.Length: > 0 } readiness
+                    || readiness.ParsedThrough != readiness.ObservedLength)) return false;
             if (snapshot.Entries.Count == 0)
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();

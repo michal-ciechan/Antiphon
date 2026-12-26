@@ -2915,6 +2915,7 @@ public sealed partial class AgentTaskDispatcher
         Refused = 3,
         Eligible = 4,
         InFlight = 5,
+        AwaitingInput = 6,
     }
 
     /// <summary>
@@ -2988,6 +2989,8 @@ public sealed partial class AgentTaskDispatcher
 
         var listing = await ReadDispatchRecoveryListingAsync(
             sessionId, sessionRunnerId, startedAt, cachedRunnerList, ct);
+        if (listing == DispatchRecoveryListing.AwaitingInput)
+            listing = DispatchRecoveryListing.Eligible;
         var recoverable = unattempted || absent;
         if (listing == DispatchRecoveryListing.InFlight)
             return true;
@@ -3126,7 +3129,8 @@ public sealed partial class AgentTaskDispatcher
             return DispatchRecoveryListing.Refused;
         if (await _store.BlocksGenericLaunchResumeAsync(sessionId, startedAt, ct))
             return DispatchRecoveryListing.Refused;
-        return DispatchRecoveryListing.Eligible;
+        return listed is { TranscriptBound: false, TranscriptUnboundReason: "awaiting-input" }
+            ? DispatchRecoveryListing.AwaitingInput : DispatchRecoveryListing.Eligible;
     }
 
     /// <summary>
