@@ -22,8 +22,8 @@ public sealed record MirrorBindingExpectation(
     string CreationBaselineSha);
 
 /// <summary>
-/// CARD-0824 S1. <c>POST /api/session-runners/{runnerId}/workspace-slots/cold-reset</c>. <c>All</c> is always refused; it
-/// stays so that an older command's request for every slot gets a clear answer.
+/// CARD-0824 S1. <c>POST /api/session-runners/{runnerId}/workspace-slots/cold-reset</c>. Slots holds exactly one
+/// slot. <c>All</c> is always refused; it stays so that an older command's request for every slot gets a clear answer.
 /// </summary>
 public sealed record WorkspaceSlotColdResetRouteRequest(IReadOnlyList<string>? Slots, bool All, string Reason, string? Requester = null);
 

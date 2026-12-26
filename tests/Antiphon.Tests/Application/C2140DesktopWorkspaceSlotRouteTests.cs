@@ -57,7 +57,7 @@ public sealed class C2140DesktopWorkspaceSlotRouteTests
     }
 
     [Test]
-    public async Task C2140_Desktop_cold_reset_names_each_slot_at_its_ledger_generation(CancellationToken ct)
+    public async Task C2140_Desktop_cold_reset_names_one_slot_at_its_ledger_generation(CancellationToken ct)
     {
         var direct = new LedgerDirectSlots();
         await using var host = await PhoneHomeTestHost.StartAsync(configureServices: s => s.AddSingleton<IDirectWorkspaceSlotClient>(direct));
@@ -65,16 +65,17 @@ public sealed class C2140DesktopWorkspaceSlotRouteTests
         const string route = "/api/session-runners/desktop/workspace-slots/cold-reset";
 
         using (var all = await host.PostOperatorAsync(route, new { all = true, reason = "rc qualification", requester = "op" }, token))
-            all.StatusCode.ShouldBe(HttpStatusCode.BadRequest, "a cold reset names its slots");
+            all.StatusCode.ShouldBe(HttpStatusCode.BadRequest, "a cold reset names one slot");
+        using (var both = await host.PostOperatorAsync(route, new { slots = new[] { "ws-01", "ws-02" }, reason = "rc qualification", requester = "op" }, token))
+            both.StatusCode.ShouldBe(HttpStatusCode.BadRequest, "a cold reset names one slot");
         direct.ColdResets.ShouldBeEmpty();
-        using (var both = await host.PostOperatorAsync(route, new { slots = new[] { "ws-01", "ws-02" }, reason = "stale output", requester = "op" }, token))
-            both.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (var one = await host.PostOperatorAsync(route, new { slots = new[] { "ws-01" }, reason = "stale output", requester = "op" }, token))
+            one.StatusCode.ShouldBe(HttpStatusCode.OK);
         var sent = direct.ColdResets.ShouldHaveSingleItem();
         sent.StoreId.ShouldBe(Store);
         sent.Request.All.ShouldBeFalse("the direct executor takes named targets only");
-        sent.Request.Targets.ShouldBe([new("ws-01", 3, Prep1), new("ws-02", 2, Prep2)],
-            "each named slot at its ledger generation and preparation");
-        sent.Request.Slots.ShouldBe(["ws-01", "ws-02"]);
+        sent.Request.Targets.ShouldBe([new("ws-01", 3, Prep1)], "the named slot at its ledger generation and preparation");
+        sent.Request.Slots.ShouldBe(["ws-01"]);
         (sent.Request.Requester, sent.Request.Reason).ShouldBe(("op", "stale output"));
         direct.OperatorTokens.ShouldHaveSingleItem().ShouldBe(token, "the operator token is forwarded for the runner's own check");
 

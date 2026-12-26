@@ -27,15 +27,15 @@ public static class DirectWorkspaceSlotOperations
     }
 
     public static async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetAsync(IDirectWorkspaceSlotClient? client,
-        IReadOnlyList<string> slots, string requester, string reason, string operatorToken, CancellationToken ct)
+        string slotId, string requester, string reason, string operatorToken, CancellationToken ct)
     {
         var ledger = await ReadAsync(client, ct);
         // A slot that never held a lease has no preparation and nothing to reset.
-        var targets = slots.Select(id => ledger.Slots.FirstOrDefault(slot => slot.SlotId == id && slot.PreparationId is not null)
-            ?? throw new ConflictException($"Slot {id} is not a leased-before slot of the desktop runner.",
-                "workspace_slot_cold_reset_invalid")).ToList();
-        var request = new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), [.. targets.Select(slot => slot.SlotId)], false,
-            requester, reason, [.. targets.Select(slot => new WorkspaceSlotColdResetTarget(slot.SlotId, slot.Generation, slot.PreparationId!.Value))]);
+        var target = ledger.Slots.FirstOrDefault(slot => slot.SlotId == slotId && slot.PreparationId is not null)
+            ?? throw new ConflictException($"Slot {slotId} is not a leased-before slot of the desktop runner.",
+                "workspace_slot_cold_reset_invalid");
+        var request = new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), [target.SlotId], false,
+            requester, reason, [new(target.SlotId, target.Generation, target.PreparationId!.Value)]);
         return await client!.ColdResetWorkspaceSlotsAsync(new(ledger.StoreId, request), operatorToken, ct);
     }
 
