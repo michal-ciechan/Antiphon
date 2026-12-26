@@ -8,6 +8,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -545,6 +547,101 @@ public partial class AgentSessionRuntimeTests
         rows.Count(r => r.Uuid == "gap-1").ShouldBe(1);
         rows.Count(r => r.Uuid == "gap-10").ShouldBe(1);
         f.Logs.ShouldNotContain(l => l.Contains("Failed to persist"));
+    }
+
+    [Test]
+    [Arguments(TranscriptKinds.TurnTitle)]
+    [Arguments(TranscriptKinds.UserPrompt)]
+    [Arguments(TranscriptKinds.ToolResult)]
+    public async Task C2748_gap_replay_preserves_two_equal_records_once_each(string kind)
+    {
+        var clock = new FakeTimeProvider();
+        var budget = new QueryBudget(null, "rt.ingest.", "session-state.identity");
+        await using var f = await SessionStateTestFixture.CreateAsync(budget, clock: clock);
+        var first = f.Event(1);
+        var tenth = f.Event(10);
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, [first, tenth])).LastStoredSeq.ShouldBe(10);
+
+        var part = kind switch
+        {
+            TranscriptKinds.TurnTitle => TranscriptNormalizer.Normalize(
+                """{"type":"ai-title","aiTitle":"again"}""").Single(),
+            TranscriptKinds.UserPrompt => new GrokTranscriptNormalizer().Normalize(
+                """{"timestamp":1787002204,"params":{"update":{"sessionUpdate":"user_message_chunk","content":{"text":"again"}}}}""").Single(),
+            _ => TranscriptNormalizer.Normalize(
+                """{"type":"user","message":{"content":[{"type":"tool_result","content":"again"}]}}""").Single(),
+        };
+        part.Kind.ShouldBe(kind);
+        part.Uuid.ShouldBeNull();
+        var entry = new SessionRunnerTranscriptEvent(f.SessionId, 5, part.Kind, part.Uuid, part.ParentUuid,
+            part.Timestamp, part.Role, part.Text, part.ToolName, part.ToolInput, part.ToolUseId, part.ToolIsError, part.StopReason);
+        var snapshot = new[] { first, entry, entry with { Sequence = 6 }, tenth };
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, snapshot)).LastStoredSeq.ShouldBe(12);
+        var original = await f.RowsAsync();
+        original.Select(r => r.Sequence).ShouldBe([1L, 10L, 11L, 12L]);
+        original.Skip(2).ShouldAllBe(r => r.Kind == kind && r.Uuid == null && r.Text == "again");
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        using (var reads = budget.Begin())
+        {
+            var replay = await f.Runtime.PersistTranscriptAsync(f.SessionId, snapshot);
+            reads.Count.ShouldBe(1);
+            replay.LastStoredSeq.ShouldBeNull("both source sequences are still gaps below the stored maximum");
+        }
+
+        await using var restarted = f.NewContainer();
+        var renumbered = snapshot.Select(e => e with { Sequence = e.Sequence + 100 }).ToArray();
+        var runtime = restarted.GetRequiredService<AgentSessionRuntime>();
+        (await runtime.PersistTranscriptAsync(f.SessionId, renumbered)).LastStoredSeq.ShouldBeNull();
+        (await f.RowsAsync()).Select(r => r.Id).ShouldBe(original.Select(r => r.Id));
+        await using var db = f.Db();
+        (await db.TranscriptNullUuidIdentities.CountAsync(i => i.AgentSessionId == f.SessionId)).ShouldBe(2);
+    }
+
+    [Test]
+    public async Task C2748_same_title_after_another_prompt_is_a_new_occurrence()
+    {
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: new FakeTimeProvider());
+        var title = f.Event(2, TranscriptKinds.TurnTitle, seconds: null, text: "again") with { Uuid = null, Role = null };
+        var prompt = f.Event(1, TranscriptKinds.UserPrompt);
+        var next = f.Event(3, TranscriptKinds.UserPrompt);
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, [prompt, title])).LastStoredSeq.ShouldBe(2);
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, [next, title with { Sequence = 4 }])).LastStoredSeq.ShouldBe(4);
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, [prompt, title with { Sequence = 9 }])).LastStoredSeq.ShouldBeNull();
+        (await f.RowsAsync()).Count(r => r.Kind == TranscriptKinds.TurnTitle).ShouldBe(2);
+    }
+
+    [Test]
+    public async Task C2748_live_equal_titles_and_snapshot_agree_on_both_occurrences()
+    {
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: new FakeTimeProvider());
+        var title = f.Event(5, TranscriptKinds.TurnTitle, seconds: null, text: "again") with { Uuid = null, Role = null };
+        var second = title with { Sequence = 6 };
+        await f.Runtime.ObserveTranscriptAsync(title, default);
+        await f.Runtime.ObserveTranscriptAsync(second, default);
+        (await f.RowsAsync()).Select(r => r.Sequence).ShouldBe([5L, 6L]);
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, [title with { Sequence = 15 }, second with { Sequence = 16 }]))
+            .LastStoredSeq.ShouldBeNull();
+        (await f.RowsAsync()).Count.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task C2748_result_time_and_call_id_each_distinguish_a_repeat()
+    {
+        var clock = new FakeTimeProvider();
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: clock);
+        var result = f.Event(1, TranscriptKinds.ToolResult, text: "same") with
+        {
+            Uuid = null, Timestamp = clock.GetUtcNow(), ToolUseId = "a", Role = "user"
+        };
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        var later = result with { Sequence = 2, Timestamp = clock.GetUtcNow() };
+        var otherCall = later with { Sequence = 3, ToolUseId = "b" };
+        foreach (var item in new[] { result, later, otherCall })
+            (await f.Runtime.PersistTranscriptAsync(f.SessionId, [item])).LastStoredSeq.ShouldBe(item.Sequence);
+        foreach (var item in new[] { result, later, otherCall })
+            (await f.Runtime.PersistTranscriptAsync(f.SessionId, [item with { Sequence = item.Sequence + 10 }])).LastStoredSeq.ShouldBeNull();
+        (await f.RowsAsync()).Select(r => r.ToolUseId).ShouldBe(["a", "a", "b"]);
     }
 
     // CARD-1888 witnesses. Each snapshot is 1,200 distinct UUIDs (512 + 512 + 176 probe keys at base);
