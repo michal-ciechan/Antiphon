@@ -460,9 +460,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 192,
+      "classes": 194,
       "reason": "cap",
-      "owed": 167,
+      "owed": 169,
       "first": [
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",
@@ -593,6 +593,7 @@
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorktreeListTests",
         "MatrixChildReceiptTests",
+        "NamedSlotColdResetTests",
         "NightlyCoreGoldenTests",
         "NightlyRunTests",
         "NightlyVerificationContractTests",
@@ -623,6 +624,7 @@
         "RunnerWorkspaceServiceTests",
         "ServerGitProcessTests",
         "SiblingToolReportBoundaryTests",
+        "SlotResetHolderScanTests",
         "SlowTestRegistryMergeTests",
         "SourceBundleManifestTests",
         "SymbolicRefLoopTests",
@@ -1171,9 +1173,9 @@
     },
     {
       "path": "README.md",
-      "classes": 168,
+      "classes": 170,
       "reason": "cap",
-      "owed": 143,
+      "owed": 145,
       "first": [
         "ReviewEvidenceSettlementTests",
         "ReviewPollingApiTests",
@@ -1257,6 +1259,7 @@
         "LandGraphLandRefreshTests",
         "LandVerificationLeaseWindowTests",
         "LibGit2WorktreeAddVsGitTests",
+        "NamedSlotColdResetTests",
         "NightlyHealthTests",
         "NightlyVerificationContractTests",
         "PhoneHomeRollingRunnerTests",
@@ -1307,6 +1310,7 @@
         "RunnerWorkspaceServiceTests",
         "ServerGitProcessSpawnLimitTests",
         "SiblingToolReportBoundaryTests",
+        "SlotResetHolderScanTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistToolPolicyTests",
         "StartRefAvailabilityTests",
@@ -24527,6 +24531,18 @@
         "RunnerSettingOverridesTests",
         "TerminalSeatReleaseTests",
         "UnixPtyArgvAdmissionTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/RunnerWorkspaceService.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "DindRunnerContractTests"
+      ],
+      "owedClasses": [
+        "DindRunnerContractTests"
       ]
     },
     {
@@ -60967,6 +60983,7 @@
         "RunnerWorkspaceLinkResolutionTests",
         "RunnerWorkspaceParkPathTests",
         "RunnerWorkspaceServiceTests",
+        "SlotResetHolderScanTests",
         "TaskParkPublicationTests",
         "WorkspaceParkPublicationTests"
       ]
@@ -61033,6 +61050,7 @@
         "RunnerWorkspaceLinkResolutionTests",
         "RunnerWorkspaceParkPathTests",
         "RunnerWorkspaceServiceTests",
+        "SlotResetHolderScanTests",
         "TaskParkPublicationTests",
         "WorkspaceParkPublicationTests"
       ]
@@ -61091,6 +61109,7 @@
         "RunnerWorkspaceLinkResolutionTests",
         "RunnerWorkspaceParkPathTests",
         "RunnerWorkspaceServiceTests",
+        "SlotResetHolderScanTests",
         "TaskParkPublicationTests",
         "WorkspaceParkPublicationTests"
       ]
@@ -61120,6 +61139,7 @@
         "RunnerWorkspaceLinkResolutionTests",
         "RunnerWorkspaceParkPathTests",
         "RunnerWorkspaceServiceTests",
+        "SlotResetHolderScanTests",
         "TaskParkPublicationTests",
         "WorkspaceParkPublicationTests"
       ]
@@ -61149,6 +61169,7 @@
         "RunnerWorkspaceLinkResolutionTests",
         "RunnerWorkspaceParkPathTests",
         "RunnerWorkspaceServiceTests",
+        "SlotResetHolderScanTests",
         "TaskParkPublicationTests",
         "WorkspaceParkPublicationTests"
       ]
@@ -61170,7 +61191,6 @@
         "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
-        "DindRunnerContractTests",
         "DurableRunnerSpillReceiptTests",
         "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeMirrorJoinTests",
@@ -61179,6 +61199,7 @@
         "RunnerWorkspaceLinkResolutionTests",
         "RunnerWorkspaceParkPathTests",
         "RunnerWorkspaceServiceTests",
+        "SlotResetHolderScanTests",
         "TaskParkPublicationTests",
         "WorkspaceParkPublicationTests"
       ]
@@ -61214,7 +61235,8 @@
         "C2627AbandonedSlotScanTests",
         "C2682PendingSlotReleaseTests",
         "C2682WarmRetentionTests",
-        "C395DirectSlotLaunchGateTests"
+        "C395DirectSlotLaunchGateTests",
+        "SlotResetHolderScanTests"
       ]
     },
     {
@@ -61235,7 +61257,9 @@
         "C2627AbandonedSlotScanTests",
         "C2682PendingSlotReleaseTests",
         "C2682WarmRetentionTests",
-        "C395DirectSlotLaunchGateTests"
+        "C395DirectSlotLaunchGateTests",
+        "NamedSlotColdResetTests",
+        "SlotResetHolderScanTests"
       ]
     },
     {
@@ -61542,7 +61566,8 @@
         "C2627AbandonedSlotScanTests",
         "C2682PendingSlotReleaseTests",
         "C2682WarmRetentionTests",
-        "LinuxProcFileTests"
+        "LinuxProcFileTests",
+        "SlotResetHolderScanTests"
       ]
     },
     {
@@ -64249,7 +64274,9 @@
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
         "C2682WarmRetentionTests",
-        "RunnerInProcessGitTests"
+        "NamedSlotColdResetTests",
+        "RunnerInProcessGitTests",
+        "SlotResetHolderScanTests"
       ]
     },
     {
@@ -64756,6 +64783,7 @@
         "CompletedCardWorkspaceRemovalTests",
         "RunnerWorkspaceBindingTests",
         "RunnerWorkspaceServiceTests",
+        "SlotResetHolderScanTests",
         "WorkspaceParkPublicationTests"
       ]
     },
