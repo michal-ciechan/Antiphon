@@ -98,13 +98,20 @@ public class C0682CorrectionTests
         using var http = h.Http;
         var task = await WorkingAsync(h, AgentKind.ClaudeCode);
         var adapter = h.Bridge.Adapter;
-        adapter.OnSubmitted = _ => Task.CompletedTask;
+        adapter.OnSubmitted = body => h.Bridge.InsertTranscriptEntryAsync(TranscriptKinds.QueuedUserPrompt, body);
         using var send = await http.PostAsJsonAsync($"/api/agent-tasks/{task}/refine", new { message = Correction, now = true });
         send.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var row = (await h.RowsAsync()).ShouldHaveSingleItem();
         row.DeliveryVerdict.ShouldBeNull();
         using var again = await http.PostAsJsonAsync($"/api/sessions/{h.SessionId}/messages/{row.Id}/send-now", new { });
         again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await h.Bridge.MarkIdleAsync();
+        h.QueueClock.Advance(TimeSpan.FromMinutes(10));
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        (await h.RowsAsync()).Single().DeliveryVerdict.ShouldBeNull();
+        await h.Bridge.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, row.Body);
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        (await h.RowsAsync()).Single().DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
         adapter.SubmittedBodies.ShouldBe([row.Body]);
         adapter.Killed.ShouldBeFalse();
     }
