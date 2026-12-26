@@ -12,25 +12,34 @@ namespace Antiphon.Build
     // CARD-1981. A Linux build lease gets a private TMPDIR so the SDK's empty
     // six-character directory is created there and removed with the lease.
     // Windows keeps its own TEMP. The leak was observed on Linux only.
-    // A lease goes when its handle is disposed, when its process exits without that (.NET 9 exits so on SIGTERM; an owner
-    // that also wants SIGINT registers for it), or, for a process killed outright, when its killer calls RemoveOwnedBy: the
-    // marker names the owner's pid. At process exit the children that still use the lease are killed first.
+    // A lease goes when its handle is disposed, when its process exits without that (.NET 9 exits so on SIGTERM; .NET 10
+    // ends without ProcessExit, so there this class watches SIGTERM itself; an owner that also wants SIGINT registers for
+    // it), or, for a process killed outright, when its killer calls RemoveOwnedBy: the marker names the owner's pid. At
+    // process exit the children that still use the lease are killed first.
     public static class LeaseTempDirectory
     {
         public static readonly AsyncLocal<string> Ambient = new AsyncLocal<string>();
         private static readonly Regex OwnedPath = new Regex("^/tmp/aslot-[0-9a-f]{8}\\z", RegexOptions.CultureInvariant);
         internal static readonly ConcurrentDictionary<LeaseTempHandle, byte> Live = new ConcurrentDictionary<LeaseTempHandle, byte>();
 
+        // Held for the life of the process: a collected registration stops watching.
+        private static readonly IDisposable Termination;
+
         static LeaseTempDirectory()
         {
-            AppDomain.CurrentDomain.ProcessExit += (sender, e) =>
+            AppDomain.CurrentDomain.ProcessExit += (sender, e) => RemoveLive();
+            // An owner that registered before its first lease and cancels the signal ends its children in its own order.
+            if (OperatingSystem.IsLinux() && Environment.Version.Major >= 10)
+                Termination = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context => { if (!context.Cancel) RemoveLive(); });
+        }
+
+        private static void RemoveLive()
+        {
+            foreach (var handle in Live.Keys)
             {
-                foreach (var handle in Live.Keys)
-                {
-                    KillUsers(handle.DirectoryPath);
-                    handle.Dispose();
-                }
-            };
+                KillUsers(handle.DirectoryPath);
+                handle.Dispose();
+            }
         }
 
         public static LeaseTempHandle TryCreate()
