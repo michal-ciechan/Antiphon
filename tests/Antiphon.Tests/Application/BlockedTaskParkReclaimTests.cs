@@ -571,7 +571,7 @@ public sealed partial class BlockedTaskParkReclaimTests
             poisoned = true;
             throw new InvalidOperationException("injected reclaim failure");
         };
-        var git = (TaskParkPublicationTests.ParkGit)measured.Harness.Provider.GetRequiredService<ITaskProgressGit>();
+        var git = (ParkGit)measured.Harness.Provider.GetRequiredService<ITaskProgressGit>();
         git.Commands.Clear();
         var statementsAt = counter.Commands.Count;
         var firstSweep = await measured.ReclaimResultAsync(32, 1, boundary);
@@ -621,7 +621,7 @@ public sealed partial class BlockedTaskParkReclaimTests
         await f.CreateReclaimSourceAsync(binding.TaskId, binding.SessionId, dirty: true);
         await f.CreateReclaimSourceAsync(reserved.TaskId, reserved.SessionId);
         gate.RefuseTaskId = reserved.TaskId;
-        var git = (TaskParkPublicationTests.ParkGit)f.Harness.Provider.GetRequiredService<ITaskProgressGit>();
+        var git = (ParkGit)f.Harness.Provider.GetRequiredService<ITaskProgressGit>();
 
         (await f.ReclaimAsync(32, 1)).ShouldBe(3, "V-1");
         var dirtyPark = await ParkOfAsync(f, dirty.TaskId);
@@ -1597,7 +1597,7 @@ public sealed partial class BlockedTaskParkReclaimTests
         f.Wire.Calls.Count(path => path.Contains(sessionId.ToString("D"), StringComparison.Ordinal)
             && path.EndsWith("/terminal-seat-observation", StringComparison.Ordinal));
 
-    private static int StatusVisits(TaskParkPublicationTests.ParkGit git) =>
+    private static int StatusVisits(ParkGit git) =>
         git.Commands.Count(command => command.Length > 0 && command[0] == "status");
 
     private static void SameInstant(DateTime? actual, DateTime expected, string label)

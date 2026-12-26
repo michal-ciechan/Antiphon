@@ -132,7 +132,7 @@ public class PendingNoteWithholdTests
 
         await using var observer = harness.CreateObserverContext();
         var feed = await AttentionServiceFixture.BuildService(
-            new AttentionServiceTests.FakeRunnerClient(), db: observer).GetAsync(ct);
+            new AttentionServiceFixture.FakeRunnerClient(), db: observer).GetAsync(ct);
         var aged = feed.Items.Where(i => i.Kind == AttentionKind.PendingNotesAged).ToList();
         aged.Count.ShouldBe(1);
         aged[0].SessionId.ShouldBe(harness.SessionId);
@@ -149,7 +149,7 @@ public class PendingNoteWithholdTests
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Stopped), ct);
         }
         var stopped = await AttentionServiceFixture.BuildService(
-            new AttentionServiceTests.FakeRunnerClient(), db: observer).GetAsync(ct);
+            new AttentionServiceFixture.FakeRunnerClient(), db: observer).GetAsync(ct);
         stopped.Items.ShouldNotContain(i => i.Kind == AttentionKind.PendingNotesAged);
         await using (var db = harness.CreateObserverContext())
         {
@@ -157,7 +157,7 @@ public class PendingNoteWithholdTests
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Failed), ct);
         }
         var failed = await AttentionServiceFixture.BuildService(
-            new AttentionServiceTests.FakeRunnerClient(), db: observer).GetAsync(ct);
+            new AttentionServiceFixture.FakeRunnerClient(), db: observer).GetAsync(ct);
         failed.Items.ShouldNotContain(i => i.Kind == AttentionKind.PendingNotesAged);
         await using (var db = harness.CreateObserverContext())
         {
@@ -166,7 +166,7 @@ public class PendingNoteWithholdTests
         }
 
         var silenced = await new AttentionService(new AttentionStore(observer),
-            new AttentionServiceTests.FakeRunnerClient(),
+            new AttentionServiceFixture.FakeRunnerClient(),
             Options.Create(new SupervisionSettings
             {
                 DeliveryVerification = new DeliveryVerificationSettings { PendingNoteAlertAgeSeconds = 0 },
@@ -177,7 +177,7 @@ public class PendingNoteWithholdTests
         silenced.Items.ShouldNotContain(i => i.Kind == AttentionKind.PendingNotesAged);
 
         var belowMinimum = await new AttentionService(new AttentionStore(observer),
-            new AttentionServiceTests.FakeRunnerClient(),
+            new AttentionServiceFixture.FakeRunnerClient(),
             Options.Create(new SupervisionSettings
             {
                 DeliveryVerification = new DeliveryVerificationSettings { PendingNoteAlertMinimumCount = 3 },

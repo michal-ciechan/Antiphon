@@ -1,0 +1,4 @@
+# CARD-0487: historical allowance, AttentionService aggregate cost.
+Antiphon.Tests.Application.AttentionServiceTests
+# CARD-0974: isolated migrated databases, 2,000-row transcript costs and behavior oracle matrix.
+Antiphon.Tests.Application.TaskInputAttentionCostTests

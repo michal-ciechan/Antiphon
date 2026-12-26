@@ -41,6 +41,8 @@
     <InternalsVisibleTo Include="Antiphon.Server.Projects.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.RemoteControl.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Herdr.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Attention.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.RunnerCapacity.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Review.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.TeamHome.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ApiSettings.Tests" />

@@ -408,7 +408,7 @@ public sealed class HostIoWaitAttentionTests
         private readonly InMemoryUnitOfWork _unit;
         private readonly HostLoadBinding[] _additionalBindings;
         public FakeTimeProvider Clock { get; } = new(Start.AddSeconds(-1));
-        public HostLoadIngestUnitTests.IngestStore Store { get; }
+        public InMemoryHostLoadIngestStore Store { get; }
         public CommitBoundary Commit { get; }
         public Collector Server { get; } = new("runner-server2", ServerHost);
         public Collector Peer { get; } = new("runner-peer", "peer-host");
@@ -442,7 +442,7 @@ public sealed class HostIoWaitAttentionTests
             services.AddSingleton<IHostLoadIngestStore>(Store);
             services.AddSingleton<IUnitOfWork>(Commit);
             services.AddSingleton<IAdvisoryLocks>(new InMemoryAdvisoryLocks(_unit));
-            var runner = new AttentionServiceTests.FakeRunnerClient();
+            var runner = new AttentionServiceFixture.FakeRunnerClient();
             services.AddSingleton<ISessionRunnerClient>(runner);
             services.AddSingleton<ISessionRunnerDirectory>(new SingleRunnerDirectory(runner));
             services.AddLogging();

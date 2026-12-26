@@ -404,7 +404,7 @@ public class ParkedMessageSweepServiceTests
         {
             await using var db = CreateContext();
             var attention = await AttentionServiceFixture.BuildService(
-                new AttentionServiceTests.FakeRunnerClient(), db: db).GetAsync(CancellationToken.None);
+                new AttentionServiceFixture.FakeRunnerClient(), db: db).GetAsync(CancellationToken.None);
             return attention.Items.Any(item => item.MessageId == messageId
                 && item.Kind == AttentionKind.ParkedMessage);
         }

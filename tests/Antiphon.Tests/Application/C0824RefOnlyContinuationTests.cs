@@ -39,7 +39,7 @@ public sealed class C0824RefOnlyContinuationTests
         await using (var db = w.Fixture.Db())
         {
             var workspace = new RemoteWorkspaceService(w.Directory, w.Git,
-                NullLogger<RemoteWorkspaceService>.Instance, new TaskParkPublicationTests.ParkGit(w.Leases), w.Leases, w.Reservations,
+                NullLogger<RemoteWorkspaceService>.Instance, new ParkGit(w.Leases), w.Leases, w.Reservations,
                 workspaceContexts: new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)));
             var recovery = new BlockedTaskSyncRecoveryService(
                 new BlockedTaskSyncRecoveryStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
@@ -260,7 +260,7 @@ public sealed class C0824RefOnlyContinuationTests
     {
         await using var db = w.Fixture.Db();
         var workspace = new RemoteWorkspaceService(w.Directory, w.Git,
-            NullLogger<RemoteWorkspaceService>.Instance, new TaskParkPublicationTests.ParkGit(w.Leases), w.Leases, w.Reservations,
+            NullLogger<RemoteWorkspaceService>.Instance, new ParkGit(w.Leases), w.Leases, w.Reservations,
             workspaceContexts: new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)));
         return await new BlockedTaskSyncRecoveryService(
             new BlockedTaskSyncRecoveryStore(db), new EfUnitOfWork(db), new EfRowLocks(db),

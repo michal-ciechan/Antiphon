@@ -15,6 +15,8 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
+using static Antiphon.Tests.Application.AttentionServiceFixture;
+
 namespace Antiphon.Tests.Application;
 
 public partial class AttentionServiceTests

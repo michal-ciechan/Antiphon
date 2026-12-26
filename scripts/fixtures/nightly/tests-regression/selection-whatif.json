@@ -70,7 +70,9 @@
       "server-landcleanup",
       "server-projects",
       "server-remotecontrol",
-      "server-herdr"
+      "server-herdr",
+      "server-attention",
+      "server-runner-capacity"
     ]
   },
   "trace": [

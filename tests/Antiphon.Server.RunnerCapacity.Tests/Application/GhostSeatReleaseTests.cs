@@ -749,7 +749,7 @@ public sealed class GhostSeatReleaseTests
         {
             await using var db = Open();
             var attention = await new AttentionService(new AttentionStore(db),
-                new AttentionServiceTests.FakeRunnerClient(),
+                new AttentionServiceFixture.FakeRunnerClient(),
                 Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings { PoolIdleRetireMinutes = 60 }),
                 _clock,

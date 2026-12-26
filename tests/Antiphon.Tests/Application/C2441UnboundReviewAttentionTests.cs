@@ -274,7 +274,7 @@ public sealed class C2441UnboundReviewAttentionTests
     {
         var counter = new FullCommandCounter();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, counter));
-        var runner = new AttentionServiceTests.FakeRunnerClient();
+        var runner = new AttentionServiceFixture.FakeRunnerClient();
         var service = AttentionServiceFixture.BuildService(runner, timeProvider: _clock, db: db,
             delegation: new DelegationSettings { RunnerSyncDebtAttentionMinutes = 30 });
         check(await service.GetAsync(Ct, includeProgressProbe: false, minSeverity: floor));

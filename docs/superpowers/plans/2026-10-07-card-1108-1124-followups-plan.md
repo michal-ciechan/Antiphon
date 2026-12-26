@@ -487,9 +487,9 @@ time with the checkpoint importer (`import --plan`, tool built through `scripts/
 | CP-17 | S4 | CP-16 | park-s4 | `/*/*/(BlockedTaskParkReleaseTests*)\|(BlockedTaskSyncRecoveryTests*)\|(BlockedTaskParkResumeTests*)\|(BlockedTaskParkDeliveryTests*)/*` | R-3 | exact 14 results (3 + 2 + 4 + 5), 0 failed/skipped | 14 | 7 | true |
 | CP-18 | S4 | CP-16 | publication-s4 | `/*/*/(TaskParkPublicationTests*)\|(TaskParkRunnerIdentityTests*)\|(BlockedTaskParkProjectionTests*)/*` | V-13, R-4, R-5 | exact 7 results, 0 failed/skipped | 7 | 2 | true |
 | CP-19 | S4 | CP-16 | lifetime-s4 | `/*/*/(DispatcherSweepLifetimeTests*)\|(DispatcherSweepLifetimeRegistrationTests*)/*` | R-6 | exact 7 results, 0 failed/skipped | 7 | 3 | true |
-| CP-20 | S5 | `tests/Antiphon.Tests -> bin-c1108f-cp20/` | sampler-s5 | `/*/*/SeatOccupancySamplerTests/C1138_*` | V-9 | exact 1 result, 0 failed/skipped | 1 | 4 | true |
+| CP-20 | S5 | `tests/Antiphon.Tests -> bin-c1108f-cp20/` | sampler-s5 | `/*/*/SeatOccupancySamplerPostgresTests/C1138_*` | V-9 | exact 1 result, 0 failed/skipped | 1 | 4 | true |
 | CP-21 | S5 | CP-20 | join-s5 | `/*/*/SeatDesktopJoinTests/C1138_*` | V-10 | exact 1 result, 0 failed/skipped | 1 | 2 | true |
-| CP-22 | S5 | CP-20 | seat-family-s5 | `/*/*/(SeatDesktopJoinTests*)\|(SeatOccupancySamplerTests*)\|(SeatOccupancyAttentionTests*)\|(SeatOccupancyProjectionTests*)\|(RunnerSlotRulesTests*)/*` | R-8 | exact 43 results (5 + 11 + 10 + 15 + 2), 0 failed/skipped | 43 | 8 | true |
+| CP-22 | S5 | CP-20 | seat-family-s5 | `/*/*/(SeatDesktopJoinTests*)\|(SeatOccupancySamplerTests*)\|(SeatOccupancySamplerPostgresTests*)\|(SeatOccupancyAttentionTests*)\|(SeatOccupancyProjectionTests*)\|(RunnerSlotRulesTests*)/*` | R-8 | exact 43 results (5 + 11 + 10 + 15 + 2), 0 failed/skipped | 43 | 8 | true |
 | CP-23 | S5 | CP-20 | slots-s5 | `/*/*/RunnerSlotEndpointTests/*` | R-7 | exact 10 results, 0 failed/skipped | 10 | 5 | true |
 | CP-24 | S6 | `tests/Antiphon.Tests -> bin-c1108f-cp24/` | pointer-s6 | `/*/*/BlockedTaskParkDeliveryTests/C1104_*` | V-11 | exact 1 result, 0 failed/skipped | 1 | 5 | true |
 | CP-25 | S6 | CP-24 | contract-s6 | `/*/*/RunnerBranchContractDocumentationTests/*` | V-12, R-9 | exact 5 results, 0 failed/skipped | 5 | 1 | false |
@@ -500,7 +500,7 @@ time with the checkpoint importer (`import --plan`, tool built through `scripts/
 | CP-30 | all | CP-27 | publication-final | `/*/*/(TaskParkPublicationTests*)\|(TaskParkRunnerIdentityTests*)\|(BlockedTaskParkProjectionTests*)\|(RunnerBranchContractDocumentationTests*)/*` | V-12, V-13, R-4, R-5, R-9 | exact 12 results (3 + 2 + 2 + 5), 0 failed/skipped | 12 | 3 | true |
 | CP-31 | all | CP-27 | lifetime-final | `/*/*/(DispatcherSweepLifetimeTests*)\|(DispatcherSweepLifetimeRegistrationTests*)/*` | R-6 | exact 7 results, 0 failed/skipped | 7 | 3 | true |
 | CP-32 | all | CP-27 | job-final | `/*/*/(RunnerSlotEndpointTests*)\|(PhoneHomeDeferredKillTests*)\|(RunnerSlotRulesTests*)/*` | R-7 | exact 15 results, 0 failed/skipped | 15 | 3 | true |
-| CP-33 | all | CP-27 | seat-family-final | `/*/*/(SeatDesktopJoinTests*)\|(SeatOccupancySamplerTests*)\|(SeatOccupancyAttentionTests*)\|(SeatOccupancyProjectionTests*)/*` | V-9, V-10, R-8 | exact 41 results (5 + 11 + 10 + 15), 0 failed/skipped | 41 | 8 | true |
+| CP-33 | all | CP-27 | seat-family-final | `/*/*/(SeatDesktopJoinTests*)\|(SeatOccupancySamplerTests*)\|(SeatOccupancySamplerPostgresTests*)\|(SeatOccupancyAttentionTests*)\|(SeatOccupancyProjectionTests*)/*` | V-9, V-10, R-8 | exact 41 results (5 + 11 + 10 + 15), 0 failed/skipped | 41 | 8 | true |
 | CP-34 | all | CP-27 | followup-guard-final | `/*/*/(RemotePoolFollowUpAdmissionTests*)\|(TestClassificationGuardTests*)\|(SlowTestTripwireTests*)/*` | R-9, registry guard | exact 6 results (3 + 1 + 2), 0 failed/skipped | 6 | 2 | true |
 | CP-35 | all | CP-27 | service-followup-final | `/*/*/AgentTaskServiceIntegrationTests/(a_follow_up_on_a_prior_task_that_is_itself_blocked_is_refused*)\|(a_follow_up_onto_an_agent_parked_on_a_blocked_task_is_refused*)\|(names_cancel_when_the_blocked_tasks_session_is_dead*)` | R-9 | exact 3 results, 0 failed/skipped | 3 | 3 | true |
 

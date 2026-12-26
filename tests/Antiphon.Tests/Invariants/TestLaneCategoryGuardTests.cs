@@ -75,6 +75,8 @@ public sealed class TestLaneCategoryGuardTests
         var projectsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Projects.Tests");
         var remoteControlRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.RemoteControl.Tests");
         var herdrRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Herdr.Tests");
+        var attentionRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Attention.Tests");
+        var runnerCapacityRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.RunnerCapacity.Tests");
         Directory.Exists(byoaRoot).ShouldBeTrue("lane-guard-byoa-root-exists");
         Directory.Exists(teamHomeRoot).ShouldBeTrue("lane-guard-teamhome-root-exists");
         Directory.Exists(apiSettingsRoot).ShouldBeTrue("lane-guard-apisettings-root-exists");
@@ -112,7 +114,9 @@ public sealed class TestLaneCategoryGuardTests
         Directory.Exists(projectsRoot).ShouldBeTrue("lane-guard-projects-root-exists");
         Directory.Exists(remoteControlRoot).ShouldBeTrue("lane-guard-remotecontrol-root-exists");
         Directory.Exists(herdrRoot).ShouldBeTrue("lane-guard-herdr-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, assemblyCensusRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot, hostingRoot, phonehomeRoot, sessionqueueRoot, reviewwebRoot, routingRoot, channelsRoot, distillationRoot, quotasRoot, bootRoot, worktreeCleanupRoot, heldEventsRoot, workspacePathsRoot, receiptScanRoot, taskProgressRoot, specialistsRoot, settingsRoot, orchestratorRoot, trackerSyncRoot, capacityRecoveryRoot, dataRetentionRoot, outboundDeliveryRoot, contextCompactionRoot, cardsRoot, notificationsRoot, agentInstructionsRoot, workflowsRoot, landDeliveryRoot, landProtocolRoot, landCleanupRoot, projectsRoot, remoteControlRoot, herdrRoot }
+        Directory.Exists(attentionRoot).ShouldBeTrue("lane-guard-attention-root-exists");
+        Directory.Exists(runnerCapacityRoot).ShouldBeTrue("lane-guard-runner-capacity-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, assemblyCensusRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot, hostingRoot, phonehomeRoot, sessionqueueRoot, reviewwebRoot, routingRoot, channelsRoot, distillationRoot, quotasRoot, bootRoot, worktreeCleanupRoot, heldEventsRoot, workspacePathsRoot, receiptScanRoot, taskProgressRoot, specialistsRoot, settingsRoot, orchestratorRoot, trackerSyncRoot, capacityRecoveryRoot, dataRetentionRoot, outboundDeliveryRoot, contextCompactionRoot, cardsRoot, notificationsRoot, agentInstructionsRoot, workflowsRoot, landDeliveryRoot, landProtocolRoot, landCleanupRoot, projectsRoot, remoteControlRoot, herdrRoot, attentionRoot, runnerCapacityRoot }
             .SelectMany(root => CheckoutSnapshot.Files(Path.GetRelativePath(RepoRoot, root), IsBuildOutput))
             .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");

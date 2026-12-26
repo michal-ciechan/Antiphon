@@ -391,7 +391,7 @@ or one task at about 255 minutes. Mutation: 16 method-scoped PCs at about 8 minu
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1079-s1/` | seat-rules | `/*/Antiphon.Tests.Application/(SeatOccupancyProjectionTests*)\|(AttentionSettingsValidatorTests*)\|(SeatDesktopJoinTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6 | all 8 methods executed (19 results with the V-1 and V-3 argument rows), 0 failed/skipped | 19 | 9 | false |
 | CP-2 | S1 | CP-1 | slot-regressions | `/*/Antiphon.Tests.Application/(RunnerSlotRulesTests*)\|(RunnerSlotEndpointTests*)/*` | R-1, R-2 | all 10 methods, 0 failed/skipped | 10 | 4 | false |
-| CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1079-s2/` | seat-sampler | `/*/Antiphon.Tests.Application/SeatOccupancySamplerTests/*` | V-7, V-8, V-9, V-10, V-11, V-12 | all 6 methods, 0 failed/skipped | 6 | 9 | false |
+| CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1079-s2/` | seat-sampler | `/*/Antiphon.Tests.Application/(SeatOccupancySamplerTests*)\|(SeatOccupancySamplerPostgresTests*)/*` | V-7, V-8, V-9, V-10, V-11, V-12 | all 6 methods, 0 failed/skipped | 6 | 9 | false |
 | CP-4 | S2 | CP-3 | host-regressions | `/*/Antiphon.Tests.Application/(HostEndpointTests*)\|(AgentTaskPipelineStatusTests*)/C654_*` | R-3, R-4 | all 8 methods, 0 failed/skipped | 8 | 4 | false |
 | CP-5 | S3 | `tests/Antiphon.Tests -> bin-c1079-s3/` | seat-attention | `/*/Antiphon.Tests.Application/SeatOccupancyAttentionTests/*` | V-13, V-14, V-15, V-16, V-17, V-18, V-19, V-20 | all 8 methods, 0 failed/skipped | 8 | 9 | false |
 | CP-6 | S3 | CP-5 | attention-regressions | `/*/Antiphon.Tests.Application/(RunnerAlarmAttentionTests*)\|(CardClosedAttentionTests*)/*` | R-5, R-6 | all 7 methods, 0 failed/skipped | 7 | 4 | false |

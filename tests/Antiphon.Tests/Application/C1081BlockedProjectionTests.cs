@@ -95,7 +95,7 @@ public sealed class C1081BlockedProjectionTests
 
     internal static AttentionService Attention(AppDbContext db, TimeProvider clock, DelegationSettings? settings = null,
         SeatOccupancyState? seats = null, bool enabled = true) =>
-        new(new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(), Options.Create(new SupervisionSettings()),
+        new(new AttentionStore(db), new AttentionServiceFixture.FakeRunnerClient(), Options.Create(new SupervisionSettings()),
             Options.Create(settings ?? new()), clock, NullLogger<AttentionService>.Instance, seats: seats,
             attention: Options.Create(new AttentionSettings { SeatWatchEnabled = enabled }));
 

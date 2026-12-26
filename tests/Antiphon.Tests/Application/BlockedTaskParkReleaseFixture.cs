@@ -37,8 +37,8 @@ internal sealed partial class RunnerSeatReleaseFixture
     public string SourcePath { get; private set; } = "";
     public string SourceOrigin { get; private set; } = "";
     public string DesktopSourcePath { get; private set; } = "";
-    public TaskParkPublicationTests.ParkGit SourceGit =>
-        (TaskParkPublicationTests.ParkGit)Harness.Provider.GetRequiredService<ITaskProgressGit>();
+    public ParkGit SourceGit =>
+        (ParkGit)Harness.Provider.GetRequiredService<ITaskProgressGit>();
 
     /// <summary>The owned local source with a delegate's parked tip already committed and published to origin (the
     /// parked-tip template), for reclaim and resume cases; returns that tip.</summary>
@@ -68,7 +68,7 @@ internal sealed partial class RunnerSeatReleaseFixture
             // The real starter keeps the runner's in-process reads on (a lambda turns them off).
             Wire.ParkRuntime = new(new RunnerWorkspaceService(runnerRepo, allowed, SourceOrigin, Process.Start)
             {
-                GitEnvironmentForTest = TaskParkPublicationTests.ParkGit.IsolatedEnvironment,
+                GitEnvironmentForTest = ParkGit.IsolatedEnvironment,
             });
             Directory.RemotePath = SourcePath;
             Directory.FeaturesOverride = [RunnerCapabilityFeatures.TerminalSeatReleaseV1,
@@ -195,7 +195,7 @@ internal sealed partial class RunnerSeatReleaseFixture
         // Windows' system core.autocrlf=true, the user's ~/.config/git/ignore) while libgit2 here is isolated from
         // it and this fixture's own git reads none of it. Pinned locally, every reader sees the same status config,
         // and the runner's clean-status reads are answered in process as they are in production. Worktrees share it.
-        await TaskParkPublicationTests.ParkGit.PinStatusConfigAsync(root, repository, GitAsync);
+        await ParkGit.PinStatusConfigAsync(root, repository, GitAsync);
         await File.WriteAllTextAsync(Path.Combine(repository, "source.txt"), "retained source");
         await GitAsync(repository, "add", "source.txt");
         await GitAsync(repository, "commit", "-m", "retained baseline");
@@ -223,7 +223,7 @@ internal sealed partial class RunnerSeatReleaseFixture
             await GitAsync(runnerRepo, "config", "user.name", "park test");
             await GitAsync(runnerRepo, "config", "user.email", "park@example.invalid");
             await GitAsync(runnerRepo, "config", "commit.gpgsign", "false");
-            await TaskParkPublicationTests.ParkGit.PinStatusConfigAsync(root, runnerRepo, GitAsync);
+            await ParkGit.PinStatusConfigAsync(root, runnerRepo, GitAsync);
             await GitAsync(runnerRepo, "worktree", "add", "-b", branch, Path.Combine(root, "runner", "worktrees", mirror), sha);
         }
         return sha;
@@ -286,7 +286,7 @@ internal sealed partial class RunnerSeatReleaseFixture
             };
             foreach (var arg in args)
                 start.ArgumentList.Add(arg);
-            TaskParkPublicationTests.ParkGit.Isolate(start);
+            ParkGit.Isolate(start);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("git did not start");
             var stdout = process.StandardOutput.ReadToEndAsync(ct);
             var stderr = process.StandardError.ReadToEndAsync(ct);

@@ -93,7 +93,7 @@ forbids an unbounded broad run), namespaces, the full assembly, `Antiphon.Agents
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1137p/` | linux-snapshot-guard | `/*/*/EntityGraphSerializationGuardTests/*` | V-1 | exact 9 results, 0 failed/skipped | 9 | 6 | true | n/a |
-| CP-2 | S1 | `CP-1` | linux-pending-alone | `/*/*/TerminalRunnerSeatReleaseTests/Pending_delivery_prevents_release*` | V-2 | exact 1 results, 0 failed/skipped | 1 | 2 | true | n/a |
+| CP-2 | S1 | `CP-1` | linux-pending-alone | `/*/*/TerminalRunnerSeatReservationPolicyTests/Pending_delivery_prevents_release*` | V-2 | exact 1 results, 0 failed/skipped | 1 | 2 | true | n/a |
 | CP-3 | S1 | `CP-1` | linux-warmup-guard | `/*/*/RunnerSeatLiveSeatWarmupTests/*` | R-1 | exact 1 results, 0 failed/skipped | 1 | 2 | true | TUNIT_MAX_PARALLEL_TESTS=1 |
 | CP-4 | S1 | `CP-1` | linux-orphan-class | `/*/*/RunnerSeatOrphanSweepTests/*` | R-1 | exact 17 results, 0 failed/skipped | 17 | 3 | true | n/a |
 | CP-5 | S1 | `CP-1` | linux-release-class | `/*/*/TerminalRunnerSeatReleaseTests/*` | R-1 | exact 39 results, 0 failed/skipped | 39 | 3 | true | n/a |
@@ -132,7 +132,7 @@ forbids an unbounded broad run), namespaces, the full assembly, `Antiphon.Agents
 | CP-38 | S1 | `CP-1` | linux-combined-30 | `/*/*/(TerminalRunnerSeatReleaseTests*)\|(RunnerSeatOrphanSweepTests*)/*` | V-3 | exact 56 results, 0 failed/skipped | 56 | 3 | true | n/a |
 | CP-39 | R1 | `tests/Antiphon.Tests -> bin-c1137r/` | linux-r1-guard | `/*/*/EntityGraphSerializationGuardTests/*` | V-1, V-5 | exact 30 results, 0 failed/skipped | 30 | 3 | true | n/a |
 | CP-40 | R1 | `CP-39` | linux-r1-snapshot | `/*/*/EntityScalarSnapshotTests/*` | V-6 | exact 11 results, 0 failed/skipped | 11 | 2 | true | n/a |
-| CP-41 | R1 | `CP-39` | linux-r1-pending-alone | `/*/*/TerminalRunnerSeatReleaseTests/Pending_delivery_prevents_release*` | V-2, R-4 | exact 1 results, 0 failed/skipped | 1 | 2 | true | n/a |
+| CP-41 | R1 | `CP-39` | linux-r1-pending-alone | `/*/*/TerminalRunnerSeatReservationPolicyTests/Pending_delivery_prevents_release*` | V-2, R-4 | exact 1 results, 0 failed/skipped | 1 | 2 | true | n/a |
 | CP-42 | R1 | `CP-39` | linux-r1-review-recovery-site | `/*/*/ReviewEvidenceRecoveryTests/C1043_RecoveryPreservesHistory*` | R-4 | exact 1 results, 0 failed/skipped | 1 | 3 | true | n/a |
 | CP-43 | R1 | `CP-39` | linux-r1-cardfile-dry-run-site | `/*/*/CardFilePrivacySyncAcceptanceTests/Dry_run_leaves_existing_files_pins_tokens_ignore_index_and_HEAD_unchanged*` | R-4 | exact 5 results, 0 failed/skipped | 5 | 3 | true | n/a |
 | CP-44 | R1 | `CP-39` | linux-r1-warmup-guard | `/*/*/RunnerSeatLiveSeatWarmupTests/*` | R-1 | exact 1 results, 0 failed/skipped | 1 | 2 | true | TUNIT_MAX_PARALLEL_TESTS=1 |
@@ -152,7 +152,7 @@ forbids an unbounded broad run), namespaces, the full assembly, `Antiphon.Agents
 | CP-58 | R1 | `CP-39` | linux-r1-combined-11 | `/*/*/(TerminalRunnerSeatReleaseTests*)\|(RunnerSeatOrphanSweepTests*)/*` | V-3 | exact 56 results, 0 failed/skipped | 56 | 3 | true | n/a |
 | CP-59 | R1 | `CP-39` | linux-r1-combined-12 | `/*/*/(TerminalRunnerSeatReleaseTests*)\|(RunnerSeatOrphanSweepTests*)/*` | V-3 | exact 56 results, 0 failed/skipped | 56 | 3 | true | n/a |
 | CP-60 | R2 | `tests/Antiphon.Tests -> bin-c1137r2/` | linux-r2-snapshot | `/*/*/EntityScalarSnapshotTests/*` | V-7, V-8 | exact 35 results, 0 failed/skipped | 35 | 3 | true | n/a |
-| CP-61 | R2 | `CP-60` | linux-r2-pending-alone | `/*/*/TerminalRunnerSeatReleaseTests/Pending_delivery_prevents_release*` | V-2, R-4 | exact 1 results, 0 failed/skipped | 1 | 2 | true | n/a |
+| CP-61 | R2 | `CP-60` | linux-r2-pending-alone | `/*/*/TerminalRunnerSeatReservationPolicyTests/Pending_delivery_prevents_release*` | V-2, R-4 | exact 1 results, 0 failed/skipped | 1 | 2 | true | n/a |
 | CP-62 | R2 | `CP-60` | linux-r2-review-recovery-site | `/*/*/ReviewEvidenceRecoveryTests/C1043_RecoveryPreservesHistory*` | R-4 | exact 1 results, 0 failed/skipped | 1 | 3 | true | n/a |
 | CP-63 | R2 | `CP-60` | linux-r2-cardfile-dry-run-site | `/*/*/CardFilePrivacySyncAcceptanceTests/Dry_run_leaves_existing_files_pins_tokens_ignore_index_and_HEAD_unchanged*` | R-4 | exact 5 results, 0 failed/skipped | 5 | 3 | true | n/a |
 | CP-64 | R2 | `CP-60` | linux-r2-warmup-guard | `/*/*/RunnerSeatLiveSeatWarmupTests/*` | R-1 | exact 1 results, 0 failed/skipped | 1 | 2 | true | TUNIT_MAX_PARALLEL_TESTS=1 |

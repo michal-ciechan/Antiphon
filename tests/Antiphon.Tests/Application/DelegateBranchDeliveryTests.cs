@@ -422,7 +422,7 @@ public sealed class DelegateBranchDeliveryTests
             // environment seam, and every git entry, answered in process or not, is counted through the call seam.
             Workspace = new(_repository, _allowed, _origin, Process.Start)
             {
-                GitEnvironmentForTest = TaskParkPublicationTests.ParkGit.IsolatedEnvironment,
+                GitEnvironmentForTest = ParkGit.IsolatedEnvironment,
                 GitCallForTest = _ => Interlocked.Increment(ref GitCalls),
             };
             Surface = new RuntimeSurface(this, new PhoneHomeRuntimeAdapter(_runtime, RunnerBuildIdentity.Resolve()));

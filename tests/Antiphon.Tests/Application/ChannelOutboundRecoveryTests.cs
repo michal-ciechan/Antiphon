@@ -1451,7 +1451,7 @@ public sealed class ChannelOutboundRecoveryTests
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connectionString));
         var attention = await AttentionServiceFixture.BuildService(
-            new AttentionServiceTests.FakeRunnerClient(), db: db).GetAsync(CancellationToken.None);
+            new AttentionServiceFixture.FakeRunnerClient(), db: db).GetAsync(CancellationToken.None);
         var rows = attention.Items.Where(i =>
             i.ConditionKey == $"channel-outbound:{deliveryId:N}").ToList();
         rows.Count.ShouldBe(count);

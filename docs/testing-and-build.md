@@ -220,7 +220,7 @@ Omit both filters to select both full suites. For a focused run, pass a quoted
 TUnit filter for each project.
 
 ```sh
-scripts/antiphon test-server --server-filter '/*/*/AttentionServiceTests/*' --pty-filter '/*/*/PtyInputEncodingTests/*'
+scripts/antiphon test-server --server-filter '/*/*/AgentTaskConcurrencyLimitTests/*' --pty-filter '/*/*/PtyInputEncodingTests/*'
 ```
 
 In PowerShell, use the generated `scripts\antiphon.exe` for filters containing
