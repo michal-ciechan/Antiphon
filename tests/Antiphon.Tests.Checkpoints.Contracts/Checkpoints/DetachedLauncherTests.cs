@@ -42,7 +42,11 @@ public sealed class DetachedLauncherTests : CheckpointTestBase
             starter.ShouldBeGreaterThan(1);
             var session = getsid(executor);
             var watch = Stopwatch.StartNew();
+            // Stop the starter's CLR from reaping a group casualty before the probe
+            // inherits it. Deliver the original group SIGTERM, then end the stopped starter.
+            kill(starter, 19).ShouldBe(0); // SIGSTOP
             kill(-starter, 15).ShouldBe(0);
+            kill(starter, 9).ShouldBe(0);
             // CARD-2737: the executor pauses 1 s before writing. Keep the 60 s hang bound
             // from the busy-host marker test, but join the executor for its actual status.
             await probe.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
