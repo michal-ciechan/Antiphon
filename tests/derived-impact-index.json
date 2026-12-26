@@ -360,9 +360,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 192,
+      "classes": 194,
       "reason": "cap",
-      "owed": 167,
+      "owed": 169,
       "first": [
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",
@@ -493,6 +493,7 @@
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorktreeListTests",
         "MatrixChildReceiptTests",
+        "NamedSlotColdResetTests",
         "NightlyCoreGoldenTests",
         "NightlyRunTests",
         "NightlyVerificationContractTests",
@@ -1074,9 +1075,9 @@
     },
     {
       "path": "README.md",
-      "classes": 169,
+      "classes": 170,
       "reason": "cap",
-      "owed": 144,
+      "owed": 145,
       "first": [
         "ReviewEvidenceSettlementTests",
         "ReviewPollingApiTests",
@@ -1160,6 +1161,7 @@
         "LandGraphLandRefreshTests",
         "LandVerificationLeaseWindowTests",
         "LibGit2WorktreeAddVsGitTests",
+        "NamedSlotColdResetTests",
         "NightlyHealthTests",
         "NightlyVerificationContractTests",
         "PhoneHomeRollingRunnerTests",
@@ -59986,6 +59988,7 @@
         "C2627AbandonedSlotScanTests",
         "C2682PendingSlotReleaseTests",
         "C2682WarmRetentionTests",
+        "NamedSlotColdResetTests",
         "SlotResetHolderScanTests"
       ]
     },
@@ -62806,6 +62809,7 @@
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
         "C2682WarmRetentionTests",
+        "NamedSlotColdResetTests",
         "RunnerInProcessGitTests",
         "SlotResetHolderScanTests"
       ]
@@ -63314,6 +63318,7 @@
         "CompletedCardWorkspaceRemovalTests",
         "RunnerWorkspaceBindingTests",
         "RunnerWorkspaceServiceTests",
+        "SlotResetHolderScanTests",
         "WorkspaceParkPublicationTests"
       ]
     },
