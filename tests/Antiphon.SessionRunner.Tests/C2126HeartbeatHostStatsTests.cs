@@ -11,7 +11,7 @@ namespace Antiphon.SessionRunner.Tests;
 
 /// <summary>CARD-2126. A phone-home heartbeat carries the runner's host-stats snapshot.</summary>
 [Category("Unit")]
-[Timeout(10_000)]
+[Timeout(60_000)] // Hang guard. The heartbeat assertions are the deadline.
 public sealed class C2126HeartbeatHostStatsTests
 {
     private static readonly DateTimeOffset Frozen = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);

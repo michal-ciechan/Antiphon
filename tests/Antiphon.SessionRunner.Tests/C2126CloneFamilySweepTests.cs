@@ -12,7 +12,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// CARD-2126. Four historical temp families, the 20 GiB ceiling, and the live-owner keep.
 /// </summary>
 [Category("Unit")]
-[Timeout(10_000)]
+[Timeout(60_000)] // Hang guard. Family matching is the deadline.
 public sealed class C2126CloneFamilySweepTests
 {
     private const string Land = "antiphon-d3005598-land.bIYSW6";

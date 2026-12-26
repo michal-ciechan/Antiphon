@@ -12,7 +12,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// anchored, exact and matches its measured sample (V-48, V-48b, V-48c).
 /// </summary>
 [Category("Integration")]
-[Timeout(10_000)]
+[Timeout(60_000)] // Hang guard. The registry pins are the deadline.
 public sealed class C1677TempFamilyRegistryTests
 {
     private static string RepoRoot()

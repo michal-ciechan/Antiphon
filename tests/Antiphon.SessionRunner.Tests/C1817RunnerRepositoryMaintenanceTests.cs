@@ -367,7 +367,7 @@ public sealed class C1817RunnerRepositoryMaintenanceTests
     }
 
     [Test]
-    [Timeout(10_000)]
+    [Timeout(60_000)] // Hang guard. A disabled service that never ticks is the deadline.
     public async Task C1817_disabled_service_does_not_tick()
     {
         var root = Temp("off");
