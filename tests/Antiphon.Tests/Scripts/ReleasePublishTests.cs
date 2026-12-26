@@ -30,6 +30,7 @@ namespace Antiphon.Tests.Scripts;
 public sealed class ReleasePublishTests
 {
     private const string StampTag = "v1.20260923.0";
+    private const string ProcReason = "Linux-only by construction: a reaped /proc read is ESRCH and the start token is the Linux /proc starttime field. The cases remain required on Linux.";
 
     [Test]
     public void C599_PublicationGate()
@@ -183,14 +184,21 @@ public sealed class ReleasePublishTests
     /// <summary>Get-C599NotesCredentialFindings: metadata only (pattern and line), never the note text.</summary>
     private static List<(string Pattern, int Line)> CredentialFindings(string notes)
     {
+        // The fixture deliberately checks even bare labels, beyond the publisher's value checks.
+        // Only this complete, reviewed /proc explanation uses "token" as a noun. A changed
+        // reason, an appended assignment or another exclusion must still pass the full scan.
+        const string procStartTime = "- ProcStatVanishedReadTests: " + ProcReason + " (owner CARD-0590)";
         // A token label may be underscore-delimited (GITHUB_TOKEN/access_token). An embedded word in a test class, such as
         // RefreshGithubTokenScriptTests, is not a credential label. Case-insensitive, as PowerShell -match.
         var patterns = new (string Name, string Pattern)[] { ("bearer", "Bearer "), ("token", "(?<![a-z0-9])token(?![a-z0-9])") };
         var findings = new List<(string, int)>();
         var lines = Regex.Split(notes, "\r?\n");
         for (var i = 0; i < lines.Length; i++)
+        {
+            if (lines[i] == procStartTime) continue;
             foreach (var (name, pattern) in patterns)
                 if (Regex.IsMatch(lines[i], pattern, RegexOptions.IgnoreCase)) findings.Add((name, i + 1));
+        }
         return findings;
     }
 
