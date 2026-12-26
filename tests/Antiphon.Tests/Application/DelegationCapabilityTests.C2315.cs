@@ -347,7 +347,7 @@ public partial class DelegationCapabilityTests
             throw Failure;
         }
 
-        public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FailCommitAfterRevoke(Guid grantId) : DbTransactionInterceptor

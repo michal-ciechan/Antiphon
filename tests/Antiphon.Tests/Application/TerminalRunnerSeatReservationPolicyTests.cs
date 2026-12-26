@@ -133,8 +133,8 @@ public sealed class TerminalRunnerSeatReservationPolicyTests
             Task.FromResult<IReadOnlyDictionary<Guid, SessionStateSnapshot>>(sessionIds.ToDictionary(id => id,
                 id => new SessionStateSnapshot(id) { Readiness = SessionStateReadiness.Ready, AcceptedGeneration = generation }));
 
-        public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+        public Task<IReadOnlyList<Guid>> LoadPinnedIdsAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
     }
 
     private sealed class SeatClientFactory(HttpMessageHandler wire) : IHttpClientFactory

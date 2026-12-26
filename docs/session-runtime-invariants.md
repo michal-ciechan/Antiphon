@@ -1076,7 +1076,8 @@ isolates each item and reports errors after processing the remaining batch.
 
   Startup warms active sessions and sessions referenced by open tasks, queues or notes before
   hosted consumers start. A land note in `NotRequired`, `Canceled` or `LegacyUnverified` pins
-  nothing. Warmup loads each cold session with its own statement under only its own gate, at most four at once, and never touches a ready session. The snapshot's row count is
+  nothing. Warmup loads each cold session with its own statement under only its own gate, live sessions
+  first, at most four at once, and never touches a ready session. The snapshot's row count is
   exact up to 100,000 and a floor beyond it; no reader needs more. A session that cannot be loaded stays
   unavailable (never Ready, never idle), is logged by id, does not stop the server from starting
   and is left out of the following passes for 2, 4, 8, 16, then 30 minutes. Three failed loads end a

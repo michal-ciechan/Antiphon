@@ -122,12 +122,12 @@ public sealed class SessionStateLoader(IServiceScopeFactory scopes) : ISessionSt
         });
     }
 
-    public async Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<Guid>> LoadPinnedIdsAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return (await db.Database.SqlQueryRaw<Guid>($"{OpenTaskPins}\nSELECT s.\"Id\" AS \"Value\" FROM \"AgentSessions\" s WHERE {Pinned}")
-            .TagWith("session-state.pins").ToListAsync(ct)).ToHashSet();
+        return await db.Database.SqlQueryRaw<Guid>($"{OpenTaskPins}\nSELECT s.\"Id\" AS \"Value\" FROM \"AgentSessions\" s WHERE {Pinned}\nORDER BY s.\"Status\" IN (1, 2, 3) DESC")
+            .TagWith("session-state.pins").ToListAsync(ct);
     }
 
     private sealed class SeedRow

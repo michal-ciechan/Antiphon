@@ -6,5 +6,6 @@ namespace Antiphon.Server.Application.Interfaces;
 public interface ISessionStateLoader
 {
     Task<IReadOnlyDictionary<Guid, SessionStateSnapshot>> LoadAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct);
-    Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct);
+    /// <summary>Every pinned session once, live (starting, running, stopping) sessions first.</summary>
+    Task<IReadOnlyList<Guid>> LoadPinnedIdsAsync(CancellationToken ct);
 }

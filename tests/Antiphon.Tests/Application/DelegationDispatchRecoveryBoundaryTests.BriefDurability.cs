@@ -99,7 +99,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             throw new IOException(Message);
         }
 
-        public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+        public Task<IReadOnlyList<Guid>> LoadPinnedIdsAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
     }
 }
