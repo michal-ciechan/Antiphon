@@ -46,6 +46,8 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tag.Purpose);
         var common = await git.CommonDirectoryAsync(repository, ct);
+        if (tag.Purpose == RepositoryLeasePurposes.SalvagePrune && leaseWaiters?.Any(common) == true)
+            return null;
         if (leaseWaiters is not null && tag is { TaskId: not null,
                 Purpose: RepositoryLeasePurposes.DesktopLegacyRelease or RepositoryLeasePurposes.WorktreeRetirement })
             await leaseWaiters.WaitForRetirementTurnAsync(common, () => HasPriorityOwner(common), ct);

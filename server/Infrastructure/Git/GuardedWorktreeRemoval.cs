@@ -43,6 +43,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         Func<CancellationToken, Task<bool>>? consumeSlot, TimeProvider clock, CancellationToken ct)
     {
         var source = request.Source;
+        var retirement = request.Retirement;
         var directoryGone = false;
         var unregistered = false;
         WorktreeGitOutcome? outcome = null;
@@ -72,7 +73,8 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     || !LandingGit.PathsEqual(await git.CanonicalDirectoryAsync(request.ManagedRoot, ct), request.ManagedRoot))
                     return Finish("worktree_confinement_changed");
             }
-            var reason = await AuthorityAsync(request, ct);
+            // For an intact system checkout defer the remote pin until the first shared write.
+            var reason = await AuthorityAsync(request, ct, refreshRemote: retirement is null || IsAbsent(source.WorktreePath));
             if (reason is not null) return Finish(reason);
             var rows = await RegistrationsAsync(source.RepositoryPath, ct);
             var registration = rows.Where(r => LandingGit.PathsEqual(r.Path, source.WorktreePath)).ToList();
@@ -110,6 +112,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     // CARD-1717 D-1: a resumed set-aside is a later pass. Re-read after the registration await,
                     // then D-4: the receipt names a path. Delete only the directory inode and listing it recorded.
                     // Nothing below awaits before the delete.
+                    if (retirement is not null) await retirement.ReleaseAsync();
                     var resumed = await LiveAuthorizationAsync(request, ct);
                     if (resumed is not null) return Finish(resumed, "set-aside: " + aside);
                     var custody = CustodyOf(pending, out var remainingBytes);
@@ -136,6 +139,9 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 if (rows.Any(r => !LandingGit.PathsEqual(r.Path, source.WorktreePath)
                     && WorktreeNativeIO.Within(r.Path, source.WorktreePath)))
                     return Finish("nested_registration");
+                // A system retirement has a durable workspace claim and command intent.
+                // Scanning and binding this tree does not change the shared repository.
+                if (retirement is not null) await retirement.ReleaseAsync();
                 var inspection = await git.InspectAsync(source, LandInspectionScope.Full, ct);
                 if (!Matches(inspection, request)) return Finish(inspection.Reason ?? "source_changed");
                 // Removing the tree ALSO deletes its ignored files. Only the CARD-0665 allowlist
@@ -155,8 +161,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     retainedFiles = retained.Files;
                     retainedDetail = WorktreeIgnoredContentGate.RetainedDetail(retained);
                 }
-                reason = await AuthorityAsync(request, ct);
-                if (reason is not null) return Finish(reason);
+                if (retirement is null && await AuthorityAsync(request, ct) is { } refused) return Finish(refused);
                 var final = await git.InspectAsync(source, LandInspectionScope.Full, ct);
                 if (!Matches(final, request)) return Finish(final.Reason ?? "source_changed");
                 var second = Classify(final.Snapshot!);
@@ -176,8 +181,8 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 if (consumeSlot is not null && !await consumeSlot(ct)) return Finish("cleanup_command_slot_spent");
                 // The final status/identity read can race a task-coordinate or receipt revision.
                 // Revalidate durable authority immediately before deletion without reusing a tracked row.
-                reason = await AuthorityAsync(request, ct, refreshRemote: false);
-                if (reason is not null) return Finish(reason);
+                if (retirement is null && await AuthorityAsync(request, ct, refreshRemote: false) is { } stale)
+                    return Finish(stale);
                 // CARD-1717 D-2: status already returned. A regular file that is neither tracked nor
                 // ignored appeared after that proof and must still be here when deletion starts.
                 var late = await LateUntrackedAsync(source.WorktreePath, final.Snapshot!, ct);
@@ -191,6 +196,23 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 // finish it, and Git is never handed the path, which is free once the tree moved.
                 // CARD-1717 round 2: tracked bytes are bound to the proven commit, and the receipt keeps
                 // content hashes plus the retained copies, before anything moves.
+                var bound = await BindContentAsync(request, source.WorktreePath, second, retainedFiles, ct);
+                if (bound.Reason is not null) return Finish(bound.Reason);
+                var identity = WorktreeNoFollowDelete.DirectoryIdentity(source.WorktreePath);
+                var seal = WorktreeSetAside.ListingSeal(source.WorktreePath);
+                if (retirement is not null)
+                {
+                    // A concurrent sweep may have taken over the command while we read. Reacquire
+                    // before pinning the remote observation, salvaging reflogs or moving the tree.
+                    reason = await AuthorityAsync(request, ct);
+                    if (reason is not null) return Finish(reason);
+                    var current = await RegistrationsAsync(source.RepositoryPath, ct);
+                    if (!current.Any(r => LandingGit.PathsEqual(r.Path, source.WorktreePath)
+                        && r.Branch == source.SourceFullRef && r.Head == request.ExpectedSourceSha && !r.Locked && !r.Prunable))
+                        return Finish("source_changed");
+                    if (current.Any(r => !LandingGit.PathsEqual(r.Path, source.WorktreePath)
+                        && WorktreeNativeIO.Within(r.Path, source.WorktreePath))) return Finish("nested_registration");
+                }
                 // CARD-1708: the unregister drops the tree's HEAD reflog and the branch delete its branch reflog. A commit
                 // only they reach gets a salvage ref first; a failure, or the switch turned off, refuses while nothing moved.
                 if (request.SalvageScope is not null)
@@ -200,14 +222,10 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     if (salvaged is not null) return Finish(salvaged);
                 }
                 if (!IsAbsent(aside)) return Finish("set_aside_unrecorded", "set-aside: " + aside);
-                var bound = await BindContentAsync(request, source.WorktreePath, second, retainedFiles, ct);
-                if (bound.Reason is not null) return Finish(bound.Reason);
                 // CARD-1717 D-1: the inspections and the content binding above are awaits. Re-read the switch
                 // last, before the receipt and the move-aside; nothing awaits between this read and the rename.
                 reason = await LiveAuthorizationAsync(request, ct);
                 if (reason is not null) return Finish(reason);
-                var identity = WorktreeNoFollowDelete.DirectoryIdentity(source.WorktreePath);
-                var seal = WorktreeSetAside.ListingSeal(source.WorktreePath);
                 var recorded = new WorktreeSetAsideRecord(source.WorktreePath, aside, request.GitDirectory,
                     clock.GetUtcNow().UtcDateTime, identity, seal, bound.Entries, bound.Evidence);
                 WorktreeSetAside.Record(request.CommonDirectory, recorded, Renames);
@@ -222,11 +240,16 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     failedAt = clock.GetTimestamp();
                     return Finish("worktree_remove_failed");
                 }
+                // The recorded tree survives a busy reacquisition. A later pass restores
+                // it while still registered, or finishes its deletion after unregister.
+                if (retirement is not null) await retirement.ReleaseAsync();
                 // The rename can admit a new file or a different directory before Git's entry is dropped.
                 var drifted = CustodyOf(recorded, out _);
                 if (drifted is null) drifted = await LateUntrackedAsync(aside, final.Snapshot!, ct);
                 if (drifted is null) drifted = await TrackedBytesAsync(aside, request,
                     new Dictionary<string, BoundReading>(StringComparer.Ordinal), ct);
+                if (retirement is not null && await AuthorityAsync(request, ct, refreshRemote: false) is { } lost)
+                    return Finish(lost, "set-aside: " + aside);
                 // CARD-1717 D-1: those checks are awaits and the unregister drops Git's entry. A switch turned off
                 // here puts the tree back; nothing awaits between this read and the unregister command.
                 if (drifted is null) drifted = await LiveAuthorizationAsync(request, ct);
@@ -269,6 +292,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 // CARD-1717 D-1: unregister is an await. Re-read before the set-aside delete, then D-2/D-3:
                 // after the registration is gone the tree is held, not put back. A nested repository that
                 // appeared in this window still falls through to the delete. Nothing below awaits before it.
+                if (retirement is not null) await retirement.ReleaseAsync();
                 var stopped = await LiveAuthorizationAsync(request, ct);
                 if (stopped is not null)
                 {
@@ -443,8 +467,10 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
             or WorktreeRemovalPurpose.SettledTask))
             return "removal_purpose_unsupported";
         var source = request.Source;
+        var lease = request.Retirement is { } scope ? await scope.AcquireAsync(ct) : request.Lease;
+        if (lease is null) return "repository_lease_required";
         var common = await git.CommonDirectoryAsync(source.RepositoryPath, ct);
-        if (!LandingGit.PathsEqual(common, request.CommonDirectory) || !leases.Owns(request.Lease, common))
+        if (!LandingGit.PathsEqual(common, request.CommonDirectory) || !leases.Owns(lease, common))
             return "repository_lease_required";
         if (!LandingGit.IsOid(request.ExpectedSourceSha) || !LandingGit.IsOid(request.ExpectedTargetSha)
             || source.SourceFullRef == source.TargetFullRef) return "invalid_removal_identity";
@@ -454,6 +480,8 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         {
             if (request.RetirementId is not Guid retirementId) return "retirement_receipt_required";
             var retirement = await evidence.ReadRetirementAsync(retirementId, ct);
+            if (request.Retirement is { } active && retirement is not null && retirement.CommandIntentId != active.IntentId)
+                return "repository_lease_required";
             if (retirement?.CallerIdentity == "card-done" && request.CardDoneEndpointId is null)
                 return "card_done_authority_required";
             if (retirement is null || retirement.Id != retirementId || !retirement.Active

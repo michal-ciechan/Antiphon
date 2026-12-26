@@ -58,6 +58,41 @@ public sealed class C0824DesktopLegacyReleaseSwitchTests
     }
 
     [Test]
+    public async Task Dispatch_waiting_after_the_move_keeps_the_receipt_for_a_fresh_attempt()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var a = await w.AddTaskAsync();
+        var origin = await w.OriginRefsAsync();
+        var aside = WorktreeSetAside.SetAsidePath(a.Path);
+        var leases = w.Host.Services.GetRequiredService<IRepositoryMutationLease>();
+        var waiters = w.Host.Services.GetRequiredService<RepositoryLeaseWaiters>();
+        var dispatch = new RepositoryLeaseOwnerTag(Guid.NewGuid(), RepositoryLeasePurposes.Dispatch);
+        var previous = w.Fixture.Git.AfterCommand;
+        w.Fixture.Git.AfterCommand = async (directory, args, result) =>
+        {
+            if (previous is not null) await previous(directory, args, result);
+            if (IsStageListing(args) && LandingGit.PathsEqual(directory, aside))
+                waiters.Register(w.Harness.CommonDirectory, dispatch.TaskId!.Value, dispatch.Purpose, w.Clock.GetUtcNow());
+        };
+
+        var tick = await w.TickAsync();
+        (await w.RowAsync(tick.RunId, a)).Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Deferred));
+        WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldNotBeNull();
+        Directory.Exists(aside).ShouldBeTrue();
+        (await w.RegisteredAsync(a.Path)).ShouldBeTrue();
+        await using (var started = await leases.TryAcquireAsync(w.Fixture.Repository, dispatch, default))
+        {
+            started.ShouldNotBeNull();
+            waiters.Clear(dispatch.TaskId!.Value);
+        }
+        w.Fixture.Git.AfterCommand = previous;
+        await w.TickAsync();
+        await w.AssertRetiredAsync(a, origin);
+        WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldBeNull();
+        Directory.Exists(aside).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task Contended_retirement_yields_before_moving_and_retries_on_the_next_tick()
     {
         await using var w = await DesktopLegacyWorld.CreateAsync();
