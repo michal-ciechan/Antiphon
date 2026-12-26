@@ -302,7 +302,7 @@ public class SessionStateWarmupTests
     public async Task A_relaunch_writes_its_restart_boundary_right_after_a_failed_seed()
     {
         OneBadSessionLoader? loader = null;
-        await using var f = await SessionStateTestFixture.CreateAsync(decorate: inner => loader = new(inner));
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: new AdvancingClock(), decorate: inner => loader = new(inner));
         await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(1)]);
         // A restarted server whose first seed of this session failed.
         await using var restarted = f.NewContainer();
@@ -749,8 +749,10 @@ public class SessionStateWarmupTests
 
     private sealed class AdvancingClock : TimeProvider
     {
+        // Stands still between advances: a slow host must not use up a five-second throttle on its own.
+        private readonly DateTimeOffset _start = DateTimeOffset.UtcNow;
         private TimeSpan _offset;
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + _offset;
+        public override DateTimeOffset GetUtcNow() => _start + _offset;
         public void Advance(TimeSpan by) => _offset += by;
     }
 }
