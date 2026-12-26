@@ -58,14 +58,13 @@ public static class QualificationReplay
             // Project each class as its own group. Compiled discovery replaces this projection before the first test.
             var required = policy.RequiredSuites.Select(s => RcImpactSelection.ProjectDirectory(policy.Object.Suites[s].Project))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var project in range.Entries.GroupBy(e => e.Project))
+            foreach (var project in RcImpactSelectedClass.WithoutSuite(policy.Object, range).Select(e => e.Project).Distinct())
             {
-                if (!required.Contains(project.Key))
-                {
-                    try { RcImpactSelectedClass.OutsideReason(policy.Object, project.Key); }
-                    catch (NightlyRefusal e) { reasons.Add(e.Message + ": " + project.Key); }
-                    continue;
-                }
+                try { RcImpactSelectedClass.OutsideReason(policy.Object, project); }
+                catch (NightlyRefusal e) { reasons.Add(e.Message + ": " + project); }
+            }
+            foreach (var project in range.Entries.Where(e => required.Contains(e.Project)).GroupBy(e => e.Project))
+            {
                 var chunks = project.Select(e => (object)new PlainObject(("id", e.Class), ("classes", new[] { e.Class }))).ToArray();
                 var chosen = RcImpactSelection.SelectChunks(supplied, project.Key, chunks, []).ToHashSet();
                 foreach (var group in chunks.Where(c => !chosen.Contains(c)))

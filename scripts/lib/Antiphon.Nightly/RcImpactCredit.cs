@@ -570,8 +570,7 @@ internal sealed class RcImpactCredit
     {
         // With real project ownership, a child can be booked directly. Still require the pinned disposition.
         if (r.Range.DeclaredOwners)
-            foreach (var entry in r.Range.Entries.Where(e => !r.Discovered.Keys.Any(s => string.Equals(
-                RcImpactSelection.ProjectDirectory(r.Policy.Object.Suites[s].Project), e.Project, StringComparison.OrdinalIgnoreCase))))
+            foreach (var entry in RcImpactSelectedClass.WithoutSuite(r.Policy.Object, r.Range))
                 r.Elsewhere.Add((entry.Project, entry.Class));
         if (r.Prior != null) r.Elsewhere.UnionWith(r.Prior.Elsewhere);
         foreach (var name in r.Missing)

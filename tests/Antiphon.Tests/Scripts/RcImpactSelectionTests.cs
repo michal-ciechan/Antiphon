@@ -19,6 +19,33 @@ public sealed class RcImpactSelectionTests
     private const int WindowsCommandLineLimit = 32767;
 
     [Test]
+    public void A_current_obligation_beats_a_restart_skip_with_the_same_cases()
+    {
+        var group = new PlainObject(("id", "all"), ("classes", new[] { "Cases.LiveStartupIntegrationTests" }),
+            ("nodes", new[] { new PlainObject(("Uid", "one")) }));
+        var skip = new RcRestartChunk { Suite = "observability", Chunk = "old", Cases = RcImpactSelection.CaseDigest(["one"]) };
+        var plan = new RcImpactPlan { Restart = new RcRestartSet { Skip = [skip] } };
+        object[] Selected() => RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Observability.Tests", [group], [], "observability");
+        Selected().ShouldBeEmpty();
+        plan.Entries = [new RcImpactClass { Project = "tests/Antiphon.Observability.Tests", Class = "LiveStartupIntegrationTests" }];
+        Selected().ShouldBe([group]);
+    }
+
+    [Test]
+    public void A_declared_booking_missing_from_discovery_stops_before_the_first_chunk()
+    {
+        using var fixture = NightlyFixture.Create("c2753-missing");
+        var world = new DispatchWorld(fixture);
+        var plan = RcImpactSelection.Plan(new FakeSelector(TwoClassSelection));
+        plan.DeclaredOwners = true;
+        var refused = Should.Throw<NightlyRefusal>(() => NightlyDispatch.RunImpact(world.State, world.Steps,
+            ["antiphon", "client"], plan, [], [], "", null!, ""));
+        refused.Message.ShouldContain("tests/Antiphon.Tests/ATests");
+        refused.Message.ShouldContain("tests/Antiphon.Tests/BTests");
+        world.Started.ShouldBeEmpty();
+    }
+
+    [Test]
     public void C2200_Impact_is_an_accepted_selection_mode_and_Incremental_still_refuses()
     {
         string[] cut = ["--ref", "rc/2026-11-30"];

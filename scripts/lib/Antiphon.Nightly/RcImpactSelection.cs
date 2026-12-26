@@ -211,8 +211,7 @@ namespace Antiphon.Nightly
         /// every chunk. Otherwise a chunk is kept when its id is a prior failure of the suite, or when the suite's test project
         /// (its csproj or directory) is a project of a selected class and the chunk holds that class (its classes compared by
         /// simple type name) or names no class (a chunk the plan cannot map runs with its suite's selection). A suite with no
-        /// project (client, scripts) always runs. A restart selection (suiteId names the suite) keeps what
-        /// RestartChunks keeps.
+        /// project (client, scripts) always runs. A restart also keeps every group without an exact previous case match.
         /// </summary>
         public static object[] SelectChunks(RcImpactPlan plan, string suiteProject, object[] chunks, ICollection<string> priorChunkIds, string suiteId = "",
             object suite = null)
@@ -223,35 +222,21 @@ namespace Antiphon.Nightly
             if (plan.Whole) return chunks;
             var project = ProjectDirectory(suiteProject);
             var names = RcImpactSelectedClass.Required(plan, project);
-            var restart = plan.Restart == null ? null : RestartChunks(plan.Restart, suiteId ?? "", chunks, priorChunkIds, suite).ToHashSet();
-            return chunks.Where(chunk =>
-            {
-                if (restart != null && restart.Contains(chunk)) return true;
-                if (priorChunkIds != null && priorChunkIds.Contains(PsValue.Str(PsValue.Prop(chunk, "id")))) return true;
-                if (names.Count == 0) return false;
-                var held = PsValue.Prop(chunk, "classes");
-                var classes = (held == null ? Array.Empty<object>() : PsValue.AsArray(held)).Select(PsValue.Str).Where(c => c.Length > 0).ToArray();
-                return classes.Length == 0 || RcImpactSelectedClass.Holds(names, classes);
-            }).ToArray();
-        }
-
-        /// <summary>
-        /// Task 6ea4dc38, a restart selection (qualification-plan-restart): the recut re-plans its chunks, so its ids need not
-        /// match the stopped run's. CARD-2741: of the suite's chunks every one runs except a skipped one: a chunk that is no
-        /// prior failure and no run row's id, whose planned cases (CaseDigest of PlannedCases) are exactly the cases of one of
-        /// the suite's skip rows. A changed, added, removed or re-split case, or a skip row without its cases, runs.
-        /// </summary>
-        private static object[] RestartChunks(RcRestartSet restart, string suiteId, object[] chunks, ICollection<string> priorChunkIds, object suite)
-        {
             bool Mine(RcRestartChunk row) => string.Equals(row.Suite, suiteId, StringComparison.OrdinalIgnoreCase);
-            var runIds = new HashSet<string>(restart.Run.Where(Mine).Select(row => row.Chunk), StringComparer.Ordinal);
-            var passed = restart.Skip.Where(Mine).Select(row => row.Cases).Where(cases => cases.Length > 0).ToHashSet(StringComparer.Ordinal);
+            var runIds = plan.Restart?.Run.Where(Mine).Select(row => row.Chunk).ToHashSet(StringComparer.Ordinal);
+            var passed = plan.Restart?.Skip.Where(Mine).Select(row => row.Cases).Where(c => c.Length > 0).ToHashSet(StringComparer.Ordinal);
             return chunks.Where(chunk =>
             {
                 var id = PsValue.Str(PsValue.Prop(chunk, "id"));
-                if ((priorChunkIds != null && priorChunkIds.Contains(id)) || runIds.Contains(id)) return true;
-                var cases = CaseDigest(PlannedCases(chunk, suite));
-                return cases.Length == 0 || !passed.Contains(cases);
+                if (priorChunkIds?.Contains(id) == true || runIds?.Contains(id) == true) return true;
+                if (names.Count > 0)
+                {
+                    var classes = PsValue.AsArray(PsValue.Prop(chunk, "classes") ?? Array.Empty<object>()).Select(PsValue.Str)
+                        .Where(c => c.Length > 0).ToArray();
+                    if (classes.Length == 0 || RcImpactSelectedClass.Holds(names, classes)) return true;
+                }
+                // Only a restart can carry a group. A matching case digest never cancels a current obligation.
+                return passed != null && !passed.Contains(CaseDigest(PlannedCases(chunk, suite)));
             }).ToArray();
         }
 
