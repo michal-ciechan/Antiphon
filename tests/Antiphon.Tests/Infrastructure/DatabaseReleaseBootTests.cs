@@ -55,13 +55,13 @@ public sealed class DatabaseReleaseBootTests
                 """, ct);
         }
         var before = (await db.Database.GetAppliedMigrationsAsync(ct)).ToArray();
-        (await db.Users.AnyAsync(u => u.Id == DatabaseSeeder.DefaultAdminId, ct)).ShouldBeFalse();
+        (await db.TemplateGroups.AnyAsync(g => g.Id == DatabaseSeeder.BmadGroupId, ct)).ShouldBeFalse();
 
         await using var factory = new ReleaseHost(schema.ConnectionString, new DatabaseRelease(Current, Previous));
         var error = Should.Throw<InvalidOperationException>(() => factory.CreateClient());
         error.Message.ShouldContain("Start " + Previous + " first");
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before);
-        (await db.Users.AnyAsync(u => u.Id == DatabaseSeeder.DefaultAdminId, ct)).ShouldBeFalse();
+        (await db.TemplateGroups.AnyAsync(g => g.Id == DatabaseSeeder.BmadGroupId, ct)).ShouldBeFalse();
         if (stamped)
             (await StampAsync(db, ct)).ShouldBe("v1.20270310.1");
         else
