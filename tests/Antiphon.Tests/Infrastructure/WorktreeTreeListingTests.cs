@@ -82,6 +82,40 @@ public sealed class WorktreeTreeListingTests
         Walk(tree.Root, listing: false).ShouldBe(walked);
     }
 
+    [Test]
+    public void The_delete_lists_a_folder_for_markers_twice_and_not_once_per_file()
+    {
+        if (OperatingSystem.IsLinux()) Skip.Test("The Linux delete asks a held descriptor for the two names.");
+        using var tree = new Tree();
+        for (var i = 0; i < 30; i++) tree.Write($"bin/f{i}.dll", "built");
+
+        var tally = Tallied(() => WorktreeNoFollowDelete.Delete(Path.Combine(tree.Root), preserveNestedRepositories: true));
+
+        tally.MarkerListings.ShouldBe(2);
+        System.IO.Directory.Exists(tree.Root).ShouldBeFalse();
+        System.IO.Directory.CreateDirectory(tree.Root);
+    }
+
+    // The root's own marker is the outer checkout's, never a nested repository's.
+    [Test]
+    [Arguments(".git")]
+    [Arguments("HEAD")]
+    public void A_marker_that_appears_during_the_delete_stops_it(string marker)
+    {
+        using var tree = new Tree();
+        tree.Write("obj/a.txt", "built");
+        var directory = Path.Combine(tree.Root, "obj");
+        Should.NotThrow(() => WorktreeNestedRepositories.ThrowIfMarkerAppeared(directory, tree.Root));
+
+        tree.Write("obj/" + marker, "ref: refs/heads/x");
+        tree.Write(marker, "outer");
+
+        Should.Throw<NestedRepositoryPreservedException>(() => WorktreeNestedRepositories.ThrowIfMarkerAppeared(directory, tree.Root))
+            .Paths.ShouldBe(["obj/"]);
+        Should.NotThrow(() => WorktreeNestedRepositories.ThrowIfMarkerAppeared(tree.Root, tree.Root));
+        Should.NotThrow(() => WorktreeNestedRepositories.ThrowIfMarkerAppeared(directory, null));
+    }
+
     private static List<WorktreeNoFollowDelete.ListedEntry> Walk(string root, bool listing)
     {
         WorktreeNoFollowDelete.KindsFromListing.Value = listing;

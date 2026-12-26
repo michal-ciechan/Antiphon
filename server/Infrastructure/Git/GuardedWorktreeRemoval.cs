@@ -770,10 +770,14 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
     /// </summary>
     private async Task<string?> CleanFormDiffersAsync(string root, List<(string Relative, string Oid)> files, CancellationToken ct)
     {
-        const int batch = 100;
-        for (var start = 0; start < files.Count; start += batch)
+        for (int start = 0, count; start < files.Count; start += count)
         {
-            var chunk = files.GetRange(start, Math.Min(batch, files.Count - start));
+            // As many names as a Windows command line (32,767 characters) holds with room for quoting and git's own path.
+            const int characters = 20_000;
+            count = 1;
+            for (var used = files[start].Relative.Length + 3; start + count < files.Count; count++)
+                if ((used += files[start + count].Relative.Length + 3) > characters) break;
+            var chunk = files.GetRange(start, count);
             // safecrlf only warns about a later conversion; it does not change the hash.
             var arguments = new List<string> { "-c", "core.safecrlf=false", "hash-object", "--" };
             arguments.AddRange(chunk.Select(f => f.Relative));

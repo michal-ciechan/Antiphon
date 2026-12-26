@@ -3201,6 +3201,15 @@ refusal stops the tick (Review 9222cb00 B-1..B-4). Dry runs and previews prune n
 Ignored files go through the CARD-0665 gate. Never pre-purge output directories by hand. Protected or unknown
 files can hold the entire tree even under build output, and retained evidence must be copied first.
 Outside modification of an owned checkout is unsupported and risks data loss.
+<a id="what-a-guarded-removal-reads"></a>
+**What a guarded removal reads.** Entry kinds (file, folder, link) come from each folder's own listing, not from one
+read per path; on Linux a stat per entry stays, because a listing there cannot tell a pipe from a file. Every tracked
+or evidence file is read in full three times: for the receipt before the move-aside, which also proves the bytes are
+the commit's; for custody after the move, while the tree can still be put back; and just before its own unlink, on
+Windows with writers shut out. Between the last two, a file is read again only when its size or write time moved. A
+rewrite that restores both is caught by the read before the unlink, so it stops the delete part-way: the file stays in
+the recorded set-aside tree. Nothing is remembered from one attempt to the next. Git's clean form of CRLF files is
+asked for once, before the move. Build output is listed and never read.
 A refused system release whose command removed nothing reopens a
 new attempt on its next due tick (60 min doubling to 24 h, at most `MaxRefusedAttempts` = 5); a caller-filed
 release keeps the one-command rule. Repository or workspace contention marks the task checked even on

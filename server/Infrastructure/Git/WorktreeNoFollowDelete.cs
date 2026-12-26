@@ -113,7 +113,7 @@ internal static class WorktreeNoFollowDelete
             approval?.RejectUnapproved(relative, children.Select(c => Path.GetFileName(c)));
             foreach (var child in children)
             {
-                WorktreeNestedRepositories.ThrowIfRepository(path, protectedRoot);
+                WorktreeNestedRepositories.ThrowIfMarkerAppeared(path, protectedRoot);
                 var name = Path.GetFileName(child);
                 DeleteWindows(child, relative.Length == 0 ? name : relative + "/" + name, protectedRoot);
             }
@@ -206,6 +206,8 @@ internal static class WorktreeNoFollowDelete
     {
         /// <summary>One call that opens or stats a single path for its attributes.</summary>
         public int PathReads;
+        /// <summary>One listing of a directory that only looks for a repository marker.</summary>
+        public int MarkerListings;
         /// <summary>One file read to its end for a digest.</summary>
         public int FileHashes;
     }
@@ -314,6 +316,13 @@ internal static class WorktreeNoFollowDelete
             var stamp = TryStamp(path);
             return new ListedEntry(path, Child(Path.GetFileName(path.AsSpan())), stamp?.Kind, stamp?.Length ?? 0);
         });
+    }
+
+    /// <summary>The paths in a directory, for the repository-marker question of the delete.</summary>
+    internal static IEnumerable<string> Names(string directory)
+    {
+        if (Tally.Value is { } tally) Interlocked.Increment(ref tally.MarkerListings);
+        return Directory.EnumerateFileSystemEntries(directory);
     }
 
     internal static string KindOf(FileAttributes attributes) => (attributes & FileAttributes.ReparsePoint) != 0 ? "link"
@@ -802,7 +811,7 @@ internal static class WorktreeNoFollowDelete
         approval?.RejectUnapproved(relative, children.Select(c => Path.GetFileName(c)));
         foreach (var child in children)
         {
-            WorktreeNestedRepositories.ThrowIfRepository(path, protectedRoot);
+            WorktreeNestedRepositories.ThrowIfMarkerAppeared(path, protectedRoot);
             var name = Path.GetFileName(child);
             DeletePortable(child, relative.Length == 0 ? name : relative + "/" + name, protectedRoot);
         }
