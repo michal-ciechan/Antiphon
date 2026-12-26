@@ -244,6 +244,7 @@ public sealed class SlotResetHolderScanTests
     [Arguments("generation 0", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"TASK","leaseGeneration":0}""", false)]
     [Arguments("no task", """{"slotId":"ID","directoryGeneration":DIR,"leaseGeneration":1}""", false)]
     [Arguments("task null", """{"slotId":"ID","directoryGeneration":DIR,"taskId":null,"leaseGeneration":1}""", false)]
+    [Arguments("empty task", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"00000000-0000-0000-0000-000000000000","leaseGeneration":1}""", false)]
     [Arguments("other task, no generation", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"OTHER"}""", false)]
     [Arguments("other task", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"OTHER","leaseGeneration":1}""", true)]
     [Arguments("never leased", """{"slotId":"ID","directoryGeneration":DIR,"taskId":null,"leaseGeneration":0}""", true)]
