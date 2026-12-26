@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Specialized;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
@@ -30,6 +31,129 @@ namespace Antiphon.Tests.Scripts;
 public sealed class ReleasePublishTests
 {
     private const string StampTag = "v1.20260923.0";
+
+    [Test]
+    public void First_release_previews_the_same_bounded_newest_commits_it_sends()
+    {
+        using var fx = ReleaseGateFixture.Create(longLived: true);
+        var commits = Enumerable.Range(1, 21_000).Reverse().Select(i => $"{i:x7} change {i} \U0001F680").ToArray();
+        var history = string.Join('\n', commits);
+        var git = fx.Git;
+        var preflightLogs = 0;
+        fx.Git = (dir, args) =>
+        {
+            if (args[0] != "log") return git(dir, args);
+            args[^1].ShouldBe(fx.Head);
+            if (!File.Exists(fx.PublicationsPath) && fx.NoRemoteWrite()) preflightLogs++;
+            return new NightlyGitResult(0, history);
+        };
+        var preview = fx.Publish(o => o.WhatIf = true);
+        preview.Result.ExitCode.ShouldBe(0, preview.Result.Refusal);
+        File.Exists(fx.NotesPath).ShouldBeFalse();
+        File.Exists(fx.PublicationsPath).ShouldBeFalse();
+        var published = fx.Publish().Result;
+        published.Published.ShouldBeTrue(published.Refusal);
+        var notes = File.ReadAllText(fx.NotesPath);
+        var size = notes.EnumerateRunes().Count();
+        size.ShouldBeLessThanOrEqualTo(120_000);
+        preflightLogs.ShouldBe(2);
+        notes.ShouldContain("no earlier release");
+        notes.ShouldContain("ScriptHarnessLinuxOwnershipTests");
+        var lines = notes.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).SkipWhile(l => l != "Commits").Skip(1).ToArray();
+        var listed = lines.Length - 1;
+        listed.ShouldBeInRange(1, commits.Length - 1);
+        lines.Take(listed).SequenceEqual(commits.Take(listed).Select(c => "- " + c)).ShouldBeTrue();
+        lines.Last().ShouldContain($"and {commits.Length - listed} more commits");
+        lines.Last().ShouldContain(fx.Head);
+        preview.Lines.ShouldContain(l => l.Contains($"characters={size} listed={listed} omitted={commits.Length - listed}"));
+    }
+
+    [Test]
+    public void Exact_character_limit_fits_a_whole_non_bmp_commit_without_a_footer()
+    {
+        var manifest = new Hashtable { ["sha"] = ReleaseGateFixture.ShaA };
+        var baseline = ReleasePublish.NotesBody(manifest, "", ["a"]);
+        var last = new string('x', 120_000 - baseline.Length) + "\U0001F680";
+        var exact = ReleasePublish.NotesBody(manifest, "", [last]);
+        exact.EnumerateRunes().Count().ShouldBe(120_000);
+        exact.EndsWith(last + Environment.NewLine, StringComparison.Ordinal).ShouldBeTrue();
+        var over = ReleasePublish.NotesBody(manifest, "", [last + "x"]);
+        over.EnumerateRunes().Count().ShouldBeLessThan(120_000);
+        over.ShouldContain("and 1 more commit");
+    }
+
+    [Test]
+    public void Oversized_exclusions_refuse_preview_and_publish_before_reservation()
+    {
+        var policy = ReleaseGateFixture.PolicyBytes(p => p["profiles"]!["rc"]!["exclusions"]![0]!["reason"] = new string('x', 125_001));
+        using var fx = ReleaseGateFixture.Create(policy);
+        foreach (var preview in new[] { true, false })
+        {
+            var result = fx.Publish(o => o.WhatIf = preview).Result;
+            (result.ExitCode, result.Refusal).ShouldBe((3, "release-notes-too-long"));
+            File.Exists(fx.PublicationsPath).ShouldBeFalse();
+            File.Exists(fx.PublishJournalPath).ShouldBeFalse();
+            File.Exists(fx.NotesPath).ShouldBeFalse();
+            fx.NoRemoteWrite().ShouldBeTrue();
+        }
+    }
+
+    [Test]
+    public void Previous_published_sha_works_in_another_clone_and_missing_history_refuses()
+    {
+        using var fx = ReleaseGateFixture.Create();
+        var journals = ReleaseGateJournal.Production();
+        var day = new DateTime(2026, 9, 22, 0, 0, 0, DateTimeKind.Utc);
+        var prior = journals.Reserve(fx.PublicationsPath, "earlier", ReleaseGateFixture.ShaA, day, [], 1);
+        journals.MarkPublished(fx.PublicationsPath, "earlier", "R1", "https://example.invalid/R1");
+        journals.Reserve(fx.PublicationsPath, "pending", ReleaseGateFixture.ShaB, day, [], 1);
+        var before = File.ReadAllText(fx.PublicationsPath);
+        fx.Remote.Fail("log");
+        var failed = fx.Publish().Result;
+        (failed.ExitCode, failed.Refusal).ShouldBe((3, "release-notes-log-failed"));
+        File.ReadAllText(fx.PublicationsPath).ShouldBe(before);
+        fx.NoRemoteWrite().ShouldBeTrue();
+        fx.Remote.Clear("log");
+        var git = fx.Git;
+        fx.Git = (dir, args) =>
+        {
+            if (args[0] != "log") return git(dir, args);
+            args[^1].ShouldBe(ReleaseGateFixture.ShaA + ".." + fx.Head);
+            return new NightlyGitResult(0, new string('x', 125_001) + "\nolder");
+        };
+        var result = fx.Publish().Result;
+        result.Published.ShouldBeTrue(result.Refusal);
+        var notes = File.ReadAllText(fx.NotesPath);
+        notes.ShouldContain("Previous release: " + prior.Tag);
+        notes.ShouldContain("and 2 more commits");
+        notes.ShouldContain(prior.Tag + ".." + fx.Head);
+        notes.ShouldNotContain("older");
+    }
+
+    [Test]
+    public void Impact_retries_failed_draft_creation_without_another_tag_or_push()
+    {
+        using var history = new ImpactHistory();
+        using var w = new C2607ImpactReleaseTests.World(history);
+        w.StageGreen();
+        w.Hub.Fail("release-create");
+        var failed = w.Publish();
+        failed.Refusal.ShouldBe("impact-remote-release");
+        w.Remote.Read("refs/tags/" + failed.Tag).ShouldBe(w.Sha);
+        w.Hub.Releases.ShouldBeEmpty();
+        var firstNotes = w.Notes;
+        w.Hub.Clear("release-create");
+        var retry = w.Publish();
+        retry.Published.ShouldBeTrue(retry.Refusal);
+        retry.Resumed.ShouldBeTrue();
+        retry.Tag.ShouldBe(failed.Tag);
+        w.Notes.ShouldBe(firstNotes);
+        w.Remote.Trace.Count(l => l.StartsWith("GIT tag ")).ShouldBe(1);
+        w.Remote.Trace.Count(l => l.StartsWith("GIT push ")).ShouldBe(1);
+        ReleaseGateJournal.Rows(ReleaseGateJournal.Read(w.Reservations)).Count.ShouldBe(1);
+        w.Hub.Releases.Single().IsDraft.ShouldBeFalse();
+        w.Assets.Count.ShouldBe(2);
+    }
 
     [Test]
     public void C599_PublicationGate()
