@@ -86,9 +86,11 @@ public sealed class PostgresConnectionPolicyGuardTests
     private static bool MentionsProvider(string source) =>
         ProviderTokens.Any(token => source.Contains(token, StringComparison.Ordinal));
 
+    // An Include is written with either separator; off Windows a backslash would be part of a file name.
     private static bool RunsTheAnalyzers(string root, string project) =>
         XDocument.Load(project).Descendants("ProjectReference").Any(item =>
-            Relative(root, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(project)!, item.Attribute("Include")?.Value ?? ""))) == AnalyzerProject
+            Relative(root, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(project)!,
+                (item.Attribute("Include")?.Value ?? "").Replace('\\', '/')))) == AnalyzerProject
             && item.Attribute("OutputItemType")?.Value == "Analyzer"
             && !item.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null));
 

@@ -95,9 +95,11 @@ public sealed class HostedPumpCancellationGuardTests
 
     private static bool RunsTheAnalyzers(string root, string project)
     {
+        // An Include is written with either separator; off Windows a backslash would be part of a file name.
         var path = Path.Combine(root, project);
         return XDocument.Load(path).Descendants("ProjectReference").Any(item =>
-            Path.GetRelativePath(root, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, item.Attribute("Include")?.Value ?? "")))
+            Path.GetRelativePath(root, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!,
+                (item.Attribute("Include")?.Value ?? "").Replace('\\', '/'))))
                 .Replace('\\', '/') == AnalyzerProject
             && item.Attribute("OutputItemType")?.Value == "Analyzer"
             && !item.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null));
