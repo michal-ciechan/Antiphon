@@ -65,14 +65,17 @@ public sealed class C2140DesktopWorkspaceSlotRouteTests
         const string route = "/api/session-runners/desktop/workspace-slots/cold-reset";
 
         using (var all = await host.PostOperatorAsync(route, new { all = true, reason = "rc qualification", requester = "op" }, token))
-            all.StatusCode.ShouldBe(HttpStatusCode.OK);
+            all.StatusCode.ShouldBe(HttpStatusCode.BadRequest, "a cold reset names its slots");
+        direct.ColdResets.ShouldBeEmpty();
+        using (var both = await host.PostOperatorAsync(route, new { slots = new[] { "ws-01", "ws-02" }, reason = "stale output", requester = "op" }, token))
+            both.StatusCode.ShouldBe(HttpStatusCode.OK);
         var sent = direct.ColdResets.ShouldHaveSingleItem();
         sent.StoreId.ShouldBe(Store);
         sent.Request.All.ShouldBeFalse("the direct executor takes named targets only");
         sent.Request.Targets.ShouldBe([new("ws-01", 3, Prep1), new("ws-02", 2, Prep2)],
-            "only a resettable slot that held a lease, at its ledger generation and preparation");
+            "each named slot at its ledger generation and preparation");
         sent.Request.Slots.ShouldBe(["ws-01", "ws-02"]);
-        (sent.Request.Requester, sent.Request.Reason).ShouldBe(("op", "rc qualification"));
+        (sent.Request.Requester, sent.Request.Reason).ShouldBe(("op", "stale output"));
         direct.OperatorTokens.ShouldHaveSingleItem().ShouldBe(token, "the operator token is forwarded for the runner's own check");
 
         using (var named = await host.PostOperatorAsync(route, new { slots = new[] { "ws-02" }, reason = "one", requester = "op" }, token))

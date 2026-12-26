@@ -42,7 +42,7 @@ namespace Antiphon.Scripts
             Antiphon.Nightly.RunnerDrain.Run(RunnerDrainOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, OperatorTokenFile()),
                 NightlyHost.Production(Console.Out, Console.Error), new FileSystem(), NightlyReport.HttpTransport(timeout: Antiphon.Nightly.RunnerDrain.Deadline));
 
-        // CARD-0824 S1, CARD-1960: exit 0 every runner answered (release: removed); 1 a call failed (release: refused or
+        // CARD-0824 S1, CARD-1960: exit 0 the runner answered (release: removed); 1 a call failed (release: refused or
         // removal_failed); 2 usage or an unreadable token file.
         internal static int RunWorkspaceSlots(string[] args) =>
             Antiphon.Nightly.WorkspaceSlots.Run(WorkspaceSlotsOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, OperatorTokenFile(),

@@ -1,15 +1,12 @@
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.SessionRunner.Tests.C0824SlotScratch;
 
 namespace Antiphon.SessionRunner.Tests;
 
-/// <summary>CARD-0824 S1 CP-9. Cold resets only when asked or scheduled, and never on a leased slot.</summary>
+/// <summary>CARD-0824 S1 CP-9. Cold resets only for a named slot or a cold lease, and never on a leased slot.</summary>
 // CARD-1722: n=5 Linux per-case p95 <= 2.063s; max(60s Git floor, 2*p95).
 // Full measured table: 2026-11-06-ab37b2cf-git-timeout-budgets plan; Windows rc collection pending.
 [Category("Integration")]
@@ -19,19 +16,19 @@ public sealed class C0824WorkspaceSlotColdResetTests
 {
     private static readonly string[] Native = ["src/P/bin/Debug/a.dll", "src/P/obj/project.assets.json", "node_modules/x/i", "client/dist/i.js"];
 
-    private static void PlantNative(string slot)
+    internal static void PlantNative(string slot)
     {
         foreach (var path in Native)
             Plant(slot, path, "native", OldMtime);
     }
 
-    private static void NativeAbsent(string slot)
+    internal static void NativeAbsent(string slot)
     {
         foreach (var path in new[] { "src/P/bin", "src/P/obj", "node_modules", "client/dist" })
             Path.Exists(Path.Combine(slot, path)).ShouldBeFalse(path + " absent");
     }
 
-    private static void NativePresent(string slot)
+    internal static void NativePresent(string slot)
     {
         foreach (var path in Native)
             File.Exists(Path.Combine(slot, path)).ShouldBeTrue(path + " present");
@@ -132,27 +129,16 @@ public sealed class C0824WorkspaceSlotColdResetTests
     }
 
     [Test]
-    [Arguments("operator")]
-    [Arguments("schedule")]
-    public async Task C0824_ColdRequestOnLeasedSlotPendsUntilRelease(string source, CancellationToken ct)
+    public async Task C0824_ColdRequestOnLeasedSlotPendsUntilRelease(CancellationToken ct)
     {
         // V-29. A cold reset on a leased slot only pends; it runs inside the release, before Free.
         using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
-        await pool.MaintainAsync(ct);
+        var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         PlantNative(a.Path);
         var before = Tree(a.Path);
-        if (source == "operator")
-        {
-            var response = await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), null, true, "rc", "rc qualification"), ct);
-            response.Slots.ShouldHaveSingleItem().Outcome.ShouldBe("pending");
-        }
-        else
-        {
-            scratch.Clock.Advance(TimeSpan.FromDays(6));
-            await pool.MaintainAsync(ct);
-        }
+        var response = await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), [a.SlotId], false, "op", "stale output"), ct);
+        response.Slots.ShouldHaveSingleItem().Outcome.ShouldBe("pending");
 
         Tree(a.Path).ShouldBe(before, "the lessee bin/ present");
         pool.Ledger().Slot("ws-01")!.ColdResetPending.ShouldNotBeNull();
@@ -167,89 +153,6 @@ public sealed class C0824WorkspaceSlotColdResetTests
         var slot = pool.Ledger().Slot("ws-01")!;
         slot.ColdResetPending.ShouldBeNull();
         slot.LastResetKind.ShouldBe("cold");
-    }
-
-    [Test]
-    public async Task C2126_Bound_slot_schedule_requires_execution_opt_in(CancellationToken ct)
-    {
-        foreach (var execute in new[] { false, true })
-        {
-            var values = new Dictionary<string, string?> { ["PhoneHome:WorkspaceSlots:Enabled"] = "true" };
-            if (execute)
-                values["PhoneHome:WorkspaceSlots:ScheduledExecute"] = "true";
-            var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
-            using var services = new ServiceCollection().Configure<PhoneHomeSettings>(configuration.GetSection("PhoneHome"))
-                .BuildServiceProvider();
-            var options = services.GetRequiredService<IOptions<PhoneHomeSettings>>().Value.WorkspaceSlots;
-            options.Enabled.ShouldBeTrue();
-
-            using var scratch = Create();
-            var pool = scratch.Pool(options);
-            await pool.MaintainAsync(ct);
-            var eligible = await pool.LeaseAsync(scratch.RequestA(), ct);
-            var stillLeased = await pool.LeaseAsync(scratch.RequestB(), ct);
-            PlantNative(eligible.Path);
-            PlantNative(stillLeased.Path);
-            scratch.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 8, 2, 0, 1, TimeSpan.Zero));
-            await pool.MaintainAsync(ct);
-            await Release(pool, eligible, TaskA);
-
-            if (execute)
-                NativeAbsent(eligible.Path);
-            else
-                NativePresent(eligible.Path);
-            NativePresent(stillLeased.Path);
-        }
-    }
-
-    [Test]
-    public async Task C0824_WeeklyBoundaryMarksOnce(CancellationToken ct)
-    {
-        // V-30a. Crossing Sunday 02:00 UTC marks every slot pending exactly once over three ticks.
-        using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
-        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
-        await Release(pool, a, TaskA);
-        await pool.LeaseAsync(scratch.RequestB(), ct);
-        await pool.LeaseAsync(scratch.RequestC(), ct);
-        await pool.MaintainAsync(ct);
-        pool.Ledger().ScheduledMarks.ShouldBe(0);
-        scratch.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 8, 2, 0, 1, TimeSpan.Zero));
-        for (var i = 0; i < 3; i++)
-            await pool.MaintainAsync(ct);
-        var ledger = pool.Ledger();
-        ledger.ScheduledMarks.ShouldBe(1, "mark count 1");
-        ledger.Slots.ShouldAllBe(slot => slot.ColdResetPending != null);
-    }
-
-    [Test]
-    public async Task C0824_ScheduleOffMarksNone(CancellationToken ct)
-    {
-        // V-30b.
-        using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => { settings.ColdResetSchedule = "Off"; settings.ScheduledExecute = true; }));
-        await pool.LeaseAsync(scratch.RequestA(), ct);
-        await pool.MaintainAsync(ct);
-        scratch.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 8, 2, 0, 1, TimeSpan.Zero));
-        await pool.MaintainAsync(ct);
-        pool.Ledger().ScheduledMarks.ShouldBe(0, "mark count 0");
-        pool.Ledger().Slots.ShouldAllBe(slot => slot.ColdResetPending == null);
-    }
-
-    [Test]
-    public async Task C0824_MissedBoundaryRunsOnceAtStart(CancellationToken ct)
-    {
-        // V-30c. A runner down across the boundary marks once at its next start, then not again.
-        using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
-        await pool.LeaseAsync(scratch.RequestA(), ct);
-        await pool.MaintainAsync(ct);
-        scratch.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 9, 9, 0, 0, TimeSpan.Zero));
-        var restarted = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
-        await restarted.StartAsync(ct);
-        restarted.Ledger().ScheduledMarks.ShouldBe(1, "mark count 1");
-        await restarted.MaintainAsync(ct);
-        restarted.Ledger().ScheduledMarks.ShouldBe(1);
     }
 
     [Test]
@@ -333,11 +236,7 @@ public sealed class C0824WorkspaceSlotColdResetTests
             new WorkspaceSlotFenceFile(lockPath).Held().ShouldBeTrue();
 
             using var scratch = Create();
-            var pool = scratch.Pool(Settings(settings =>
-            {
-                settings.RcFencePath = lockPath;
-                settings.ScheduledExecute = true;
-            }));
+            var pool = scratch.Pool(Settings(settings => settings.RcFencePath = lockPath));
             var a = await pool.LeaseAsync(scratch.RequestA(), ct);
             PlantNative(a.Path);
             await Release(pool, a, TaskA);
@@ -353,11 +252,7 @@ public sealed class C0824WorkspaceSlotColdResetTests
             pending.ColdResetPending.ShouldNotBeNull();
 
             await pool.MaintainAsync(ct);
-            pool.Ledger().ScheduledMarks.ShouldBe(0);
-            scratch.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 8, 2, 0, 1, TimeSpan.Zero));
-            await pool.MaintainAsync(ct);
             NativePresent(a.Path);
-            pool.Ledger().ScheduledMarks.ShouldBe(1);
             pool.Ledger().Slot("ws-01")!.ColdResetPending.ShouldNotBeNull();
 
             var b = await pool.LeaseAsync(scratch.RequestB(cold: true), ct);

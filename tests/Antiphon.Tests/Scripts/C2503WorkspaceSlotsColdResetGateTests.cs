@@ -7,7 +7,7 @@ namespace Antiphon.Tests.Scripts;
 /// <summary>
 /// CARD-2503 V-1..V-4. The workspace-slots cold-reset verb (Antiphon.Nightly.WorkspaceSlots) exits 1 when a slot outcome is
 /// <c>quarantined</c> or the observed pool is degraded, and prints one <c>runner=&lt;id&gt; quarantined=&lt;n&gt; open=&lt;open&gt;/&lt;limit&gt;</c>
-/// line per answering runner from a <c>GET /api/session-runners</c> made after the resets. An unavailable observation prints
+/// line for the runner from a <c>GET /api/session-runners</c> made after the reset. An unavailable observation prints
 /// <c>open=unknown</c> and never changes the exit. Runs in process on the recording transport: no listener, clock or process.
 /// The gate only reports: the exact call lists hold the verb to the cold-reset route and the catalogue (custody, R-2).
 /// </summary>
@@ -21,7 +21,7 @@ public sealed class C2503WorkspaceSlotsColdResetGateTests
     public async Task C2503_quarantined_outcome_exits_1_and_prints_the_summary()
     {
         // V-1, G-1, G-2, G-6, G-8.
-        var run = Run(["cold-reset", "--runner", "server2", "--reason", "rc qualification"],
+        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01,ws-02", "--reason", "stale output"],
             """{"requestId":"r-1","slots":[{"slotId":"ws-01","outcome":"cold_reset"},{"slotId":"ws-02","outcome":"quarantined"}]}""",
             _ => new(200, """[{"runnerId":"server2","features":["workspaceSlotV1"],"workspaceSlotPool":{"openQuarantines":3,"maxQuarantinedDirectories":4,"degraded":false}}]"""));
 
@@ -38,14 +38,12 @@ public sealed class C2503WorkspaceSlotsColdResetGateTests
     }
 
     [Test]
-    public async Task C2503_clean_all_runners_reset_exits_0_with_the_post_reset_open_count()
+    public async Task C2503_clean_reset_exits_0_with_the_post_reset_open_count()
     {
-        // V-2, G-4: the target-selection GET has no pool; only the GET after the POST does.
-        var run = Run(["cold-reset", "--all-runners", "--reason", "rc qualification"],
+        // V-2, G-4: the open count is read once, after the reset.
+        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01,ws-02", "--reason", "stale output"],
             """{"requestId":"r-2","slots":[{"slotId":"ws-01","outcome":"cold_reset"},{"slotId":"ws-02","outcome":"pending"}]}""",
-            getIndex => new(200, getIndex == 0
-                ? """[{"runnerId":"server2","features":["workspaceSlotV1"]}]"""
-                : """[{"runnerId":"server2","features":["workspaceSlotV1"],"workspaceSlotPool":{"openQuarantines":2,"maxQuarantinedDirectories":4,"degraded":false}}]"""));
+            _ => new(200, """[{"runnerId":"server2","features":["workspaceSlotV1"],"workspaceSlotPool":{"openQuarantines":2,"maxQuarantinedDirectories":4,"degraded":false}}]"""));
 
         run.Exit.ShouldBe(0, run.Out + run.Err);
         run.Out.ShouldBe("""
@@ -55,7 +53,7 @@ public sealed class C2503WorkspaceSlotsColdResetGateTests
             runner=server2 quarantined=0 open=2/4
 
             """.Replace("\r\n", "\n"));
-        run.Calls.ShouldBe([Catalogue, ColdReset, Catalogue]);
+        run.Calls.ShouldBe([ColdReset, Catalogue]);
         await Task.CompletedTask;
     }
 
@@ -63,7 +61,7 @@ public sealed class C2503WorkspaceSlotsColdResetGateTests
     public async Task C2503_degraded_pool_exits_1_without_a_quarantine()
     {
         // V-3, G-3.
-        var run = Run(["cold-reset", "--runner", "server2", "--reason", "rc qualification"],
+        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01,ws-02", "--reason", "stale output"],
             """{"requestId":"r-3","slots":[{"slotId":"ws-01","outcome":"cold_reset"}]}""",
             _ => new(200, """[{"runnerId":"server2","features":["workspaceSlotV1"],"workspaceSlotPool":{"openQuarantines":5,"maxQuarantinedDirectories":4,"degraded":true}}]"""));
 
@@ -80,7 +78,7 @@ public sealed class C2503WorkspaceSlotsColdResetGateTests
     public async Task C2503_unavailable_pool_prints_unknown_and_keeps_the_exit(string shape)
     {
         // V-4, G-5: an old server or runner omits the pool, or the GET fails; the exit stays 0.
-        var run = Run(["cold-reset", "--runner", "server2", "--reason", "rc qualification"],
+        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01,ws-02", "--reason", "stale output"],
             """{"requestId":"r-4","slots":[{"slotId":"ws-01","outcome":"cold_reset"}]}""",
             _ => shape switch
             {
@@ -100,7 +98,7 @@ public sealed class C2503WorkspaceSlotsColdResetGateTests
         await Task.CompletedTask;
     }
 
-    // Runs the verb in process. POSTs answer postBody; each GET answers get(<GETs seen before it>).
+    // Runs the verb in process. The POST answers postBody; the GET answers get.
     private static (int Exit, string Out, string Err, string[] Calls) Run(string[] args, string postBody, Func<int, NightlyReportHttpResponse> get)
     {
         using var token = new TokenFile();
