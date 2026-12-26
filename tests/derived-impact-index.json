@@ -14689,14 +14689,16 @@
     },
     {
       "path": "server/Infrastructure/Data/AgentSessionStore.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "WorktreeRetirementRaceTests",
         "Card2687HotfixCheckTests"
       ],
       "owedClasses": [
-        "Card2687HotfixCheckTests"
+        "Card2687HotfixCheckTests",
+        "WorktreeRetirementRaceTests"
       ]
     },
     {
@@ -45241,6 +45243,7 @@
         "CardReviewServiceIntegrationTests",
         "CardVerificationPolicyTests",
         "CardWorkTransitionServiceTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "GrokDelegateEndToEndTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -50122,6 +50125,7 @@
         "CardReviewServiceIntegrationTests",
         "CardVerificationPolicyTests",
         "CardWorkTransitionServiceTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "GrokDelegateEndToEndTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -50133,8 +50137,7 @@
         "RunnerClaudeFinalLaunchArgvTests",
         "ScheduleCardActionTests",
         "SessionHealthTests",
-        "SessionTerminationSourcePersistenceTests",
-        "WorktreeRetirementRaceTests"
+        "SessionTerminationSourcePersistenceTests"
       ]
     },
     {
@@ -54815,6 +54818,7 @@
         "CardReviewServiceIntegrationTests",
         "CardVerificationPolicyTests",
         "CardWorkTransitionServiceTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "GrokDelegateEndToEndTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
