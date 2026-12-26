@@ -182,7 +182,8 @@ internal static class ReleaseSelectionFixtures
     /// its candidate's artifacts under releaseRoot/archive/&lt;name&gt;. Returns the receipt's path.
     /// </summary>
     public static string WriteReceipt(string repositoryRoot, string releaseRoot, string sha, string name, string directory = "baselines",
-        string repository = "fixture/repository", string candidateRef = "rc/2026-11-08")
+        string repository = "fixture/repository", string candidateRef = "rc/2026-11-08",
+        (string Method, string Reason, bool Mixed)? skip = null)
     {
         var candidateRoot = "archive/" + name;
         var root = Path.Combine(releaseRoot, "archive", name);
@@ -198,7 +199,16 @@ internal static class ReleaseSelectionFixtures
             ("policyRawSha256", ReleaseAuthority.Sha256(blob.Bytes))));
         var discovery = new OrderedDictionary();
         foreach (var suite in policy.RequiredSuites)
-            if (suite != "client" && suite != "scripts") discovery[suite] = new object[] { Map(("uid", suite + "-one"), ("class", "Fixture"), ("method", "One")) };
+        {
+            if (suite is "client" or "scripts") continue;
+            var one = Map(("uid", suite + "-one"), ("class", "Fixture"), ("method", "One"));
+            if (suite == "antiphon" && skip is { } item)
+            {
+                var node = Map(("uid", "antiphon-skip"), ("class", "Fixture"), ("method", item.Method));
+                discovery[suite] = item.Mixed ? new object[] { one, node } : new object[] { node };
+            }
+            else discovery[suite] = new object[] { one };
+        }
         var plan = ReleaseAuthority.Plan(root, discovery, Map(("client", new[] { "client-tests" }), ("scripts", new[] { "script-tests" })));
         var chunks = new List<object>();
         foreach (IDictionary suite in (IEnumerable)plan["suites"]!)
@@ -208,8 +218,30 @@ internal static class ReleaseSelectionFixtures
             {
                 var id = (string)chunk["id"]!;
                 var trx = Path.Combine(root, "evidence", id + ".trx");
-                NightlyFixture.WriteTrx(trx, [new NightlyTrxRow(((string[])chunk["uids"]!)[0], "Fixture", "One")]);
-                chunks.Add(Map(("suite", suite["id"]), ("chunk", id), ("exitCode", 0), ("trx", "evidence/" + id + ".trx"), ("trxSha256", NightlyPaths.FileSha256(trx))));
+                var row = Map(("suite", suite["id"]), ("chunk", id), ("exitCode", 0), ("trx", "evidence/" + id + ".trx"));
+                if (Equals(suite["id"], "antiphon") && skip is { } test)
+                {
+                    var passed = test.Mixed ? 1 : 0;
+                    Directory.CreateDirectory(Path.GetDirectoryName(trx)!);
+                    File.WriteAllText(trx, $"""
+                        <TestRun><ResultSummary outcome="{(test.Mixed ? "Completed" : "Failed")}">
+                          <Counters total="{passed + 1}" executed="{passed}" passed="{passed}" failed="0" notExecuted="1"/>
+                        </ResultSummary><TestDefinitions>
+                          {(test.Mixed ? "<UnitTest id='antiphon-one'><TestMethod className='Fixture' name='One'/></UnitTest>" : "")}
+                          <UnitTest id="antiphon-skip"><TestMethod className="Fixture" name="{test.Method}"/></UnitTest>
+                        </TestDefinitions><Results>
+                          {(test.Mixed ? "<UnitTestResult testId='antiphon-one' outcome='Passed'/>" : "")}
+                          <UnitTestResult testId="antiphon-skip" outcome="NotExecuted"><Output><DebugTrace>Skipped: {test.Reason}</DebugTrace></Output></UnitTestResult>
+                        </Results></TestRun>
+                        """);
+                    row["exitCode"] = test.Mixed ? 0 : 8;
+                    row["executed"] = row["passed"] = passed;
+                    row["failed"] = 0;
+                    row["skipped"] = 1;
+                }
+                else NightlyFixture.WriteTrx(trx, [new NightlyTrxRow(((string[])chunk["uids"]!)[0], "Fixture", "One")]);
+                row["trxSha256"] = NightlyPaths.FileSha256(trx);
+                chunks.Add(row);
             }
         }
         var authorityDigest = NightlyPaths.FileSha256(authorityPath);
