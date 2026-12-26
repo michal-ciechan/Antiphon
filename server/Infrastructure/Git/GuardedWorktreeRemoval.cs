@@ -172,9 +172,10 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 if (EvidenceProblem(source.WorktreePath, retainedFiles) is { } evidenceProblem) return Finish(evidenceProblem);
                 // CARD-1714: the no-follow delete cannot open an entry past the platform limit, so a deeper tree would
                 // be set aside, unregistered and then stuck half deleted on every retry. Refuse while nothing has
-                // moved, measuring each entry under its set-aside name (longer than its own).
-                if (PathLimit.FirstTooLong(source.WorktreePath, aside) is { } tooLong)
-                    return Finish("worktree_path_too_long", WorktreeCleanupPresentation.Clip("path: " + tooLong, 400));
+                // moved, measuring each entry under its set-aside name (longer than its own). A name Win32 cannot open, which
+                // the listings below show like any other, would be stuck the same way.
+                if (PathLimit.FirstUnopenable(source.WorktreePath, aside) is { } unopenable)
+                    return Finish(unopenable.Reason, WorktreeCleanupPresentation.Clip("path: " + unopenable.Path, 400));
                 if (consumeSlot is not null && !await consumeSlot(ct)) return Finish("cleanup_command_slot_spent");
                 // The final status/identity read can race a task-coordinate or receipt revision.
                 // Revalidate durable authority immediately before deletion without reusing a tracked row.

@@ -1382,6 +1382,37 @@ public sealed class LandingRemovalPolicyControlTests
         f.HashObjectCalls.ShouldBe(1, "120 short names fit one command line");
     }
 
+    // Git Bash's `2>nul` makes a file only the extended-length path can name. The listing calls it a file like any other,
+    // so without this refusal the tree would be moved and unregistered, and its delete would fail on every later pass.
+    [Test]
+    [Arguments("nul")]
+    [Arguments("foo.")]
+    [Arguments("sub /a.txt")]
+    public async Task A_name_the_delete_cannot_open_is_refused_before_the_move(string name)
+    {
+        using var f = new RemovalFixture { PathLimit = new WorktreePathLimit(4096) };
+        f.AddTree(trackedDirectories: 1, filesPerDirectory: 1, outputDirectories: 1, outputPerDirectory: 1, trackedBytes: 1);
+        var bin = Path.Combine(f.Source, "src", "d0", "bin") + Path.DirectorySeparatorChar;
+        var path = (OperatingSystem.IsWindows() ? @"\\?\" : "") + bin + name.Replace('/', Path.DirectorySeparatorChar);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "");
+        f.IgnoredPaths.Add("src/d0/bin/" + name);
+
+        var refused = await f.RemoveAsync(gate: true);
+
+        refused.Residue.ShouldBe("worktree_path_unsupported_name");
+        refused.Detail.ShouldBe("path: " + bin + name.Split('/')[0]);
+        refused.DirectoryGone.ShouldBeFalse();
+        refused.Unregistered.ShouldBeFalse();
+        f.Mutations.ShouldBeEmpty();
+        f.SetAsideRecords().ShouldBeEmpty();
+
+        File.Delete(path);
+        if (name.Contains('/')) Directory.Delete(Path.GetDirectoryName(path)!);
+        f.IgnoredPaths.RemoveAt(f.IgnoredPaths.Count - 1);
+        await TalliedRemovalAsync(f);
+    }
+
     // A refusal leaves nothing behind that a later attempt could mistake for its own reading.
     [Test]
     [Arguments("nested")]
@@ -1676,9 +1707,10 @@ public sealed class LandingRemovalPolicyControlTests
                 new(Operation.TaskId, Root, Source, Operation.SourceFullRef, Operation.TargetFullRef), Root,
                 Operation.GitDirectory, Sha, Sha, Operation.Id, new Lease(Root));
         }
+        public WorktreePathLimit PathLimit { get; init; } = WorktreePathLimit.System;
         public Task<WorktreeRemoval> RemoveAsync(bool gate = false) => (gate
             ? new GuardedWorktreeRemoval(this, this, this, null, new WorktreeIgnoredContentGate(
-                new WorktreeIgnoredContentClassifier(Options.Create(new WorktreeCleanupSettings())), Retention, this)) { Renames = Renames }
+                new WorktreeIgnoredContentClassifier(Options.Create(new WorktreeCleanupSettings())), Retention, this)) { Renames = Renames, PathLimit = PathLimit }
             : new GuardedWorktreeRemoval(this, this, this) { Renames = Renames }).RemoveAsync(Request, default);
         internal Task<WorktreeDirectoryPass> RemoveDirectoryAsync() => new GuardedWorktreeRemoval(this, this, this)
             { Renames = Renames }.RemoveDirectoryAsync(Request, null, TimeProvider.System, default);

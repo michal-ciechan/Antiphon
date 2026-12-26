@@ -116,6 +116,52 @@ public sealed class WorktreeTreeListingTests
         Should.NotThrow(() => WorktreeNestedRepositories.ThrowIfMarkerAppeared(directory, null));
     }
 
+    [Test]
+    [Arguments("nul", true)]
+    [Arguments("NUL", true)]
+    [Arguments("con", true)]
+    [Arguments("aux", true)]
+    [Arguments("prn", true)]
+    [Arguments("com1", true)]
+    [Arguments("LPT9", true)]
+    [Arguments("com\u00B2", true)]
+    [Arguments("CONOUT$", true)]
+    [Arguments("nul.txt", true)]
+    [Arguments("aux.tar.gz", true)]
+    [Arguments("nul .txt", true)]
+    [Arguments("foo.", true)]
+    [Arguments("foo ", true)]
+    [Arguments("a:b", true)]
+    [Arguments("a\tb", true)]
+    [Arguments("null", false)]
+    [Arguments("console", false)]
+    [Arguments("com0", true)]
+    [Arguments("com10", false)]
+    [Arguments("com", false)]
+    [Arguments("a.nul", false)]
+    [Arguments(".nul", false)]
+    [Arguments(" nul", false)]
+    [Arguments(".git", false)]
+    [Arguments("Antiphon.Server.dll", false)]
+    [Arguments("foo~1.txt", false)]
+    public void Names_a_plain_Win32_path_cannot_open(string name, bool unsupported) =>
+        WorktreePathLimit.IsUnsupportedName(name).ShouldBe(unsupported);
+
+    // The rules for device names changed between Windows versions; what this one really opens must never be wider.
+    [Test]
+    public void This_Windows_opens_every_name_the_check_lets_through()
+    {
+        if (!OperatingSystem.IsWindows()) Skip.Test("Asks Windows how it resolves a name.");
+        foreach (var stem in new[] { "nul", "con", "aux", "prn", "com0", "com1", "com\u00B9", "lpt0", "lpt9", "conin$", "conout$", "clock$", "foo" })
+            foreach (var name in new[] { stem, stem + ".txt", stem + " .txt", stem + ".", stem + " ", "a." + stem, stem + "x" })
+            {
+                var path = @"C:\work\obj\" + name;
+                var opened = Path.GetFullPath(path) == path;
+                Console.WriteLine($"'{name}': opened={opened}; refused={WorktreePathLimit.IsUnsupportedName(name)}");
+                if (!opened) WorktreePathLimit.IsUnsupportedName(name).ShouldBeTrue(name);
+            }
+    }
+
     private static List<WorktreeNoFollowDelete.ListedEntry> Walk(string root, bool listing)
     {
         WorktreeNoFollowDelete.KindsFromListing.Value = listing;
