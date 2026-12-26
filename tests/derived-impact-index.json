@@ -3839,23 +3839,25 @@
     },
     {
       "path": "server/Application/Interfaces/IRepositoryMutationLease.cs",
-      "classes": 39,
+      "classes": 40,
       "reason": "cap",
-      "owed": 14,
+      "owed": 15,
       "first": [
+        "AgentTaskDeadSessionReconciliationTests",
+        "CompletedCardWorktreeRemovalTests",
         "DelegationWorktreeTests",
         "LandVerificationWindowNativeTests",
         "RemoteWorkspacePreparerTests",
-        "RunnerSettlementSyncTests",
         "SettledWorktreeRemovalTests",
         "AgentTaskLandBoundaryControlledTests",
-        "AgentTaskLandRemovalMatrixTests",
-        "AgentTaskReplyIntegrationTests"
+        "AgentTaskLandRemovalMatrixTests"
       ],
       "owedClasses": [
+        "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskLandBoundaryControlledTests",
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskReplyIntegrationTests",
+        "CompletedCardWorktreeRemovalTests",
         "DelegationWorktreeTests",
         "DesktopLaunchMemoryAdmissionTests",
         "LandRefRetentionTests",
@@ -3865,7 +3867,6 @@
         "RepairSourceDispatchTests",
         "RepairSourceSettlementTests",
         "ReviewEvidenceRebindingTests",
-        "RunnerSettlementSyncTests",
         "SettledWorktreeRemovalTests"
       ]
     },
@@ -21932,9 +21933,9 @@
     },
     {
       "path": "src/Antiphon.GitApi/LandingGitResult.cs",
-      "classes": 85,
+      "classes": 86,
       "reason": "cap",
-      "owed": 60,
+      "owed": 61,
       "first": [
         "PostLandMutationCleanupTests",
         "RepairSourceDispatchTests",
@@ -21990,6 +21991,7 @@
         "RepairSourceDispatchTests",
         "RepairSourceSettlementTests",
         "RepositoryMutationLeaseTests",
+        "RetirementLeaseTests",
         "ReviewEvidenceRecoveryTests",
         "ReviewEvidenceResettlementTests",
         "RunnerCompletionProgressTests",
@@ -31623,6 +31625,7 @@
       "classes": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskLandDispatchYieldTests",
+        "C0824DesktopLegacyReleaseSwitchTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchHoldVisibilityTests",
         "DispatcherSiblingInspectionSchedulingTests",
@@ -34343,16 +34346,15 @@
     {
       "path": "server/Application/Interfaces/IRepositoryMutationLease.cs",
       "classes": [
-        "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskLandBoundaryTests",
         "AgentTaskLandDispatchYieldTests",
         "AgentTaskLandHeldNotificationTests",
+        "C0824DesktopLegacyReleaseSwitchTests",
         "C0824PublishedBranchDeletionTests",
         "C0824WindowsSlotCheckoutTests",
-        "CompletedCardWorktreeRemovalTests",
         "DispatchBaseNotificationTests",
         "DispatchHoldVisibilityTests",
         "LandRequestWriteDiagnosticTests",
@@ -34365,6 +34367,7 @@
         "RepositoryLeaseWaitersTests",
         "RepositoryMutationLeaseOwnerTests",
         "RetirementLeaseTests",
+        "RunnerSettlementSyncTests",
         "RunnerSyncLeaseFairnessTests",
         "StartRefAvailabilityTests",
         "TerminalTaskResidueTests"
@@ -69559,6 +69562,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ControlledTaskProgressGit.cs",
       "classes": [
+        "RetirementLeaseTests",
         "TaskProgressGitTests"
       ]
     },
