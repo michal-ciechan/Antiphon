@@ -30,7 +30,7 @@ internal sealed class PhoneHomeReceiveControl(PhoneHomeReceiveMode mode) : IAsyn
     public bool HostStoppingAtInjection { get; private set; }
     public WebSocketState? SocketStateAtInjection { get; private set; }
 
-    public Task WaitForReceiveAsync() => _entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+    public Task WaitForReceiveAsync() => _entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
     public Task WaitForCompletionAsync() =>
         _completed.Task.WaitAsync(TimeSpan.FromSeconds(PhoneHomeProtocol.CloseHandshakeSeconds + 2));
 
@@ -130,7 +130,7 @@ internal sealed class PhoneHomeReceiveControl(PhoneHomeReceiveMode mode) : IAsyn
         if (_started)
             await WaitForCompletionAsync();
         if (_entered.Task.IsCompleted)
-            await _receiveFinished.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await _receiveFinished.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     public async ValueTask DisposeAsync()

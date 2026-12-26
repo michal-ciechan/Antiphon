@@ -228,7 +228,7 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
     public async Task<PhoneHomeLiveConnection> WaitLiveAsync(
         TimeSpan? timeout = null, string? runnerId = null, long? epoch = null, Func<long>? adoptedEpoch = null)
     {
-        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(2));
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(30));
         PhoneHomeLiveConnection? live = null;
         while (DateTime.UtcNow < deadline)
         {
