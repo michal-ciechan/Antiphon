@@ -452,7 +452,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         string connection,
         FakeAgentProtocolAdapter adapter,
         RecoveryRunner runner,
-        IInterceptor? interceptor)
+        IInterceptor? interceptor, DispatchBriefRecoveryAdmission? admission = null)
     {
         var harness = await BridgeQueueHarness.CreateAsync(new BridgeQueueHarness.HarnessOptions
         {
@@ -464,6 +464,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             {
                 services.AddSingleton<IAgentProtocolAdapterFactory>(new RecoveryAdapterFactory(adapter));
                 services.AddSingleton<ISessionRunnerClient>(runner);
+                if (admission is not null) services.AddSingleton(admission);
             },
         });
         await adapter.EnableClaudeDialogObservationAsync(connection, runner.SessionId);
@@ -484,12 +485,13 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 .ResumeInterruptedLaunchAsync(seeded.SessionId, seeded.AgentId, ct);
         }
 
-        public async Task DiscoverAsync(CurrentBrief seeded)
+        public async Task DiscoverAsync(CurrentBrief seeded, TimeProvider? clock = null)
         {
             var queue = Harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
             await using var db = Read();
             var service = SessionReconciliationServiceTests.BuildService(
-                db, Harness.Provider.GetRequiredService<ISessionRunnerClient>(), Harness.EventBus, ownership: queue);
+                db, Harness.Provider.GetRequiredService<ISessionRunnerClient>(), Harness.EventBus, ownership: queue, time: clock,
+                admission: Harness.Provider.GetService<DispatchBriefRecoveryAdmission>());
             await service.ScanAsync(CancellationToken.None);
             await WaitForLaunchIdleAsync(queue);
         }
@@ -509,6 +511,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public string ListedStatus { get; set; } = "Running";
         public string? Pending { get; set; }
         public bool ThrowOnGet { get; set; }
+        public bool TranscriptReady { get; set; } = true;
         public int Starts { get; private set; }
         public int Kills { get; private set; }
 
@@ -539,7 +542,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(new SessionRunnerSnapshotDto(id, "", "", 0, DateTime.UtcNow));
         public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid id, CancellationToken ct) =>
-            Task.FromResult(new SessionRunnerTranscriptDto(id, [], 0));
+            Task.FromResult(new SessionRunnerTranscriptDto(id, [], 0, AcceptedStartedAt: AcceptedStartedAt,
+                Readiness: TranscriptReady ? new("Ready", "recovery", 0, 0) : null));
         public Task SendInputAsync(Guid id, string input, CancellationToken ct) => Task.CompletedTask;
         public Task ClearLiveBufferAsync(Guid id, CancellationToken ct) => Task.CompletedTask;
         public Task ResizeAsync(Guid id, int cols, int rows, CancellationToken ct) => Task.CompletedTask;

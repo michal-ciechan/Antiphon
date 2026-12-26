@@ -574,7 +574,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         string? projectsRoot = null,
         ISessionRunnerDirectory? directory = null,
         bool transcriptState = false,
-        DispatchBriefRecoveryAdmission? admission = null)
+        DispatchBriefRecoveryAdmission? admission = null, Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -640,6 +640,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             services.AddSingleton(admission);
         services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
+        configure?.Invoke(services);
         return new SweepHost(services.BuildServiceProvider(), runner, stopper, clock);
     }
 
@@ -696,6 +697,12 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             await SweepAsync();
             Clock.Advance(TimeSpan.FromMinutes(3) + TimeSpan.FromSeconds(1));
             await SweepAsync();
+        }
+
+        public async Task<AgentTaskDetailDto> DetailAsync(Guid taskId)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AgentTaskService>().GetAsync(taskId, CancellationToken.None);
         }
 
         public async Task<int> NeverStartedAsync(Action<AgentTaskDispatcher>? prepare = null)
