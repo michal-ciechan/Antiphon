@@ -14,8 +14,11 @@ internal static class ServerFreeProjectRules
 {
     private const string Commands = "scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj";
 
-    /// <summary>Follows the project references, helper programs included, and fails when one leads to the server.</summary>
-    internal static void ShouldReferenceNoServerProject(string project)
+    /// <summary>
+    /// Follows the project references, helper programs included, and fails when one leads to the server.
+    /// <paramref name="known"/> is a project that the walk must reach, which proves that it read the references.
+    /// </summary>
+    internal static void ShouldReferenceNoServerProject(string project, string known = Commands)
     {
         var root = DockerStackDocuments.RepoRoot;
         var via = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [project] = "" };
@@ -38,13 +41,14 @@ internal static class ServerFreeProjectRules
             }
         }
 
-        via.ShouldContainKey(Commands, "the walk read the references");
+        via.ShouldContainKey(known, "the walk read the references");
         var server = via.Where(edge => IsServer(Path.GetFileNameWithoutExtension(edge.Key))).Select(edge => $"{edge.Value} -> {edge.Key}").ToArray();
         server.ShouldBeEmpty(string.Join(Environment.NewLine, server));
     }
 
     /// <summary>Reads the dependency file of the built assembly, so a reference that a build file adds counts too.</summary>
-    internal static async Task ShouldDependOnNoServerProjectAsync(Assembly assembly, CancellationToken cancellationToken)
+    internal static async Task ShouldDependOnNoServerProjectAsync(Assembly assembly, CancellationToken cancellationToken,
+        string known = "Antiphon.Nightly")
     {
         var bytes = await TestTrace.SpanAsync("read test dependencies",
             () => File.ReadAllBytesAsync(Path.ChangeExtension(assembly.Location, ".deps.json"), cancellationToken));
@@ -52,7 +56,7 @@ internal static class ServerFreeProjectRules
         var projects = deps.RootElement.GetProperty("libraries").EnumerateObject()
             .Where(library => library.Value.GetProperty("type").GetString() == "project")
             .Select(library => library.Name.Split('/')[0]).ToArray();
-        projects.ShouldContain("Antiphon.Nightly");
+        projects.ShouldContain(known);
         projects.Where(IsServer).ShouldBeEmpty();
     }
 
