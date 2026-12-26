@@ -444,6 +444,49 @@ public sealed class TaskCompletionProgressService
         return $"progress=none; reason={evidence.Reason ?? "unknown"}; ref={reference} still at {confirmed ?? "unknown"}";
     }
 
+    /// <summary>
+    /// CARD-0923. <see cref="NoPushedProgressWarning"/> is a warning only when a missing commit is a
+    /// miss: Plan, Docs and Commit are that job, and any other non-Code goal that asks for a commit
+    /// is too. Code keeps its failure path. A review, investigation or check that was not asked
+    /// shows nothing. The warning text, when emitted, keeps <c>progress</c>, <c>reason</c> and <c>ref</c>.
+    /// </summary>
+    public static bool MissingCommitIsAWarning(AgentTaskRole role, string? goal)
+    {
+        if (role == AgentTaskRole.Code)
+            return false;
+        if (CommitOnSettlePolicyResolver.MentionsDoNotCommit(goal))
+            return false;
+        if (role is AgentTaskRole.Plan or AgentTaskRole.Docs or AgentTaskRole.Commit)
+            return true;
+        return GoalAsksForACommit(goal);
+    }
+
+    private static bool GoalAsksForACommit(string? goal)
+    {
+        if (string.IsNullOrWhiteSpace(goal))
+            return false;
+        ReadOnlySpan<string> needles =
+        [
+            "commit and push",
+            "commit on this branch",
+            "git commit",
+            "commit it",
+            "commit each",
+            "authorized to commit",
+            "must commit",
+            "please commit",
+            "commit the fix",
+            "commit the change",
+        ];
+        foreach (var needle in needles)
+        {
+            if (goal.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
     public static bool AllowsAutomaticWorkspaceMutation(CompletionProgressEvidence? evidence)
     {
         if (evidence is null) return true;

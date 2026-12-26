@@ -1076,9 +1076,12 @@ target fallback.
 
 Review-evidence land 409 details name the evidence ID, recorded subject/ref/SHA, required
 owner or adoption source/ref/SHA, and the fitting `--from-task` or `--recover-reviewed-source`
-shape. The same detail appears in asynchronous refusal status. A non-Code Worktree task
-that settles without pushed progress succeeds with a caller-visible `progress=none` warning
-that names the reason, ref and last confirmed tip when available.
+shape. The same detail appears in asynchronous refusal status. A Worktree task whose job is a
+commit (Plan, Docs or Commit), or whose brief asked for one, succeeds with a caller-visible
+`progress=none` warning when nothing was pushed. The line keeps
+`progress=none; reason=<reason>; ref=<fullRef> still at <confirmedSha>`. A review, an
+investigation or a check that was not asked to commit shows no such line. Code keeps its own
+no-progress failure and does not add this warning.
 
 `GET /api/agent-tasks/{id}`'s `progressEvidence.sources[]` adds `origin: "PrimaryAlternate"` and
 `observedRef` (CARD-0613). That origin means post-dispatch work was proved in the task's own

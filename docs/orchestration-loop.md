@@ -2018,9 +2018,10 @@ only a pointer, inspect its transcript and its spill and recovery state; §4 cov
 On completion, treat `review-evidence-warning=review_evidence_sha_not_review_base` and
 `review-evidence-warning=review_evidence_subject_tip_mismatch` as reasons to inspect the
 Review's checkout base, named subject and pushed tip before land. A `progress=none` warning
-means a non-Code Worktree task reported success without attributable pushed progress;
-inspect its branch before accepting a claimed artifact. The warning does not change the
-task's settlement status.
+means a Worktree task whose job is a commit, or whose brief asked for one, reported success
+without that commit. A review, an investigation or a check that was not asked to commit does
+not carry it. The fields stay `progress`, `reason` and `ref`. The warning does not change the
+task's settlement status. When it is present, inspect the branch before accepting a claimed artifact.
 
 A `ParkedMessage` attention row on a finished task now clears itself within roughly 10 minutes: the
 queue sweep discards the stale machine-origin message rather than retrying it. A parked row that

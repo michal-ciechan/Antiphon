@@ -212,7 +212,13 @@ public sealed class RunnerTaskSettlementTests
             : "No branch change.";
         await world.SettleAsync(RunnerSettlementWorld.Report(report));
         world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, Why(world));
-        world.Evidence()!.Assessment.ShouldBe(CompletionProgressAssessment.NoAttributedProgress);
+        // Check classifies the reading before the progress probe, so completion evidence stays empty.
+        // The other roles record NoAttributedProgress and must not turn that fact into a warning.
+        var evidence = world.Evidence();
+        if (role == AgentTaskRole.Check)
+            evidence.ShouldBeNull();
+        else
+            evidence!.Assessment.ShouldBe(CompletionProgressAssessment.NoAttributedProgress);
         (await world.EventsAsync()).ShouldNotContain(e => e.Type == AgentTaskEventType.Warning
             && e.Detail.Contains("progress=none", StringComparison.Ordinal));
         (await world.NoteAsync())?.Body.ShouldNotContain("progress=none");
