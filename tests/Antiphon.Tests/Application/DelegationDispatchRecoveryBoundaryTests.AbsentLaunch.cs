@@ -705,6 +705,14 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             return await scope.ServiceProvider.GetRequiredService<AgentTaskService>().GetAsync(taskId, CancellationToken.None);
         }
 
+        public async Task ReleasePoolAsync()
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+            await dispatcher.RetireIdleWarmAgentsAsync(CancellationToken.None);
+            await dispatcher.ReleaseUnownedPoolDelegatesAsync(CancellationToken.None);
+        }
+
         public async Task<int> NeverStartedAsync(Action<AgentTaskDispatcher>? prepare = null)
         {
             await using var scope = provider.CreateAsyncScope();
@@ -776,6 +784,11 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             Inputs++;
             return Task.CompletedTask;
         }
+
+        public Func<Guid, DateTime, RunnerKillGenerationResult>? StopGeneration { get; set; }
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime generation, CancellationToken ct) =>
+            Task.FromResult(StopGeneration?.Invoke(sessionId, generation)
+                ?? new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing));
 
         public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct)
         {

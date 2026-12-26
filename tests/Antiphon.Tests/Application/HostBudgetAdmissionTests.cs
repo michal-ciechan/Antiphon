@@ -93,6 +93,39 @@ public sealed partial class DispatchHoldVisibilityTests
     }
 
     [Test]
+    public async Task C2767_Runner_budget_names_only_seats_without_open_tasks()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var at = UtcMs();
+        await using var world = CreateWorld(schema.ConnectionString, new FakeTimeProvider(at), new FakeLease());
+        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(schema.ConnectionString, workspace.Path);
+        var active = await SeedDispatchedAsync(schema, workspace.Path, at, runnerId: "server2");
+        var unowned = Guid.NewGuid();
+        var owned = Guid.NewGuid();
+        await using var db = CreateContext(schema);
+        foreach (var id in new[] { unowned, owned })
+            db.AgentSessions.Add(new AgentSession
+            {
+                Id = id, DefinitionName = "claude", AgentKind = AgentKind.ClaudeCode,
+                Status = SessionStatus.Running, Cwd = workspace.Path, Cols = 80, Rows = 24,
+                CreatedAt = at, StartedAt = at, LastSeenAt = at, RunnerId = "server2",
+                RunnerStoreId = Guid.NewGuid(), RunnerCwd = "/work",
+            });
+        (await db.AgentTasks.SingleAsync(t => t.Id == active.Id)).AgentSessionId = owned;
+        await db.SaveChangesAsync();
+        var queuedDir = Directory.CreateDirectory(Path.Combine(workspace.Path, "queued-on-runner"));
+        var queued = await SeedQueuedAsync(schema, queuedDir.FullName, agentId, at, runnerId: "server2");
+        await world.Budgets.UpsertAsync("server2", 2, "reserve", CancellationToken.None);
+        await world.Dispatcher.TickAsync(CancellationToken.None);
+        var detail = (await HeldAsync(db, queued.Id)).Single().Detail!;
+        detail.ShouldContain("server2 2/2");
+        detail.ShouldContain("no open task");
+        detail.ShouldContain(unowned.ToString("D"));
+        detail.ShouldNotContain(owned.ToString("N")[..8]);
+    }
+
+    [Test]
     public async Task C654_Runner_budget_holds_a_queued_task_until_a_seat_opens()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
