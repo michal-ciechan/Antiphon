@@ -1,9 +1,11 @@
+using System.Data.Common;
 using System.Text;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -226,6 +228,69 @@ public sealed class LegacyMigrationChainTests
         next.DatabaseReleaseStamps.Single().Release.ShouldBe("installing v2.20270311.0");
         release.TryRecord(next, NullLogger.Instance);
         DatabaseRelease.ReadStamp(next).ShouldBe("v2.20270311.0");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Killed_between_baseline_tables_and_history_can_start_again(bool tagged, CancellationToken ct)
+    {
+        await using var schema = await MigrationDatabase.CreateEmptyAsync(ct);
+        var release = tagged ? new DatabaseRelease("v2.20270311.0", "v1.20270310.2") : null;
+        await using (var first = MigrationDatabase.Open(schema.ConnectionString, new StopBeforeBaselineHistory()))
+        {
+            LegacyMigrationChain.EnsureBaselineRecorded(first, NullLogger.Instance, release);
+            await Should.ThrowAsync<StopBeforeBaselineHistoryException>(() => first.Database.MigrateAsync(ct));
+        }
+
+        await using (var stopped = MigrationDatabase.Open(schema.ConnectionString))
+            (await stopped.Database.GetAppliedMigrationsAsync(ct)).ShouldNotContain(BaselineId);
+
+        await using var retry = MigrationDatabase.Open(schema.ConnectionString);
+        LegacyMigrationChain.EnsureBaselineRecorded(retry, NullLogger.Instance, release);
+        await retry.Database.MigrateAsync(ct);
+
+        (await retry.Database.GetPendingMigrationsAsync(ct)).ShouldBeEmpty();
+        (await retry.Database.GetAppliedMigrationsAsync(ct)).ShouldContain(BaselineId);
+        if (tagged)
+            DatabaseRelease.ReadStamp(retry).ShouldBe("installing v2.20270311.0");
+    }
+
+    private const string BaselineId = "20261128220532_Baseline";
+
+    private sealed class StopBeforeBaselineHistoryException : Exception
+    {
+        public StopBeforeBaselineHistoryException()
+            : base("stopped between baseline tables and history")
+        {
+        }
+    }
+
+    private sealed class StopBeforeBaselineHistory : DbCommandInterceptor
+    {
+        public override InterceptionResult<int> NonQueryExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+        {
+            StopIfBaselineHistory(command);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            StopIfBaselineHistory(command);
+            return new ValueTask<InterceptionResult<int>>(result);
+        }
+
+        private static void StopIfBaselineHistory(DbCommand command)
+        {
+            var sql = command.CommandText;
+            if (sql.Contains(BaselineId, StringComparison.Ordinal)
+                && sql.Contains("__EFMigrationsHistory", StringComparison.Ordinal)
+                && sql.Contains("INSERT", StringComparison.Ordinal))
+                throw new StopBeforeBaselineHistoryException();
+        }
     }
 
     [Test]
