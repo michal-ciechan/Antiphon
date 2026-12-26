@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using Npgsql;
 using Antiphon.Server.Api.Endpoints;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -189,7 +190,17 @@ public class AgentTaskPoolTests
                     .SetProperty(row => row.Status, AgentStatus.Idle)
                     .SetProperty(row => row.PoolIdleSince, DateTime.UtcNow));
                 if (transport == "enqueue-fault")
+                {
+                    // CARD-2756 requires the runner's same-generation history. Date A's turn
+                    // before B is dispatched so its prompt cannot be mistaken for B's.
+                    var history = verify.TranscriptEntries.Where(e => e.AgentSessionId == sessionId);
+                    await history.ExecuteUpdateAsync(set => set.SetProperty(e => e.Timestamp, e => e.CreatedAt));
+                    var entries = (await history.OrderBy(e => e.Sequence).ToListAsync())
+                        .Select(e => new SessionRunnerTranscriptEvent(sessionId, e.Sequence, e.Kind, e.Uuid, e.ParentUuid,
+                            e.Timestamp, e.Role, e.Text, null, null, null, null, e.StopReason)).ToList();
+                    queue.Runner.SetTranscript(new(sessionId, entries, entries[^1].Sequence, AcceptedStartedAt: generation));
                     queue.Queue.BeforeDispatchBriefRowLock = _ => throw new IOException("test enqueue fault after warm dispatch commit");
+                }
             }
 
             await dispatcher.DispatchQueuedAsync(CancellationToken.None);
