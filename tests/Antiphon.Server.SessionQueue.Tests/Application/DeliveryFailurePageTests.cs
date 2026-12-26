@@ -5,6 +5,8 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
 
@@ -336,6 +338,183 @@ public class DeliveryFailurePageTests
         await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
 
         (await TitlesAsync(h)).ShouldBeEmpty();
+    }
+
+    private static Task<BridgeQueueHarness> WithFaultAsync(IncidentFault fault) =>
+        ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        {
+            AlwaysOn = false,
+            ConfigureDbContext = options => options.AddInterceptors(fault),
+        });
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2758_Incident_outage_preserves_the_miss_and_next_sweep_repairs_it_once(bool unclaimed)
+    {
+        var fault = new IncidentFault();
+        await using var h = await WithFaultAsync(fault);
+        var id = await SeedAsync(h, attempts: 1, origin: QueuedMessageOrigin.Ui);
+        await using var db = h.CreateObserverContext();
+        if (unclaimed)
+            await db.Agents.Where(a => a.Id == h.AgentId)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.PersistentSessionId, (string?)null));
+
+        try
+        {
+            await h.Queue.HandleDeliveryFailureAsync(h.SessionId, [id], DeliveryVerdict.NoSubmitOutput, default);
+
+            fault.Hits.ShouldBe(1);
+            var saved = await RowAsync(h, id);
+            saved.Status.ShouldBe(QueuedMessageStatus.Pending);
+            saved.SentAt.ShouldBeNull();
+            saved.DeliveryVerdict.ShouldBe(DeliveryVerdict.NoSubmitOutput);
+            saved.DeliveryVerdictAt.ShouldNotBeNull();
+            saved.DeliveryAttempts.ShouldBe(1);
+            (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(0);
+            (await db.Alerts.CountAsync(a => a.Id == id)).ShouldBe(1, "the page is independent");
+
+            fault.Refuse = false;
+            await h.Queue.FlushStrandedQueuesAsync(default);
+            var incident = await db.AgentIncidents.SingleAsync(i => i.SessionId == h.SessionId);
+            incident.Kind.ShouldBe(AgentIncidentKind.DeliveryVerificationFailed);
+            incident.AgentId.ShouldBe(unclaimed ? (Guid?)null : h.AgentId);
+            incident.Message.ShouldContain("submitting Enter produced no output");
+            await h.Queue.FlushStrandedQueuesAsync(default);
+            (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(1);
+            (await TitlesAsync(h)).Count.ShouldBe(1);
+            (await RowAsync(h, id)).DeliveryAttempts.ShouldBe(1);
+            h.Adapter.Inputs.ShouldBeEmpty();
+        }
+        finally
+        {
+            if (unclaimed)
+            {
+                await db.Alerts.Where(a => a.SessionId == h.SessionId).ExecuteDeleteAsync();
+                await db.AgentIncidents.Where(i => i.SessionId == h.SessionId).ExecuteDeleteAsync();
+            }
+        }
+    }
+
+    [Test]
+    public async Task C2758_Crash_after_verdict_then_two_sweepers_record_one_incident_for_the_batch()
+    {
+        var fault = new IncidentFault { Refuse = false, CrashAfterVerdict = true };
+        await using var h = await WithFaultAsync(fault);
+        var ids = new List<Guid>();
+        foreach (var body in new[] { "first", "second" })
+            ids.Add(await h.SeedPendingMessageAsync(body, deliveryAttempts: 1, status: QueuedMessageStatus.Sent,
+                origin: QueuedMessageOrigin.Channel, conversationKey: "test:one", lastDeliveryStartedAt: h.Now));
+
+        await h.Queue.HandleDeliveryFailureAsync(h.SessionId, ids, DeliveryVerdict.NoSubmitOutput, default);
+        fault.Hits.ShouldBe(1);
+        foreach (var id in ids)
+            (await RowAsync(h, id)).DeliveryVerdict.ShouldBe(DeliveryVerdict.NoSubmitOutput);
+        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(0,
+            "the crash cut is after the verdict commit and before incident persistence");
+
+        var first = ActivatorUtilities.CreateInstance<SessionMessageQueueService>(h.Provider);
+        var second = ActivatorUtilities.CreateInstance<SessionMessageQueueService>(h.Provider);
+        await Task.WhenAll(first.FlushStrandedQueuesAsync(default), second.FlushStrandedQueuesAsync(default));
+        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(1);
+        h.Adapter.Inputs.ShouldBeEmpty();
+        (await TitlesAsync(h)).ShouldBeEmpty("a retry is owed");
+    }
+
+    [Test]
+    public async Task C2758_Late_prompt_after_incident_failure_prevents_retyping_and_keeps_the_failed_attempt()
+    {
+        var fault = new IncidentFault();
+        await using var h = await WithFaultAsync(fault);
+        var baseline = await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        const string body = "late transcript evidence";
+        var id = await h.SeedPendingMessageAsync(body, deliveryAttempts: 1, status: QueuedMessageStatus.Sent,
+            origin: QueuedMessageOrigin.Delegation, baselineSequence: baseline);
+        await h.Queue.HandleDeliveryFailureAsync(h.SessionId, [id], DeliveryVerdict.NoSubmitOutput, default);
+        fault.Hits.ShouldBe(1);
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body);
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        (await RowAsync(h, id)).DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+
+        fault.Refuse = false;
+        await h.Queue.FlushStrandedQueuesAsync(default);
+        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(1);
+        var row = await RowAsync(h, id);
+        row.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+        row.DeliveryAttempts.ShouldBe(1);
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments(DeliveryVerdict.Truncated, AgentIncidentKind.TruncatedTerminalDelivery)]
+    [Arguments(DeliveryVerdict.ForbiddenBody, AgentIncidentKind.ForbiddenTerminalBody)]
+    public async Task C2758_Incident_failure_cannot_unpark_a_terminal_result(DeliveryVerdict verdict, AgentIncidentKind kind)
+    {
+        var fault = new IncidentFault();
+        await using var h = await WithFaultAsync(fault);
+        var truncated = verdict == DeliveryVerdict.Truncated;
+        if (truncated)
+        {
+            await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+            h.Adapter.OnSubmitted = async body =>
+            {
+                await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body[..250]);
+                await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+            };
+        }
+        else
+        {
+            await using var db = h.CreateObserverContext();
+            await db.AgentSessions.Where(s => s.Id == h.SessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentKind, AgentKind.Codex));
+            h.Adapter.DialogGuardEnabled = h.Adapter.ClaudeComposerChrome = false;
+        }
+
+        var id = await h.SeedPendingMessageAsync(truncated ? "clipped " + new string('x', 800) : "/usage");
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        fault.Hits.ShouldBeGreaterThan(0);
+        var row = await RowAsync(h, id);
+        row.Status.ShouldBe(QueuedMessageStatus.Pending);
+        row.DeliveryVerdict.ShouldBe(verdict);
+        row.DeliveryAttempts.ShouldBe(3);
+        (await IncidentCountAsync(h, kind)).ShouldBe(0);
+
+        fault.Refuse = false;
+        await h.Queue.FlushStrandedQueuesAsync(default);
+        (await IncidentCountAsync(h, kind)).ShouldBe(1);
+        h.Adapter.SubmittedBodies.Count.ShouldBe(truncated ? 1 : 0);
+    }
+
+    private sealed class IncidentFault : SaveChangesInterceptor
+    {
+        public bool Refuse { get; set; } = true;
+        public bool CrashAfterVerdict { get; set; }
+        public int Hits { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Refuse && eventData.Context!.ChangeTracker.Entries<AgentIncident>().Any(e => e.State == EntityState.Added))
+            {
+                Hits++;
+                throw new TimeoutException("incident store unavailable");
+            }
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData,
+            int result, CancellationToken cancellationToken = default)
+        {
+            if (CrashAfterVerdict && eventData.Context!.ChangeTracker.Entries<SessionQueuedMessage>()
+                .Any(e => e.Entity.DeliveryVerdict == DeliveryVerdict.NoSubmitOutput))
+            {
+                CrashAfterVerdict = false;
+                Hits++;
+                throw new InvalidOperationException("stop after committed verdict");
+            }
+            return ValueTask.FromResult(result);
+        }
     }
 
     private static Task<Guid> SeedTypedAsync(
