@@ -54,6 +54,27 @@ public sealed class RetirementLeaseTests
     }
 
     [Test]
+    public async Task Late_dispatch_cancels_a_slow_command_admission_before_the_worktree_changes()
+    {
+        using var w = new World();
+        var dispatch = new RepositoryLeaseOwnerTag(Guid.NewGuid(), RepositoryLeasePurposes.Dispatch);
+        w.BeforeIntent = token =>
+        {
+            w.Clock.Advance(TimeSpan.FromSeconds(31));
+            token.IsCancellationRequested.ShouldBeFalse("an uncontended claim can continue");
+            w.Waiters.Register(w.Git.CommonDir, dispatch.TaskId!.Value, dispatch.Purpose, w.Clock.GetUtcNow());
+            w.Clock.Advance(TimeSpan.FromSeconds(1));
+            token.IsCancellationRequested.ShouldBeTrue("command admission must observe late dispatch contention");
+            token.ThrowIfCancellationRequested();
+        };
+
+        (await w.RetireAsync()).Residue.ShouldBe("repository_lease_required");
+        w.Removed.ShouldBeEmpty();
+        await using var started = await w.AcquireAsync(dispatch);
+        started.ShouldNotBeNull();
+    }
+
+    [Test]
     [Arguments(RepositoryLeasePurposes.Dispatch)]
     [Arguments(RepositoryLeasePurposes.WorktreeSettlement)]
     [Arguments(RepositoryLeasePurposes.Land)]
@@ -197,6 +218,7 @@ public sealed class RetirementLeaseTests
         public RepositoryLeaseWaiters Waiters { get; }
         public IRepositoryMutationLease Leases { get; }
         public List<Guid> Removed { get; } = [];
+        public Action<CancellationToken>? BeforeIntent { get; set; }
         public Func<Task>? OnRemove { get; set; }
         private readonly InMemoryRows<AgentTask> _tasks = new(t => t.Id);
         private readonly TaskWorktreeRetirementService _service;
@@ -210,7 +232,7 @@ public sealed class RetirementLeaseTests
                 new InMemoryRowLocks(work), new TaskWorktreeRetirementPolicyTests.UnusedWorkspaceContext(),
                 Clock, Options.Create(new WorktreeResidueSettings()), Options.Create(new GitSettings()),
                 NullLogger<TaskWorktreeRetirementService>.Instance, commands: this, worktrees: this, leases: Leases,
-                legacyRelease: new MutableMonitor<WorktreeLegacyReleaseSettings>(new()));
+                legacyRelease: new MutableMonitor<WorktreeLegacyReleaseSettings>(new()), leaseWaiters: Waiters);
         }
 
         public Task<RepositoryLease?> AcquireAsync(RepositoryLeaseOwnerTag tag) =>
@@ -237,7 +259,11 @@ public sealed class RetirementLeaseTests
         }
 
         public void Dispose() => Git.Dispose();
-        public Task<bool> TryCommitIntentAsync(Guid attemptId, Guid commandId, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> TryCommitIntentAsync(Guid attemptId, Guid commandId, CancellationToken ct)
+        {
+            BeforeIntent?.Invoke(ct);
+            return Task.FromResult(true);
+        }
         public Task RecordComponentAsync(Guid attemptId, bool? directory, bool? registration, bool? branch, string? residue, CancellationToken ct) => Task.CompletedTask;
         public Task<WorktreeInfo> CreateAsync(string repoPath, string cardId, string baseRef, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<WorktreeInfo>> ListAsync(string repoPath, CancellationToken ct) => throw new NotSupportedException();
