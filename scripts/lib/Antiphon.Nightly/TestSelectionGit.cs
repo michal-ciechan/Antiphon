@@ -22,6 +22,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Antiphon.Nightly
@@ -64,8 +65,10 @@ namespace Antiphon.Nightly
         public static TestSelectionGitResult Run(string root, string[] arguments) => Run(root, arguments, new[] { 0 });
 
         /// <summary>
-        /// Invoke-TestSelectionGit: git with the arguments in root. A timeout or an exit outside allowedExit is refused
-        /// (git-read-failed:&lt;first argument&gt;:&lt;exit&gt;), and so is more than 16 MiB of output (git-output-too-large).
+        /// Invoke-TestSelectionGit: git with the arguments in root. A timeout is refused as
+        /// git-read-failed:&lt;first argument&gt;:timeout, and an exit outside allowedExit as
+        /// git-read-failed:&lt;first argument&gt;:&lt;exit&gt;, each followed by git's own error when it wrote one.
+        /// More than 16 MiB of output is git-output-too-large.
         /// </summary>
         public static TestSelectionGitResult Run(string root, string[] arguments, int[] allowedExit)
         {
@@ -80,7 +83,7 @@ namespace Antiphon.Nightly
                 if (Kept.TryGetValue(key, out var kept) && Array.IndexOf(allowedExit, kept.Exit) >= 0) return kept;
             }
             var (exit, bytes, error, timedOut) = Execute(directory, arguments);
-            if (timedOut || Array.IndexOf(allowedExit, exit) < 0) throw new TestSelectionRefusal("git-read-failed:" + First(arguments) + ":" + exit);
+            if (timedOut || Array.IndexOf(allowedExit, exit) < 0) throw new TestSelectionRefusal(Failed(arguments, exit, error, timedOut));
             if (bytes.Length > OutputLimit) throw new TestSelectionRefusal("git-output-too-large");
             string text;
             try { text = Decode(bytes, 0, bytes.Length); }
@@ -91,6 +94,24 @@ namespace Antiphon.Nightly
         }
 
         private static string First(string[] arguments) => arguments.Length > 0 ? arguments[0] : "";
+
+        // A timed-out read used to be reported as exit 128 with an empty error, which is also git's own fatal exit.
+        // The two are different: timeout names the limit, and a real exit keeps git's message (lock, mmap, files, signal).
+        private static string Failed(string[] arguments, int exit, string error, bool timedOut)
+        {
+            var detail = OneLine(error);
+            var tail = detail.Length == 0 ? "" : " " + detail;
+            return timedOut
+                ? "git-read-failed:" + First(arguments) + ":timeout" + tail
+                : "git-read-failed:" + First(arguments) + ":" + exit + tail;
+        }
+
+        private static string OneLine(string error)
+        {
+            if (string.IsNullOrWhiteSpace(error)) return "";
+            var text = string.Join(" ", error.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+            return text.Length <= 240 ? text : text.Substring(0, 240);
+        }
 
         // A full cache starts again empty, so reads made late in a long process are still kept.
         private static void Keep<T>(ConcurrentDictionary<string, T> cache, string key, T value)
@@ -221,20 +242,31 @@ namespace Antiphon.Nightly
             foreach (var argument in arguments) start.ArgumentList.Add(argument ?? "");
             using var process = new Process { StartInfo = start };
             process.Start();
+            // A saturated test-host pool cannot drain these pipes: CopyToAsync waits for a pool thread, the pipe
+            // fills (~64 KiB), git blocks, and WaitForExit then reports a timeout that looks like exit 128.
             var output = new MemoryStream();
-            var copy = process.StandardOutput.BaseStream.CopyToAsync(output);
-            var error = process.StandardError.ReadToEndAsync();
-            var watch = Stopwatch.StartNew();
-            var exited = process.WaitForExit(TimeoutMilliseconds);
-            var drained = exited && Task.WaitAll(new Task[] { copy, error }, Math.Max(0, TimeoutMilliseconds - (int)watch.ElapsedMilliseconds));
-            if (!drained)
+            Exception copyFault = null;
+            var stdout = new Thread(() =>
+            {
+                try { process.StandardOutput.BaseStream.CopyTo(output); }
+                catch (Exception ex) { copyFault = ex; }
+            }) { IsBackground = true, Name = "git-read stdout" };
+            var stderr = "";
+            var error = new Thread(() => stderr = process.StandardError.ReadToEnd()) { IsBackground = true, Name = "git-read stderr" };
+            stdout.Start();
+            error.Start();
+            if (!process.WaitForExit(TimeoutMilliseconds))
             {
                 try { process.Kill(true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
                 try { process.WaitForExit(1000); } catch (InvalidOperationException) { }
-                return (128, Array.Empty<byte>(), "", true);
+                stdout.Join(1000);
+                error.Join(1000);
+                return (128, Array.Empty<byte>(), stderr ?? "", true);
             }
-            process.WaitForExit();
-            return (process.ExitCode, output.ToArray(), error.Result ?? "", false);
+            stdout.Join();
+            error.Join();
+            if (copyFault != null) throw copyFault;
+            return (process.ExitCode, output.ToArray(), stderr ?? "", false);
         }
     }
 }

@@ -11,7 +11,7 @@ namespace Antiphon.Tests.Invariants;
 
 [Category("RepositoryInvariant")]
 [Category("Unit")]
-// The only child is one read-only `git ls-files` in the checkout; the analysis is in process.
+// The census reads the process-wide tracked listing (one git ls-files per checkout). The analysis is in process.
 [ParallelLimiter<RepositoryReaderSpawnLimit>]
 [ClassDataSource<C1729LayeringRepository>(Shared = SharedType.PerClass)]
 public sealed class C1729LayeringGuardTests
@@ -437,35 +437,14 @@ public sealed class C1729LayeringRepository
     }
 
     private static string Read(string name) => File.ReadAllText(Path.Combine(RepoRoot, "tests/Antiphon.Tests/Layering", name));
-    private static string[] RepositoryPaths()
-    {
-        var start = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = RepoRoot,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        };
-        foreach (var argument in new[] { "-c", "core.fsmonitor=false", "ls-files", "-z", "--", "server" })
-            start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start git ls-files.");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(15_000))
-        {
-            process.Kill(entireProcessTree: true);
-            process.WaitForExit(5_000);
-            throw new TimeoutException("git ls-files exceeded 15 seconds.");
-        }
-        var paths = output.GetAwaiter().GetResult();
-        var diagnostic = error.GetAwaiter().GetResult();
-        if (process.ExitCode != 0) throw new InvalidOperationException("git ls-files failed: " + diagnostic);
-        return paths.Split('\0', StringSplitOptions.RemoveEmptyEntries)
-        .Where(p => p.EndsWith(".cs", StringComparison.Ordinal))
-        .Where(p => !p.StartsWith("server/Migrations/", StringComparison.Ordinal)
-            && !p.Split('/').Any(s => s is "bin" or "obj" || s.StartsWith("bin-", StringComparison.Ordinal)))
-        .Order(StringComparer.Ordinal).ToArray();
-    }
+    private static string[] RepositoryPaths() =>
+        TrackedCheckout.Files(RepoRoot)
+            .Where(p => p.EndsWith(".cs", StringComparison.Ordinal))
+            .Where(p => p.StartsWith("server/", StringComparison.Ordinal)
+                && !p.StartsWith("server/Migrations/", StringComparison.Ordinal)
+                && !p.Split('/').Any(s => s is "bin" or "obj" || s.StartsWith("bin-", StringComparison.Ordinal)))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
     private static string RepoRoot
     {
         get

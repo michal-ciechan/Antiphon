@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.IO.ReadThrough;
 using TUnit.Core;
@@ -71,32 +69,10 @@ internal static class CheckoutWarmup
         return null;
     }
 
-    // The tracked files that match Pathspecs, as full paths. git reads no file content here, and Defender does not scan
-    // git.exe on the maintainers' laptops, so the listing itself costs no first-open scans.
-    private static IEnumerable<string> TrackedFiles(string root)
-    {
-        var start = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = root,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            UseShellExecute = false,
-        };
-        foreach (var argument in new[] { "-c", "core.fsmonitor=false", "ls-files", "-z", "--" }.Concat(Pathspecs))
-            start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start git ls-files.");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(30_000))
-        {
-            process.Kill(entireProcessTree: true);
-            process.WaitForExit(5_000);
-            throw new TimeoutException("git ls-files exceeded 30 seconds.");
-        }
-        var paths = output.GetAwaiter().GetResult();
-        _ = error.GetAwaiter().GetResult();
-        if (process.ExitCode != 0) throw new InvalidOperationException("git ls-files failed.");
-        return paths.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(relative => Path.Combine(root, relative));
-    }
+    // The tracked files that match Pathspecs, as full paths. The listing is the process-wide one (TrackedCheckout);
+    // git reads no file content here, and Defender does not scan git.exe on the maintainers' laptops.
+    private static IEnumerable<string> TrackedFiles(string root) =>
+        TrackedCheckout.Files(root)
+            .Where(relative => Pathspecs.Any(spec => relative.EndsWith(spec[1..], StringComparison.Ordinal)))
+            .Select(relative => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
 }
