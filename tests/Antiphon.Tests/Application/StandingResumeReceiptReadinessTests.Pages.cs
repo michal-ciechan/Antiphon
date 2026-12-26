@@ -22,6 +22,29 @@ namespace Antiphon.Tests.Application;
 public partial class StandingResumeReceiptReadinessTests
 {
     [Test]
+    public async Task C2748_equal_titles_across_receipt_pages_match_the_full_snapshot()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime(clock: new FakeTimeProvider())
+        });
+        var generation = await OwnAsync(h);
+        SessionRunnerTranscriptEvent Title(long sequence) => new(h.SessionId, sequence, TranscriptKinds.TurnTitle,
+            null, null, null, null, "again", null, null, null, null, null);
+        h.Runner.ReceiptTranscriptPull = (id, since, _, _) => Task.FromResult(new SessionRunnerTranscriptDto(
+            id, [Title(since + 1)], 2, AcceptedStartedAt: generation, Readiness: new("Ready", "binding", 100, 100),
+            Stream: "titles", PageStart: since));
+
+        AssertReady(await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default));
+        await using var db = h.CreateObserverContext();
+        (await db.TranscriptEntries.CountAsync(t => t.AgentSessionId == h.SessionId && t.Kind == TranscriptKinds.TurnTitle))
+            .ShouldBe(2);
+        (await h.Runtime.PersistTranscriptAsync(h.SessionId, [Title(11), Title(12)])).LastStoredSeq.ShouldBeNull();
+    }
+
+    [Test]
     public async Task Failed_page_save_replays_past_committed_rows_before_becoming_ready()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

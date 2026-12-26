@@ -289,7 +289,7 @@ pages. A failed page write discards the receipt cursor and restarts catch-up at 
 A complete replay must cover the failed read's parsed file position before it can qualify
 absence. An unverified write or a complete snapshot that cannot cover that position holds
 the note for a matching committed UserPrompt or an audited decision. UUID-less rows use the
-same sequence deduplication as ordinary transcript ingestion. Each observation reads up to
+same source identities as ordinary transcript ingestion. Each observation reads up to
 eight pages within the five-second budget. The runner measures rows whose encoded size is ambiguous with
 the transport's JSON encoder. An oversized row is refused intact. Per launch, stream and cursor,
 refused reads back off by 5, 10, 20, 40, 80, 160 and then 300 seconds. Legacy transcript requests retain
@@ -305,6 +305,44 @@ blocked-exit admission must not await those effects. Stored transcript rows rema
 the delivery and working-state authority; the binary UI projection delta restores
 display payloads only. A safe stub retains a separate manual-compaction scheduling
 flag, which never overrides the stored working-state gate.
+
+**UUID-less transcript records (CARD-2748).** A runner sequence can fall into a gap
+below the stored maximum. Replaying that sequence must not append a new copy on every
+pull. The existing per-session identity table stores one SHA-256 key alongside each
+new UUID-less row, including individual saves and clipped stubs. The hash uses the
+sanitized source before clipping. The first 512 keys share the ingest prelude, with
+one lookup per additional chunk. A UUID still identifies a row together with its kind.
+
+All keys include kind, UTC event time at database precision, parent, role and every
+normalized payload field when present. Except for the existing queue keys, include
+the preceding part's kind and UUID or its own content key. This distinguishes two
+adjacent identical parts. Each UUID starts a fresh chain. A full snapshot starts
+from scratch. Consecutive live events and verified successive receipt pages carry
+one preceding key across the split. No following record is needed at the live edge.
+
+| Source without a UUID | Distinguishing payload in addition to the shared fields |
+|---|---|
+| Claude `TurnTitle` | Title and preceding part. Measured titles lack a timestamp. |
+| Claude `QueueEnqueue`, `QueueDequeue`, `QueueRemove` | Operation kind, time and content retain the CARD-2395 encoding. Identical operations at the same instant collapse. |
+| Claude or Grok `UserPrompt`, Claude `QueuedUserPrompt` | Prompt text and preceding part. Grok uses agent milliseconds, falling back to whole seconds or no time. |
+| `ToolCall`, `ToolResult` | Tool use ID, name, input, result text and error flag as emitted. Grok joins a result by call ID. |
+| `AssistantText`, `Thinking` | Text, API call or Grok segment ID, usage, model and any API error fields. Grok coalesces chunks before ingestion. |
+| `TurnEnd` | Stop reason, call or segment ID, usage, model, diagnostic and error fields. |
+| `CompactBoundary` | Boundary text and any usage. Other UUID-less kinds also use every normalized field and the preceding part. |
+
+The server cannot distinguish two independent records with identical normalized
+fields and identical left context. This includes truncation by a normalizer and
+isolated arrivals with no known predecessor. Losing that context can also make a
+later complete history supply a different key. The existing sequence guard still
+protects rows already at their source number, including legacy rows with no key.
+It can suppress a new record on a reused occupied number. No backfill or rewrite
+runs. A legacy row in a gap may be appended once before it has a durable key.
+Codex supplies a synthetic UUID and the server gives restart boundaries a UUID.
+
+The six-hour alert maintenance pass checks the highest stored sequence of each
+ended session when alert routing is enabled. A row created more than an hour after
+the end raises one `late-transcript` warning, retained while the session exists.
+The known CARD-2747 session is excluded. The warning never changes session state.
 
 Four hosted workers consume at most 128 session hints; ingestion uses nonblocking
 offers. Durable discovery uses 128-session keyset pages, startup/overflow wakeups
