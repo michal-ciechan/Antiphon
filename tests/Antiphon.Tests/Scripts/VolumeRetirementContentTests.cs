@@ -1637,8 +1637,7 @@ public sealed class VolumeRetirementContentTests
     // Claude Code keeps a bash-edit-diff snapshot Git directory per Bash call under
     // /tmp/claude-<uid>/bash-edit-diff/<n>-<n>-<hex16>: one synthetic parentless
     // "snapshot" commit on refs/heads/main, objects borrowed through alternates, no
-    // logs, hooks or other refs. Only that exact shape in the tmp volume is
-    // disposable tool scratch; every variant keeps the evidence-name refusal.
+    // logs, hooks or other refs. The same cache can leave just a regular HEAD.
     // Dirty scratch must block independently of the two disposable snapshots.
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>]
@@ -1676,6 +1675,12 @@ public sealed class VolumeRetirementContentTests
         dirtyText.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
         fixture.Removed.ShouldBeEmpty();
         Directory.Move(scratch, Path.Combine(fixture.Root, "retained"));
+        // CARD-2764: four standalone cache HEAD files in the tmp census.
+        for (var i = 1; i <= 4; i++)
+        {
+            var cache = Directory.CreateDirectory(Path.Combine(snapshots, $"100-{i}-0123456789abcdef"));
+            await File.WriteAllTextAsync(Path.Combine(cache.FullName, "HEAD"), "ref: refs/heads/main\n");
+        }
         var ok = await VolumeRetirementFixture.Preview(fixture);
         var okText = ok.Output + await VolumeRetirementFixture.AuditText(fixture);
         ok.Exit.ShouldBe(0, "c1609-r3: exact snapshots are tool scratch; " + VolumeRetirementFixture.Truncate(okText));
@@ -1690,6 +1695,8 @@ public sealed class VolumeRetirementContentTests
 
         var variants = new (string Kind, string Path)[]
         {
+            ("head-only", Path.Combine(tmp, "claude-1654", "other-tool", "1-2-0123456789abcdef")),
+            ("head-with-store", Path.Combine(snapshots, "1-2-0123456789abcdef")),
             ("extra-ref", Path.Combine(snapshots, "1-2-0123456789abcdef")),
             ("stash", Path.Combine(snapshots, "1-2-0123456789abcdef")),
             ("foreign-commit", Path.Combine(snapshots, "1-2-0123456789abcdef")),
@@ -1743,6 +1750,12 @@ public sealed class VolumeRetirementContentTests
     private const string SnapshotFunction = """
         snapshot() {
             local dir="$1" kind="$2" tree oid author msg parent=''
+            if [ "$kind" = head-only ] || [ "$kind" = head-with-store ]; then
+                mkdir -p -- "$dir"
+                printf 'ref: refs/heads/main\n' > "$dir/HEAD"
+                if [ "$kind" = head-with-store ]; then mkdir -- "$dir/objects" "$dir/refs"; fi
+                return 0
+            fi
             mkdir -p -- "$dir/objects/info" "$dir/refs/heads" "$dir/refs/tags" "$dir/info"
             printf 'ref: refs/heads/main\n' > "$dir/HEAD"
             git config --file "$dir/config" core.repositoryformatversion 0
