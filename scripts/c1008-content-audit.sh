@@ -388,9 +388,8 @@ c1609_scan_git() {
 # Claude Code keeps one bash-edit-diff snapshot Git directory per Bash call in the
 # runner's /tmp: claude-<uid>/bash-edit-diff/<n>-<n>-<hex16>. It holds one synthetic
 # parentless "snapshot" commit on refs/heads/main, with objects borrowed through
-# alternates. Only that exact shape in the tmp volume is disposable tool scratch:
-# no logs, packed-refs, hooks, worktrees, stash, other ref, remote or include.
-# Every variant, and the same shape in the work volume, stays evidence-name.
+# alternates. The cache can also leave just a regular HEAD file. Any sibling
+# requires proving the complete snapshot. Neither rule applies under /work.
 c1609_tool_snapshot() {
     local role="$1" path="$2" dir rel entry name oid raw size config tree main=0
     local stamp='bash-edit-diff <bash-edit-diff@localhost> 1000000000 +0000' nl=$'\n'
@@ -413,6 +412,7 @@ c1609_tool_snapshot() {
         esac
         present[$name]=1
     done < "$scratch/c1609-snapshot"
+    if [ "${#present[@]}" = 1 ] && [ -n "${present[HEAD]+x}" ]; then return 0; fi
     for name in HEAD config objects refs; do [ -n "${present[$name]+x}" ] || return 1; done
     [ "$(stat -c %s -- "$path")" = 21 ] && [ "$(cat -- "$path")" = 'ref: refs/heads/main' ] || return 1
     find -P "$dir/refs" -mindepth 1 -print0 > "$scratch/c1609-snapshot" 2>/dev/null || return 1
