@@ -243,7 +243,9 @@ public sealed class RunnerWorktreeRetentionStore(AppDbContext db) : IRunnerWorkt
             && task.LandRequestedAt == null && task.LandStartedAt == null
             && !db.AgentTaskLandRequests.Any(land => land.TaskId == task.Id && land.IsPending)
             && !db.AgentTaskSyncDebts.Where(SyncDebtRetentionPolicy.Unpaid).Any(debt => debt.TaskId == task.Id)
-            && !db.AgentSessions.Any(session => LiveSession.Contains(session.Status)
-                && (session.Id == task.AgentSessionId || db.AgentTaskEvents.Any(evt =>
-                    evt.AgentTaskId == task.Id && evt.AgentSessionId == session.Id))));
+            // Two separate conditions, not one with OR: PostgreSQL answers each with one join. The OR form looked up
+            // the events of every task once per live session (20 million pages for one runner's census).
+            && !db.AgentSessions.Any(session => session.Id == task.AgentSessionId && LiveSession.Contains(session.Status))
+            && !db.AgentTaskEvents.Any(evt => evt.AgentTaskId == task.Id
+                && db.AgentSessions.Any(session => session.Id == evt.AgentSessionId && LiveSession.Contains(session.Status))));
 }
