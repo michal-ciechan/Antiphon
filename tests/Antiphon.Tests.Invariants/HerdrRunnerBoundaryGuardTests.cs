@@ -9,7 +9,7 @@ namespace Antiphon.Tests.Invariants;
 /// docs/herdr-sessions.md "Herdr boundary in the session runner" and "Herdr project in the session runner"). Since
 /// slice 8 the runner's Herdr backend is its own assembly, <c>src/Antiphon.SessionRunner.Herdr</c>, which references
 /// <c>src/Antiphon.SessionRunner.Abstractions</c> and never the runner; the runner references both. The compiler checks
-/// the code side (RunnerBoundaryAnalyzer, ANT1025-ANT1027, unit-tested in tests/Antiphon.Tests/Analyzers): runner code
+/// the code side (RunnerBoundaryAnalyzer, ANT1025-ANT1027, unit-tested in tests/Antiphon.Analyzers.Tests): runner code
 /// names a Herdr type only through the ports or an allow-list row, and holds no Herdr*.cs file. This class checks the
 /// project files.
 /// </summary>

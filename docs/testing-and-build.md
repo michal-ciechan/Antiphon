@@ -820,7 +820,7 @@ references the analyzers unconditionally, and no build file sets `RunAnalyzers`.
 The rules hold where analyzers run: plain builds, the Merge solution compile and the rc-cut rows. Inner-loop
 checkpoint rows build with `RunAnalyzers=false` (above) and do not check them. To add a rule:
 1. Write an analyzer class and add its ids to the table above.
-2. Write unit tests on small compilations in `tests/Antiphon.Tests/Analyzers`.
+2. Write unit tests on small compilations in `tests/Antiphon.Analyzers.Tests`.
 3. Name each project that must run it in `RepositoryAnalyzerWiringGuardTests.AnalyzedProjects`; add any file
    table to `RepositoryAnalyzerTableGuardTests`.
 

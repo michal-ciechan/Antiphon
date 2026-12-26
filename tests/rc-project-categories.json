@@ -584,6 +584,9 @@
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj": [
       "server"
     ],
+    "tests/Antiphon.Analyzers.Tests/Antiphon.Analyzers.Tests.csproj": [
+      "tooling"
+    ],
     "tests/Antiphon.TestHarness.Tests/Antiphon.TestHarness.Tests.csproj": [
       "tooling"
     ],
@@ -674,6 +677,7 @@
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+    "tests/Antiphon.Analyzers.Tests/Antiphon.Analyzers.Tests.csproj",
     "tests/Antiphon.TestHarness.Tests/Antiphon.TestHarness.Tests.csproj",
     "tests/Antiphon.Server.DesktopLegacyRelease.Tests/Antiphon.Server.DesktopLegacyRelease.Tests.csproj",
     "tests/Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj",

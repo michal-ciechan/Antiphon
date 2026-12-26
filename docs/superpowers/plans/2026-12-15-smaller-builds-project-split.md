@@ -1198,3 +1198,17 @@ Seven classes start or own child processes and carry a limiter: six the process 
 Support.Core, Support.Scripts and Antiphon.SessionRunner.Contracts name the project as a friend. The checkpoint tool redirects 16 plan rows that name these classes. Five plans needed edits by hand: CARD-0590, the flaky test plan, CARD-1061 and the two timing plans of CARD-1514, whose class lists get one pair of parentheses per class. No class of the Merge fixed subset moves, and the census does not list this project. Verify discovery parity on both systems, the guards, and one full run on Linux and on Windows.
 
 This project could safely skip every server and runner edit except Antiphon.SessionRunner.Contracts. It must run for the kit itself, tests/Shared, Antiphon.Nightly, the checkpoint tool and scripts/lib/nightly-class-costs.json.
+
+### Step 5be — the repository analyzer tests, without the server
+
+Antiphon.Analyzers.Tests holds the unit tests of src/Antiphon.Analyzers: the layer map, the Git probe, Codex, Herdr and workspace admission boundaries, the EF query rule, the PostgreSQL connection policy, the cancellation of hosted pumps, the build-slot clock, the cleanup of Git fixtures, the two session-runner boundaries, the specialist role, the delegation harness, E2E artifact paths, Windows shell guards, raw source needles and timing labels. The 17 moved classes have 173 cases. With two isolation cases the project has 175. The folder is only days old and still gains rules, so it is not a quiet area. It moves now because the classes are self-contained and the project is the smallest build in the tree: the analyzers, Support.Core and three packages.
+
+The tests compile small sources in memory. PostgresConnectionPolicyAnalyzerTests compiles its fixtures against every assembly of the test host, so the project references the Npgsql provider of EF Core for it. The other classes use the shared framework only. AnalyzerIsolationTests checks that no reference leads to the server. The project does not reference Antiphon.Nightly either.
+
+TestLaneCategoryGuardTests, C1729LayeringGuardTests, RepositoryAnalyzerTableGuardTests and EfLambdaClockGuardTests stay in Antiphon.Tests. They check the rules' tables against the repository or run the lane rule themselves, so Antiphon.Tests keeps its reference to the analyzers as a library. The layer map and its allow list stay in tests/Antiphon.Tests/Layering, where RcBoundary reads them.
+
+The live-lane fingerprint names four of these files as fixture strings outside its inputs, and LiveLaneFingerprintTests names their new paths. RepositoryAnalyzerWiringGuardTests lets the new folder spell out diagnostic ids. No class starts a process, and the project runs one test at a time.
+
+Only Support.Core names the project as a friend. No plan row names these classes. Verify discovery parity on both systems, the guards, LiveLaneFingerprintTests, RepositoryAnalyzerWiringGuardTests, and one full run on Linux and on Windows.
+
+This project could safely skip every edit outside src/Antiphon.Analyzers, tests/Antiphon.Tests/Layering, Support.Core and tests/Shared.

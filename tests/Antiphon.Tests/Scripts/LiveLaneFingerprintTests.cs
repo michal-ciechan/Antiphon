@@ -99,12 +99,12 @@ public sealed class LiveLaneFingerprintTests
                 || path.StartsWith("scripts/lib/Antiphon.Scripts/", StringComparison.Ordinal)).ToList();
             var fixtureStrings = new[]
             {
-                "namespace-outside-inputs:tests/Antiphon.Tests/Analyzers/CodexBoundaryAnalyzerTests.cs",
-                "namespace-outside-inputs:tests/Antiphon.Tests/Analyzers/GitProbeBoundaryAnalyzerTests.cs",
-                "namespace-outside-inputs:tests/Antiphon.Tests/Analyzers/HerdrBoundaryAnalyzerTests.cs",
-                "namespace-outside-inputs:tests/Antiphon.Tests/Analyzers/RunnerBoundaryAnalyzerTests.cs",
-                "namespace-outside-inputs:tests/Antiphon.Tests/Analyzers/SpecialistRoleAnalyzerTests.cs",
-                "namespace-outside-inputs:tests/Antiphon.Tests/Analyzers/WorkspaceAdmissionPolicyAnalyzerTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Analyzers.Tests/Analyzers/CodexBoundaryAnalyzerTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Analyzers.Tests/Analyzers/GitProbeBoundaryAnalyzerTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Analyzers.Tests/Analyzers/HerdrBoundaryAnalyzerTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Analyzers.Tests/Analyzers/RunnerBoundaryAnalyzerTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Analyzers.Tests/Analyzers/SpecialistRoleAnalyzerTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Analyzers.Tests/Analyzers/WorkspaceAdmissionPolicyAnalyzerTests.cs",
                 "namespace-outside-inputs:tests/Antiphon.Tests/Scripts/DerivedImpactIndexTests.cs",
                 "namespace-outside-inputs:tools/Antiphon.NativeLinuxMigrationAudit/NativeLinuxWindowsReasonAudit.cs",
             };

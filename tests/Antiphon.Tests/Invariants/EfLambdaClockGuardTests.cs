@@ -7,7 +7,7 @@ namespace Antiphon.Tests.Invariants;
 /// <summary>
 /// CARD-1913. An instance clock call, or any other call with no captured value, inside an EF query lambda is inlined as a
 /// literal and recompiles the query. The build checks that rule on every server source (ANT1003,
-/// src/Antiphon.Analyzers/EfQueryLiteralCallAnalyzer.cs, tested in Antiphon.Tests.Analyzers). These tests pin the provider
+/// src/Antiphon.Analyzers/EfQueryLiteralCallAnalyzer.cs, tested in Antiphon.Analyzers.Tests). These tests pin the provider
 /// behaviour it rests on, and two hoisted sites: static <see cref="DateTime.UtcNow"/> and <see cref="DateTimeOffset.UtcNow"/>
 /// are Npgsql intrinsics translated to PostgreSQL <c>now()</c> and stay inline.
 /// </summary>
