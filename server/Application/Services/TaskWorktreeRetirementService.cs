@@ -721,8 +721,9 @@ public sealed class TaskWorktreeRetirementService
             var registrations = await _gitIo.RegistrationsAsync(retirement.RepositoryPath, ct);
             var registered = registrations.Any(r => PathsEqual(r.Path, retirement.WorktreePath));
             // Deletion clears the receipt before the guarded branch step journals its outcome.
+            // One failed origin read can finish that attempt without recording the absent tree.
             if (tree is null)
-                return !registered && attempt.FinishedAt is null ? Retry.Resume : Retry.Refuse;
+                return !registered ? Retry.Resume : Retry.Refuse;
             if (!registered) return Retry.Refuse;
             var head = await _gitIo.Open(retirement.WorktreePath).ResolveCommitAsync("HEAD", ct);
             return head is not null && string.Equals(head, retirement.SourceSha, StringComparison.Ordinal)
