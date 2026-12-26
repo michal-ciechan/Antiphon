@@ -73,39 +73,46 @@ public sealed class ReportBudgetWorkspacePortabilityTests
     [Test]
     public async Task Template_repository_is_removed_when_the_case_ends_or_fails()
     {
-        var template = ReportBudgetWorkspace.TemplateDirectory();
-        await ReportBudgetWorkspace.ExclusiveAsync(async () =>
+        var template = Card1605Template();
+        string? root = null;
+        var failed = false;
+        try
         {
-            string? root = null;
-            var failed = false;
-            try
-            {
-                await using var workspace = await ReportBudgetWorkspace.CreateAsync();
-                root = workspace.Root;
-                Directory.Exists(root).ShouldBeTrue();
-                Directory.Exists(Path.Combine(root, "main", ".git")).ShouldBeTrue();
-                Directory.Exists(Path.Combine(template, ".git")).ShouldBeTrue();
-                failed = true;
-                throw new InvalidOperationException("case failed");
-            }
-            catch (InvalidOperationException ex) when (ex.Message == "case failed")
-            {
-                failed.ShouldBeTrue();
-            }
+            await using var workspace = await ReportBudgetWorkspace.CreateAsync();
+            root = workspace.Root;
+            Directory.Exists(root).ShouldBeTrue();
+            Directory.Exists(Path.Combine(root, "main", ".git")).ShouldBeTrue();
+            Directory.Exists(Path.Combine(template, ".git")).ShouldBeTrue();
+            failed = true;
+            throw new InvalidOperationException("case failed");
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "case failed")
+        {
+            failed.ShouldBeTrue();
+        }
 
-            Directory.Exists(root).ShouldBeFalse();
-            Directory.Exists(template).ShouldBeFalse();
+        Directory.Exists(root).ShouldBeFalse();
+        Directory.Exists(template).ShouldBeFalse();
 
-            await using (var workspace = await ReportBudgetWorkspace.CreateAsync())
-            {
-                root = workspace.Root;
-                Directory.Exists(Path.Combine(root, "main", ".git")).ShouldBeTrue();
-                Directory.Exists(Path.Combine(template, ".git")).ShouldBeTrue();
-            }
+        await using (var workspace = await ReportBudgetWorkspace.CreateAsync())
+        {
+            root = workspace.Root;
+            Directory.Exists(Path.Combine(root, "main", ".git")).ShouldBeTrue();
+            Directory.Exists(Path.Combine(template, ".git")).ShouldBeTrue();
+        }
 
-            Directory.Exists(root).ShouldBeFalse();
-            Directory.Exists(template).ShouldBeFalse();
-        });
+        Directory.Exists(root).ShouldBeFalse();
+        Directory.Exists(template).ShouldBeFalse();
+    }
+
+    // The helper's template path is private. The proof names the same checkout folder the case seeds.
+    private static string Card1605Template()
+    {
+        var checkout = new DirectoryInfo(AppContext.BaseDirectory);
+        while (checkout is not null && !File.Exists(Path.Combine(checkout.FullName, "Antiphon.sln")))
+            checkout = checkout.Parent;
+        return Path.Combine(checkout?.FullName ?? throw new InvalidOperationException("checkout missing"),
+            ".antiphon", "test-output", "card-1605", "template");
     }
 
     [Test]
