@@ -6,6 +6,9 @@
 # Warm: bin-launcher/antiphon-scripts/current names the published build of the CLI's inputs, and this execs it with
 # ANTIPHON_CLI_CHECK set: one dotnet process, no msbuild. Before any command the CLI checks its inputs' identity and, when
 # they changed, builds and publishes the current one under the build lock and runs that instead (scripts/lib/Antiphon.CliLauncher).
+# A workspace slot's warm reset keeps bin-launcher/ and removes .antiphon/. So before the first run after a reset, this
+# compares the published build's bytes with its cli-content list; on a difference it is built again. The mark that it was
+# checked is .antiphon/launcher/antiphon-scripts.
 # First run (nothing published): the launcher project is built into a fresh boot-<pid>-<n> folder and publishes the CLI.
 case $0 in
 	*/*) here=${0%/*} ;;
@@ -13,6 +16,27 @@ case $0 in
 esac
 root=$(CDPATH= cd -- "$here/.." && pwd) || exit 9
 cache="$root/bin-launcher/antiphon-scripts"
+mark="$root/.antiphon/launcher/antiphon-scripts"
+
+# Whether build $id was checked since the last reset, or holds exactly the files its cli-content lists.
+intact() {
+	seen=
+	[ ! -f "$mark" ] || IFS= read -r seen <"$mark" || :
+	[ "$seen" != "$id" ] || return 0
+	[ -f "$cache/$id/cli-content" ] || return 1
+	if ! (
+		cd "$cache/$id" || exit 1
+		files=$(find . ! -type d ! -path ./cli-content ! -path ./cli-inuse | wc -l)
+		lines=$(wc -l <cli-content)
+		[ "$files" -eq "$lines" ] || exit 1
+		sha256sum --strict -c cli-content || shasum -a 256 --strict -c cli-content
+	) >/dev/null 2>&1; then
+		echo "antiphon-cli: the published build $id is not as it was published; building it again" >&2
+		return 1
+	fi
+	mkdir -p "${mark%/*}" 2>/dev/null && printf %s "$id" 2>/dev/null >"$mark"
+	return 0
+}
 
 resolve() {
 	dll=
@@ -22,7 +46,7 @@ resolve() {
 	case $id in
 		'' | *[!0-9a-f]*) return 0 ;;
 	esac
-	if [ -f "$cache/$id/Antiphon.Scripts.dll" ]; then dll="$cache/$id/Antiphon.Scripts.dll"; fi
+	if [ -f "$cache/$id/Antiphon.Scripts.dll" ] && intact; then dll="$cache/$id/Antiphon.Scripts.dll"; fi
 	return 0
 }
 

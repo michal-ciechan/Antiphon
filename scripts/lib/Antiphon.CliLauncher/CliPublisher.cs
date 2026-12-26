@@ -216,13 +216,14 @@ namespace Antiphon.CliLauncher
                 var inputs = CliInputs.Discover(cache.Checkout, product.Project);
                 var before = CliIdentity.Compute(inputs, record, now, product.Recipe);
                 var folder = cache.FolderOf(before.Name);
-                if (CliCache.IsPublished(folder, before.Identity, product.DllName))
+                if (CliCache.IsPublished(folder, before.Identity, product.DllName) && CliCache.IsIntact(folder))
                 {
                     // Built before (another process, or these sources earlier): point at it again.
                     CliCache.Touch(folder);
                     return Point(cache, before.Name, options);
                 }
-                if (!IncrementalIsSafe(inputs, before, record, File.Exists(Path.Combine(cache.BuildOutput, product.DllName))))
+                if (!IncrementalIsSafe(inputs, before, record, File.Exists(Path.Combine(cache.BuildOutput, product.DllName)))
+                    || !CliContent.Matches(cache.BuildDirectory, cache.BuildContentPath))
                 {
                     CliCache.Discard(cache.BuildDirectory);
                     if (Directory.Exists(cache.BuildDirectory)) return Fail(options, product, "cannot remove the old build " + cache.BuildDirectory);
@@ -244,6 +245,7 @@ namespace Antiphon.CliLauncher
                 }
                 var ended = options.UtcNow();
                 before.WithBuildEnd(Math.Max(ended.Ticks, 1)).Write(cache.RecordPath);
+                if (Directory.Exists(cache.BuildDirectory)) CliContent.Write(cache.BuildDirectory, cache.BuildContentPath);
                 File.WriteAllText(cache.LogPath, build.Log ?? "", new UTF8Encoding(false));
                 if (build.ExitCode != 0 || !File.Exists(Path.Combine(cache.BuildOutput, product.DllName)))
                 {
@@ -258,10 +260,11 @@ namespace Antiphon.CliLauncher
                 {
                     Copy(cache.BuildOutput, temporary);
                     before.Write(Path.Combine(temporary, CliCache.StampName));
+                    CliCache.WriteContent(temporary);
                     File.WriteAllBytes(Path.Combine(temporary, CliCache.LeaseName), Array.Empty<byte>());
                     if (Directory.Exists(folder))
                     {
-                        // An incomplete folder under this name (never published): out of the way first.
+                        // Incomplete, or no longer what was published: out of the way first.
                         CliCache.Discard(folder);
                         if (Directory.Exists(folder)) return Fail(options, product, "cannot replace the incomplete " + folder);
                     }
@@ -279,6 +282,7 @@ namespace Antiphon.CliLauncher
         private static string Point(CliCache cache, string name, CliPublishOptions options)
         {
             cache.WritePointer(name, options.Sleep);
+            cache.MarkVerified(name);
             cache.Prune(name, options.Keep, options.UtcNow());
             return Path.Combine(cache.FolderOf(name), cache.Product.DllName);
         }

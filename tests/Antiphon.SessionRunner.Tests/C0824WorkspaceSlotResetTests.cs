@@ -272,8 +272,10 @@ public sealed class C0824WorkspaceSlotResetTests
         File.AppendAllText(Path.Combine(scratch.Clone, ".git", "info", "exclude"), "\n.claude/settings.local.json\n");
         Plant(a.Path, ".antiphon/inbox/m.md", "inbox");
         Plant(a.Path, ".antiphon/checkpoints/x/report.json", "{}");
+        Plant(a.Path, ".antiphon/launcher/antiphon-scripts", "the kept CLI build was checked");
         Plant(a.Path, "bin-c1/x", "alt output");
         Plant(a.Path, "src/P/bin-ws/y", "alt output");
+        Plant(a.Path, "src/P/bin-launcher/z", "only the checkout's own launcher cache stays");
         Directory.CreateDirectory(Path.Combine(a.Path, "nested"));
         Plant(a.Path, "nested/n.txt", "ignored residue");
         Git(scratch.Clone, "config", "extensions.worktreeConfig", "true");
@@ -292,7 +294,7 @@ public sealed class C0824WorkspaceSlotResetTests
 
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
         b.Path.ShouldBe(a.Path);
-        foreach (var gone in new[] { ".claude/settings.local.json", ".antiphon", "bin-c1", "src/P/bin-ws", "nested", ".playwright", "TestResults", "run.log" })
+        foreach (var gone in new[] { ".claude/settings.local.json", ".antiphon", "bin-c1", "src/P/bin-ws", "src/P/bin-launcher", "nested", ".playwright", "TestResults", "run.log" })
             Path.Exists(Path.Combine(b.Path, gone)).ShouldBeFalse(gone + " absent");
         File.Exists(Path.Combine(GitDir(b.Path), "config.worktree")).ShouldBeFalse("config.worktree absent");
         File.Exists(Path.Combine(GitDir(b.Path), "CHERRY_PICK_HEAD")).ShouldBeFalse("CHERRY_PICK_HEAD absent");
@@ -308,7 +310,7 @@ public sealed class C0824WorkspaceSlotResetTests
         using var scratch = Create();
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
-        var kept = new[] { "src/P/bin/Debug/a.dll", "src/P/obj/project.assets.json", "node_modules/x/i", "client/dist/i.js" };
+        var kept = new[] { "src/P/bin/Debug/a.dll", "src/P/obj/project.assets.json", "node_modules/x/i", "client/dist/i.js", "bin-launcher/antiphon-scripts/current", "bin-launcher/antiphon-scripts/build/bin/a.dll" };
         foreach (var path in kept)
             Plant(a.Path, path, "native " + path, OldMtime);
         var before = Tree(a.Path);
@@ -491,7 +493,8 @@ public sealed class C0824WorkspaceSlotResetTests
                     new[] { "-c", "core.longpaths=true", "--literal-pathspecs", "clean", "-ffdx", "--", "tests/X/bin-row/" }));
         }
 
-        WorkspaceSlotResetPolicy.KeepList.ShouldBe(new[] { "**/obj/", "**/bin/", "**/node_modules/", "/client/dist/" });
+        WorkspaceSlotResetPolicy.KeepList.ShouldBe(new[] { "**/obj/", "**/bin/", "**/node_modules/", "/client/dist/", "/bin-launcher/" });
+        WorkspaceSlotResetPolicy.KeepListFor(windows: true).ShouldBe(new[] { "**/obj/", "**/bin/", "**/node_modules/", "/client/dist/" });
     }
 
     [Test]
@@ -951,19 +954,19 @@ public sealed class C0824WorkspaceSlotResetTests
             "bin-c2505/Foo.git/x",
             "bin-c2505/HEAD",
             ".antiphon/checkpoint-obj/p/Antiphon.Checkpoints.Git/a.dll",
-            "bin-launcher/obj/Antiphon.Checkpoints.Git/a.dll",
+            "bin-c2505-tool/obj/Antiphon.Checkpoints.Git/a.dll",
         ];
         foreach (var path in planted)
             Plant(lease.Path, path, path == "bin-c2505/refs/heads/keep" ? scratch.ShaA + "\n" : "output");
         var status = Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching");
-        foreach (var top in new[] { "bin-c2505/", ".antiphon/", "bin-launcher/" })
+        foreach (var top in new[] { "bin-c2505/", ".antiphon/", "bin-c2505-tool/" })
             status.ShouldContain("!! " + top + "\0");
 
         var outcome = await Release(pool, lease, TaskA);
 
         outcome.Outcome.ShouldBe("released", OpenRows(pool));
         pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
-        foreach (var top in new[] { "bin-c2505", ".antiphon", "bin-launcher" })
+        foreach (var top in new[] { "bin-c2505", ".antiphon", "bin-c2505-tool" })
             Path.Exists(Path.Combine(lease.Path, top)).ShouldBeFalse(top + " is deleted");
         (await pool.LeaseAsync(scratch.RequestB(), ct)).Path.ShouldBe(lease.Path, OpenRows(pool));
     }
