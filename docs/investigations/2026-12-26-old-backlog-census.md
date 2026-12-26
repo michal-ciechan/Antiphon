@@ -1,6 +1,6 @@
 # Old backlog census (2026-12-26)
 
-Pass 1 reviewed 48 cards and stopped after CARD-0670. Pass 2, in this commit, reviewed the next 90, CARD-0673 through CARD-0898. Both passes are below. Combined close list is in pass 2.
+Pass 1 reviewed 48 cards and stopped after CARD-0670. Pass 2 reviewed the next 90, CARD-0673 through CARD-0898. Both passes are below. The cards still on Backlog that this census would close are in the pass 2 close table. CARD-1553, CARD-0636, CARD-0628 and CARD-0626 were absent from the Backlog list taken this session (365 cards, truncated=false).
 
 Read-only. Board Antiphon `8988ca03-7414-47ad-b0b6-51556c701703`, status Backlog, complete list (369 cards, `truncated=false`). No board writes. Base `04a047bff309198fc19989b35002f15a7292b010`.
 
