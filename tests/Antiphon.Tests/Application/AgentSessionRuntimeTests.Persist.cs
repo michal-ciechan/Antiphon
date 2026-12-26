@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
+using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -656,19 +657,18 @@ public partial class AgentSessionRuntimeTests
             services.AddSingleton<IAlertRouter, NullAlertRouter>();
         });
         var ended = clock.GetUtcNow().UtcDateTime;
-        var known = Guid.Parse("b2f1a869-9bc5-4974-b8ae-53686448fd20");
+        var oldId = Guid.NewGuid();
         await using var db = f.Db();
         var session = await db.AgentSessions.SingleAsync(s => s.Id == f.SessionId);
         session.Status = SessionStatus.Stopped;
         session.EndedAt = ended;
-        db.AgentSessions.Add(new AgentSession { Id = known, Status = SessionStatus.Stopped, EndedAt = ended,
-            CreatedAt = ended, StartedAt = ended, LastSeenAt = ended });
+        db.AgentSessions.Add(Stopped(oldId, ended.AddDays(-10)));
         void Row(Guid id, int sequence, DateTime createdAt) => db.TranscriptEntries.Add(new TranscriptEntry
         {
             Id = Guid.NewGuid(), AgentSessionId = id, Sequence = sequence, Kind = TranscriptKinds.TurnTitle,
             Timestamp = ended.AddDays(-1), CreatedAt = createdAt
         });
-        Row(known, 1, ended.AddHours(2));
+        Row(oldId, 1, ended.AddHours(-25)); // Arrived a day ago, hours after its end.
         Row(f.OtherId, 1, ended.AddHours(2)); // Still running.
         Row(f.SessionId, 1, ended.AddHours(2)); // Only the highest sequence counts.
         Row(f.SessionId, 2, ended.AddHours(1));
@@ -687,9 +687,12 @@ public partial class AgentSessionRuntimeTests
         await db.SaveChangesAsync();
         await SweepAsync();
         var alert = await db.Alerts.AsNoTracking().SingleAsync();
+        alert.Id.ShouldBe(f.SessionId);
         alert.SessionId.ShouldBe(f.SessionId);
         alert.Severity.ShouldBe(AlertSeverity.Warning);
 
+        await SweepAsync();
+        (await db.Alerts.AsNoTracking().SingleAsync()).Id.ShouldBe(alert.Id);
         clock.Advance(TimeSpan.FromDays(31));
         await SweepAsync();
         await SweepAsync();
@@ -697,6 +700,77 @@ public partial class AgentSessionRuntimeTests
         var bus = (MockEventBus)f.Services.GetRequiredService<IEventBus>();
         bus.PublishedEvents.Count(e => e.EventName == "AlertRaised").ShouldBe(1);
     }
+
+    [Test]
+    public async Task C2748_alert_sweep_summarizes_more_than_three_recent_late_tails()
+    {
+        var clock = new FakeTimeProvider();
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: clock, configure: services =>
+        {
+            services.AddScoped<IAlertStore, AlertStore>();
+            services.AddScoped<IAlertService, AlertService>();
+            services.AddSingleton<IAlertRouter, NullAlertRouter>();
+        });
+        var now = clock.GetUtcNow().UtcDateTime;
+        var ended = now.AddHours(-2);
+        var oldId = Guid.NewGuid();
+        var tails = new (Guid Id, int Sequence)[]
+        {
+            (Guid.NewGuid(), 10), (Guid.NewGuid(), 20), (Guid.NewGuid(), 30),
+            (Guid.NewGuid(), 40), (Guid.NewGuid(), 50),
+        };
+        await using var db = f.Db();
+        db.AgentSessions.Add(Stopped(oldId, now.AddDays(-10)));
+        foreach (var tail in tails)
+            db.AgentSessions.Add(Stopped(tail.Id, ended));
+        db.TranscriptEntries.Add(Tail(oldId, 1, now.AddHours(-25)));
+        foreach (var tail in tails)
+            db.TranscriptEntries.Add(Tail(tail.Id, tail.Sequence, now));
+        db.TranscriptEntries.Add(Tail(f.OtherId, 1, now)); // Still running.
+        await db.SaveChangesAsync();
+
+        async Task SweepAsync()
+        {
+            await using var scope = f.Services.CreateAsyncScope();
+            await AlertDigestFlushHostedService.SweepAsync(scope.ServiceProvider, now.AddDays(-30), default);
+        }
+
+        await SweepAsync();
+        var summary = await db.Alerts.AsNoTracking().SingleAsync(a => a.SessionId == null);
+        var largest = string.Join(", ", tails.OrderByDescending(tail => tail.Sequence).Take(3).Select(tail => tail.Id));
+        summary.Detail.ShouldBe(
+            $"5 ended sessions received a transcript row more than one hour after they ended. Largest: {largest}.");
+        summary.Title.ShouldBe("Transcripts grew after sessions ended");
+        summary.Severity.ShouldBe(AlertSeverity.Warning);
+        summary.Source.ShouldBe("late-transcript");
+        foreach (var tail in tails)
+            (await db.Alerts.AsNoTracking().AnyAsync(a => a.Id == tail.Id)).ShouldBeTrue();
+        (await db.Alerts.AnyAsync(a => a.Id == oldId || a.SessionId == oldId)).ShouldBeFalse();
+
+        var bus = (MockEventBus)f.Services.GetRequiredService<IEventBus>();
+        var raised = bus.PublishedEvents.Where(e => e.EventName == "AlertRaised").ToList();
+        raised.Count.ShouldBe(1);
+        var payload = JsonSerializer.SerializeToElement(raised[0].Payload);
+        payload.GetProperty("id").GetGuid().ShouldBe(summary.Id);
+        payload.GetProperty("detail").GetString().ShouldBe(summary.Detail);
+
+        await SweepAsync();
+        raised = bus.PublishedEvents.Where(e => e.EventName == "AlertRaised").ToList();
+        raised.Count.ShouldBe(1);
+        (await db.Alerts.AsNoTracking().CountAsync(a => a.SessionId == null)).ShouldBe(1);
+    }
+
+    private static AgentSession Stopped(Guid id, DateTime ended) => new()
+    {
+        Id = id, Status = SessionStatus.Stopped, EndedAt = ended,
+        CreatedAt = ended, StartedAt = ended, LastSeenAt = ended
+    };
+
+    private static TranscriptEntry Tail(Guid id, int sequence, DateTime createdAt) => new()
+    {
+        Id = Guid.NewGuid(), AgentSessionId = id, Sequence = sequence, Kind = TranscriptKinds.TurnTitle,
+        Timestamp = createdAt.AddDays(-1), CreatedAt = createdAt
+    };
 
     // CARD-1888 witnesses. Each snapshot is 1,200 distinct UUIDs (512 + 512 + 176 probe keys at base);
     // every 100th entry from index 50 is a UserPrompt. The counter is reset immediately before the
