@@ -248,7 +248,6 @@ public class ProcessSpawnLimitTests
     // CensusAssembliesTests holds the rows of the checks that list built test assemblies.
     private static readonly Type[] RepositoryReaderClasses =
     [
-        typeof(Antiphon.Tests.Invariants.C1729LayeringGuardTests),
         typeof(Antiphon.Tests.Invariants.IncrementalSelectionSoundnessInvariantTests),
         typeof(Antiphon.Tests.Invariants.LandNonCodeSkipInvariantTests),
     ];

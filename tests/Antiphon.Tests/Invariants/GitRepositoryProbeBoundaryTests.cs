@@ -67,6 +67,18 @@ public sealed class GitRepositoryProbeBoundaryTests
         CouldNameAProbe("// a migration\n" + line + "\n", Words(["DiscoverGitRepositoryAsync"])).ShouldBeTrue(line);
 
     [Test]
+    public void Migration_text_names_a_cache_static_or_nested_type_only_through_the_cache()
+    {
+        var compilation = Server.Value.Compilation;
+        var spelled = Words(SpelledNames(compilation, ProtectedSymbols(compilation), globalStatic: false));
+        CouldNameAProbe("b.Property<long>(\"Generation\"); x.Lifetime = 1;", spelled).ShouldBeFalse();
+        CouldNameAProbe("var lifetime = GitRepositoryProbeCache.Lifetime;", spelled).ShouldBeTrue();
+        CouldNameAProbe("holder.Cache.Record(stamp);", spelled).ShouldBeTrue("an instance member is reached through a value");
+        CouldNameAProbe("x.Generation = 1;", Words(SpelledNames(compilation, ProtectedSymbols(compilation), globalStatic: true)))
+            .ShouldBeTrue("a global using static can import the nested type into every file");
+    }
+
+    [Test]
     public void Cached_probe_in_a_migration_is_reported()
     {
         const string path = "Migrations/20990101000000_ProbeWitness.cs";
@@ -93,6 +105,24 @@ public sealed class GitRepositoryProbeBoundaryTests
         source.Contains("\\u", StringComparison.OrdinalIgnoreCase)
         || Regex.IsMatch(source, @"\busing\s+(?:unsafe\s+)?@?\w+\s*=")
         || names.IsMatch(source);
+
+    /// <summary>
+    /// The names of <paramref name="symbols"/> a source must spell to name one of them. A static member or a nested type of
+    /// the cache is named only through the cache: qualified, after <c>using static</c>, or by an alias, and the cache's
+    /// own name and every alias are spelled. The cache is sealed and not partial, so no other type can name them unqualified.
+    /// A <c>global using static</c> elsewhere could import them into every file, so then every name counts. Leaving them out
+    /// keeps the designer models that store a <c>Generation</c> column out of the compilation.
+    /// </summary>
+    private static IEnumerable<string> SpelledNames(CSharpCompilation compilation, IEnumerable<ISymbol> symbols, bool globalStatic)
+    {
+        var cache = compilation.GetTypeByMetadataName(typeof(GitRepositoryProbeCache).FullName!).ShouldNotBeNull();
+        cache.IsSealed.ShouldBeTrue("only a sealed cache keeps its static members and nested types behind its own name");
+        cache.DeclaringSyntaxReferences.ShouldHaveSingleItem("a partial cache could name its members from another file");
+        return symbols.Where(symbol => globalStatic
+                || !SymbolEqualityComparer.Default.Equals(symbol.ContainingType, cache)
+                || symbol is not ITypeSymbol && !symbol.IsStatic)
+            .Select(symbol => symbol.Name);
+    }
 
     private static Regex Words(IEnumerable<string> names) =>
         new(@"\b(?:" + string.Join('|', names.Select(Regex.Escape)) + @")\b", RegexOptions.CultureInvariant);
@@ -134,16 +164,20 @@ public sealed class GitRepositoryProbeBoundaryTests
         var roots = trees.AsParallel().AsOrdered().Select(tree => (Tree: tree, Root: tree.GetRoot())).ToArray();
 
         // Alias declarations may introduce a new spelling for a protected type.
+        var aliases = new HashSet<string>(StringComparer.Ordinal);
+        var globalStatic = false;
         foreach (var (_, root) in roots)
         foreach (var usingDirective in root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
             .OfType<UsingDirectiveSyntax>())
         {
             if (usingDirective.Alias is { } alias)
-                names.Add(alias.Name.Identifier.ValueText);
+                aliases.Add(alias.Name.Identifier.ValueText);
+            globalStatic |= usingDirective.GlobalKeyword != default && usingDirective.StaticKeyword != default;
         }
+        names.UnionWith(aliases);
 
         // Every alias is known now. A skipped source that could use one of the names joins the compilation.
-        var spelled = Words(names);
+        var spelled = Words(SpelledNames(compilation, symbols, globalStatic).Concat(aliases));
         var added = unparsed.AsParallel().AsOrdered().Where(file => CouldNameAProbe(file.Source, spelled))
             .Select(file => Parse(file.Path, file.Source)).ToArray();
         if (added.Length > 0)

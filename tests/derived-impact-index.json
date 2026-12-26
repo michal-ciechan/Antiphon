@@ -4278,18 +4278,16 @@
     },
     {
       "path": "server/Application/Review/ReviewService.cs",
-      "classes": 29,
+      "classes": 28,
       "reason": "cap",
-      "owed": 4,
+      "owed": 3,
       "first": [
         "ReviewSizeTests",
         "ReviewWorkflowOverlayReMergeTests",
-        "ProcessSpawnLimitTests",
         "C1729LayeringGuardTests"
       ],
       "owedClasses": [
         "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests",
         "ReviewSizeTests",
         "ReviewWorkflowOverlayReMergeTests"
       ]
@@ -6483,9 +6481,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 230,
+      "classes": 229,
       "reason": "cap",
-      "owed": 205,
+      "owed": 204,
       "first": [
         "ChannelOutboundDeadlineTests",
         "DefaultRunnerRerouteTests",
@@ -6659,7 +6657,6 @@
         "PostLandMutationDeliveryTests",
         "PostLandMutationWorktreeTests",
         "PreDispatchFailureDeliveryTests",
-        "ProcessSpawnLimitTests",
         "ProviderSignInRequiredCreateTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RefocusBriefIdentityTests",
@@ -7644,9 +7641,9 @@
     },
     {
       "path": "server/Application/Services/GitWorkspaceService.cs",
-      "classes": 46,
+      "classes": 45,
       "reason": "cap",
-      "owed": 21,
+      "owed": 20,
       "first": [
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -7666,7 +7663,6 @@
         "GitRepositoryProbeBoundaryTests",
         "GrokDelegateEndToEndTests",
         "ImpactedClassesSelectorTests",
-        "ProcessSpawnLimitTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "PublishedCardCompletionTests",
@@ -12054,9 +12050,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 587,
+      "classes": 586,
       "reason": "cap",
-      "owed": 562,
+      "owed": 561,
       "first": [
         "TaskWorktreeRetirementPolicyTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -12482,7 +12478,6 @@
         "PostLandMutationDeliveryTests",
         "PostLandMutationWorktreeTests",
         "PreDispatchFailureDeliveryTests",
-        "ProcessSpawnLimitTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
         "ProviderQuotaRefusalAcceptanceTests",
@@ -14299,15 +14294,14 @@
     },
     {
       "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs",
-      "classes": 31,
+      "classes": 30,
       "reason": "cap",
-      "owed": 6,
+      "owed": 5,
       "first": [
         "DelegateBranchDeliveryTests",
         "TaskPlatformDispatchTests",
         "CodexBoundaryGuardTests",
         "HerdrBoundaryGuardTests",
-        "ProcessSpawnLimitTests",
         "C1729LayeringGuardTests"
       ],
       "owedClasses": [
@@ -14315,7 +14309,6 @@
         "CodexBoundaryGuardTests",
         "DelegateBranchDeliveryTests",
         "HerdrBoundaryGuardTests",
-        "ProcessSpawnLimitTests",
         "TaskPlatformDispatchTests"
       ]
     },
@@ -30902,8 +30895,7 @@
         "C1729LayeringGuardTests",
         "CodexAgentKindIntegrationTests",
         "CodexBoundaryGuardTests",
-        "CodexGpt63AstraTests",
-        "ProcessSpawnLimitTests"
+        "CodexGpt63AstraTests"
       ]
     },
     {
@@ -31485,8 +31477,7 @@
     {
       "path": "server/Application/Core/ResilienceReadClients.cs",
       "classes": [
-        "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests"
+        "C1729LayeringGuardTests"
       ]
     },
     {
@@ -31612,7 +31603,6 @@
       "path": "server/Application/Core/SafeYaml.cs",
       "classes": [
         "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests",
         "SafeYamlTests"
       ]
     },
@@ -31715,8 +31705,7 @@
     {
       "path": "server/Application/Core/StandingSpecialistSeats.cs",
       "classes": [
-        "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests"
+        "C1729LayeringGuardTests"
       ]
     },
     {
@@ -34053,7 +34042,6 @@
       "classes": [
         "C1729LayeringGuardTests",
         "LandingGitTests",
-        "ProcessSpawnLimitTests",
         "RemoteWorkspacePreparationUnitTests",
         "RemoteWorktreeMirrorTests",
         "RepositoryChildJournalInspectorTests",
@@ -34922,8 +34910,7 @@
       "path": "server/Application/Review/AgentTaskReviewGateway.cs",
       "classes": [
         "AgentTaskReviewGatewayUnitTests",
-        "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests"
+        "C1729LayeringGuardTests"
       ]
     },
     {
@@ -41090,8 +41077,7 @@
       "path": "server/Application/Services/CodexCliProbeDescriptor.cs",
       "classes": [
         "C1729LayeringGuardTests",
-        "CodexCliObservationTests",
-        "ProcessSpawnLimitTests"
+        "CodexCliObservationTests"
       ]
     },
     {
@@ -42053,7 +42039,6 @@
         "HerdrLaneUnitTests",
         "HerdrLaunchReadRefusalTests",
         "PhoneHomeReconciliationTests",
-        "ProcessSpawnLimitTests",
         "SessionReconciliationPolicyTests",
         "SessionReconciliationServiceTests",
         "WorktreeRetirementRaceTests"
@@ -42081,8 +42066,7 @@
       "classes": [
         "C1729LayeringGuardTests",
         "HerdrStatusCorroborationUnitTests",
-        "HerdrStatusDisagreementTests",
-        "ProcessSpawnLimitTests"
+        "HerdrStatusDisagreementTests"
       ]
     },
     {
@@ -43232,7 +43216,6 @@
         "C0824RefOnlyPreparationTests",
         "C0824RefOnlyProvisionTests",
         "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests",
         "RefOnlyProductionCompositionTests"
       ]
     },
@@ -49263,8 +49246,7 @@
     {
       "path": "server/Infrastructure/Agents/AgentExecutor.cs",
       "classes": [
-        "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests"
+        "C1729LayeringGuardTests"
       ]
     },
     {
@@ -49315,7 +49297,6 @@
         "HangfireStorageSelectionTests",
         "MasterCiAttentionTests",
         "PostgresConnectionPolicyGuardTests",
-        "ProcessSpawnLimitTests",
         "RepositoryGitMaintenanceTests",
         "RunnerSlotRulesTests",
         "WorktreeResidueRegistrationTests"
@@ -49354,7 +49335,6 @@
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeRestartResumeTests",
         "PhoneHomeRollingRunnerTests",
-        "ProcessSpawnLimitTests",
         "RunnerTerminalSessionGenerationTests",
         "SpecialistToolPolicyTests"
       ]
@@ -49379,8 +49359,7 @@
         "C1729LayeringGuardTests",
         "CodexAdapterLocalShellTests",
         "CodexAdapterRawResponseTests",
-        "CodexBoundaryGuardTests",
-        "ProcessSpawnLimitTests"
+        "CodexBoundaryGuardTests"
       ]
     },
     {
@@ -49436,7 +49415,6 @@
       "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeCodexQuotaRunnerProbe.cs",
       "classes": [
         "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests",
         "SubscriptionUsageMonitorTests"
       ]
     },
@@ -49759,7 +49737,6 @@
       "path": "server/Infrastructure/Agents/ZombieCensusJob.cs",
       "classes": [
         "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests",
         "ZombieCensusServiceTests"
       ]
     },
@@ -52863,7 +52840,6 @@
       "path": "server/Infrastructure/Data/SessionRuntimeActionClaimQuery.cs",
       "classes": [
         "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests",
         "RuntimeActionClaimQueryTests"
       ]
     },
@@ -54304,7 +54280,6 @@
         "DatabaseUnavailableResponseTests",
         "Phase9LlmProviderStoreTests",
         "Phase9WorkflowTemplateStoreTests",
-        "ProcessSpawnLimitTests",
         "ResilienceCircuitTests"
       ]
     },
@@ -54313,7 +54288,6 @@
       "classes": [
         "C1729LayeringGuardTests",
         "PostgresIdleTransactionTests",
-        "ProcessSpawnLimitTests",
         "RcBoundaryChunkIdTests",
         "ResiliencePredicateTests"
       ]
@@ -54423,8 +54397,7 @@
     {
       "path": "server/Infrastructure/Review/GitHubSignIn.cs",
       "classes": [
-        "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests"
+        "C1729LayeringGuardTests"
       ]
     },
     {
@@ -54654,8 +54627,7 @@
     {
       "path": "server/Infrastructure/Supervision/HerdrLabelFollowHostedService.cs",
       "classes": [
-        "C1729LayeringGuardTests",
-        "ProcessSpawnLimitTests"
+        "C1729LayeringGuardTests"
       ]
     },
     {
@@ -54806,7 +54778,6 @@
         "ImpactedClassesSelectorTests",
         "OutputDistillationApplyRaceTests",
         "OutputDistillationDeliveryTests",
-        "ProcessSpawnLimitTests",
         "ReleaseImpactRuntimeTests",
         "ReviewEvalCaseFormatTests",
         "ScopeResolverAreaTests",
@@ -67224,12 +67195,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Invariants/C1729LayeringGuardTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Invariants/CheckoutSnapshot.cs",
       "classes": [
         "C1729LayeringGuardTests",
@@ -70131,7 +70096,6 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/RepositoryReaderSpawnLimit.cs",
       "classes": [
-        "C1729LayeringGuardTests",
         "GrokRunnerImageContractTests",
         "HistoricalCheckpointCaseSelectionTests",
         "IncrementalSelectionSoundnessInvariantTests",
