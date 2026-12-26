@@ -1,6 +1,5 @@
 using Antiphon.Tests.TestHelpers;
 using System.Globalization;
-using System.IO.Enumeration;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
@@ -238,28 +237,26 @@ public sealed class ExpectedDurationSyncTests
     private static List<ExpectedDurationApplication> ScanTree(CancellationToken token)
     {
         var root = RepoRoot;
-        // CARD-2737: build output is never entered. Listing it and dropping its paths afterwards read about 46,000
-        // directory entries (the test projects' bin and obj trees) to keep 4,451 sources.
-        var paths = new FileSystemEnumerable<string>(RepoPath("tests"), static (ref FileSystemEntry entry) => entry.ToFullPath(),
-            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
-        {
-            ShouldIncludePredicate = static (ref FileSystemEntry entry) =>
-                !entry.IsDirectory && entry.FileName.EndsWith(".cs", StringComparison.Ordinal),
-            ShouldRecursePredicate = static (ref FileSystemEntry entry) => !IsOutputDirectory(entry.FileName),
-        }.ToArray();
+        // The census is the process-wide tracked listing. Build output is not tracked, and a tracked
+        // path under bin or obj is still dropped. Content is read only for files git grep names.
+        var paths = TrackedCheckout.Files(root)
+            .Where(path => path.StartsWith("tests/", StringComparison.Ordinal) && path.EndsWith(".cs", StringComparison.Ordinal))
+            .Where(path => !path.Split('/').Any(segment => IsOutputDirectory(segment)))
+            .Select(path => Path.Combine([root, .. path.Split('/')]))
+            .ToArray();
         paths.Length.ShouldBeGreaterThan(100);
         paths.ShouldContain(Path.Combine(root, "tests", "Antiphon.Tests", "Invariants", "ExpectedDurationSyncTests.cs"));
         paths.Where(path => Path.GetRelativePath(root, path).Replace('\\', '/').Split('/').Any(segment => IsOutputDirectory(segment)))
             .ShouldBeEmpty();
 
-        // Read many at a time through the process-wide read-through cache (CheckoutText).
         var found = new List<ExpectedDurationApplication>();
-        var texts = CheckoutText.ReadAll(paths);
-        for (var index = 0; index < paths.Length; index++)
+        foreach (var relative in TrackedCheckout.GrepFiles(root, "ExpectedDuration", "tests"))
         {
             token.ThrowIfCancellationRequested();
-            if (texts[index].Contains("ExpectedDuration", StringComparison.Ordinal))
-                found.AddRange(ExpectedDurationRoster.FindApplications(texts[index], Path.GetRelativePath(root, paths[index]).Replace('\\', '/')));
+            if (!relative.EndsWith(".cs", StringComparison.Ordinal) || relative.Split('/').Any(segment => IsOutputDirectory(segment)))
+                continue;
+            var text = CheckoutText.Read(Path.Combine([root, .. relative.Split('/')]));
+            found.AddRange(ExpectedDurationRoster.FindApplications(text, relative));
         }
 
         return found;

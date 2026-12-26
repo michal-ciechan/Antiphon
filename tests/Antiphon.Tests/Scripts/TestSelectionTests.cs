@@ -59,6 +59,75 @@ public sealed class TestSelectionTests
         TestSelectionGit.Refusal(read, 128, timedOut: false).ShouldBe("git-read-failed:cat-file:128");
     }
 
+    // CARD-2737: a kept answer is admitted only when every object argument is a full 40-character id. The dictionary key
+    // is the repository plus those arguments. HEAD, a branch name, and an abbreviation fail the gate, so they are read
+    // again. Deleting the loose blob makes a second git read fail; the full id still answers, and the abbreviation's
+    // refusal stays the fixed token (git's own fatal text is not in it).
+    [Test]
+    public void C2737_Git_cache_keeps_full_ids_and_rereads_moving_refs()
+    {
+        using var fixture = NightlyFixture.Create("c2737-git-cache");
+        var root = fixture.PathOf("repository");
+        Directory.CreateDirectory(root);
+        Git(root, "init", "--quiet");
+        File.WriteAllText(Path.Combine(root, "note"), "one");
+        Git(root, "add", "--", "note");
+        Git(root, "-c", "user.name=C2737 fixture", "-c", "user.email=c2737@example.invalid", "-c", "core.autocrlf=false", "commit", "--quiet", "-m", "one");
+        var head = Git(root, "rev-parse", "HEAD");
+        var blob = Git(root, "rev-parse", "HEAD:note");
+        var branch = Git(root, "symbolic-ref", "--short", "HEAD");
+        (blob.Length == 40 && head.Length == 40).ShouldBeTrue("rev-parse returned full ids");
+
+        TestSelectionGit.Run(root, ["cat-file", "blob", blob]).Stdout.ShouldBe("one");
+        TestSelectionGit.Run(root, ["cat-file", "-t", blob[..12]]).Stdout.Trim().ShouldBe("blob");
+        TestSelectionGit.Run(root, ["rev-parse", "HEAD"]).Stdout.Trim().ShouldBe(head);
+        TestSelectionGit.Run(root, ["rev-parse", branch]).Stdout.Trim().ShouldBe(head);
+        TestSelectionGit.Run(root, ["cat-file", "blob", "HEAD:note"]).Stdout.ShouldBe("one");
+
+        var loose = Path.Combine(root, ".git", "objects", blob[..2], blob[2..]);
+        File.Exists(loose).ShouldBeTrue("the blob is loose, so deleting it makes a later git read fail");
+        File.SetAttributes(loose, FileAttributes.Normal);
+        File.Delete(loose);
+
+        TestSelectionGit.Run(root, ["cat-file", "blob", blob]).Stdout.ShouldBe("one");
+        var missing = Should.Throw<TestSelectionRefusal>(() => TestSelectionGit.Run(root, ["cat-file", "-t", blob[..12]]));
+        missing.Message.ShouldBe("git-read-failed:cat-file:128");
+
+        File.WriteAllText(Path.Combine(root, "note"), "two");
+        Git(root, "add", "--", "note");
+        Git(root, "-c", "user.name=C2737 fixture", "-c", "user.email=c2737@example.invalid", "-c", "core.autocrlf=false", "commit", "--quiet", "-m", "two");
+        var moved = Git(root, "rev-parse", "HEAD");
+        TestSelectionGit.Run(root, ["rev-parse", "HEAD"]).Stdout.Trim().ShouldBe(moved);
+        TestSelectionGit.Run(root, ["rev-parse", branch]).Stdout.Trim().ShouldBe(moved);
+        TestSelectionGit.Run(root, ["cat-file", "blob", "HEAD:note"]).Stdout.ShouldBe("two");
+        moved.ShouldNotBe(head);
+
+        static string Git(string root, params string[] arguments)
+        {
+            var start = new ProcessStartInfo("git")
+            {
+                WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false),
+            };
+            foreach (var name in new[] { "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE" }) start.Environment.Remove(name);
+            foreach (var argument in arguments) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("git did not start");
+            var stdout = Task.Factory.StartNew(process.StandardOutput.ReadToEnd,
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var stderr = Task.Factory.StartNew(process.StandardError.ReadToEnd,
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            if (!process.WaitForExit(30000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                throw new InvalidOperationException("git " + arguments[0] + " timed out");
+            }
+            if (!Task.WaitAll([stdout, stderr], 30_000))
+                throw new TimeoutException($"git {arguments[0]} exited but its output did not drain within 30 seconds.");
+            if (process.ExitCode != 0) throw new InvalidOperationException("git " + string.Join(" ", arguments) + " exit " + process.ExitCode + ": " + stderr.Result);
+            return stdout.Result.Trim();
+        }
+    }
+
     [Test]
     public void C1313_CoreAndUnknownFallback()
     {

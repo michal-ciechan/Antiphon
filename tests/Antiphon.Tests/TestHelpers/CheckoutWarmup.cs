@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -71,32 +72,107 @@ internal static class CheckoutWarmup
         return null;
     }
 
-    // The tracked files that match Pathspecs, as full paths. git reads no file content here, and Defender does not scan
-    // git.exe on the maintainers' laptops, so the listing itself costs no first-open scans.
-    private static IEnumerable<string> TrackedFiles(string root)
+    // The tracked files that match Pathspecs, as full paths. The listing is the process-wide one (TrackedCheckout);
+    // git reads no file content here, and Defender does not scan git.exe on the maintainers' laptops.
+    private static IEnumerable<string> TrackedFiles(string root) =>
+        TrackedCheckout.Files(root, timeoutSeconds: 30)
+            .Where(relative => Pathspecs.Any(spec => relative.EndsWith(spec[1..], StringComparison.Ordinal)))
+            .Select(relative => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
+}
+
+// Keep the listing with the warm-up source shared by both invariant assemblies.
+/// <summary>
+/// Repository invariants share the first successful <c>git ls-files</c> per checkout and process.
+/// </summary>
+internal static class TrackedCheckout
+{
+    private const int ReadSeconds = 15;
+    private static readonly ConcurrentDictionary<string, Listing> Listings = new(StringComparer.Ordinal);
+
+    internal sealed class Listing
+    {
+        private readonly Lock _gate = new();
+        private string[]? _files;
+
+        internal string[] Get(Func<string[]> read)
+        {
+            // A caller waiting on a failed warm-up must get its own attempt.
+            lock (_gate)
+                return _files ??= read();
+        }
+    }
+
+    /// <summary>Tracked paths relative to <paramref name="root"/>, '/' separated, as <c>git ls-files -z</c> prints them.</summary>
+    internal static string[] Files(string root, int timeoutSeconds = ReadSeconds)
+    {
+        var key = Path.GetFullPath(root);
+        return Listings.GetOrAdd(key, static _ => new Listing()).Get(() => ReadListing(key, timeoutSeconds));
+    }
+
+    /// <summary>Tracked files under <paramref name="pathspec"/> whose text contains <paramref name="fixedText"/> (git grep -F -l).</summary>
+    internal static string[] GrepFiles(string root, string fixedText, string pathspec)
+    {
+        var (exit, stdout, stderr) = Run(Path.GetFullPath(root), ReadSeconds,
+            ["grep", "-F", "-I", "-l", "-z", "--", fixedText, "--", pathspec]);
+        // Exit 1 is "no match".
+        if (exit == 1 && string.IsNullOrWhiteSpace(stderr))
+            return [];
+        if (exit != 0)
+            throw new InvalidOperationException("git grep failed: " + stderr.Trim());
+        return stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    private static string[] ReadListing(string root, int timeoutSeconds)
+    {
+        var (exit, stdout, stderr) = Run(root, timeoutSeconds, ["ls-files", "-z"]);
+        if (exit != 0)
+            throw new InvalidOperationException("git ls-files failed: " + stderr.Trim());
+        return stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    private static string Detail(string stderr)
+    {
+        var text = stderr.Trim();
+        return text.Length == 0 ? "" : " " + text;
+    }
+
+    // Pipes drain on their own threads. A full test-host pool must not be what stops the read:
+    // ReadToEndAsync waits for a pool thread, the pipe fills, and git sits until the limit.
+    private static (int Exit, string Stdout, string Stderr) Run(string root, int timeoutSeconds, string[] arguments)
     {
         var start = new ProcessStartInfo("git")
         {
             WorkingDirectory = root,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
+            StandardOutputEncoding = new UTF8Encoding(false),
+            StandardErrorEncoding = new UTF8Encoding(false),
             UseShellExecute = false,
         };
-        foreach (var argument in new[] { "-c", "core.fsmonitor=false", "ls-files", "-z", "--" }.Concat(Pathspecs))
+        start.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("core.fsmonitor=false");
+        foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start git ls-files.");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(30_000))
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start git.");
+        var stdout = Task.Factory.StartNew(process.StandardOutput.ReadToEnd,
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        var stderr = Task.Factory.StartNew(process.StandardError.ReadToEnd,
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        if (!process.WaitForExit(TimeSpan.FromSeconds(timeoutSeconds)))
         {
-            process.Kill(entireProcessTree: true);
-            process.WaitForExit(5_000);
-            throw new TimeoutException("git ls-files exceeded 30 seconds.");
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { }
+            try { process.WaitForExit(5_000); }
+            catch (InvalidOperationException) { }
+            try { Task.WaitAll([stdout, stderr], 5_000); }
+            catch (AggregateException) { } // Preserve the original timeout if killing git broke a pipe.
+            var detail = stderr.IsCompletedSuccessfully ? Detail(stderr.Result) : "";
+            throw new TimeoutException($"git {arguments[0]} exceeded {timeoutSeconds} seconds." + detail);
         }
-        var paths = output.GetAwaiter().GetResult();
-        _ = error.GetAwaiter().GetResult();
-        if (process.ExitCode != 0) throw new InvalidOperationException("git ls-files failed.");
-        return paths.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(relative => Path.Combine(root, relative));
+
+        if (!Task.WaitAll([stdout, stderr], 30_000))
+            throw new TimeoutException($"git {arguments[0]} exited but its output did not drain within 30 seconds.");
+        return (process.ExitCode, stdout.Result, stderr.Result);
     }
 }

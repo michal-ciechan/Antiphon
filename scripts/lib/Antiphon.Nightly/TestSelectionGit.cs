@@ -11,8 +11,9 @@
 // itself (Invoke-C487FixtureGit, scripts/lib/c487-harness.ps1).
 //
 // Answers fixed by full commit ids are kept for the process: an object's type, a path's bytes at a commit, a recursive
-// tree listing, a tree id, a committer time, a merge base and ancestry (both answers). A missing object or any refusal
-// is asked of git every time. Plain C#. ASCII only.
+// tree listing, a tree id, a committer time, a merge base and ancestry (both answers). A key is admitted only when every
+// object argument is a full 40-character id, so HEAD, a branch, or an abbreviation is never stored. A missing object or
+// any refusal is asked of git every time. Plain C#. ASCII only.
 #nullable disable
 using System;
 using System.Collections.Concurrent;
@@ -22,6 +23,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Antiphon.Nightly
@@ -65,8 +67,9 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Invoke-TestSelectionGit: git with the arguments in root. A timeout or an exit outside allowedExit is refused
-        /// (git-read-failed:&lt;first argument&gt;:&lt;exit or timed-out&gt;; git stderr is never part of the reason), and so is
-        /// more than 16 MiB of output (git-output-too-large).
+        /// (git-read-failed:&lt;first argument&gt;:&lt;exit or timed-out&gt;; git stderr is never part of the reason). Git's own
+        /// message stays on the result's Stderr when returned. On refusal any message goes to standard error as one bounded line. More than
+        /// 16 MiB of output is git-output-too-large.
         /// </summary>
         public static TestSelectionGitResult Run(string root, string[] arguments, int[] allowedExit)
         {
@@ -81,7 +84,12 @@ namespace Antiphon.Nightly
                 if (Kept.TryGetValue(key, out var kept) && Array.IndexOf(allowedExit, kept.Exit) >= 0) return kept;
             }
             var (exit, bytes, error, timedOut) = Execute(directory, arguments);
-            if (timedOut || Array.IndexOf(allowedExit, exit) < 0) throw new TestSelectionRefusal(Refusal(arguments, exit, timedOut));
+            if (timedOut || Array.IndexOf(allowedExit, exit) < 0)
+            {
+                if (!string.IsNullOrWhiteSpace(error))
+                    Console.Error.WriteLine(OneLine("git-read " + First(arguments) + " " + error));
+                throw new TestSelectionRefusal(Refusal(arguments, exit, timedOut));
+            }
             if (bytes.Length > OutputLimit) throw new TestSelectionRefusal("git-output-too-large");
             string text;
             try { text = Decode(bytes, 0, bytes.Length); }
@@ -99,6 +107,12 @@ namespace Antiphon.Nightly
         internal static string Refusal(string[] arguments, int exit, bool timedOut) =>
             "git-read-failed:" + First(arguments) + ":" + (timedOut ? "timed-out" : exit.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
+        private static string OneLine(string error)
+        {
+            var text = string.Join(" ", error.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+            return text.Length <= 240 ? text : text.Substring(0, 240);
+        }
+
         // A full cache starts again empty, so reads made late in a long process are still kept.
         private static void Keep<T>(ConcurrentDictionary<string, T> cache, string key, T value)
         {
@@ -106,8 +120,10 @@ namespace Antiphon.Nightly
             cache[key] = value;
         }
 
-        // Reads whose answer is fixed by the full object ids they name: the same arguments in the same repository always
-        // print the same bytes, so one answer is kept per process.
+        // Reads whose answer is fixed by the full object ids they name. Each object argument has to be 40 hex characters
+        // (a commit id, a blob id, or commit:path / commit^{tree}). HEAD, a branch name, and an abbreviation fail that
+        // match, so an answer about a moving ref is never kept. The same arguments in the same repository always print
+        // the same bytes, so one answer is kept per process.
         private static bool Fixed(string[] a) =>
             (a.Length == 5 && a[0] == "ls-tree" && a[1] == "-r" && a[2] == "-z" && a[3] == "--full-tree" && FullSha.IsMatch(a[4]))
             || (a.Length == 5 && a[0] == "ls-tree" && a[1] == "-r" && a[2] == "-z" && FullSha.IsMatch(a[3]) && a[4] == "--")
@@ -228,20 +244,24 @@ namespace Antiphon.Nightly
             foreach (var argument in arguments) start.ArgumentList.Add(argument ?? "");
             using var process = new Process { StartInfo = start };
             process.Start();
+            // A saturated test-host pool cannot drain these pipes: CopyToAsync waits for a pool thread, the pipe
+            // fills (~64 KiB), git blocks, and WaitForExit then reports a timeout that looks like exit 128.
             var output = new MemoryStream();
-            var copy = process.StandardOutput.BaseStream.CopyToAsync(output);
-            var error = process.StandardError.ReadToEndAsync();
-            var watch = Stopwatch.StartNew();
-            var exited = process.WaitForExit(TimeoutMilliseconds);
-            var drained = exited && Task.WaitAll(new Task[] { copy, error }, Math.Max(0, TimeoutMilliseconds - (int)watch.ElapsedMilliseconds));
-            if (!drained)
+            var stdout = Task.Factory.StartNew(() => process.StandardOutput.BaseStream.CopyTo(output),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var stderr = Task.Factory.StartNew(process.StandardError.ReadToEnd,
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            if (!process.WaitForExit(TimeoutMilliseconds))
             {
                 try { process.Kill(true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
                 try { process.WaitForExit(1000); } catch (InvalidOperationException) { }
-                return (128, Array.Empty<byte>(), "", true);
+                try { Task.WaitAll(new Task[] { stdout, stderr }, 1000); }
+                catch (AggregateException) { } // A broken pipe during teardown must preserve the timeout refusal.
+                return (128, Array.Empty<byte>(), stderr.IsCompletedSuccessfully ? stderr.Result : "", true);
             }
-            process.WaitForExit();
-            return (process.ExitCode, output.ToArray(), error.Result ?? "", false);
+            if (!Task.WaitAll(new Task[] { stdout, stderr }, TimeoutMilliseconds))
+                return (128, Array.Empty<byte>(), "git exited but its output did not drain within 30 seconds", true);
+            return (process.ExitCode, output.ToArray(), stderr.Result, false);
         }
     }
 }
