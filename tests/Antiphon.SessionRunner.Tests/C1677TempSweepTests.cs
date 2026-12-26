@@ -14,7 +14,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
-[Timeout(10_000)]
+[Timeout(60_000)] // Hang guard. Sweep verdicts are the deadline.
 public sealed class C1677TempSweepTests
 {
     internal const int Uid = 1654;

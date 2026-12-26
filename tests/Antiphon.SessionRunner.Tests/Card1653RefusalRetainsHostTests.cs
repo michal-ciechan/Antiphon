@@ -15,7 +15,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
-[Timeout(10_000)]
+[Timeout(60_000)] // Hang guard. The stop returns at once; startup is what the small runner spends.
 public class Card1653RefusalRetainsHostTests
 {
     private const string MismatchToken = "pty_host_identity_mismatch";

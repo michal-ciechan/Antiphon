@@ -16,7 +16,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
-[Timeout(15_000)]
+[Timeout(60_000)] // Hang guard for the two classifier cases. Git cases set their own 60s floor.
 public sealed class C1677RetentionEngineTests
 {
     private const string Execute = WorkspaceRetainModes.Execute;

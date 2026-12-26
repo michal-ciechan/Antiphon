@@ -46,7 +46,7 @@ public sealed class C1818GcOwnerRobustnessTests
     }
 
     [Test]
-    [Timeout(15_000)]
+    [Timeout(60_000)] // Hang guard. The 3s retry poll is the deadline.
     public async Task C1818_maintenance_owner_retries_on_the_next_tick()
     {
         var root = Temp("owner");

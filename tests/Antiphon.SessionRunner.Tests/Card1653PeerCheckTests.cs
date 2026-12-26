@@ -21,7 +21,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
-[Timeout(10_000)]
+[Timeout(60_000)] // Hang guard. Peer checks wait on the pipe and the stand-in, not on this limit.
 public class Card1653PeerCheckTests
 {
     private const string MismatchToken = "pty_host_peer_mismatch";

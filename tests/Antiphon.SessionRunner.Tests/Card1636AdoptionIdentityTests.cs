@@ -17,7 +17,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
-[Timeout(15_000)]
+[Timeout(60_000)] // Hang guard. Adoption waits on the pipe, not on this limit.
 public class Card1636AdoptionIdentityTests
 {
     [Test]
