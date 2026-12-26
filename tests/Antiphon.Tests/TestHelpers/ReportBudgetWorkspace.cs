@@ -13,26 +13,74 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
-/// Owned Git cases for CARD-1605. The template is seeded once per host; each case is a copy.
-/// Deadline witnesses construct the store at production defaults. The custody helper's 30-second
-/// override is a different fixture.
+/// Owned Git cases for CARD-1605. The template is seeded once while any case is alive, and each
+/// case is a copy. The last case removes the template, including when the case fails, so the
+/// worktree does not keep a nested repository. Deadline witnesses construct the store at
+/// production defaults. The custody helper's 30-second override is a different fixture.
 /// </summary>
 internal sealed class ReportBudgetWorkspace : IAsyncDisposable
 {
     private static readonly SemaphoreSlim TemplateLock = new(1, 1);
+    private static readonly AsyncLocal<int> ExclusiveDepth = new();
     private static string? _template;
+    private static int _users;
+    private static int _exclusive;
+    private bool _released;
 
     public string Root { get; }
     public string Main => Path.Combine(Root, "main");
 
     private ReportBudgetWorkspace(string root) => Root = root;
 
+    /// <summary>The shared template repository under this checkout, whether or not it exists yet.</summary>
+    internal static string TemplateDirectory() => Path.Combine(HostRoot(), "template");
+
+    /// <summary>Runs <paramref name="body"/> while no other case holds the template.</summary>
+    internal static async Task ExclusiveAsync(Func<Task> body)
+    {
+        await TemplateLock.WaitAsync();
+        try
+        {
+            while (_users != 0 || _exclusive != 0)
+            {
+                TemplateLock.Release();
+                await Task.Delay(20);
+                await TemplateLock.WaitAsync();
+            }
+            _exclusive = 1;
+        }
+        finally { TemplateLock.Release(); }
+
+        ExclusiveDepth.Value++;
+        try
+        {
+            await body();
+        }
+        finally
+        {
+            ExclusiveDepth.Value--;
+            await TemplateLock.WaitAsync();
+            try { _exclusive = 0; }
+            finally { TemplateLock.Release(); }
+        }
+    }
+
     public static async Task<ReportBudgetWorkspace> CreateAsync()
     {
         var template = await TemplateAsync();
         var root = Path.Combine(CasesRoot(), Guid.NewGuid().ToString("N"));
-        CopyTree(template, Path.Combine(root, "main"));
-        return new ReportBudgetWorkspace(root);
+        try
+        {
+            CopyTree(template, Path.Combine(root, "main"));
+            return new ReportBudgetWorkspace(root);
+        }
+        catch
+        {
+            if (Directory.Exists(root))
+                ReadOnlyDirectory.Delete(root);
+            await ReleaseOneAsync();
+            throw;
+        }
     }
 
     public AgentReportStore CreateStore(GitProcessGate? gate = null, GitSettings? gitSettings = null,
@@ -88,11 +136,22 @@ internal sealed class ReportBudgetWorkspace : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (!Directory.Exists(Root)) return;
-        foreach (var file in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories))
-            File.SetAttributes(file, FileAttributes.Normal);
-        Directory.Delete(Root, true);
-        await ValueTask.CompletedTask;
+        if (_released)
+            return;
+        _released = true;
+        try
+        {
+            if (Directory.Exists(Root))
+            {
+                foreach (var file in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories))
+                    File.SetAttributes(file, FileAttributes.Normal);
+                Directory.Delete(Root, true);
+            }
+        }
+        finally
+        {
+            await ReleaseOneAsync();
+        }
     }
 
     private static async Task<string> TemplateAsync()
@@ -100,20 +159,60 @@ internal sealed class ReportBudgetWorkspace : IAsyncDisposable
         await TemplateLock.WaitAsync();
         try
         {
-            if (_template is not null && Directory.Exists(Path.Combine(_template, ".git")))
-                return _template;
-            var template = Path.Combine(HostRoot(), "template");
-            ResetTemplateDirectory(template);
-            await GitAsync(template, "init", "-b", "main");
-            await File.WriteAllTextAsync(Path.Combine(template, "seed.txt"), "benign fixture");
-            await File.WriteAllTextAsync(Path.Combine(template, ".gitignore"), ".antiphon/\n");
-            await GitAsync(template, "add", "seed.txt", ".gitignore");
-            await GitAsync(template, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                "commit", "-m", "seed");
-            _template = template;
-            return template;
+            while (_exclusive != 0 && ExclusiveDepth.Value == 0)
+            {
+                TemplateLock.Release();
+                await Task.Delay(20);
+                await TemplateLock.WaitAsync();
+            }
+            _users++;
+            try
+            {
+                if (_template is not null && Directory.Exists(Path.Combine(_template, ".git")))
+                    return _template;
+                var template = TemplateDirectory();
+                ResetTemplateDirectory(template);
+                await GitAsync(template, "init", "-b", "main");
+                await File.WriteAllTextAsync(Path.Combine(template, "seed.txt"), "benign fixture");
+                await File.WriteAllTextAsync(Path.Combine(template, ".gitignore"), ".antiphon/\n");
+                await GitAsync(template, "add", "seed.txt", ".gitignore");
+                await GitAsync(template, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-m", "seed");
+                _template = template;
+                return template;
+            }
+            catch
+            {
+                await ReleaseOneHoldingLockAsync();
+                throw;
+            }
         }
         finally { TemplateLock.Release(); }
+    }
+
+    // Caller holds TemplateLock. Drops this case and removes the template when it was the last one.
+    private static Task ReleaseOneHoldingLockAsync()
+    {
+        if (_users > 0)
+            _users--;
+        if (_users == 0)
+            RemoveTemplate();
+        return Task.CompletedTask;
+    }
+
+    private static async Task ReleaseOneAsync()
+    {
+        await TemplateLock.WaitAsync();
+        try { await ReleaseOneHoldingLockAsync(); }
+        finally { TemplateLock.Release(); }
+    }
+
+    private static void RemoveTemplate()
+    {
+        _template = null;
+        var template = TemplateDirectory();
+        if (Directory.Exists(template))
+            ReadOnlyDirectory.Delete(template);
     }
 
     // The delete boundary lets portable witnesses enforce Windows read-only semantics.
