@@ -12,9 +12,8 @@
 # bin-launcher/antiphon-scripts/<identity>/, and the CLI runs from there with ANTIPHON_CLI_CHECK set to this checkout. Before
 # any command it checks its inputs' identity and, when they changed, builds and publishes the current one under the build
 # lock and runs that instead (scripts/lib/Antiphon.CliLauncher). A published folder is never written again, so the CLI runs
-# in place (a nightly-run process may hold its dll for hours; the next build publishes beside it). Except on Windows, a
-# workspace slot's warm reset keeps that cache, so the first run after one compares the build's bytes with its cli-content
-# list, as scripts/antiphon does, and builds again on a difference. With nothing published
+# in place (a nightly-run process may hold its dll for hours; the next build publishes beside it). Off Windows a workspace
+# slot's warm reset keeps that cache, so there scripts/antiphon finds, checks and builds the CLI for this file too. With nothing published
 # yet, the launcher project is built into a fresh bin-launcher/antiphon-scripts/boot-<guid>/ and publishes the CLI; its
 # build output goes to that folder's build.log, never to stdout. ANTIPHON_SCRIPTS_DLL names a built dll instead (tests): it
 # runs as it is, unchecked (the variable is removed for it), and nothing is built.
@@ -110,51 +109,23 @@ function Invoke-AntiphonCliProcess {
     } finally { $process.Dispose() }
 }
 
-function Test-AntiphonCliIntact {
-    # Whether the published build was checked since the last reset (.antiphon/launcher/antiphon-scripts names it), or holds
-    # exactly the files its cli-content lists. Windows resets remove the cache, so nothing is checked there.
-    param([string]$Root, [string]$Folder, [string]$Name)
-    if ([IO.Path]::DirectorySeparatorChar -eq [char]92) { return $true }
-    $mark = [IO.Path]::Combine($Root, '.antiphon', 'launcher', 'antiphon-scripts')
-    try { if ([IO.File]::ReadAllText($mark).Trim() -ceq $Name) { return $true } } catch { }
-    $list = [IO.Path]::Combine($Folder, 'cli-content')
-    if (-not [IO.File]::Exists($list)) { return $false }
-    $intact = $false
-    try {
-        $recorded = @([IO.File]::ReadAllLines($list))
-        $files = @([IO.Directory]::GetFiles($Folder, '*', [IO.SearchOption]::AllDirectories) | ForEach-Object { $_.Substring($Folder.Length + 1) } |
-            Where-Object { $_ -cne 'cli-content' -and $_ -cne 'cli-inuse' })
-        $intact = $recorded.Count -eq $files.Count
-        $sha = [Security.Cryptography.SHA256]::Create()
-        try {
-            foreach ($line in $recorded) {
-                if (-not $intact) { break }
-                $stream = [IO.File]::OpenRead([IO.Path]::Combine($Folder, $line.Substring(68)))
-                try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() } finally { $stream.Dispose() }
-                $intact = $line.Substring(0, 68) -ceq ($hash + '  ./')
-            }
-        } finally { $sha.Dispose() }
-    } catch { $intact = $false }
-    if (-not $intact) {
-        Write-AntiphonCliFailure ('the published build ' + $Name + ' is not as it was published; building it again')
-        return $false
-    }
-    try {
-        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($mark))
-        [IO.File]::WriteAllText($mark, $Name)
-    } catch { }
-    return $true
-}
-
 function Get-AntiphonCliPublished {
     # The published CLI the pointer names: <cache>/<identity>/Antiphon.Scripts.dll, or $null.
-    param([string]$Root, [string]$Cache)
+    param([string]$Cache)
     try { $name = [IO.File]::ReadAllText([IO.Path]::Combine($Cache, 'current')).Trim() } catch { return $null }
     if ($name -cnotmatch '^[0-9a-f]{24}$') { return $null }
-    $folder = [IO.Path]::Combine($Cache, $name)
-    $dll = [IO.Path]::Combine($folder, 'Antiphon.Scripts.dll')
-    if ([IO.File]::Exists($dll) -and (Test-AntiphonCliIntact -Root $Root -Folder $folder -Name $name)) { return $dll }
+    $dll = [IO.Path]::Combine([IO.Path]::Combine($Cache, $name), 'Antiphon.Scripts.dll')
+    if ([IO.File]::Exists($dll)) { return $dll }
     return $null
+}
+
+function Resolve-AntiphonCliFromSh {
+    # Off Windows: the CLI scripts/antiphon would run, checked and built by it, or $null after its stderr line.
+    param([string]$Root)
+    $env:ANTIPHON_CLI_RESOLVE = '1'
+    try { $dll = & /bin/sh ([IO.Path]::Combine($Root, 'scripts', 'antiphon')) } finally { Remove-Item Env:ANTIPHON_CLI_RESOLVE }
+    if ($LASTEXITCODE -ne 0) { return $null }
+    return [string]$dll
 }
 
 function Install-AntiphonCli {
@@ -169,13 +140,7 @@ function Install-AntiphonCli {
     $arguments = @('build', $project, '-c', 'Release', '-o', [IO.Path]::Combine($boot, 'out'), '--artifacts-path', [IO.Path]::Combine($boot, 'artifacts'),
         '-nologo', '-v', 'q', '-nodeReuse:false', '-p:UseSharedCompilation=false')
     $line = (@($arguments | ForEach-Object { ConvertTo-AntiphonCliQuotedArgument $_ }) -join ' ')
-    # Off Windows every dotnet build leaves an empty folder in its TMPDIR; this one goes with $boot.
-    $environment = @{}
-    if ([IO.Path]::DirectorySeparatorChar -ne [char]92) {
-        $environment['TMPDIR'] = [IO.Path]::Combine($boot, 'tmp')
-        [void][IO.Directory]::CreateDirectory($environment['TMPDIR'])
-    }
-    try { $build = Invoke-AntiphonCliProcess -FileName 'dotnet' -CommandLine $line -Capture -WorkingDirectory $Root -Environment $environment }
+    try { $build = Invoke-AntiphonCliProcess -FileName 'dotnet' -CommandLine $line -Capture -WorkingDirectory $Root }
     catch {
         Write-AntiphonCliFailure ('cannot start the launcher build (dotnet build): ' + $_.Exception.Message)
         return $false
@@ -216,14 +181,19 @@ function Invoke-AntiphonCli {
             }
             $environment['ANTIPHON_CLI_CHECK'] = $null
         } else {
-            $dll = Get-AntiphonCliPublished -Root $root -Cache $cache
+            $windows = [IO.Path]::DirectorySeparatorChar -eq [char]92
+            if ($windows) { $dll = Get-AntiphonCliPublished -Cache $cache } else { $dll = Resolve-AntiphonCliFromSh -Root $root }
+            if ($null -eq $dll -and -not $windows) {
+                $global:LASTEXITCODE = 9
+                return 9
+            }
             if ($null -eq $dll) {
                 [void][IO.Directory]::CreateDirectory($cache)
                 if (-not (Install-AntiphonCli -Root $root -Cache $cache)) {
                     $global:LASTEXITCODE = 9
                     return 9
                 }
-                $dll = Get-AntiphonCliPublished -Root $root -Cache $cache
+                $dll = Get-AntiphonCliPublished -Cache $cache
                 if ($null -eq $dll) {
                     Write-AntiphonCliFailure ('no published CLI under ' + $cache + ' after the build')
                     $global:LASTEXITCODE = 9
