@@ -18,6 +18,51 @@ namespace Antiphon.Tests.Scripts;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class ReleaseSelectionAttemptTests
 {
+    [Test]
+    public void C2760_Full_archive_uses_the_skip_roster_at_the_receipt_commit()
+    {
+        const string path = "tests/expected-platform-skips.json";
+        using var repo = new SelectionRepository("rs-full-skips");
+        var baseline = repo.Commit("", "published", () =>
+        {
+            repo.PutContractFiles();
+            repo.Put(path, """
+                {"schema":1,"entries":[{"platform":"windows","test":"Fixture.Two","reasonPrefix":"Linux only."}]}
+                """);
+        });
+        var candidate = repo.Commit(baseline, "later roster", () => repo.Put(path, """
+            {"schema":1,"entries":[
+              {"platform":"windows","test":"Fixture.Two","reasonPrefix":"New reason."},
+              {"platform":"windows","test":"Fixture.Other","reasonPrefix":"Linux only."}]}
+            """));
+
+        var rows = new NightlyCaseRows();
+        void Check(string name, (string Method, string Reason, bool Mixed)? skip, bool accepted)
+        {
+            var root = repo.PathOf(name);
+            var receipt = WriteReceipt(repo.Root, root, baseline, "full", skip: skip);
+            var request = Request(repo.Root, root, candidate);
+            if (!accepted)
+            {
+                var refusal = Refusal(request);
+                rows.Check(refusal == "selection-refused:baseline-uid-not-passed:antiphon-skip" && Attempts(root) == 0, name, refusal);
+                return;
+            }
+            try
+            {
+                var bound = Bind(request);
+                rows.Check(bound.BaselineSha == baseline && Field(bound.Selection, "baselineDigest") == NightlyPaths.FileSha256(receipt), name);
+            }
+            catch (NightlyRefusal e) { rows.Check(false, name, e.Message); }
+        }
+        Check("all-passed", null, true);
+        Check("mixed", ("Two", "Linux only.", true), true);
+        Check("skip-only", ("Two", "Linux only.", false), true);
+        Check("unlisted", ("Other", "Linux only.", true), false);
+        Check("wrong-reason", ("Two", "New reason.", false), false);
+        rows.ShouldAllPass(5);
+    }
+
     /// <summary>Without a baseline receipt: Full, ChangeAware, the opaque inputs, resume, a second attempt, a requested B, an empty archive, and the refusals.</summary>
     [Test]
     public void Attempts_without_a_receipt()
