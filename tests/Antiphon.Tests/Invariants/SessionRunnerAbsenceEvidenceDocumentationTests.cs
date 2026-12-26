@@ -164,8 +164,8 @@ public class SessionRunnerAbsenceEvidenceDocumentationTests
                 nameof(DelegationDispatchRecoveryBoundaryTests.C1149_Hold_is_once_and_automatic_relaunch_bound_is_zero)),
             Pin(nameof(DelegationDispatchRecoveryBoundaryTests),
                 nameof(DelegationDispatchRecoveryBoundaryTests.C1153_Real_client_certificate_holds_original_input)),
-            Pin(nameof(BootStallWorkingTickCharacterizationTests),
-                nameof(BootStallWorkingTickCharacterizationTests.Aged_prompt_only_Working_tick_detects_without_stopping_or_requeueing)));
+            BootStallDocumentationTests.BootWatchPin("BootStallWorkingTickCharacterizationTests",
+                "Aged_prompt_only_Working_tick_detects_without_stopping_or_requeueing"));
         Pinned(runtime, ActivationSentence,
             Pin(nameof(DelegationDispatchRecoveryBoundaryTests),
                 nameof(DelegationDispatchRecoveryBoundaryTests.C1153_Only_new_cold_dispatch_prepares_evidence)),

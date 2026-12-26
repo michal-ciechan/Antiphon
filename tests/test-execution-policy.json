@@ -77,6 +77,7 @@
     "server-post-land-mutation",
     "server-standing-sessions",
     "server-task-parking",
+    "server-boot-watch",
     "server-task-checks",
     "analyzers",
     "test-harness",
@@ -163,6 +164,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-boot-watch",
         "server-task-checks",
         "analyzers",
         "test-harness",
@@ -254,6 +256,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-boot-watch",
         "server-task-checks",
         "analyzers",
         "test-harness",
@@ -2506,6 +2509,7 @@
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+    "tests/Antiphon.Server.BootWatch.Tests/Antiphon.Server.BootWatch.Tests.csproj",
     "tests/Antiphon.Server.TaskChecks.Tests/Antiphon.Server.TaskChecks.Tests.csproj",
     "tests/Antiphon.Analyzers.Tests/Antiphon.Analyzers.Tests.csproj",
     "tests/Antiphon.TestHarness.Tests/Antiphon.TestHarness.Tests.csproj",
@@ -3088,6 +3092,13 @@
       "name": "Antiphon.Server.TaskParking.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.TaskParking.Tests",
+      "mode": "unattended"
+    },
+    "server-boot-watch": {
+      "project": "tests/Antiphon.Server.BootWatch.Tests/Antiphon.Server.BootWatch.Tests.csproj",
+      "name": "Antiphon.Server.BootWatch.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.BootWatch.Tests",
       "mode": "unattended"
     },
     "server-task-checks": {
@@ -3739,6 +3750,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
       "reason": "Smaller builds step 5bb gives the tests of blocked task parking and task ceilings their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.BootWatch.Tests/Antiphon.Server.BootWatch.Tests.csproj",
+      "reason": "Smaller builds step 5bg gives the tests of the boot reply watchdog and the boot-stall detection their own nightly and rc suite."
     },
     {
       "role": "primary",

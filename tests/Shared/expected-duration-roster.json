@@ -1586,6 +1586,20 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.BootReplyWatchTests": {
+      "seconds": 2.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bootwatch"
+    },
+    "Antiphon.Tests.Application.BootReplyWatchdogTests": {
+      "seconds": 1.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bootwatch"
+    },
     "Antiphon.Tests.Application.BootStallAttentionTests": {
       "seconds": 1.7,
       "basis": "trx",
@@ -1606,6 +1620,13 @@
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.Application.BootWedgeContractTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bootwatch"
     },
     "Antiphon.Tests.Application.BootWedgeRelaunchParityTests": {
       "seconds": 10,

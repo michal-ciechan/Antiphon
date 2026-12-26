@@ -1580,6 +1580,24 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-44; 8 nodes; 19 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-239152-437649f9f3f14e668b1a9fa8837e21ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.BootReplyWatchTests": {
+      "nodes": 22,
+      "seconds": 2.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bootwatch",
+      "source": "measured serial test-seconds; run split-batch345-bootwatch; Antiphon.Server.BootWatch.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 22 nodes; 2.2 serial test-seconds; completed 22 of 22; not a p95."
+    },
+    "Antiphon.Tests.Application.BootReplyWatchdogTests": {
+      "nodes": 14,
+      "seconds": 1.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bootwatch",
+      "source": "measured serial test-seconds; run split-batch345-bootwatch; Antiphon.Server.BootWatch.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 14 nodes; 1.6 serial test-seconds; completed 14 of 14; not a p95."
+    },
     "Antiphon.Tests.Application.BootStallAttentionTests": {
       "nodes": 7,
       "seconds": 1.7,
@@ -1600,6 +1618,15 @@
       "seconds": 20,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-53; 3 nodes; 20 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-110588-0f81af2f1b554656865ff0aa28d5957b.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.BootWedgeContractTests": {
+      "nodes": 2,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bootwatch",
+      "source": "measured serial test-seconds; run split-batch345-bootwatch; Antiphon.Server.BootWatch.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.0 serial test-seconds; completed 2 of 2; not a p95."
     },
     "Antiphon.Tests.Application.BootWedgeRelaunchParityTests": {
       "nodes": 2,
