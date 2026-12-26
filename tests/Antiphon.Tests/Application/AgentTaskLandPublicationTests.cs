@@ -19,6 +19,64 @@ namespace Antiphon.Tests.Application;
 public sealed partial class AgentTaskLandPublicationTests
 {
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2762_LandKeepsBothReviewedChangesWhenMasterHasSeenTheFirstPatch(bool reverted)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        // Different commit messages keep the patch identical without sharing the commit.
+        foreach (var path in new[] { f.Repository, f.Source })
+        {
+            await File.WriteAllTextAsync(Path.Combine(path, "keep.txt"), "reviewed\n");
+            await f.RequiredAsync(path, "add", ".");
+            await f.RequiredAsync(path, "commit", "-m", path == f.Source ? "c1" : "original on master");
+        }
+        if (reverted)
+            await f.RequiredAsync(f.Repository, "revert", "--no-edit", "HEAD");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        (await h.OperationAsync()).ShouldNotBeNull().Publication.ShouldBe(LandPublicationOutcome.Landed);
+        (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).Trim().ShouldBe("valuable feature");
+        (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).Trim().ShouldBe("reviewed");
+    }
+
+    [Test]
+    public async Task C2762_LandRefusesWhenFlatteningDropsAnEditMadeOnlyInTheMerge()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        await h.AddSourceAsync();
+        await f.RequiredAsync(f.Repository, "commit", "--allow-empty", "-m", "target");
+        await f.RequiredAsync(f.Source, "merge", "--no-ff", "--no-commit", "master");
+        await File.WriteAllTextAsync(Path.Combine(f.Source, "resolution.txt"), "reviewed edit\n");
+        await f.RequiredAsync(f.Source, "add", ".");
+        await f.RequiredAsync(f.Source, "commit", "-m", "edited merge");
+        var reviewed = (await f.RequiredAsync(f.Source, "rev-parse", "HEAD")).Trim();
+        await f.RequiredAsync(f.Repository, "commit", "--allow-empty", "-m", "advance target");
+        var target = (await f.RequiredAsync(f.Repository, "rev-parse", "HEAD")).Trim();
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.LastReason.ShouldBe("rebase_missing_reviewed_changes");
+        op.Publication.ShouldBe(LandPublicationOutcome.Refused);
+        op.PushStartedAt.ShouldBeNull();
+        h.Verifier.Calls.ShouldBe(0);
+        (await f.RequiredAsync(f.Remote, "rev-parse", "master")).Trim().ShouldBe(target);
+        await using var db = h.CreateContext();
+        var refusal = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == f.TaskId && e.Type == AgentTaskEventType.LandRefused);
+        refusal.Detail.ShouldContain(reviewed);
+        refusal.Detail.ShouldContain("resolution.txt");
+    }
+
+    [Test]
     public async Task C494_LostPushAckReconcilesRealTargetBeforeSourceChecks()
     {
         await using var h = new LandingSafetyHarness();
