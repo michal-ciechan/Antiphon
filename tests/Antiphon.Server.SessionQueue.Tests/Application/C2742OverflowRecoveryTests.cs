@@ -77,10 +77,8 @@ public class C2742OverflowRecoveryTests
             .ToListAsync();
     }
 
-    private static void AssertFreshHold(BridgeQueueHarness h, SessionQueuedMessage message)
+    private static void AssertFreshHold(SessionQueuedMessage message)
     {
-        h.Adapter.Inputs.ShouldBeEmpty();
-        h.Adapter.ComposerText.ShouldBe(Body);
         message.Status.ShouldBe(QueuedMessageStatus.Pending);
         message.DeliveryAttempts.ShouldBe(0);
         message.LastDeliveryStartedAt.ShouldBeNull();
@@ -102,12 +100,15 @@ public class C2742OverflowRecoveryTests
 
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
         var first = await MessageAsync(id);
-        AssertFreshHold(h, first);
+        AssertFreshHold(first);
 
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
         var held = await MessageAsync(id);
-        AssertFreshHold(h, held);
+        AssertFreshHold(held);
         held.LastWithheldAt.ShouldBe(first.FirstWithheldAt);
+        h.Adapter.Inputs.ShouldBeEmpty();
+        h.Adapter.ComposerText.ShouldBe(Body);
+        h.Adapter.ObserveDialogCalls.ShouldBe(2, "one snapshot per flush");
         writes.ShouldBe(0, "neither pass should attempt a conditional write");
     }
 
@@ -125,8 +126,34 @@ public class C2742OverflowRecoveryTests
 
         queue.ModalBlocked.ShouldBeTrue();
         queue.ModalBlockedReason.ShouldBe("Claude dialog screen unknown");
-        AssertFreshHold(h, await MessageAsync(id));
+        AssertFreshHold(await MessageAsync(id));
+        h.Adapter.Inputs.ShouldBeEmpty();
+        h.Adapter.ComposerText.ShouldBe(Body);
+        h.Adapter.ObserveDialogCalls.ShouldBe(1, "the response reuses the admission reason");
         writes.ShouldBe(0, "send-now should withhold before conditional input");
+    }
+
+    [Test]
+    public async Task C2742_Only_the_typed_draft_is_confirmed_when_a_new_note_waits_in_the_same_batch()
+    {
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ClockSpeed = 5 });
+        var baseline = await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        var typed = await h.SeedPendingMessageAsync(Body, origin: QueuedMessageOrigin.Delegation,
+            conversationKey: "notes", baselineSequence: baseline, lastDeliveryStartedAt: h.Now - TimeSpan.FromMinutes(1),
+            lastDeliveryGeneration: h.Adapter.AcceptedStartedAt);
+        var waiting = await h.SeedPendingMessageAsync("new message", origin: QueuedMessageOrigin.Delegation,
+            conversationKey: "notes");
+        h.Adapter.PrimeComposer(Body);
+        h.Adapter.RenderedScreenOverride = FinalFrame;
+
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+
+        h.Adapter.Inputs.ShouldBe(["\r"]);
+        (await UserPromptsAsync(h)).ShouldBe([Body]);
+        var recovered = await MessageAsync(typed);
+        recovered.WithholdCount.ShouldBe(0);
+        recovered.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        AssertFreshHold(await MessageAsync(waiting));
     }
 
     // V-18, new server and new runner. Red before S1: Inputs empty, the withhold held the row.
