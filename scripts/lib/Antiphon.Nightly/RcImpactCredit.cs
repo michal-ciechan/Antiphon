@@ -418,8 +418,6 @@ internal sealed class RcImpactCredit
         var rendered = QualificationRestart.Replay(seed, r.Range, prior.Carry, old, r.Sha, cases);
         Check(File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection)), "impact-plan-replay");
         Check(File.ReadAllBytes(r.Carry).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)), "impact-carry-replay");
-        var payload = StoppedSeedFiles.ReplayPayload(prior.Log, prior.Timing, prior.Id, prior.Candidate, prior.Sha);
-        Check(S(JsonNode.Parse(File.ReadAllBytes(seedPath)), "payload") == payload, "impact-source-evidence");
 
         void Check(bool ok, string reason)
         {
@@ -439,6 +437,13 @@ internal sealed class RcImpactCredit
         var run = new Run { Sha = sha, Range = range, SeedDigest = digest ?? NightlyPaths.FileSha256(seed),
             Carry = Path.Combine(dir, QualificationRestart.CarryFile) };
         proof.Restart(run, old, source, seed, path, reasons);
+        if (!SeedMatches(run.Prior, seed)) reasons.Add("impact-source-evidence");
+    }
+
+    private static bool SeedMatches(Run prior, string path)
+    {
+        var payload = StoppedSeedFiles.ReplayPayload(prior.Log, prior.Timing, prior.Id, prior.Candidate, prior.Sha);
+        return S(JsonNode.Parse(File.ReadAllBytes(path)), "payload") == payload;
     }
 
     private void Plan(Run r)
@@ -675,6 +680,8 @@ internal sealed class RcImpactCredit
                 Require(carry.TryGetValue(origin, out var skip) && S(skip, "passedSha") == passSha, "impact-carry-identity");
                 r.Carried.Add(pair.Key, passSha);
             }
+            // Report the specific carried-case failure before the aggregate seed mismatch.
+            Require(SeedMatches(r.Prior, PathIn(r.Dir, QualificationRestart.SeedFile)), "impact-source-evidence");
         }
     }
 
