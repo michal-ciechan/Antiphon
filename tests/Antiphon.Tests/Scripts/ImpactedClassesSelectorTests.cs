@@ -439,7 +439,7 @@ public sealed partial class ImpactedClassesSelectorTests
         // The note named scripts/server2-repository-mirrors.ps1; unit 52 of the remaining-ps1 plan made it this command.
         ("scripts/lib/Antiphon.Nightly/ServerRepositoryMirrors.cs", "server-repository-mirror", "ServerRepositoryMirrorsTests", true),
         ("server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs", "runner-read-poll", "Card1761RunnerReadPollTests", true),
-        ("tests/Antiphon.Tests/TestHelpers/C1514HostLoadFixture.cs", "task-load-window", "C1514TaskLoadWindowTests", false),
+        ("tests/Antiphon.Server.HostLoad.Tests/TestHelpers/C1514HostLoadFixture.cs", "task-load-window", "C1514TaskLoadWindowTests", false),
         ("tests/Antiphon.Tests/Application/C0824SlotTransportWorld.cs", "workspace-slot-role-gate", "C0824WorkspaceSlotRoleGateTests", true),
         ("tests/Antiphon.Tests/Application/LandGraphLandRefreshTests.cs", "land-graph-land-refresh", "LandGraphLandRefreshTests", true),
         // The note named scripts/lib/nightly-core.ps1; unit 62 of the remaining-ps1 plan deleted it, so the row's path is the class's own file.

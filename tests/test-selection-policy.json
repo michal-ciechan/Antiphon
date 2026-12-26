@@ -504,6 +504,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.HostLoad\\.Tests/.*$",
+      "sets": [
+        "server.host-load"
+      ],
+      "full": false,
+      "id": "P-SERVER-HOST-LOAD"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup",
@@ -4979,6 +4988,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.HostLoad.Tests/Antiphon.Server.HostLoad.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ar selects the host load and host stats tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.host-load",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5655,7 +5692,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "687bbd4541b8c442e201e6ad2aaa98139a0d631863b881615ca223c627e1edc0",
+  "catalogHash": "8508e1cc726d45314b0bff138fd1dea5cd9570cb4406612c1168cb4920071b91",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

@@ -96,7 +96,7 @@ public sealed class C2126PhoneHomeHostStatsTests
 
     private static RunnerHostStatsDto DiskSample(DateTimeOffset? at)
     {
-        var sample = HostStatsCacheTests.Sample(at ?? Frozen);
+        var sample = HostStatsFixture.Sample(at ?? Frozen);
         var disks = new RunnerHostDiskDto[]
         {
             new("/", 10L << 30, 100L << 30),

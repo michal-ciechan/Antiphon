@@ -60,11 +60,11 @@ public sealed class HostStatsEndpointTests
         var (host, cache, time) = await StartAsync(schema.ConnectionString);
         await using (host)
         {
-            host.Local.HostStats = HostStatsCacheTests.Sample(cpu: 25);
+            host.Local.HostStats = HostStatsFixture.Sample(cpu: 25);
             await using var peer = await host.ConnectPeerAsync();
             host.Directory.MarkRecovered(await host.WaitLiveAsync());
             peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
-                ? Reply(frame, HostStatsCacheTests.Sample(cpu: 42)) : null;
+                ? Reply(frame, HostStatsFixture.Sample(cpu: 42)) : null;
             await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
             {
                 db.AgentTasks.Add(TaskRow(host.AllowedRunnerId));

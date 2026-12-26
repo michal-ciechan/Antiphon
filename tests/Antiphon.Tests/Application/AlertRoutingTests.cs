@@ -193,7 +193,7 @@ public class AlertRoutingTests
         async Task ObserveAsync(ServiceProvider services, long freeGiB)
         {
             clock.Advance(TimeSpan.FromSeconds(15));
-            var sample = HostStatsCacheTests.Sample(at: clock.GetUtcNow());
+            var sample = HostStatsFixture.Sample(at: clock.GetUtcNow());
             var runner = new WorkspaceDiskAlertIntakeTests.PollRunner
             {
                 Sample = sample with { Current = sample.Current! with { Disks = [new("/work", freeGiB << 30, 200L << 30)] } },
@@ -204,7 +204,7 @@ public class AlertRoutingTests
             {
                 Runners = new() { [WorkspaceDiskAlertIntakeTests.PollRunner.Id] = "/work" },
             }), clock);
-            using var poller = new HostStatsPollService(runner, cache, new HostStatsPollServiceTests.EmptyCounters(),
+            using var poller = new HostStatsPollService(runner, cache, new HostStatsFixture.EmptyCounters(),
                 services.GetRequiredService<IEventBus>(), settings, clock, NullLogger<HostStatsPollService>.Instance,
                 diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
             await poller.TickOnceAsync(ct);
@@ -261,7 +261,7 @@ public class AlertRoutingTests
     [Test]
     public async Task C2126_Critical_disk_observation_reaches_recipient_after_intake_recovers()
     {
-        var (host, peer, time, cache, bus, _) = await HostStatsPollServiceTests.SetupAsync();
+        var (host, peer, time, cache, bus, _) = await HostStatsFixture.SetupAsync();
         await using var ownedHost = host;
         await using var ownedPeer = peer;
         var (sinkId, destination) = await CreateSinkAsync(AlertSeverity.Critical);
@@ -297,7 +297,7 @@ public class AlertRoutingTests
                 Runners = new() { [host.AllowedRunnerId] = volume },
                 WarnFreeGiB = 60,
             }), time);
-            var poll = new HostStatsPollService(host.Directory, cache, new HostStatsPollServiceTests.EmptyCounters(),
+            var poll = new HostStatsPollService(host.Directory, cache, new HostStatsFixture.EmptyCounters(),
                 bus, Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
                 diskPressure: pressure, scopes: provider.GetRequiredService<IServiceScopeFactory>());
             const long giB = 1L << 30;
@@ -306,8 +306,8 @@ public class AlertRoutingTests
             {
                 if (frame.Operation != PhoneHomeOperation.HostStats)
                     return null;
-                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
-                return HostStatsPollServiceTests.Reply(frame, sample with
+                var sample = HostStatsFixture.Sample(at: time.GetUtcNow());
+                return HostStatsFixture.Reply(frame, sample with
                 {
                     Current = sample.Current! with { Disks = [new(volume, freeGiB * giB, 200 * giB)] }
                 });

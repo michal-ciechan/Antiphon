@@ -241,7 +241,7 @@ public sealed class C2639DesktopDiskFloorTests
     public async Task Failed_first_poll_warns_once_until_the_desktop_drive_is_readable()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var (host, peer, time, cache, bus, unused) = await HostStatsPollServiceTests.SetupAsync();
+        var (host, peer, time, cache, bus, unused) = await HostStatsFixture.SetupAsync();
         unused.Dispose();
         await using var ownedHost = host;
         await using var ownedPeer = peer;
@@ -249,7 +249,7 @@ public sealed class C2639DesktopDiskFloorTests
         var settings = Settings();
         var pressure = new WorkspaceDiskPressure(cache, Options.Create(settings), time);
         await using var services = DiskServices(schema, time);
-        using var poll = new HostStatsPollService(host.Directory, cache, new HostStatsPollServiceTests.EmptyCounters(), bus,
+        using var poll = new HostStatsPollService(host.Directory, cache, new HostStatsFixture.EmptyCounters(), bus,
             Options.Create(new HostStatsSettings()), time, log,
             diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
 
@@ -325,7 +325,7 @@ public sealed class C2639DesktopDiskFloorTests
             channel.AlertMinSeverity = AlertSeverity.Critical;
             await db.SaveChangesAsync(ct);
 
-            var (host, peer, time, cache, bus, unused) = await HostStatsPollServiceTests.SetupAsync();
+            var (host, peer, time, cache, bus, unused) = await HostStatsFixture.SetupAsync();
             unused.Dispose();
             await using var ownedHost = host;
             await using var ownedPeer = peer;
@@ -335,7 +335,7 @@ public sealed class C2639DesktopDiskFloorTests
             var critical = db.Alerts.AsNoTracking().Where(a => a.DedupKey == @"workspace-disk-low:desktop:C:\:Critical");
 
             HostStatsPollService Poll(ServiceProvider services) => new(host.Directory, cache,
-                new HostStatsPollServiceTests.EmptyCounters(), bus, Options.Create(new HostStatsSettings()), time,
+                new HostStatsFixture.EmptyCounters(), bus, Options.Create(new HostStatsSettings()), time,
                 NullLogger<HostStatsPollService>.Instance, diskPressure: pressure,
                 scopes: services.GetRequiredService<IServiceScopeFactory>());
 
@@ -458,7 +458,7 @@ public sealed class C2639DesktopDiskFloorTests
 
     private static RunnerHostStatsDto DesktopSample(TimeProvider time, params RunnerHostDiskDto[] disks)
     {
-        var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+        var sample = HostStatsFixture.Sample(at: time.GetUtcNow());
         return sample with { Current = sample.Current! with { Disks = disks } };
     }
 

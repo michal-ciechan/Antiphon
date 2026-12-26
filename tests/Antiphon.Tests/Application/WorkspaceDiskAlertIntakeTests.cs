@@ -37,7 +37,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var ct = deadline.Token;
-        var (host, peer, time, _, bus, unusedPoller) = await HostStatsPollServiceTests.SetupAsync();
+        var (host, peer, time, _, bus, unusedPoller) = await HostStatsFixture.SetupAsync();
         using (unusedPoller)
         await using (host)
         await using (peer)
@@ -61,10 +61,10 @@ public sealed class WorkspaceDiskAlertIntakeTests
                 Runners = new() { [host.AllowedRunnerId] = "/work" },
             });
 
-            var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+            var sample = HostStatsFixture.Sample(at: time.GetUtcNow());
             sample = sample with { Current = sample.Current! with { Disks = [new("/work", 140L << 30, 1000L << 30)] } };
             peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
-                ? HostStatsPollServiceTests.Reply(frame, sample) : null;
+                ? HostStatsFixture.Reply(frame, sample) : null;
 
             using (var poller = Restart())
                 await poller.TickOnceAsync(ct);
@@ -92,7 +92,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
             {
                 var settings = Options.Create(new HostStatsSettings());
                 var cache = new HostStatsCache(settings.Value, time);
-                return new HostStatsPollService(host.Directory, cache, new HostStatsPollServiceTests.EmptyCounters(),
+                return new HostStatsPollService(host.Directory, cache, new HostStatsFixture.EmptyCounters(),
                     bus, settings, time, NullLogger<HostStatsPollService>.Instance,
                     diskPressure: new WorkspaceDiskPressure(cache, diskSettings, time),
                     scopes: services.GetRequiredService<IServiceScopeFactory>());
@@ -757,7 +757,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
 
         public void Sample(long? freeGiB, DateTimeOffset? at = null, string path = "/work")
         {
-            var sample = HostStatsCacheTests.Sample(at: at ?? Time.GetUtcNow());
+            var sample = HostStatsFixture.Sample(at: at ?? Time.GetUtcNow());
             _runner.Sample = sample with
             {
                 Current = sample.Current! with
@@ -784,7 +784,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
         {
             var settings = Options.Create(new HostStatsSettings());
             var cache = new HostStatsCache(settings.Value, Time);
-            return new HostStatsPollService(_runner, cache, new HostStatsPollServiceTests.EmptyCounters(),
+            return new HostStatsPollService(_runner, cache, new HostStatsFixture.EmptyCounters(),
                 Bus, settings, Time, Logger,
                 diskPressure: new WorkspaceDiskPressure(cache, Options.Create(Settings), Time),
                 scopes: Services.GetRequiredService<IServiceScopeFactory>());

@@ -103,7 +103,7 @@ public sealed class C2126HostStatsSampleTests
 
     private static RunnerHostStatsDto DiskSample(DateTimeOffset at)
     {
-        var sample = HostStatsCacheTests.Sample(at);
+        var sample = HostStatsFixture.Sample(at);
         const long giB = 1L << 30;
         return sample with
         {
@@ -130,7 +130,7 @@ public sealed class C2126HostStatsSampleTests
             Runners = new Dictionary<string, string> { [EpochDirectory.RunnerId] = "/work" },
         }), time);
         var logger = new RecordingLogger<HostStatsPollService>();
-        var service = new HostStatsPollService(directory, cache, new HostStatsPollServiceTests.EmptyCounters(),
+        var service = new HostStatsPollService(directory, cache, new HostStatsFixture.EmptyCounters(),
             new RecordingHostStatsEventBus(), Options.Create(settings), time, logger);
         return (service, cache, time, pressure, logger);
     }
@@ -143,7 +143,7 @@ public sealed class C2126HostStatsSampleTests
         public long LiveEpoch { get; set; } = 11;
         public int ApplyInvocations { get; private set; }
         public Func<CancellationToken, Task<RunnerHostPollResult<RunnerHostStatsDto>>> Poll { get; set; } =
-            _ => Task.FromResult(new RunnerHostPollResult<RunnerHostStatsDto>(RunnerHostPollStatus.Received, HostStatsCacheTests.Sample()));
+            _ => Task.FromResult(new RunnerHostPollResult<RunnerHostStatsDto>(RunnerHostPollStatus.Received, HostStatsFixture.Sample()));
 
         public IReadOnlyList<string> KnownRunnerIds => [RunnerId];
         public IRunnerHostPollClient? TryResolveForPolling(string? runnerId) => this;

@@ -356,7 +356,7 @@ internal static class DesktopDisk
 
     public static void Sample(IServiceProvider services, int gib, bool below = false, string path = @"C:\trees")
     {
-        var sample = HostStatsCacheTests.Sample(services.GetRequiredService<TimeProvider>().GetUtcNow());
+        var sample = HostStatsFixture.Sample(services.GetRequiredService<TimeProvider>().GetUtcNow());
         services.GetRequiredService<HostStatsCache>().Record(RunnerPlatformWire.DesktopId, sample with
         {
             Current = sample.Current! with { Disks = [new RunnerHostDiskDto(path, ((long)gib << 30) - (below ? 1 : 0), 100L << 30)] },

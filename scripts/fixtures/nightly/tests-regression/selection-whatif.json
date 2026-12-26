@@ -72,7 +72,8 @@
       "server-remotecontrol",
       "server-herdr",
       "server-attention",
-      "server-runner-capacity"
+      "server-runner-capacity",
+      "server-host-load"
     ]
   },
   "trace": [

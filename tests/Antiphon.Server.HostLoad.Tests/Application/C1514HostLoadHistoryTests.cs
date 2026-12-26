@@ -39,7 +39,7 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
         using var pump = world.CreateScheduledPump();
         var statsSettings = new Antiphon.Server.Application.Settings.HostStatsSettings();
         var cache = new HostStatsCache(statsSettings, world.Clock);
-        var baseline = HostStatsCacheTests.Sample(at: world.Clock.GetUtcNow().AddSeconds(-5), cpu: 20);
+        var baseline = HostStatsFixture.Sample(at: world.Clock.GetUtcNow().AddSeconds(-5), cpu: 20);
         cache.Record(world.Runner.RunnerId, baseline);
         using var statsPoll = new HostStatsPollService(world.Directory, cache, new EmptyCounters(),
             new RecordingHostStatsEventBus(), Options.Create(statsSettings), world.Clock,
@@ -50,7 +50,7 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
         var operation = history ? PhoneHomeOperation.HostLoadHistory : PhoneHomeOperation.HostStats;
         var payload = history
             ? JsonSerializer.SerializeToElement(world.History.ReadHistory(null, 120), PhoneHomeFraming.Json)
-            : JsonSerializer.SerializeToElement(HostStatsCacheTests.Sample(at: world.Clock.GetUtcNow(), cpu: 99), PhoneHomeFraming.Json);
+            : JsonSerializer.SerializeToElement(HostStatsFixture.Sample(at: world.Clock.GetUtcNow(), cpu: 99), PhoneHomeFraming.Json);
         using var socket = new PhoneHomeTestWebSocket
         {
             BeforeClose = ct => release.Task.WaitAsync(ct),

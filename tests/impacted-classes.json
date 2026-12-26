@@ -124,7 +124,9 @@
       "id": "timing-labels",
       "globs": [
         "tests/Shared/TestTiming.cs",
-        "tests/Antiphon.Tests/**/C1514HostLoad*.cs",
+        "tests/Antiphon.*Tests/Application/C1514HostLoad*.cs",
+        "tests/Antiphon.*Tests/Scripts/C1514HostLoad*.cs",
+        "tests/Antiphon.*Tests/TestHelpers/C1514HostLoad*.cs",
         "tests/Antiphon.Tests/Scripts/ComposeFixtureRoot.cs",
         "tests/Antiphon.Tests/Scripts/RunnerLinuxCompilerPolicyTests.cs",
         "tests/Antiphon.Tests/Scripts/C1008ComposeSeed.cs",
@@ -446,8 +448,8 @@
     {
       "id": "task-load-window",
       "globs": [
-        "tests/Antiphon.Tests/Application/C1514TaskLoadWindowTests.cs",
-        "tests/Antiphon.Tests/TestHelpers/C1514HostLoadFixture.cs"
+        "tests/Antiphon.*Tests/Application/C1514TaskLoadWindowTests.cs",
+        "tests/Antiphon.*Tests/TestHelpers/C1514HostLoadFixture.cs"
       ],
       "classes": [
         "C1514TaskLoadWindowTests"

@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -15,14 +16,6 @@ public sealed class HostStatsCacheTests
     private static SessionRunnerCatalogueEntryDto Host(string id = "server2", bool available = true) =>
         new(id, id, "linux", Now, available, available, null, 10, 0, "sessions", Now, !available, []);
 
-    internal static RunnerHostStatsDto Sample(DateTimeOffset? at = null, double cpu = 42) =>
-        new(at ?? Now, 5, 30, 24,
-            new RunnerHostCurrentDto(cpu, 2, 3, 4, 50, 50, 100, null, null, [], 10, []),
-            new Dictionary<string, RunnerHostWindowRollups>
-            {
-                ["1m"] = new(new RunnerHostRollupDto(cpu, cpu), null, null),
-            }, null);
-
     private static (HostStatsCache Cache, FakeTimeProvider Clock) New(bool enabled = true)
     {
         var clock = new FakeTimeProvider(Now);
@@ -33,7 +26,7 @@ public sealed class HostStatsCacheTests
     public void Recorded_sample_projects_live()
     {
         var (cache, _) = New();
-        cache.Record("server2", Sample(Now.AddHours(-1)));
+        cache.Record("server2", HostStatsFixture.Sample(Now.AddHours(-1)));
         var row = cache.Project([Host()]).Single();
         row.State.ShouldBe("live");
         row.Current!.CpuPercent.ShouldBe(42);
@@ -44,7 +37,7 @@ public sealed class HostStatsCacheTests
     public void Old_sample_projects_stale_with_the_same_values()
     {
         var (cache, clock) = New();
-        cache.Record("server2", Sample());
+        cache.Record("server2", HostStatsFixture.Sample());
         clock.Advance(TimeSpan.FromMilliseconds(15000));
         cache.Project([Host()]).Single().State.ShouldBe("live");
         clock.Advance(TimeSpan.FromMilliseconds(1));
@@ -58,9 +51,9 @@ public sealed class HostStatsCacheTests
     public void Repeated_sample_time_does_not_refresh_observation_or_hide_staleness()
     {
         var (cache, clock) = New();
-        cache.Record("server2", Sample());
+        cache.Record("server2", HostStatsFixture.Sample());
         clock.Advance(TimeSpan.FromMilliseconds(15001));
-        cache.Record("server2", Sample());
+        cache.Record("server2", HostStatsFixture.Sample());
 
         var row = cache.Project([Host()]).Single();
         row.State.ShouldBe("stale");
@@ -92,11 +85,11 @@ public sealed class HostStatsCacheTests
     {
         var (cache, clock) = New();
         cache.BeginTick();
-        cache.Record("server2", Sample());
+        cache.Record("server2", HostStatsFixture.Sample());
         cache.Changed.ShouldBeTrue();
         cache.Published();
         cache.BeginTick();
-        cache.Record("server2", Sample());
+        cache.Record("server2", HostStatsFixture.Sample());
         cache.Changed.ShouldBeFalse();
         clock.Advance(TimeSpan.FromMilliseconds(15001));
         cache.Project([Host()]).Single().State.ShouldBe("stale");
@@ -107,7 +100,7 @@ public sealed class HostStatsCacheTests
     public void Disabled_poll_projects_every_host_offline_disabled()
     {
         var (cache, _) = New(false);
-        cache.Record("server2", Sample());
+        cache.Record("server2", HostStatsFixture.Sample());
         var rows = cache.Project([Host(), Host("desktop")]);
         rows.Select(r => r.State).ShouldAllBe(s => s == "offline");
         rows.Select(r => r.Reason).ShouldAllBe(s => s == "disabled");

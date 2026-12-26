@@ -98,7 +98,7 @@ public sealed class HostStatsPollCancellationTests
         var cache = new HostStatsCache(settings, time);
         var bus = new RecordingHostStatsEventBus();
         var logger = new RecordingLogger<HostStatsPollService>();
-        var poll = new HostStatsPollService(directory, cache, new HostStatsPollServiceTests.EmptyCounters(),
+        var poll = new HostStatsPollService(directory, cache, new HostStatsFixture.EmptyCounters(),
             bus, Options.Create(settings), time, logger);
         return (poll, cache, bus, logger);
     }
@@ -111,7 +111,7 @@ public sealed class HostStatsPollCancellationTests
         public Task<RunnerDescriptor?> DescribeForPollingAsync(string? runnerId, CancellationToken ct) => describe(ct);
         public Task<RunnerHostPollResult<RunnerHostStatsDto>> PollHostStatsAsync(CancellationToken ct) =>
             Task.FromResult(new RunnerHostPollResult<RunnerHostStatsDto>(RunnerHostPollStatus.Received,
-                HostStatsCacheTests.Sample(Now)));
+                HostStatsFixture.Sample(Now)));
 
         public ISessionRunnerClient Local => throw new NotSupportedException();
         public ISessionRunnerClient Resolve(string? runnerId) => throw new NotSupportedException();

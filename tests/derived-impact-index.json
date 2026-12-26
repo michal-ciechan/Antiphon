@@ -54,6 +54,7 @@
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
     "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
     "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
+    "tests/Antiphon.Server.HostLoad.Tests/Antiphon.Server.HostLoad.Tests.csproj",
     "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
     "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
     "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
@@ -1327,9 +1328,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 412,
+      "classes": 411,
       "reason": "cap",
-      "owed": 387,
+      "owed": 386,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeadSessionReconciliationTests",
@@ -1556,7 +1557,6 @@
         "HostBudgetServiceTests",
         "HostEndpointTests",
         "HostOccupancySampleEndpointTests",
-        "HostStatsPollServiceTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "InstructionBundleTests",
         "InstructionFragmentTests",
@@ -10200,9 +10200,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 411,
+      "classes": 410,
       "reason": "cap",
-      "owed": 386,
+      "owed": 385,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -10434,7 +10434,6 @@
         "HostBudgetServiceTests",
         "HostEndpointTests",
         "HostOccupancySampleEndpointTests",
-        "HostStatsPollServiceTests",
         "InstructionBundleTests",
         "InstructionFragmentTests",
         "LandConflictResolverSpawnTests",
@@ -22378,9 +22377,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PhoneHomeFraming.cs",
-      "classes": 103,
+      "classes": 102,
       "reason": "cap",
-      "owed": 78,
+      "owed": 77,
       "first": [
         "C1677TempSweepServerTests",
         "CompletedCardWorkspaceRemovalTests",
@@ -22426,7 +22425,6 @@
         "HerdrRunnerObservationTests",
         "HerdrSnapshotBoundedReadTests",
         "HostStatsEndpointTests",
-        "HostStatsPollServiceTests",
         "HostTopConsumerIngestTests",
         "HostTopConsumerTests",
         "HostTopConsumerUpgradeReplayTests",
@@ -22670,9 +22668,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 552,
+      "classes": 550,
       "reason": "cap",
-      "owed": 527,
+      "owed": 525,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -22958,10 +22956,8 @@
         "HerdrSchemaTests",
         "HerdrSnapshotBoundedReadTests",
         "HerdrStatusPushTests",
-        "HostStatsCacheTests",
         "HostStatsEndpointTests",
         "HostStatsPollCancellationTests",
-        "HostStatsPollServiceTests",
         "HttpResilienceRegistrationTests",
         "IsolatedSessionRunnerTeardownTests",
         "LandEvidenceWarningDeliveryTests",
@@ -25863,14 +25859,14 @@
       "reason": "cap",
       "owed": 57,
       "first": [
-        "PhoneHomeDirectoryTests",
         "RemoteWorkspacePreparationUnitTests",
         "RunnerEligibilityObserverTests",
         "SessionMessageQueuePhoneHomeDropTests",
         "C1960QuarantineReleaseRouteTests",
         "C1964RecoveryPumpStallTests",
         "C2140DesktopWorkspaceSlotRouteTests",
-        "DefaultRunnerPinTests"
+        "DefaultRunnerPinTests",
+        "PhoneHomeDeferredKillTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
@@ -25901,11 +25897,11 @@
         "HostEndpointTests",
         "HostOccupancySampleEndpointTests",
         "HostStatsEndpointTests",
+        "HostStatsPollServiceTests",
         "OperatorShutdownEndpointTests",
         "PermissionWaitTests",
         "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeDeferredKillTests",
-        "PhoneHomeDirectoryTests",
         "PhoneHomeEpochAgreementTests",
         "PhoneHomeFixturePlatformTests",
         "PhoneHomeLateReplyTests",
@@ -62159,6 +62155,46 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.HostLoad.Tests/Antiphon.Server.HostLoad.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.HostLoad.Tests/TestHelpers/C1514HostLoadCrashCases.cs",
+      "classes": [
+        "C1514HostLoadHistoryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.HostLoad.Tests/TestHelpers/C1514HostLoadFixture.cs",
+      "classes": [
+        "C1514HostLoadApiTests",
+        "C1514HostLoadHistoryTests",
+        "C1514HostLoadRecommendationTests",
+        "C1514HostLoadScriptTests",
+        "C1514TaskLoadWindowTests",
+        "HostTopConsumerUpgradeReplayTests",
+        "ImpactedClassesSelectorTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.HostLoad.Tests/TestHelpers/C1514HostLoadScenario.cs",
+      "classes": [
+        "C1514HostLoadApiTests",
+        "C1514HostLoadHistoryTests",
+        "C1514HostLoadScenarioTests",
+        "C1514HostLoadScriptTests",
+        "C1514TaskLoadWindowTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.HostLoad.Tests/TestHelpers/C1514HostLoadSqlProbe.cs",
+      "classes": [
+        "C1514HostLoadHistoryTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -64072,6 +64108,21 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/DispatchConcurrencyTestHost.cs",
+      "classes": [
+        "C2639DesktopDiskFloorTests",
+        "DesktopLaunchMemoryAdmissionTests",
+        "DispatchConcurrencyAdmissionTests",
+        "DispatchConcurrencyDispatchTests",
+        "DispatchConcurrencyMigrationTests",
+        "DispatchConcurrencyPipelineTests",
+        "DispatchConcurrencyPolicyTests",
+        "DispatchConcurrencySettingsDecisionTests",
+        "DispatchConcurrencySettingsTests",
+        "DispatchConcurrencyWireTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/EntityScalarSnapshot.cs",
       "classes": [
         "CardFilePrivacySyncAcceptanceTests",
@@ -64187,6 +64238,21 @@
         "LandingRegistrationFreshnessTests",
         "SettledWorktreeRemovalTests",
         "WorktreeGuardedCleanupTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/HostStatsFixture.cs",
+      "classes": [
+        "AlertRoutingTests",
+        "C1514HostLoadHistoryTests",
+        "C2126HostStatsSampleTests",
+        "C2126PhoneHomeHostStatsTests",
+        "C2639DesktopDiskFloorTests",
+        "HostStatsCacheTests",
+        "HostStatsEndpointTests",
+        "HostStatsPollCancellationTests",
+        "HostStatsPollServiceTests",
+        "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
@@ -64398,12 +64464,12 @@
         "C2546WorkspaceSlotObservationTests",
         "DefaultRunnerEligibilityTests",
         "EffectiveSettingsPipelineTests",
-        "HostStatsPollServiceTests",
         "MultiRunnerDirectoryTests",
         "MultiRunnerProjectionTests",
         "MultiRunnerRecoveryTests",
         "PhoneHomeBackpressureTests",
         "PhoneHomeConnectionTests",
+        "PhoneHomeDirectoryTests",
         "PhoneHomeEventPumpTests",
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeRecoveryEligibilityTests",
@@ -64447,6 +64513,13 @@
       "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryComplexityChainStore.cs",
       "classes": [
         "ComplexityChainServiceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryDispatchConcurrencyShop.cs",
+      "classes": [
+        "C1514HostLoadRecommendationTests",
+        "DispatchConcurrencySettingsDecisionTests"
       ]
     },
     {
@@ -64576,6 +64649,16 @@
         "DelegationWorktreeTests",
         "GatedCommitServiceTests",
         "RepositoryMutationLeaseOwnerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/RecordingHostStatsEventBus.cs",
+      "classes": [
+        "C1514HostLoadHistoryTests",
+        "C2126HostStatsSampleTests",
+        "HostStatsEndpointTests",
+        "HostStatsPollCancellationTests",
+        "HostStatsPollServiceTests"
       ]
     },
     {
@@ -66504,28 +66587,6 @@
       "classes": [
         "HostCleanupMaintenanceTests",
         "HostCleanupReportTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/HostStatsCacheTests.cs",
-      "classes": [
-        "AlertRoutingTests",
-        "C1514HostLoadHistoryTests",
-        "C2126HostStatsSampleTests",
-        "C2126PhoneHomeHostStatsTests",
-        "C2639DesktopDiskFloorTests",
-        "HostStatsEndpointTests",
-        "HostStatsPollCancellationTests",
-        "HostStatsPollServiceTests",
-        "WorkspaceDiskAlertIntakeTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/HostStatsPollServiceTests.cs",
-      "classes": [
-        "AlertRoutingTests",
-        "C2639DesktopDiskFloorTests",
-        "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
@@ -69313,47 +69374,18 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/C1514HostLoadCrashCases.cs",
-      "classes": [
-        "C1514HostLoadHistoryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/C1514HostLoadFixture.cs",
-      "classes": [
-        "C1514HostLoadApiTests",
-        "C1514HostLoadHistoryTests",
-        "C1514HostLoadRecommendationTests",
-        "C1514HostLoadScriptTests",
-        "C1514TaskLoadWindowTests",
-        "C2440WorkspacePoolVisibilityTests",
-        "C2546WorkspaceSlotObservationTests",
-        "C2682PendingSlotReleaseTests",
-        "HostTopConsumerUpgradeReplayTests",
-        "ImpactedClassesSelectorTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/C1514HostLoadScenario.cs",
-      "classes": [
-        "C1514HostLoadApiTests",
-        "C1514HostLoadHistoryTests",
-        "C1514HostLoadScenarioTests",
-        "C1514HostLoadScriptTests",
-        "C1514TaskLoadWindowTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/C1514HostLoadSqlProbe.cs",
-      "classes": [
-        "C1514HostLoadHistoryTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514NativeProbe.cs",
       "classes": [
         "C2622OutputWriterTests",
         "TestPhaseSummaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/C1514Runtime.cs",
+      "classes": [
+        "C2440WorkspacePoolVisibilityTests",
+        "C2546WorkspaceSlotObservationTests",
+        "C2682PendingSlotReleaseTests"
       ]
     },
     {
@@ -69746,21 +69778,6 @@
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
         "SourceLandingCapabilityDeferTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/DispatchConcurrencyTestHost.cs",
-      "classes": [
-        "C2639DesktopDiskFloorTests",
-        "DesktopLaunchMemoryAdmissionTests",
-        "DispatchConcurrencyAdmissionTests",
-        "DispatchConcurrencyDispatchTests",
-        "DispatchConcurrencyMigrationTests",
-        "DispatchConcurrencyPipelineTests",
-        "DispatchConcurrencyPolicyTests",
-        "DispatchConcurrencySettingsDecisionTests",
-        "DispatchConcurrencySettingsTests",
-        "DispatchConcurrencyWireTests"
       ]
     },
     {
@@ -70376,13 +70393,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryDispatchConcurrencyShop.cs",
-      "classes": [
-        "C1514HostLoadRecommendationTests",
-        "DispatchConcurrencySettingsDecisionTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryExpectationLedgerStore.cs",
       "classes": [
         "ExpectationLedgerPolicyTests"
@@ -70602,16 +70612,6 @@
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskWorktreeBaseResolverTests",
         "DispatchSiblingInspectionTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/RecordingHostStatsEventBus.cs",
-      "classes": [
-        "C1514HostLoadHistoryTests",
-        "C2126HostStatsSampleTests",
-        "HostStatsEndpointTests",
-        "HostStatsPollCancellationTests",
-        "HostStatsPollServiceTests"
       ]
     },
     {

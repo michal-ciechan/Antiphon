@@ -24,46 +24,13 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class HostStatsPollServiceTests
 {
-    private static readonly DateTimeOffset Now = new(2026, 9, 26, 12, 0, 0, TimeSpan.Zero);
-    private const int DesktopSeats = 6;
-    internal sealed class EmptyCounters : IHostStatsAntiphonCounters
-    {
-        public Task<IReadOnlyDictionary<string, HostStatsAntiphonDto>> ReadAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, HostStatsAntiphonDto>>(new Dictionary<string, HostStatsAntiphonDto>());
-    }
-
-    private static HostStatsPollService Service(PhoneHomeTestHost host, FakeTimeProvider time,
-        HostStatsCache cache, RecordingHostStatsEventBus bus, ILogger<HostStatsPollService>? logger = null) =>
-        new(host.Directory, cache, new EmptyCounters(), bus, Options.Create(new HostStatsSettings()),
-            time, logger ?? NullLogger<HostStatsPollService>.Instance,
-            Options.Create(new DelegationSettings { MaxConcurrentTasks = DesktopSeats }));
-
-    internal static PhoneHomeFrame Reply(PhoneHomeFrame request, RunnerHostStatsDto dto) =>
-        new(PhoneHomeFrameKind.Result, request.Epoch, request.RequestId, request.Operation,
-            JsonSerializer.SerializeToElement(dto, PhoneHomeFraming.Json));
-
-    internal static async Task<(PhoneHomeTestHost Host, PhoneHomeScriptedPeer Peer, FakeTimeProvider Time,
-        HostStatsCache Cache, RecordingHostStatsEventBus Bus, HostStatsPollService Poll)> SetupAsync(
-        ILogger<HostStatsPollService>? logger = null)
-    {
-        var time = new FakeTimeProvider(Now);
-        var host = await PhoneHomeTestHost.StartAsync(clock: time);
-        host.Local.HostStats = HostStatsCacheTests.Sample(cpu: 25);
-        var peer = await host.ConnectPeerAsync();
-        host.Directory.MarkRecovered(await host.WaitLiveAsync());
-        peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
-            ? Reply(frame, HostStatsCacheTests.Sample(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), 42))
-            : null;
-        var cache = new HostStatsCache(new HostStatsSettings(), time);
-        var bus = new RecordingHostStatsEventBus();
-        return (host, peer, time, cache, bus, Service(host, time, cache, bus, logger));
-    }
+    private static readonly DateTimeOffset Now = HostStatsFixture.Now;
 
     [Test]
     public async Task C2126_Pending_disk_escalation_retries_through_partial_recovery()
     {
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        var (host, peer, time, cache, bus, _) = await HostStatsFixture.SetupAsync();
         await using (host)
         await using (peer)
         {
@@ -75,7 +42,7 @@ public sealed class HostStatsPollServiceTests
                 Runners = new() { [host.AllowedRunnerId] = "/work" },
                 WarnFreeGiB = 60,
             }), time);
-            using var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+            using var poll = new HostStatsPollService(host.Directory, cache, new HostStatsFixture.EmptyCounters(), bus,
                 Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
                 diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
             const long giB = 1L << 30;
@@ -84,8 +51,8 @@ public sealed class HostStatsPollServiceTests
             {
                 if (frame.Operation != PhoneHomeOperation.HostStats)
                     return null;
-                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
-                return Reply(frame, sample with { Current = sample.Current! with { Disks = [new("/work", freeGiB * giB, 200 * giB)] } });
+                var sample = HostStatsFixture.Sample(at: time.GetUtcNow());
+                return HostStatsFixture.Reply(frame, sample with { Current = sample.Current! with { Disks = [new("/work", freeGiB * giB, 200 * giB)] } });
             };
             await poll.TickOnceAsync();
             alerts.Attempts.ShouldHaveSingleItem().Raise.Severity.ShouldBe(AlertSeverity.Warning);
@@ -118,7 +85,7 @@ public sealed class HostStatsPollServiceTests
     public async Task C2126_Volume_escalations_survive_another_volumes_pending_warning()
     {
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        var (host, peer, time, cache, bus, _) = await HostStatsFixture.SetupAsync();
         await using (host)
         await using (peer)
         {
@@ -132,7 +99,7 @@ public sealed class HostStatsPollServiceTests
                 WarnFreeGiB = 60,
                 IncludeRootAndTemp = true,
             }), time);
-            using var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+            using var poll = new HostStatsPollService(host.Directory, cache, new HostStatsFixture.EmptyCounters(), bus,
                 Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
                 diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
             const long giB = 1L << 30;
@@ -142,8 +109,8 @@ public sealed class HostStatsPollServiceTests
             {
                 if (frame.Operation != PhoneHomeOperation.HostStats)
                     return null;
-                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
-                return Reply(frame, sample with
+                var sample = HostStatsFixture.Sample(at: time.GetUtcNow());
+                return HostStatsFixture.Reply(frame, sample with
                 {
                     Current = sample.Current! with { Disks = [new("/work", workFree * giB, 200 * giB), new("/tmp", tempFree * giB, 200 * giB)] }
                 });
@@ -179,7 +146,7 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task C2737_Disk_alert_phase_deadline_follows_the_service_clock()
     {
-        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        var (host, peer, time, cache, bus, _) = await HostStatsFixture.SetupAsync();
         await using (host)
         await using (peer)
         {
@@ -190,15 +157,15 @@ public sealed class HostStatsPollServiceTests
                 Runners = new() { [host.AllowedRunnerId] = "/work" },
                 WarnFreeGiB = 60,
             }), time);
-            using var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+            using var poll = new HostStatsPollService(host.Directory, cache, new HostStatsFixture.EmptyCounters(), bus,
                 Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
                 diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
             peer.Reply = frame =>
             {
                 if (frame.Operation != PhoneHomeOperation.HostStats)
                     return null;
-                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
-                return Reply(frame, sample with { Current = sample.Current! with { Disks = [new("/work", 50L << 30, 200L << 30)] } });
+                var sample = HostStatsFixture.Sample(at: time.GetUtcNow());
+                return HostStatsFixture.Reply(frame, sample with { Current = sample.Current! with { Disks = [new("/work", 50L << 30, 200L << 30)] } });
             };
 
             var tick = poll.TickOnceAsync();
@@ -265,7 +232,7 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task Tick_fills_both_hosts_live_and_publishes_once_to_group_hosts()
     {
-        var (host, peer, _, cache, bus, poll) = await SetupAsync();
+        var (host, peer, _, cache, bus, poll) = await HostStatsFixture.SetupAsync();
         await using (host)
         await using (peer)
         {
@@ -276,7 +243,7 @@ public sealed class HostStatsPollServiceTests
             rows.Single(r => r.HostId == host.AllowedRunnerId).Current!.CpuPercent.ShouldBe(42);
             rows.Single(r => r.HostId == host.AllowedRunnerId).Antiphon.SessionsLive.ShouldBe(0);
             rows.Single(r => r.HostId == host.AllowedRunnerId).Antiphon.SeatsDeclared.ShouldBe(1);
-            rows.Single(r => r.HostId == "desktop").Antiphon.SeatsDeclared.ShouldBe(DesktopSeats);
+            rows.Single(r => r.HostId == "desktop").Antiphon.SeatsDeclared.ShouldBe(HostStatsFixture.DesktopSeats);
             bus.Events.Count.ShouldBe(1);
             bus.Events[0].Group.ShouldBe("hosts");
             bus.Events[0].EventName.ShouldBe("HostStatsUpdated");
@@ -288,14 +255,14 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task Silent_peer_goes_stale_while_desktop_stays_live()
     {
-        var (host, peer, time, cache, _, poll) = await SetupAsync();
+        var (host, peer, time, cache, _, poll) = await HostStatsFixture.SetupAsync();
         await using (host)
         await using (peer)
         {
             await poll.TickOnceAsync();
             peer.SilentFor(PhoneHomeOperation.HostStats);
             time.Advance(TimeSpan.FromMilliseconds(12000));
-            host.Local.HostStats = HostStatsCacheTests.Sample(at: time.GetUtcNow(), cpu: 25);
+            host.Local.HostStats = HostStatsFixture.Sample(at: time.GetUtcNow(), cpu: 25);
             var tick = poll.TickOnceAsync();
             while (peer.RequestCount(PhoneHomeOperation.HostStats) < 2)
                 await Task.Delay(10);
@@ -312,7 +279,7 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task Unsupported_peer_projects_unsupported()
     {
-        var (host, peer, _, cache, _, poll) = await SetupAsync();
+        var (host, peer, _, cache, _, poll) = await HostStatsFixture.SetupAsync();
         await using (host)
         await using (peer)
         {
@@ -330,7 +297,7 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task Local_client_fault_does_not_fault_the_tick()
     {
-        var (host, peer, time, cache, _, poll) = await SetupAsync();
+        var (host, peer, time, cache, _, poll) = await HostStatsFixture.SetupAsync();
         await using (host)
         await using (peer)
         {
@@ -352,7 +319,7 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task Disconnected_peer_projects_offline_and_recovers_live_on_reconnect()
     {
-        var (host, peer, _, cache, _, poll) = await SetupAsync();
+        var (host, peer, _, cache, _, poll) = await HostStatsFixture.SetupAsync();
         await using (host)
         {
             await poll.TickOnceAsync();
@@ -364,7 +331,7 @@ public sealed class HostStatsPollServiceTests
             await using var next = await host.ConnectPeerAsync();
             host.Directory.MarkRecovered(await host.WaitLiveAsync());
             next.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
-                ? Reply(frame, HostStatsCacheTests.Sample(cpu: 51)) : null;
+                ? HostStatsFixture.Reply(frame, HostStatsFixture.Sample(cpu: 51)) : null;
             await poll.TickOnceAsync();
             cache.Project().Single(r => r.HostId == host.AllowedRunnerId).State.ShouldBe("live");
         }
@@ -373,7 +340,7 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task Recovered_connection_bypasses_the_delay_on_its_predecessor()
     {
-        var (host, peer, _, cache, _, poll) = await SetupAsync();
+        var (host, peer, _, cache, _, poll) = await HostStatsFixture.SetupAsync();
         await using (host)
         await using (peer)
         using (poll)
@@ -389,7 +356,7 @@ public sealed class HostStatsPollServiceTests
             await using var replacement = await host.ConnectPeerAsync();
             host.Directory.MarkRecovered(await host.WaitLiveAsync());
             replacement.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
-                ? Reply(frame, HostStatsCacheTests.Sample(cpu: 51))
+                ? HostStatsFixture.Reply(frame, HostStatsFixture.Sample(cpu: 51))
                 : null;
             await poll.TickOnceAsync();
             replacement.RequestCount(PhoneHomeOperation.HostStats).ShouldBe(1);
@@ -403,7 +370,7 @@ public sealed class HostStatsPollServiceTests
         var time = new FakeTimeProvider(Now);
         await using var host = await PhoneHomeTestHost.StartAsync(clock: time);
         var cache = new HostStatsCache(new HostStatsSettings(), time);
-        using var poll = Service(host, time, cache, new RecordingHostStatsEventBus());
+        using var poll = HostStatsFixture.Service(host, time, cache, new RecordingHostStatsEventBus());
         int failures = 0;
         var recording = new AsyncLocal<bool>();
         EventHandler<FirstChanceExceptionEventArgs> observe = (_, args) =>
@@ -435,7 +402,7 @@ public sealed class HostStatsPollServiceTests
     public async Task Unavailable_poll_grows_to_the_cap_and_resets_after_recovery()
     {
         var logger = new PollLogger();
-        var (host, peer, time, cache, _, poll) = await SetupAsync(logger);
+        var (host, peer, time, cache, _, poll) = await HostStatsFixture.SetupAsync(logger);
         await using (host)
         await using (peer)
         using (poll)
@@ -445,7 +412,7 @@ public sealed class HostStatsPollServiceTests
                 : unavailable
                     ? new PhoneHomeFrame(PhoneHomeFrameKind.Error, frame.Epoch, frame.RequestId, frame.Operation,
                         StatusCode: 503, ErrorCode: PhoneHomeProblemTypes.Unavailable)
-                    : Reply(frame, HostStatsCacheTests.Sample(at: time.GetUtcNow()));
+                    : HostStatsFixture.Reply(frame, HostStatsFixture.Sample(at: time.GetUtcNow()));
             var throws = 0;
             var recording = new AsyncLocal<bool>();
             EventHandler<FirstChanceExceptionEventArgs> observe = (_, args) =>
@@ -491,7 +458,7 @@ public sealed class HostStatsPollServiceTests
     public async Task Malformed_poll_reply_is_reported_and_the_next_tick_is_not_backed_off()
     {
         var logger = new PollLogger();
-        var (host, peer, _, cache, _, poll) = await SetupAsync(logger);
+        var (host, peer, _, cache, _, poll) = await HostStatsFixture.SetupAsync(logger);
         await using (host)
         await using (peer)
         using (poll)
@@ -503,7 +470,7 @@ public sealed class HostStatsPollServiceTests
             await poll.TickOnceAsync();
             logger.Faults.ShouldHaveSingleItem().ShouldBeAssignableTo<JsonException>();
             peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
-                ? Reply(frame, HostStatsCacheTests.Sample())
+                ? HostStatsFixture.Reply(frame, HostStatsFixture.Sample())
                 : null;
             await poll.TickOnceAsync();
             peer.RequestCount(PhoneHomeOperation.HostStats).ShouldBe(2);
@@ -530,7 +497,7 @@ public sealed class HostStatsPollServiceTests
     // that is offline says so instead of stale; an offline runner with no state is unchanged.
     private static async Task<HostStatsDto> OfflineRowAsync(RunnerState? state)
     {
-        var (host, peer, _, cache, _, poll) = await SetupAsync();
+        var (host, peer, _, cache, _, poll) = await HostStatsFixture.SetupAsync();
         await using (host)
         {
             await poll.TickOnceAsync();
@@ -571,14 +538,14 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task C1672_an_eligible_draining_runner_whose_stats_fail_keeps_its_old_reason()
     {
-        var (host, peer, _, cache, _, poll) = await SetupAsync();
+        var (host, peer, _, cache, _, poll) = await HostStatsFixture.SetupAsync();
         await using (host)
         await using (peer)
         {
             host.Directory.ApplyState(host.AllowedRunnerId,
                 new RunnerState(true, Now, "rolling", null, false, null, null, null));
             peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
-                ? Reply(frame, HostStatsCacheTests.Sample() with { At = null }) : null;
+                ? HostStatsFixture.Reply(frame, HostStatsFixture.Sample() with { At = null }) : null;
             (await host.Directory.DescribeAsync(host.AllowedRunnerId, CancellationToken.None))!
                 .DispatchEligible.ShouldBeTrue();
             await poll.TickOnceAsync();
@@ -591,7 +558,7 @@ public sealed class HostStatsPollServiceTests
     [Test]
     public async Task Publish_failure_does_not_fault_the_tick_and_the_next_tick_republishes()
     {
-        var (host, peer, _, _, bus, poll) = await SetupAsync();
+        var (host, peer, _, _, bus, poll) = await HostStatsFixture.SetupAsync();
         await using (host)
         await using (peer)
         {
