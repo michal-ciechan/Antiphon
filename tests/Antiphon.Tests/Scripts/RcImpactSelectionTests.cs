@@ -77,12 +77,10 @@ public sealed class RcImpactSelectionTests
             ["tests/Other/YTests.cs"] = "class YTests { [Test] public void Y() {} }",
             ["tests/Other/Base.cs"] = "abstract class ContractTests { [Test] public void Run() {} }",
             ["tests/Other/First.cs"] = "[InheritsTests] class FirstTests : ContractTests {}",
-            ["tests/Other/Second.cs"] = """
-                [TUnit.Core.InheritsTestsAttribute] class SecondTests : ContractTests {}
-                class UnmarkedTests : ContractTests {}
-                abstract class OrphanTests { [Test] public void Check() {} }
-                class Fixture { const string Source = "class SampleTests {}"; }
-                """
+            ["tests/Other/Second.cs"] = "[TUnit.Core.InheritsTestsAttribute] class SecondTests : ContractTests {}",
+            ["tests/Other/Unmarked.cs"] = "class UnmarkedTests : ContractTests {}",
+            ["tests/Other/Orphan.cs"] = "abstract class OrphanTests { [Test] public void Check() {} }",
+            ["tests/Other/Fixture.cs"] = """class Fixture { const string Source = "class SampleTests {}"; }"""
         };
         var json = QualificationRestart.Impacted(Directory.GetCurrentDirectory(), "old", "new", inputs,
             (_, args) => new(0, args[1] == "--name-only" ? path : ""));
