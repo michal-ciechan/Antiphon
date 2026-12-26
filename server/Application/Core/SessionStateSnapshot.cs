@@ -13,6 +13,7 @@ public sealed record SessionStateSnapshot(Guid SessionId)
     public SessionStateReadiness Readiness { get; init; }
     public DateTime? AcceptedGeneration { get; init; }
     public bool Pinned { get; init; }
+    /// <summary>Exact for up to 100,000 stored rows; beyond that a floor, never above <see cref="LastSequence"/>.</summary>
     public long Count { get; init; }
     public long LastSequence { get; init; }
     public Guid? LastEntryId { get; init; }

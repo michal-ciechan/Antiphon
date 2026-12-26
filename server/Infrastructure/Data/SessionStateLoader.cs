@@ -40,6 +40,10 @@ public sealed class SessionStateLoader(IServiceScopeFactory scopes) : ISessionSt
 
     // The activity bound is one plain comparison on purpose. "end IS NULL OR sequence > end" is not an
     // index range: it read all four million rows of one production session for the few after its last end.
+    // The count is exact up to its limit and a floor beyond it. Its readers need "any rows", "never more than
+    // the last sequence" and a difference per ingest; counting four million rows for that took five seconds.
+    private const string CountLimit = "100000";
+
     private const string Sql = $"""
         {OpenTaskPins}
         SELECT requested."SessionId", s."Id" IS NOT NULL AS "Exists",
@@ -54,8 +58,9 @@ public sealed class SessionStateLoader(IServiceScopeFactory scopes) : ISessionSt
         FROM unnest(@sessionIds) AS requested("SessionId")
         LEFT JOIN "AgentSessions" s ON s."Id" = requested."SessionId"
         LEFT JOIN LATERAL (
-            SELECT count(*) AS "Count"
-            FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId"
+            SELECT count(*) AS "Count" FROM (
+                SELECT 1 FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId" LIMIT {CountLimit}
+            ) counted
         ) totals ON true
         LEFT JOIN LATERAL (
             SELECT COALESCE(t."Timestamp", t."CreatedAt") AS "NewestEffectiveTimestamp"
