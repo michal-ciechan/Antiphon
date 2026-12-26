@@ -794,8 +794,9 @@ internal static class WorktreeNoFollowDelete
     private const int AtRemovedIr = 0x200;
     private const int AtEmptyPath = 0x1000;
     private const int ORdOnly = 0;
-    private const int ODirectory = 0x10000;
-    private const int ONoFollow = 0x20000;
+    // arm64 Linux gives these two flags other values than x64.
+    private static readonly int ODirectory = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x4000 : 0x10000;
+    private static readonly int ONoFollow = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x8000 : 0x20000;
     private const int OCloExec = 0x80000;
     private const uint StatxBasicStats = 0x7ff;
     private const uint StatxBtime = 0x800;
