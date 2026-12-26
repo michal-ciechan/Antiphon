@@ -116,6 +116,9 @@ internal static class WindowsUnitSkipRoster
     // frozen child runtime selection or its exact outcome counts.
     internal static readonly Entry[] NativeSourceOnly =
     [
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_orphan_with_uncommitted_content_refuses_retirement", 1, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_repository_needs_its_own_publication_proof", 4, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_fixture_waiver_requires_location_and_local_proof", 5, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Test_output_preserves_local_work_and_routes_origins", 16, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Checkpoint_build_output_lock_is_idle_only_when_empty_and_unheld", 6, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementWrapperTests", "Unresolved_command_matches_resume_with_absent_targets", 5, VolumeRetirementNativeLinuxReason),
