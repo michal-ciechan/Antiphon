@@ -511,7 +511,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public string ListedStatus { get; set; } = "Running";
         public string? Pending { get; set; }
         public bool ThrowOnGet { get; set; }
-        public bool TranscriptReady { get; set; } = true;
+        public bool TranscriptUnavailable { get; set; }
         public int Starts { get; private set; }
         public int Kills { get; private set; }
 
@@ -542,8 +542,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(new SessionRunnerSnapshotDto(id, "", "", 0, DateTime.UtcNow));
         public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid id, CancellationToken ct) =>
-            Task.FromResult(new SessionRunnerTranscriptDto(id, [], 0, AcceptedStartedAt: AcceptedStartedAt,
-                Readiness: TranscriptReady ? new("Ready", "recovery", 0, 0) : null));
+            TranscriptUnavailable ? throw new IOException("transcript unavailable")
+                : Task.FromResult(UnboundTranscript(id, AcceptedStartedAt));
         public Task SendInputAsync(Guid id, string input, CancellationToken ct) => Task.CompletedTask;
         public Task ClearLiveBufferAsync(Guid id, CancellationToken ct) => Task.CompletedTask;
         public Task ResizeAsync(Guid id, int cols, int rows, CancellationToken ct) => Task.CompletedTask;
@@ -556,10 +556,11 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         private SessionRunnerSessionDto Row(Guid id) =>
             new(id, Pid: 4242, StartedAt: AcceptedStartedAt ?? DateTime.UtcNow,
                 Status: ListedStatus, ExitCode: null, ExitReason: AgentExitReason.Unknown, LastSequence: 1,
-                Pending: Pending, AcceptedStartedAt: AcceptedStartedAt);
+                Pending: Pending, AcceptedStartedAt: AcceptedStartedAt, TranscriptBound: false,
+                TranscriptUnboundReason: "awaiting-input");
     }
 
-    private sealed class OnceQueuedInsertFault : DbCommandInterceptor
+    private sealed class OnceQueuedInsertFault(Exception? error = null) : DbCommandInterceptor
     {
         public bool Armed { get; set; } = true;
 
@@ -591,7 +592,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 && command.CommandText.Contains("SessionQueuedMessages", StringComparison.OrdinalIgnoreCase))
             {
                 Armed = false;
-                throw new IOException("brief insert cut");
+                throw error ?? new IOException("brief insert cut");
             }
         }
     }

@@ -22,6 +22,49 @@ namespace Antiphon.Tests.Application;
 
 public partial class DelegationDispatchRecoveryBoundaryTests
 {
+    private static SessionRunnerTranscriptDto UnboundTranscript(Guid id, DateTime? accepted) =>
+        new(id, [], 0, AcceptedStartedAt: accepted, Readiness: new("Unknown", null, 0, 0, "unbound_or_revoked"));
+
+    private static Exception DroppedConnection() => new InvalidOperationException("execution strategy",
+        new Npgsql.NpgsqlException("connection dropped", new System.Net.Sockets.SocketException()));
+
+    [Test]
+    public void C2756_Wrapped_database_read_refunds_the_handoff()
+    {
+        var admission = new DispatchBriefRecoveryAdmission();
+        var session = Guid.NewGuid();
+        var task = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        for (var i = 0; i < 4; i++)
+        {
+            admission.Decide(session, task, now, now.AddMinutes(i)).ShouldBe(DispatchBriefRecoveryDecision.Admit);
+            admission.ReadFailed(session, DroppedConnection());
+        }
+    }
+
+    [Test]
+    public async Task C2756_Wrapped_database_write_still_costs_a_handoff()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seed = await SeedCurrentAsync(schema.ConnectionString, "Count every failed write.");
+        var runner = new RecoveryRunner(seed.SessionId) { AcceptedStartedAt = seed.StartedAt };
+        var adapter = new FakeAgentProtocolAdapter();
+        var admission = new DispatchBriefRecoveryAdmission();
+        var fault = new OnceQueuedInsertFault(DroppedConnection());
+        var clock = new FakeTimeProvider(seed.DispatchedAt);
+        await using var world = await OpenRecoveryAsync(schema.ConnectionString, adapter, runner, fault, admission);
+        for (var i = 0; i < 3; i++)
+        {
+            fault.Armed = true;
+            await world.DiscoverAsync(seed, clock);
+            fault.Armed.ShouldBeFalse();
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+        await world.DiscoverAsync(seed, clock);
+        admission.AdmitCount.ShouldBe(3);
+        adapter.SubmittedBodies.ShouldBeEmpty();
+    }
+
     [Test]
     [Arguments(3)]
     [Arguments(5)]
@@ -85,20 +128,70 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     }
 
     [Test]
-    public async Task C2756_Unreadable_transcript_defers_typing()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2756_Unreadable_transcript_defers_typing_until_unbound_answer(bool alreadyQueued)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var seed = await SeedCurrentAsync(schema.ConnectionString, "Wait for transcript evidence.");
-        var runner = new RecoveryRunner(seed.SessionId) { AcceptedStartedAt = seed.StartedAt, TranscriptReady = false };
+        var runner = new RecoveryRunner(seed.SessionId) { AcceptedStartedAt = seed.StartedAt, TranscriptUnavailable = true };
         var adapter = new FakeAgentProtocolAdapter();
         await using var world = await OpenRecoveryAsync(schema.ConnectionString, adapter, runner, null);
+        await using var db = world.Read();
+        var brief = HealthyRow(seed, seed.Goal);
+        if (alreadyQueued)
+        {
+            db.SessionQueuedMessages.Add(brief);
+            await db.SaveChangesAsync();
+        }
         WirePrompt(adapter, world, seed.SessionId);
         world.Harness.Runtime.SetTestAcceptedStartedAt(seed.SessionId, seed.StartedAt);
         await world.ResumeAsync(seed);
         adapter.SubmittedBodies.ShouldBeEmpty();
-        runner.TranscriptReady = true;
+        runner.TranscriptUnavailable = false;
         await world.ResumeAsync(seed);
         await AssertSingleSubmissionAsync(world, adapter, seed);
+        if (alreadyQueued) (await db.SessionQueuedMessages.SingleAsync()).Id.ShouldBe(brief.Id);
+        runner.Kills.ShouldBe(0);
+        runner.Starts.ShouldBe(0);
+    }
+
+    [Test]
+    [Arguments(AgentKind.Grok, null)]
+    [Arguments(AgentKind.Codex, "awaiting-input")]
+    [Arguments(AgentKind.ClaudeCode, "locating")]
+    [Arguments(AgentKind.ClaudeCode, "refused")]
+    public async Task C2756_Only_awaiting_input_permits_an_unbound_stop(AgentKind kind, string? reason)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seed = await SeedCurrentAsync(schema.ConnectionString, "Require proof for a stop.");
+        var wire = new BriefRunner(schema.ConnectionString);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await wire.BindAsync(db, seed);
+        (await db.Agents.SingleAsync()).Kind = kind;
+        (await db.AgentSessions.SingleAsync()).AgentKind = kind;
+        (await db.AgentTasks.SingleAsync()).AgentKind = kind;
+        await db.SaveChangesAsync();
+        wire.Runner.Sessions[0] = wire.Runner.Sessions[0] with { TranscriptUnboundReason = reason };
+        if (kind != AgentKind.ClaudeCode)
+            wire.Runner.ReadTranscript = id => Task.FromResult(new SessionRunnerTranscriptDto(
+                id, [], 0, AcceptedStartedAt: seed.StartedAt));
+        var clock = new FakeTimeProvider(seed.DispatchedAt.AddMinutes(5));
+        await using var host = wire.Open(clock);
+        await wire.HandoffAsync(host, seed);
+        wire.Adapter.ReadyWaits.ShouldBe(1);
+        await host.NeverStartedAsync();
+        if (reason == "awaiting-input")
+        {
+            wire.Stops.ShouldBe([(seed.SessionId, seed.StartedAt)]);
+            wire.Launches.Count.ShouldBe(1);
+            return;
+        }
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await host.NeverStartedAsync();
+        wire.Stops.ShouldBeEmpty();
+        wire.Launches.ShouldBeEmpty();
+        (await db.AgentTasks.AsNoTracking().SingleAsync()).Status.ShouldBe(AgentTaskStatus.Blocked);
     }
 
     [Test]
@@ -233,8 +326,32 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     }
 
     [Test]
+    public async Task C2756_Handoff_registered_during_sweep_defers_without_losing_signal()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seed = await SeedCurrentAsync(schema.ConnectionString, "Let the launch queue finish.");
+        var wire = new BriefRunner(schema.ConnectionString);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await wire.BindAsync(db, seed);
+        wire.BindIdleTranscript(seed);
+        await using var host = wire.Open(new FakeTimeProvider(seed.DispatchedAt.AddMinutes(11)));
+        await wire.HandoffAsync(host, seed);
+        wire.Adapter.ReadyWaits.ShouldBe(1);
+        // The store lookup runs inside the queue gate, after the sweep's first ownership check.
+        wire.OnStoreLookup = () => host.Queue.TryRegister(seed.SessionId, seed.StartedAt).ShouldBeTrue();
+        await host.NeverStartedAsync();
+        host.Queue.Owns(seed.SessionId).ShouldBeTrue();
+        (await db.AgentTasks.AsNoTracking().SingleAsync()).Status.ShouldBe(AgentTaskStatus.Dispatched);
+        wire.Stops.ShouldBeEmpty();
+        host.Queue.Unregister(seed.SessionId);
+        await host.NeverStartedAsync();
+        wire.Stops.ShouldBe([(seed.SessionId, seed.StartedAt)]);
+    }
+
+    [Test]
     [Arguments("outage")]
     [Arguments("outage-after-handoff")]
+    [Arguments("early-outage")]
     [Arguments("restart")]
     [Arguments("slow-start")]
     public async Task C2756_Requires_a_completed_handoff_since_contact(string scenario)
@@ -255,6 +372,15 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         }
         var fault = new BriefReadTimeouts(1);
         await using var host = wire.Open(clock, scenario == "slow-start" ? fault : null);
+        if (scenario == "early-outage")
+        {
+            wire.BindIdleTranscript(seed);
+            await wire.HandoffAsync(host, seed);
+            wire.Adapter.ReadyWaits.ShouldBe(1);
+            wire.Offline = true;
+            await wire.ReconcileAsync(host);
+            wire.Offline = false;
+        }
         if (scenario == "outage-after-handoff")
             await wire.HandoffAsync(host, seed);
         clock.Advance(TimeSpan.FromMinutes(1));
@@ -293,6 +419,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     [Arguments("queued-prompt")]
     [Arguments("wrong-owner")]
     [Arguments("wrong-generation")]
+    [Arguments("wrong-transcript-generation")]
     [Arguments("starting")]
     [Arguments("launch-owned")]
     [Arguments("standing")]
@@ -327,6 +454,9 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             case "wrong-owner": (await db.Agents.SingleAsync()).PersistentSessionId = null; break;
             case "starting": (await db.AgentSessions.SingleAsync()).Status = SessionStatus.Starting; break;
             case "wrong-generation": wire.List(seed.SessionId, seed.StartedAt.AddSeconds(1)); break;
+            case "wrong-transcript-generation":
+                wire.Runner.ReadTranscript = id => Task.FromResult(UnboundTranscript(id, seed.StartedAt.AddSeconds(1)));
+                break;
             case "unreadable": wire.Runner.ReadTranscript = _ => throw new IOException(); break;
             case "stop-refused": wire.RefuseStop = true; break;
         }
@@ -383,8 +513,16 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public List<(Guid SessionId, Guid AgentId, AgentLaunchSpec Spec)> Launches { get; } = [];
         public bool RefuseStop { get; set; }
         public bool Offline { get; set; }
+        public Action? OnStoreLookup { get; set; }
         public FakeAgentProtocolAdapter Adapter { get; } = new() { ReadyResult = false };
         private DispatchBriefRecoveryAdmission _admission = new();
+
+        public async Task ReconcileAsync(SweepHost host)
+        {
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
+            await SessionReconciliationServiceTests.BuildService(db, Runner, new MockEventBus(),
+                time: host.Clock, directory: this, ownership: host.Queue, admission: _admission).ScanAsync(CancellationToken.None);
+        }
 
         public async Task HandoffAsync(SweepHost host, CurrentBrief seed)
         {
@@ -410,6 +548,10 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                     {
                         Kind = "ClaudeCode", Exe = "claude", ArgsTemplate = ["--test-argument"],
                     });
+                    services.Configure<AgentRegistrySettings>(s => s.Definitions["codex"] = new AgentDefinition
+                    {
+                        Kind = "Codex", Exe = "codex", ArgsTemplate = [],
+                    });
                 });
 
         public async Task BindAsync(AppDbContext db, CurrentBrief seed)
@@ -431,9 +573,18 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public void List(Guid id, DateTime startedAt)
         {
             Runner.Sessions.Clear();
-            Runner.Sessions.Add(Listed(id, "Running", startedAt, null, startedAt));
+            Runner.Sessions.Add(Listed(id, "Running", startedAt, null, startedAt) with
+                { TranscriptBound = false, TranscriptUnboundReason = "awaiting-input" });
+            Runner.ReadTranscript = sid => Task.FromResult(UnboundTranscript(sid, startedAt));
+        }
+
+        public void BindIdleTranscript(CurrentBrief seed)
+        {
+            Runner.Sessions[0] = Runner.Sessions[0] with { TranscriptBound = true, TranscriptUnboundReason = null };
+            var end = new SessionRunnerTranscriptEvent(seed.SessionId, 1, TranscriptKinds.TurnEnd,
+                Guid.NewGuid().ToString(), null, seed.StartedAt, null, null, null, null, null, null, "end_turn");
             Runner.ReadTranscript = sid => Task.FromResult(new SessionRunnerTranscriptDto(
-                sid, [], 0, AcceptedStartedAt: startedAt, Readiness: new("Ready", "fixture", 0, 0)));
+                sid, [end], 1, AcceptedStartedAt: seed.StartedAt, Readiness: new("Ready", "fixture", 1, 1)));
         }
 
         public void Enqueue(Guid sessionId, Guid agentId, DateTime generation, AgentLaunchSpec spec) =>
@@ -457,9 +608,15 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public Task<SessionRunnerBinding> GetBindingAsync(Guid id, CancellationToken ct) =>
             Task.FromResult<SessionRunnerBinding>(new SessionRunnerBinding.Remote(Owner));
         public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) =>
-            Offline ? throw new IOException("runner unreachable")
+            Offline ? Task.FromResult<RunnerInventory>(new RunnerInventory.Unavailable("runner unreachable"))
                 : Task.FromResult<RunnerInventory>(new RunnerInventory.Available(Runner.Sessions));
         public IReadOnlyList<string> KnownRunnerIds => [Owner.RunnerId];
-        public Guid? GetLiveStoreId(string? runnerId) => Owner.RunnerStoreId;
+        public Guid? GetLiveStoreId(string? runnerId)
+        {
+            var lookup = OnStoreLookup;
+            OnStoreLookup = null;
+            lookup?.Invoke();
+            return Owner.RunnerStoreId;
+        }
     }
 }
