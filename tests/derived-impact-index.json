@@ -4645,9 +4645,9 @@
     },
     {
       "path": "server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs",
-      "classes": 164,
+      "classes": 165,
       "reason": "cap",
-      "owed": 139,
+      "owed": 140,
       "first": [
         "AgentTaskMidTurnRefineTests",
         "AgentTaskReplyIntegrationTests",
@@ -4784,6 +4784,7 @@
         "SessionRunnerHeldEventDeliveryTests",
         "SessionRunnerHeldEventExitMatrixTests",
         "SessionStateCommitTests",
+        "SessionStateWarmupTests",
         "SessionTranscriptRedactionTests",
         "SessionTranscriptSummaryAppendTests",
         "SpecialistToolPolicyLaunchTests",
@@ -4802,9 +4803,9 @@
     },
     {
       "path": "server/Application/Services/AgentSessionRuntime.cs",
-      "classes": 167,
+      "classes": 168,
       "reason": "cap",
-      "owed": 142,
+      "owed": 143,
       "first": [
         "AgentTaskReplyIntegrationTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -4943,6 +4944,7 @@
         "SessionRunnerHeldEventDeliveryTests",
         "SessionRunnerHeldEventExitMatrixTests",
         "SessionStateCommitTests",
+        "SessionStateWarmupTests",
         "SessionTranscriptRedactionTests",
         "SessionTranscriptSummaryAppendTests",
         "SpecialistToolPolicyLaunchTests",
@@ -11663,9 +11665,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 364,
+      "classes": 365,
       "reason": "cap",
-      "owed": 339,
+      "owed": 340,
       "first": [
         "SessionRuntimeActionRoutingTests",
         "SpecialistExecutionIdentityTests",
@@ -11974,6 +11976,7 @@
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTests",
         "SessionStatePinQueryTests",
+        "SessionStateWarmupTests",
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SlashCommandCatalogServiceUnitTests",
