@@ -70122,6 +70122,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/TrackedCheckout.cs",
+      "classes": [
+        "ExpectedDurationSyncTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/TranscriptHotPathFixture.cs",
       "classes": [
         "AgentSessionRuntimeTests",
