@@ -869,21 +869,14 @@ c1609_mark_partial_refused() {
         c1609_persist "$file"
 }
 
-# Resume observes the complete set before changing the ledger. A missing name
-# is attributable only to a durable intent, never to a Docker read failure.
-# The immutable preview binds every non-ledger field of the mutable receipt.
-c1609_prepare_resume() {
-    local root file preview nonce canonical expected current name original intent
-    local observed=() targets daemon stamp manual manual_digest
-    root="$(c1609_retirement_root)"; file="$root/receipt.json"
-    [ ! -e "$root/closure.json" ] && [ ! -L "$root/closure.json" ] &&
-      [ ! -e "$root/close-pending.json" ] && [ ! -L "$root/close-pending.json" ] || return 1
-    c1609_custody "$file" file || return 1
-    [ "$(stat -c %s -- "$file")" -le 1048576 ] || return 1
-    canonical="$(jq -cS -s 'if length==1 then .[0] else error("envelope") end' "$file")" || return 1
-    [ "$(cat -- "$file")" = "$canonical" ] || return 1
+# Read-only Resume decision for both the admission hint and actual Resume.
+# The census already proved all targets absent. Actual Resume observes each
+# incarnation and also has the live retirement timestamp. Both callers supply
+# a canonical receipt, and own the preview path and pending observations.
+c1609_resume_precheck() {
+    local file="$1" source="$2" nonce targets daemon stamp name current original intent
     nonce="$(jq -er '.phaseNonce|select(type=="string" and test("^[0-9a-f]{32}$"))' "$file")" || return 1
-    preview="$root/preview-$nonce.json"
+    preview="${file%/*}/preview-$nonce.json"
     c1609_custody "$preview" file || return 1
     targets="$(printf '%s\n' "${C1008_TARGETS[@]}" | jq -R . | jq -sc 'sort')" || return 1
     jq -e --arg op "$C1008_OPERATION" --arg project "$C1008_PROJECT" --arg mode "${C1008_MODE:-scripted}" --argjson targets "$targets" \
@@ -921,22 +914,20 @@ c1609_prepare_resume() {
     if [ -n "${C1008_EXPECTED_PROOF_DIGEST:-}" ]; then
         [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$C1008_EXPECTED_PROOF_DIGEST" ] || return 1
     fi
-    manual="$(c1609_manual_attestation Apply "$(jq -cS .fingerprints "$preview")" "$(sha256sum "$preview" | cut -d' ' -f1)")" || return 1
-    if [ "${C1008_MODE:-scripted}" = manual ]; then
-        manual_digest="$(printf '%s\n' "$manual" | sha256sum | cut -d' ' -f1)" || return 1
-        if [ -e "$root/resume-authority-$manual_digest.json" ] || [ -L "$root/resume-authority-$manual_digest.json" ]; then
-            [ "$(c1609_read_canonical "$root/resume-authority-$manual_digest.json")" = "$manual" ] || return 1
-        else
-            printf '%s\n' "$manual" | c1609_persist "$root/resume-authority-$manual_digest.json" || return 1
-        fi
-    fi
     daemon="$(docker info --format '{{.ID}}')" || return 1
     [ "$daemon" = "$(jq -r .daemon "$file")" ] || return 1
     stamp="$(date -u -d "$(jq -r .retiredAt "$file")" +%s)" || return 1
-    [ "$stamp" = "$(date -u -d "$C1008_RETIRED_AT" +%s)" ] || return 1
+    if [ "$source" = live ]; then
+        [ "$stamp" = "$(date -u -d "$C1008_RETIRED_AT" +%s)" ] || return 1
+    fi
     for name in "${C1008_TARGETS[@]}"; do
-        current="$(c1609_target_snapshot "$name")" || return 1
-        current="$(printf '%s' "$current" | jq -cS --arg name "$name" '.[$name]')" || return 1
+        case "$source" in
+            absent) current=null ;;
+            live)
+                current="$(c1609_target_snapshot "$name")" || return 1
+                current="$(printf '%s' "$current" | jq -cS --arg name "$name" '.[$name]')" || return 1 ;;
+            *) return 1 ;;
+        esac
         original="$(jq -cS --arg name "$name" '.fingerprints[$name]' "$file")" || return 1
         intent="$(jq -r --arg name "$name" '[.intents[]?|select(.name==$name)][0].result // "none"' "$file")" || return 1
         if [ "$current" = null ]; then
@@ -951,6 +942,25 @@ c1609_prepare_resume() {
             [ "$current" = "$original" ] && { [ "$intent" = none ] || [ "$intent" = pending ]; } || return 1
         fi
     done
+}
+
+c1609_prepare_resume() {
+    local root file preview name manual manual_digest
+    local -a observed=()
+    root="$(c1609_retirement_root)"; file="$root/receipt.json"
+    [ ! -e "$root/closure.json" ] && [ ! -L "$root/closure.json" ] &&
+      [ ! -e "$root/close-pending.json" ] && [ ! -L "$root/close-pending.json" ] || return 1
+    c1609_read_canonical "$file" >/dev/null || return 1
+    c1609_resume_precheck "$file" live || return 1
+    manual="$(c1609_manual_attestation Apply "$(jq -cS .fingerprints "$preview")" "$(sha256sum "$preview" | cut -d' ' -f1)")" || return 1
+    if [ "${C1008_MODE:-scripted}" = manual ]; then
+        manual_digest="$(printf '%s\n' "$manual" | sha256sum | cut -d' ' -f1)" || return 1
+        if [ -e "$root/resume-authority-$manual_digest.json" ] || [ -L "$root/resume-authority-$manual_digest.json" ]; then
+            [ "$(c1609_read_canonical "$root/resume-authority-$manual_digest.json")" = "$manual" ] || return 1
+        else
+            printf '%s\n' "$manual" | c1609_persist "$root/resume-authority-$manual_digest.json" || return 1
+        fi
+    fi
     jq '.state="Applying"' "$file" | c1609_persist "$file" || return 1
     for name in "${observed[@]}"; do
         c1609_target_result "$name" removed-observed || return 1
@@ -1062,9 +1072,7 @@ c1609_phase_refusal() {
 # every original volume incarnation before any effect is allowed.
 c1609_require_resume_phase() {
     local root file phase nonce admission preview digest
-    [ "${C1008_RESUME:-0}" = 1 ] && [ "${C1008_DRY_RUN:-0}" != 1 ] || return 1
     root="$(c1609_retirement_root)"; file="$root/receipt.json"; phase="$root/lifecycle.json"
-    c1609_read_canonical "$file" >/dev/null || return 1
     jq -e --arg op "$C1008_OPERATION" --arg project "$C1008_PROJECT" --slurpfile phase "$phase" '
       .schema==2 and .policyVersion==1 and .operationId==$op and .project==$project and
       .consumed==true and .owner==null and
@@ -1128,7 +1136,9 @@ c1609_phase_begin() {
         # after its owner dies. Only explicit Resume of an already-started Apply
         # may pass an active predecessor. Inactive Resume keeps the same guard.
         if jq -e '.active==true' "$root/lifecycle.json" >/dev/null || [ "${C1008_RESUME:-0}" = 1 ]; then
-            c1609_require_resume_phase || { c1609_phase_refusal; return 1; }
+            [ "${C1008_RESUME:-0}" = 1 ] && [ "${C1008_DRY_RUN:-0}" != 1 ] &&
+                c1609_read_canonical "$root/receipt.json" >/dev/null &&
+                c1609_require_resume_phase || { c1609_phase_refusal; return 1; }
         fi
         jq -e '.complete==true and all(.children[];.joined==true)' "$root/lifecycle.json" >/dev/null || { c1609_phase_refusal; return 1; }
         previous_pid="$(jq -r .owner.pid "$root/lifecycle.json")"

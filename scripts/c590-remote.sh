@@ -8336,20 +8336,9 @@ c1609_prepare_common() { c1609_skip_publication=0; }
 c1609_consider_fetch_head() { consider_pseudoref "$1" FETCH_HEAD; }
 c1609_list_offenders() { :; }
 c1609_finish_blocks() { :; }
-# One pass per common directory, shared by every entry that uses it.
-consider_common() {
-    local rep="${common_repo[$top]}" oid ref type lines tip admin count hash proof ls_status=0
-    c1609_skip_publication=0
-    if [ "${C1609_CONTENT_V2:-}" = 1 ]; then
-        c1609_prepare_common || return $?
-        if [ "${c1609_skip_publication:-0}" = 1 ]; then
-            return 0
-        fi
-    fi
+consider_origin() {
+    local rep="${common_repo[$top]}" oid ref type lines ls_status=0
     audit_repo="$rep"
-    audit_check=bare
-    top_bare="$(git --git-dir="$top" rev-parse --is-bare-repository 2>/dev/null)" || fail $?
-    case "$top_bare" in true|false) ;; *) refuse_unknown bare 2 "$rep" ;; esac
     audit_check=ls-remote
     c1008_ls_remote_status || ls_status=$?
     if [ "$ls_status" = 3 ]; then
@@ -8401,6 +8390,14 @@ consider_common() {
     if [ -n "$proof_dir" ]; then cmp=(git --git-dir="$proof_dir"); proof=fetched; else cmp=(git --git-dir="$top"); proof=present; fi
     audit_check=origin-present
     [ "${#comparisons[@]}" -gt 0 ] || refuse_unknown origin-present 0 "$rep"
+}
+# Collect and validate local state independently of origin publication.
+consider_local() {
+    local rep="${common_repo[$top]}" admin tip lines oid type
+    audit_repo="$rep"
+    audit_check=bare
+    top_bare="$(git --git-dir="$top" rev-parse --is-bare-repository 2>/dev/null)" || fail $?
+    case "$top_bare" in true|false) ;; *) refuse_unknown bare 2 "$rep" ;; esac
     : > "$scratch/tips"
     audit_repo="$rep"
     consider_gitdir "$top" common
@@ -8447,6 +8444,19 @@ consider_common() {
         esac
     done < "$scratch/types"
     [ "$lines" = "$(wc -l < "$scratch/unique")" ] || fail 2
+}
+# One pass per common directory, shared by every entry that uses it.
+consider_common() {
+    local rep="${common_repo[$top]}" oid type tip count hash proof
+    c1609_skip_publication=0
+    if [ "${C1609_CONTENT_V2:-}" = 1 ]; then
+        c1609_prepare_common
+        if [ "${c1609_skip_publication:-0}" = 1 ]; then
+            return 0
+        fi
+    fi
+    consider_origin
+    consider_local
     sort -u "$scratch/advertised" > "$scratch/advertised-sorted" || fail $?
     audit_check=tip-object
     for type in tag tree blob; do
@@ -8653,7 +8663,7 @@ if [ "${C1008_AUDIT_MODE:-}" = inventory ]; then
         audit_repo="${common_repo[$top]}"
         if [ "${C1609_CONTENT_V2:-}" = 1 ] && declare -F c1609_consider_test_output >/dev/null 2>&1; then
             c1609_skip_publication=0
-            c1609_consider_test_output || exit $?
+            c1609_consider_test_output
             if [ "${c1609_skip_publication:-0}" = 1 ]; then
                 continue
             fi
@@ -10149,13 +10159,14 @@ EOF
 # effect does not. Closure is an appendix; it does not delete a volume.
 # An unresolved journal names the operation and the Close or Resume command.
 c1609_note_unresolved() {
-    local outcome="$1" stamp now digest consumed
+    local outcome="$1" stamp now digest preview
+    local C1008_PROJECT=antiphon-runner-temp C1008_MODE=scripted
+    local -a observed=()
     c1609_clear_reason=TempRetirementUnresolved
     c1609_clear_operation="${C1008_OPERATION:-}"
     c1609_clear_outcome="$outcome"
     c1609_clear_age=unknown
     digest=""
-    consumed=""
     if [ -n "${file:-}" ] && [ -f "$file" ] && [ ! -L "$file" ]; then
         stamp="$(jq -r '(.readyAt // .retiredAt // empty)' "$file" 2>/dev/null || true)"
         if [ -n "$stamp" ]; then
@@ -10166,9 +10177,9 @@ c1609_note_unresolved() {
             fi
         fi
         digest="$(sha256sum "$file" | cut -d' ' -f1)" || digest=""
-        consumed="$(jq -r '.consumed // false' "$file" 2>/dev/null || true)"
     fi
-    if { [ "$outcome" = Applying ] || [ "$outcome" = PartialRefused ]; } && [ "$consumed" = true ]; then
+    if { [ "$outcome" = Applying ] || [ "$outcome" = PartialRefused ]; } &&
+        c1609_require_resume_phase && c1609_resume_precheck "$file" absent; then
         c1609_clear_command="scripts/antiphon deploy-server2 --rolling --phase retire-temp --resume-recycle ${C1008_OPERATION:-}"
     else
         c1609_clear_command="scripts/antiphon retire-runner-volumes --close --operation-id ${C1008_OPERATION:-} --expected-journal-digest ${digest} --reason-file <reason-file>"
@@ -10188,6 +10199,7 @@ c1609_clear_error_json() {
 
 c1609_temp_retirement_clearable() {
     local name facts root dir file state effects intents C1008_OPERATION
+    local -a C1008_TARGETS=(antiphon-runner-temp_work antiphon-runner-temp_runner-tmp antiphon-runner-temp_dind-data antiphon-runner-temp_runner-state)
     c1609_clear_reason=TempRetirementJournalUnknown
     c1609_clear_operation=
     c1609_clear_outcome=
@@ -10195,7 +10207,7 @@ c1609_temp_retirement_clearable() {
     c1609_clear_command=
     c1609_load_retirement
     declare -F c1609_read_canonical >/dev/null || return 1
-    for name in antiphon-runner-temp_work antiphon-runner-temp_runner-tmp antiphon-runner-temp_dind-data antiphon-runner-temp_runner-state; do
+    for name in "${C1008_TARGETS[@]}"; do
         facts="$(c1008_volume "$name")" || return 1
         if [ "$facts" != null ]; then
             c1609_clear_reason=TempVolumesRetained
