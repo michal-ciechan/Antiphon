@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -38,7 +39,22 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
 {
     private static CancellationToken Ct => TestContext.Current!.Execution.CancellationToken;
     private static DateTime Cutoff => new(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
-    private static string Json(object? value) => JsonSerializer.Serialize(value);
+    // Host-load stamps are written by the observer that runs in this host. A refused request
+    // is unchanged only once those columns are left out of the image.
+    private static readonly JsonSerializerOptions SnapshotJson = new(JsonSerializerOptions.Default)
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { OmitLoadObservation } },
+    };
+
+    private static void OmitLoadObservation(JsonTypeInfo info)
+    {
+        if (info.Type != typeof(AgentTaskEvent)) return;
+        foreach (var property in info.Properties)
+            if (property.Name.StartsWith("Load", StringComparison.Ordinal))
+                property.ShouldSerialize = static (_, _) => false;
+    }
+
+    private static string Json(object? value) => JsonSerializer.Serialize(value, SnapshotJson);
 
     [Test, NotInParallel("c2531-due")]
     public async Task ReleasedSucceeded()
