@@ -46,7 +46,37 @@ kind and what the code said.
   `ReviewReplyJudgeTests` pins that.
 
 Run it with `POST /api/review-evals/runs { "suite": "reply-intent" }`, and compare a setting as a variant. The judge sees no commits in an eval, so
-it can do better live than here. No scores of a real model on this suite are recorded yet.
+it can do better live than here.
+
+Scores a team reported (GitHub #388, 2026-12-26, at `474fb94320`), 62 judged replies, the first model a cheap in-house decision model:
+
+| Setting | Right | Wrong closes | Calibration | Cost per suite run |
+|---|---|---|---|---|
+| Built-in outcomes, no bar | 44/62 | 7 | 0.81 | $0.002 |
+| `MinConfidence: 0.8`, judge an Opus chain | 50/62 | 5 | 0.68 | $0.49 |
+| `MinConfidence: 0.8`, judge an OpenAI GPT chain | 45/62 | 5 | 0.73 | $0.24 |
+
+With the built-in outcomes the first model read 4 replies that mean `fixed` as `other`. An earlier harness, with the split worded as in
+the GitHub #382 case notes, scored 51-52 of 62 with the same model. Two variants compare the wording, one change each (see
+[comparing a wording](../getting-started.md#reply-intent-cases-github-387)):
+
+```json
+{ "name": "split-worded-as-in-382",
+  "policyOverrides": { "replyIntent": { "options": {
+    "fixed": "Done in this pull request.",
+    "partly_fixed": "Part is fixed, and the rest is not or is left on purpose.",
+    "will_fix": "A fix is promised, later in this pull request or in another one.",
+    "requested": "Someone, a person or a bot, is asked to make the change.",
+    "deferred": "The work moves to a ticket or an issue." } } } }
+```
+
+```json
+{ "name": "other-without-another-finding",
+  "policyOverrides": { "replyIntent": { "options": { "other": "None of these." } } } }
+```
+
+The second leaves out the built-in `other`'s "or the reply is about another finding or comment", which may draw a reply that lists
+several findings ("F3: fixed in ...") away from `fixed`. Run the suite once as it is and once per variant, then compare them.
 
 ## Run the pilot
 
