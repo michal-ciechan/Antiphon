@@ -52,9 +52,8 @@ public sealed class DatabaseReleaseBootTests
                 DROP TABLE "DatabaseReleaseStamps";
                 DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261226111427_AddDatabaseReleaseStamp'
                 """, ct);
-        }
-        if (!stamped)
             (await db.Database.GetPendingMigrationsAsync(ct)).ShouldContain("20261226111427_AddDatabaseReleaseStamp");
+        }
         var before = (await db.Database.GetAppliedMigrationsAsync(ct)).ToArray();
         (await db.TemplateGroups.AnyAsync(g => g.Id == DatabaseSeeder.BmadGroupId, ct)).ShouldBeFalse();
 

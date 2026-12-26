@@ -14,7 +14,7 @@ internal static class LegacyMigrationChain
 
     internal static IReadOnlyList<string> LegacyIds => Manifest.Value;
 
-    internal static void EnsureBaselineRecorded(AppDbContext db, ILogger logger)
+    internal static void EnsureBaselineRecorded(AppDbContext db, ILogger logger, DatabaseRelease? release = null)
     {
         var baseline = db.Database.GetMigrations().First();
         if (!baseline.EndsWith("_Baseline", StringComparison.Ordinal))
@@ -30,6 +30,7 @@ internal static class LegacyMigrationChain
         if (hasHistory)
         {
             db.Database.ExecuteSqlRaw("""LOCK TABLE "__EFMigrationsHistory" IN SHARE ROW EXCLUSIVE MODE""");
+            release?.EnsureCompatible(() => DatabaseRelease.ReadStamp(db));
             if (db.Database.SqlQuery<bool>($"""
                 SELECT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = {baseline}) AS "Value"
                 """).Single())

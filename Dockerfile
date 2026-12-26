@@ -26,12 +26,14 @@ RUN npm run build
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS server-build
 ARG SOURCE_REVISION=unknown
 WORKDIR /src
-COPY global.json Directory.Build.props Directory.Build.targets ./
+ARG RELEASE_TAG
+COPY global.json version.json Directory.Build.props Directory.Build.targets ./
 COPY src/ src/
 COPY server/ server/
 COPY scripts/lib/*.cs scripts/lib/
+COPY scripts/lib/Antiphon.Nightly/ReleaseGateTag.cs scripts/lib/Antiphon.Nightly/
 COPY docker/stack/init-state.sh /stack/init-state.sh
-RUN dotnet publish server/Antiphon.Server.csproj -c Release -r linux-x64 --self-contained false -p:SourceRevisionId=$SOURCE_REVISION -o /publish
+RUN dotnet publish server/Antiphon.Server.csproj -c Release -r linux-x64 --self-contained false -p:SourceRevisionId=$SOURCE_REVISION ${RELEASE_TAG:+"-p:InformationalVersion=$RELEASE_TAG+$SOURCE_REVISION"} -o /publish
 
 # Built on the runtime's own base so the binary links against the same bookworm libraries.
 # sysconfdir=/etc keeps /etc/gitconfig the system config, where Debian's git read it.
