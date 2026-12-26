@@ -358,9 +358,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 192,
+      "classes": 191,
       "reason": "cap",
-      "owed": 167,
+      "owed": 166,
       "first": [
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",
@@ -526,7 +526,6 @@
         "TaskProgressGitTests",
         "TaskProgressPolicyFileArmTests",
         "TerminalTaskResidueTests",
-        "TestFixtureCleanupGuardTests",
         "TestTimingChokePointTests",
         "VolumeRetirementContentTests",
         "VolumeRetirementHostProofTests",
@@ -814,7 +813,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 451,
+      "classes": 450,
       "reason": "allowlist"
     },
     {
@@ -29909,7 +29908,8 @@
       "path": "scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj",
       "classes": [
         "CliLauncherTests",
-        "LiveLaneProjectIsolationTests"
+        "LiveLaneProjectIsolationTests",
+        "RepositoryAnalyzerWiringGuardTests"
       ]
     },
     {
@@ -30023,7 +30023,8 @@
     {
       "path": "scripts/lib/Antiphon.Nightly/DevPostgresCheck.cs",
       "classes": [
-        "PostgresConnectionPolicyGuardTests"
+        "PostgresConnectionPolicyAnalyzerTests",
+        "RepositoryAnalyzerTableGuardTests"
       ]
     },
     {
@@ -30799,7 +30800,8 @@
     {
       "path": "server/Api/Endpoints/DiagnosticsEndpoints.cs",
       "classes": [
-        "PostgresConnectionPolicyGuardTests"
+        "PostgresConnectionPolicyAnalyzerTests",
+        "RepositoryAnalyzerTableGuardTests"
       ]
     },
     {
@@ -46974,7 +46976,8 @@
       "classes": [
         "CodexBoundaryAnalyzerTests",
         "HerdrBoundaryAnalyzerTests",
-        "PostgresConnectionPolicyGuardTests",
+        "PostgresConnectionPolicyAnalyzerTests",
+        "RepositoryAnalyzerTableGuardTests",
         "TrustedProxyCurrentUserTests"
       ]
     },
@@ -49394,7 +49397,8 @@
         "HangfireStartupSafetyTests",
         "HangfireStorageSelectionTests",
         "MasterCiAttentionTests",
-        "PostgresConnectionPolicyGuardTests",
+        "PostgresConnectionPolicyAnalyzerTests",
+        "RepositoryAnalyzerTableGuardTests",
         "RepositoryGitMaintenanceTests",
         "RunnerSlotRulesTests",
         "WorktreeResidueRegistrationTests"
@@ -50484,8 +50488,9 @@
     {
       "path": "server/Infrastructure/Data/ApplicationPostgresConnection.cs",
       "classes": [
-        "PostgresConnectionPolicyGuardTests",
+        "PostgresConnectionPolicyAnalyzerTests",
         "PostgresJitPolicyTests",
+        "RepositoryAnalyzerTableGuardTests",
         "TestDbFixtureLifecycleTests"
       ]
     },
@@ -55450,7 +55455,14 @@
     {
       "path": "src/Antiphon.Analyzers/Antiphon.Analyzers.csproj",
       "classes": [
+        "PostgresConnectionPolicyGuardTests",
         "RepositoryAnalyzerWiringGuardTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Analyzers/BuildSlotClientClockAnalyzer.cs",
+      "classes": [
+        "BuildSlotClientClockAnalyzerTests"
       ]
     },
     {
@@ -55493,6 +55505,20 @@
         "C1729LayeringGuardTests",
         "LayeringAnalyzerTests",
         "RepositoryAnalyzerTableGuardTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Analyzers/PostgresConnectionPolicyAnalyzer.cs",
+      "classes": [
+        "PostgresConnectionPolicyAnalyzerTests",
+        "RepositoryAnalyzerTableGuardTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Analyzers/TestFixtureCleanupAnalyzer.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -56904,9 +56930,11 @@
         "HangfireStorageSelectionTests",
         "InboxConversationMigrationTests",
         "MessagingPostgresPolicyTests",
+        "PostgresConnectionPolicyAnalyzerTests",
         "PostgresConnectionPolicyGuardTests",
         "PostgresIdleTransactionTests",
-        "PostgresStartupSafetyTests"
+        "PostgresStartupSafetyTests",
+        "RepositoryAnalyzerTableGuardTests"
       ]
     },
     {
@@ -57202,6 +57230,12 @@
         "Phase9LlmProviderStoreTests",
         "Phase9WorkflowTemplateStoreTests",
         "ResilienceOptionsAndTelemetryTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Review.Artifacts.Postgres/Antiphon.Review.Artifacts.Postgres.csproj",
+      "classes": [
+        "RepositoryAnalyzerWiringGuardTests"
       ]
     },
     {
@@ -61064,6 +61098,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.E2E/LandDeliveryFixtureProbeTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.E2E/OutputDistillationApplyCanaryTests.cs",
       "classes": [
         "NativeWindowsFixtureGateTests"
@@ -61079,7 +61120,8 @@
     {
       "path": "tests/Antiphon.GitInProcess.Tests/LibGit2VsGitWorktreeListTests.cs",
       "classes": [
-        "TestFixtureCleanupGuardTests"
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -61841,6 +61883,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/LandWorkspaceTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/LandingIdentityControlTests.cs",
       "classes": [
         "C0824WindowsSlotAdmissionTests",
@@ -61852,7 +61901,9 @@
     {
       "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/WorktreeManagerTests.cs",
       "classes": [
-        "ServerGitProcessSpawnLimitTests"
+        "RepositoryAnalyzerTableGuardTests",
+        "ServerGitProcessSpawnLimitTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -61951,7 +62002,8 @@
     {
       "path": "tests/Antiphon.Server.LandProtocol.Tests/Application/AgentTaskLandSourceFreshnessRealGitTests.cs",
       "classes": [
-        "TestFixtureCleanupGuardTests"
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -62574,6 +62626,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.SessionRunner.Tests/BlockedParkWireTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.SessionRunner.Tests/BuildSlotBrokerTests.cs",
       "classes": [
         "BuildSlotEndpointTests",
@@ -62713,7 +62772,16 @@
         "C1677RetentionNativeProcessTests",
         "C1677TempSweepDispatchTests",
         "C1677TempSweepNativeTests",
-        "C1677TempSweepTests"
+        "C1677TempSweepTests",
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.SessionRunner.Tests/C1677TempSweepNativeTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -62774,6 +62842,13 @@
         "CompletedCardWorkspaceRemovalTests",
         "LegacyWorkspaceRemovalGateTests",
         "PhoneHomeCompletedCardTransportTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.SessionRunner.Tests/CompletedCardWorkspaceS5Tests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -62886,6 +62961,13 @@
         "HostStatsEndpointTests",
         "HostStatsSamplerTests",
         "HostTopConsumerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.SessionRunner.Tests/LegacyWorkspaceRemovalGateTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -63075,6 +63157,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.SessionRunner.Tests/RunnerWorkspaceServiceTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.SessionRunner.Tests/ScratchGit.cs",
       "classes": [
         "BlockedParkWireTests",
@@ -63224,13 +63313,23 @@
     {
       "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/CheckpointSourceStateTests.cs",
       "classes": [
-        "TestFixtureCleanupGuardTests"
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/OutputCleanupContractTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
       "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/SafeDeleteTrackedPathDifferentialTests.cs",
       "classes": [
-        "LinuxOnlyExpectedSkipClosureTests"
+        "LinuxOnlyExpectedSkipClosureTests",
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -64668,7 +64767,8 @@
     {
       "path": "tests/Antiphon.Tests/Agents/RunnerGrokAdapterReadyTestsPty.cs",
       "classes": [
-        "TestFixtureCleanupGuardTests"
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -64767,7 +64867,9 @@
     {
       "path": "tests/Antiphon.Tests/Application/AdvisoryChangePolicyTests.Correction.cs",
       "classes": [
-        "PipelineSpeedIntegrationTests"
+        "PipelineSpeedIntegrationTests",
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -64866,6 +64968,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/AgentTaskDeadSessionReconciliationTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/AgentTaskDecisionQuestionUnitTests.cs",
       "classes": [
         "AgentTaskDecisionQuestionIntegrationTests"
@@ -64929,6 +65038,13 @@
         "DelegateScriptWorktreeBaseTests",
         "DispatchBaseNotificationTests",
         "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/AgentTaskDispatchFailureTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -65237,8 +65353,17 @@
         "ChannelOutboundUnifiedPathTests",
         "ChannelOutboundUnifiedTransportTests",
         "ClosingReportNudgeLifecycleTests",
+        "RepositoryAnalyzerTableGuardTests",
         "SiblingToolReportBoundaryTests",
-        "TerminalTaskResidueTests"
+        "TerminalTaskResidueTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/AgentTaskServiceIntegrationTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -65252,7 +65377,16 @@
     {
       "path": "tests/Antiphon.Tests/Application/AgentTaskStandingAgentDispatchTests.cs",
       "classes": [
-        "SpecialistExecutionIdentityTests"
+        "RepositoryAnalyzerTableGuardTests",
+        "SpecialistExecutionIdentityTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/AgentTaskWorktreeBaseCreateTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -65283,6 +65417,13 @@
         "RunnerSeatOrphanSweepTests",
         "RunnerSlotEndpointTests",
         "TerminalRunnerSeatReleaseTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/BlockedTaskParkResumeTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -65456,7 +65597,9 @@
     {
       "path": "tests/Antiphon.Tests/Application/CapacityAdmissionLifecycleTests.cs",
       "classes": [
-        "CapacityLockOrderTests"
+        "CapacityLockOrderTests",
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -65519,6 +65662,13 @@
       "path": "tests/Antiphon.Tests/Application/CardReviewServiceIntegrationTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/CardTaskFileServiceTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -65610,6 +65760,8 @@
       "path": "tests/Antiphon.Tests/Application/CodexCliDeliveryWorld.cs",
       "classes": [
         "CodexCliObservationTests",
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests",
         "WindowsDeliveryFixtureWitnessTests"
       ]
     },
@@ -65618,6 +65770,13 @@
       "classes": [
         "CodexCliObservationTests",
         "RunnerCodexCliEvidenceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/CodexCliObservationTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -65664,6 +65823,13 @@
         "TaskPlatformPlacementTests",
         "TaskPlatformWireTests",
         "WindowsGrokRoutingPolicyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/DefaultRunnerPinTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -65942,13 +66108,17 @@
     {
       "path": "tests/Antiphon.Tests/Application/DelegationWorktreeTests.V25.cs",
       "classes": [
-        "ProcessSpawnLimitTests"
+        "ProcessSpawnLimitTests",
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
       "path": "tests/Antiphon.Tests/Application/DelegationWorktreeTests.cs",
       "classes": [
-        "ProcessSpawnLimitTests"
+        "ProcessSpawnLimitTests",
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -66307,7 +66477,9 @@
     {
       "path": "tests/Antiphon.Tests/Application/LandGraphLandRefreshTests.cs",
       "classes": [
-        "ImpactedClassesSelectorTests"
+        "ImpactedClassesSelectorTests",
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -66323,6 +66495,13 @@
       "path": "tests/Antiphon.Tests/Application/LandSourceIdentityTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/LandWarmArtifactsTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -66436,6 +66615,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/PlanCatalogServiceTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/PostLandMutationCustodyTests.cs",
       "classes": [
         "DispatcherLeaseSpanTests",
@@ -66508,6 +66694,13 @@
       "path": "tests/Antiphon.Tests/Application/RemoteWorkspacePreparationUnitTests.cs",
       "classes": [
         "RemoteWorkspacePreparerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/RepairSourceSettlementTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -66743,6 +66936,20 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/TaskProgressGitTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/TaskProgressPolicyFileArmTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/TaskSupervisionReceiptTests.C1709.cs",
       "classes": [
         "ProcessSpawnLimitTests"
@@ -66788,9 +66995,30 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/WorktreeDefaultAdmissionTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/WorktreeDefaultCallerTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/WorktreeResidueSweepTests.cs",
       "classes": [
         "WorktreeResidueSweepUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/WorktreeRetirementRaceTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -67114,6 +67342,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Checkpoints/PhaseJournalKillDiagnosticTests.cs",
       "classes": [
         "ImpactedClassesSelectorTests"
@@ -67235,6 +67470,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Infrastructure/DindRunnerContractTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
       "classes": [
         "C1744G1DesktopWinComposeTests",
@@ -67340,7 +67582,9 @@
         "AgentTaskLandBareRepositoryCleanupTests",
         "AgentTaskLandNestedRepositoryCleanupTests",
         "AgentTaskWorktreeLockOutcomeTests",
-        "ProcessSpawnLimitTests"
+        "ProcessSpawnLimitTests",
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -67738,7 +67982,9 @@
       "path": "tests/Antiphon.Tests/Scripts/HostJqPrerequisiteScriptTests.cs",
       "classes": [
         "ProcessSpawnLimitTests",
-        "ScriptModelSpawnLaneTests"
+        "RepositoryAnalyzerTableGuardTests",
+        "ScriptModelSpawnLaneTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -68160,6 +68406,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Scripts/NightlyCoreGoldenTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Scripts/NightlyPolicyTests.cs",
       "classes": [
         "ReleaseGateE2EEvidenceTests",
@@ -68194,6 +68447,13 @@
       "path": "tests/Antiphon.Tests/Scripts/PosixHarnessToolTests.cs",
       "classes": [
         "RcCoverageAdmissionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Scripts/PostLandEarlyWarningTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -68457,6 +68717,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Scripts/RemoteScriptContractTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Scripts/RetireRunnerVolumesWorld.cs",
       "classes": [
         "RetireRunnerVolumesCaptureTests",
@@ -68509,6 +68776,7 @@
         "HostJqPrerequisiteScriptTests",
         "ProcessSpawnLimitTests",
         "RemoteScriptContractTests",
+        "RepositoryAnalyzerTableGuardTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
         "RetiredTempContainerScriptTests",
@@ -68516,6 +68784,7 @@
         "RollingProductionMountTests",
         "RollingVolumeRecycleCensusChurnTests",
         "ScriptModelSpawnLaneTests",
+        "TestFixtureCleanupAnalyzerTests",
         "VolumeRetirementApplyGateTests",
         "VolumeRetirementContentTests",
         "VolumeRetirementReceiptTests",
@@ -68666,6 +68935,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Scripts/VolumeRetirementContentTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Scripts/VolumeRetirementFixture.cs",
       "classes": [
         "C0824BranchDeletionRecycleAuditTests",
@@ -68679,6 +68955,13 @@
         "VolumeRetirementPublicationTests",
         "VolumeRetirementReceiptTests",
         "VolumeRetirementWrapperTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Scripts/VolumeRetirementHostProofTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -68987,7 +69270,6 @@
       "classes": [
         "AdditiveMigrationRuleWitnessTests",
         "AgentContextContractTests",
-        "BuildSlotClientClockGuardTests",
         "CheckoutWarmupTests",
         "CheckpointToolProjectContractTests",
         "CodexRootExecContractInvariantTests",
@@ -68995,8 +69277,7 @@
         "ExpectedDurationSyncTests",
         "HostedPumpCancellationGuardTests",
         "LinkedTestHelperClosureTests",
-        "PostgresConnectionPolicyGuardTests",
-        "TestFixtureCleanupGuardTests"
+        "PostgresConnectionPolicyGuardTests"
       ]
     },
     {
@@ -69557,6 +69838,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/LandingFixtureGitInProcessTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
       "classes": [
         "AgentTaskLandHalfResetWindowsTests",
@@ -69774,6 +70062,13 @@
       "classes": [
         "OwnedPtyFixtureCleanupTests",
         "OwnedPtyFixtureCleanupWindowsTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/OwnedTempLeakTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
