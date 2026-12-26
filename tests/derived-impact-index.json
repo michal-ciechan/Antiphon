@@ -3443,18 +3443,18 @@
     },
     {
       "path": "server/Application/Exceptions/ServiceUnavailableException.cs",
-      "classes": 35,
+      "classes": 36,
       "reason": "cap",
-      "owed": 10,
+      "owed": 11,
       "first": [
+        "PhoneHomeStrandedQueueTests",
         "StandingRestartEscalationTests",
         "WorktreeRetirementRaceTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyWriteValidationUnitTests",
         "C1964RecoveryPumpStallTests",
         "PhoneHomeConnectionTests",
-        "PhoneHomeDeferredKillTests",
-        "PhoneHomePendingInventoryTests"
+        "PhoneHomeDeferredKillTests"
       ],
       "owedClasses": [
         "ApiKeyEnvResolverTests",
@@ -3463,6 +3463,7 @@
         "PhoneHomeConnectionTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomePendingInventoryTests",
+        "PhoneHomeStrandedQueueTests",
         "SessionRunnerCapabilityCacheTests",
         "StandingRestartEscalationTests",
         "StandingSessionSelectionTests",
@@ -13868,9 +13869,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 217,
+      "classes": 218,
       "reason": "cap",
-      "owed": 192,
+      "owed": 193,
       "first": [
         "Phase9AgentTaskCheckStoreTests",
         "RemoteCompletionSpillTests",
@@ -13907,6 +13908,7 @@
         "BlockedTaskParkResumeTests",
         "BootPromptDeliveryHistoryUnitTests",
         "BootReplyWatchdogTests",
+        "C0682CorrectionTests",
         "C0824RefOnlyLandingTests",
         "C1081BlockedCeilingTests",
         "C2683StandingRecoveryTests",
@@ -14126,9 +14128,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 180,
+      "classes": 181,
       "reason": "cap",
-      "owed": 155,
+      "owed": 156,
       "first": [
         "DelegateCheckProbeTests",
         "GhostSeatReleaseTests",
@@ -14163,6 +14165,7 @@
         "ApiErrorRecoveryStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
+        "C0682CorrectionTests",
         "C0824RefOnlyLandingTests",
         "C1081BlockedCeilingTests",
         "C2693DeafSessionTests",
@@ -22405,9 +22408,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 121,
+      "classes": 122,
       "reason": "cap",
-      "owed": 96,
+      "owed": 97,
       "first": [
         "CodexStartupDeliveryTests",
         "DataRetentionServiceTests",
@@ -22429,6 +22432,7 @@
         "AgentTaskOverdueDeadlineTests",
         "AgentTaskPoolTests",
         "BlockedParkWireTests",
+        "C0682CorrectionTests",
         "C2126HeartbeatHostStatsTests",
         "C2549TerminalLeaseReleaseTests",
         "C2742RefundedTypingTests",
@@ -32580,6 +32584,7 @@
         "PendingNoteWithholdTests",
         "PhoneHomeQueuedTurnTests",
         "ProjectCascadeForeignKeyTests",
+        "SessionMessageQueueCodexPointerTests",
         "SessionMessageQueueDeliveredSpillTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueuePtyIntegrationTests",
@@ -33182,6 +33187,7 @@
       "path": "server/Application/Exceptions/ServiceUnavailableException.cs",
       "classes": [
         "ByoaGatewayCredentialServiceTests",
+        "C0682CorrectionTests",
         "C0824RefOnlyCleanupTests",
         "C1744G2PlacementTests",
         "C2682PendingSlotReleaseTests",
@@ -33194,7 +33200,6 @@
         "PhoneHomeQueuedTurnTests",
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeSessionRoutingTests",
-        "PhoneHomeStrandedQueueTests",
         "RoutingBindingCacheTests",
         "RoutingExhaustedPlacementTests",
         "RunnerRetireServiceUnitTests",
