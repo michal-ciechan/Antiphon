@@ -178,9 +178,7 @@ public class SessionStatePinQueryTests(SessionStateScaleFixture scale)
             .Where(n => TranscriptPlanAssertions.Property(n, "Relation Name") == "TranscriptEntries"
                 && TranscriptPlanAssertions.Property(n, "Alias") == "a").ToArray();
         activity.ShouldHaveSingleItem();
-        long Rows(string name) => activity[0].TryGetProperty(name, out var value) ? (long)value.GetDouble() : 0;
-        (Rows("Actual Rows") + Rows("Rows Removed by Filter") + Rows("Rows Removed by Index Recheck"))
-            .ShouldBe(10, "activity must start at the last end instead of reading the whole session");
+        RowsRead(activity[0]).ShouldBe(10, "activity must start at the last end instead of reading the whole session");
     }
 
     [Test]
@@ -208,7 +206,7 @@ public class SessionStatePinQueryTests(SessionStateScaleFixture scale)
         var plan = await ExplainAsync(connection, capture.Commands.Single());
         TranscriptPlanAssertions.Nodes(plan)
             .Where(n => TranscriptPlanAssertions.Property(n, "Relation Name") == "TranscriptEntries")
-            .Sum(n => (long)n.GetProperty("Actual Rows").GetDouble())
+            .Sum(RowsRead)
             .ShouldBeLessThan(100100, "no part of the seed may read a whole huge session");
 
         // Everything that depends on the count still works past the limit.
@@ -217,6 +215,16 @@ public class SessionStatePinQueryTests(SessionStateScaleFixture scale)
         next.Count.ShouldBe(100001); next.LastSequence.ShouldBe(130001); next.Working.ShouldBeTrue();
         LandReceiptScanCache.StateStamp.TryCreate(new LandReceiptScanCache.Observation(next, null), next.AcceptedGeneration, out _, out var refusal)
             .ShouldBeTrue(refusal);
+
+        // A reload after growth past the limit goes back to the limit: a new revision, so a receipt proof is refused once.
+        using (var lease = await f.Store.BeginWriteAsync(f.SessionId, default)) await lease.ReconcileAsync(false, default);
+        var reloaded = await f.Store.ReadAsync(f.SessionId, default);
+        reloaded.ShouldBe(next with { Count = 100000, Revision = reloaded.Revision });
+        reloaded.Revision.ShouldBeGreaterThan(next.Revision);
+        LandReceiptScanCache.StateStamp.TryCreate(new LandReceiptScanCache.Observation(reloaded, null), reloaded.AcceptedGeneration, out _, out refusal)
+            .ShouldBeTrue(refusal);
+        using (var lease = await f.Store.BeginWriteAsync(f.SessionId, default)) await lease.ReconcileAsync(false, default);
+        (await f.Store.ReadAsync(f.SessionId, default)).ShouldBe(reloaded, "a second reload without a change keeps the revision");
     }
 
     [Test]
@@ -271,6 +279,10 @@ public class SessionStatePinQueryTests(SessionStateScaleFixture scale)
         newRoot.GetProperty("Total Cost").GetDouble().ShouldBeLessThan(100000);
         Blocks(fleet.Before).ShouldBeGreaterThan(100 * Blocks(fleet.After), "fleet pins should remove repeated task-buffer work");
     }
+
+    /// <summary>Rows a scan had to look at, not only those it returned.</summary>
+    private static long RowsRead(JsonElement scan) => new[] { "Actual Rows", "Rows Removed by Filter", "Rows Removed by Index Recheck" }
+        .Sum(name => scan.TryGetProperty(name, out var value) ? (long)value.GetDouble() : 0);
 
     private static long Blocks(JsonElement plan)
     {

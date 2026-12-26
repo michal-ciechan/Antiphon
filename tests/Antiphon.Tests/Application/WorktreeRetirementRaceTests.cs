@@ -1291,6 +1291,124 @@ public sealed class WorktreeRetirementRaceTests
     }
 
     [Test]
+    public async Task Held_dispatch_retries_keep_one_active_launch_row()
+    {
+        await using var world = await RaceWorld.CreateAsync();
+        var held = await world.SeedHeldTaskAsync();
+        // What a server without the replacement left behind, next to rows that belong to other consumers.
+        var earlier = new[] { await world.AdmitLaunchAsync(world.Key, held.Id), await world.AdmitLaunchAsync(world.Key, held.Id) };
+        var session = await world.SeedSessionAsync(SessionStatus.Running);
+        var others = new[]
+        {
+            await world.AdmitLaunchAsync(world.Key, held.Id, session.Id),
+            await world.AdmitLaunchAsync(world.Key, null, session.Id),
+            await world.AdmitLaunchAsync(world.Key, Guid.NewGuid()),
+            await world.AdmitLaunchAsync(WorkspaceReservationKey.For(world.Path + "-other", "", world.Path), held.Id),
+            await world.AdmitLaunchAsync(WorkspaceReservationKey.For(world.Path, "feat/other", world.Path), held.Id),
+            await world.AdmitLaunchAsync(WorkspaceReservationKey.For(world.Path, "", world.Path + "-other"), held.Id),
+        };
+
+        var kept = new HashSet<Guid>();
+        for (var i = 0; i < 4; i++)
+        {
+            await world.TickAsync();
+            await using (var db = world.CreateDb())
+            {
+                var stored = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == held.Id);
+                stored.Status.ShouldBe(AgentTaskStatus.Queued, stored.FailureReason);
+            }
+            var own = (await world.ActiveLaunchIdsAsync(held.Id)).Except(others).ToList();
+            own.Count.ShouldBe(1, $"after try {i + 1}");
+            earlier.ShouldNotContain(own[0]);
+            kept.Add(own[0]).ShouldBeTrue("every try admits its own row, so an earlier claim's release cannot reach it");
+        }
+
+        await using (var db = world.CreateDb())
+        {
+            (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == held.Id && e.Type == AgentTaskEventType.Held
+                && e.Detail!.Contains("has no live session"))).ShouldBeTrue("the task is held for its standing agent");
+            var rows = await db.WorkspaceUseReservations.AsNoTracking().ToDictionaryAsync(r => r.Id);
+            others.ShouldAllBe(id => rows[id].Active);
+            earlier.ShouldAllBe(id => !rows[id].Active && rows[id].ReleasedAt != null);
+        }
+        (await world.Journal.TryClaimRetirementAsync(world.CreateKeyCommand(), CancellationToken.None)).Reason
+            .ShouldBe("workspace_in_use", "a held task still protects its directory");
+    }
+
+    [Test]
+    [Arguments("cancel")]
+    [Arguments("launch")]
+    public async Task Held_dispatch_then_end_releases_the_launch_row(string next)
+    {
+        await using var world = await RaceWorld.CreateAsync();
+        var held = await world.SeedHeldTaskAsync();
+        await world.TickAsync();
+        await world.TickAsync();
+        if (next == "launch")
+        {
+            world.Adapter.RegisterOnStart = world.Provider.GetRequiredService<AgentSessionRuntime>();
+            await using (var db = world.CreateDb())
+                await db.AgentTasks.Where(t => t.Id == held.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.AgentId, (Guid?)null));
+            (await world.TickAsync()).Dispatched.ShouldBe(1);
+            await world.LaunchQueue.WaitForIdleAsync(LoadTimeoutBounds.LaunchQueueIdleWait, CancellationToken.None);
+            world.Adapter.Started.ShouldBeTrue();
+            (await world.ActiveLaunchIdsAsync(held.Id)).ShouldNotBeEmpty("the running task keeps its directory");
+        }
+
+        await using (var scope = world.Provider.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(held.Id, CancellationToken.None);
+
+        await using var after = world.CreateDb();
+        (await after.WorkspaceUseReservations.AsNoTracking()
+            .CountAsync(r => r.Active && r.TaskId == held.Id && r.SessionId == null)).ShouldBe(0);
+    }
+
+    [Test]
+    public async Task Server_stop_after_admission_leaves_one_active_launch_row()
+    {
+        var fault = new FaultAfterAdmission();
+        await using var world = await RaceWorld.CreateAsync(interceptor: fault);
+        var held = await world.SeedHeldTaskAsync();
+
+        for (var i = 0; i < 3; i++)
+        {
+            using var host = new CancellationTokenSource();
+            fault.StopHost = host;
+            await Should.ThrowAsync<OperationCanceledException>(() => world.TickAsync(host.Token));
+        }
+        fault.Hits.ShouldBe(3, "every try committed its row, then the server stopped");
+        var last = await world.ActiveLaunchIdsAsync(held.Id);
+        last.Count.ShouldBe(1);
+
+        // Between the insert and the replacement: one transaction, so the earlier row stays.
+        fault.StopHost = null;
+        fault.FailReplacement = true;
+        await Should.ThrowAsync<InvalidOperationException>(() => world.Admission.RequireConsumerAsync(
+            new WorkspaceReservationCommand(world.Key, WorkspaceReservationKind.Launch, held.Id, ReplacesTaskLaunches: true),
+            CancellationToken.None));
+        fault.Hits.ShouldBe(4);
+        (await world.ActiveLaunchIdsAsync(held.Id)).ShouldBe(last);
+    }
+
+    [Test]
+    public async Task Another_consumers_release_does_not_take_the_dispatchers_row()
+    {
+        await using var world = await RaceWorld.CreateAsync();
+        var held = await world.SeedHeldTaskAsync();
+        var before = await world.AdmitLaunchAsync(world.Key, held.Id);
+        await world.TickAsync();
+        var own = (await world.ActiveLaunchIdsAsync(held.Id)).ShouldHaveSingleItem();
+        var after = await world.AdmitLaunchAsync(world.Key, held.Id);
+        (await world.ActiveLaunchIdsAsync(held.Id)).Order().ShouldBe(new[] { own, after }.Order(),
+            "an ordinary admission replaces nothing");
+
+        await world.Journal.ReleaseConsumerAsync(before, 1, CancellationToken.None);
+        await world.Journal.ReleaseConsumerAsync(after, 1, CancellationToken.None);
+
+        (await world.ActiveLaunchIdsAsync(held.Id)).ShouldBe(new[] { own });
+    }
+
+    [Test]
     public async Task C664_SessionLaunchThenKilled_ReleasesAndRetirementClaimAccepted()
     {
         await using var world = await RaceWorld.CreateAsync();
@@ -1550,6 +1668,39 @@ public sealed class WorktreeRetirementRaceTests
             owner.WorktreeBranch = "feat/card-task-land";
             owner.Status = AgentTaskStatus.Succeeded;
             await db.SaveChangesAsync();
+        }
+
+        /// <summary>A Shared task pinned to an always-on agent without a live session: every claim is held.</summary>
+        public async Task<AgentTask> SeedHeldTaskAsync()
+        {
+            // The dispatch lease resolves the repository's common directory, so the path is a real repo.
+            (await ScratchGitRepo.GitInAsync(Path, "init", "-b", "master")).Ok.ShouldBeTrue();
+            (await ScratchGitRepo.GitInAsync(Path, "-c", "user.email=test@antiphon.local", "-c", "user.name=held",
+                "commit", "--allow-empty", "-m", "base")).Ok.ShouldBeTrue();
+            var queued = await SeedQueuedTaskAsync(WorkspaceMode.Shared);
+            await using var db = CreateDb();
+            await db.Agents.Where(a => a.Id == AgentId).ExecuteUpdateAsync(s => s.SetProperty(a => a.AlwaysOn, true));
+            var row = await db.AgentTasks.SingleAsync(t => t.Id == queued.Id);
+            row.AgentId = AgentId;
+            row.WorktreePath = null;
+            row.WorktreeBranch = null;
+            await db.SaveChangesAsync();
+            return row;
+        }
+
+        public async Task<Guid> AdmitLaunchAsync(WorkspaceReservationKey key, Guid? taskId, Guid? sessionId = null)
+        {
+            var admitted = await Journal.TryAdmitConsumerAsync(
+                new WorkspaceReservationCommand(key, WorkspaceReservationKind.Launch, taskId, sessionId), CancellationToken.None);
+            admitted.Accepted.ShouldBeTrue();
+            return admitted.Snapshot!.Id;
+        }
+
+        /// <summary>One dispatcher pass in its own scope, as the hosted loop runs it.</summary>
+        public async Task<AgentTaskDispatcher.TickResult> TickAsync(CancellationToken ct = default)
+        {
+            await using var scope = Provider.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(ct);
         }
 
         public async Task<List<Guid>> ActiveLaunchIdsAsync(Guid taskId)
@@ -1831,6 +1982,50 @@ public sealed class WorktreeRetirementRaceTests
             }
 
             return result;
+        }
+    }
+
+    /// <summary>Stops the host at the first command after an admission's commit, or fails the replacement inside its transaction.</summary>
+    private sealed class FaultAfterAdmission : DbCommandInterceptor
+    {
+        private DbConnection? _admitting;
+        private bool _admitted;
+        public CancellationTokenSource? StopHost { get; set; }
+        public bool FailReplacement { get; set; }
+        public int Hits { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Check(command);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Check(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Check(DbCommand command)
+        {
+            if (command.CommandText.Contains("INSERT INTO \"WorkspaceUseReservations\""))
+            {
+                (_admitting, _admitted) = (command.Connection, true);
+                return;
+            }
+            if (!_admitted) return;
+            if (FailReplacement && command.CommandText.Contains("UPDATE \"WorkspaceUseReservations\""))
+            {
+                Hits++;
+                throw new InvalidOperationException("injected fault between the insert and the replacement");
+            }
+            if (StopHost is null || ReferenceEquals(command.Connection, _admitting)) return;
+            _admitted = false;
+            Hits++;
+            StopHost.Cancel();
+            StopHost.Token.ThrowIfCancellationRequested();
         }
     }
 
