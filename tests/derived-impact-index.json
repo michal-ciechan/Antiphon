@@ -11665,9 +11665,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 365,
+      "classes": 367,
       "reason": "cap",
-      "owed": 340,
+      "owed": 342,
       "first": [
         "SessionRuntimeActionRoutingTests",
         "SpecialistExecutionIdentityTests",
@@ -11851,6 +11851,7 @@
         "HerdrSupervisionStateUnitTests",
         "KanbanPersistenceTests",
         "KeepSixReminderTests",
+        "LandNotificationRescanStampTests",
         "LateFailedReportForwarderUnitTests",
         "LaunchHandoffDeadlineTests",
         "LegacyCheckNotePublicationUnitTests",
@@ -11931,6 +11932,7 @@
         "RemoteControlRecoveryServiceUnitTests",
         "RemotePoolFollowUpAdmissionTests",
         "RestartFailureClassificationTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewLoopTests",
         "ReviewOnlyStartupCompositionTests",
         "ReviewPackDispatchApiTests",
@@ -12051,9 +12053,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 586,
+      "classes": 587,
       "reason": "cap",
-      "owed": 561,
+      "owed": 562,
       "first": [
         "AgentTaskDeliveryWatchdogTests",
         "BlockedTaskParkDeliveryTests",
@@ -12503,6 +12505,7 @@
         "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewEndToEndApiTests",
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceRecoveryEndpointTests",
@@ -12678,9 +12681,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandRequest.cs",
-      "classes": 73,
+      "classes": 74,
       "reason": "cap",
-      "owed": 48,
+      "owed": 49,
       "first": [
         "AgentTaskLandNotificationRescanTests",
         "AgentTaskLandQueueAgingTests",
@@ -12734,6 +12737,7 @@
         "Phase9RunnerWorktreeRetentionStoreTests",
         "ProjectCascadeForeignKeyTests",
         "RepositoryGitMaintenanceTests",
+        "RetentionEvidenceOwnerQueryTests",
         "RunnerSyncLeaseFairnessTests",
         "TaskWorktreeRetirementTests",
         "WorktreeLandingCleanupRetryTests",
@@ -12806,6 +12810,18 @@
         "WorktreeResidueRegistrationTests",
         "WorktreeResidueSweepTests",
         "WorktreeResidueSweepUnitTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/AgentTaskSyncDebt.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "SettlementSyncDebtPolicyTests"
+      ],
+      "owedClasses": [
+        "SettlementSyncDebtPolicyTests"
       ]
     },
     {
@@ -14107,9 +14123,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 179,
+      "classes": 180,
       "reason": "cap",
-      "owed": 154,
+      "owed": 155,
       "first": [
         "DelegateCheckProbeTests",
         "GhostSeatReleaseTests",
@@ -14179,6 +14195,7 @@
         "GrokRulesTransactionTests",
         "HerdrAlwaysOnChannelParityTests",
         "KeepSixReminderTests",
+        "LandNotificationRescanStampTests",
         "LateFailedReportForwarderUnitTests",
         "MatrixChildReceiptTests",
         "MutationPipelineTests",
@@ -14712,9 +14729,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 977,
+      "classes": 979,
       "reason": "cap",
-      "owed": 952,
+      "owed": 954,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15125,6 +15142,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
         "LandingOperationReaderTests",
@@ -15459,6 +15477,7 @@
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
         "RestrictCapabilityScopeDeleteMigrationTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
         "ReviewArtifactBlobSchemaTests",
@@ -15774,9 +15793,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 975,
+      "classes": 977,
       "reason": "cap",
-      "owed": 950,
+      "owed": 952,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -16185,6 +16204,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
         "LandingOperationReaderTests",
@@ -16519,6 +16539,7 @@
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
         "RestrictCapabilityScopeDeleteMigrationTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
         "ReviewArtifactBlobSchemaTests",
@@ -17232,9 +17253,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 975,
+      "classes": 977,
       "reason": "cap",
-      "owed": 950,
+      "owed": 952,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -17643,6 +17664,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
         "LandingOperationReaderTests",
@@ -17977,6 +17999,7 @@
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
         "RestrictCapabilityScopeDeleteMigrationTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
         "ReviewArtifactBlobSchemaTests",
@@ -18245,9 +18268,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 976,
+      "classes": 978,
       "reason": "cap",
-      "owed": 951,
+      "owed": 953,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18657,6 +18680,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
         "LandingOperationReaderTests",
@@ -18991,6 +19015,7 @@
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
         "RestrictCapabilityScopeDeleteMigrationTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
         "ReviewArtifactBlobSchemaTests",
@@ -19214,9 +19239,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 975,
+      "classes": 977,
       "reason": "cap",
-      "owed": 950,
+      "owed": 952,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -19625,6 +19650,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
         "LandingOperationReaderTests",
@@ -19959,6 +19985,7 @@
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
         "RestrictCapabilityScopeDeleteMigrationTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
         "ReviewArtifactBlobSchemaTests",
@@ -20512,9 +20539,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 975,
+      "classes": 977,
       "reason": "cap",
-      "owed": 950,
+      "owed": 952,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20923,6 +20950,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
         "LandingOperationReaderTests",
@@ -21257,6 +21285,7 @@
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
         "RestrictCapabilityScopeDeleteMigrationTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
         "ReviewArtifactBlobSchemaTests",
@@ -22482,9 +22511,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 550,
+      "classes": 551,
       "reason": "cap",
-      "owed": 525,
+      "owed": 526,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -22776,6 +22805,7 @@
         "HttpResilienceRegistrationTests",
         "IsolatedSessionRunnerTeardownTests",
         "LandEvidenceWarningDeliveryTests",
+        "LandNotificationRescanStampTests",
         "LandRefusalDeliveryWitnessTests",
         "LinuxRunnerCustodyLifecycleTests",
         "LiveLaneEvidenceTests",
@@ -23731,9 +23761,9 @@
     },
     {
       "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
-      "classes": 166,
+      "classes": 167,
       "reason": "cap",
-      "owed": 141,
+      "owed": 142,
       "first": [
         "Phase9ExpectationWatchdogStatusStoreTests",
         "Phase9LateFailedReportStoreTests",
@@ -23881,6 +23911,7 @@
         "Phase9WorktreeRemovalEvidenceStoreTests",
         "ProviderSignInIncidentStoreTests",
         "RefProtectionReaderTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewRoundReaderTests",
         "ReviewStoreTests",
         "SessionCompactionFactsReadTests",
@@ -27210,9 +27241,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 847,
+      "classes": 849,
       "reason": "cap",
-      "owed": 822,
+      "owed": 824,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
@@ -27550,6 +27581,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandingOperationReaderTests",
         "LandingStoreTests",
@@ -27870,6 +27902,7 @@
         "RepositoryMutationLeaseOwnerTests",
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
         "ReviewArtifactBlobSchemaTests",
@@ -31595,6 +31628,12 @@
       "classes": [
         "ExpectationPipelineTests",
         "SubscriptionQuotaGateTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/SyncDebtRetentionPolicy.cs",
+      "classes": [
+        "RetentionEvidenceOwnerQueryTests"
       ]
     },
     {
@@ -47239,12 +47278,12 @@
         "Phase9SettlementAndMirrorStoreTests",
         "Phase9WorkspaceSlotReleaseStoreTests",
         "RepositoryMaintenanceTests",
+        "RetentionEvidenceOwnerQueryTests",
         "ReviewEvidenceRecoveryUnitTests",
         "RunnerSettlementSyncTests",
         "RunnerSyncLeaseFairnessTests",
         "RunnerTaskSettlementTests",
         "SettlementSyncDebtAttentionTests",
-        "SettlementSyncDebtPolicyTests",
         "SettlementSyncDebtSchemaTests",
         "SettlementSyncRecoveryTests",
         "SettlementSyncRecoveryUnitTests",
@@ -52499,7 +52538,8 @@
         "C1677RetentionServerTests",
         "C1677TempSweepServerTests",
         "C2531HeldSyncDebtTests",
-        "Phase9RunnerWorktreeRetentionStoreTests"
+        "Phase9RunnerWorktreeRetentionStoreTests",
+        "RetentionEvidenceOwnerQueryTests"
       ]
     },
     {
@@ -53996,7 +54036,8 @@
         "C0747QueueRowExpiryTests",
         "DispatchBaseNotificationTests",
         "ImpactedClassesSelectorTests",
-        "LandDeliveryFixtureProbeTests"
+        "LandDeliveryFixtureProbeTests",
+        "LandNotificationRescanStampTests"
       ]
     },
     {
