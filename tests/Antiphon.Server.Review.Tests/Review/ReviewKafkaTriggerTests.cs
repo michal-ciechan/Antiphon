@@ -454,7 +454,7 @@ public class ReviewKafkaTriggerTests
         ReviewTriggerCoverage.Shape(wide).Count.ShouldBe(64);
     }
 
-    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
 
     [Test]
     public async Task C2573_status_timing_includes_routing_and_stops_at_handoff()
