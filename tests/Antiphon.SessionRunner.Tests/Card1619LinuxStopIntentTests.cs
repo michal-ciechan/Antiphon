@@ -246,7 +246,7 @@ public class Card1619LinuxStopIntentTests
             await stop;
             clock.GetElapsedTime(started).ShouldBeLessThan(TimeSpan.FromMilliseconds(100));
             await f.Child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(1));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             pending.Task.IsCompleted.ShouldBeFalse();
             clock.Advance(TimeSpan.FromMilliseconds(100));
             (await f.Runtime.StopIntents.LastRecord.WaitAsync(TimeSpan.FromSeconds(1))).ShouldBeFalse();

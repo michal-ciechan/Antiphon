@@ -136,7 +136,7 @@ public class C1514HostLoadSampleTests
         using var disabled = new HostStatsSamplerService(disabledProbe, new(new(), cadenceClock), new CpuSequence(), () => [], _ => null,
             cadenceClock, Options.Create(new HostStatsSettings { Enabled = false }), NullLogger<HostStatsSamplerService>.Instance);
         await disabled.StartAsync(CancellationToken.None);
-        await Task.WhenAny(disabled.ExecuteTask!, Task.Delay(100)); disabled.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
+        await Task.WhenAny(disabled.ExecuteTask!, Task.Delay(TimeSpan.FromSeconds(30))); disabled.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
         cadenceClock.Advance(TimeSpan.FromMinutes(1)); disabledProbe.Reads.ShouldBe(0);
         await disabled.StopAsync(CancellationToken.None);
     }

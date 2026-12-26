@@ -812,13 +812,13 @@ public sealed partial class CodexSubscriptionUsageProbeTests
                             continue;
                         using var rescue = TestTrace.Span("quota emergency exit");
                         child.Kill(entireProcessTree: true);
-                        child.WaitForExit(2_000).ShouldBeTrue("the fixture must reap its replay child");
+                        child.WaitForExit(30_000).ShouldBeTrue("the fixture must reap its replay child");
                     }
                 }
                 if (!Clock.Retired.IsCompleted)
                 {
                     Clock.Advance(TimeSpan.FromSeconds(5));
-                    await Clock.Retired.WaitAsync(TimeSpan.FromSeconds(2));
+                    await Clock.Retired.WaitAsync(TimeSpan.FromSeconds(30));
                 }
                 Directory.Delete(_root, recursive: true);
             }

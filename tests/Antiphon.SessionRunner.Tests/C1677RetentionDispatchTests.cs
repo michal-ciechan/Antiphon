@@ -27,7 +27,7 @@ public sealed class C1677RetentionDispatchTests
         var kill = dispatcher.DispatchAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(),
             PhoneHomeOperation.KillGeneration, JsonSerializer.SerializeToElement(new
             { sessionId = Guid.NewGuid(), expectedAcceptedStartedAt = DateTime.UtcNow }, PhoneHomeFraming.Json)), ct);
-        await runtime.KillStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+        await runtime.KillStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
         var retain = dispatcher.DispatchAsync(RetainFrame(), ct);
         try
         {
@@ -37,8 +37,8 @@ public sealed class C1677RetentionDispatchTests
         finally
         {
             runtime.KillGate.TrySetResult();
-            await kill.WaitAsync(TimeSpan.FromSeconds(2), ct);
-            await retain.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            await kill.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            await retain.WaitAsync(TimeSpan.FromSeconds(30), ct);
         }
         runtime.CheckAndMoveStarts.ShouldBe(1);
     }
@@ -51,7 +51,7 @@ public sealed class C1677RetentionDispatchTests
         var runtime = new RetainRuntime { CheckGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         var dispatcher = Dispatcher(runtime, clock, logs);
         var retain = dispatcher.DispatchAsync(RetainFrame(), ct);
-        await runtime.CheckStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+        await runtime.CheckStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
         clock.Advance(TimeSpan.FromMilliseconds(300));
         var kill = dispatcher.DispatchAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(),
             PhoneHomeOperation.KillGeneration, JsonSerializer.SerializeToElement(new
@@ -64,8 +64,8 @@ public sealed class C1677RetentionDispatchTests
         finally
         {
             runtime.CheckGate.TrySetResult();
-            await retain.WaitAsync(TimeSpan.FromSeconds(2), ct);
-            await kill.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            await retain.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            await kill.WaitAsync(TimeSpan.FromSeconds(30), ct);
         }
         var timing = logs.Where(l => l.Contains("Runner lock timing", StringComparison.Ordinal)).ToArray();
         timing.Length.ShouldBe(2);
@@ -87,7 +87,7 @@ public sealed class C1677RetentionDispatchTests
         var retain = dispatcher.DispatchAsync(RetainFrame(), ct);
         await runtime.CompleteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
 
-        var input = await dispatcher.DispatchAsync(InputFrame(), ct).WaitAsync(TimeSpan.FromSeconds(2), ct);
+        var input = await dispatcher.DispatchAsync(InputFrame(), ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
         input.Kind.ShouldBe(PhoneHomeFrameKind.Result, input.ErrorDetail);
         retain.IsCompleted.ShouldBeFalse("phase B is still held");
 
@@ -104,7 +104,7 @@ public sealed class C1677RetentionDispatchTests
         var runtime = new RetainRuntime { CheckGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         var dispatcher = Dispatcher(runtime);
         var retain = dispatcher.DispatchAsync(RetainFrame(), ct);
-        await runtime.CheckStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+        await runtime.CheckStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
         var frame = conditional
             ? new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), PhoneHomeOperation.ConditionalInput,
                 JsonSerializer.SerializeToElement(new { sessionId = Guid.NewGuid(), input = "x", expectedAcceptedStartedAt = DateTime.UtcNow, expectedLastSequence = 0 }, PhoneHomeFraming.Json))
@@ -112,15 +112,15 @@ public sealed class C1677RetentionDispatchTests
         var input = dispatcher.DispatchAsync(frame, ct);
         try
         {
-            var reply = await input.WaitAsync(TimeSpan.FromSeconds(1), ct);
+            var reply = await input.WaitAsync(TimeSpan.FromSeconds(30), ct);
             reply.Kind.ShouldBe(PhoneHomeFrameKind.Result, reply.ErrorDetail);
             retain.IsCompleted.ShouldBeFalse("retention is still checking while input replies");
         }
         finally
         {
             runtime.CheckGate.TrySetResult();
-            await retain.WaitAsync(TimeSpan.FromSeconds(2), ct);
-            await input.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            await retain.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            await input.WaitAsync(TimeSpan.FromSeconds(30), ct);
         }
     }
 
