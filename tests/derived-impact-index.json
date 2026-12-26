@@ -26435,9 +26435,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 80,
+      "classes": 81,
       "reason": "cap",
-      "owed": 55,
+      "owed": 56,
       "first": [
         "ClientChecksTests",
         "ClientInstallReuseTests",
@@ -26497,6 +26497,7 @@
         "ReleaseTagAllocatorTests",
         "TestSelectionCatalogTests",
         "TestSelectionExecutionTests",
+        "TestSelectionTests",
         "TestTimingReportTests",
         "TestTimingsTwinTests",
         "TestTraceSummaryTests",
