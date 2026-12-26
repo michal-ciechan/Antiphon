@@ -689,6 +689,8 @@ public sealed partial class SessionMessageQueueService
 
                 var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
                 outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline);
+                if (outcome.ScreenEnters is int enters)
+                    await ReportScreenOnlyAsync(sessionId, enters, ct);
                 if (outcome.Verdict == DeliveryVerdict.ForbiddenBody)
                 {
                     await HandleForbiddenBodyAsync(sessionId, null, nowBody, outcome.RecordText, ct);
@@ -1304,7 +1306,7 @@ public sealed partial class SessionMessageQueueService
                     await store.RecordCompletionReceiptsAsync([row], ct);
                 StampAttemptVerdict([row], DeliveryVerdict.Delivered, UtcNow(),
                     releaseSpillBody: AcceptedByCompleteUserPrompt(outcome));
-                await store.SaveAsync(ct);
+                await SaveDeliveredAsync(store, sessionId, [row], outcome, ct);
             }
             else
             {
@@ -1979,7 +1981,7 @@ public sealed partial class SessionMessageQueueService
                 await store.RecordCompletionReceiptsAsync([message], ct);
             StampAttemptVerdict([message], DeliveryVerdict.Delivered, UtcNow(),
                 releaseSpillBody: AcceptedByCompleteUserPrompt(outcome));
-            await store.SaveAsync(ct);
+            await SaveDeliveredAsync(store, sessionId, [message], outcome, ct);
             LogCheckTranscriptConfirmation(message, outcome.HasCompleteUserPrompt);
         }
         finally
@@ -3255,7 +3257,7 @@ public sealed partial class SessionMessageQueueService
                 StampAttemptVerdict(stamp, DeliveryVerdict.Delivered, UtcNow(),
                     releaseSpillBody: transcriptConfirmed);
             await ArmBootReplyWatchAsync(store, sessionId, ct);
-            await store.SaveAsync(ct);
+            await SaveDeliveredAsync(store, sessionId, run, outcome, ct);
             foreach (var message in stamp)
                 LogCheckTranscriptConfirmation(message, outcome.HasCompleteUserPrompt);
             return FlushResult.Delivered;
@@ -4028,7 +4030,7 @@ public sealed partial class SessionMessageQueueService
             }
 
             await ArmBootReplyWatchAsync(store, sessionId, ct);
-            await store.SaveAsync(ct);
+            await SaveDeliveredAsync(store, sessionId, run, outcome, ct);
             foreach (var message in run)
                 LogCheckTranscriptConfirmation(message, outcome.HasCompleteUserPrompt);
             return FlushResult.Delivered;
@@ -4134,52 +4136,18 @@ public sealed partial class SessionMessageQueueService
             At: UtcNow());
     }
 
-    /// <summary>
-    /// CARD-0180 S3: the screen-only fallback proved a redraw, not a UserPrompt. Observation
-    /// only — no kill, no re-type, no change to the Delivered verdict. Deduped per session
-    /// per 10 minutes. Reached from EVERY delivery path that ends in the fallback — a queued
-    /// WhenIdle body on a pre-first-turn session as much as a Mode:Now send (CARD-0201) — so the
-    /// message must not name one of them. CARD-1475: the copy states what was known at the attempt
-    /// (no matching record within the window), never that verification is impossible.
-    /// </summary>
-    private async Task RecordDeliveryUnverifiedAsync(Guid sessionId, int entersSent, CancellationToken ct)
-    {
-        try
-        {
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-            var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, sessionId, ct);
-            if (owner is not Guid agentId)
-                return;
+    // CARD-0180: screen-only confirmation is degraded. Warn only once the caller has
+    // saved its outcome. A queued attempt keeps a durable verdict for the next sweep.
+    private Task SaveDeliveredAsync(ISessionMessageQueueStore store, Guid sessionId,
+        IReadOnlyList<SessionQueuedMessage> run, DeliveryOutcome outcome, CancellationToken ct) =>
+        outcome.ScreenEnters is int enters
+            ? SaveAndReportAsync(store, new ReportableDelivery(sessionId, null, DeliveryVerdict.Delivered,
+                run.Select(m => m.Id).ToArray(), AgentIncidentKind.DeliveryUnverified, ScreenEnters: enters), ct)
+            : store.SaveAsync(ct);
 
-            var window = TimeSpan.FromMinutes(DeliveryUnverifiedDedupMinutes);
-            var last = await store.LatestIncidentCreatedAtAsync(sessionId, AgentIncidentKind.DeliveryUnverified, ct);
-            if (last is DateTime at && UtcNow() - at < window)
-                return;
-
-            var channelBound = await store.AgentHasChatChannelAsync(agentId, ct);
-            var severity = channelBound ? AlertSeverity.Critical : AlertSeverity.Warning;
-            var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-            await supervisor.RecordIncidentAsync(
-                agentId,
-                sessionId,
-                AgentIncidentKind.DeliveryUnverified,
-                severity,
-                $"A message was typed and {entersSent} Enter(s) sent, but no matching complete UserPrompt "
-                + "transcript record arrived within the "
-                + $"{_verification.TranscriptConfirmTimeoutSeconds}s verification window (the session had "
-                + "no transcript rows when the attempt began). Delivery is unverified as of this attempt, "
-                + "not disproved: a later matching UserPrompt in the transcript proves it. The screen "
-                + "showed a submit signal, but a redraw alone does not prove the text was submitted.",
-                ct: ct);
-            await store.SaveAsync(ct);
-            await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex, "Failed to record DeliveryUnverified for session {SessionId}", sessionId);
-        }
-    }
+    private Task ReportScreenOnlyAsync(Guid sessionId, int enters, CancellationToken ct) =>
+        TryReportAsync(null, new ReportableDelivery(sessionId, null, DeliveryVerdict.Delivered,
+            null, AgentIncidentKind.DeliveryUnverified, ScreenEnters: enters), ct);
 
     // Sibling of RecordTransportFailureAsync: surfaces an oversize delivery on the agent card and
     // the alert feed. Best-effort by design — an unowned session (no agent row) still gets the log
@@ -4240,7 +4208,8 @@ public sealed partial class SessionMessageQueueService
     private readonly record struct DeliveryOutcome(
         DeliveryVerdict Verdict, string? RecordText = null, string ConfirmedBy = DeliveryConfirmedBy.None,
         string? UnavailabilityCode = null, bool SpillWriteFailedBeforeInput = false, bool PointerConsumed = false,
-        string? TranscriptKind = null, bool SubmitWithheld = false, bool HasCompleteUserPrompt = false)
+        string? TranscriptKind = null, bool SubmitWithheld = false, bool HasCompleteUserPrompt = false,
+        int? ScreenEnters = null)
     {
         public static DeliveryOutcome Delivered { get; } = new(DeliveryVerdict.Delivered);
         public static DeliveryOutcome Of(DeliveryVerdict verdict, string? recordText = null) =>
@@ -5011,8 +4980,7 @@ public sealed partial class SessionMessageQueueService
                             + "after {Timeout}s with no transcript row (bind-failed / pre-first-turn "
                             + "fallback); {Enters} Enter(s) sent",
                             sessionId, _verification.TranscriptConfirmTimeoutSeconds, entersSent);
-                        await RecordDeliveryUnverifiedAsync(sessionId, entersSent, ct);
-                        return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Screen);
+                        return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Screen) with { ScreenEnters = entersSent };
                     }
 
                     _logger.LogWarning(
@@ -5505,7 +5473,7 @@ public sealed partial class SessionMessageQueueService
 
             var sentLen = PromptSubmissionMatch.Normalize(body).Length;
             var recordedLen = PromptSubmissionMatch.Normalize(recordText ?? string.Empty).Length;
-            await SaveAndReportFailureAsync(store, new FailedDelivery(sessionId, agent?.Id,
+            await SaveAndReportAsync(store, new ReportableDelivery(sessionId, agent?.Id,
                 DeliveryVerdict.Truncated, messageIds, AgentIncidentKind.TruncatedTerminalDelivery,
                 SentLength: sentLen, RecordedLength: recordedLen), ct);
 
@@ -5567,7 +5535,7 @@ public sealed partial class SessionMessageQueueService
                 ? "this body is forbidden for this agent kind"
                 : reason;
 
-            await SaveAndReportFailureAsync(store, new FailedDelivery(sessionId, agent?.Id,
+            await SaveAndReportAsync(store, new ReportableDelivery(sessionId, agent?.Id,
                 DeliveryVerdict.ForbiddenBody, messageIds, AgentIncidentKind.ForbiddenTerminalBody,
                 ForbiddenToken: token, ForbiddenReason: detailReason), ct);
 
@@ -5873,6 +5841,14 @@ public sealed partial class SessionMessageQueueService
                 parked = messages.Count(m => !IsAutoCompact(m) && m.DeliveryAttempts >= MaxAttempts);
             }
 
+            var kind = allSupervision && canceledSupervision > 0
+                ? AgentIncidentKind.AutoCompactFailed : AgentIncidentKind.DeliveryVerificationFailed;
+            var failedRun = new ReportableDelivery(sessionId, agent?.Id, verdict,
+                messages.Select(m => m.Id).ToArray(), kind, Parked: parked > 0, CompactAtCap: capReachedCompact,
+                RefundedSince: preFirstTurn || persistBlind ? refundOldestCreatedAt : null,
+                Blind: persistFailure, EnterOnly: enterOnlyRecovery, AlwaysOn: agent?.AlwaysOn == true);
+            var auditId = await SaveVerdictAsync(store, failedRun, ct);
+
             // Asked before the kill decision AND before the incident text is written, so both tell
             // the same story. Never kill over a Supervision compact — the session may be the
             // operator's own live conversation (CARD-0056 re-adoption).
@@ -5889,13 +5865,7 @@ public sealed partial class SessionMessageQueueService
                     or DeliveryVerdict.BackendUnreachable
                     or DeliveryVerdict.ModalBlocked);
 
-            var kind = allSupervision && canceledSupervision > 0
-                ? AgentIncidentKind.AutoCompactFailed : AgentIncidentKind.DeliveryVerificationFailed;
-            await SaveAndReportFailureAsync(store, new FailedDelivery(sessionId, agent?.Id, verdict,
-                messages.Select(m => m.Id).ToArray(), kind, Parked: parked > 0, CompactAtCap: capReachedCompact,
-                RefundedSince: preFirstTurn || persistBlind ? refundOldestCreatedAt : null,
-                Blind: persistFailure, EnterOnly: enterOnlyRecovery, Working: working,
-                AlwaysOn: agent?.AlwaysOn == true, Restart: kill), ct);
+            await TryReportAsync(auditId, failedRun, ct, working: working, restart: kill);
 
             if (agent is not null)
             {
@@ -6008,7 +5978,7 @@ public sealed partial class SessionMessageQueueService
                 message.CanceledAt = now;
             }
 
-            await SaveAndReportFailureAsync(store, new FailedDelivery(sessionId, agent?.Id,
+            await SaveAndReportAsync(store, new ReportableDelivery(sessionId, agent?.Id,
                 DeliveryVerdict.NoSubmitOutput, messages.Select(m => m.Id).ToArray(), AgentIncidentKind.BootWedged,
                 ConsumedPointer: scopedPointer), ct, session.AgentKind);
 

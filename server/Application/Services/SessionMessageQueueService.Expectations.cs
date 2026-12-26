@@ -109,10 +109,12 @@ public sealed partial class SessionMessageQueueService
                 return ExpectationSendResult.Refuse("attempt_claim_lost");
 
             ExpectationSendResult result;
+            int? screenEnters = null;
             try
             {
                 var outcome = await DeliverAsync(sessionId, trimmed, ct, baseline, ceilings, overlayRecovery: false);
                 result = await ResultOfAsync(sessionId, trimmed, outcome, baseline, ct);
+                screenEnters = outcome.ScreenEnters;
             }
             catch (Exception ex)
             {
@@ -129,6 +131,8 @@ public sealed partial class SessionMessageQueueService
             // The outcome write must not be lost to the send's own cancellation.
             if (recordOutcome is not null)
                 await recordOutcome(result, CancellationToken.None);
+            if (screenEnters is int enters)
+                await ReportScreenOnlyAsync(sessionId, enters, CancellationToken.None);
             return result;
         }
         finally
