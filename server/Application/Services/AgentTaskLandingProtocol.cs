@@ -273,26 +273,75 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 var input = InputSha(op);
                 var direct = AgentTaskLandingState.CanPrepareDirectly(op) && await IsPublicationMergeAsync(op, input, ct);
                 var land = await PrepareLandWorktreeAsync(op, input, ct);
-                var preparedHead = input;
+                string? preparedHead = input;
                 if (!direct)
                 {
                     op.RebaseStartedAt = Now();
                     await TransitionAsync(op, LandPhase.RebaseStarted, ct);
                     await RecheckApprovalAsync(op, request, ct);
                     await RecheckSourceAsync(op, ct);
-                    var replay = await ReplayAsync(op, land, ct);
-                    if (replay.Refusal is not null)
-                        return replay.Refusal;
-                    preparedHead = replay.Head!; // ReplayAsync supplies a head on every non-refusal.
-                    if (replay.ResolvedIndex || await IndexMayBeStaleAsync(op, land, ct))
+                    var (rebase, files, retried) = await ReplayAsync(op, land, ct);
+                    string? regeneratedHead = null;
+                    if (!rebase.Succeeded)
                     {
-                        // FT-5 requires regeneration after an index conflict. Only a clean rebase
-                        // can keep the reviewed bytes when the toolchain is unavailable (CARD-2723).
-                        var regenerated = await RegenerateIndexAsync(op, land, ct, clean: !replay.ResolvedIndex, request?.Id);
+                        if (retried && files.Length > 0)
+                        {
+                            await AbortRebaseAsync(op, land, ct);
+                            op.Publication = LandPublicationOutcome.Refused;
+                            return RefuseRebaseConflict(op, files) with
+                            {
+                                Detail = $"Landing conflicted in {ConflictFileSummary(files)} while restoring a reverted patch. "
+                                    + "Use a Merge-role task to integrate the reviewed source at the target tip.",
+                            };
+                        }
+                        // FT-5: the derived-impact index is the only conflict this land resolves, and only when
+                        // the candidate is linear. Every other path aborts first, then scans, as before.
+                        var resolved = false;
+                        if (DerivedImpactIndexRegen.IsOnlyIndex(files))
+                        {
+                            var attempt = await TryResolveIndexOnlyAsync(op, land, ct);
+                            if (attempt.Refusal is not null)
+                                return attempt.Refusal;
+                            if (attempt.Continued is not null)
+                            {
+                                rebase = attempt.Continued;
+                                var regenerated = await RegenerateIndexAsync(op, land, ct);
+                                if (regenerated.Refusal is not null)
+                                    return regenerated.Refusal;
+                                regeneratedHead = regenerated.Head;
+                                resolved = true;
+                            }
+                        }
+                        if (!resolved)
+                        {
+                            await AbortRebaseAsync(op, land, ct);
+                            // CARD-1637: ordinary replay flattens internal merges. When that conflicts, a
+                            // rebase resolver would redo what the merge already resolved; name the Merge-role path.
+                            if (files.Length > 0 && await HasMergeCommitsAsync(op.RepositoryPath, op.TargetBeforeSha, InputSha(op), ct))
+                            {
+                                var contained = await IsAncestorAsync(op.RepositoryPath, op.TargetBeforeSha, InputSha(op), ct);
+                                op.LastReason = MergeRoleReason;
+                                _state.Transition(op, LandPhase.Refused, Now());
+                                // CARD-2448 D-1: return the unmerged paths so the land service blocks the owner,
+                                // leaves the request NeedsResolution and spawns the Merge-role child.
+                                return new(op, op.LastReason, files) { Detail = MergeRoleDetail(op, contained, files) };
+                            }
+                            op.LastReason = files.Length > 0 ? "rebase_conflict" : "rebase_failed";
+                            _state.Transition(op, LandPhase.Refused, Now());
+                            return new(op, op.LastReason, files);
+                        }
+                    }
+                    else if (await IndexMayBeStaleAsync(op, land, ct))
+                    {
+                        // CARD-2706: a clean rebase regenerates the index when the landed change moves a builder input.
+                        // CARD-2723: without the toolchain it lands the reviewed commits as they are, with a Warning.
+                        var regenerated = await RegenerateIndexAsync(op, land, ct, clean: true, request?.Id);
                         if (regenerated.Refusal is not null)
                             return regenerated.Refusal;
-                        preparedHead = regenerated.Head ?? preparedHead;
+                        regeneratedHead = regenerated.Head;
                     }
+                    preparedHead = regeneratedHead ?? rebase.RebaseHeadSha;
+                    Require(preparedHead is not null, "interrupted_rebase");
                 }
                 await RecheckSourceAsync(op, ct);
                 Require(await CommitAsync(land, "HEAD", ct) == preparedHead, "land_worktree_changed");
@@ -1027,69 +1076,38 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         catch (Antiphon.GitApi.GitCommandException) { throw new LandingRefusal("ancestry_error", null); }
     }
 
-    private readonly record struct Replay(string? Head, bool ResolvedIndex, LandingProtocolResult? Refusal = null);
-
-    private async Task<Replay> ReplayAsync(AgentTaskLanding op, string land, CancellationToken ct)
+    private async Task<(LandingGitResult Result, string[] Files, bool Retried)> ReplayAsync(
+        AgentTaskLanding op, string land, CancellationToken ct)
     {
-        // Plain rebase skips stacks already on the target. A later revert can make that
-        // skip lose work, so retry once from the pinned input only if the tree proof fails.
-        MergeHelperContainment.MergeTree? targetMerge = null;
-        while (true)
+        var target = op.TargetBeforeSha;
+        var plain = await MutateAsync(op, land,
+            ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", target], ct);
+        var files = plain.Succeeded ? [] : await UnmergedAsync(land, ct) ?? [];
+        if (plain.SkippedCherryPicks.Count == 0 || !plain.Succeeded && !DerivedImpactIndexRegen.IsOnlyIndex(files))
+            return (plain, files, false);
+
+        // Reverse just the skipped patch on the pinned target. Only a clean no-op
+        // means it was fully undone. A rename/delete conflict or any change counts as live.
+        var tree = await git.RunAsync(land, ["rev-parse", "--verify", target + "^{tree}"], ct);
+        var targetTree = tree.Output.Trim();
+        if (!tree.Succeeded || !GitObjectId.IsFull(targetTree))
+            return (plain, files, false);
+        foreach (var commit in plain.SkippedCherryPicks)
         {
-            var retry = targetMerge is not null;
-            var args = new List<string> { "-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase" };
-            if (retry) args.Add("--reapply-cherry-picks");
-            args.Add(op.TargetBeforeSha);
-            var rebase = await MutateAsync(op, land, args, ct);
-            var resolvedIndex = false;
-            if (!rebase.Succeeded)
-            {
-                var files = await UnmergedAsync(land, ct) ?? [];
-                var attempt = DerivedImpactIndexRegen.IsOnlyIndex(files)
-                    ? await TryResolveIndexOnlyAsync(op, land, ct) : default;
-                if (attempt.Refusal is not null)
-                    return new(null, false, attempt.Refusal);
-                if (attempt.Continued is null)
-                    return new(null, false, await RefuseFailedRebaseAsync(op, land, files, ct));
-                rebase = attempt.Continued;
-                resolvedIndex = true;
-            }
+            var reverse = await git.RunAsync(land,
+                ["merge-tree", "--write-tree", "--merge-base=" + commit, target, commit + "^"], ct);
+            if (!reverse.Succeeded || reverse.Output.Trim() != targetTree)
+                continue;
 
-            var head = rebase.RebaseHeadSha ?? throw new LandingRefusal("interrupted_rebase");
-            if (head == op.OriginalSourceSha)
-                return new(head, resolvedIndex);
-            targetMerge ??= await MergeHelperContainment.ReadMergeTreeAsync(
-                git, op.RepositoryPath, op.TargetBeforeSha, op.OriginalSourceSha, ct);
-            var error = await MergeHelperContainment.TreeErrorAsync(
-                git, op.RepositoryPath, head, op.OriginalSourceSha, targetMerge, ct);
-            if (error is null)
-                return new(head, resolvedIndex);
-            if (retry)
-                throw new LandingRefusal("rebase_missing_reviewed_changes",
-                    $"Use a Merge-role task to integrate reviewed {op.OriginalSourceSha} at {op.TargetBeforeSha}. {error}");
-
+            if (!plain.Succeeded)
+                await AbortRebaseAsync(op, land, ct);
             var reset = await MutateAsync(op, land, ["reset", "--hard", InputSha(op)], ct);
             Require(reset.Succeeded, "land_worktree_reset_failed");
+            var retry = await MutateAsync(op, land,
+                ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", "--reapply-cherry-picks", target], ct);
+            return (retry, retry.Succeeded ? [] : await UnmergedAsync(land, ct) ?? [], true);
         }
-    }
-
-    private async Task<LandingProtocolResult> RefuseFailedRebaseAsync(AgentTaskLanding op, string land, string[] files,
-        CancellationToken ct)
-    {
-        // Only this live invocation may abort the rebase it started.
-        await AbortRebaseAsync(op, land, ct);
-        // CARD-1637: ordinary replay flattens internal merges. Use the Merge-role path
-        // instead of asking a rebase resolver to redo what the merge already resolved.
-        if (files.Length > 0 && await HasMergeCommitsAsync(op.RepositoryPath, op.TargetBeforeSha, InputSha(op), ct))
-        {
-            var contained = await IsAncestorAsync(op.RepositoryPath, op.TargetBeforeSha, InputSha(op), ct);
-            op.LastReason = MergeRoleReason;
-            _state.Transition(op, LandPhase.Refused, Now());
-            return new(op, op.LastReason, files) { Detail = MergeRoleDetail(op, contained, files) };
-        }
-        op.LastReason = files.Length > 0 ? "rebase_conflict" : "rebase_failed";
-        _state.Transition(op, LandPhase.Refused, Now());
-        return new(op, op.LastReason, files);
+        return (plain, files, false);
     }
 
     private const int IndexRebaseRoundLimit = 32;
@@ -1431,7 +1449,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
             : $"Integrate it through a Merge-role task dispatched with --start-ref {op.TargetBeforeSha} that runs git merge {source} "
                 + $"and pushes HEAD:refs/heads/{target} (docs/release-gates.md, Merge role).";
         string Text(string list) =>
-            $"{op.SourceFullRef} carries merge commits. A plain landing rebases and flattens them, and that rebase conflicted in "
+            $"{op.SourceFullRef} carries merge commits; a plain land rebases and flattens them, and that rebase conflicted in "
             + $"{list}. {path} A rebased linear successor is a new SHA and needs a new Review before land.";
         // CARD-2448 D-1: the spawn sentence is outside the cut, so it survives an over-budget ref or SHA.
         var budget = Math.Min(ConflictListMaxLength, MergeRoleDetailMaxLength - MergeRoleSpawnTail.Length - Text("").Length);

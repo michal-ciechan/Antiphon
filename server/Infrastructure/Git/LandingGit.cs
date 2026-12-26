@@ -334,6 +334,15 @@ public class LandingGit : ILandingGit
         ConfigureProcess(start);
         ApplyIdentity(start);
         ServerGitProcess.DisableAutoMaintenance(start);
+        // Use Git's own patch-ID decisions. The pinned Git reports skips even when
+        // advice.skippedCherryPicks is off. Only full object IDs may leave this boundary.
+        var trackSkips = arguments is [.., "rebase", var target] && GitObjectId.IsFull(target);
+        if (trackSkips)
+        {
+            start.Environment["LC_ALL"] = "C";
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add("core.abbrev=no");
+        }
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         var journal = IsMutating(arguments) ? await RepositoryChildJournal.BeginAsync(repository, options.Child, ct) : null;
         // CARD-0824 S4a round 3 Review B-1: writing the journal awaits. A caller's switch is read here, last before the
@@ -418,9 +427,18 @@ public class LandingGit : ILandingGit
                 var head = await ExecuteAsync(repository, ["rev-parse", "--verify", "HEAD^{commit}"], null, new LandingGitRunOptions(), ct);
                 if (head.Succeeded) rebaseHead = head.Output.Trim();
             }
+            const string skipped = "warning: skipped previously applied commit ";
+            var stderr = await error;
             return new(process.ExitCode, await output,
                 process.ExitCode == 0 ? "" : $"git_exit_{process.ExitCode}")
-            { RebaseHeadSha = rebaseHead, WroteStandardError = (await error).Length != 0 };
+            {
+                RebaseHeadSha = rebaseHead,
+                WroteStandardError = stderr.Length != 0,
+                SkippedCherryPicks = trackSkips && stderr.Contains(skipped, StringComparison.Ordinal)
+                    ? stderr.Split(['\r', '\n']).Where(line => line.StartsWith(skipped, StringComparison.Ordinal))
+                        .Select(line => line[skipped.Length..]).Where(GitObjectId.IsFull).ToArray()
+                    : [],
+            };
         }
         finally
         {

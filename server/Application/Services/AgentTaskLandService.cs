@@ -836,16 +836,9 @@ public sealed class AgentTaskLandService
                 regenDetail is null ? stageSummary : Clip(AppendDetail(stageSummary, regenDetail)),
                 helper is null ? "merge task cap reached" : DelegationReportFormatter.Short(helper.Id));
             var eventSummary = AgentTaskLandingProtocol.ConflictFileSummary(result.Conflicts);
-            // CARD-2448 D-1: the bounded Merge-role detail names the paths and the release-gates publication.
-            string conflictDetail;
-            if (landGoal == LandResolverGoal.MergeReviewedTip && result.Detail is { Length: > 0 } mergeRole)
-                conflictDetail = mergeRole;
-            else if (regenDetail is not null)
-                conflictDetail = AppendDetail(eventSummary, regenDetail);
-            else
-                conflictDetail = helper is null
-                    ? $"Landing conflicted in {eventSummary}. Request a Merge-role task when capacity is available."
-                    : $"Landing conflicted in {eventSummary}. Follow Merge-role task {DelegationReportFormatter.Short(helper.Id)} for resolution.";
+            // Merge-role guidance already includes the bounded path list.
+            var conflictDetail = regenDetail is null
+                ? result.Detail ?? eventSummary : AppendDetail(eventSummary, regenDetail);
             var conflictEvent = Event(task.Id, AgentTaskEventType.Conflicted, conflictDetail, _clock.GetUtcNow().UtcDateTime);
             SetLandingEvidence(conflictEvent, result.Operation);
             conflictEvent.LandRequestId = request.Id;

@@ -2320,7 +2320,7 @@ the same SHA, never a hand push of `master`. `push_rejected` means the remote di
 `land` again resumes that push. Publication recovery and guarded cleanup retain their
 existing operation and evidence.
 
-`rebase_missing_reviewed_changes` means the landing could not prove that the rebased tree preserved the reviewed changes even after reapplying skipped patches. Nothing was published. Use a Merge-role task to integrate the reviewed SHA at the target tip.
+If the target fully undid a patch that Git skipped, landing retries once with `--reapply-cherry-picks`. A retry conflict stops publication with `rebase_conflict`. Use the Merge-role task to resolve it and keep the reverted change.
 
 ### Landing toolchain recovery and FT-2 rollback (CARD-2022, CARD-2036)
 

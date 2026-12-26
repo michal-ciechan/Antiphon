@@ -101,57 +101,18 @@ internal static class MergeHelperContainment
             return $"Reviewed commits missing from {targetRef}: {string.Join(",", missing.Take(limit))}{suffix}";
         }
 
-        return await TreeErrorAsync(git, repo, published, reviewed, null, ct);
-    }
-
-    internal sealed record MergeTree(string Tip, string? Tree, string[] Conflicts)
-    {
-        public bool HasContentConflict => Conflicts.Length > 0 && Conflicts is not [DerivedImpactIndexRegen.RelativePath];
-    }
-
-    internal static async Task<MergeTree> ReadMergeTreeAsync(ILandingGit git, string repo, string tip,
-        string reviewed, CancellationToken ct)
-    {
-        var merge = await git.RunAsync(repo,
-            ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", tip, reviewed], ct);
-        var fields = merge.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        if (merge.ExitCode is not (0 or 1) || fields.Length == 0 || !GitObjectId.IsFull(fields[0])
-            || merge.Succeeded != (fields.Length == 1))
-            return new(tip, null, []);
-        return new(tip, fields[0], fields[1..]);
-    }
-
-    internal static async Task<string?> TreeErrorAsync(ILandingGit git, string repo, string published,
-        string reviewed, MergeTree? targetMerge, CancellationToken ct)
-    {
-        // A clean target merge is authoritative: merging again can conflict on adjacent edits
-        // or miss a deletion made only in a merge. If the target conflicts, require the replay
-        // to absorb review. A published helper has only this latter, strict proof.
-        var landing = targetMerge is not null;
-        var kind = landing ? "landing" : "carrier";
-        var merge = targetMerge is null || targetMerge.HasContentConflict && targetMerge.Tip != published
-            ? await ReadMergeTreeAsync(git, repo, published, reviewed, ct) : targetMerge;
-        if (merge.Tree is null)
-            return $"Merge tree evidence unreadable for {kind} {published}";
-        if (merge.HasContentConflict || !landing && merge.Conflicts.Length > 0)
-            return $"Reviewed {reviewed} conflicts with {kind} tree {published} in "
-                + AgentTaskLandingProtocol.ConflictFileSummary(merge.Conflicts);
-
+        // Cherry can match a reverted, repeated or whitespace-edited patch. Merging R must
+        // leave the carrier's own tree unchanged, regardless of later edits on the target.
+        var merge = await git.RunAsync(repo, ["merge-tree", "--write-tree", published, reviewed], ct);
+        if (merge.ExitCode == 1) return $"Reviewed changes conflict with carrier tree {published}";
+        var mergedTree = merge.Output.Trim();
+        if (!merge.Succeeded || !GitObjectId.IsFull(mergedTree))
+            return $"Merge tree evidence unreadable for carrier {published}";
         var tree = await git.RunAsync(repo, ["rev-parse", "--verify", published + "^{tree}"], ct);
         var publishedTree = tree.Output.Trim();
         if (!tree.Succeeded || !GitObjectId.IsFull(publishedTree))
-            return $"Published tree unreadable for {kind} {published}";
-        if (merge.Tree == publishedTree) return null;
-
-        // An index-only conflict can accompany a cleanly merged change elsewhere.
-        // Compare the full result before letting landing's existing index handling proceed.
-        var diff = await git.RunAsync(repo,
-            ["diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", published, merge.Tree], ct);
-        var paths = diff.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        if (landing && diff.Succeeded && paths is [DerivedImpactIndexRegen.RelativePath])
-            return null;
-        var detail = diff.Succeeded && paths.Length > 0 ? ": " + AgentTaskLandingProtocol.ConflictFileSummary(paths) : "";
-        return $"Reviewed {reviewed} would modify {kind} tree {published}{detail}";
+            return $"Published tree unreadable for carrier {published}";
+        return mergedTree == publishedTree ? null : $"Reviewed changes would modify carrier tree {published}";
     }
 
     /// <summary>Only the fetched target can prove the reviewed patches. Null means unreadable evidence.</summary>
