@@ -149,7 +149,7 @@ internal static class MaintenanceFixture
             throw new InvalidOperationException("mklink is the Windows junction path");
         var psi = Redirect("cmd.exe");
         psi.ArgumentList.Add("/c");
-        psi.ArgumentList.Add("mklink /J \"" + link + "\" \"" + target + "\"");
+        psi.ArgumentList.Add("mklink /J \"" + Path.GetFullPath(link) + "\" \"" + Path.GetFullPath(target) + "\"");
         using var process = Start(psi);
         var stdout = process.StandardOutput.ReadToEnd();
         var stderr = process.StandardError.ReadToEnd();

@@ -204,7 +204,7 @@ public sealed partial class LandGraphEvaluationTests
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
-            foreach (var arg in new[] { "/c", "mklink", "/J", link, target }) psi.ArgumentList.Add(arg);
+            foreach (var arg in new[] { "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(target) }) psi.ArgumentList.Add(arg);
             using var process = Process.Start(psi)!;
             var error = await process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();

@@ -264,7 +264,7 @@ public sealed class C0824DesktopLegacyReleaseNativeTests
     private static void Junction(string link, string target)
     {
         var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
-        foreach (var arg in new[] { "/c", "mklink", "/J", link, target }) start.ArgumentList.Add(arg);
+        foreach (var arg in new[] { "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(target) }) start.ArgumentList.Add(arg);
         using var child = Process.Start(start)!;
         child.WaitForExit(20_000).ShouldBeTrue();
         child.ExitCode.ShouldBe(0, "mklink /J");

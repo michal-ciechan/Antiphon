@@ -24,7 +24,7 @@ public sealed class LibGit2VsGitJunctionTests
         await using var fixture = new LandingGitFixture();
         await fixture.InitializeAsync();
         var link = Path.Combine(Path.GetTempPath(), "antiphon-lg2j-" + Guid.NewGuid().ToString("N"));
-        await RunAsync("cmd.exe", Path.GetTempPath(), "/d", "/c", "mklink", "/J", link, fixture.Root);
+        await RunAsync("cmd.exe", Path.GetTempPath(), "/d", "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(fixture.Root));
         try
         {
             foreach (var leaf in new[] { "canonical", Path.Combine("trees", "source") })

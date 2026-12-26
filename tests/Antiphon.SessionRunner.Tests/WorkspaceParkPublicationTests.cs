@@ -461,7 +461,7 @@ public sealed class WorkspaceParkPublicationTests
             {
                 UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
             };
-            foreach (var arg in new[] { "/d", "/c", "mklink", "/J", link, target }) psi.ArgumentList.Add(arg);
+            foreach (var arg in new[] { "/d", "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(target) }) psi.ArgumentList.Add(arg);
             await World.RunAsync(psi);
         }
     }

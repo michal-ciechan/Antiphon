@@ -749,7 +749,7 @@ public sealed class RunnerWorkspaceServiceTests
         using var process = Process.Start(new ProcessStartInfo
         {
             FileName = commandInterpreter,
-            Arguments = $"/d /c mklink /J \"{linkPath}\" \"{targetPath}\"",
+            Arguments = $"/d /c mklink /J \"{Path.GetFullPath(linkPath)}\" \"{Path.GetFullPath(targetPath)}\"",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,

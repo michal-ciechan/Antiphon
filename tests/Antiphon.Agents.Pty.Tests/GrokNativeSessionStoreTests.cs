@@ -234,7 +234,7 @@ public class GrokNativeSessionStoreTests
     private static void CreateJunction(string link, string target)
     {
         var start = new ProcessStartInfo("cmd.exe") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        foreach (var argument in new[] { "/d", "/c", "mklink", "/J", link, target })
+        foreach (var argument in new[] { "/d", "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(target) })
             start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new IOException("cmd.exe did not start for mklink /J");
         var output = process.StandardOutput.ReadToEndAsync();

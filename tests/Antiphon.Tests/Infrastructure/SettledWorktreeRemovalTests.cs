@@ -109,7 +109,7 @@ public sealed class SettledWorktreeRemovalTests
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                ArgumentList = { "/c", "mklink", "/J", alias, h.Host.Fixture.Repository },
+                ArgumentList = { "/c", "mklink", "/J", Path.GetFullPath(alias), Path.GetFullPath(h.Host.Fixture.Repository) },
             };
             using var proc = System.Diagnostics.Process.Start(psi)!;
             await proc.WaitForExitAsync();
@@ -128,7 +128,7 @@ public sealed class SettledWorktreeRemovalTests
                 using var rm = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
                 {
                     UseShellExecute = false, CreateNoWindow = true,
-                    ArgumentList = { "/c", "rmdir", alias },
+                    ArgumentList = { "/c", "rmdir", Path.GetFullPath(alias) },
                 });
                 rm?.WaitForExit();
             }

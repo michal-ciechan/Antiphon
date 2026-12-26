@@ -105,7 +105,7 @@ public sealed class ReviewArtifactPrunerLinkTests
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             };
-            foreach (var arg in new[] { "/c", "mklink", "/J", link, target })
+            foreach (var arg in new[] { "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(target) })
                 start.ArgumentList.Add(arg);
             using var child = Process.Start(start)!;
             var output = child.StandardOutput.ReadToEndAsync();

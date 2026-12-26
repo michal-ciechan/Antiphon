@@ -200,8 +200,8 @@ public sealed class ScriptReviewExtensionBackendTests
     {
         var directory = Directory.CreateDirectory(Path.Combine(root, "marker")).FullName;
         var saved = Path.Combine(root, "marker.acl");
-        Icacls(directory, "/setintegritylevel", "low");
-        Icacls(directory, "/save", saved);
+        Icacls(Path.GetFullPath(directory), "/setintegritylevel", "low");
+        Icacls(Path.GetFullPath(directory), "/save", Path.GetFullPath(saved));
         // /save writes the SDDL (UTF-16), which names the label by its SDDL alias rather than a localized display name.
         var sddl = File.ReadAllText(saved, System.Text.Encoding.Unicode);
         sddl.ShouldContain(";LW)", Case.Sensitive, $"the marker directory carries a low mandatory label: {sddl}");

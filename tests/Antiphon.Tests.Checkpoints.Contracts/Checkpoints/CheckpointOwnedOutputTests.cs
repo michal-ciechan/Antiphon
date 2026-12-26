@@ -111,7 +111,7 @@ public sealed class CheckpointOwnedOutputTests : CheckpointTestBase
                 Directory.CreateDirectory(junctionTarget);
                 File.WriteAllText(Path.Combine(junctionTarget, "keep.txt"), "OUTSIDE");
                 var start = new ProcessStartInfo("cmd.exe");
-                foreach (var arg in new[] { "/d", "/c", "mklink", "/J", extra, junctionTarget })
+                foreach (var arg in new[] { "/d", "/c", "mklink", "/J", Path.GetFullPath(extra), Path.GetFullPath(junctionTarget) })
                     start.ArgumentList.Add(arg);
                 var made = CheckpointFixtureProcess.Run(start, 30_000);
                 made.Exit.ShouldBe(0, made.Stdout + made.Stderr);

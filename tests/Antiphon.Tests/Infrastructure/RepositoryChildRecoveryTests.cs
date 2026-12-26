@@ -278,11 +278,11 @@ public sealed class RepositoryChildRecoveryTests
         var admin = Path.Combine(realParent, "admin");
         Directory.Move(Path.Combine(repo.Path, ".git"), admin);
         if (OperatingSystem.IsWindows())
-            (await RunProcessAsync("cmd.exe", ["/c", "mklink", "/J", aliasParent, realParent])).Exit.ShouldBe(0);
+            (await RunProcessAsync("cmd.exe", ["/c", "mklink", "/J", Path.GetFullPath(aliasParent), Path.GetFullPath(realParent)])).Exit.ShouldBe(0);
         else Directory.CreateSymbolicLink(aliasParent, realParent);
         var realCheckout = Path.Combine(realParent, "checkout");
         if (OperatingSystem.IsWindows())
-            (await RunProcessAsync("cmd.exe", ["/c", "mklink", "/J", realCheckout, repo.Path])).Exit.ShouldBe(0);
+            (await RunProcessAsync("cmd.exe", ["/c", "mklink", "/J", Path.GetFullPath(realCheckout), Path.GetFullPath(repo.Path)])).Exit.ShouldBe(0);
         else Directory.CreateSymbolicLink(realCheckout, repo.Path);
         try
         {
