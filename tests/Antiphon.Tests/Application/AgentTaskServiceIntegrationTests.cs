@@ -1581,10 +1581,12 @@ public class AgentTaskServiceIntegrationTests
         storedPrior.WorktreeBranch = tip;
         await db.SaveChangesAsync();
 
-        var before = await db.AgentTasks.CountAsync();
+        var title = "refused-retired-follow-up-" + Guid.NewGuid().ToString("N");
+        var reserved = WorkspaceReservationKey.ForTask(null, callerCheckout.Path, null, null);
         var refused = await Should.ThrowAsync<ValidationException>(() => CreateService(db).CreateAsync(
             NewRequest("continue the branch", role: AgentTaskRole.Code) with
             {
+                Title = title,
                 FollowUpOnTask = prior.Id.ToString("D"),
             },
             ManualCaller(callerCheckout.Path),
@@ -1595,7 +1597,15 @@ public class AgentTaskServiceIntegrationTests
         message.ShouldContain(DelegationReportFormatter.Short(prior.Id));
         message.ShouldContain(tip, Case.Sensitive);
         message.ShouldContain("--start-ref", Case.Sensitive);
-        (await db.AgentTasks.CountAsync()).ShouldBe(before, "the refusal must insert nothing");
+        // Shared antiphon_test. The refusal must store nothing of this request.
+        var own = db.AgentTasks.Where(t => t.Title == title);
+        (await own.AnyAsync()).ShouldBeFalse();
+        (await db.AgentTaskEvents.AnyAsync(e => own.Any(t => t.Id == e.AgentTaskId))).ShouldBeFalse();
+        (await db.WorkspaceUseReservations.AnyAsync(r =>
+            r.CanonicalPath == reserved.CanonicalPath
+            || r.CommonDirectory == reserved.CommonDirectory
+            || r.CommonDirectory == reserved.CanonicalPath
+            || own.Any(t => r.TaskId == t.Id))).ShouldBeFalse();
 
         var shared = await CreateService(db).CreateAsync(
             NewRequest("share the caller checkout on purpose", role: AgentTaskRole.Code) with
