@@ -31,7 +31,6 @@ COPY global.json version.json Directory.Build.props Directory.Build.targets ./
 COPY src/ src/
 COPY server/ server/
 COPY scripts/lib/*.cs scripts/lib/
-COPY scripts/lib/Antiphon.Nightly/ReleaseGateTag.cs scripts/lib/Antiphon.Nightly/
 COPY docker/stack/init-state.sh /stack/init-state.sh
 RUN dotnet publish server/Antiphon.Server.csproj -c Release -r linux-x64 --self-contained false -p:SourceRevisionId=$SOURCE_REVISION ${RELEASE_TAG:+"-p:InformationalVersion=$RELEASE_TAG+$SOURCE_REVISION"} -o /publish
 
