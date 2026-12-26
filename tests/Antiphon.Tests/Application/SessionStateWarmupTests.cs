@@ -101,6 +101,80 @@ public class SessionStateWarmupTests
     }
 
     [Test]
+    public async Task Warmup_isolates_a_hanging_session_and_backs_off_from_it()
+    {
+        var clock = new AdvancingClock();
+        OneBadSessionLoader? loader = null;
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: clock, decorate: inner => loader = new(inner));
+        _ = f.Store; // the container builds the loader on first use
+        loader!.Bad = f.OtherId;
+        var warm = f.Store.WarmAsync(default);
+        await loader.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        // The bad load is still running. Its neighbour can be read and written meanwhile.
+        (await f.Store.ReadAsync(f.SessionId, default).WaitAsync(TimeSpan.FromSeconds(5))).Readiness.ShouldBe(SessionStateReadiness.Ready);
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(1)]).WaitAsync(TimeSpan.FromSeconds(5))).LastStoredSeq.ShouldBe(1);
+        warm.IsCompleted.ShouldBeFalse();
+        loader.Release.TrySetResult();
+        await warm.WaitAsync(TimeSpan.FromSeconds(10));
+        await Should.ThrowAsync<TimeoutException>(() => f.Store.ReadAsync(f.OtherId, default));
+        loader.BadCalls.ShouldBe(1);
+
+        // The next minute's pass skips it; a later one tries again and, once it loads, it is ordinary.
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await f.Store.WarmAsync(default);
+        loader.BadCalls.ShouldBe(1, "maintenance must not pay for the same failure every minute");
+        clock.Advance(TimeSpan.FromMinutes(1.5));
+        await f.Store.WarmAsync(default);
+        loader.BadCalls.ShouldBe(2);
+        clock.Advance(TimeSpan.FromMinutes(2.5));
+        await f.Store.WarmAsync(default);
+        loader.BadCalls.ShouldBe(2, "the second wait is longer than the first");
+        // Only maintenance waits: a reader who needs the session retries it after the ordinary throttle.
+        loader.Bad = null;
+        (await f.Store.ReadAsync(f.OtherId, default)).Readiness.ShouldBe(SessionStateReadiness.Ready);
+    }
+
+    [Test]
+    public async Task Batch_read_failure_faults_only_the_session_that_caused_it()
+    {
+        OneBadSessionLoader? loader = null;
+        await using var f = await SessionStateTestFixture.CreateAsync(decorate: inner => loader = new(inner));
+        _ = f.Store; // the container builds the loader on first use
+        loader!.Bad = f.OtherId;
+        loader.Release.TrySetResult();
+        await Should.ThrowAsync<TimeoutException>(() => f.Store.ReadBatchAsync([f.SessionId, f.OtherId], default));
+        var calls = loader.Calls;
+        (await f.Store.ReadAsync(f.SessionId, default)).Readiness.ShouldBe(SessionStateReadiness.Ready);
+        loader.Calls.ShouldBe(calls, "the neighbour is already loaded");
+        await Should.ThrowAsync<TimeoutException>(() => f.Store.ReadAsync(f.OtherId, default));
+    }
+
+    [Test]
+    public async Task Startup_survives_a_session_that_cannot_be_loaded_without_calling_it_ready()
+    {
+        OneBadSessionLoader? loader = null;
+        var log = new RecordingLogger<SessionStateStore>();
+        await using var f = await SessionStateTestFixture.CreateAsync(decorate: inner => loader = new(inner),
+            configure: services => services.AddSingleton<Microsoft.Extensions.Logging.ILogger<SessionStateStore>>(log));
+        _ = f.Store; // the container builds the loader on first use
+        loader!.Bad = f.OtherId;
+        loader.Release.TrySetResult();
+        var warmup = new Antiphon.Server.Infrastructure.Supervision.SessionStateWarmupService(f.Store,
+            NullLogger<Antiphon.Server.Infrastructure.Supervision.SessionStateWarmupService>.Instance);
+        await warmup.StartAsync(default);
+        try
+        {
+            var calls = loader.Calls;
+            (await f.Store.ReadAsync(f.SessionId, default)).Readiness.ShouldBe(SessionStateReadiness.Ready);
+            loader.Calls.ShouldBe(calls, "the startup barrier covers every session that did load");
+            await Should.ThrowAsync<TimeoutException>(() => f.Store.ReadAsync(f.OtherId, default));
+            log.Entries.ShouldContain(e => e.Message.Contains(f.OtherId.ToString()));
+            log.Entries.ShouldNotContain(e => e.Message.Contains(f.SessionId.ToString()));
+        }
+        finally { await warmup.StopAsync(default); }
+    }
+
+    [Test]
     public async Task Retention_and_session_delete_reseed_before_returning()
     {
         await using var f = await SessionStateTestFixture.CreateAsync();
@@ -470,6 +544,25 @@ public class SessionStateWarmupTests
             if (Pause) { Reached.TrySetResult(); await Release.Task.WaitAsync(TimeSpan.FromSeconds(20), ct); }
             if (Fail) throw new InvalidOperationException("planned seed failure");
             return result;
+        }
+        public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
+    }
+
+    /// <summary>Any statement that includes the bad session waits for the release and then times out.</summary>
+    private sealed class OneBadSessionLoader(ISessionStateLoader inner) : ISessionStateLoader
+    {
+        public Guid? Bad;
+        public int Calls, BadCalls;
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<IReadOnlyDictionary<Guid, SessionStateSnapshot>> LoadAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Calls);
+            if (Bad is not { } bad || !ids.Contains(bad)) return await inner.LoadAsync(ids, ct);
+            Interlocked.Increment(ref BadCalls);
+            Reached.TrySetResult();
+            await Release.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+            throw new TimeoutException("planned seed timeout");
         }
         public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
     }

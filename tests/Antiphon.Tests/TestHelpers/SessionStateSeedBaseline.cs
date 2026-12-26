@@ -2,6 +2,7 @@ namespace Antiphon.Tests.TestHelpers;
 
 // Frozen post-CARD-1887 seed at ca8737e78170c9a441e216408da5fab636c34ca0.
 // Classification is frozen too; this oracle has no production-query dependency.
+// The land-note states were narrowed on purpose afterwards: Canceled and LegacyUnverified are terminal.
 internal static class SessionStateSeedBaseline
 {
     internal const string EndPredicate =
@@ -41,7 +42,7 @@ internal static class SessionStateSeedBaseline
              AND (q."Status" = 0 OR (q."Status" = 1 AND (q."DeliveryVerdict" IS NULL
                  OR (q."Origin" = 1 AND q."ChannelReplySettledAt" IS NULL)))))
          OR EXISTS (SELECT 1 FROM "AgentTaskLandNotifications" n WHERE n."ParentSessionId" = s."Id"
-             AND n."ConfirmedAt" IS NULL AND n."State" <> 4)
+             AND n."ConfirmedAt" IS NULL AND n."State" NOT IN (4, 6, 7))
          OR EXISTS (SELECT 1 FROM "AgentTaskDispatchWarningIntents" i WHERE i."ParentSessionId" = s."Id"
              AND i."MaterializedAt" IS NULL AND i."InitialState" <> 4))
         """;

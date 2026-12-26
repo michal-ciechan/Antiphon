@@ -4,6 +4,7 @@ namespace Antiphon.Tests.TestHelpers;
 
 // Frozen production SELECTs at 1fde603cce208ff8a9147715101b3976c737edd0.
 // Independent of the replacement task membership and its CTEs.
+// The land-note states were narrowed on purpose afterwards: Canceled and LegacyUnverified are terminal.
 internal static class SessionStatePinBaseline
 {
     internal const string Pinned = """
@@ -14,7 +15,7 @@ internal static class SessionStatePinBaseline
              AND (q."Status" = 0 OR (q."Status" = 1 AND (q."DeliveryVerdict" IS NULL
                  OR (q."Origin" = 1 AND q."ChannelReplySettledAt" IS NULL)))))
          OR EXISTS (SELECT 1 FROM "AgentTaskLandNotifications" n WHERE n."ParentSessionId" = s."Id"
-             AND n."ConfirmedAt" IS NULL AND n."State" <> 4)
+             AND n."ConfirmedAt" IS NULL AND n."State" NOT IN (4, 6, 7))
          OR EXISTS (SELECT 1 FROM "AgentTaskDispatchWarningIntents" i WHERE i."ParentSessionId" = s."Id"
              AND i."MaterializedAt" IS NULL AND i."InitialState" <> 4))
         """;

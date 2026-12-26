@@ -100,7 +100,9 @@ public class SessionStatePinQueryTests(SessionStateScaleFixture scale)
             var dispatch = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = owner.Id };
             db.AgentTaskEvents.AddRange(ev, dispatch);
             db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification { Id = Guid.NewGuid(), TaskId = owner.Id,
-                SourceEventId = ev.Id, ParentSessionId = Session(!completed && state != LandNotificationState.NotRequired),
+                SourceEventId = ev.Id, // ReconcileAsync returns at once for these three, and nothing moves a note out of them.
+                ParentSessionId = Session(!completed && state is not (LandNotificationState.NotRequired
+                    or LandNotificationState.Canceled or LandNotificationState.LegacyUnverified)),
                 State = state, ConfirmedAt = completed ? DateTime.UtcNow : null });
             db.AgentTaskDispatchWarningIntents.Add(new AgentTaskDispatchWarningIntent { Id = Guid.NewGuid(), TaskId = owner.Id,
                 DispatchEventId = dispatch.Id, NotificationId = Guid.NewGuid(), WarningKey = "synthetic",
@@ -143,6 +145,40 @@ public class SessionStatePinQueryTests(SessionStateScaleFixture scale)
         var blockedIds = sessions.Skip(6 + 3 * 3).Take(3).Select(s => s.Id).ToArray();
         (await loader.LoadPinnedIdsAsync(default)).ShouldNotContain(id => blockedIds.Contains(id));
         (await loader.LoadAsync(blockedIds, default)).Values.ShouldAllBe(s => !s.Pinned);
+    }
+
+    [Test]
+    public async Task Seed_reads_only_the_rows_after_the_last_end_for_activity()
+    {
+        var capture = new SessionStateSeedCapture();
+        await using var f = await SessionStateTestFixture.CreateAsync(fault: capture);
+        await using var db = f.Db();
+        await db.Database.OpenConnectionAsync();
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        // 30,000 rows whose last end is row 29,990; the ten rows after it are the only possible activity.
+        await using (var insert = new NpgsqlCommand("""
+            SET jit = off;
+            INSERT INTO "TranscriptEntries" ("Id", "AgentSessionId", "Sequence", "Kind", "Timestamp", "CreatedAt")
+            SELECT gen_random_uuid(), @id, n, CASE WHEN n % 29990 = 0 THEN 'TurnEnd' ELSE 'AssistantText' END,
+                TIMESTAMPTZ '2026-01-01' + n * INTERVAL '1 second', TIMESTAMPTZ '2026-01-02'
+            FROM generate_series(1, 30000) n;
+            """, connection))
+        {
+            insert.Parameters.AddWithValue("id", f.SessionId);
+            await insert.ExecuteNonQueryAsync();
+        }
+        await using (var analyze = new NpgsqlCommand("ANALYZE \"TranscriptEntries\"", connection)) await analyze.ExecuteNonQueryAsync();
+        capture.Commands.Clear();
+        var state = (await f.Services.GetRequiredService<ISessionStateLoader>().LoadAsync([f.SessionId], default))[f.SessionId];
+        state.Count.ShouldBe(30000); state.EndSequence.ShouldBe(29990); state.HasActivity.ShouldBeTrue();
+        var plan = await ExplainAsync(connection, capture.Commands.Single());
+        var activity = TranscriptPlanAssertions.Nodes(plan)
+            .Where(n => TranscriptPlanAssertions.Property(n, "Relation Name") == "TranscriptEntries"
+                && TranscriptPlanAssertions.Property(n, "Alias") == "a").ToArray();
+        activity.ShouldHaveSingleItem();
+        long Rows(string name) => activity[0].TryGetProperty(name, out var value) ? (long)value.GetDouble() : 0;
+        (Rows("Actual Rows") + Rows("Rows Removed by Filter") + Rows("Rows Removed by Index Recheck"))
+            .ShouldBe(10, "activity must start at the last end instead of reading the whole session");
     }
 
     [Test]
