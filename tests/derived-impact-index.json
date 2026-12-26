@@ -3819,9 +3819,9 @@
     },
     {
       "path": "server/Application/Interfaces/ISessionRunnerDirectory.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskPipelineStatusTests",
@@ -3835,6 +3835,7 @@
       "owedClasses": [
         "AgentSessionRuntimeBoundedReadTests",
         "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskLandSweepTests",
         "AgentTaskPipelineStatusTests",
         "AttentionServiceTests",
         "BlockedTaskParkReclaimTests",
@@ -26036,10 +26037,11 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/CardFileSyncAdmissionTests.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
+        "LandDeliveryFixtureProbeTests",
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
         "ReviewLayerReviewerCountTests",
@@ -26048,6 +26050,7 @@
         "WorkspaceParkPublicationTests"
       ],
       "owedClasses": [
+        "LandDeliveryFixtureProbeTests",
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
         "ReviewLayerReviewerCountTests",
@@ -27049,18 +27052,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 162,
+      "classes": 163,
       "reason": "cap",
-      "owed": 137,
+      "owed": 138,
       "first": [
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
         "AgentTaskLandRemovalMatrixTests",
+        "AgentTaskLandSweepTests",
         "AgentTaskLandTargetRaceTests",
-        "AgentTaskLocalMergeSafetyTests",
-        "AgentTaskScopeOverlapCreateTests"
+        "AgentTaskLocalMergeSafetyTests"
       ],
       "owedClasses": [
         "AgentTaskLandRegistrationSafetyTests",
@@ -27068,6 +27071,7 @@
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
         "AgentTaskLandRemovalMatrixTests",
+        "AgentTaskLandSweepTests",
         "AgentTaskLandTargetRaceTests",
         "AgentTaskLocalMergeSafetyTests",
         "AgentTaskScopeOverlapCreateTests",
@@ -27204,9 +27208,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
         "C0824WorkspaceSlotServerTests",
         "C1708ReflogSalvageTests",
@@ -27226,6 +27230,7 @@
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRemoteSourceRetentionDTests",
         "AgentTaskLandRemovalMatrixTests",
+        "AgentTaskLandSweepTests",
         "C0824PublishedBranchDeletionTests",
         "C0824RefOnlyLandingTests",
         "C0824WorkspaceSlotServerTests",
@@ -60198,6 +60203,7 @@
       "path": "src/Antiphon.SessionRunner/WorkspaceSlotNestedRepositories.cs",
       "classes": [
         "AgentTaskLandAdoptionTests",
+        "AgentTaskLandSweepTests",
         "BlockedParkWireTests",
         "C0824WindowsSlotAdmissionTests",
         "C2696BuildOutputPruneTests",
@@ -63890,6 +63896,7 @@
       "classes": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskLandBoundaryControlledTests",
+        "AgentTaskLandSweepTests",
         "C2531HeldSyncDebtTests",
         "Card2687HotfixCheckTests",
         "ControlledLandingGitTests",
@@ -65704,6 +65711,7 @@
       "path": "tests/Antiphon.Tests/Application/CardFileSyncAdmissionTests.cs",
       "classes": [
         "AgentTaskLandAdoptionTests",
+        "AgentTaskLandSweepTests",
         "BlockedParkWireTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824RefOnlyDeliverableTests",
@@ -65716,7 +65724,6 @@
         "CardFileBoardLookupTests",
         "DelegateBranchDeliveryTests",
         "HostedPumpCancellationGuardTests",
-        "LandDeliveryFixtureProbeTests",
         "LibGit2FetchVsGitTests",
         "LibGit2PushVsGitTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
@@ -69752,6 +69759,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/GitFixtureCleanup.cs",
       "classes": [
         "AdvisoryChangePolicyTests",
+        "AgentTaskLandSweepTests",
         "CheckpointHeadSourceInProcessTests",
         "CheckpointSourceStateTests",
         "PostgresSnapshotJobTests",
