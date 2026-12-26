@@ -594,6 +594,36 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2744_Legacy_intent_never_authorizes_a_missing_directory(bool manual, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(a, pool, scans, ct);
+        var registration = GitDir(a.Path);
+        Directory.Move(a.Path, a.Path + "-moved");
+        using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
+        var state = ledger.Read();
+        var row = state.QuarantinedDirectories.Single();
+        row.AutoRemovalStarted = true;
+        ledger.Write(state);
+
+        if (manual)
+            (await pool.ReleaseQuarantineAsync(new(row.DirId, "Removed", "checked"), ct)).Outcome.ShouldBe("refused");
+        else
+        {
+            await pool.MaintainAsync(ct);
+            ledger.Read().QuarantinedDirectories.Single().Outcome.ShouldBe(OperatingSystem.IsLinux()
+                ? "automatic: worktree_removal_unconfirmed" : "automatic: protected_removal_unsupported");
+        }
+        ledger.Read().QuarantinedDirectories.Single().IsOpen.ShouldBeTrue();
+        File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+    }
+
+    [Test]
     [Arguments("no intent")]
     [Arguments("after-quarantine-intent")]
     [Arguments("before-quarantine-unlink-receipt")]
@@ -622,8 +652,16 @@ public sealed class C2541QuarantineAutoReleaseTests
         {
             pool.PhaseCut = phase =>
             {
-                if (phase == cut)
-                    throw new InvalidOperationException(cut);
+                if (phase != cut)
+                    return;
+                if (cut == "during-quarantine-registration-removal")
+                {
+                    // Leave just the kind of partial inventory that a cut between unlinks produces.
+                    File.Delete(Path.Combine(registration, "gitdir"));
+                    File.Delete(Path.Combine(registration, "HEAD"));
+                    File.Delete(Path.Combine(registration, "logs", "HEAD"));
+                }
+                throw new InvalidOperationException(cut);
             };
             (await Should.ThrowAsync<InvalidOperationException>(() => pool.MaintainAsync(ct))).Message.ShouldBe(cut);
             pool.Ledger().QuarantinedDirectories.Single().AutoRemovalStarted.ShouldBeTrue();
