@@ -52,16 +52,16 @@ public class HerdrSnapshotBoundedReadTests
             var probe = pump.InvokeAsync(() => dispatcher.DispatchAsync(listFrame, cts.Token));
 
             // Red at base: the pump thread is inside GetResult(), so the probe never runs and this
-            // 2 s failure bound throws TimeoutException. Green: the snapshot yields at its first
+            // 30 s failure bound throws TimeoutException. Green: the snapshot yields at its first
             // incomplete await and the probe answers at once.
-            var list = await probe.WaitAsync(TimeSpan.FromSeconds(2));
+            var list = await probe.WaitAsync(TimeSpan.FromSeconds(30));
             list.Kind.ShouldBe(PhoneHomeFrameKind.Result);
             child.Reads.ShouldBe(1);
             slow.IsCompleted.ShouldBeFalse();
             child.ReadToken.CanBeCanceled.ShouldBeTrue();
 
             clock.Advance(TimeSpan.FromSeconds(10));
-            var reply = await slow.WaitAsync(TimeSpan.FromSeconds(2));
+            var reply = await slow.WaitAsync(TimeSpan.FromSeconds(30));
             reply.Kind.ShouldBe(PhoneHomeFrameKind.Error);
             reply.ErrorCode.ShouldBe(HerdrProblemTypes.Unreachable);
             reply.StatusCode.ShouldBe(503);

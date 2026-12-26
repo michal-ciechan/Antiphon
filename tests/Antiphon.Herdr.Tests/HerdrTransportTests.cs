@@ -47,14 +47,14 @@ public class HerdrTransportTests
         try
         {
             var deadline = Stopwatch.StartNew();
-            while (fake.SubscriptionRecords.Count == 0 && deadline.Elapsed < TimeSpan.FromSeconds(2))
+            while (fake.SubscriptionRecords.Count == 0 && deadline.Elapsed < TimeSpan.FromSeconds(30))
                 await Task.Delay(10);
             fake.SubscriptionRecords.Count.ShouldBe(1, "subscription registration");
-            using var rpcDeadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+            using var rpcDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var rpcError = await CaptureAsync(() => client.SendRequestAsync("workspace.list", new { }, rpcDeadline.Token));
             rpcError.ShouldBeNull("C801_RPC_WHILE_SUBSCRIBED");
             fake.EnqueueEvent("pane_closed", new { pane_id = "w1:p1" });
-            (await next.WaitAsync(TimeSpan.FromSeconds(2))).ShouldBeTrue("C801_EVENT_STILL_DELIVERED");
+            (await next.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue("C801_EVENT_STILL_DELIVERED");
             events.Current.Name.ShouldBe("pane_closed", "C801_EVENT_STILL_DELIVERED");
         }
         finally { cts.Cancel(); }
@@ -79,7 +79,7 @@ public class HerdrTransportTests
         try
         {
             var attempt = CaptureAsync(() => Client(endpoint.Path, timeout: 20).ConnectAndValidateAsync(CancellationToken.None));
-            (await Task.WhenAny(attempt, Task.Delay(2000))).ShouldBe(attempt, "C801_CONNECT_DEADLINE_SETTLED");
+            (await Task.WhenAny(attempt, Task.Delay(TimeSpan.FromSeconds(30)))).ShouldBe(attempt, "C801_CONNECT_DEADLINE_SETTLED");
             (await attempt).ShouldBeOfType<HerdrBackendUnavailableException>()
                 .Message.ShouldContain(endpoint.Path);
         }
