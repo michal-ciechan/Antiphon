@@ -187,7 +187,7 @@ public interface IAgentSessionStore : IAsyncDisposable
 
     Task<bool> TranscriptContainsUserPromptMarkerAsync(Guid sessionId, string marker, DateTime? dispatchedAt, CancellationToken ct);
 
-    Task<bool> UserPromptContainsMarkerAfterAsync(Guid sessionId, string marker, DateTime dispatchedAt, CancellationToken ct);
+    Task<bool> HasDispatchPromptAsync(Guid sessionId, DateTime? since, CancellationToken ct);
 
     Task<List<SessionQueuedMessage>> DelegationRowsSinceAsync(Guid sessionId, Guid taskId, DateTime since, CancellationToken ct);
 

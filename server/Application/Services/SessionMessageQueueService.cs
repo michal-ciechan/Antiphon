@@ -2311,17 +2311,7 @@ public sealed partial class SessionMessageQueueService
         await sem.WaitAsync(ct);
         try
         {
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-            var receipts = await ReconcileDeliveredSpillsLockedAsync(store, sessionId, ct);
-            if (await CanWriteResumeInputAsync(store, sessionId, ct) && !await ReadWorkingAsync(store, sessionId, ct))
-            {
-                // A pending auto-compact after a *manual* compact is redundant; drop it.
-                await CancelPendingSupervisionLockedAsync(store, sessionId, "idle-flush", ct);
-                result = await DeliverNextLockedAsync(store, sessionId, ct);
-            }
-            if (result == FlushResult.Nothing && receipts.Confirmed > 0)
-                result = FlushResult.LateConfirmed;
+            result = await FlushIfIdleLockedAsync(sessionId, ct);
         }
         finally
         {
@@ -2330,6 +2320,23 @@ public sealed partial class SessionMessageQueueService
 
         if (result != FlushResult.Nothing)
             await PublishQueueChangedAsync(await GetQueueAsync(sessionId, ct), ct);
+    }
+
+    private async Task<FlushResult> FlushIfIdleLockedAsync(Guid sessionId, CancellationToken ct)
+    {
+        var result = FlushResult.Nothing;
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        var receipts = await ReconcileDeliveredSpillsLockedAsync(store, sessionId, ct);
+        if (await CanWriteResumeInputAsync(store, sessionId, ct) && !await ReadWorkingAsync(store, sessionId, ct))
+        {
+            // A pending auto-compact after a *manual* compact is redundant; drop it.
+            await CancelPendingSupervisionLockedAsync(store, sessionId, "idle-flush", ct);
+            result = await DeliverNextLockedAsync(store, sessionId, ct);
+        }
+        if (result == FlushResult.Nothing && receipts.Confirmed > 0)
+            result = FlushResult.LateConfirmed;
+        return result;
     }
 
     /// <summary>Replace an optional completion only while it can still win the delivery claim.</summary>

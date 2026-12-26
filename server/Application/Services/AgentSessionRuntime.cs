@@ -956,8 +956,8 @@ public sealed partial class AgentSessionRuntime
     public async Task<bool> CatchUpTranscriptAsync(Guid sessionId, CancellationToken ct) =>
         (await PullAndPersistAsync(sessionId, ct)).Persisted.LastStoredSeq is not null;
 
-    /// <summary>A current complete read, including duplicate replay, for a ceiling decision.</summary>
-    internal async Task<bool> CatchUpForCeilingAsync(Guid sessionId, DateTime generation, CancellationToken ct)
+    /// <summary>A current complete read, including duplicate replay, before acting on missing activity.</summary>
+    internal async Task<bool> TryCatchUpCurrentTranscriptAsync(Guid sessionId, DateTime generation, CancellationToken ct)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(5));
@@ -982,7 +982,7 @@ public sealed partial class AgentSessionRuntime
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogDebug(ex, "Ceiling transcript observation is unknown for session {SessionId}", sessionId);
+            _logger.LogDebug(ex, "Current transcript observation is unknown for session {SessionId}", sessionId);
             return false;
         }
     }

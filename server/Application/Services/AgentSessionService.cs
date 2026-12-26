@@ -1127,6 +1127,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// </summary>
     public async Task ResumeInterruptedLaunchAsync(Guid sessionId, Guid agentId, CancellationToken ct)
     {
+        _briefRecovery?.BeginRead(sessionId);
         var session = await _store.FindSessionAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
 
@@ -1393,24 +1394,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// </summary>
     private async Task RecoverRunningDispatchBriefAsync(AgentSession session, Guid agentId, CancellationToken ct)
     {
-        await _store.ReloadAsync(session, ct);
-        if (session.Status != SessionStatus.Running)
-            return;
-
         var task = await _store.LatestDispatchedTaskAsync(session.Id, ct);
         if (task?.DispatchedAt is not DateTime dispatchedAt || task.AgentSessionId != session.Id)
             return;
 
         var resumedGeneration = SessionGeneration.Normalize(session.StartedAt);
-        try
-        {
-            await _runtime.CatchUpTranscriptAsync(session.Id, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            _logger.LogDebug(ex, "Transcript catch-up for session {SessionId} is unavailable; brief recovery defers", session.Id);
+        if (!await _runtime.TryCatchUpCurrentTranscriptAsync(session.Id, resumedGeneration, ct))
             return;
-        }
 
         if (await _store.IsWorkingAsync(session.Id, ct))
             return;
@@ -1480,35 +1470,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 || task.DispatchedAt != dispatchedAt)
                 return;
 
-            SessionMessageQueueService.DispatchBriefEnsureResult ensured;
-            try
-            {
-                ensured = await _messageQueue.EnsureDispatchBriefAsync(new DispatchBriefEnsureRequest(
-                    task.Id, task.Attempt, session.Id, dispatchedAt, session.StartedAt), ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                _logger.LogWarning(ex,
-                    "Running brief ensure failed for session {SessionId}; the obligation stays", session.Id);
-                return;
-            }
-
-            if (ensured.InputDelivered)
-            {
+            var ensured = await _messageQueue.EnsureDispatchBriefAsync(new DispatchBriefEnsureRequest(
+                task.Id, task.Attempt, session.Id, dispatchedAt, resumedGeneration, Recovery: true), ct);
+            if (ensured.InputDelivered || ensured.Kind == DispatchBriefKind.Received)
                 _briefRecovery?.RecordDelivered(session.Id, task.Id, dispatchedAt);
-                return;
-            }
-            try
-            {
-                await _messageQueue.FlushIfIdleAsync(session.Id, ct);
-                _briefRecovery?.RecordDelivered(session.Id, task.Id, dispatchedAt);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                _logger.LogWarning(ex,
-                    "WhenIdle flush after running brief recovery failed for session {SessionId}; the row stays",
-                    session.Id);
-            }
         }
         finally
         {
@@ -1540,11 +1505,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     {
         if (task.DispatchedAt is not DateTime dispatchedAt)
             return RunningBriefObligation.NotThis;
-        var marker = DelegationReportFormatter.TaskMarker(task.Id);
         try
         {
-            var received = await _store.UserPromptContainsMarkerAfterAsync(session.Id, marker, dispatchedAt, ct);
-            if (received)
+            DateTime? since = SessionGeneration.Equal(session.StartedAt, dispatchedAt) ? null : dispatchedAt;
+            if (await _store.HasDispatchPromptAsync(session.Id, since, ct))
                 return RunningBriefObligation.NotThis;
 
             var rows = await _store.DelegationRowsSinceAsync(session.Id, task.Id, dispatchedAt, ct);
@@ -1555,12 +1519,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 return RunningBriefObligation.Absent;
             if (rows.Count == 1
                 && rows[0].ExecutionTaskId == task.Id
-                && rows[0].Status == QueuedMessageStatus.Pending
-                && rows[0].DeliveryAttempts == 0
-                && rows[0].SentAt == null
-                && rows[0].CanceledAt == null
-                && rows[0].LastDeliveryStartedAt == null
-                && rows[0].DeliveryVerdict == null)
+                && DispatchBriefEvidence.Pristine(rows[0]))
                 return RunningBriefObligation.Unattempted;
             return RunningBriefObligation.NotThis;
         }

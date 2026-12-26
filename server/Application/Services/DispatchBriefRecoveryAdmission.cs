@@ -18,7 +18,7 @@ public sealed class DispatchBriefRecoveryAdmission
     public const int UndeliveredHandoffCap = 3;
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<RecoveryKey, Entry> _entries = [];
+    private readonly Dictionary<Guid, Entry> _entries = [];
     private int _admitCount;
 
     /// <summary>Cumulative admits. <see cref="RecordDelivered"/> does not reset it.</summary>
@@ -33,34 +33,54 @@ public sealed class DispatchBriefRecoveryAdmission
 
     public DispatchBriefRecoveryDecision Decide(Guid sessionId, Guid taskId, DateTime dispatchedAt, DateTime utcNow)
     {
-        var key = new RecoveryKey(sessionId, taskId, dispatchedAt);
         lock (_gate)
         {
-            _entries.TryGetValue(key, out var entry);
-            if (entry.Admits >= UndeliveredHandoffCap)
+            if (!_entries.TryGetValue(sessionId, out var entry)
+                || entry.TaskId != taskId || entry.DispatchedAt != dispatchedAt)
+                _entries[sessionId] = entry = new Entry(taskId, dispatchedAt);
+
+            if (entry.Outstanding >= UndeliveredHandoffCap)
                 return DispatchBriefRecoveryDecision.Capped;
-            if (entry.Admits > 0 && utcNow - entry.LastAdmit < MinimumSpacing)
+            if (entry.NextRead > utcNow)
                 return DispatchBriefRecoveryDecision.Backoff;
 
-            entry.Admits++;
+            entry.Outstanding++;
             entry.LastAdmit = utcNow;
-            _entries[key] = entry;
+            entry.NextRead = utcNow + MinimumSpacing;
             _admitCount++;
             return DispatchBriefRecoveryDecision.Admit;
+        }
+    }
+
+    // Both producers reserve a handoff. Once the worker takes it, even its very first
+    // lookup can time out. Only the queue's durable attempt record can charge input.
+    internal void BeginRead(Guid sessionId)
+    {
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(sessionId, out var entry) || entry.Outstanding == 0)
+                return;
+            entry.Outstanding--;
+            entry.NextRead = entry.LastAdmit.AddSeconds(entry.DelaySeconds);
+            entry.DelaySeconds = Math.Min(120, entry.DelaySeconds * 2);
         }
     }
 
     public void RecordDelivered(Guid sessionId, Guid taskId, DateTime dispatchedAt)
     {
         lock (_gate)
-            _entries.Remove(new RecoveryKey(sessionId, taskId, dispatchedAt));
+            if (_entries.TryGetValue(sessionId, out var entry)
+                && entry.TaskId == taskId && entry.DispatchedAt == dispatchedAt)
+                _entries.Remove(sessionId);
     }
 
-    private struct Entry
+    private sealed class Entry(Guid taskId, DateTime dispatchedAt)
     {
-        public int Admits;
+        public readonly Guid TaskId = taskId;
+        public readonly DateTime DispatchedAt = dispatchedAt;
+        public int Outstanding;
+        public int DelaySeconds = 15;
         public DateTime LastAdmit;
+        public DateTime NextRead;
     }
-
-    private readonly record struct RecoveryKey(Guid SessionId, Guid TaskId, DateTime DispatchedAt);
 }

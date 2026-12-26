@@ -2512,8 +2512,10 @@ public sealed partial class AgentTaskDispatcher
         if (timeout <= TimeSpan.Zero)
             return 0;
 
-        var cutoff = UtcNow() - timeout;
-        var suspects = await _store.ListDeliverySuspectsAsync(cutoff, ct);
+        var now = UtcNow();
+        var cutoff = now - timeout;
+        var briefCutoff = now.AddMinutes(-5);
+        var suspects = await _store.ListDeliverySuspectsAsync(cutoff > briefCutoff ? cutoff : briefCutoff, ct);
 
         var failed = 0;
         var sessionIds = suspects.Select(t => t.AgentSessionId!.Value).Distinct().ToList();
@@ -2540,6 +2542,17 @@ public sealed partial class AgentTaskDispatcher
             var clock = task.DispatchedAt!.Value;
             if (sessionSnap?.LaunchResumedAt is DateTime resumed && resumed > clock)
                 clock = resumed;
+            // Only a fresh pool dispatch owns the process. The old missing-prompt
+            // failure must not kill it when either source of input evidence is unknown.
+            if (sessionSnap is { Status: SessionStatus.Running, StartedAt: { } generation }
+                && SessionGeneration.Equal(generation, task.DispatchedAt)
+                && task.AgentId is Guid agentId && task.Kind == AgentTaskKind.Worker
+                && await _store.SingleAgentUntrackedAsync(agentId, ct) is { IsPoolDelegate: true } agent)
+            {
+                if (clock <= briefCutoff && await RecoverMissingBriefAsync(task, agent, sessionId, generation, ct))
+                    failed++;
+                continue;
+            }
             if (clock >= cutoff)
                 continue;
 
@@ -4132,7 +4145,7 @@ public sealed partial class AgentTaskDispatcher
         var confirmedCeilingPull = false;
         if (suspected.Kind == TaskDeadlinePolicy.DeadlineKind.Ceiling
             && evaluatedGeneration is { } accepted && CatchUpOverride is null)
-            confirmedCeilingPull = _runtime is not null && await _runtime.CatchUpForCeilingAsync(sessionId, accepted, ct);
+            confirmedCeilingPull = _runtime is not null && await _runtime.TryCatchUpCurrentTranscriptAsync(sessionId, accepted, ct);
         else
         {
             var suppliedObservation = CatchUpOverride is not null;

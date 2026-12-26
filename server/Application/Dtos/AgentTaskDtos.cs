@@ -429,7 +429,11 @@ public sealed record AgentTaskListSummaryDto(
 
 public sealed record AgentTaskSessionDto(
     Guid SessionId, SessionStatus Status, bool Working, DateTime LastSeenAt,
-    DateTime? EndedAt, DateTime? LastTranscriptAt);
+    DateTime? EndedAt, DateTime? LastTranscriptAt)
+{
+    public int? BriefWaitingMinutes { get; init; }
+    public bool BriefAttempted { get; init; }
+}
 
 /// <summary>
 /// CARD-1610. Shared Failed-task session reading for task detail and attention.

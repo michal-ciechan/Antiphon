@@ -439,6 +439,7 @@ public sealed class SessionReconciliationService
                 continue;
             }
 
+            var agent = await FindOwningAgentAsync(session.Id, ct);
             if (_admission is not null)
             {
                 var debt = await _store.FindUndeliveredDispatchAsync(session.Id, ct);
@@ -455,7 +456,6 @@ public sealed class SessionReconciliationService
                 }
             }
 
-            var agent = await FindOwningAgentAsync(session.Id, ct);
             _ownership.ResumeInterrupted(session.Id, agent?.Id ?? Guid.Empty);
         }
     }

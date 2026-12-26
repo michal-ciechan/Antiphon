@@ -26,7 +26,8 @@ internal sealed record DispatchBriefEnsureRequest(
     Guid SessionId,
     DateTime DispatchedAt,
     DateTime SessionStartedAt,
-    bool Refocus = false);
+    bool Refocus = false,
+    bool Recovery = false);
 
 internal sealed record DispatchBriefTaskSnapshot(
     AgentTaskStatus Status,
@@ -206,6 +207,11 @@ internal static class DispatchBriefEvidence
     private static bool ContainsMarker(DispatchBriefRowEvidence row, string marker) =>
         row.Body.Contains(marker, StringComparison.Ordinal)
         || (row.RemoteSpillBody?.Contains(marker, StringComparison.Ordinal) ?? false);
+
+    internal static bool Pristine(Domain.Entities.SessionQueuedMessage row) =>
+        IsUnattempted(SessionMessageQueueService.ToBriefEvidence(row))
+        && row.LastDeliveryGeneration is null && row.LastDeliveryBaselineSequence is null
+        && row.DeliveryVerdictAt is null && row.SubmissionStartedAt is null;
 
     private static bool IsUnattempted(DispatchBriefRowEvidence row) =>
         row.Status == QueuedMessageStatus.Pending

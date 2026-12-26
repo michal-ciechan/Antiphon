@@ -229,7 +229,7 @@ public sealed partial class AgentTaskDispatcherStore
     public Task<List<AgentTask>> ListDeliverySuspectsAsync(DateTime cutoff, CancellationToken ct) =>
         db.AgentTasks
             .Where(t => t.Status == AgentTaskStatus.Dispatched
-                && t.DispatchedAt != null && t.DispatchedAt < cutoff
+                && t.DispatchedAt != null && t.DispatchedAt <= cutoff
                 && t.AgentSessionId != null)
             .ToListAsync(ct);
 

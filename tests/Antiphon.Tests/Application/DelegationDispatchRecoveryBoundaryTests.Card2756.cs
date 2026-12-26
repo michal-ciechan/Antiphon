@@ -49,12 +49,19 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         }
         await world.DiscoverAsync(seed, clock);
         await world.DiscoverAsync(seed, clock);
-        adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldContain(seed.Goal);
+        await AssertSingleSubmissionAsync(world, adapter, seed);
+    }
+
+    private static async Task AssertSingleSubmissionAsync(RecoveryWorld world, FakeAgentProtocolAdapter adapter, CurrentBrief seed)
+    {
         await using var db = world.Read();
         var brief = await db.SessionQueuedMessages.SingleAsync(m => m.ExecutionTaskId == seed.TaskId);
+        AssertRecoveredBrief(brief, seed.Goal, "retained payload");
         brief.DeliveryAttempts.ShouldBe(1);
-        (await db.TranscriptEntries.SingleAsync(e => e.AgentSessionId == seed.SessionId
-            && e.Kind == TranscriptKinds.UserPrompt)).Text!.ShouldContain(seed.Goal);
+        PromptSubmissionMatch.IsCompleteIn(brief.Body, adapter.SubmittedBodies.ShouldHaveSingleItem()).ShouldBeTrue();
+        var prompt = await db.TranscriptEntries.SingleAsync(e => e.AgentSessionId == seed.SessionId
+            && e.Kind == TranscriptKinds.UserPrompt);
+        PromptSubmissionMatch.IsCompleteIn(brief.Body, prompt.Text!).ShouldBeTrue();
     }
 
     private sealed class BriefReadTimeouts(int count) : DbCommandInterceptor
@@ -90,7 +97,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         adapter.SubmittedBodies.ShouldBeEmpty();
         runner.TranscriptReady = true;
         await world.ResumeAsync(seed);
-        adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldContain(seed.Goal);
+        await AssertSingleSubmissionAsync(world, adapter, seed);
     }
 
     [Test]

@@ -277,14 +277,8 @@ public sealed class AgentSessionStore : IAgentSessionStore, IDisposable
             && t.Kind == TranscriptKinds.UserPrompt && t.Text != null && t.Text.Contains(marker)
             && (dispatchedAt == null || (t.Timestamp ?? t.CreatedAt) > dispatchedAt), ct);
 
-    public Task<bool> UserPromptContainsMarkerAfterAsync(
-        Guid sessionId, string marker, DateTime dispatchedAt, CancellationToken ct) =>
-        db.TranscriptEntries.AsNoTracking().AnyAsync(t =>
-            t.AgentSessionId == sessionId
-            && t.Kind == TranscriptKinds.UserPrompt
-            && t.Text != null
-            && t.Text.Contains(marker)
-            && (t.Timestamp ?? t.CreatedAt) > dispatchedAt, ct);
+    public Task<bool> HasDispatchPromptAsync(Guid sessionId, DateTime? since, CancellationToken ct) =>
+        AgentTaskStore.HasDispatchPromptAsync(db, sessionId, since, ct);
 
     public Task<List<SessionQueuedMessage>> DelegationRowsSinceAsync(
         Guid sessionId, Guid taskId, DateTime since, CancellationToken ct) =>
