@@ -211,8 +211,9 @@ namespace Antiphon.LiveLane
         /// The assembly-census suite resealed the policy hash and this pin.
         /// Step 5ao added server-herdr and resealed the policy hash and this pin.
         /// The ESRCH /proc read exclusions reseal the policy hash and this pin.
+        /// CARD-2759 adds the native retirement recovery probe to the Windows exclusions.
         /// </summary>
-        public const string Pinned = "d304a3df16c177f740c4a79165965b7c718184a41cb6194e2ac2a6c7966d0313";
+        public const string Pinned = "2447c624037231f923be52e52b13e09a4afe139774a2cbeb2cb680d3ae389565";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
