@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.IO.Abstractions.TestingHelpers;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -9,8 +10,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Scripts;
 
 /// <summary>
-/// CARD-2740: a qualification summary names every refusal reason in its first lines, including when a test is red.
-/// Status and watch print that same list. One red row and one roster gap must both appear.
+/// CARD-2740: report, status and watch lead with the same bounded reasons, including when a test is red.
 /// </summary>
 [Category("Unit")]
 public sealed class QualificationRefusalLinesTests
@@ -31,6 +31,97 @@ public sealed class QualificationRefusalLinesTests
         var delta = Array.IndexOf(lines, "### New since last run (1)");
         delta.ShouldBeGreaterThan(2);
         lines[delta + 1].ShouldBe("- Sample.Red");
+    }
+
+    [Test]
+    public void Hundreds_of_reasons_leave_room_for_steps_failures_and_rerun_on_the_card()
+    {
+        var reasons = LongReasons();
+        var summary = Summary(reasons);
+        summary["suites"]![0]!["failedTests"]!.AsArray().Add("Sample.Still");
+        var previous = Summary();
+        previous["suites"]![0]!["failedTests"] = new JsonArray("Sample.Still", "Sample.Fixed");
+
+        var card = NightlyReport.LimitDescription(NightlyReport.RunSection(summary, previous, Now.UtcDateTime));
+        card.Length.ShouldBeLessThanOrEqualTo(20_000);
+        var lines = Lines(card);
+        lines.Any(line => line == "| Step | Result | Detail |").ShouldBeTrue();
+        lines.ShouldContain(line => line.StartsWith("| Antiphon.Tests | FAIL |"));
+        lines.ShouldContain("- Sample.Red");
+        lines.ShouldContain("- still: Sample.Still");
+        lines.ShouldContain("- fixed: Sample.Fixed");
+        lines.ShouldContain(line => line.StartsWith("Re-run one: ") && line.Contains("Sample.Red"));
+        CheckBoundedLines(lines, reasons);
+        summary["reasons"]!.AsArray().Count.ShouldBe(reasons.Length);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void Watch_and_status_bound_the_list_and_replace_controls_before_printing(bool watch)
+    {
+        var reasons = LongReasons();
+        reasons[0] = "bad\r\nRUN-ENDED\t\u001b\u0085\u2028\u2029end";
+        var summary = Summary(reasons);
+        var snapshot = Snapshot();
+        snapshot["rc"]!["lastRun"] = summary;
+        var lines = watch ? Watch(summary.ToJsonString()) : Status(snapshot);
+        lines.Count(line => line.StartsWith("RUN-ENDED")).ShouldBe(watch ? 1 : 0);
+        lines.ShouldContain("REFUSAL bad  RUN-ENDED     end");
+        CheckBoundedLines(lines, reasons);
+    }
+
+    static string[] LongReasons() =>
+        Enumerable.Range(0, 200).Select(i => $"skipped:{i}:" + new string('x', 301)).ToArray();
+
+    static void CheckBoundedLines(string[] lines, string[] reasons)
+    {
+        var printed = lines.Where(line => line.StartsWith("REFUSAL ")).ToArray();
+        printed.Length.ShouldBe(20);
+        for (var i = 1; i < printed.Length; i++)
+            printed[i].ShouldBe("REFUSAL " + reasons[i][..300]);
+        lines[IndexOf(lines, printed[^1]) + 1].ShouldBe("+180 more, full list in summary.json");
+    }
+
+    [Test]
+    public void Credit_counts_early_flags_once_and_keeps_the_unknown_suffix_after_overflow()
+    {
+        var facts = Facts(false, false);
+        var reasons = LongReasons();
+        reasons[0] = "bad\nrow";
+        facts["reasons"] = new JsonArray([.. reasons.Select(r => JsonValue.Create(r)), reasons[1], " ", "impact-exit:exitCode"]);
+        var text = RcImpactCredit.CollectEarly(Candidate, Run, Repository, Journal(), facts);
+        var parts = text.Split("; ");
+        parts.Length.ShouldBe(22);
+        parts[0].ShouldBe("impact-flag:coverageComplete");
+        parts[5].ShouldBe("bad row");
+        parts[19].ShouldBe(reasons[14][..300]);
+        parts[20].ShouldBe("+185 more, full list in summary.json");
+        parts[21].ShouldBe("later reasons are unknown");
+    }
+
+    [Test]
+    public void Failed_candidate_read_keeps_the_reason_and_marks_later_reasons_unknown()
+    {
+        using var release = new ReportTempWorkspace();
+        var refused = Should.Throw<NightlyRefusal>(() => RcImpactCredit.Admit(release.Path, Candidate, Run,
+            Path.Combine(release.Path, "checkout"), Repository, null, null, "", Now.UtcDateTime));
+        refused.Message.ShouldBe("missing-evidence; later reasons are unknown");
+    }
+
+    [Test]
+    public void Unreadable_last_run_prints_the_same_unknown_line_as_watch()
+    {
+        var files = new MockFileSystem();
+        var state = files.Path.Combine(files.Path.GetTempPath(), "state");
+        files.Directory.CreateDirectory(state);
+        files.File.WriteAllText(files.Path.Combine(state, "last-run.json"), "not-json");
+        var snapshot = Snapshot();
+        var errors = new List<string>();
+        snapshot["rc"] = OperatorRcStatus.Read(new StatusSnapshotOptions { RcStateDir = state }, files, Now, errors);
+        errors.ShouldContain(error => error.Contains("last-run.json") && error.Contains("invalid-json-object"));
+        Status(snapshot).Where(line => line.StartsWith("REFUSAL ")).ShouldHaveSingleItem()
+            .ShouldBe("REFUSAL later reasons are unknown");
     }
 
     [Test]
@@ -61,9 +152,7 @@ public sealed class QualificationRefusalLinesTests
         IndexOf(watched, "REFUSAL " + Red).ShouldBeLessThan(IndexOf(watched, "RUN-ENDED summary.json present in " + logs));
         IndexOf(watched, "REFUSAL " + Roster).ShouldBeLessThan(IndexOf(watched, "RUN-ENDED summary.json present in " + logs));
 
-        var printed = new StringWriter();
-        OperatorFleetStatus.Print(Snapshot(), printed, Array.Empty<string>());
-        var status = Lines(printed.ToString());
+        var status = Status(Snapshot());
         status.ShouldContain("rc FAILURES 1");
         status.ShouldContain("REFUSAL " + Red);
         status.ShouldContain("REFUSAL " + Roster);
@@ -72,10 +161,24 @@ public sealed class QualificationRefusalLinesTests
     [Test]
     public void Unreadable_summary_names_no_invented_row_reason()
     {
+        var lines = Watch("not-json");
+        lines.ShouldContain("REFUSAL later reasons are unknown");
+        lines.ShouldNotContain(line => line.Contains("unexecuted-outcome:", StringComparison.Ordinal));
+    }
+
+    static string[] Status(JsonObject snapshot)
+    {
+        var printed = new StringWriter();
+        OperatorFleetStatus.Print(snapshot, printed, Array.Empty<string>());
+        return Lines(printed.ToString());
+    }
+
+    static string[] Watch(string summary)
+    {
         var files = new MockFileSystem();
         var logs = files.Path.Combine(files.Path.GetTempPath(), "logs");
         files.Directory.CreateDirectory(logs);
-        files.File.WriteAllText(files.Path.Combine(logs, "summary.json"), "not-json");
+        files.File.WriteAllText(files.Path.Combine(logs, "summary.json"), summary);
         var output = new StringWriter();
         WatchQual.Run(new WatchQualOptions
         {
@@ -85,9 +188,8 @@ public sealed class QualificationRefusalLinesTests
             Once = true,
         }, Host(output), files).ShouldBe(0);
         var lines = Lines(output.ToString());
-        lines.ShouldContain("REFUSAL later reasons are unknown");
-        lines.ShouldNotContain(line => line.Contains("unexecuted-outcome:", StringComparison.Ordinal));
         lines.ShouldContain("RUN-ENDED summary.json present in " + logs);
+        return lines;
     }
 
     [Test]
