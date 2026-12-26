@@ -737,7 +737,8 @@ public static class ReviewReviewSteps
                         var kept = partial?.Findings ?? [];
                         var note = $"Reviewer {group.Key} was capped: {cap.Describe()}; kept {kept.Count} findings from its partial output";
                         child.Outcome = ReviewNodeExecution.CappedOutcome;
-                        child.Warnings = [note];
+                        // The cap note first (the fan-out's run warning reads it), then any GitHub #392 unpriced-model warnings.
+                        child.Warnings = [note, .. (child.Warnings ?? []).Where(w => w.StartsWith(ReviewModelPricing.UnpricedPrefix, StringComparison.Ordinal))];
                         logger.LogWarning("Review run {RunId}: {Note}", walk.Run.Id, note);
                         Complete(walk, child, ReviewNodeStatus.Succeeded,
                             $"capped ({cap.Reason}): {kept.Count} findings kept from the partial output"
@@ -847,6 +848,10 @@ public static class ReviewReviewSteps
         // CARD-2522: an unusable session store is one run warning, however many groups it sent on their own.
         if (groupRecords.Any(g => g.Session?.StoreUnusable == true))
             walk.Warnings.Add(StoreUnusableWarning);
+        // GitHub #392: each model a reviewer's call was priced for by the CLI's figure while a price table exists, once per run.
+        foreach (var unpriced in children.SelectMany(c => c.Child.Warnings ?? [])
+            .Where(w => w.StartsWith(ReviewModelPricing.UnpricedPrefix, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+            walk.Warnings.Add(unpriced);
         // GitHub #164: every capped reviewer is a run warning on the fan-out (each pass rebuilds the step's warnings).
         foreach (var (group, child) in children.Where(c => c.Child.Outcome == ReviewNodeExecution.CappedOutcome))
             walk.Warnings.Add(child.Warnings?.FirstOrDefault() ?? $"Reviewer {group.Key} was capped");
@@ -2525,6 +2530,14 @@ public static class ReviewReviewSteps
         child.CostSource = ReviewModelPricing.Combine(child.CostSource, usage.CostSource);
         // GitHub #152 follow-up: and which table priced it (both, when the attempts were priced by different tables).
         child.CostTable = ReviewModelPricing.CombineTable(child.CostTable, usage.CostTable);
+        // GitHub #392: a model the price table has no row for, priced by the CLI's figure, is a warning on the call (the fan-out
+        // repeats it on the run).
+        foreach (var model in (usage.UnpricedModels ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var warning = ReviewModelPricing.UnpricedWarning(model);
+            if (child.Warnings?.Contains(warning, StringComparer.Ordinal) != true)
+                child.Warnings = [.. child.Warnings ?? [], warning];
+        }
         if (usage.CliName is not null)
             (child.CliName, child.CliVersion) = (usage.CliName, usage.CliVersion);
     }

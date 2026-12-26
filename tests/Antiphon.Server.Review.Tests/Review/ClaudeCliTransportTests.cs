@@ -267,7 +267,7 @@ public class ClaudeCliTransportTests
                 CostSource: ReviewModelPricing.Cli) { CostTable = "claude-code" },
             "GitHub #76: Review:Agents:Cli CostBasis wins over the environment and PriceMultiplier scales the 0.42 list price");
         var sent = cli.Requests.ShouldHaveSingleItem();
-        sent.Model.ShouldBe("opus");
+        sent.Model.ShouldBe(ReviewAgentCliSettings.PinnedModels.Deep, "GitHub #392: a full id, not the CLI's alias");
         sent.Tools.ShouldBe(["Read", "Grep", "Glob"]);
         sent.Timeout.ShouldBe(TimeSpan.FromMinutes(90));
         sent.Prompt.ShouldContain(pack.ReplaceLineEndings("\n"), customMessage: "the pack is inline even past InlinePackMaxChars");
@@ -455,7 +455,7 @@ public class ClaudeCliTransportTests
     public async Task A_mapped_repo_is_checked_out_at_the_head_and_removed_afterwards_and_a_failure_fails_the_poll()
     {
         var root = NewRoot();
-        var cli = new FakeClaudeCli(request => request.Model == "sonnet"
+        var cli = new FakeClaudeCli(request => request.Model == ReviewAgentCliSettings.PinnedModels.Standard
             ? Task.FromResult(new ClaudeCliResult(Findings, "claude-sonnet-5-5", 10, 5, 0.01m))
             : throw new ClaudeCliException("claude -p failed (exit 1, error_during_execution): API Error: 529 overloaded"));
         var checkout = new FakeCheckout();
@@ -477,7 +477,7 @@ public class ClaudeCliTransportTests
         await runner.Completion(failing.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
         var error = await Should.ThrowAsync<ReviewAgentRunnerException>(() => runner.RunAsync(deep with { Handle = failing.Handle }, CancellationToken.None));
         error.Message.ShouldContain("API Error: 529 overloaded");
-        error.Message.ShouldContain("claude -p opus");
+        error.Message.ShouldContain($"claude -p {ReviewAgentCliSettings.PinnedModels.Deep}");
         checkout.Calls.Count.ShouldBe(4, "the worktree is removed after a failure too");
         Directory.Delete(root, recursive: true);
     }

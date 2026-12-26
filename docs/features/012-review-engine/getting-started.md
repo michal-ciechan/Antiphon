@@ -299,7 +299,7 @@ this browser.
 | `Api:ToolLoop` (`plan`) | GitHub #173 follow-up: when an `api` reviewer call runs the tool loop. `plan`: single shot, unless the run's context plan (`Review:ContextPlan`, #172) says the pack is insufficient: a changed production file or a caller or consumer of the changed code is summarised, skipped or unreadable, or the caller search was cut short (`MaxRelatedFiles`, or no file listing at the head). With no plan (the plan off, per-check packs) the call is single shot, as before. `on`: every call; `off`: never. An eval variant's `reviewerToolLoop` wins for its runs. The packs node summary says `Pack coverage: sufficient` or `insufficient` with why; each reviewer's output keeps `toolLoop` (`on`, the mode and the reason), its output artifact has a `Tool loop:` line, and the fan-out's group records carry it with the reviewer's turns and tool calls. |
 | `Repos:<n>:Repo`, `LocalPath`, `Project`, `ProjectId` | Where reviewers get a checkout: a clone for `cli`, or an Antiphon project for `delegation` |
 | `MirrorRoot` (none) | `cli` only: a folder for the server's own clones. A GitHub repo with no `LocalPath` gets a bare mirror at `<MirrorRoot>/<owner>/<name>.git`, made on its first review. Without it, such a reviewer gets no checkout, only the diff. |
-| `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:Models:cheap` (`haiku`), `Cli:MaxParallel` (2) | The `cli` transport |
+| `Cli:Command` (`claude`), `Cli:Models:deep` (`claude-opus-5-6`), `Cli:Models:standard` (`claude-sonnet-5-6`), `Cli:Models:cheap` (`claude-haiku-5-5`), `Cli:MaxParallel` (2) | The `cli` transport |
 | `Tiers` (`cheap`, `standard`, `deep`) | GitHub #143: the named reviewer tiers, least capable first. A tier with no model or level row falls back to the next tier up the list that has one ([Choosing the reviewer model per check](#choosing-the-reviewer-model-per-check-github-143)). |
 | `Cli:Profile` (`claude-code`), `Cli:GroupProfiles:<group>`, `Repos:<n>:CliProfile`, `Cli:Profiles:<name>:Command`, `Cli:Profiles:<name>:Models:<tier>`, `Cli:Profiles:<name>:DefaultModel` | GitHub #120: which agent CLI the `cli` transport runs (section 5.1, [CLI profiles](#cli-profiles)). An unknown profile, or one that cannot stay read-only, stops the server at startup. |
 | `Kind` (ClaudeCode), `Levels`, `Runner`, `ExpectedMinutes` (20) | The `delegation` transport |
@@ -915,8 +915,8 @@ picks checks.
 
 - **`cli`** runs `claude -p` on the server machine, with the tools Read, Grep and Glob only (or another
   agent CLI, see [CLI profiles](#cli-profiles)). A group
-  with a check of major severity or worse uses `Cli:Models:deep` (`opus`); the rest use
-  `Cli:Models:standard` (`sonnet`), unless its checks chose another model
+  with a check of major severity or worse uses `Cli:Models:deep` (`claude-opus-5-6`); the rest use
+  `Cli:Models:standard` (`claude-sonnet-5-6`), unless its checks chose another model
   ([per check](#choosing-the-reviewer-model-per-check-github-143)). At most `Cli:MaxParallel` reviewers run at once, live reviews first
   ([CARD-2524](#regression-evals-github-94)). Running reviews
   are held in memory, so a restart loses them; the Refresh button on the run page reruns them.
@@ -1107,8 +1107,15 @@ glob (the one with the most literal characters), then the category row, then the
 `standard`, `deep`. A front-matter or settings tier must be one of them. Each tier maps to a model
 like `deep` and `standard` always did:
 
-- `cli` transport: `Review:Agents:Cli:Models:<tier>` for `claude-code` (defaults: `cheap` = `haiku`,
-  `standard` = `sonnet`, `deep` = `opus`), or `Review:Agents:Cli:Profiles:<profile>:Models:<tier>`.
+- `cli` transport: `Review:Agents:Cli:Models:<tier>` for `claude-code` (defaults: `cheap` = `claude-haiku-5-5`,
+  `standard` = `claude-sonnet-5-6`, `deep` = `claude-opus-5-6`), or `Review:Agents:Cli:Profiles:<profile>:Models:<tier>`.
+  GitHub #392: the defaults are full model ids, not the aliases `haiku`, `sonnet` and `opus`. An alias resolves to whatever the
+  installed Claude Code maps it to, so bumping the CLI pin (2.1.327 to 2.1.354) moved every reviewer to the 5.6 models, and with
+  them cost, quality and every cache key, with no setting changed. The ids change only in a deliberate commit with a release
+  note. An alias still works; the effective configuration (`models.cliTierModels`) lists each tier's model with `pinned: false`
+  for an alias. A call priced by the CLI's own figure for a model the provider's price table has no row for, while the table
+  exists, carries the warning `unpriced-model: <model>, priced by the CLI's figure (no row in the price table)`. The run carries it
+  once, and the table label (`claude-code 2.1.354 + unpriced <model>`) names it in the eval pricing block.
 - `delegation` transport: `Review:Agents:Levels:<tier>` (defaults: `cheap` = `Low`, `standard` =
   `Medium`, `deep` = `High`).
 

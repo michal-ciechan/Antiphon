@@ -516,6 +516,11 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 // not know, wrong for a Claude model whenever the CLI's built-in table differs from the gateway's, absent for Codex);
                 // the usage records which one it is and which table priced it.
                 var cost = ReviewModelPricing.Price(_review?.Value.Providers, profile, model, answer, options.Cli.PriceMultiplier);
+                // GitHub #392: a model the price table has no row for (a CLI upgrade moved an alias to a new model) is priced by the
+                // CLI's own figure: said here, and named on the call and the run.
+                if (cost.Unpriced is { } unpricedModels)
+                    _logger.LogWarning("Review run {RunId} reviewer {Group}: {Cli} {Model}: the price table has no row for {Unpriced}, priced by the CLI's figure",
+                        request.RunId, request.GroupKey, profile.Label, answer.Model, unpricedModels);
                 // GitHub #157: a credential profile's key makes the call metered, whatever the server's own environment says.
                 var credentialEnvironment = ReviewCredentialEnvironment.ForCurrent(profile);
                 var basis = ClaudeCliCostBasis.Resolve(options.Cli.CostBasis,
@@ -551,7 +556,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     return new ReviewAgentUsage(profile.Provider, ran.Model, ReviewTransport.OneShot, ran.InputTokens, ran.OutputTokens, price.CostUsd,
                         basis, ran.CliName, ran.CliVersion, price.Source)
                     {
-                        CostTable = price.Table, CredentialFingerprint = ran.CredentialFingerprint,
+                        CostTable = price.Table, CredentialFingerprint = ran.CredentialFingerprint, UnpricedModels = price.Unpriced,
                         CacheReadTokens = cache?.Read, CacheWriteTokens = cache?.Write, UncachedInputTokens = cache?.Uncached,
                     };
                 }
@@ -578,6 +583,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     estimated ? ReviewModelPricing.Estimate : cost.Source)
                 {
                     CostTable = estimated ? null : cost.Table,
+                    UnpricedModels = estimated ? null : cost.Unpriced,
                     CredentialFingerprint = answer.CredentialFingerprint,
                     CacheReadTokens = promptCache?.Read, CacheWriteTokens = promptCache?.Write, UncachedInputTokens = promptCache?.Uncached,
                     Turns = callTurns, ToolCalls = callTools, Tools = toolNames, PrefixCache = prefixCache,

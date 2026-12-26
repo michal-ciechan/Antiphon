@@ -144,8 +144,8 @@ public class ReviewCliProfileTests
         adapter.VersionArguments.ShouldBe(["--version"]);
         var settings = new ReviewAgentCliSettings { Command = @"C:\tools\claude.exe" };
         settings.CommandFor(ReviewCliProfiles.ClaudeCode).ShouldBe(@"C:\tools\claude.exe");
-        settings.ModelFor(ReviewCliProfiles.ClaudeCode, "deep").ShouldBe("opus");
-        settings.ModelFor(ReviewCliProfiles.ClaudeCode, "standard").ShouldBe("sonnet");
+        settings.ModelFor(ReviewCliProfiles.ClaudeCode, "deep").ShouldBe(ReviewAgentCliSettings.PinnedModels.Deep);
+        settings.ModelFor(ReviewCliProfiles.ClaudeCode, "standard").ShouldBe(ReviewAgentCliSettings.PinnedModels.Standard);
     }
 
     [Test]
@@ -329,7 +329,7 @@ public class ReviewCliProfileTests
 
         var sent = cli.Requests.ShouldHaveSingleItem();
         sent.Profile.ShouldBeNull();
-        sent.Model.ShouldBe("sonnet");
+        sent.Model.ShouldBe(ReviewAgentCliSettings.PinnedModels.Standard);
         done.Usage!.Provider.ShouldBe("claude-cli");
         (done.Usage.CliName, done.Usage.CliVersion).ShouldBe(("claude-code", "2.1.3"));
     }

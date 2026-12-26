@@ -480,7 +480,7 @@ public sealed class ReviewEffectiveConfigService(
             CheckSources = set.Sources,
             Prompts = prompts,
             Workflow = workflow,
-            Models = models,
+            Models = models with { CliTierModels = ReviewEffectiveTierModel.Of(agents.Value.Cli) },
             Policy = inputs.Policy,
             Items = items,
             Drift = stamp?.Drift ?? [],

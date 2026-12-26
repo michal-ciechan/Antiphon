@@ -299,6 +299,12 @@ public sealed record ReviewAgentUsage(
     public string? CredentialFingerprint { get; init; }
 
     /// <summary>
+    /// GitHub #392: the models the provider's price table has no row for, priced by the CLI's own figure although the table exists
+    /// (<see cref="ReviewPricedCost.Unpriced"/>); null when none.
+    /// </summary>
+    public string? UnpricedModels { get; init; }
+
+    /// <summary>
     /// GitHub #162: the provider prompt cache's part in the call, summed over its models: input tokens read from the cache, written
     /// to it, and sent uncached. Each is part of <see cref="InputTokens"/>. Null when the CLI reported no token split.
     /// </summary>

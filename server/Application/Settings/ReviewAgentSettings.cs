@@ -502,16 +502,31 @@ public sealed class ReviewAgentCliSettings
 
     /// <summary>
     /// The <c>--model</c> per group tier; a tier with no row takes the nearest more capable tier's row (GitHub #143), else
-    /// <see cref="DefaultModel"/>.
+    /// <see cref="DefaultModel"/>. GitHub #392: the defaults are full model ids (<see cref="PinnedModels"/>), not the CLI's family
+    /// aliases. An alias resolves to whatever the installed Claude Code version maps it to, so a CLI pin bump (2.1.327 to 2.1.354)
+    /// moved every reviewer from the 5.5 to the 5.6 models, and with them cost, quality and every cache key, with no setting changed.
+    /// The ids change only in a deliberate commit. An operator can still set an alias, and the effective configuration says so.
     /// </summary>
     public Dictionary<string, string> Models { get; set; } = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["cheap"] = "haiku",
-        ["deep"] = "opus",
-        ["standard"] = "sonnet",
+        ["cheap"] = PinnedModels.Cheap,
+        ["deep"] = PinnedModels.Deep,
+        ["standard"] = PinnedModels.Standard,
     };
 
-    public string DefaultModel { get; set; } = "sonnet";
+    /// <summary>The model of a tier with no row and no more capable row (GitHub #392: a full id, as <see cref="Models"/>).</summary>
+    public string DefaultModel { get; set; } = PinnedModels.Standard;
+
+    /// <summary>
+    /// GitHub #392: the full model ids the tiers default to, what the pinned Claude Code (2.1.354) resolved <c>haiku</c>, <c>sonnet</c>
+    /// and <c>opus</c> to when they were pinned (2026-12-26; docs/agent-kinds.md). Bumping one is a release note.
+    /// </summary>
+    public static class PinnedModels
+    {
+        public const string Cheap = "claude-haiku-5-5";
+        public const string Standard = "claude-sonnet-5-6";
+        public const string Deep = "claude-opus-5-6";
+    }
 
     /// <summary>At most this many reviewers run at once; the rest wait their turn.</summary>
     public int MaxParallel { get; set; } = 2;

@@ -46,6 +46,56 @@ public class ReviewModelPricingTests
         new(StringComparer.OrdinalIgnoreCase) { [provider] = new ReviewProviderPriceSettings { Prices = { [model] = price } } };
 
     [Test]
+    public void C392_a_model_the_price_table_has_no_row_for_is_named_on_the_call_and_once_on_its_warnings()
+    {
+        // The CLI pin moved opus to claude-opus-5-6 while the instance's table only priced the 5.5 models.
+        var answer = new ClaudeCliResult("x", "claude-opus-5-6", 0, 0, 1.5m)
+        {
+            Models = [new ClaudeCliModelUsage("claude-opus-5-6", 1_000_000, 100_000, 0, 0, 1.5m)],
+        };
+        var table = Table("claude-cli", "claude-opus-5-5", new ReviewModelPrice { Input = 2m, Output = 10m });
+
+        var priced = ReviewModelPricing.Price(table, ReviewCliProfiles.ClaudeCode, "claude-opus-5-6", answer, null);
+        priced.ShouldBe(new ReviewPricedCost(1.5m, ReviewModelPricing.Cli, "claude-code + unpriced claude-opus-5-6") { Unpriced = "claude-opus-5-6" },
+            "the CLI's figure, and the table label names the model, so the eval pricing block lists it");
+        ReviewModelPricing.Price(null, ReviewCliProfiles.ClaudeCode, "claude-opus-5-6", answer, null)
+            .ShouldBe(new ReviewPricedCost(1.5m, ReviewModelPricing.Cli, "claude-code"), "no table: nothing to warn about");
+        table["claude-cli"].TrustCliCost = true;
+        ReviewModelPricing.Price(table, ReviewCliProfiles.ClaudeCode, "claude-opus-5-6", answer, null).Unpriced
+            .ShouldBeNull("a table that trusts the CLI's figure");
+
+        var run = new ReviewRun { Subject = new ReviewSubject() };
+        var walk = new ReviewWalk(Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection()), null!, null!, run,
+            new ReviewIteration { Iteration = 1 }, null!, TimeProvider.System);
+        var child = new ReviewNodeExecution { NodeId = "reviewer", ItemKey = "g1", Warnings = ["earlier note"] };
+        var usage = new ReviewAgentUsage("claude-cli", "claude-opus-5-6", ReviewTransport.OneShot, 1, 1, priced.CostUsd, "actual", "claude-code", null,
+            priced.Source) { CostTable = priced.Table, UnpricedModels = priced.Unpriced };
+        ReviewReviewSteps.Usage(walk, child, usage);
+        ReviewReviewSteps.Usage(walk, child, usage);
+        child.Warnings.ShouldBe(["earlier note", "unpriced-model: claude-opus-5-6, priced by the CLI's figure (no row in the price table)"],
+            "a second attempt adds no second warning");
+    }
+
+    [Test]
+    public void C392_the_reviewer_tiers_default_to_full_model_ids_and_the_effective_config_says_which_tiers_are_aliases()
+    {
+        var cli = new ReviewAgentCliSettings();
+        cli.Models.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => (m.Key, m.Value))
+            .ShouldBe([("cheap", "claude-haiku-5-5"), ("deep", "claude-opus-5-6"), ("standard", "claude-sonnet-5-6")]);
+        cli.DefaultModel.ShouldBe("claude-sonnet-5-6");
+        cli.ResolveModel(ReviewCliProfiles.ClaudeCode, "standard", ["standard", "deep"]).Value.ShouldBe("claude-sonnet-5-6",
+            "a CLI pin bump alone no longer changes the model a tier runs");
+
+        cli.Models["deep"] = "opus";
+        ReviewEffectiveTierModel.Of(cli).ShouldBe([
+            new ReviewEffectiveTierModel("cheap", "claude-haiku-5-5", true),
+            new ReviewEffectiveTierModel("deep", "opus", false),
+            new ReviewEffectiveTierModel("standard", "claude-sonnet-5-6", true),
+            new ReviewEffectiveTierModel("default", "claude-sonnet-5-6", true),
+        ]);
+    }
+
+    [Test]
     public void Claude_codes_result_carries_each_models_token_split()
     {
         var parsed = ClaudeCliProcess.Parse(0, ClaudeGatewayResult.ReplaceLineEndings(" "), "");
@@ -67,7 +117,8 @@ public class ReviewModelPricingTests
         // GitHub #152 follow-up: each figure names its table: the provider's (no Name set) or the CLI's own (no version reported).
         priced.ShouldBe(new ReviewPricedCost(0.0315m, ReviewModelPricing.PriceTable, "claude-cli"));
         ReviewModelPricing.Price(Table("claude-cli", "another-model", price), ReviewCliProfiles.ClaudeCode, "x", answer, 0.5)
-            .ShouldBe(new ReviewPricedCost(0.40625m, ReviewModelPricing.Cli, "claude-code"), "no row for the model: the CLI figure, scaled as before");
+            .ShouldBe(new ReviewPricedCost(0.40625m, ReviewModelPricing.Cli, "claude-code + unpriced gateway-cheap") { Unpriced = "gateway-cheap" },
+                "no row for the model: the CLI figure, scaled as before, and GitHub #392: the model is named");
         ReviewModelPricing.Price(null, ReviewCliProfiles.ClaudeCode, "x", answer, null)
             .ShouldBe(new ReviewPricedCost(0.8125m, ReviewModelPricing.Cli, "claude-code"), "no price table at all is today's behaviour");
         ReviewModelPricing.Price(Table("claude-cli", "gateway-cheap", new ReviewModelPrice { Input = 1m, Output = 2m }), ReviewCliProfiles.ClaudeCode,
@@ -88,7 +139,7 @@ public class ReviewModelPricingTests
         var requested = Table("claude-cli", "opus", new ReviewModelPrice { Input = 2m, Output = 10m });
 
         ReviewModelPricing.Price(requested, ReviewCliProfiles.ClaudeCode, "opus", answer, null)
-            .ShouldBe(new ReviewPricedCost(3.25m, ReviewModelPricing.Mixed, "claude-cli + claude-code"),
+            .ShouldBe(new ReviewPricedCost(3.25m, ReviewModelPricing.Mixed, "claude-cli + claude-code + unpriced claude-haiku-5-5") { Unpriced = "claude-haiku-5-5" },
                 "opus by the requested row (2 + 1), haiku keeps the CLI's 0.25: both tables priced the call");
 
         requested["claude-cli"].Prices["*"] = new ReviewModelPrice { Input = 1m, Output = 5m };

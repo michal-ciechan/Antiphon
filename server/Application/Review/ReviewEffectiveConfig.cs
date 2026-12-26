@@ -150,7 +150,33 @@ public sealed record ReviewEffectiveModelGroup(string Key, string Tier, string R
 
 /// <summary>GitHub #178: the model routing table: per check, the rules with their layers, and (for a run) its groups.</summary>
 public sealed record ReviewEffectiveModels(IReadOnlyList<ReviewEffectiveModelRow> Checks, IReadOnlyList<ReviewEffectiveModelRule> Rules,
-    IReadOnlyList<ReviewEffectiveModelGroup> Groups, IReadOnlyList<string> Problems);
+    IReadOnlyList<ReviewEffectiveModelGroup> Groups, IReadOnlyList<string> Problems)
+{
+    /// <summary>
+    /// GitHub #392: the claude-code <c>--model</c> each tier runs now (<c>Review:Agents:Cli:Models</c> and <c>DefaultModel</c>, the
+    /// instance's current settings, also for a run), so an upgrade diff shows a model change.
+    /// </summary>
+    public IReadOnlyList<ReviewEffectiveTierModel> CliTierModels { get; init; } = [];
+}
+
+/// <summary>
+/// GitHub #392: one tier's claude-code model (<see cref="Tier"/> <c>default</c> is <c>DefaultModel</c>). <see cref="Pinned"/> is false for
+/// a family alias (<c>opus</c>, <c>sonnet</c>, <c>haiku</c>), which the installed CLI version resolves, so a CLI upgrade can change it;
+/// a full id (<c>claude-...</c>) changes only when the setting does.
+/// </summary>
+public sealed record ReviewEffectiveTierModel(string Tier, string Model, bool Pinned)
+{
+    public const string DefaultTier = "default";
+
+    public static IReadOnlyList<ReviewEffectiveTierModel> Of(ReviewAgentCliSettings cli) =>
+        cli.Models.Where(m => !string.IsNullOrWhiteSpace(m.Value)).OrderBy(m => m.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(m => Row(m.Key, m.Value))
+            .Append(Row(DefaultTier, cli.DefaultModel))
+            .ToList();
+
+    private static ReviewEffectiveTierModel Row(string tier, string model) =>
+        new(tier, model.Trim(), model.Trim().StartsWith("claude-", StringComparison.OrdinalIgnoreCase));
+}
 
 /// <summary>GitHub #178: the effective policy (GitHub #160): each value with its source layer.</summary>
 public sealed record ReviewEffectiveConfigPolicy(string Hash, string Source, bool Stamped, JsonObject Policy, IReadOnlyList<ReviewPolicyValue> Values,

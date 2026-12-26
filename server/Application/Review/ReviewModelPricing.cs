@@ -56,6 +56,8 @@ public static class ReviewModelPricing
 
         var total = 0m;
         var priced = 0;
+        // GitHub #392: models the table has no row for, priced by the CLI's figure (a new model behind an alias, say): named on the call.
+        var unpriced = new List<string>();
         foreach (var usage in models)
         {
             var row = table.Find(usage.Model)
@@ -69,16 +71,34 @@ public static class ReviewModelPricing
             else if (profile.ReportsCost)
             {
                 total += ClaudeCliCostBasis.Price(usage.CostUsd ?? 0m, multiplier);
+                unpriced.Add(usage.Model);
             }
         }
 
+        var names = unpriced.Count == 0 ? null : string.Join(" ", unpriced.Distinct(StringComparer.OrdinalIgnoreCase));
         if (priced == 0)
-            return fallback;
+            return fallback with { Table = UnpricedTable(fallback.Table, names), Unpriced = names };
         var label = Bound(table.Label(profile.Provider));
         return priced == models.Count
             ? new ReviewPricedCost(total, PriceTable, label)
-            : new ReviewPricedCost(total, Mixed, profile.ReportsCost ? CombineTable(label, cliTable) : label);
+            : new ReviewPricedCost(total, Mixed, profile.ReportsCost ? UnpricedTable(CombineTable(label, cliTable), names) : label) { Unpriced = names };
     }
+
+    /// <summary>
+    /// GitHub #392: the warning a call priced by the CLI's figure for <paramref name="model"/> carries while a price table exists
+    /// (<c>unpriced-model: claude-opus-5-6, priced by the CLI's figure</c>).
+    /// </summary>
+    public static string UnpricedWarning(string model) => $"{UnpricedPrefix}{model}, priced by the CLI's figure (no row in the price table)";
+
+    /// <summary>The start of <see cref="UnpricedWarning"/>.</summary>
+    public const string UnpricedPrefix = "unpriced-model: ";
+
+    /// <summary>
+    /// GitHub #392: the table label with the unpriced models named (<c>claude-code 2.1.354 + unpriced claude-opus-5-6</c>), so an eval's
+    /// pricing block, which groups calls by source and table, lists them.
+    /// </summary>
+    private static string? UnpricedTable(string? table, string? unpriced) =>
+        unpriced is null ? table : CombineTable(table, "unpriced " + unpriced);
 
     /// <summary>
     /// GitHub #279: what <paramref name="usage"/> costs at the rate <paramref name="sample"/> paid, both weighed the way Claude prices
