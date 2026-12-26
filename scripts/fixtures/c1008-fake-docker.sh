@@ -116,7 +116,7 @@ function fixtureHostProof(work, tmp, operation) {
     for (const e of entries) if(e.isDirectory()) visit(path.join(directoryPath,e.name),relative?relative+"/"+e.name:e.name);
   };
   visit(work,"");
-  if(tmp)visit(tmp,"/tmp");
+  if(tmp)visit(tmp,"./tmp");
   const requests=records.map(r=>'C1008_PRIVATE_ORIGIN repo='+r.relative+' origin='+r.origin+' originHash='+r.originHash+' proofName='+r.name).sort();
   const inventory=crypto.createHash('sha256').update(requests.length?requests.join("\n")+"\n":"").digest('hex');
   for(const r of records){
@@ -222,9 +222,11 @@ const previewRun = () => {
   const suffix = v2 ? ',readonly,volume-nocopy' : ',readonly';
   if (v2 && (!offline || !args.includes('--read-only') || !envs.includes('TMPDIR=/audit-scratch'))) reason('v2 isolation refused');
   const mount = mounts[0] || '';
-  if (!mount.endsWith(suffix) || !mount.includes('target=/work')) reason('preview work mount refused');
-  const vol = (mount.match(/source=([^,]+)/) || [])[1];
-  if (!vol || !state.volumes[vol]) reason('preview work volume missing');
+  const emptyWork = v2 && mount === 'type=tmpfs,destination=/work,tmpfs-mode=0555,readonly';
+  if (!emptyWork && (!mount.endsWith(suffix) || !mount.includes('target=/work'))) reason('preview work mount refused');
+  const vol = emptyWork ? 'antiphon-runner-temp_work' : (mount.match(/source=([^,]+)/) || [])[1];
+  if (!vol || emptyWork === !!state.volumes[vol]) reason('preview work volume mismatch');
+  const workPath = emptyWork ? fs.mkdtempSync(path.join(root, 'empty-work-')) : state.volumes[vol].Mountpoint;
   if (mounts[1] !== (v2 ? 'type=tmpfs,destination=/audit-scratch,tmpfs-mode=1777,tmpfs-size=2147483648' : 'type=tmpfs,destination=/tmp,tmpfs-mode=1777,tmpfs-size=2147483648')) reason('preview tmpfs refused');
   const classified = classifyAudit(mounts, envs);
   if (!classified) reason('preview mount set refused');
@@ -244,7 +246,7 @@ const previewRun = () => {
   const program = args[programAt + 1];
   if (typeof program !== 'string' || program.length === 0) reason('preview program missing');
   if (v2 && !proofSource && !envs.includes("C1008_AUDIT_MODE=inventory")) {
-    const host=fixtureHostProof(state.volumes[vol].Mountpoint,tmpMount,previewNameOk[1]);
+    const host=fixtureHostProof(workPath,tmpMount,previewNameOk[1]);
     proofSource=host.directory;
     envs.push("C1008_HOST_PROOF=/c1008-host-proof","C1008_OPERATION="+previewNameOk[1],"C1008_OPERATION_STARTED="+host.started,"C1609_PROOF_NONCE="+host.nonce,"C1609_PROOF_INVENTORY="+host.inventory);
   }
@@ -294,7 +296,7 @@ const previewRun = () => {
   // uid 1654 cannot create /runner-tmp on the host root. A private root holds the
   // production paths; both volume paths are mounted read-only inside it.
   const stage = fs.mkdtempSync('/dev/shm/c1008-preview-');
-  const env = {...process.env, C1008_SIMULATED_HELPER: '1', C1008_SIM_WORK: state.volumes[vol].Mountpoint, C1008_SIM_PROGRAM: program, C1008_SIM_STAGE: stage};
+  const env = {...process.env, C1008_SIMULATED_HELPER: '1', C1008_SIM_WORK: workPath, C1008_SIM_PROGRAM: program, C1008_SIM_STAGE: stage};
   const inheritedPath = process.env.PATH || '/usr/bin:/bin';
   env.PATH = offline
     ? path.join(root, 'git-shim') + ':' + pathWithChroot(inheritedPath)
