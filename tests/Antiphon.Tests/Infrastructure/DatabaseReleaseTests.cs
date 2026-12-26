@@ -24,6 +24,14 @@ public sealed class DatabaseReleaseTests
     }
 
     [Test]
+    public void Unfinished_install_is_not_a_completed_upgrade_prerequisite()
+    {
+        var error = Should.Throw<InvalidOperationException>(() =>
+            NextMajor.EnsureCompatible(() => "installing " + Minimum));
+        error.Message.ShouldContain("Finish installing " + Minimum);
+    }
+
+    [Test]
     [Arguments(Minimum)]
     [Arguments("v1.20270310.11")]
     [Arguments("v1.20270311.0")]

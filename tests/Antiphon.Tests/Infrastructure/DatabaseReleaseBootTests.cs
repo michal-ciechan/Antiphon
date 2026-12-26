@@ -81,6 +81,30 @@ public sealed class DatabaseReleaseBootTests
     }
 
     [Test]
+    public async Task Failed_first_stamp_preserves_the_install_for_the_same_release_to_resume(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = schema.CreateDbContext();
+        var release = new DatabaseRelease(Current, Previous);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "DatabaseReleaseStamps" VALUES (TRUE, 'installing v2.20270311.0');
+            ALTER TABLE "DatabaseReleaseStamps" ADD CONSTRAINT reject_stamp CHECK (FALSE) NOT VALID
+            """, ct);
+
+        await using (var factory = new ReleaseHost(schema.ConnectionString, release))
+        {
+            using var client = factory.CreateClient();
+            using var response = await client.GetAsync("/health/live", ct);
+            response.EnsureSuccessStatusCode();
+            factory.StampWarning.ShouldBeTrue();
+        }
+        (await StampAsync(db, ct)).ShouldBe("installing " + Current);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "DatabaseReleaseStamps" DROP CONSTRAINT reject_stamp""", ct);
+        await StartAsync(schema, release, ct);
+        (await StampAsync(db, ct)).ShouldBe(Current);
+    }
+
+    [Test]
     public async Task Rejected_stamp_warns_but_server_still_serves(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
