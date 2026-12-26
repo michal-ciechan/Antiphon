@@ -81,6 +81,33 @@ public sealed partial class AgentTaskLandPublicationTests
     }
 
     [Test]
+    public async Task C2762_RetryConflictLeavesMasterUntouchedAndNamesTheMergeRole()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        await CommitTextAsync(f, f.Source, "keep.txt", "reviewed\n", "source");
+        await CommitTextAsync(f, f.Repository, "keep.txt", "reviewed\n", "master");
+        await CommitTextAsync(f, f.Repository, "keep.txt", "later\n", "change on master");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.LastReason.ShouldBe("rebase_conflict");
+        op.PushStartedAt.ShouldBeNull();
+        h.Verifier.Calls.ShouldBe(0);
+        (await f.RequiredAsync(f.Remote, "rev-parse", "master")).Trim().ShouldBe(op.TargetBeforeSha);
+        await using var db = h.CreateContext();
+        var conflict = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == f.TaskId && e.Type == AgentTaskEventType.Conflicted);
+        conflict.Detail.ShouldContain("keep.txt");
+        conflict.Detail.ShouldContain("Merge-role");
+        conflict.Detail.ShouldContain("landing", Case.Insensitive);
+        conflict.Detail.ShouldNotContain("carrier", Case.Insensitive);
+    }
+
+    [Test]
     public async Task C2762_LandsAdjacentEditsWhenMergingTheReviewedSourceAgainWouldConflict()
     {
         await using var h = new LandingSafetyHarness();
