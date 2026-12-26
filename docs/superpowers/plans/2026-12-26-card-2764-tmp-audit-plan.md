@@ -19,3 +19,14 @@ Use Linux, real Git, existing owned roots, the class deadline and ProcessSpawnLi
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | red | tests/Antiphon.Tests | tmp-red | `/*/*/VolumeRetirementContentTests/(Tmp_*)\|(Claude_bash_edit_diff_snapshots_are_disposable_tool_scratch*)` | V-1, V-2, V-3 | missed tmp proof | 11 | 5 |
 | CP-1b | proof-red | tests/Antiphon.Tests | tmp-proof-red | `/*/*/VolumeRetirementContentTests/Tmp_repository_needs_its_own_publication_proof*` | V-2 | absent request or object proof | 4 | 4 |
+| CP-2 | green | tests/Antiphon.Tests | tmp-content | `/*/*/VolumeRetirementContentTests/*` | V-1, V-2, V-3 | pass | 80 | 14 |
+| CP-3 | green | CP-2 | parallel-invariants | `/*/*.Invariants/*/*` | R-1, R-2 | pass | 50 | 8 |
+| CP-4 | green | CP-2 | tmp-wrapper | `/*/*/VolumeRetirementWrapperTests/*` | V-2, R-1 | pass | 8 | 7 |
+| CP-5 | green | CP-2 | tmp-proof | `/*/*/(VolumeRetirementHostProofTests*)\|(VolumeRetirementPublicationTests*)/*` | R-1 | pass | 25 | 10 |
+| CP-6 | green | CP-2 | tmp-receipts | `/*/*/(VolumeRetirementReceiptTests*)\|(VolumeRetirementApplyGateTests*)\|(VolumeRetirementCloseExemptionTests*)/*` | R-1 | pass | 20 | 12 |
+| CP-7 | green | CP-2 | guards | `/*/*/(TestClassificationPolicyTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(TestFixtureCleanupAnalyzerTests*)\|(ProcessSpawnLimitTests*)/*` | R-1, R-2 | pass | 25 | 3 |
+| CP-8 | green | CP-2 | remote | `/*/*/RemoteScriptContractTests/(C0995_Deploy_temp_checks_host_absence_before_checkout*)\|(C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle*)\|(C849_Deploy_ordering_contract_is_pinned*)\|(C849_Deploy_temp_names_saved_import_when_seed_is_missing*)\|(C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo*)` | R-2 | pass | 5 | 2 |
+| CP-9 | green | tests/Antiphon.Tests.Invariants | cleanup | `/*/*/(TestFixtureCleanupGuardTests*)\|(DockerStackDocumentationTests*)/*` | R-2 | pass | 2 | 3 |
+| CP-10 | green | tests/Antiphon.SessionRunner.Tests | runner-limit | `/*/*/ProcessSpawnLimitTests/*` | R-2 | pass | 1 | 2 |
+| CP-11 | green | tests/Antiphon.Agents.Pty.Tests | pty-limit | `/*/*/ProcessSpawnLimitTests/*` | R-2 | pass | 1 | 2 |
+| CP-12 | green | tests/Antiphon.Tests.AssemblyCensus | census | `/*/*/CheckpointLaneCensusTests/*` | R-2 | pass | 1 | 6 |
