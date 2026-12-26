@@ -59,7 +59,9 @@ public class C0682CorrectionTests
         adapter.Inputs.Count(i => i == "\r").ShouldBe(composer == "paste" ? 2 : 1);
         adapter.ComposerText.ShouldBe(composer is "draft" or "stale" ? "private draft" : "");
         adapter.SubmittedBodies.ShouldBe(composer == "stale" ? Array.Empty<string>() : [row.Body]);
-        row.DeliveryVerdict.ShouldBeNull();
+        // Only Claude can acknowledge a queued prompt at a later tool boundary.
+        row.Status.ShouldBe(kind == AgentKind.Codex ? QueuedMessageStatus.Pending : QueuedMessageStatus.Sent);
+        row.DeliveryVerdict.ShouldBe(kind == AgentKind.Codex ? DeliveryVerdict.NoTranscriptRecord : (DeliveryVerdict?)null);
         adapter.Killed.ShouldBeFalse();
     }
 
