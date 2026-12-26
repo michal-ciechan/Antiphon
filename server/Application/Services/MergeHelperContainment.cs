@@ -87,6 +87,36 @@ internal static class MergeHelperContainment
             DerivedImpactIndexRegen.IsOnlyIndex(changed) ? PushedClass.IndexOnly : PushedClass.ContentEdit, changed);
     }
 
+    /// <summary>Only the fetched target can prove the reviewed patches. Null means unreadable evidence.</summary>
+    internal static async Task<string[]?> MissingPatchesAsync(ILandingGit git, string repo, string target,
+        string reviewed, CancellationToken ct)
+    {
+        // Cherry omits merges. Inventory the range first so neither a merge nor an incomplete
+        // answer can be mistaken for a complete set of equivalent patches.
+        var range = await git.RunAsync(repo, ["rev-list", "--parents", $"{target}..{reviewed}"], ct);
+        if (!range.Succeeded) return null;
+        var linear = new HashSet<string>();
+        var missing = new List<string>();
+        foreach (var row in range.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var ids = row.TrimEnd('\r').Split(' ');
+            if (!ids.All(GitObjectId.IsFull)) return null;
+            if (ids.Length > 2) missing.Add(ids[0]);
+            else if (!linear.Add(ids[0])) return null;
+        }
+        if (linear.Count == 0) return missing.ToArray();
+
+        var cherry = await git.RunAsync(repo, ["cherry", target, reviewed], ct);
+        if (!cherry.Succeeded) return null;
+        foreach (var row in cherry.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = row.TrimEnd('\r');
+            if (line is not ['+' or '-', ' ', ..] || !linear.Remove(line[2..])) return null;
+            if (line[0] == '+') missing.Add(line[2..]);
+        }
+        return linear.Count == 0 ? missing.ToArray() : null;
+    }
+
     /// <summary>D-5 Preserved: <c>P == R</c>, or P has at least two parents and <c>P^2 == R</c>.</summary>
     internal static bool IsPreserved(IReadOnlyList<string> commitAndParents, string reviewed) =>
         commitAndParents.Count > 0 && string.Equals(commitAndParents[0], reviewed, StringComparison.OrdinalIgnoreCase)

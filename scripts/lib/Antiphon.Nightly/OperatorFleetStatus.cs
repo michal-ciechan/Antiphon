@@ -137,9 +137,11 @@ namespace Antiphon.Nightly
                     task["phase"] = Text(request, "statusPhase");
                     if (observed - Time(Text(task, "requestedAt")) > TimeSpan.FromDays(1))
                     {
-                        task["landReason"] = Text(task, "holdReason") ?? FirstLine(Text(request, "reconciliationError")
-                            ?? Text(request, "sourceRefusalReason") ?? Text(Field(detail, "landing"), "reason"))
+                        var reason = Text(task, "holdReason") ?? FirstLine(Text(request, "sourceRefusalReason")
+                            ?? Text(Field(detail, "landing"), "reason"))
                             ?? Text(task, "landState");
+                        var error = FirstLine(Text(request, "reconciliationError"));
+                        task["landReason"] = error == null ? reason : reason + " " + error;
                         task["help"] = "scripts/antiphon delegate status " + id;
                     }
                     queue.Add(task);

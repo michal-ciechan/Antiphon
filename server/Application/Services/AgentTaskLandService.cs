@@ -1318,8 +1318,13 @@ public sealed class AgentTaskLandService
 
         // Only the periodic sweep inspects publications. The drain can select work during the Git reads.
         if (nextGeneration)
+        {
+            foreach (var check in _queue.CarrierChecks)
+                if (check.Value.RetryAt <= _clock.GetUtcNow())
+                    _queue.CarrierChecks.TryRemove(check.Key, out _);
             foreach (var (owner, request) in conflicts)
                 await SupersedeCarriedAsync(owner, request, ct);
+        }
     }
 
     private async Task<IReadOnlyList<AgentTaskLandQueue.LandRequest>> ReconcilePendingAsync(
@@ -1413,16 +1418,22 @@ public sealed class AgentTaskLandService
     {
         if (_landingGit is null || _leases is null || string.IsNullOrWhiteSpace(owner.RepoPath)
             || owner.WorktreeBranch is not { Length: > 0 } branch || request.TaskId != owner.Id
+            || !GitObjectId.IsFull(request.ExpectedSourceSha)
             || request.RepositoryPathSnapshot != owner.RepoPath || request.SourceFullRefSnapshot != FullRef(branch)
             || request.TargetFullRefSnapshot != FullRef(owner.MergeTargetRef ?? "master")) return;
 
         var attempt = request.Attempt;
+        var reviewed = request.ExpectedSourceSha!;
         AgentTaskLanding? carrier;
+        string[]? missing;
         try
         {
+            if (await _store.LatestCarrierIdAsync(request, ct) is not Guid latest
+                || _queue.CarrierChecks.TryGetValue(request.Id, out var check) && check.Carrier == latest) return;
             await using var lease = await _leases.TryAcquireAsync(owner.RepoPath,
                 new RepositoryLeaseOwnerTag(owner.Id, RepositoryLeasePurposes.WorktreeSettlement), ct);
             if (lease is null) return;
+            _queue.CarrierChecks[request.Id] = (latest, _clock.GetUtcNow().AddMinutes(5));
             var tip = await MergeHelperContainment.FetchAsync(_landingGit, owner.RepoPath, branch, ct);
             if (tip is null) return;
             carrier = await _store.FindCarrierAsync(request, tip, ct);
@@ -1430,6 +1441,9 @@ public sealed class AgentTaskLandService
             var proof = await MergeHelperContainment.ReadTargetAsync(_landingGit, owner.RepoPath,
                 carrier.TargetFullRef, tip, classifyBranch: null, ct);
             if (proof.Verdict != MergeHelperContainment.Verdict.Supersede) return;
+            missing = tip == reviewed ? [] : await MergeHelperContainment.MissingPatchesAsync(
+                _landingGit, owner.RepoPath, proof.TargetTip!, reviewed, ct);
+            if (missing is null) return;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -1446,8 +1460,20 @@ public sealed class AgentTaskLandService
             || owner.LandAttempt != attempt) return;
         await _store.ReloadAsync(request, ct);
         if (!request.IsPending || request.State != LandRequestState.NeedsResolution || request.Attempt != attempt
+            || request.ExpectedSourceSha != reviewed
             || request.TerminalEventId is not null || !LandApproval.RequestStatusEligible(owner, request)) return;
 
+        if (missing.Length != 0)
+        {
+            var reason = $"Reviewed commits missing from {carrier.TargetFullRef}: {string.Join(",", missing)}";
+            if (request.ReconciliationError == reason) return;
+            request.ReconciliationError = reason;
+            LandRequestWriteProvenance.Stamp(request, "carrier-missing", _clock);
+            await _unit.SaveAsync(ct);
+            await transaction.CommitAsync(ct);
+            return;
+        }
+        request.ReconciliationError = null;
         var terminal = Supersede(request, $"Merge task {carrier.TaskId:N} "
             + $"publishing {carrier.VerifiedSourceSha} to {carrier.DestinationFullRef} (operation {carrier.Id:N}).",
             "carrier-supersession", _clock.GetUtcNow().UtcDateTime);

@@ -113,6 +113,9 @@ public interface IAgentTaskLandStore
     /// <summary>Worktree tasks still eligible for the land sweep, tracked.</summary>
     Task<List<AgentTask>> ListSweepCandidatesAsync(CancellationToken ct);
 
+    /// <summary>The latest possible Merge publication for this destination since the request.</summary>
+    Task<Guid?> LatestCarrierIdAsync(AgentTaskLandRequest request, CancellationToken ct);
+
     /// <summary>The Merge publication matching this owner tip and destination during the request, untracked.</summary>
     Task<AgentTaskLanding?> FindCarrierAsync(AgentTaskLandRequest request, string tip, CancellationToken ct);
 

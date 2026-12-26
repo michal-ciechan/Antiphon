@@ -27,8 +27,11 @@ public sealed class AgentTaskLandMonitorService(IAgentTaskLandMonitorStore store
             var now = clock.GetUtcNow().UtcDateTime;
             request.LastEvaluatedAt = now;
             var task = await store.ReadTaskAsync(request.TaskId, ct);
-            request.ReconciliationError = task.CurrentLandRequestId != request.Id || task.LandRequestedAt != request.RequestedAt
-                || task.LandAttempt != request.Attempt ? "land_request_mirror_disagreement" : null;
+            if (task.CurrentLandRequestId != request.Id || task.LandRequestedAt != request.RequestedAt
+                || task.LandAttempt != request.Attempt)
+                request.ReconciliationError = "land_request_mirror_disagreement";
+            else if (request.ReconciliationError == "land_request_mirror_disagreement")
+                request.ReconciliationError = null;
             var age = (now - request.LastProgressAt).TotalSeconds;
             // CARD-0672 D-2: a yield to queued dispatches resolves within a sweep; it ages only
             // once the yield itself is older than the warning threshold.
