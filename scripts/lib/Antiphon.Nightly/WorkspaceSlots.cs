@@ -1,19 +1,19 @@
 // CARD-0824 S1, CARD-1960: runner workspace slots. It replaced scripts/workspace-slots.ps1 (deleted 2026-11-23, unit 21 of
 // docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md); the CLI runs it as `antiphon-scripts workspace-slots <verb>`.
 //
-//   workspace-slots cold-reset --runner server2 [--slot ws-03,ws-01] --reason "why"
-//   workspace-slots cold-reset --all-runners --reason "why"
+//   workspace-slots cold-reset --runner server2 --slot ws-03[,ws-01] --reason "why"
 //   workspace-slots release --runner server2 --dir-id <12hex> --disposition Pushed --reason "why"
 //
 // cold-reset calls POST /api/session-runners/{runnerId}/workspace-slots/cold-reset with the operator token from the owner-only
 // file the server creates at startup (the CLI passes ANTIPHON_OPERATOR_TOKEN_FILE, else the server's default path); the token
-// is never printed. Without --slot every slot of the runner is targeted. A Free slot is cold-reset at once; a leased slot only
-// records the request as pending and runs it inside its release, so the call never waits for leased slots. --all-runners
-// targets every non-retired runner advertising workspaceSlotV1. The request id and each slot's outcome are printed. After the
-// resets (CARD-2503) one GET /api/session-runners reads each answering runner's heartbeat workspaceSlotPool and prints
+// is never printed. A cold reset deletes a slot's build output, so it names one runner and at least one slot: --all-runners and
+// a missing --slot are refused (exit 2), and so is a request for all slots by the route and the runner. For one task use
+// `delegate create --cold-workspace`. A Free slot is cold-reset at once; a leased slot only records the request as pending and
+// runs it inside its release, so the call never waits for leased slots. The request id and each slot's outcome are printed.
+// After the reset (CARD-2503) one GET /api/session-runners reads the runner's heartbeat workspaceSlotPool and prints
 // runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]; open=unknown when the row, its pool or the GET is unavailable (a
-// failed GET is also reported on stderr) and never changes the exit. Exit 0 when every runner answered with no quarantined slot
-// and no degraded pool; 1 when any call failed, any slot outcome is quarantined or any observed pool is degraded. The gate only
+// failed GET is also reported on stderr) and never changes the exit. Exit 0 when the runner answered with no quarantined slot
+// and no degraded pool; 1 when the call failed, a slot outcome is quarantined or the observed pool is degraded. The gate only
 // reports: it never releases, disposes of or deletes a quarantine.
 //
 // release (CARD-1960) calls POST /api/session-runners/{runnerId}/workspace-slots/quarantine/{dirId}/release with the same
@@ -47,15 +47,19 @@ using System.Text.RegularExpressions;
 
 namespace Antiphon.Nightly
 {
-    /// <summary>The workspace-slots command's options (workspace-slots.ps1 &lt;verb&gt; -Runner -AllRunners -Slot -DirId -Disposition -Reason -Requester).</summary>
+    /// <summary>The workspace-slots command's options (workspace-slots.ps1 &lt;verb&gt; -Runner -Slot -DirId -Disposition -Reason -Requester).</summary>
     public sealed class WorkspaceSlotsOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "workspace-slots <list|inspect|cold-reset|release|release-terminal|record> (--runner <id> | --all-runners) [--slot <ws-01,ws-02>] [--dir-id <12hex>]"
+        public const string Usage = "workspace-slots <list|inspect|cold-reset|release|release-terminal|record> --runner <id> [--slot <ws-01,ws-02>] [--dir-id <12hex>]"
             + " [--disposition Pushed|AcceptLoss|Removed] [--task-id <guid> --generation <n> --revision <guid>] --reason <why> [--requester <who>]";
 
         /// <summary>The requester when none is given and no task id is set: the label the deleted script sent.</summary>
         public const string DefaultRequester = "workspace-slots.ps1";
+
+        // Both old forms that reached every slot answer with this one line.
+        private const string NameTheSlots = "workspace_slots_target: cold-reset deletes build output, so it names one runner and its slots:"
+            + " --runner <id> --slot <ws-NN>[,<ws-NN>]. All slots at once is not possible. For one task use `delegate create --cold-workspace`.";
 
         private static readonly string[] Dispositions = { "Pushed", "AcceptLoss", "Removed" };
 
@@ -68,13 +72,10 @@ namespace Antiphon.Nightly
         /// <summary>cold-reset, release or release-terminal.</summary>
         public string Verb { get; init; } = "cold-reset";
 
-        /// <summary>The runner; empty with --all-runners.</summary>
+        /// <summary>The runner.</summary>
         public string Runner { get; init; } = "";
 
-        /// <summary>cold-reset: every non-retired runner that advertises workspaceSlotV1.</summary>
-        public bool AllRunners { get; init; }
-
-        /// <summary>cold-reset: the slots; empty: all of them.</summary>
+        /// <summary>cold-reset: the slots, at least one.</summary>
         public IReadOnlyList<string> Slots { get; init; } = Array.Empty<string>();
 
         /// <summary>release: the quarantined directory's dirId.</summary>
@@ -147,9 +148,10 @@ namespace Antiphon.Nightly
             }
             else if (!string.IsNullOrWhiteSpace(dirId) || !string.IsNullOrWhiteSpace(disposition))
                 throw new NightlyUsageException("workspace_slots_target: --dir-id and --disposition belong to release.");
-            if (all && !string.IsNullOrWhiteSpace(runner)) throw new NightlyUsageException("workspace_slots_target: give --runner or --all-runners, not both.");
-            if (!all && string.IsNullOrWhiteSpace(runner)) throw new NightlyUsageException("workspace_slots_target: give --runner <name> or --all-runners.");
-            if (all && slots.Count > 0) throw new NightlyUsageException("workspace_slots_target: --slot names one runner's slots; use it with --runner.");
+            if (verb == "cold-reset" && (all || slots.Count == 0 || !slots.All(TerminalSlotRelease.IsSlotId)
+                || string.IsNullOrWhiteSpace(runner) || runner.IndexOfAny(new[] { '*', '?', ',', '/', '\\' }) >= 0))
+                throw new NightlyUsageException(NameTheSlots);
+            if (string.IsNullOrWhiteSpace(runner)) throw new NightlyUsageException("workspace_slots_target: give --runner <name>.");
             var requester = flags.Value("--requester", "");
             if (string.IsNullOrWhiteSpace(requester)) requester = string.IsNullOrWhiteSpace(taskId) ? DefaultRequester : "task " + taskId;
             return new WorkspaceSlotsOptions
@@ -159,7 +161,6 @@ namespace Antiphon.Nightly
                 Revision = revision,
                 Generation = generation,
                 Runner = runner,
-                AllRunners = all,
                 Slots = slots,
                 DirId = dirId,
                 Disposition = disposition,
@@ -262,92 +263,47 @@ namespace Antiphon.Nightly
                 return string.Equals(outcome, "removed", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
             }
 
-            var runners = new List<string>();
-            if (options.AllRunners)
+            var request = new JsonObject
             {
-                NightlyReportHttpResponse listed;
-                try
+                ["all"] = false,
+                ["slots"] = new JsonArray(options.Slots.Select(slot => (JsonNode)JsonValue.Create(slot)).ToArray()),
+                ["reason"] = options.Reason,
+                ["requester"] = options.Requester,
+            };
+            var quarantined = 0;
+            try
+            {
+                var answer = Post(http, options.Api + "/api/session-runners/" + Uri.EscapeDataString(options.Runner) + "/workspace-slots/cold-reset", headers, request);
+                host.Out.WriteLine("runner=" + options.Runner + " request=" + Text(Field(answer, "requestId")));
+                var slots = Field(answer, "slots");
+                foreach (var outcome in slots is JsonArray items ? items.ToArray() : slots == null ? Array.Empty<JsonNode>() : new[] { slots })
                 {
-                    listed = http("GET", options.Api + "/api/session-runners", headers, null);
-                }
-                catch (Exception e)
-                {
-                    host.Error.WriteLine("workspace-slots: GET /api/session-runners failed: " + e.Message);
-                    return 1;
-                }
-                if (!OperatorApi.Succeeded(listed))
-                {
-                    host.Error.WriteLine("workspace-slots: GET /api/session-runners failed: " + OperatorApi.Failure(listed));
-                    return 1;
-                }
-                var catalogue = string.IsNullOrWhiteSpace(listed.Body) ? null : JsonNode.Parse(listed.Body);
-                var rows = catalogue is JsonArray array ? array.ToArray() : catalogue == null ? Array.Empty<JsonNode>() : new[] { catalogue };
-                foreach (var row in rows)
-                {
-                    // Retired runners can still advertise cached features.
-                    if (Text(Field(row, "unavailableReason")) == "retired") continue;
-                    var features = Field(row, "features");
-                    var names = features is JsonArray list ? list.Select(Text) : features == null ? Enumerable.Empty<string>() : new[] { Text(features) };
-                    // PowerShell's -contains: case-insensitive.
-                    if (names.Any(name => string.Equals(name, "workspaceSlotV1", StringComparison.OrdinalIgnoreCase))) runners.Add(Text(Field(row, "runnerId")));
-                }
-                if (runners.Count == 0)
-                {
-                    host.Out.WriteLine("no workspaceSlotV1 targets; nothing to cold-reset");
-                    return 0;
+                    var name = Text(Field(outcome, "outcome"));
+                    if (string.Equals(name, "quarantined", StringComparison.Ordinal)) quarantined++;
+                    host.Out.WriteLine("  " + Text(Field(outcome, "slotId")) + " " + name);
                 }
             }
-            else runners.Add(options.Runner);
-
-            var failed = false;
-            var answered = new List<KeyValuePair<string, int>>();
-            foreach (var runnerId in runners)
+            catch (Exception e)
             {
-                var body = new JsonObject { ["all"] = options.Slots.Count == 0, ["reason"] = options.Reason, ["requester"] = options.Requester };
-                if (options.Slots.Count > 0) body["slots"] = new JsonArray(options.Slots.Select(slot => (JsonNode)JsonValue.Create(slot)).ToArray());
-                var uri = options.Api + "/api/session-runners/" + Uri.EscapeDataString(runnerId) + "/workspace-slots/cold-reset";
-                try
-                {
-                    var answer = Post(http, uri, headers, body);
-                    host.Out.WriteLine("runner=" + runnerId + " request=" + Text(Field(answer, "requestId")));
-                    var slots = Field(answer, "slots");
-                    var quarantined = 0;
-                    foreach (var outcome in slots is JsonArray items ? items.ToArray() : slots == null ? Array.Empty<JsonNode>() : new[] { slots })
-                    {
-                        var name = Text(Field(outcome, "outcome"));
-                        if (string.Equals(name, "quarantined", StringComparison.Ordinal)) quarantined++;
-                        host.Out.WriteLine("  " + Text(Field(outcome, "slotId")) + " " + name);
-                    }
-                    answered.Add(new KeyValuePair<string, int>(runnerId, quarantined));
-                }
-                catch (Exception e)
-                {
-                    failed = true;
-                    host.Out.WriteLine("runner=" + runnerId + " failed: " + e.Message);
-                }
+                host.Out.WriteLine("runner=" + options.Runner + " failed: " + e.Message);
+                return 1;
             }
-            if (answered.Count == 0) return failed ? 1 : 0;
 
-            // The post-reset observation: the heartbeat may lag the resets by one interval; the per-slot outcomes above are
+            // The post-reset observation: the heartbeat may lag the reset by one interval; the per-slot outcomes above are
             // authoritative for this call's own quarantines.
-            var pools = PoolsAfterReset(options, headers, http, host);
-            var stop = failed;
-            foreach (var runner in answered)
+            var stop = quarantined > 0;
+            var summary = "runner=" + options.Runner + " quarantined=" + quarantined;
+            if (PoolsAfterReset(options, headers, http, host).TryGetValue(options.Runner, out var pool) && pool is JsonObject)
             {
-                var line = "runner=" + runner.Key + " quarantined=" + runner.Value;
-                if (runner.Value > 0) stop = true;
-                if (pools.TryGetValue(runner.Key, out var pool) && pool is JsonObject)
+                summary += " open=" + Text(Field(pool, "openQuarantines")) + "/" + Text(Field(pool, "maxQuarantinedDirectories"));
+                if (Field(pool, "degraded") is JsonValue degraded && degraded.GetValueKind() == JsonValueKind.True)
                 {
-                    line += " open=" + Text(Field(pool, "openQuarantines")) + "/" + Text(Field(pool, "maxQuarantinedDirectories"));
-                    if (Field(pool, "degraded") is JsonValue degraded && degraded.GetValueKind() == JsonValueKind.True)
-                    {
-                        line += " degraded";
-                        stop = true;
-                    }
+                    summary += " degraded";
+                    stop = true;
                 }
-                else line += " open=unknown";
-                host.Out.WriteLine(line);
             }
+            else summary += " open=unknown";
+            host.Out.WriteLine(summary);
             return stop ? 1 : 0;
         }
 

@@ -244,7 +244,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             }
 
             // D-10: a qualification lock keeps this lease warm and leaves the cold request pending.
-            var pendingColdReset = ActiveColdReset(slot);
+            var pendingColdReset = slot.ColdResetPending;
             var coldRequested = request.Cold || pendingColdReset is not null;
             var cold = coldRequested && !_fence.Held();
             var reset = await ResetForLeaseAsync(slot, request, cold, ct);
@@ -279,7 +279,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 }
                 else if (coldRequested)
                 {
-                    record.ColdResetPending = ActiveColdReset(record) ?? new WorkspaceSlotColdResetRecord
+                    record.ColdResetPending ??= new WorkspaceSlotColdResetRecord
                     {
                         RequestId = "lease:" + request.PreparationId.ToString("D"),
                         Requester = "dispatch",
@@ -775,7 +775,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
         // Inventory exactly the output a reset could remove. No cleanup before
         // authority, even for a pending cold reset that would include native output.
-        if (await CheckOrCleanLinuxAsync(slot.Path, new(ActiveColdReset(slot) != null), ct, null, inspectOnly: true) is { } error)
+        if (await CheckOrCleanLinuxAsync(slot.Path, new(slot.ColdResetPending != null), ct, null, inspectOnly: true) is { } error)
             throw Refuse(WorkspaceSlotNestedRepositories.Reason(error) ?? "dirty_or_status_unknown");
         return published;
     }
@@ -900,7 +900,6 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     {
         BeginTransition(record, WorkspaceSlotStates.Releasing);
         record.Creation = null;
-        record.ColdResetPending = ActiveColdReset(record);
         return Clone(record);
     }
 
@@ -2578,6 +2577,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     public async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetAsync(
         PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct)
     {
+        // An older server can still ask for every slot. Refuse it before anything is recorded.
+        if (request.All || request.Slots is not { Count: > 0 } targets || targets.Any(string.IsNullOrWhiteSpace))
+            throw Refuse(WorkspaceSlotCodes.ColdResetNeedsSlots + ": a cold reset names its slots; all slots at once is not possible.");
         var outcomes = new List<PhoneHomeWorkspaceSlotColdResetOutcome>();
         var run = new List<WorkspaceSlotRecord>();
         // D-10: a held or unreadable qualification lock records pending and does not consume the request.
@@ -2591,9 +2593,6 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         };
         await MutateAsync(state =>
         {
-            var targets = request.All
-                ? state.Slots.Where(slot => WorkspaceSlotStates.IsActive(slot.State)).Select(slot => slot.Id).ToList()
-                : (request.Slots ?? []).ToList();
             if (state.ColdResetRequests.Contains(record.RequestId))
             {
                 outcomes.AddRange(targets.Select(id => new PhoneHomeWorkspaceSlotColdResetOutcome(id, "duplicate")));
@@ -2609,7 +2608,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                         outcomes.Add(new(id, "unknown"));
                     else
                     {
-                        held.ColdResetPending = ActiveColdReset(held) ?? record;
+                        held.ColdResetPending ??= record;
                         outcomes.Add(new(id, "pending"));
                     }
                 }
@@ -2634,7 +2633,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 else
                 {
                     // Never while leased: it runs inside that slot's release, before the slot is Free.
-                    slot.ColdResetPending = ActiveColdReset(slot) ?? record;
+                    slot.ColdResetPending ??= record;
                     outcomes.Add(new(id, "pending"));
                 }
             }
@@ -2801,13 +2800,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // ---------------------------------------------------------------- maintenance and recovery
 
-    /// <summary>Pool maintenance on slot operations: schedule marks, deferred releases, quarantine rechecks, idle retirement.</summary>
+    /// <summary>Pool maintenance on slot operations: deferred releases, quarantine rechecks, idle retirement.</summary>
     public async Task MaintainAsync(CancellationToken ct)
     {
         if (_ledger.IsDirect)
             foreach (var slot in _ledger.Read().Slots.Where(IsDirectResetInProgress))
                 await FinishDirectColdResetAsync(slot, ct);
-        await MarkScheduleAsync();
         var now = _clock.GetUtcNow();
         foreach (var slot in _ledger.Read().Slots.Where(slot => slot.State == WorkspaceSlotStates.Leased
                      && slot.ReleaseRequested && slot.NextLingerAt <= now).ToList())
@@ -2895,58 +2893,6 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         finally
         {
             if (!started) await RestoreFreeAsync(trimmed: false);
-        }
-    }
-
-    private WorkspaceSlotColdResetRecord? ActiveColdReset(WorkspaceSlotRecord slot) =>
-        slot.ColdResetPending is { } pending
-        && (Settings.ScheduledExecute || !pending.RequestId.StartsWith("schedule:", StringComparison.Ordinal))
-            ? pending : null;
-
-    private Task MarkScheduleAsync() => MutateAsync(state =>
-    {
-        // D-10: record the scheduled mark while a qualification lock is held. The wipe itself waits
-        // in the lease and release, which leave ColdResetPending set until the lock is gone.
-        if (LatestBoundary(_clock.GetUtcNow()) is not { } boundary)
-            return;
-        if (state.LastScheduledBoundary is null)
-        {
-            state.LastScheduledBoundary = boundary;
-            return;
-        }
-
-        if (boundary <= state.LastScheduledBoundary)
-            return;
-        var record = new WorkspaceSlotColdResetRecord
-        {
-            RequestId = "schedule:" + boundary.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-            Requester = "schedule",
-            Reason = Settings.ColdResetSchedule + " cold reset",
-            At = _clock.GetUtcNow(),
-        };
-        if (Settings.ScheduledExecute)
-        {
-            foreach (var slot in state.Slots.Where(slot => WorkspaceSlotStates.IsActive(slot.State)))
-                slot.ColdResetPending ??= record;
-            state.ScheduledMarks++;
-        }
-        state.LastScheduledBoundary = boundary;
-    });
-
-    private DateTimeOffset? LatestBoundary(DateTimeOffset now)
-    {
-        var hour = Math.Clamp(Settings.ColdResetHourUtc, 0, 23);
-        var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).AddHours(hour);
-        switch (Settings.ColdResetSchedule)
-        {
-            case "Daily":
-                return today <= now ? today : today.AddDays(-1);
-            case "Weekly":
-                var back = ((int)now.UtcDateTime.DayOfWeek - (int)Settings.ColdResetDayOfWeek + 7) % 7;
-                var candidate = today.AddDays(-back);
-                return candidate <= now ? candidate : candidate.AddDays(-7);
-            default:
-                return null;
         }
     }
 

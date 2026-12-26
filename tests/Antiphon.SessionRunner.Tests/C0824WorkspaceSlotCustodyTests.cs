@@ -121,11 +121,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
     {
         using var scratch = Create();
         var fence = Path.Combine(scratch.Root, "native-run.lock");
-        var settings = Settings(options =>
-        {
-            options.RcFencePath = fence;
-            options.ColdResetSchedule = "Off";
-        });
+        var settings = Settings(options => options.RcFencePath = fence);
         var service = scratch.Service();
         using var pool = scratch.Pool(settings, service: service);
         var store = Guid.NewGuid();
@@ -559,7 +555,6 @@ public sealed class C0824WorkspaceSlotCustodyTests
                 ["DirectWorkspaceSlots:Root"] = root ?? scratch.Work,
                 ["PhoneHome:Enabled"] = phoneHome.ToString(),
                 ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
-                ["DirectWorkspaceSlots:Pool:ColdResetSchedule"] = "Off",
             });
             builder.Services.AddSingleton<IWorkspaceSlotProcessProbe>(scratch.Processes);
             builder.AddDirectWorkspaceSlots();
@@ -1332,7 +1327,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         var service = scratch.Service();
         var store = Guid.NewGuid();
         service.BindRecipient("desktop", store);
-        using var pool = scratch.Pool(Settings(options => options.ColdResetSchedule = "Off"), service: service);
+        using var pool = scratch.Pool(service: service);
         pool.OpenDirect(() => store);
         var executor = new RunnerWorkspaceSlotExecutor(() => service, "desktop", () => store, scratch.Clock);
         PhoneHomeWorkspaceMirrorRequest Mirror(string branch, string sha, Guid task) => new(branch, sha,

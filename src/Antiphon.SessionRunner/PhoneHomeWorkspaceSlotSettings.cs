@@ -24,19 +24,14 @@ public sealed class PhoneHomeWorkspaceSlotSettings
     public int MaxQuarantinedDirectories { get; set; } = 100;
     public int MaxRehomesPerSlotPerDay { get; set; } = 3;
 
-    /// <summary>Allows scheduled cold resets and automatic idle-slot retirement.</summary>
+    /// <summary>Allows automatic idle-slot retirement.</summary>
     public bool ScheduledExecute { get; set; }
 
     /// <summary>Allows automatic removal of quarantined directories after custody and publication checks.</summary>
     public bool AutoReleaseVerifiedQuarantines { get; set; } = true;
 
-    /// <summary>Off, Daily or Weekly (D-16).</summary>
-    public string ColdResetSchedule { get; set; } = "Weekly";
-    public DayOfWeek ColdResetDayOfWeek { get; set; } = DayOfWeek.Sunday;
-    public int ColdResetHourUtc { get; set; } = 2;
-
     /// <summary>
-    /// CARD-0824 S3 D-10. Empty means no fence. When set, cold and scheduled wipes wait while this
+    /// CARD-0824 S3 D-10. Empty means no fence. When set, cold wipes wait while this
     /// path exists or cannot be read. Warm lease and release continue. The desktop environment sets
     /// the qualification lock in S4; the repository default stays empty.
     /// </summary>

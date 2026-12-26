@@ -142,8 +142,6 @@ public sealed class WorkspaceSlotLedgerState
     public Dictionary<Guid, int>? HighestAdmittedAttempt { get; set; }
     public List<QuarantinedDirectoryRecord> QuarantinedDirectories { get; set; } = [];
     public List<WorkspaceSlotAttention> Attention { get; set; } = [];
-    public DateTimeOffset? LastScheduledBoundary { get; set; }
-    public int ScheduledMarks { get; set; }
     public List<string> ColdResetRequests { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<Guid, DirectColdResetReceipt>? DirectColdResetReceipts { get; set; }
@@ -286,8 +284,14 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
     private WorkspaceSlotLedgerState Load()
     {
         var text = File.ReadAllText(LedgerPath);
-        return JsonSerializer.Deserialize<WorkspaceSlotLedgerState>(text, Json)
-               ?? throw new InvalidDataException("Workspace slot ledger is unreadable.");
+        var state = JsonSerializer.Deserialize<WorkspaceSlotLedgerState>(text, Json)
+                    ?? throw new InvalidDataException("Workspace slot ledger is unreadable.");
+        // Older runners marked every slot for a weekly cold reset. Only a named slot is reset now, so a mark that is
+        // still in the ledger is dropped here, before any reader can act on it. The next write removes it.
+        foreach (var slot in state.Slots ?? [])
+            if (slot?.ColdResetPending?.RequestId?.StartsWith("schedule:", StringComparison.Ordinal) == true)
+                slot.ColdResetPending = null;
+        return state;
     }
 
     public void Write(WorkspaceSlotLedgerState state)

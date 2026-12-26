@@ -199,7 +199,6 @@ public sealed class SlotResetHolderScanTests
             Pool = Scratch.Pool(Settings(settings =>
             {
                 settings.PoolDiskBudgetGiB = 200;
-                settings.ColdResetSchedule = "Off";
             }), service: _service, processes: Probe);
         }
 
