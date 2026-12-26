@@ -43,8 +43,10 @@ public sealed class DatabaseReleaseMigrationTests
             INSERT INTO "DatabaseReleaseStamps" ("Id", "Release") VALUES (TRUE, 'v1.20261225.0')
             """, ct);
 
-        var error = await Should.ThrowAsync<PostgresException>(() => db.Database.MigrateAsync(predecessor, ct));
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => db.Database.MigrateAsync(predecessor, ct));
+        var error = failure.InnerException.ShouldBeOfType<PostgresException>();
         error.SqlState.ShouldBe("55000");
+        error.MessageText.ShouldContain("preserve the database release stamp");
         (await db.Database.GetAppliedMigrationsAsync(ct)).Last().ShouldBe(Target);
         (await db.Database.SqlQueryRaw<string>("""
             SELECT "Release" AS "Value" FROM "DatabaseReleaseStamps"
