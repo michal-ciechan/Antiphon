@@ -30,9 +30,38 @@ public sealed class DetachedLauncher
         psi.ArgumentList.Add(request.FileName);
         foreach (var argument in request.Arguments)
             psi.ArgumentList.Add(argument);
-        var process = Process.Start(psi) ?? throw new InvalidOperationException("setsid did not start");
-        return process.Id;
+        using var process = Process.Start(psi) ?? throw new InvalidOperationException("setsid did not start");
+        // Process.Start confirms exec of the utility, before it necessarily calls setsid(2).
+        // Until the child leads its own session, a signal to the starter group can kill it.
+        var pid = process.Id;
+        var started = Stopwatch.StartNew();
+        while (getsid(pid) != pid)
+        {
+            if (started.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                if (process.WaitForExit(1))
+                    throw new IOException($"setsid pid={pid} exit={process.ExitCode} before detachment was confirmed");
+                continue;
+            }
+
+            // Do not let a stalled launch start work later after reporting failure.
+            try
+            {
+                process.Kill();
+                if (!process.WaitForExit(TimeSpan.FromSeconds(10)))
+                    throw new IOException($"setsid pid={pid} timed out and did not exit after kill");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            {
+                throw new IOException($"setsid pid={pid} timed out and could not be stopped", ex);
+            }
+            throw new IOException($"setsid pid={pid} timed out before detachment was confirmed");
+        }
+        return pid;
     }
+
+    [DllImport("libc")]
+    private static extern int getsid(int pid);
 
     private static int StartWindows(LaunchRequest request)
     {
