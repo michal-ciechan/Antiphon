@@ -633,13 +633,37 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
 
     private async Task ReceiveLoopCoreAsync(CancellationToken ct, ILogger? logger)
     {
+        // A stale Result can be drained from its header without ever reaching the decoded frame check.
+        var warnedWrongEpoch = false;
+        bool WrongEpoch(long received, PhoneHomeFrameKind kind)
+        {
+            if (received == Epoch)
+                return false;
+            if (!warnedWrongEpoch)
+            {
+                warnedWrongEpoch = true;
+                logger?.LogWarning(
+                    "Phone-home {RunnerId} dropped runner-to-server frame with wrong epoch expected={ExpectedEpoch} received={ReceivedEpoch} kind={Kind}",
+                    RunnerId, Epoch, received, kind);
+            }
+            return true;
+        }
+
+        PhoneHomeResultDisposition ClassifyResult(long epoch, Guid requestId)
+        {
+            // Cancellation can still win after admission. Only final delivery removes a live waiter here.
+            if (WrongEpoch(epoch, PhoneHomeFrameKind.Result) || !_waiters.TryGetValue(requestId, out var waiter))
+                return PhoneHomeResultDisposition.Drain;
+            return waiter.ReceiptTranscript ? PhoneHomeResultDisposition.Receipt : PhoneHomeResultDisposition.Decode;
+        }
+
         Func<long, Guid, PhoneHomeResultDisposition> classifyResult = ClassifyResult;
         while (!ct.IsCancellationRequested && _socket.State == WebSocketState.Open)
         {
             var frame = await PhoneHomeFraming.ReadFrameAsync(_socket, _limits.MaxMessageUtf8Bytes, classifyResult, ct);
             if (frame is null)
                 break;
-            if (frame.Epoch != Epoch)
+            if (WrongEpoch(frame.Epoch, frame.Kind))
                 continue;
             if (frame.Kind == PhoneHomeFrameKind.Heartbeat)
             {
@@ -1012,14 +1036,6 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     private PhoneHomeTransportException ClosedInFlight(PhoneHomeOperation operation, string reason) =>
         new(PhoneHomeProblemTypes.ConnectionClosedInFlight,
             $"Phone-home connection to {RunnerId} (epoch {Epoch}) closed while {operation} was in flight: {reason}");
-
-    private PhoneHomeResultDisposition ClassifyResult(long epoch, Guid requestId)
-    {
-        // Cancellation can still win after admission. Only final delivery removes a live waiter here.
-        if (epoch != Epoch || !_waiters.TryGetValue(requestId, out var waiter))
-            return PhoneHomeResultDisposition.Drain;
-        return waiter.ReceiptTranscript ? PhoneHomeResultDisposition.Receipt : PhoneHomeResultDisposition.Decode;
-    }
 
     private sealed record Waiter(PhoneHomeOperation Operation,
         TaskCompletionSource<PhoneHomeFrame> Reply, bool ReceiptTranscript);

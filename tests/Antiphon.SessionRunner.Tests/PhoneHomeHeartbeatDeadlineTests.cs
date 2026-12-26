@@ -24,6 +24,37 @@ public class PhoneHomeHeartbeatDeadlineTests
     private static readonly DateTimeOffset Start = new(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
 
     [Test]
+    public async Task wrong_epoch_warns_once_per_socket_even_when_a_restart_reuses_the_epoch()
+    {
+        var clock = new FakeTimeProvider(Start);
+        var logs = new List<string>();
+        using var service = Harness(clock, logs).Service;
+        foreach (var kind in new[] { PhoneHomeFrameKind.HeartbeatAck, PhoneHomeFrameKind.Request })
+        {
+            using var socket = new PhoneHomeTestWebSocket();
+            var id = Guid.NewGuid();
+            socket.Enqueue(new PhoneHomeFrame(kind, 8, id, Payload: JsonSerializer.SerializeToElement("private-body")));
+            socket.Enqueue(new PhoneHomeFrame(PhoneHomeFrameKind.EventWindow, 0, id));
+            socket.Enqueue(new PhoneHomeFrame(PhoneHomeFrameKind.HeartbeatAck, 1, Guid.NewGuid()));
+            socket.CompleteIncoming();
+            clock.Advance(TimeSpan.FromSeconds(15));
+
+            await service.ReceiveLoopAsync(new PhoneHomeConnectionWriter(socket, 4096), 1, CancellationToken.None);
+
+            service.HeartbeatCreditUtc.ShouldBe(clock.GetUtcNow());
+            socket.Sent.ShouldBeEmpty();
+            var warning = logs.ShouldHaveSingleItem();
+            warning.ShouldContain("[Warning]");
+            warning.ShouldContain("expected=1");
+            warning.ShouldContain("received=8");
+            warning.ShouldContain($"kind={kind}");
+            warning.ShouldNotContain("private-body");
+            warning.ShouldNotContain(id.ToString());
+            logs.Clear();
+        }
+    }
+
+    [Test]
     public async Task silent_socket_ends_when_the_clock_passes_the_deadline()
     {
         var clock = new FakeTimeProvider(Start);

@@ -22104,13 +22104,13 @@
       "reason": "cap",
       "owed": 123,
       "first": [
+        "PhoneHomeLateReplyTests",
+        "PhoneHomeServerHeartbeatDeadlineTests",
         "C1677RetentionDispatchTests",
         "DefaultRunnerPinTests",
         "PhoneHomeDirectoryTests",
         "ClaudeCredentialProbeDispatcherTests",
         "CodexPhoneHomeCreateTests",
-        "PhoneHomeHeartbeatDeadlineTests",
-        "PhoneHomeServerHeartbeatDeadlineTests",
         "TerminalSeatReleaseTests"
       ],
       "owedClasses": [
@@ -22182,8 +22182,8 @@
         "PhoneHomeDirectoryTests",
         "PhoneHomeEpochAgreementTests",
         "PhoneHomeEventPumpTests",
-        "PhoneHomeHeartbeatDeadlineTests",
         "PhoneHomeImmediateSendTests",
+        "PhoneHomeLateReplyTests",
         "PhoneHomeMirrorJoinTests",
         "PhoneHomePendingInventoryTests",
         "PhoneHomePendingPlacementCleanupTests",
@@ -57909,7 +57909,7 @@
         "PhoneHomeCommandDispatcherTests",
         "PhoneHomeConnectionServiceTests",
         "PhoneHomeConnectionTests",
-        "PhoneHomeLateReplyTests",
+        "PhoneHomeHeartbeatDeadlineTests",
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskDispatchProjectionTests",
@@ -59011,6 +59011,7 @@
         "Card1619RunnerExitTests",
         "HerdrRunnerObservationTests",
         "PhoneHomeConnectionServiceTests",
+        "PhoneHomeHeartbeatDeadlineTests",
         "RunnerCodexCliEvidenceTests"
       ]
     },
