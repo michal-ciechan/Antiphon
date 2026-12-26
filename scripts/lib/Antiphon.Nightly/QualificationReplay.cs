@@ -33,7 +33,7 @@ public static class QualificationReplay
             if (doc is not JsonObject || doc["mode"]?.ToString() is not ("release-uncapped" or "restart")
                 || doc["ok"]?.GetValue<bool>() != true || doc["classes"] is not JsonArray)
                 throw new NightlyRefusal(RcImpactSelection.SelectionInvalid);
-            var supplied = RcImpactSelection.Plan(selector);
+            var supplied = RcImpactSelection.FromDocument(doc.AsObject());
             var restart = doc["mode"].ToString() == "restart";
             if (restart != (supplied.Restart != null)) throw new NightlyRefusal(RcImpactSelection.SelectionInvalid);
             var old = restart ? doc["oldSha"]?.ToString() : baseline;
@@ -42,43 +42,23 @@ public static class QualificationReplay
                 git(repo, ["merge-base", "--is-ancestor", old, sha]).ExitCode != 0) throw new NightlyRefusal("impact-ancestry");
             var inputs = seams?.SelectorInputs?.Invoke(sha) ?? RcImpactCredit.PinnedInputs(repo, sha, true);
             var policy = ReleaseAuthority.PolicyFromBytes((seams?.PolicyBlob?.Invoke(sha) ?? ReleaseAuthority.ReadPinnedBlob(repo, sha)).Bytes);
-            var expected = QualificationRestart.Impacted(repo, old, sha, inputs, seams?.Git);
-            var range = RcImpactSelection.Plan(new TextSelector(expected));
+            var range = RcImpactCredit.ReplayRange(doc, repo, old, sha, inputs, seams?.Git, reasons);
             if (!range.DeclaredOwners) reasons.Add("impact-index-missing-test-projects");
-            if (!restart)
-            {
-                if (!JsonNode.DeepEquals(doc, JsonNode.Parse(expected))) reasons.Add("impact-range-replay");
-            }
-            else
+            if (restart)
             {
                 if (doc["newSha"]?.ToString() != sha) reasons.Add("impact-seed-identity");
                 RcImpactCredit.ReplayRestart(repo, release, line, path, seed, digest, range, old, sha,
                     doc["sourceRunId"]?.ToString(), seams, reasons);
             }
-            // Project each class as its own group. Compiled discovery replaces this projection before the first test.
-            var required = policy.RequiredSuites.Select(s => RcImpactSelection.ProjectDirectory(policy.Object.Suites[s].Project))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var project in RcImpactSelectedClass.WithoutSuite(policy.Object, range).Select(e => e.Project).Distinct())
             {
                 try { RcImpactSelectedClass.OutsideReason(policy.Object, project); }
                 catch (NightlyRefusal e) { reasons.Add(e.Message + ": " + project); }
-            }
-            foreach (var project in range.Entries.Where(e => required.Contains(e.Project)).GroupBy(e => e.Project))
-            {
-                var chunks = project.Select(e => (object)new PlainObject(("id", e.Class), ("classes", new[] { e.Class }))).ToArray();
-                var chosen = RcImpactSelection.SelectChunks(supplied, project.Key, chunks, []).ToHashSet();
-                foreach (var group in chunks.Where(c => !chosen.Contains(c)))
-                    reasons.Add(RcImpactSelectedClass.OwnerUndispatched + ": " + project.Key + "/" + PsValue.Str(PsValue.Prop(group, "id")));
             }
         }
         catch (Exception e) when (e is not OutOfMemoryException) { reasons.Add(e.Message); }
         output.WriteLine(reasons.Count == 0 ? "ACCEPTED" : "REFUSED");
         foreach (var reason in reasons) output.WriteLine(reason);
         return reasons.Count == 0 ? 0 : 1;
-    }
-
-    private sealed class TextSelector(string text) : IRcImpactSelector
-    {
-        public string Read() => text;
     }
 }

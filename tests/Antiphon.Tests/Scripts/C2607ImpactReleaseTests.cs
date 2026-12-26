@@ -537,6 +537,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         selected.Select(e => e!["class"] + "/" + e["project"]).ShouldBe(
             ["KTests/tests/Antiphon.Tests", "LiveStartupIntegrationTests/tests/Antiphon.Observability.Tests"]);
         var damaged = Doc(w.Selection);
+        damaged["ownership"]!.ToString().ShouldBe("declarations-v1");
         foreach (var row in damaged["classes"]!.AsArray()) row!["project"] = "tests/Antiphon.E2E";
         Write(w.Selection, damaged);
         var rejected = w.Replay();

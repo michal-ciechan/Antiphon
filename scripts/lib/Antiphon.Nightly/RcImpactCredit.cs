@@ -355,13 +355,11 @@ internal sealed class RcImpactCredit
         Require(ReleaseGateCredit.FullSha(old) && old != r.Sha && _remote.Git(_checkout, "merge-base", "--is-ancestor", old, r.Sha).ExitCode == 0,
             "impact-ancestry");
         Require(legacy || S(r.Selection, "kind") == S(doc, "mode") && S(r.Selection, "impactDigest") == NightlyPaths.FileSha256(path), "impact-plan-digest");
-        var uncapped = QualificationRestart.Impacted(_checkout, old, r.Sha, r.Inputs, _io?.Git);
-        var plan = r.Range = RcImpactSelection.Plan(new TextSelector(uncapped));
+        r.Range = ReplayRange(doc, _checkout, old, r.Sha, r.Inputs, _io?.Git);
         if (!restart)
         {
-            Require(!legacy && S(doc, "mode") == "release-uncapped" && JsonNode.DeepEquals(doc, JsonNode.Parse(uncapped))
-                && r.Selection["seedDigest"] == null && r.Selection["carryDigest"] == null, "impact-range-replay");
-            r.Plan = plan;
+            Require(!legacy && r.Selection["seedDigest"] == null && r.Selection["carryDigest"] == null, "impact-range-replay");
+            r.Plan = r.Range;
             return;
         }
 
@@ -387,13 +385,29 @@ internal sealed class RcImpactCredit
         else Require(S(r.Selection, "sourceRunId") == source && S(r.Selection, "oldSha") == old && S(r.Selection, "sourceCandidateId") == candidate
             && S(r.Selection, "seedDigest") == r.SeedDigest && S(r.Selection, "carryDigest") == NightlyPaths.FileSha256(r.Carry), "impact-seed-binding");
 
-        var rendered = Restart(r, old, source, seedPath);
-        Require(File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection)), "impact-plan-replay");
-        Require(File.ReadAllBytes(r.Carry).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)), "impact-carry-replay");
-        r.Plan = RcImpactSelection.Plan(new RcImpactSelectionFile(path));
+        Restart(r, old, source, seedPath, path);
+        r.Plan = RcImpactSelection.FromDocument(doc.AsObject());
     }
 
-    private (string Selection, string Carry) Restart(Run r, string old, string source, string seedPath)
+    internal static RcImpactPlan ReplayRange(JsonNode doc, string checkout, string old, string sha,
+        IReadOnlyDictionary<string, string> inputs, NightlyGit git, List<string> reasons = null)
+    {
+        var expected = JsonNode.Parse(QualificationRestart.Impacted(checkout, old, sha, inputs, git));
+        var range = RcImpactSelection.FromDocument(expected.AsObject());
+        Require(JsonNode.DeepEquals(doc["ownership"], expected["ownership"]),
+            $"impact-ownership-version: expected {expected["ownership"]}, got {doc["ownership"]}");
+        if (S(doc, "mode") != "restart" && !JsonNode.DeepEquals(doc, expected))
+        {
+            if (reasons == null) throw new NightlyRefusal("impact-range-replay");
+            reasons.Add("impact-range-replay");
+            var supplied = Rows(doc, "classes").Select(e => (S(e, "project"), S(e, "class")));
+            foreach (var (project, name) in range.Entries.Select(e => (e.Project, e.Class)).Except(supplied))
+                reasons.Add("impact-missing-booking: " + project + "/" + name);
+        }
+        return range;
+    }
+
+    private void Restart(Run r, string old, string source, string seedPath, string path, List<string> reasons = null)
     {
         var seed = r.Seed = StoppedSeedFiles.Read(seedPath, r.SeedDigest);
         Require(Value(seed, "sourceSha") == old && Value(seed, "sourceRunId") == source &&
@@ -401,7 +415,17 @@ internal sealed class RcImpactCredit
         var prior = r.Prior = Load(old, source, false);
         // The planner read each group's cases from the stopped run's planned manifests, the same ones Plan(prior) verified.
         var cases = prior.Groups.ToDictionary(g => g.Key.Suite + "/" + g.Key.Chunk, g => RcImpactSelection.CaseDigest(g.Value.Uids), StringComparer.Ordinal);
-        return QualificationRestart.Replay(seed, r.Range, prior.Carry, old, r.Sha, cases);
+        var rendered = QualificationRestart.Replay(seed, r.Range, prior.Carry, old, r.Sha, cases);
+        Check(File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection)), "impact-plan-replay");
+        Check(File.ReadAllBytes(r.Carry).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)), "impact-carry-replay");
+        var payload = StoppedSeedFiles.ReplayPayload(prior.Log, prior.Timing, prior.Id, prior.Candidate, prior.Sha);
+        Check(S(JsonNode.Parse(File.ReadAllBytes(seedPath)), "payload") == payload, "impact-source-evidence");
+
+        void Check(bool ok, string reason)
+        {
+            if (reasons == null) Require(ok, reason);
+            else if (!ok) reasons.Add(reason);
+        }
     }
 
     internal static void ReplayRestart(string checkout, string release, string line, string path, string seed, string digest,
@@ -412,19 +436,9 @@ internal sealed class RcImpactCredit
             new ReleaseGateRemote(io?.Git, null, null), io, DateTime.UtcNow) { _line = Line(line) };
         var dir = Path.GetDirectoryName(Path.GetFullPath(path));
         seed ??= Path.Combine(dir, QualificationRestart.SeedFile);
-        var run = new Run { Sha = sha, Range = range, SeedDigest = digest ?? NightlyPaths.FileSha256(seed) };
-        var rendered = proof.Restart(run, old, source, seed);
-        if (!File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection))) reasons.Add("impact-plan-replay");
-        if (!File.ReadAllBytes(Path.Combine(dir, QualificationRestart.CarryFile)).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)))
-            reasons.Add("impact-carry-replay");
-        var prior = run.Prior;
-        if (S(JsonNode.Parse(File.ReadAllBytes(seed)), "payload") != StoppedSeedFiles.ReplayPayload(prior.Log, prior.Timing, prior.Id, prior.Candidate, prior.Sha))
-            reasons.Add("impact-source-evidence");
-    }
-
-    private sealed class TextSelector(string text) : IRcImpactSelector
-    {
-        public string Read() => text;
+        var run = new Run { Sha = sha, Range = range, SeedDigest = digest ?? NightlyPaths.FileSha256(seed),
+            Carry = Path.Combine(dir, QualificationRestart.CarryFile) };
+        proof.Restart(run, old, source, seed, path, reasons);
     }
 
     private void Plan(Run r)
@@ -661,9 +675,6 @@ internal sealed class RcImpactCredit
                 Require(carry.TryGetValue(origin, out var skip) && S(skip, "passedSha") == passSha, "impact-carry-identity");
                 r.Carried.Add(pair.Key, passSha);
             }
-            var prior = r.Prior;
-            var payload = StoppedSeedFiles.ReplayPayload(prior.Log, prior.Timing, prior.Id, prior.Candidate, prior.Sha);
-            Require(S(JsonNode.Parse(File.ReadAllBytes(PathIn(r.Dir, QualificationRestart.SeedFile))), "payload") == payload, "impact-source-evidence");
         }
     }
 

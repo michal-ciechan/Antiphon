@@ -96,6 +96,8 @@ namespace Antiphon.Nightly
 
     public static class RcImpactSelection
     {
+        internal const string Ownership = "declarations-v1";
+
         /// <summary>The selection mode (--selection-mode Impact, -SelectionMode Impact).</summary>
         public const string Mode = "Impact";
 
@@ -133,7 +135,14 @@ namespace Antiphon.Nightly
             JsonObject document;
             try { document = JsonNode.Parse(selector.Read() ?? "") as JsonObject; }
             catch (System.Text.Json.JsonException) { document = null; }
+            return FromDocument(document, limit);
+        }
+
+        internal static RcImpactPlan FromDocument(JsonObject document, int limit = FilterLimit)
+        {
             if (document == null || (document["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var fine) && !fine)) throw new NightlyRefusal(SelectionInvalid);
+            if (document.ContainsKey("ownership") && Text(document["ownership"]) != Ownership)
+                throw new NightlyRefusal($"impact-ownership-version: expected {Ownership}, got {document["ownership"]}");
             var reasons = (document["incompleteReasons"] as JsonArray ?? new JsonArray()).Select(Text).Where(r => r.Length > 0).ToList();
             var whole = (document["complete"] is JsonValue complete && complete.TryGetValue<bool>(out var done) && !done)
                 || string.Equals(Text(document["fallback"]), "Full", StringComparison.OrdinalIgnoreCase);
@@ -150,7 +159,7 @@ namespace Antiphon.Nightly
                 .Where(entry => entry.Class.Length > 0).ToArray();
             return new RcImpactPlan
             {
-                DeclaredOwners = Text(document["ownership"]) == "declarations",
+                DeclaredOwners = document.ContainsKey("ownership"),
                 Restart = document["restart"] is JsonObject restart
                     ? new RcRestartSet { Run = RestartRows(restart["run"]), Skip = RestartRows(restart["skip"]) }
                     : document["restart"] == null ? null : throw new NightlyRefusal(SelectionInvalid),

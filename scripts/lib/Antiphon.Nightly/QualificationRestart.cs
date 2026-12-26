@@ -222,7 +222,7 @@ namespace Antiphon.Nightly
             // Bind current obligations as well as old case identities. A regrouped class must run even if its UIDs match a skip.
             if (impact.DeclaredOwners)
             {
-                selection["ownership"] = "declarations";
+                selection["ownership"] = RcImpactSelection.Ownership;
                 selection["classes"] = new JsonArray(impact.Entries.Select(e => (JsonNode)new JsonObject
                     { ["class"] = e.Class, ["project"] = e.Project }).ToArray());
             }
