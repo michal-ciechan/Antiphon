@@ -1272,6 +1272,102 @@ public sealed class VolumeRetirementContentTests
         _ = bare;
     }
 
+    // Use the assembled offline scanner directly. Only the two mount paths are
+    // mapped to the fixture. No host proof is supplied for a local repository.
+    [Test]
+    [Arguments("tmp-dirty")]
+    [Arguments("missing-pointer")]
+    [Arguments("clean-linked")]
+    [Arguments("bare")]
+    [Arguments("redirect")]
+    [Arguments("stray")]
+    [Arguments("hidden-bare")]
+    [Arguments("nested")]
+    [Arguments("sequencer")]
+    [Arguments("missing-parent")]
+    [Arguments("amended")]
+    [Arguments("tag")]
+    [Arguments("blob-tag")]
+    [Arguments("mailmap")]
+    [Arguments("pseudoref")]
+    [Arguments("origin")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Test_output_preserves_local_work_and_routes_origins(string shape)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        const string relative = ".antiphon/test-output/card-2759/repo";
+        const string origin = "https://fixture.invalid/card-2759/real.git";
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, relative, "");
+        var tmp = VolumeRetirementFixture.TmpMount(host);
+        var q = VolumeRetirementFixture.Quote;
+        var setup = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            tmp={{q(tmp)}}
+            mkdir -p "$tmp"
+            git init -q -b main {{q(fixture.Repo)}}
+            cd {{q(fixture.Repo)}}
+            git config user.name Fixture
+            git config user.email fixture@example.invalid
+            other() { git -c user.name=Someone -c user.email=someone@example.invalid "$@"; }
+            echo seed > note
+            git add note
+            case {{q(shape)}} in
+                missing-parent|mailmap) other commit -qm other ;;
+                *) git commit -qm seed ;;
+            esac
+            case {{q(shape)}} in
+                tmp-dirty)
+                    git worktree add -q --detach "$tmp/wt"
+                    echo unpublished > "$tmp/wt/new.txt" ;;
+                missing-pointer)
+                    git worktree add -q --detach {{q(fixture.Work)}}/wt
+                    mv {{q(fixture.Work)}}/wt/.git "$tmp/pointer"
+                    echo unpublished > {{q(fixture.Work)}}/wt/new.txt ;;
+                clean-linked) git worktree add -q --detach "$tmp/wt" ;;
+                bare) git config core.bare true; echo unpublished > new.txt ;;
+                redirect) git config core.worktree "$tmp"; echo unpublished > new.txt ;;
+                stray) echo unpublished > .git/save ;;
+                hidden-bare)
+                    git clone -q --bare . .git/hooks/hidden.git
+                    oid=$(other -C .git/hooks/hidden.git commit-tree HEAD^{tree} -m unpublished)
+                    git -C .git/hooks/hidden.git update-ref HEAD "$oid" ;;
+                nested)
+                    echo nested/ >> .git/info/exclude
+                    mkdir nested
+                    cp -r .git note nested/ ;;
+                sequencer) mkdir .git/sequencer ;;
+                missing-parent)
+                    oid=$(git rev-parse HEAD)
+                    git commit --allow-empty -qm mid
+                    git commit --allow-empty -qm tip
+                    mv ".git/objects/${oid:0:2}/${oid:2}" "$tmp/missing" ;;
+                amended) echo changed >> note; other commit -qam amended --amend ;;
+                tag) other tag -a private -m unpublished ;;
+                blob-tag) other tag -a private -m unpublished HEAD:note ;;
+                mailmap)
+                    echo 'Fixture <fixture@example.invalid> Someone <someone@example.invalid>' > "$tmp/mailmap"
+                    git config mailmap.file "$tmp/mailmap" ;;
+                pseudoref) other commit-tree HEAD^{tree} -m unpublished > .git/ORIG_HEAD ;;
+                origin) git remote add origin {{q(origin)}} ;;
+            esac
+            """);
+        setup.Exit.ShouldBe(0, setup.Output);
+        var run = await fixture.Audit(new(0, "", "", ""), inventory: shape == "origin",
+            beforeInventoryClock: $"runner_tmp={q(tmp)}\nC1008_TMP_MOUNT=\"$runner_tmp\"");
+        if (shape == "origin")
+        {
+            run.Exit.ShouldBe(0, run.Output);
+            run.Output.ShouldContain($"C1008_PRIVATE_ORIGIN repo={relative} origin={origin} ");
+        }
+        else
+        {
+            run.Exit.ShouldBe(2, run.Output);
+            run.Output.ShouldMatch("Recycle(GitAuditUnknown|WorktreeDirty)");
+        }
+        run.Output.ShouldNotContain("disposable-fixture classifier=v1");
+    }
+
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Only_exact_known_seed_fixtures_are_disposable()
@@ -1323,16 +1419,6 @@ public sealed class VolumeRetirementContentTests
         authorText.ShouldContain("reason=inventory");
         authorText.ShouldNotContain("check=ls-remote status=128");
         authorText.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
-        fixture.Removed.ShouldBeEmpty();
-
-        var published = await SeedFixtureRepo(otherPath, "Fixture", "fixture@example.invalid", 1,
-            "https://fixture.invalid/card-2759/not-a-fixture.git");
-        published.Exit.ShouldBe(0, "c1609-c13: remote; " + published.Output);
-        var remoteRun = await VolumeRetirementFixture.Preview(fixture);
-        var remoteText = remoteRun.Output + await VolumeRetirementFixture.AuditText(fixture);
-        remoteRun.Exit.ShouldBe(2, "c1609-c13: a remote under test-output refuses; " + VolumeRetirementFixture.Truncate(remoteText));
-        remoteText.ShouldContain("reason=remote");
-        remoteText.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
         fixture.Removed.ShouldBeEmpty();
 
         var wrongPath = Path.Combine(outer, "cases", "other", "main");
@@ -1570,11 +1656,8 @@ public sealed class VolumeRetirementContentTests
     }
 
     private static async Task<(int Exit, string Output)> SeedFixtureRepo(
-        string path, string authorName, string authorEmail, int commits, string remote = "")
+        string path, string authorName, string authorEmail, int commits)
     {
-        var remoteLine = remote.Length == 0
-            ? ""
-            : "git -C " + VolumeRetirementFixture.Quote(path) + " remote add origin " + VolumeRetirementFixture.Quote(remote) + "\n";
         return await VolumeRetirementFixture.Bash($$"""
             set -euo pipefail
             rm -rf -- {{VolumeRetirementFixture.Quote(path)}}
@@ -1589,7 +1672,6 @@ public sealed class VolumeRetirementContentTests
                 git -C {{VolumeRetirementFixture.Quote(path)}} -c commit.gpgsign=false commit -qm "note $i"
                 i=$((i + 1))
             done
-            {{remoteLine}}
             """);
     }
 
@@ -1619,8 +1701,8 @@ public sealed class VolumeRetirementContentTests
               printf 'author Fixture <fixture@example.invalid> 1000000000 +0000\n'
               printf 'committer Fixture <fixture@example.invalid> 1000000001 +0000\n'
               printf '\nseed\n'
-            } > {{VolumeRetirementFixture.Quote(path)}}/.git/COMMIT_EDITMSG.c1609
-            oid=$(git -C {{VolumeRetirementFixture.Quote(path)}} hash-object --literally -t commit -w --stdin < {{VolumeRetirementFixture.Quote(path)}}/.git/COMMIT_EDITMSG.c1609)
+            } > {{VolumeRetirementFixture.Quote(path)}}/.git/COMMIT_EDITMSG
+            oid=$(git -C {{VolumeRetirementFixture.Quote(path)}} hash-object --literally -t commit -w --stdin < {{VolumeRetirementFixture.Quote(path)}}/.git/COMMIT_EDITMSG)
             rm -rf -- {{VolumeRetirementFixture.Quote(path)}}/.git/logs
             git -C {{VolumeRetirementFixture.Quote(path)}} update-ref refs/heads/main "$oid"
             git -C {{VolumeRetirementFixture.Quote(path)}} symbolic-ref HEAD refs/heads/main

@@ -384,51 +384,6 @@ public sealed class VolumeRetirementWrapperTests
         }
 
         if (!OperatingSystem.IsLinux()) return;
-        var function = Extract(remote, "c1609_note_unresolved") + "\n" + Extract(remote, "c1609_temp_retirement_clearable");
-        var probe = function + "\n" + """
-            root="$(mktemp -d)"
-            trap 'rm -rf "$root"' EXIT
-            umask 077
-            SERVER2_ROOT="$root/server"
-            source "$RETIREMENT"
-            c1609_load_retirement() { :; }
-            c1008_volume() { if [ "$PRESENT" = unknown ]; then return 1; elif [ "$PRESENT" = 1 ]; then printf '{}\n'; else printf 'null\n'; fi; }
-            docker() { [ "$1" = info ] && printf 'fixture-daemon\n'; }
-            C1008_OPERATION=c100800000000000000000000000000000001
-            op="$SERVER2_ROOT/retirement/$C1008_OPERATION"
-            if [ -n "$STATE" ]; then
-                mkdir -p "$op"
-                jq -cnS --arg op "$C1008_OPERATION" '{schema:1,operationId:$op,daemon:"fixture-daemon",nonce:("a"*32),owner:{pid:99999999,startTicks:"0"},active:false,complete:true,readyPublished:true,children:[]}' > "$op/lifecycle.json"
-                jq -cnS --arg op "$C1008_OPERATION" --arg state "$STATE" --argjson effects "$EFFECTS" --argjson intents "$INTENTS" '
-                  ["antiphon-runner-temp_work","antiphon-runner-temp_runner-tmp","antiphon-runner-temp_dind-data","antiphon-runner-temp_runner-state"] as $targets |
-                  {schema:2,policyVersion:1,operationId:$op,project:"antiphon-runner-temp",mode:"scripted",state:$state,consumed:($state!="Ready"),owner:null,
-                   daemon:"fixture-daemon",image:("sha256:"+("a"*64)),inventoryDigest:("b"*64),phaseNonce:("a"*32),readyAt:"2026-10-31T00:00:00Z",retiredAt:"2026-10-30T00:00:00Z",
-                   targets:$targets,fingerprints:($targets|map({key:.,value:null})|from_entries),
-                   intents:($targets[0:$intents]|map({name:.,intent:"remove",result:"removed"})),
-                   effects:($targets[0:$effects]|map({name:.,result:(if $intents>0 then "removed" else "alreadyAbsent" end)}))}' > "$op/receipt.json"
-                if [ "$CLOSED" = 1 ]; then
-                    prior="$(sha256sum "$op/receipt.json" | cut -d' ' -f1)"
-                    phase="$(sha256sum "$op/lifecycle.json" | cut -d' ' -f1)"
-                    jq -cnS --arg prior "$prior" --arg phase "$phase" --slurpfile r "$op/receipt.json" '
-                      $r[0] as $r|{schema:2,state:"Closed",operationId:$r.operationId,priorDigest:$prior,actor:"operator",authority:"fixture",reason:"observed absent",observedAt:"2026-10-31T00:00:00Z",
-                      daemon:$r.daemon,targets:$r.targets,volumesAbsent:$r.targets,lifecycleDigest:$phase,censusDigest:("c"*64),toolingDigest:("d"*64),
-                      reconciliations:($r.targets|map(. as $n|{name:.,result:(if any($r.intents[]?;.name==$n) then "removed-observed" else "unattributed-absence" end)}))}' > "$op/closure.body"
-                    digest="$(sha256sum "$op/closure.body" | cut -d' ' -f1)"
-                    jq -cS --arg digest "$digest" '.+{digest:$digest}' "$op/closure.body" > "$op/closure.json"
-                fi
-            fi
-            c1609_clear_reason=
-            c1609_temp_retirement_clearable
-            printf 'exit=%s reason=%s operation=%s outcome=%s age=%s command=%s\n' "$?" "${c1609_clear_reason:-ok}" "${c1609_clear_operation:-}" "${c1609_clear_outcome:-}" "${c1609_clear_age:-}" "${c1609_clear_command:-}"
-            """;
-        async Task<string> Shell(string present, string state, int effects, int intents, string closed, string expect)
-        {
-            var output = await Bash(probe,
-                ("PRESENT", present), ("STATE", state), ("EFFECTS", effects.ToString()), ("INTENTS", intents.ToString()),
-                ("RETIREMENT", Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh")), ("CLOSED", closed));
-            output.ShouldContain(expect, customMessage: output);
-            return output;
-        }
         await Shell("1", "", 0, 0, "0", "exit=1 reason=TempVolumesRetained");
         await Shell("0", "Refused", 0, 0, "0", "exit=0 reason=ok");
         var ready = await Shell("0", "Ready", 1, 0, "0", "exit=1 reason=TempRetirementUnresolved");
@@ -451,6 +406,85 @@ public sealed class VolumeRetirementWrapperTests
         await Shell("1", "Completed", 4, 4, "0", "exit=1 reason=TempVolumesRetained");
         await Shell("0", "Weird", 0, 0, "0", "exit=1 reason=TempRetirementJournalUnknown");
         await Shell("unknown", "Refused", 0, 0, "0", "exit=1 reason=TempRetirementJournalUnknown");
+    }
+
+    [Test]
+    [Arguments("Applying", "scripted", 3, false)]
+    [Arguments("PartialRefused", "scripted", 3, false)]
+    [Arguments("Applying", "manual", 4, false)]
+    [Arguments("Applying", "scripted", 4, true)]
+    [Arguments("PartialRefused", "scripted", 4, true)]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Unresolved_command_matches_resume_with_absent_targets(string state, string mode, int removed, bool resume)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var output = await Shell("0", state, removed, removed, "0", "exit=1 reason=TempRetirementUnresolved", mode);
+        output.ShouldContain(resume ? "resume=0" : "resume=1", customMessage: output);
+        output.ShouldContain(resume ? $"--resume-recycle {Operation}" : $"--close --operation-id {Operation} --expected-journal-digest ",
+            customMessage: output);
+        output.ShouldNotContain(resume ? "--close" : "--resume-recycle");
+    }
+
+    private static async Task<string> Shell(string present, string state, int effects, int intents, string closed, string expect,
+        string resumeMode = "")
+    {
+        var remote = await File.ReadAllTextAsync(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
+        var function = Extract(remote, "c1609_note_unresolved") + "\n" + Extract(remote, "c1609_temp_retirement_clearable");
+        var probe = function + "\n" + """
+            root="$(mktemp -d)"
+            trap 'rm -rf "$root"' EXIT
+            umask 077
+            SERVER2_ROOT="$root/server"
+            source "$RETIREMENT"
+            c1609_load_retirement() { :; }
+            c1008_volume() { if [ "$PRESENT" = unknown ]; then return 1; elif [ "$PRESENT" = 1 ]; then printf '{}\n'; else printf 'null\n'; fi; }
+            docker() { [ "$1" = info ] && printf 'fixture-daemon\n'; }
+            C1008_OPERATION=c100800000000000000000000000000000001
+            op="$SERVER2_ROOT/retirement/$C1008_OPERATION"
+            if [ -n "$STATE" ]; then
+                mkdir -p "$op"
+                jq -cnS --arg op "$C1008_OPERATION" '{schema:2,phase:"Apply",operationId:$op,daemon:"fixture-daemon",nonce:("a"*32),owner:{pid:99999999,startTicks:"0"},active:false,complete:true,readyPublished:true,children:[]}' > "$op/lifecycle.json"
+                jq -cnS --arg op "$C1008_OPERATION" --arg state "$STATE" --argjson effects "$EFFECTS" --argjson intents "$INTENTS" --arg mode "$RESUME_MODE" '
+                  ["antiphon-runner-temp_work","antiphon-runner-temp_runner-tmp","antiphon-runner-temp_dind-data","antiphon-runner-temp_runner-state"] as $targets |
+                  (if $mode=="" then $intents else 4 end) as $present |
+                  {schema:2,policyVersion:1,operationId:$op,project:"antiphon-runner-temp",mode:(if $mode=="" then "scripted" else $mode end),state:$state,consumed:($state!="Ready"),owner:null,
+                   daemon:"fixture-daemon",image:("sha256:"+("a"*64)),inventoryDigest:("b"*64),phaseNonce:("a"*32),readyAt:"2026-10-31T00:00:00Z",retiredAt:"2026-10-30T00:00:00Z",
+                   targets:$targets,fingerprints:($targets|map(. as $n | ltrimstr("antiphon-runner-temp_") as $role |
+                     {key:$n,value:(if ($targets|index($n)) >= $present then null else
+                       {Name:$n,Driver:"local",Scope:"local",Options:null,CreatedAt:"2026-10-29T00:00:00Z",Mountpoint:("/volumes/"+$n),
+                        role:$role,hostStat:"1:2:2026-10-29",allLabelsDigest:("a"*64),
+                        Labels:{"com.docker.compose.project":"antiphon-runner-temp","com.docker.compose.volume":$role}} end)})|from_entries),
+                   intents:($targets[0:$intents]|map({name:.,intent:"remove",result:"removed"})),
+                   effects:($targets[0:$effects]|map({name:.,result:(if $intents>0 then "removed" else "alreadyAbsent" end)}))}' > "$op/receipt.json"
+                jq -cS 'del(.owner,.intents,.effects) | .state="Ready" | .consumed=false' "$op/receipt.json" > "$op/preview-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json"
+                if [ "$CLOSED" = 1 ]; then
+                    prior="$(sha256sum "$op/receipt.json" | cut -d' ' -f1)"
+                    phase="$(sha256sum "$op/lifecycle.json" | cut -d' ' -f1)"
+                    jq -cnS --arg prior "$prior" --arg phase "$phase" --slurpfile r "$op/receipt.json" '
+                      $r[0] as $r|{schema:2,state:"Closed",operationId:$r.operationId,priorDigest:$prior,actor:"operator",authority:"fixture",reason:"observed absent",observedAt:"2026-10-31T00:00:00Z",
+                      daemon:$r.daemon,targets:$r.targets,volumesAbsent:$r.targets,lifecycleDigest:$phase,censusDigest:("c"*64),toolingDigest:("d"*64),
+                      reconciliations:($r.targets|map(. as $n|{name:.,result:(if any($r.intents[]?;.name==$n) then "removed-observed" else "unattributed-absence" end)}))}' > "$op/closure.body"
+                    digest="$(sha256sum "$op/closure.body" | cut -d' ' -f1)"
+                    jq -cS --arg digest "$digest" '.+{digest:$digest}' "$op/closure.body" > "$op/closure.json"
+                fi
+            fi
+            c1609_clear_reason=
+            c1609_temp_retirement_clearable
+            printf 'exit=%s reason=%s operation=%s outcome=%s age=%s command=%s\n' "$?" "${c1609_clear_reason:-ok}" "${c1609_clear_operation:-}" "${c1609_clear_outcome:-}" "${c1609_clear_age:-}" "${c1609_clear_command:-}"
+            if [ -n "$RESUME_MODE" ]; then
+                C1008_PROJECT=antiphon-runner-temp
+                C1008_RETIRED_AT=2026-10-30T00:00:00Z
+                C1008_TARGETS=(antiphon-runner-temp_{runner-state,dind-data,runner-tmp,work})
+                c1609_prepare_resume
+                printf 'resume=%s\n' "$?"
+            fi
+            """;
+        var output = await Bash(probe,
+            ("PRESENT", present), ("STATE", state), ("EFFECTS", effects.ToString()), ("INTENTS", intents.ToString()),
+            ("RETIREMENT", Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh")), ("CLOSED", closed),
+            ("RESUME_MODE", resumeMode));
+        output.ShouldContain(expect, customMessage: output);
+        return output;
     }
 
     private static string Census(string state, int effects, int intents, bool closed) =>
