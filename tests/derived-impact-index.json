@@ -52177,7 +52177,8 @@
       "path": "server/Infrastructure/Data/DatabaseRelease.cs",
       "classes": [
         "DatabaseReleaseBootTests",
-        "DatabaseReleaseTests"
+        "DatabaseReleaseTests",
+        "LegacyMigrationChainTests"
       ]
     },
     {
