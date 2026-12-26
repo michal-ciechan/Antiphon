@@ -27,7 +27,7 @@
 //   reply    <task> --ceiling-action Continue|Extend --episode-id guid [--extend-minutes M]
 //            [--operator-extend --ceiling-reason r]
 //   continue <task>
-//   refine   <task> <message> | --message-file p [--interrupt]
+//   refine   <task> <message> | --message-file p [--now | --interrupt]
 //   finding  <task> --stage S (--found "what" | --clean) [--reviewed-source-sha sha] [--reviewed-source-clean true|false]
 //   flag     <task> --verdict Lost|Noisy|Good [--note n]
 //   reroute  <task> --kind K --level L
@@ -177,7 +177,7 @@ namespace Antiphon.Nightly
         {
             "--orchestrator", "--fresh-worktree", "--cold-workspace", "--own-worktree", "--worktree", "--shared", "--read-only", "--allow-direct-edits",
             "--ignore-subscription-quota", "--allow-unauthenticated-provider", "--ignore-model-disabled", "--ignore-concurrency-limit", "--no-commit",
-            "--pin", "--ignore-routing-pin", "--refuse-if-exhausted", "--no-inherit-env", "--interrupt", "--operator-extend", "--recover-reviewed-source",
+            "--pin", "--ignore-routing-pin", "--refuse-if-exhausted", "--no-inherit-env", "--interrupt", "--now", "--operator-extend", "--recover-reviewed-source",
             "--ignore-known-broken-target", "--clean", "--json",
         };
 
@@ -200,7 +200,7 @@ namespace Antiphon.Nightly
             ["land"] = new[] { "--verify", "--expected-source-sha", "--review-evidence-id", "--from-task", "--recover-reviewed-source", "--ignore-known-broken-target" },
             ["reply"] = new[] { "--message", "--message-file", "--ceiling-action", "--episode-id", "--extend-minutes", "--operator-extend", "--ceiling-reason" },
             ["continue"] = Array.Empty<string>(),
-            ["refine"] = new[] { "--message", "--message-file", "--interrupt" },
+            ["refine"] = new[] { "--message", "--message-file", "--interrupt", "--now" },
             ["finding"] = new[] { "--stage", "--found", "--clean", "--reviewed-source-sha", "--reviewed-source-clean" },
             ["flag"] = new[] { "--verdict", "--note" },
             ["reroute"] = new[] { "--kind", "--level" },
@@ -595,6 +595,7 @@ namespace Antiphon.Nightly
                     Out.WriteLine("platform: " + T(s, "requiredPlatform") + " on " + placed + "; observed " + observed);
                 }
                 Out.WriteLine("Delegate: " + T(s, "status"));
+                if (Truthy(task, "correctionWaiting")) Out.WriteLine(T(task, "correctionWaiting"));
 
                 // CARD-1610 S4a D-7: ceiling, hold and seat lines, each only from its server field.
                 var taskRef = Truthy(s, "id") ? T(s, "id") : _o.Task;
@@ -983,13 +984,22 @@ namespace Antiphon.Nightly
                 if (string.IsNullOrWhiteSpace(message))
                     throw new DelegateRefusal("Pass the message after the task: scripts/antiphon delegate refine <taskId> \"your message\" (or --message-file <path>)");
                 var interrupt = _o.Switch("--interrupt");
+                var now = _o.Switch("--now");
+                if (now && interrupt) throw new DelegateRefusal("Choose either --now or --interrupt.", 2);
                 var summary = Request("POST", "/api/agent-tasks/" + _o.Task + "/refine", new JsonObject
                 {
                     ["message"] = message,
                     ["interruptCurrentTurn"] = interrupt,
+                    ["now"] = now,
                     ["requestId"] = Guid.NewGuid().ToString("D"),
                 });
                 if (Same(T(summary, "status"), "Queued")) Out.WriteLine("Refined task " + _o.Task + " before dispatch - folded into its brief.");
+                else if (now)
+                {
+                    if (!Same(T(summary, "refinementDelivered"), "delivered"))
+                        throw new DelegateRefusal("Immediate delivery was not confirmed. Check delegate status before resending.");
+                    Out.WriteLine("Refined task " + _o.Task + ". Delivery confirmed by transcript.");
+                }
                 else Out.WriteLine("Refined task " + _o.Task + ". The message will land between its turns; its report will note it.");
                 if (interrupt)
                 {

@@ -81,6 +81,7 @@ public sealed class AgentTaskService
     // phone-home policy or directory simply never selects a runner.
     private readonly DefaultRunnerRoutingPolicy _defaultRunner;
     private readonly SessionMessageQueueService? _messageQueue;
+    private readonly IAgentTaskReplyStore? _replyStore;
     // CARD-1610. Optional. Absent, a Failed task's detail cannot tell a fresh listed seat from
     // an unconfirmed one and reports the release as unknown.
     private readonly SeatOccupancyState? _seats;
@@ -136,8 +137,10 @@ public sealed class AgentTaskService
         LandVerificationWaits? landWaits = null,
         // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
         IAgentKindIntegrations? kindIntegrations = null,
-        IRegisteredProjectRootStore? projectRoots = null)
+        IRegisteredProjectRootStore? projectRoots = null,
+        IAgentTaskReplyStore? replyStore = null)
     {
+        _replyStore = replyStore;
         _projectRoots = projectRoots;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _landWaits = landWaits;
@@ -3140,6 +3143,9 @@ public sealed class AgentTaskService
                     n.Attempt, n.RecipientSessionId, n.QueueMessageId, n.ToldAt, n.ConfirmingPromptSequence, n.ReportDigest,
                     n.ReportFromSequence is { } from ? $"/api/sessions/{n.SessionId:D}/transcript?since={from - 1}" : null)).ToList())
         {
+            CorrectionWaiting = events.Any(e => e.Type == AgentTaskEventType.Refined)
+                ? await AgentTaskReplyService.CorrectionWaitingAsync(_replyStore, task, UtcNow(), ct)
+                : null,
             CeilingBudget = CeilingHoldFacts.Budget(task),
             WorkspaceSlot = task.RemoteWorkspaceSlotId is { } slotId
                 ? new(slotId, task.RemoteWorkspaceSlotGeneration, task.RemoteWorkspaceSlotReleasedAt, task.ConcurrencyToken)

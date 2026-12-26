@@ -144,7 +144,7 @@ public static class SessionEndpoints
             SessionMessageQueueService queue,
             CancellationToken cancellationToken) =>
         {
-            return Results.Ok(await queue.SendNowAsync(id, messageId, cancellationToken));
+            return Results.Ok(await queue.RequireSendNowAsync(id, messageId, cancellationToken));
         });
 
         sessions.MapExpectationHoldRelease();

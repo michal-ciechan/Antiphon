@@ -21,6 +21,8 @@ public sealed class CodexDeliveryEvidence : IAgentKindDeliveryEvidence
 
     public bool UsesPointerDelivery => true;
 
+    public bool CanAcceptCorrection(string screen) => CodexStartupScreen.HasEmptyComposer(screen);
+
     public bool PointerComposerIsComplete(string screen, string body) =>
         CodexPointerComposerEvidence.IsComplete(screen, body);
 

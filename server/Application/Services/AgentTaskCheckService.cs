@@ -66,6 +66,7 @@ public sealed class AgentTaskCheckService
     private readonly IUnitOfWork _work;
     private readonly DelegateCheckProbe _probe;
     private readonly SessionMessageQueueService _queue;
+    private readonly IAgentTaskReplyStore? _replyStore;
     private readonly DelegationSettings _settings;
     private readonly IEventBus _eventBus;
     private readonly TimeProvider _timeProvider;
@@ -97,8 +98,10 @@ public sealed class AgentTaskCheckService
         SpecialistTaskRunner? runner = null,
         SpecialistRequestService? requests = null,
         StandingSpecialistHealthService? specialistHealth = null,
-        LegacyCheckNotePublicationService? legacyNotes = null)
+        LegacyCheckNotePublicationService? legacyNotes = null,
+        IAgentTaskReplyStore? replyStore = null)
     {
+        _replyStore = replyStore;
         _store = store;
         _work = work;
         _probe = probe;
@@ -185,7 +188,8 @@ public sealed class AgentTaskCheckService
         }
 
         var body = BuildNote(
-            task, facts, digest, interpretation.Text, interpretation.DegradedReason, supersededBanner);
+            task, facts, digest, interpretation.Text, interpretation.DegradedReason, supersededBanner,
+            await AgentTaskReplyService.CorrectionWaitingAsync(_replyStore, task, _timeProvider.GetUtcNow().UtcDateTime, ct));
 
         if (interpretation.RequestId is Guid requestId)
         {
@@ -727,7 +731,8 @@ public sealed class AgentTaskCheckService
         string digest,
         string? interpretation = null,
         string? degradedReason = null,
-        string? supersededBanner = null)
+        string? supersededBanner = null,
+        string? correctionWaiting = null)
     {
         var header = new StringBuilder();
         header.Append(HeaderPrefix)
@@ -739,6 +744,7 @@ public sealed class AgentTaskCheckService
             && down.StartsWith("interpreter unavailable", StringComparison.Ordinal))
             bits.Add(InterpreterDownMarker);
         bits.Add(FormatHeaderIdentity(facts));
+        if (correctionWaiting is not null) bits.Add(correctionWaiting);
         bits.Add($"elapsed {FormatAge(facts.Task.Age)}/{facts.Task.ExpectedDurationMinutes}m");
         if (facts.Task.RepliedAt > facts.Task.DispatchedAt)
             bits.Add($"after reply; dispatched {FormatAge(facts.At - facts.Task.DispatchedAt!.Value)} ago");

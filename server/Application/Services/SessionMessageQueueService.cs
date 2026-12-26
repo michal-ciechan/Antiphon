@@ -1290,6 +1290,13 @@ public sealed partial class SessionMessageQueueService
 
             if (outcome.Verdict == DeliveryVerdict.SpillBodyMissing)
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
+            if (correction && outcome.Verdict != DeliveryVerdict.Delivered)
+            {
+                // A delayed tool boundary can outlast the confirmation window. Preserve the
+                // original floor and typed attempt for transcript / Enter-only recovery.
+                throw new ConflictException(
+                    SendNowHold("Correction attempted but not confirmed by transcript. Do not resend", message.CreatedAt));
+            }
             if (outcome.SubmitWithheld)
             {
                 // CARD-2488: the typed body keeps custody (Sent, no verdict) and the session is
@@ -1735,9 +1742,31 @@ public sealed partial class SessionMessageQueueService
         return body.Length <= room ? intro + body : intro + body[..room];
     }
 
-    /// <summary>Promote a specific queued message: deliver it immediately and remove it from the queue.</summary>
+    // A queue snapshot can describe a hold. Only a receipt from this call can acknowledge send-now.
+    public async Task<SessionQueueDto> RequireSendNowAsync(Guid sessionId, Guid messageId, CancellationToken ct)
+    {
+        var result = await SendNowAsync(sessionId, messageId, ct);
+        if (result.LastDelivery is not null) return result;
+        var reason = result.ModalBlockedReason ?? "No new submission was confirmed";
+        var row = result.Messages.FirstOrDefault(m => m.Id == messageId);
+        throw new ConflictException(row is null ? reason : SendNowHold(reason, row.CreatedAt));
+    }
+
+    // Ordinary replies share the event key. Both inline and spilled corrections carry
+    // the task marker and the REFINEMENT header written by DelegationReportFormatter.
+    private static bool IsCorrection(SessionQueuedMessage message) =>
+        message.Origin == QueuedMessageOrigin.Delegation
+        && (MidTurnInterruptPolicy.IsRefinementKey(message.ConversationKey)
+            || AgentTaskInputService.TryParseConversationKey(message.ConversationKey, out var task, out _)
+            && message.Body.StartsWith(DelegationReportFormatter.TaskMarker(task) + " REFINEMENT", StringComparison.Ordinal));
+
+    private string SendNowHold(string reason, DateTime createdAt) =>
+        $"{reason}. Message waiting for {Math.Max(0, (int)(UtcNow() - createdAt).TotalMinutes)} minutes.";
+
+    /// <summary>Promote one row. A withheld attempt returns the queue without a delivery receipt.</summary>
     public async Task<SessionQueueDto> SendNowAsync(Guid sessionId, Guid messageId, CancellationToken ct)
     {
+        DeliveryOutcome outcome;
         var sem = GetLock(sessionId);
         await sem.WaitAsync(ct);
         try
@@ -1757,7 +1786,8 @@ public sealed partial class SessionMessageQueueService
                     "This remote-control maintenance request cannot be forced through SendNow.");
             }
 
-            await RequireImmediateAdmissionAsync(await RequireSessionAsync(sessionId, ct), ct);
+            var session = await RequireSessionAsync(sessionId, ct);
+            await RequireImmediateAdmissionAsync(session, ct);
             if (!await CanWriteResumeInputAsync(store, sessionId, ct))
                 return await GetQueueAsync(sessionId, ct);
             if (StandingResumeNote.IsNote(message)
@@ -1790,8 +1820,31 @@ public sealed partial class SessionMessageQueueService
             if (!await SupervisionInputCurrentAsync(store, message, ct))
                 return await GetQueueAsync(sessionId, ct);
 
+            var correction = IsCorrection(message);
+            if (session.AgentKind == AgentKind.Grok && await ReadWorkingAsync(store, sessionId, ct))
+                throw new ConflictException(SendNowHold(
+                    "Grok cannot safely take input while working without risking interruption", message.CreatedAt));
+
+            if (correction)
+            {
+                if (WasTyped(message, session.AgentKind))
+                    throw new ConflictException(SendNowHold("Correction already attempted, awaiting transcript", message.CreatedAt));
+                var clear = session.AgentKind switch
+                {
+                    AgentKind.ClaudeCode => (await ClassifyTypedComposerAsync(
+                        sessionId, session.AgentKind, [(message.Id, message.Body)], ct)).Finding == TypedComposerFinding.Clear,
+                    AgentKind.Grok => GrokComposerScreen.Classify(
+                        (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct))?.RenderedScreen) == GrokComposerState.Empty,
+                    _ => await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } screen
+                        && DeliveryEvidenceFor(session.AgentKind).CanAcceptCorrection(screen.RenderedScreen),
+                };
+                if (!clear)
+                    throw new ConflictException(SendNowHold(
+                        $"{session.AgentKind} has a draft or no readable empty composer", message.CreatedAt));
+            }
+
             if (await RecoverPointerAsync(store, sessionId, [message],
-                await CeilingsForSessionAsync(store, sessionId, ct), ct) is not null)
+                await CeilingsForSessionAsync(store, sessionId, ct), session.AgentKind, ct) is not null)
                 return await GetQueueAsync(sessionId, ct);
 
             var baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
@@ -1822,13 +1875,13 @@ public sealed partial class SessionMessageQueueService
             await store.SaveAsync(ct);
             if (await CancelJustClaimedExpiredBriefsAsync(store, [message], ct))
                 return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
-            DeliveryOutcome outcome;
             var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             try
             {
                 outcome = await DeliverAsync(sessionId, sendNowBody, ct, baseline,
+                    correction: correction, overlayRecovery: !correction,
                     firstInputDeadlineAt: FirstInputDeadline([message]),
-                    pointerAttempt: PointerFor(await TryGetSessionKindAsync(sessionId, ct), message),
+                    pointerAttempt: PointerFor(session.AgentKind, message),
                     resumeNote: StandingResumeNote.IsNote(message),
                     taskLaunch: await TaskLaunchForAsync(store, message, ct));
             }
@@ -1922,7 +1975,7 @@ public sealed partial class SessionMessageQueueService
 
         var dto = await GetQueueAsync(sessionId, ct);
         await PublishQueueChangedAsync(dto, ct);
-        return dto;
+        return dto with { LastDelivery = ToReceipt(outcome) };
     }
 
     /// <summary>
@@ -3394,7 +3447,7 @@ public sealed partial class SessionMessageQueueService
         var kind = knownKind ?? await TryGetSessionKindAsync(sessionId, ct);
         var currentGeneration = DeliveryEvidenceFor(kind).UsesPointerDelivery || pending.Any(StandingResumeNote.IsNote)
             ? await CaptureSessionGenerationAsync(sessionId, ct) : null;
-        if (!_verification.TranscriptConfirmEnabled && !pending.Any(m => IsCodexPointer(kind, m) || StandingResumeNote.IsNote(m)))
+        if (!_verification.TranscriptConfirmEnabled && !pending.Any(m => IsCodexPointer(kind, m) || StandingResumeNote.IsNote(m) || IsCorrection(m)))
             return LateConfirmCounts.Empty;
 
         var confirmed = 0;
@@ -3409,7 +3462,8 @@ public sealed partial class SessionMessageQueueService
             var pointer = IsCodexPointer(kind, m);
             if (StandingResumeNote.IsNote(m) && (currentGeneration is not { } noteGeneration
                 || !SessionGeneration.Equal(m.LastDeliveryGeneration, noteGeneration))) continue;
-            if ((!_verification.TranscriptConfirmEnabled && !pointer && !StandingResumeNote.IsNote(m))
+            var requirePrompt = StandingResumeNote.IsNote(m) || IsCorrection(m);
+            if ((!_verification.TranscriptConfirmEnabled && !pointer && !requirePrompt)
                 || (m.DeliveryAttempts == 0 && !(pointer && m.LastDeliveryStartedAt != null)))
                 continue;
             if (!PromptSubmissionMatch.RequiresTextMatch(m.Body) && !StandingResumeNote.IsNote(m))
@@ -3423,13 +3477,13 @@ public sealed partial class SessionMessageQueueService
             }
             else if (m.LastDeliveryBaselineSequence is { } floor)
             {
-                match = await TryFindConfirmingRecordAsync(store, sessionId, m.Body, floor, ct, StandingResumeNote.IsNote(m));
+                match = await TryFindConfirmingRecordAsync(store, sessionId, m.Body, floor, ct, requirePrompt);
             }
             else if (m.LastDeliveryStartedAt is { } started)
             {
                 // CARD-0164 null-baseline arm: wall-clock floor from the attempt's own start.
                 match = await TryFindUnobservableConfirmingRecordAsync(
-                    store, sessionId, m.Body, started - tolerance, ct, StandingResumeNote.IsNote(m));
+                    store, sessionId, m.Body, started - tolerance, ct, requirePrompt);
             }
             else
             {
@@ -3759,6 +3813,7 @@ public sealed partial class SessionMessageQueueService
         //
         // All-or-nothing across the run: a recovered run is ONE composed body under ONE Enter, so a
         // single capped row means none of it may be submitted.
+        retainOnClear |= remaining.Any(IsCorrection);
         var atCap = remaining.Any(m => m.DeliveryAttempts >= MaxAttempts);
 
         var currentGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
@@ -4361,7 +4416,7 @@ public sealed partial class SessionMessageQueueService
         PtyDeliveryCeilings? ceilings = null, DateTime? firstInputDeadlineAt = null,
         // CARD-0650 D-7: the watchdog's direct send disables both overlay arms (S6 proactive Esc,
         // S5 Esc-and-retype). Every existing caller keeps the default.
-        bool overlayRecovery = true, PointerAttempt? pointerAttempt = null, bool resumeNote = false,
+        bool overlayRecovery = true, PointerAttempt? pointerAttempt = null, bool resumeNote = false, bool correction = false,
         RunnerTaskLaunch? taskLaunch = null)
     {
         if (pointerAttempt is not null) overlayRecovery = false;
@@ -4479,7 +4534,7 @@ public sealed partial class SessionMessageQueueService
         // loop — an unobservable baseline runs a wall-clock-floored variant that looks for the
         // FIRST matching UserPrompt, with the screen-only verdict retained only as the deadline
         // fallback (bind-failed sessions still degrade-Delivered rather than hard-failing).
-        var fullInline = resumeNote || await RequiresCompleteSpecialistPromptAsync(sessionId, trimmed, ct);
+        var fullInline = correction || resumeNote || await RequiresCompleteSpecialistPromptAsync(sessionId, trimmed, ct);
         var baseline = pointerAttempt is not null || fullInline || (verify && _verification.TranscriptConfirmEnabled)
             ? stampedBaseline ?? await CaptureTranscriptBaselineAsync(sessionId, ct)
             : default;
@@ -4648,7 +4703,7 @@ public sealed partial class SessionMessageQueueService
             {
                 return await WaitForTranscriptConfirmAsync(
                     sessionId, trimmed, baseline, submitBaseline.Sequence, submitBaseline.Screen, kind,
-                    ct, ceilings, unobservableConfirmFrom, firstInputDeadlineAt, resumeNote: resumeNote);
+                    ct, ceilings, unobservableConfirmFrom, firstInputDeadlineAt, resumeNote: resumeNote, correction: correction);
             }
 
             // TranscriptConfirmEnabled off: legacy screen-only path (unchanged).
@@ -4725,10 +4780,10 @@ public sealed partial class SessionMessageQueueService
         Guid sessionId, string body, TranscriptBaseline baseline, long? sequenceBeforeSubmit,
         string screenBeforeSubmit, AgentKind? kind, CancellationToken ct,
         PtyDeliveryCeilings? ceilings = null, DateTime? unobservableConfirmFrom = null,
-        DateTime? firstInputDeadlineAt = null, PointerAttempt? pointerAttempt = null, bool resumeNote = false)
+        DateTime? firstInputDeadlineAt = null, PointerAttempt? pointerAttempt = null, bool resumeNote = false, bool correction = false)
     {
         var strong = PromptSubmissionMatch.RequiresTextMatch(body);
-        var fullInline = resumeNote || await RequiresCompleteSpecialistPromptAsync(sessionId, body, ct);
+        var fullInline = correction || resumeNote || await RequiresCompleteSpecialistPromptAsync(sessionId, body, ct);
         var observable = baseline.Observable;
         var deadline = UtcNow() + TimeSpan.FromSeconds(_verification.TranscriptConfirmTimeoutSeconds);
         if (fullInline && firstInputDeadlineAt is { } inputDeadline && inputDeadline < deadline)
@@ -4772,9 +4827,9 @@ public sealed partial class SessionMessageQueueService
             var match = pointerAttempt is not null
                 ? await ReadPointerReceiptAsync(sessionId, body, pointerAttempt, ct)
                 : observable
-                ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct, resumeNote)
+                ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct, fullInline)
                 : await TryFindUnobservableConfirmingRecordAsync(
-                    sessionId, body, unobservableConfirmFrom ?? DateTime.MinValue, ct, resumeNote);
+                    sessionId, body, unobservableConfirmFrom ?? DateTime.MinValue, ct, fullInline);
             if (match.Identity)
             {
                 if (!match.Complete)
@@ -4938,7 +4993,7 @@ public sealed partial class SessionMessageQueueService
             // cannot help transcript confirmation (and would break the measured empty-composer
             // contract only if something else stood in the composer). Observable path keeps today's
             // schedule unconditionally (stale-body recovery needs the re-press even after a redraw).
-            var mayReEnter = entersSent < _verification.SubmitAttempts
+            var mayReEnter = !correction && entersSent < _verification.SubmitAttempts
                 && UtcNow() - lastEnter >= reEnterAfter
                 && (observable || !sawPositiveSubmit);
             if (mayReEnter)
