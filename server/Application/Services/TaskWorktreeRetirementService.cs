@@ -470,6 +470,14 @@ public sealed class TaskWorktreeRetirementService
         }
 
         var attempt = await GetOrCreateAttemptAsync(retirement, runId, ct);
+        // During an unlocked scan the tree is intact and the command is still running.
+        // Only recover another sweep's intent after it ends or its tick budget has elapsed.
+        if (system && attempt.CommandIntentId is not null && attempt.SweepRunId is Guid sweep && sweep != runId
+            && await _store.FindRunAsync(sweep, ct) is { FinishedAt: null } running
+            && DesktopLegacyReleasePolicyService.ReadSettings(_legacyRelease!, _logger).Settings is { } settings
+            && UtcNow() - (attempt.CommandIntentAt ?? running.StartedAt) < TimeSpan.FromMinutes(settings.MaxTickMinutes))
+            return new(false, false, false, "repository_lease_required");
+
         if (system && endpointId is null && attempt.CommandIntentId is not null
             && (attempt.Residue == Yielded || await NothingRemovedAsync(retirement, attempt, ct)))
             attempt = await ReopenAttemptAsync(retirement, attempt, runId, ct);
