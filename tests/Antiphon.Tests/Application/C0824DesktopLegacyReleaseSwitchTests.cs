@@ -232,6 +232,81 @@ public sealed class C0824DesktopLegacyReleaseSwitchTests
         if (state == "recreated") (await File.ReadAllTextAsync(marker, ct)).ShouldBe("unpublished");
     }
 
+    /// <summary>
+    /// CARD-2761 B-1. The tree is already gone when the server restarts. The resumed tick's
+    /// origin read fails once, and that pass records the attempt finished without the directory.
+    /// The following tick still removes it. A foreign claim does not.
+    /// </summary>
+    [Test]
+    [Arguments("git", "remote_read_failed")]
+    [Arguments("timeout", "cleanup_inspection_error")]
+    [Arguments("io", "cleanup_inspection_error")]
+    [Arguments("other-claim", "remote_read_failed")]
+    public async Task Restart_after_one_failed_origin_read_removes_on_the_next_tick(string fault, string reason)
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var a = await w.AddTaskAsync();
+        var origin = await w.OriginRefsAsync();
+        var aside = WorktreeSetAside.SetAsidePath(a.Path);
+        await InterruptAtLeaseAsync(w, () => !Path.Exists(a.Path) && !Path.Exists(aside));
+        await w.Host.RestartServicesAsync();
+
+        (await w.RegisteredAsync(a.Path)).ShouldBeFalse();
+        (await w.BranchExistsAsync(a)).ShouldBeTrue();
+        var attempt = (await w.AttemptsAsync(a)).Single();
+        attempt.FinishedAt.ShouldBeNull();
+        attempt.DirectoryRemoved.ShouldBeNull();
+        var failed = false;
+        w.Fixture.Git.BeforeCommand = (_, args) =>
+        {
+            if (failed || DesktopLegacyWorld.Subcommand(args) != "ls-remote")
+                return Task.FromResult<LandingGitResult?>(null);
+            failed = true;
+            w.Fixture.Git.BeforeCommand = null;
+            if (fault == "timeout") throw new TimeoutException("origin read");
+            if (fault == "io") throw new IOException("origin read");
+            return Task.FromResult<LandingGitResult?>(new LandingGitResult(128, "", "git_error"));
+        };
+
+        w.Clock.Advance(TimeSpan.FromMinutes(w.Settings.Value.MaxTickMinutes + 1));
+        var failedTick = await w.TickAsync();
+        failed.ShouldBeTrue("the resumed tick read origin once");
+        var failedRow = await w.RowAsync(failedTick.RunId, a);
+        failedRow.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Refused), failedRow.ReasonCode);
+        failedRow.ReasonCode.ShouldBe(reason);
+        failedRow.DirectoryRemoved.ShouldNotBe(true);
+        var spent = (await w.AttemptsAsync(a)).Single();
+        spent.Id.ShouldBe(attempt.Id);
+        spent.CommandIntentId.ShouldBe(attempt.CommandIntentId);
+        spent.FinishedAt.ShouldNotBeNull();
+        spent.DirectoryRemoved.ShouldBe(false);
+        (await w.BranchExistsAsync(a)).ShouldBeTrue();
+        if (fault == "other-claim")
+        {
+            await using var db = w.Db();
+            var release = await db.TaskWorktreeRetirements.SingleAsync(r => r.Id == attempt.RetirementId);
+            release.ClaimAttemptId = Guid.NewGuid();
+            await db.SaveChangesAsync();
+        }
+
+        var cursor = await w.RetryCursorAsync(a);
+        if (cursor?.NotBefore is { } notBefore && notBefore > w.Now)
+            w.Clock.Advance(notBefore - w.Now + TimeSpan.FromMinutes(1));
+        var next = await w.TickAsync();
+        var row = await w.RowAsync(next.RunId, a);
+        if (fault == "other-claim")
+        {
+            row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Refused));
+            row.ReasonCode.ShouldBe("cleanup_command_slot_spent");
+            (await w.BranchExistsAsync(a)).ShouldBeTrue();
+            (await w.OriginRefsAsync()).ShouldBe(origin);
+            return;
+        }
+
+        row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Removed), row.ReasonCode);
+        await w.AssertRetiredAsync(a, origin);
+    }
+
     [Test]
     [Arguments("clean")]
     [Arguments("new-file")]
