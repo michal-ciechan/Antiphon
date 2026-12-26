@@ -18,3 +18,4 @@ Use Linux, real Git, existing owned roots, the class deadline and ProcessSpawnLi
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | red | tests/Antiphon.Tests | tmp-red | `/*/*/VolumeRetirementContentTests/(Tmp_*)\|(Claude_bash_edit_diff_snapshots_are_disposable_tool_scratch*)` | V-1, V-2, V-3 | missed tmp proof | 11 | 5 |
+| CP-1b | proof-red | tests/Antiphon.Tests | tmp-proof-red | `/*/*/VolumeRetirementContentTests/Tmp_repository_needs_its_own_publication_proof*` | V-2 | absent request or object proof | 4 | 4 |
