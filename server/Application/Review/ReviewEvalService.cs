@@ -1146,7 +1146,7 @@ public sealed class ReviewEvalService(
         var unpricedModels = (await scoring.SucceededWarningsAsync([.. runIds], ct))
             .SelectMany(n => (n.Warnings ?? []).Select(w => (n.RunId, Warning: w)))
             .Where(w => w.Warning.StartsWith(ReviewReviewSteps.UnpricedModelMarker, StringComparison.Ordinal))
-            .Select(w => (w.RunId, Model: w.Warning[ReviewReviewSteps.UnpricedModelMarker.Length..].Split(';')[0].Trim()))
+            .Select(w => (w.RunId, Model: ReviewReviewSteps.UnpricedModelOf(w.Warning)))
             .GroupBy(w => w.RunId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(w => w.Model).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
 
