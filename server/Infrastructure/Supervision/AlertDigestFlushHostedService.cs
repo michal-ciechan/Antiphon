@@ -48,9 +48,8 @@ public sealed class AlertDigestFlushHostedService : BackgroundService
                     if (DateTime.UtcNow - _lastPruneUtc >= PrunePeriod)
                     {
                         _lastPruneUtc = DateTime.UtcNow;
-                        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                         var cutoff = DateTime.UtcNow.AddDays(-_settings.AlertRetentionDays);
-                        var pruned = await PruneExpiredAsync(db, cutoff, stoppingToken);
+                        var pruned = await SweepAsync(scope.ServiceProvider, cutoff, stoppingToken);
                         if (pruned > 0)
                             _logger.LogInformation("Pruned {Count} alert(s) past retention", pruned);
                     }
@@ -70,6 +69,9 @@ public sealed class AlertDigestFlushHostedService : BackgroundService
             // Shutting down.
         }
     }
+
+    internal static Task<int> SweepAsync(IServiceProvider services, DateTime cutoff, CancellationToken ct) =>
+        PruneExpiredAsync(services.GetRequiredService<AppDbContext>(), cutoff, ct);
 
     internal static async Task<int> PruneExpiredAsync(AppDbContext db, DateTime cutoff, CancellationToken ct)
     {

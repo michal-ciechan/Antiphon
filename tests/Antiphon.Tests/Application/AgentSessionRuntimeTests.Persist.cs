@@ -8,6 +8,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.Server.Infrastructure.Supervision;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
@@ -642,6 +643,59 @@ public partial class AgentSessionRuntimeTests
         foreach (var item in new[] { result, later, otherCall })
             (await f.Runtime.PersistTranscriptAsync(f.SessionId, [item with { Sequence = item.Sequence + 10 }])).LastStoredSeq.ShouldBeNull();
         (await f.RowsAsync()).Select(r => r.ToolUseId).ShouldBe(["a", "a", "b"]);
+    }
+
+    [Test]
+    public async Task C2748_alert_sweep_reports_only_late_transcript_tails_once_per_session()
+    {
+        var clock = new FakeTimeProvider();
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: clock, configure: services =>
+        {
+            services.AddScoped<IAlertStore, AlertStore>();
+            services.AddScoped<IAlertService, AlertService>();
+            services.AddSingleton<IAlertRouter, NullAlertRouter>();
+        });
+        var ended = clock.GetUtcNow().UtcDateTime;
+        var known = Guid.Parse("b2f1a869-9bc5-4974-b8ae-53686448fd20");
+        await using var db = f.Db();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == f.SessionId);
+        session.Status = SessionStatus.Stopped;
+        session.EndedAt = ended;
+        db.AgentSessions.Add(new AgentSession { Id = known, Status = SessionStatus.Stopped, EndedAt = ended,
+            CreatedAt = ended, StartedAt = ended, LastSeenAt = ended });
+        void Row(Guid id, int sequence, DateTime createdAt) => db.TranscriptEntries.Add(new TranscriptEntry
+        {
+            Id = Guid.NewGuid(), AgentSessionId = id, Sequence = sequence, Kind = TranscriptKinds.TurnTitle,
+            Timestamp = ended.AddDays(-1), CreatedAt = createdAt
+        });
+        Row(known, 1, ended.AddHours(2));
+        Row(f.OtherId, 1, ended.AddHours(2)); // Still running.
+        Row(f.SessionId, 1, ended.AddHours(2)); // Only the highest sequence counts.
+        Row(f.SessionId, 2, ended.AddHours(1));
+        await db.SaveChangesAsync();
+
+        async Task SweepAsync()
+        {
+            await using var scope = f.Services.CreateAsyncScope();
+            await AlertDigestFlushHostedService.SweepAsync(scope.ServiceProvider, clock.GetUtcNow().UtcDateTime.AddDays(-30), default);
+        }
+
+        clock.Advance(TimeSpan.FromHours(3));
+        await SweepAsync();
+        (await db.Alerts.AnyAsync()).ShouldBeFalse();
+        Row(f.SessionId, 3, ended.AddHours(1).AddMilliseconds(1));
+        await db.SaveChangesAsync();
+        await SweepAsync();
+        var alert = await db.Alerts.AsNoTracking().SingleAsync();
+        alert.SessionId.ShouldBe(f.SessionId);
+        alert.Severity.ShouldBe(AlertSeverity.Warning);
+
+        clock.Advance(TimeSpan.FromDays(31));
+        await SweepAsync();
+        await SweepAsync();
+        (await db.Alerts.AsNoTracking().SingleAsync()).Id.ShouldBe(alert.Id);
+        var bus = (MockEventBus)f.Services.GetRequiredService<IEventBus>();
+        bus.PublishedEvents.Count(e => e.EventName == "AlertRaised").ShouldBe(1);
     }
 
     // CARD-1888 witnesses. Each snapshot is 1,200 distinct UUIDs (512 + 512 + 176 probe keys at base);
