@@ -35,6 +35,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Antiphon.Nightly
 {
@@ -336,6 +337,11 @@ namespace Antiphon.Nightly
                 if (!reservation.Reused) throw new NightlyRefusal("impact-reservation-missing");
                 recipient = ReleaseGatePublication.ReadImpactRelease(remote, checkout, tag, paths);
             }
+            // Check the exact body we will send before creating a tag or writing a public asset.
+            var previousTag = ReleaseGateJournal.PreviousPublishedTag(publicationJournal, candidateId);
+            var log = remote.Git(checkout, "log", "--no-merges", "--format=%h %s", Blank(previousTag) ? sha : previousTag + ".." + sha);
+            var commits = log.ExitCode == 0 ? (log.Output ?? "").Split('\n', StringSplitOptions.TrimEntries) : Array.Empty<string>();
+            var notes = NotesBody(manifest, previousTag, commits);
             if (options.WhatIf)
             {
                 Line(host, "WhatIf: would publish " + tag + " at " + sha);
@@ -398,13 +404,7 @@ namespace Antiphon.Nightly
 
             // 5. The draft release.
             var notesPath = Path.Combine(paths.Root, "release-notes.md");
-            var previousTag = ReleaseGateJournal.PreviousPublishedTag(publicationJournal, candidateId);
-            var commits = new List<string>();
-            var log = remote.Git(checkout, "log", "--no-merges", "--format=%h %s", Blank(previousTag) ? sha : previousTag + ".." + sha);
-            if (log.ExitCode == 0)
-                foreach (var line in (log.Output ?? "").Split('\n'))
-                    if (!Blank(line)) commits.Add(line.Trim());
-            ReleaseGateJournal.WriteAtomic(notesPath, NotesBody(manifest, previousTag, commits));
+            ReleaseGateJournal.WriteAtomic(notesPath, notes);
             if (!ReleaseGateJournal.HasStep(publishJournal, "draft-created"))
             {
                 var create = Bag(("tag", tag), ("notesFile", notesPath));
@@ -545,7 +545,26 @@ namespace Antiphon.Nightly
                 sb.AppendLine("- " + commit);
             }
             if (!anyCommit) sb.AppendLine("- none recorded");
-            return sb.ToString();
+            var notes = sb.ToString();
+            foreach (var finding in CredentialFindings(notes))
+                throw new NightlyRefusal("notes-credential pattern=" + finding.Pattern + " line=" + finding.Line);
+            return notes;
+        }
+
+        // A word in prose ("start token", "token confidence") is not a credential label.
+        // Scan the entire rendered line, including reasons and subjects. Never report its contents.
+        public static IEnumerable<(string Pattern, int Line)> CredentialFindings(string notes)
+        {
+            const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+            using var reader = new StringReader(notes);
+            for (var number = 1; reader.ReadLine() is string line; number++)
+            {
+                if (Regex.IsMatch(line, @"Bearer\s", options)) yield return ("bearer", number);
+                if (Regex.IsMatch(line, """(?<![a-z0-9])token["']?\s*[:=]""", options)
+                    || Regex.IsMatch(line, @"(?<![a-z0-9])token\s+(?:\S{12}|\S*[\d_+/=-])", options)
+                    || Regex.IsMatch(line, @"(?:gh[pousr]_|github_pat_)[a-z0-9_]{20,}", options))
+                    yield return ("token", number);
+            }
         }
     }
 }

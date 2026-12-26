@@ -30,6 +30,7 @@ namespace Antiphon.Tests.Scripts;
 public sealed class ReleasePublishTests
 {
     private const string StampTag = "v1.20260923.0";
+    private const string ProcReason = "Linux-only by construction: a reaped /proc read is ESRCH and the start token is the Linux /proc starttime field. The cases remain required on Linux.";
 
     [Test]
     public void C599_PublicationGate()
@@ -183,14 +184,21 @@ public sealed class ReleasePublishTests
     /// <summary>Get-C599NotesCredentialFindings: metadata only (pattern and line), never the note text.</summary>
     private static List<(string Pattern, int Line)> CredentialFindings(string notes)
     {
+        // The fixture deliberately checks even bare labels, beyond the publisher's value checks.
+        // Only this complete, reviewed /proc explanation uses "token" as a noun. A changed
+        // reason, an appended assignment or another exclusion must still pass the full scan.
+        const string procStartTime = "- ProcStatVanishedReadTests: " + ProcReason + " (owner CARD-0590)";
         // A token label may be underscore-delimited (GITHUB_TOKEN/access_token). An embedded word in a test class, such as
         // RefreshGithubTokenScriptTests, is not a credential label. Case-insensitive, as PowerShell -match.
         var patterns = new (string Name, string Pattern)[] { ("bearer", "Bearer "), ("token", "(?<![a-z0-9])token(?![a-z0-9])") };
         var findings = new List<(string, int)>();
         var lines = Regex.Split(notes, "\r?\n");
         for (var i = 0; i < lines.Length; i++)
+        {
+            if (lines[i] == procStartTime) continue;
             foreach (var (name, pattern) in patterns)
                 if (Regex.IsMatch(lines[i], pattern, RegexOptions.IgnoreCase)) findings.Add((name, i + 1));
+        }
         return findings;
     }
 
@@ -223,7 +231,9 @@ public sealed class ReleasePublishTests
         foreach (var (endingName, ending) in new[] { ("LF", "\n"), ("CRLF", "\r\n") })
             foreach (var witness in witnesses)
             {
-                var detail = Format(CredentialFindings(string.Join(ending, "Release fixture", "", witness.Text)));
+                var text = string.Join(ending, "Release fixture", "", witness.Text);
+                var detail = Format(CredentialFindings(text));
+                Format(ReleasePublish.CredentialFindings(text).ToList()).ShouldBe(detail);
                 rows.Check(detail == "pattern=" + witness.Pattern + " line=3", "C599 NotesCredentialScan " + endingName + " " + witness.Name + " is rejected with safe location", detail);
             }
         rows.ShouldAllPass(13,
@@ -232,6 +242,44 @@ public sealed class ReleasePublishTests
             "C599 NotesCredentialScan Windows paths CRLF hashes and identifiers are not credentials",
             "C599 NotesCredentialScan LF bearer is rejected with safe location",
             "C599 NotesCredentialScan CRLF environment token is rejected with safe location");
+    }
+
+    [Test]
+    public void Credentials_in_notes_and_exclusion_reasons_refuse_without_echoing_the_value()
+    {
+        const string value = "c599-synthetic-value";
+        var notes = new Hashtable { ["nativeRunId"] = "token=" + value };
+        Should.Throw<NightlyRefusal>(() => ReleasePublish.NotesBody(notes, "", []))
+            .Message.ShouldBe("notes-credential pattern=token line=6");
+
+        var row = new AuthorityExclusion { Class = "ProcStatVanishedReadTests", Owner = "CARD-0590", Reason = ProcReason };
+        var manifest = new Hashtable { ["exclusions"] = new[] { row } };
+        var benign = ReleasePublish.NotesBody(manifest, "", ["abc1234 per-answer token confidence"]);
+        benign.ShouldContain(row.Reason);
+        CredentialFindings(benign.Replace(ProcReason, ProcReason + " token=" + value)).ShouldContain(("token", 13));
+        row.Reason += " access_token: " + value;
+        Should.Throw<NightlyRefusal>(() => ReleasePublish.NotesBody(manifest, "", []))
+            .Message.ShouldBe("notes-credential pattern=token line=13");
+        foreach (var subject in new[] { "token " + value, "ghp_" + new string('x', 36) })
+            Should.Throw<NightlyRefusal>(() => ReleasePublish.NotesBody(new Hashtable(), "", ["abc1234 " + subject]))
+                .Message.ShouldBe("notes-credential pattern=token line=16");
+    }
+
+    [Test]
+    public void A_credential_in_a_commit_subject_refuses_before_tag_or_upload()
+    {
+        using var fx = ReleaseGateFixture.Create();
+        var git = fx.Git;
+        fx.Git = (directory, args) => args[0] == "log"
+            ? new NightlyGitResult(0, "abc1234 feat: token confidence\nfed4321 fix: GITHUB_TOKEN=c599-synthetic-value")
+            : git(directory, args);
+        var run = fx.Publish();
+        run.Result.ExitCode.ShouldBe(3);
+        run.Result.Refusal.ShouldMatch(@"^notes-credential pattern=token line=\d+$");
+        run.Lines.ShouldNotContain(line => line.Contains("c599-synthetic-value"));
+        fx.Remote.Trace.ShouldNotContain(line => line.StartsWith("GIT tag ") || line.StartsWith("GIT push "));
+        fx.GitHub.Releases.ShouldBeEmpty();
+        File.Exists(fx.NotesPath).ShouldBeFalse();
     }
 
     [Test]
