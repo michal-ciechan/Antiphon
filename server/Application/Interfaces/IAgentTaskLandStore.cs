@@ -113,6 +113,9 @@ public interface IAgentTaskLandStore
     /// <summary>Worktree tasks still eligible for the land sweep, tracked.</summary>
     Task<List<AgentTask>> ListSweepCandidatesAsync(CancellationToken ct);
 
+    /// <summary>The Merge publication matching this owner tip and destination during the request, untracked.</summary>
+    Task<AgentTaskLanding?> FindCarrierAsync(AgentTaskLandRequest request, string tip, CancellationToken ct);
+
     /// <summary>The cleanup attempt, tracked. Throws when the row is missing, as <c>SingleAsync</c> did.</summary>
     Task<WorktreeCleanupAttempt> GetCleanupAttemptAsync(Guid id, CancellationToken ct);
 

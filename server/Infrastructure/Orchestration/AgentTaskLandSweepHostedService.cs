@@ -10,7 +10,7 @@ namespace Antiphon.Server.Infrastructure.Orchestration;
 /// <summary>
 /// Boot reconciliation and periodic backstop for durable land requests (CARD-0331). Claims
 /// nothing: a complete pending snapshot starts the next eligibility generation.
-/// Never waits on git — that is <see cref="AgentTaskLandHostedService"/>.
+/// The sweep checks carrier publications after releasing the queue gate.
 /// </summary>
 public sealed class AgentTaskLandSweepHostedService : BackgroundService
 {

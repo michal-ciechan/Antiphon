@@ -343,15 +343,8 @@ public sealed class AgentTaskLandService
                             helper.FailureReason, now));
                         retiredHelpers.Add(helper.Id);
                     }
-                    existing!.State = LandRequestState.Superseded;
-                    existing.IsPending = false;
-                    var supersededEvent = Event(task.Id, AgentTaskEventType.LandSuperseded,
-                        $"Land request {existing.Id:N} superseded by {request.Id:N}; reviewed={expected}.", now);
-                    supersededEvent.LandRequestId = existing.Id;
-                    supersededEvent.IsLandTerminal = true;
-                    existing.TerminalEventId = supersededEvent.Id;
-                    LandRequestWriteProvenance.Stamp(existing, "admission-supersession", _clock);
-                    _store.AddEvent(supersededEvent);
+                    Supersede(existing!, $"{request.Id:N}; reviewed={expected}.",
+                        "admission-supersession", now);
                     // The partial unique pending index must see the old row closed before the new insert.
                     await _unit.SaveAsync(ct);
                 }
@@ -1313,17 +1306,24 @@ public sealed class AgentTaskLandService
 
     internal async Task ReconcileQueueAsync(bool nextGeneration, CancellationToken ct)
     {
+        var conflicts = new List<(AgentTask Owner, AgentTaskLandRequest Request)>();
         await _queue.ReconciliationGate.WaitAsync(ct);
         try
         {
             _queue.InvalidateSnapshot();
-            var pending = await ReconcilePendingAsync(ct);
+            var pending = await ReconcilePendingAsync(conflicts, ct);
             _queue.Reconcile(pending, nextGeneration);
         }
         finally { _queue.ReconciliationGate.Release(); }
+
+        // Only the periodic sweep inspects publications. The drain can select work during the Git reads.
+        if (nextGeneration)
+            foreach (var (owner, request) in conflicts)
+                await SupersedeCarriedAsync(owner, request, ct);
     }
 
-    private async Task<IReadOnlyList<AgentTaskLandQueue.LandRequest>> ReconcilePendingAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<AgentTaskLandQueue.LandRequest>> ReconcilePendingAsync(
+        List<(AgentTask Owner, AgentTaskLandRequest Request)> conflicts, CancellationToken ct)
     {
         var ready = new List<AgentTaskLandQueue.LandRequest>();
         var stale = await _store.ListStaleLandTasksAsync(ct);
@@ -1354,8 +1354,13 @@ public sealed class AgentTaskLandService
             if (_queue.IsExecuting(row.Id))
                 continue;
             var request = await EnsureRequestAsync(row, ct);
-            if (!request.IsPending || request.State == LandRequestState.NeedsResolution
-                || !LandApproval.RequestStatusEligible(row, request)) continue;
+            if (!request.IsPending || !LandApproval.RequestStatusEligible(row, request)) continue;
+            if (request.State == LandRequestState.NeedsResolution)
+            {
+                if (request.RecoveryPatchesContained == true && string.IsNullOrEmpty(request.RecoveryUncontainedPatches))
+                    conflicts.Add((row, request));
+                continue;
+            }
             if (row.LandAttempt >= maxAttempts)
             {
                 var last = row.LandStartedAt?.ToString("u") ?? "unknown";
@@ -1402,6 +1407,70 @@ public sealed class AgentTaskLandService
             ready.Add(new(row.Id, request.VerifyFilter, request.Id, request.RequestedAt));
         }
         return ready;
+    }
+
+    private async Task SupersedeCarriedAsync(AgentTask owner, AgentTaskLandRequest request, CancellationToken ct)
+    {
+        if (_landingGit is null || _leases is null || string.IsNullOrWhiteSpace(owner.RepoPath)
+            || owner.WorktreeBranch is not { Length: > 0 } branch || request.TaskId != owner.Id
+            || request.RepositoryPathSnapshot != owner.RepoPath || request.SourceFullRefSnapshot != FullRef(branch)
+            || request.TargetFullRefSnapshot != FullRef(owner.MergeTargetRef ?? "master")) return;
+
+        var attempt = request.Attempt;
+        AgentTaskLanding? carrier;
+        try
+        {
+            await using var lease = await _leases.TryAcquireAsync(owner.RepoPath,
+                new RepositoryLeaseOwnerTag(owner.Id, RepositoryLeasePurposes.WorktreeSettlement), ct);
+            if (lease is null) return;
+            var tip = await MergeHelperContainment.FetchAsync(_landingGit, owner.RepoPath, branch, ct);
+            if (tip is null) return;
+            carrier = await _store.FindCarrierAsync(request, tip, ct);
+            if (carrier is null || !new AgentTaskLandingState().HasPublication(carrier)) return;
+            var proof = await MergeHelperContainment.ReadTargetAsync(_landingGit, owner.RepoPath,
+                carrier.TargetFullRef, tip, classifyBranch: null, ct);
+            if (proof.Verdict != MergeHelperContainment.Verdict.Supersede) return;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("Carrier publication unknown for land request {RequestId}: {ExceptionType}",
+                request.Id, ex.GetType().Name);
+            return;
+        }
+
+        // A heartbeat may have restamped the request, or another admission may have replaced it.
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
+        await LockTaskAsync(owner.Id, ct);
+        await _store.ReloadAsync(owner, ct);
+        if (owner.CurrentLandRequestId != request.Id || owner.LandRequestedAt != request.RequestedAt
+            || owner.LandAttempt != attempt) return;
+        await _store.ReloadAsync(request, ct);
+        if (!request.IsPending || request.State != LandRequestState.NeedsResolution || request.Attempt != attempt
+            || request.TerminalEventId is not null || !LandApproval.RequestStatusEligible(owner, request)) return;
+
+        var terminal = Supersede(request, $"Merge task {carrier.TaskId:N} "
+            + $"publishing {carrier.VerifiedSourceSha} to {carrier.DestinationFullRef} (operation {carrier.Id:N}).",
+            "carrier-supersession", _clock.GetUtcNow().UtcDateTime);
+        AddNotification(owner, request, terminal, LandNotificationKind.Outcome);
+        ClearPending(owner);
+        await _unit.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
+        await ReleaseLandOwnerAsync(owner.Id);
+        await PublishAsync(owner, ct);
+    }
+
+    private AgentTaskEvent Supersede(AgentTaskLandRequest request, string successor, string writer, DateTime now)
+    {
+        var terminal = Event(request.TaskId, AgentTaskEventType.LandSuperseded,
+            $"Land request {request.Id:N} superseded by {successor}", now);
+        terminal.LandRequestId = request.Id;
+        terminal.IsLandTerminal = true;
+        request.State = LandRequestState.Superseded;
+        request.IsPending = false;
+        request.TerminalEventId = terminal.Id;
+        LandRequestWriteProvenance.Stamp(request, writer, _clock);
+        _store.AddEvent(terminal);
+        return terminal;
     }
 
     /// <summary>

@@ -42,10 +42,17 @@ internal static class MergeHelperContainment
         if (lease is null)
             return new(Verdict.Unconfirmed, target, Reason: "the repository mutation lease is held elsewhere");
 
+        return await ReadTargetAsync(git, repo, target, reviewed!, owner.WorktreeBranch, ct);
+    }
+
+    /// <summary>Under the repository lease. Only helper settlement needs to classify an uncontained branch.</summary>
+    internal static async Task<Result> ReadTargetAsync(ILandingGit git, string repo, string target,
+        string reviewed, string? classifyBranch, CancellationToken ct)
+    {
         var tip = await FetchAsync(git, repo, target, ct);
         if (tip is null)
             return new(Verdict.Unconfirmed, target, Reason: $"fetching {target} from origin failed");
-        var ancestor = await git.RunAsync(repo, ["merge-base", "--is-ancestor", reviewed!, tip], ct);
+        var ancestor = await git.RunAsync(repo, ["merge-base", "--is-ancestor", reviewed, tip], ct);
         if (ancestor.ExitCode is not (0 or 1))
             return new(Verdict.Unconfirmed, target, tip, Reason: "merge-base --is-ancestor failed");
 
@@ -59,7 +66,7 @@ internal static class MergeHelperContainment
             foreach (var line in walk.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 var ids = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (IsPreserved(ids, reviewed!))
+                if (IsPreserved(ids, reviewed))
                     return new(Verdict.Supersede, target, tip, ids[0], PushedClass.Preserved);
             }
             return new(Verdict.Uncontained, target, tip, Reason:
@@ -67,12 +74,12 @@ internal static class MergeHelperContainment
         }
 
         // Not contained: classify what the helper pushed to the owner branch against R.
-        if (owner.WorktreeBranch is not { Length: > 0 } branch || await FetchAsync(git, repo, branch, ct) is not { } pushed)
+        if (classifyBranch is not { Length: > 0 } branch || await FetchAsync(git, repo, branch, ct) is not { } pushed)
             return new(Verdict.Uncontained, target, tip);
         var parents = await git.RunAsync(repo, ["rev-list", "--parents", "--max-count=1", pushed], ct);
-        if (parents.Succeeded && IsPreserved(parents.Output.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries), reviewed!))
+        if (parents.Succeeded && IsPreserved(parents.Output.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries), reviewed))
             return new(Verdict.Uncontained, target, tip, pushed, PushedClass.Preserved);
-        var diff = await git.RunAsync(repo, ["diff", "--name-only", "-z", reviewed!, pushed], ct);
+        var diff = await git.RunAsync(repo, ["diff", "--name-only", "-z", reviewed, pushed], ct);
         if (!diff.Succeeded)
             return new(Verdict.Uncontained, target, tip, pushed);
         var changed = diff.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
@@ -135,8 +142,9 @@ internal static class MergeHelperContainment
         } + recovery;
     }
 
-    private static async Task<string?> FetchAsync(ILandingGit git, string repo, string branch, CancellationToken ct)
+    internal static async Task<string?> FetchAsync(ILandingGit git, string repo, string branch, CancellationToken ct)
     {
+        branch = BranchName(branch);
         var tracking = "refs/remotes/origin/" + branch;
         var fetch = await git.RunAsync(repo,
             ["fetch", "--no-tags", "--quiet", "--no-write-fetch-head", "origin", $"+refs/heads/{branch}:{tracking}"], ct);
