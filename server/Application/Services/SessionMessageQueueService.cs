@@ -1756,22 +1756,16 @@ public sealed partial class SessionMessageQueueService
 
     // Ordinary replies share the event key. Both inline and spilled corrections carry
     // the task marker and the REFINEMENT header written by DelegationReportFormatter.
+    private static bool IsRefinementBody(string body, Guid? task = null) =>
+        DelegationReportFormatter.TryReadTaskMarkerId(body) is { } id
+        && (task is null || id == DelegationReportFormatter.Short(task.Value))
+        && body.StartsWith($"[antiphon-task:{id}] REFINEMENT", StringComparison.Ordinal);
+
     private static bool IsCorrection(SessionQueuedMessage message) =>
         message.Origin == QueuedMessageOrigin.Delegation
         && (MidTurnInterruptPolicy.IsRefinementKey(message.ConversationKey)
             || AgentTaskInputService.TryParseConversationKey(message.ConversationKey, out var task, out _)
-            && message.Body.StartsWith(DelegationReportFormatter.TaskMarker(task) + " REFINEMENT", StringComparison.Ordinal));
-
-    private async Task<bool> CorrectionComposerClearAsync(
-        Guid sessionId, AgentKind kind, SessionQueuedMessage message, CancellationToken ct) => kind switch
-    {
-        AgentKind.ClaudeCode => (await ClassifyTypedComposerAsync(
-            sessionId, kind, [(message.Id, message.Body)], ct)).Finding == TypedComposerFinding.Clear,
-        AgentKind.Grok => GrokComposerScreen.Classify(
-            (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct))?.RenderedScreen) == GrokComposerState.Empty,
-        _ => await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } screen
-            && DeliveryEvidenceFor(kind).CanAcceptCorrection(screen.RenderedScreen),
-    };
+            && IsRefinementBody(message.Body, task));
 
     private string SendNowHold(string reason, DateTime createdAt) =>
         $"{reason}. Message waiting for {Math.Max(0, (int)(UtcNow() - createdAt).TotalMinutes)} minutes.";
@@ -1834,13 +1828,32 @@ public sealed partial class SessionMessageQueueService
                 throw new ConflictException(SendNowHold(
                     "Grok cannot safely take input while working without risking interruption", message.CreatedAt));
 
-            if (await RecoverPointerAsync(store, sessionId, [message],
-                await CeilingsForSessionAsync(store, sessionId, ct), session.AgentKind, ct) is not null)
+            var ceilings = await CeilingsForSessionAsync(store, sessionId, ct);
+            if (await RecoverPointerAsync(store, sessionId, [message], ceilings, session.AgentKind, ct) is not null)
                 return await ReconciledQueueAsync(sessionId, message, ct);
 
-            if (correction && !await CorrectionComposerClearAsync(sessionId, session.AgentKind, message, ct))
-                throw new ConflictException(SendNowHold(
-                    $"{session.AgentKind} has a draft or no readable empty composer", message.CreatedAt));
+            // A manual promotion can also finish a paste left by a previous attempt.
+            var typed = WasTyped(message, session.AgentKind);
+            if (session.AgentKind == AgentKind.ClaudeCode && (correction || typed))
+            {
+                var reading = await ClassifyTypedComposerAsync(sessionId, session.AgentKind, [(message.Id, message.Body)], ct);
+                if (typed && ComposerStillHoldsTypedBody(reading.Finding)
+                    && !DeliveryGenerationChanged(message, SessionGeneration.Normalize(session.StartedAt)))
+                {
+                    await EnterOnlyConfirmLockedAsync(store, sessionId, [message], message.Body, ct, ceilings);
+                    return await ReconciledQueueAsync(sessionId, message, ct);
+                }
+                if (reading.Finding != TypedComposerFinding.Clear)
+                    throw new ConflictException(SendNowHold("Claude has a draft or no readable empty composer", message.CreatedAt));
+            }
+            else if (correction)
+            {
+                var screen = (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct))?.RenderedScreen;
+                if (screen is null || !(session.AgentKind == AgentKind.Grok
+                    ? GrokComposerScreen.Classify(screen) == GrokComposerState.Empty
+                    : DeliveryEvidenceFor(session.AgentKind).CanAcceptCorrection(screen)))
+                    throw new ConflictException(SendNowHold("Draft or no readable empty composer", message.CreatedAt));
+            }
 
             var baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
             ChannelPromptCorrelation.PrepareFirstAttempt(message);
@@ -1874,7 +1887,7 @@ public sealed partial class SessionMessageQueueService
             try
             {
                 outcome = await DeliverAsync(sessionId, sendNowBody, ct, baseline,
-                    correction: correction, overlayRecovery: !correction,
+                    correction: correction,
                     firstInputDeadlineAt: FirstInputDeadline([message]),
                     pointerAttempt: PointerFor(session.AgentKind, message),
                     resumeNote: StandingResumeNote.IsNote(message),
@@ -1936,19 +1949,9 @@ public sealed partial class SessionMessageQueueService
                     "Message delivery reached the transcript truncated "
                     + $"({Describe(outcome.Verdict)}). The message has been parked in the queue.");
             }
-            if (correction && outcome.Verdict != DeliveryVerdict.Delivered)
-            {
-                if (outcome.Verdict == DeliveryVerdict.NoComposerEvidence && !outcome.SubmitWithheld)
-                {
-                    // Enter was withheld. Keep the floor and attempt for composer-aware recovery.
-                    await RevertRunAsync(store, [message]);
-                    throw new ConflictException(SendNowHold("Correction not submitted, queued for recovery", message.CreatedAt));
-                }
-                // A delayed tool boundary can outlast the confirmation window. Preserve the
-                // original floor and typed attempt for transcript / Enter-only recovery.
-                throw new ConflictException(
-                    SendNowHold("Correction attempted but not confirmed by transcript. Do not resend", message.CreatedAt));
-            }
+            // Claude can consume an in-turn submission after the synchronous receipt window.
+            if (correction && session.AgentKind == AgentKind.ClaudeCode && outcome.Verdict == DeliveryVerdict.NoTranscriptRecord)
+                throw new ConflictException(SendNowHold("Typed but unconfirmed. Do not resend", message.CreatedAt));
             if (outcome.SubmitWithheld)
             {
                 // CARD-2488: the typed body keeps custody (Sent, no verdict); recovery presses Enter only.
@@ -1966,9 +1969,9 @@ public sealed partial class SessionMessageQueueService
                     await PublishQueueChangedAsync(retained, ct);
                     return retained;
                 }
-                throw new ConflictException(
+                throw new ConflictException(SendNowHold(
                     "Message delivery could not be verified — the terminal did not accept it "
-                    + $"({Describe(outcome.Verdict)}). The message has been returned to the queue.");
+                    + $"({Describe(outcome.Verdict)}). The message has been returned to the queue", message.CreatedAt));
             }
 
             if (AcceptedByCompleteUserPrompt(outcome))
@@ -3095,20 +3098,8 @@ public sealed partial class SessionMessageQueueService
         if (await RecoverPointerAsync(store, sessionId, run, ceilings, sessionKind, ct) is { } pointerRecovery)
             return pointerRecovery;
 
-        // A private draft is never evidence that a correction is ready for Enter.
-        var correction = sessionKind == AgentKind.ClaudeCode && IsCorrection(head);
-        if (correction)
-        {
-            if (!await CorrectionComposerClearAsync(sessionId, sessionKind, head, ct))
-            {
-                if (WasTyped(head, sessionKind) && !DeliveryGenerationChanged(head, sessionGeneration)
-                    && await CorrectionInComposerAsync(sessionId, sessionKind, body, ct))
-                    return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings);
-                return FlushResult.Nothing;
-            }
-        }
         // CARD-2742: a refunded attempt is still a typed attempt, so the composer is read first.
-        else if (run.Any(m => WasTyped(m, sessionKind))
+        if (run.Any(m => WasTyped(m, sessionKind))
             && run.Where(m => WasTyped(m, sessionKind))
                 .All(m => !DeliveryGenerationChanged(m, sessionGeneration)))
         {
@@ -3184,7 +3175,7 @@ public sealed partial class SessionMessageQueueService
             outcome = await DeliverAsync(sessionId, body, ct, baseline, ceilings, FirstInputDeadline(run),
                 pointerAttempt: PointerFor(rulesSession.AgentKind, head, sessionGeneration),
                 resumeNote: StandingResumeNote.IsNote(head),
-                correction: correction, overlayRecovery: !correction, taskLaunch: target.TaskLaunch);
+                correction: sessionKind == AgentKind.ClaudeCode && IsCorrection(head), taskLaunch: target.TaskLaunch);
         }
         catch (OptionalBriefExpiredException)
         {
@@ -3386,7 +3377,7 @@ public sealed partial class SessionMessageQueueService
     /// </summary>
     internal async Task ConfirmSentRefinementsAsync(Guid sessionId, CancellationToken ct)
     {
-        // CARD-1188: ObserveTranscriptAsync calls this for every stored UserPrompt. The queue
+        // CARD-1188: the transcript action calls this for each stored prompt. The queue
         // lock is held across a delivery's confirm poll, so waiting here stalls the event pump
         // even when this session has nothing to confirm. The unlocked count is the skip; the
         // locked read below remains the one that writes the verdict.
@@ -3405,6 +3396,7 @@ public sealed partial class SessionMessageQueueService
             {
                 if (row.LastDeliveryBaselineSequence is not long floor)
                     continue;
+                if (!MidTurnInterruptPolicy.IsRefinementKey(row.ConversationKey) && !IsCorrection(row)) continue;
                 var match = await TryFindConfirmingRecordAsync(store, sessionId, row.Body, floor, ct);
                 if (!match.Complete)
                     continue;
@@ -3489,14 +3481,13 @@ public sealed partial class SessionMessageQueueService
             if (StandingResumeNote.IsNote(m) && (currentGeneration is not { } noteGeneration
                 || !SessionGeneration.Equal(m.LastDeliveryGeneration, noteGeneration))) continue;
             var correction = IsCorrection(m);
-            var queuedCorrection = kind == AgentKind.ClaudeCode && correction;
-            var requirePrompt = StandingResumeNote.IsNote(m) || correction;
-            if ((!_verification.TranscriptConfirmEnabled && !pointer && !requirePrompt)
-                || (m.DeliveryAttempts == 0 && !((pointer || queuedCorrection) && m.LastDeliveryStartedAt != null)))
+            if ((!_verification.TranscriptConfirmEnabled && !pointer && !StandingResumeNote.IsNote(m) && !correction)
+                || (m.DeliveryAttempts == 0 && !((pointer || correction) && m.LastDeliveryStartedAt != null)))
                 continue;
             if (!PromptSubmissionMatch.RequiresTextMatch(m.Body) && !StandingResumeNote.IsNote(m))
                 continue;
 
+            var userPromptOnly = StandingResumeNote.IsNote(m) || correction && kind != AgentKind.ClaudeCode;
             TranscriptConfirm match;
             if (pointer)
             {
@@ -3505,13 +3496,13 @@ public sealed partial class SessionMessageQueueService
             }
             else if (m.LastDeliveryBaselineSequence is { } floor)
             {
-                match = await TryFindConfirmingRecordAsync(store, sessionId, m.Body, floor, ct, requirePrompt, queuedCorrection);
+                match = await TryFindConfirmingRecordAsync(store, sessionId, m.Body, floor, ct, userPromptOnly);
             }
             else if (m.LastDeliveryStartedAt is { } started)
             {
                 // CARD-0164 null-baseline arm: wall-clock floor from the attempt's own start.
                 match = await TryFindUnobservableConfirmingRecordAsync(
-                    store, sessionId, m.Body, started - tolerance, ct, requirePrompt, queuedCorrection);
+                    store, sessionId, m.Body, started - tolerance, ct, userPromptOnly);
             }
             else
             {
@@ -3857,11 +3848,7 @@ public sealed partial class SessionMessageQueueService
             var reading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(remaining[0].Id, body)], ct);
             if (ComposerStillHoldsTypedBody(reading.Finding))
             {
-                if (IsCorrection(remaining[0]))
-                {
-                    if (!await CorrectionInComposerAsync(sessionId, sessionKind, body, ct)) return FlushResult.Nothing;
-                }
-                else if (retainOnClear && (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } freshSnapshot
+                if (retainOnClear && (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } freshSnapshot
                     || !ComposerDeliveryEvidence.HeadFragmentIsVisibleWhole(freshSnapshot.RenderedScreen,
                         PtyInputEncoding.NormalizeBody(body.Trim()))))
                     return FlushResult.Nothing;
@@ -3899,12 +3886,6 @@ public sealed partial class SessionMessageQueueService
         return FlushResult.Nothing;
     }
 
-    private async Task<bool> CorrectionInComposerAsync(Guid sessionId, AgentKind kind, string body, CancellationToken ct) =>
-        kind == AgentKind.ClaudeCode
-        && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snapshot
-        && ClaudeScreen.TryReadComposer(snapshot.RenderedScreen, out var composer)
-        && PromptSubmissionMatch.Normalize(composer) == PromptSubmissionMatch.Normalize(body);
-
     private async Task<FlushResult> EnterOnlyConfirmLockedAsync(
         ISessionMessageQueueStore store,
         Guid sessionId,
@@ -3936,6 +3917,14 @@ public sealed partial class SessionMessageQueueService
         if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } before)
             return FlushResult.Nothing;
 
+        // A readable box showing unrelated text is a private draft. Use the same paste
+        // evidence as the initial write. Overflow has its own CARD-2742 reading.
+        if (kind == AgentKind.ClaudeCode && ClaudeScreen.TryReadComposer(before.RenderedScreen, out var draft)
+            && (!ComposerDeliveryEvidence.IsVisible("", draft, body)
+                || draft.StartsWith("[Pasted text #", StringComparison.Ordinal) && body.Contains('\n')
+                    && !draft.EndsWith($" +{body.Count(c => c == '\n')} lines]", StringComparison.Ordinal)))
+            return FlushResult.Nothing;
+
         var submitBaseline = await SettlePostEvidenceAsync(sessionId, ct);
         var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
         var pointerAttempt = PointerFor(kind, head, capturedGeneration);
@@ -3954,7 +3943,7 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await _runtime.SendInputAsync(sessionId, "\r", ct, taskLaunch: await TaskLaunchForAsync(store, head, ct),
-                correction: IsCorrection(head));
+                correction: kind == AgentKind.ClaudeCode && IsCorrection(head));
         }
         catch (Exception ex) when (IsHerdrUnreachable(ex))
         {
@@ -4457,7 +4446,7 @@ public sealed partial class SessionMessageQueueService
         bool overlayRecovery = true, PointerAttempt? pointerAttempt = null, bool resumeNote = false, bool correction = false,
         RunnerTaskLaunch? taskLaunch = null)
     {
-        if (pointerAttempt is not null) overlayRecovery = false;
+        if (pointerAttempt is not null || correction) overlayRecovery = false;
         // Line endings are normalized to LF before anything touches the PTY. Measured against real
         // Claude (probe runs 2026-07-31): a \n in written input is ALWAYS a literal newline in the
         // composer, while a \r MID-body acts as Enter and SUBMITS the fragment before it — and
@@ -4821,8 +4810,8 @@ public sealed partial class SessionMessageQueueService
         DateTime? firstInputDeadlineAt = null, PointerAttempt? pointerAttempt = null, bool resumeNote = false, bool correction = false)
     {
         var strong = PromptSubmissionMatch.RequiresTextMatch(body);
-        var queuedCorrection = correction && kind == AgentKind.ClaudeCode;
         var fullInline = correction || resumeNote || await RequiresCompleteSpecialistPromptAsync(sessionId, body, ct);
+        var userPromptOnly = fullInline && !(correction && kind == AgentKind.ClaudeCode);
         var observable = baseline.Observable;
         var deadline = UtcNow() + TimeSpan.FromSeconds(_verification.TranscriptConfirmTimeoutSeconds);
         if (fullInline && firstInputDeadlineAt is { } inputDeadline && inputDeadline < deadline)
@@ -4866,9 +4855,9 @@ public sealed partial class SessionMessageQueueService
             var match = pointerAttempt is not null
                 ? await ReadPointerReceiptAsync(sessionId, body, pointerAttempt, ct)
                 : observable
-                ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct, fullInline, queuedCorrection)
+                ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct, userPromptOnly)
                 : await TryFindUnobservableConfirmingRecordAsync(
-                    sessionId, body, unobservableConfirmFrom ?? DateTime.MinValue, ct, fullInline, queuedCorrection);
+                    sessionId, body, unobservableConfirmFrom ?? DateTime.MinValue, ct, userPromptOnly);
             if (match.Identity)
             {
                 if (!match.Complete)
@@ -5033,13 +5022,8 @@ public sealed partial class SessionMessageQueueService
             // contract only if something else stood in the composer). Observable path keeps today's
             // schedule unconditionally (stale-body recovery needs the re-press even after a redraw).
             var mayReEnter = entersSent < _verification.SubmitAttempts
-                && UtcNow() - lastEnter >= reEnterAfter && (observable || !sawPositiveSubmit);
-            if (mayReEnter && correction)
-            {
-                // A busy Claude can swallow Enter. A redraw or an unrelated draft never authorises another.
-                lastEnter = UtcNow();
-                mayReEnter = queuedCorrection && await CorrectionInComposerAsync(sessionId, AgentKind.ClaudeCode, body, ct);
-            }
+                && UtcNow() - lastEnter >= reEnterAfter
+                && (observable || !sawPositiveSubmit);
             if (mayReEnter)
             {
                 await using var receiptScope = _scopeFactory.CreateAsyncScope();
@@ -5109,22 +5093,20 @@ public sealed partial class SessionMessageQueueService
     /// timestamps are never evidence.
     /// </summary>
     private async Task<TranscriptConfirm> TryFindUnobservableConfirmingRecordAsync(
-        Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct,
-        bool requireCompleteUserPrompt = false, bool queuedCorrection = false)
+        Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct, bool requireCompleteUserPrompt = false)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-        return await TryFindUnobservableConfirmingRecordAsync(store, sessionId, body, confirmFrom, ct, requireCompleteUserPrompt, queuedCorrection);
+        return await TryFindUnobservableConfirmingRecordAsync(store, sessionId, body, confirmFrom, ct, requireCompleteUserPrompt);
     }
 
     private static async Task<TranscriptConfirm> TryFindUnobservableConfirmingRecordAsync(
-        ISessionMessageQueueStore store, Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct,
-        bool requireCompleteUserPrompt = false, bool queuedCorrection = false)
+        ISessionMessageQueueStore store, Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct, bool requireCompleteUserPrompt = false)
     {
         var fullInline = requireCompleteUserPrompt || await RequiresCompleteSpecialistPromptAsync(store, sessionId, body, ct);
         var channelPrompt = await RequiresSubmittedChannelPromptAsync(store, sessionId, body, ct);
         var candidates = await store.ListUnobservableConfirmCandidatesAsync(
-            sessionId, confirmFrom, (fullInline && !queuedCorrection) || channelPrompt, ct);
+            sessionId, confirmFrom, fullInline || channelPrompt, ct);
         return SelectTranscriptConfirm(body, candidates, fullInline);
     }
 
@@ -5287,17 +5269,15 @@ public sealed partial class SessionMessageQueueService
     // A fresh scope per poll: this runs outside any caller's DbContext and must see rows the
     // transcript ingestion path is committing from its own scope, concurrently.
     private async Task<TranscriptConfirm> TryFindConfirmingRecordAsync(
-        Guid sessionId, string body, long baselineSequence, CancellationToken ct,
-        bool requireCompleteUserPrompt = false, bool queuedCorrection = false)
+        Guid sessionId, string body, long baselineSequence, CancellationToken ct, bool requireCompleteUserPrompt = false)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-        return await TryFindConfirmingRecordAsync(store, sessionId, body, baselineSequence, ct, requireCompleteUserPrompt, queuedCorrection);
+        return await TryFindConfirmingRecordAsync(store, sessionId, body, baselineSequence, ct, requireCompleteUserPrompt);
     }
 
     private static async Task<TranscriptConfirm> TryFindConfirmingRecordAsync(
-        ISessionMessageQueueStore store, Guid sessionId, string body, long baselineSequence, CancellationToken ct,
-        bool requireCompleteUserPrompt = false, bool queuedCorrection = false)
+        ISessionMessageQueueStore store, Guid sessionId, string body, long baselineSequence, CancellationToken ct, bool requireCompleteUserPrompt = false)
     {
         var fullInline = requireCompleteUserPrompt || await RequiresCompleteSpecialistPromptAsync(store, sessionId, body, ct);
         var channelPrompt = await RequiresSubmittedChannelPromptAsync(store, sessionId, body, ct);
@@ -5305,18 +5285,20 @@ public sealed partial class SessionMessageQueueService
         // text contains the typed option. CARD-0292's QueueEnqueue/Dequeue/Remove
         // stay excluded — opposite policy, do not copy.
         var candidates = await store.ListConfirmCandidatesAsync(
-            sessionId, baselineSequence, (fullInline && !queuedCorrection) || channelPrompt, ct);
+            sessionId, baselineSequence, fullInline || channelPrompt, ct);
         return SelectTranscriptConfirm(body, candidates, fullInline);
     }
 
     private static TranscriptConfirm SelectTranscriptConfirm(
         string body, List<TranscriptCandidateRow> candidates, bool fullInline)
     {
+        // Ordinary candidates include Claude's queued_command. A refinement still needs
+        // the entire marked body, and a tool answer can never be its receipt.
+        if (!fullInline && body.StartsWith("[antiphon-task:", StringComparison.Ordinal))
+            fullInline = IsRefinementBody(body);
         var selected = TranscriptConfirm.None;
         foreach (var candidate in candidates)
         {
-            // Claude consumes a correction as queued_command. The broader candidate query
-            // also admits Grok answers, which cannot confirm a complete prompt.
             if (fullInline && candidate.Kind == TranscriptKinds.ToolResult) continue;
             // Keep the first complete match for delivery and diagnostics. Only a complete
             // UserPrompt in this same result set can also substantiate the Check log.

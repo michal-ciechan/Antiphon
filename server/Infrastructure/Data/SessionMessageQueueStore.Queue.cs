@@ -490,7 +490,8 @@ public sealed partial class SessionMessageQueueStore
         db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId
             && m.Status == QueuedMessageStatus.Sent
             && m.DeliveryVerdict == null
-            && (m.ConversationKey ?? "").StartsWith(RefinementKeyPrefix));
+            && m.ConversationKey != null && (m.ConversationKey.StartsWith(RefinementKeyPrefix)
+                || m.ConversationKey.StartsWith("task-input:") && m.AgentSession.AgentKind == AgentKind.ClaudeCode));
 
     private IQueryable<SessionQueuedMessage> ComposerlessUnknownAttempts() =>
         db.SessionQueuedMessages.Where(m => m.Status == QueuedMessageStatus.Sent
