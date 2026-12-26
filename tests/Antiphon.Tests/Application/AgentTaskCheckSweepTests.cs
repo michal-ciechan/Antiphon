@@ -346,6 +346,42 @@ public class AgentTaskCheckSweepTests
     }
 
     [Test]
+    public async Task C0682_Check_and_status_name_only_the_oldest_unread_correction()
+    {
+        await using var h = await Harness.CreateAsync();
+        var seed = await h.SeedDelegateAsync(nextCheckInMinutes: -1);
+        var id = seed.Task.Id;
+        await using var db = h.CreateContext();
+        var at = DateTime.UtcNow;
+        foreach (var age in new[] { 24, 17, 4 })
+        {
+            var input = new AgentTaskEvent
+            {
+                Id = Guid.NewGuid(), AgentTaskId = id, At = at.AddMinutes(-age),
+                Type = age == 24 ? AgentTaskEventType.Replied : AgentTaskEventType.Refined
+            };
+            db.AgentTaskEvents.Add(input);
+            db.SessionQueuedMessages.Add(new SessionQueuedMessage
+            {
+                Id = Guid.NewGuid(), AgentSessionId = seed.DelegateSessionId,
+                Sequence = 25 - age, CreatedAt = input.At, Body = "unread input",
+                Origin = QueuedMessageOrigin.Delegation, Status = QueuedMessageStatus.Pending,
+                ConversationKey = AgentTaskInputService.ConversationKey(id, input.Id)
+            });
+        }
+        await db.SaveChangesAsync();
+        await h.Dispatcher.RunScheduledChecksAsync(default);
+        (await h.Checks.RunCheckAsync(id, default)).ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
+        var header = (await h.NotesToCallerAsync(seed.CallerSessionId)).Single().Split('\n')[0];
+        header.ShouldContain("correction waiting for 17 minutes");
+        var detail = await h.DetailAsync(id);
+        detail.ShouldContain("correction waiting for 17 minutes");
+        await db.SessionQueuedMessages.Where(m => m.AgentSessionId == seed.DelegateSessionId && m.Sequence > 1)
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Status, QueuedMessageStatus.Sent));
+        (await h.DetailAsync(id)).ShouldNotContain("correction waiting");
+    }
+
+    [Test]
     public async Task a_check_delivers_a_digest_note_to_the_caller()
     {
         await using var harness = await Harness.CreateAsync();
@@ -1288,6 +1324,13 @@ public class AgentTaskCheckSweepTests
         }
 
         /// <summary>Through the REAL queue service — the control for the read-only assertion.</summary>
+        public async Task<string> DetailAsync(Guid id)
+        {
+            using var scope = _provider.CreateScope();
+            var detail = await scope.ServiceProvider.GetRequiredService<AgentTaskService>().GetAsync(id, default);
+            return System.Text.Json.JsonSerializer.Serialize(detail);
+        }
+
         public Task EnqueueToAsync(Guid sessionId, string body) =>
             _provider.GetRequiredService<SessionMessageQueueService>()
                 .EnqueueAsync(sessionId, body, MessageSendMode.WhenIdle, CancellationToken.None);
