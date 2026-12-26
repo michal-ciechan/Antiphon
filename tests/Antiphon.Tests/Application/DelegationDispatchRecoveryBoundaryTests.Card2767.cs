@@ -94,6 +94,22 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     }
 
     [Test]
+    public async Task C2767_Canceled_working_session_keeps_its_pool_warning(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var (seed, wire, clock) = await TerminalSeatAsync(db, schema.ConnectionString, AgentTaskStatus.Canceled);
+        db.TranscriptEntries.Add(Prompt(seed, "A turn still in progress", 1));
+        await db.SaveChangesAsync(ct);
+        clock.Advance(TimeSpan.FromHours(2));
+        await using var host = wire.Open(clock);
+        await host.ReleasePoolAsync();
+        wire.Stops.ShouldBeEmpty();
+        (await db.AgentIncidents.CountAsync(i => i.SessionId == seed.SessionId
+            && i.Kind == AgentIncidentKind.PooledSessionWorkingPastTtl, ct)).ShouldBe(1);
+    }
+
+    [Test]
     [Arguments("standing")]
     [Arguments("listed generation changed")]
     [Arguments("unbound")]
