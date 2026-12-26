@@ -378,6 +378,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         PhoneHomeEventWindow? window, ConcurrentDictionary<Guid, Task> requests, CancellationToken ct)
     {
         var ws = writer.Socket;
+        var warnedWrongEpoch = false;
         while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
         {
             var frame = await PhoneHomeFraming.ReadFrameAsync(ws, _settings.Limits.MaxMessageUtf8Bytes, ct);
@@ -391,7 +392,16 @@ public sealed class PhoneHomeConnectionService : BackgroundService
 
             Interlocked.Increment(ref _acceptedFrames);
             if (frame.Epoch != epoch)
+            {
+                if (!warnedWrongEpoch)
+                {
+                    warnedWrongEpoch = true;
+                    _logger.LogWarning(
+                        "Phone-home {RunnerId} dropped server-to-runner frame with wrong epoch expected={ExpectedEpoch} received={ReceivedEpoch} kind={Kind}",
+                        _settings.RunnerId, epoch, frame.Epoch, frame.Kind);
+                }
                 continue;
+            }
             if (frame.Kind == PhoneHomeFrameKind.HeartbeatAck)
                 continue;
             if (frame.Kind == PhoneHomeFrameKind.EventWindow)

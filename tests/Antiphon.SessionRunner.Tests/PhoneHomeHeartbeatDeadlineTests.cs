@@ -28,8 +28,7 @@ public class PhoneHomeHeartbeatDeadlineTests
     {
         var clock = new FakeTimeProvider(Start);
         var logs = new List<string>();
-        var (service, _) = Harness(clock, logs);
-        using var owner = service;
+        using var service = Harness(clock, logs).Service;
         foreach (var kind in new[] { PhoneHomeFrameKind.HeartbeatAck, PhoneHomeFrameKind.Request })
         {
             using var socket = new PhoneHomeTestWebSocket();
