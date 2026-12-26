@@ -805,6 +805,51 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-48; 6 nodes; 40 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-84908-b56ad982e1e4477daf472b3440c4cb84.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.AgentTaskCheckInterpreterTests": {
+      "nodes": 43,
+      "seconds": 31.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks",
+      "source": "measured serial test-seconds; run split-batch345-taskchecks; Antiphon.Server.TaskChecks.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 43 nodes; 31.7 serial test-seconds; completed 43 of 43; not a p95."
+    },
+    "Antiphon.Tests.Application.AgentTaskCheckRemapTests": {
+      "nodes": 3,
+      "seconds": 0.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks",
+      "source": "measured serial test-seconds; run split-batch345-taskchecks; Antiphon.Server.TaskChecks.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 3 nodes; 0.7 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Application.AgentTaskCheckScheduleTests": {
+      "nodes": 9,
+      "seconds": 1.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks",
+      "source": "measured serial test-seconds; run split-batch345-taskchecks; Antiphon.Server.TaskChecks.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 9 nodes; 1.7 serial test-seconds; completed 9 of 9; not a p95."
+    },
+    "Antiphon.Tests.Application.AgentTaskCheckServiceUnitTests": {
+      "nodes": 2,
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks",
+      "source": "measured serial test-seconds; run split-batch345-taskchecks; Antiphon.Server.TaskChecks.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.5 serial test-seconds; completed 2 of 2; not a p95."
+    },
+    "Antiphon.Tests.Application.AgentTaskCheckSweepTests": {
+      "nodes": 39,
+      "seconds": 54.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks",
+      "source": "measured serial test-seconds; run split-batch345-taskchecks; Antiphon.Server.TaskChecks.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 39 nodes; 54.4 serial test-seconds; completed 39 of 39; not a p95."
+    },
     "Antiphon.Tests.Application.AgentTaskCommitEndpointTests": {
       "nodes": 39,
       "seconds": 97,
@@ -1259,6 +1304,15 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-50; 5 nodes; 9 serial test-seconds; completed 5 of 5 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-95124-20ae999458254bfd8602898d663491d1.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.AgentTaskLivenessTests": {
+      "nodes": 6,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks",
+      "source": "measured serial test-seconds; run split-batch345-taskchecks; Antiphon.Server.TaskChecks.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 6 nodes; 0.0 serial test-seconds; completed 6 of 6; not a p95."
+    },
     "Antiphon.Tests.Application.AgentTaskLocalMergeSafetyTests": {
       "nodes": 9,
       "seconds": 202,
@@ -1327,6 +1381,15 @@
       "seconds": 7,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-48; 6 nodes; 7 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-84908-b56ad982e1e4477daf472b3440c4cb84.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.AgentTaskStallEscalationTests": {
+      "nodes": 8,
+      "seconds": 31.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks",
+      "source": "measured serial test-seconds; run split-batch345-taskchecks; Antiphon.Server.TaskChecks.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 8 nodes; 31.1 serial test-seconds; completed 8 of 8; not a p95."
     },
     "Antiphon.Tests.Application.AgentTaskStandingAgentDispatchTests": {
       "nodes": 10,
@@ -2254,6 +2317,33 @@
       "seconds": 6,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-52; 2 nodes; 6 serial test-seconds; completed 2 of 2 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-423640-e1bafdf2efd74c24b37a46421b27dfa4.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.CheckScheduleBackoffTests": {
+      "nodes": 4,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks",
+      "source": "measured serial test-seconds; run split-batch345-taskchecks; Antiphon.Server.TaskChecks.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 4 nodes; 0.0 serial test-seconds; completed 4 of 4; not a p95."
+    },
+    "Antiphon.Tests.Application.CheckScheduleElapsedTimesTests": {
+      "nodes": 3,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks",
+      "source": "measured serial test-seconds; run split-batch345-taskchecks; Antiphon.Server.TaskChecks.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 3 nodes; 0.0 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Application.CheckScheduleRoundingTests": {
+      "nodes": 7,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks",
+      "source": "measured serial test-seconds; run split-batch345-taskchecks; Antiphon.Server.TaskChecks.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 7 nodes; 0.0 serial test-seconds; completed 7 of 7; not a p95."
     },
     "Antiphon.Tests.Application.CheckpointSourceApprovalTests": {
       "nodes": 4,
