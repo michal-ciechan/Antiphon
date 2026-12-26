@@ -1,6 +1,17 @@
 # Duplicate queue rows in three transcripts: how to remove them
 
-State: proposal for the operator (2026-12-26). Nothing was deleted. The numbers are read-only production measurements from that day.
+State: done in production on 2026-12-26, approved by the operator, with the server running. The sections below the result are the proposal as it was written before.
+
+## Result
+
+- All 4,223,592 listed rows are in `transcript_duplicate_rows` and no longer in `TranscriptEntries`. Every moved row still has an earlier row with the same session, kind, time and text. The three sessions keep 156,539 rows, and their last sequence numbers are unchanged.
+- `TranscriptEntries` has about 1.73 million rows. It still takes 3.27 GB plus 1.39 GB of indexes; the empty space is reused, so a `VACUUM FULL` is not worth its lock.
+- The server did not have to stop. The three sessions had ended, and the script keeps the last row of each, so new sequence numbers stay right. This holds for these rows only; other outside changes to transcripts still need a restart.
+- The batches of 50,000 rows below are too large for the production disk: even 1,000 rows could pass 8 seconds while the pages were cold. What worked: 250 to 2,000 rows by measured time, a pause of at least one second, and waiting while the host's load is above 30, a `pg_dump` runs, or two other queries run longer than 5 seconds.
+- Agent starts failed for a time while the first batches and a backup ran beside the slow brief search. Do not run this next to a backup or a rollout.
+- `transcript_duplicate_rows` (2.3 GB) and `transcript_duplicate_ids` (0.4 GB) still exist. Dropping them is the operator's decision, after a few days.
+
+Other deployments: GitHub #394.
 
 Update (GitHub #394): the data retention sweep can remove these copies by itself, from ended sessions, in bounded batches (pass
 `DuplicateQueueRows`, settings `Retention:DuplicateQueueRow*`). It ships counting only: nothing is deleted until
