@@ -708,6 +708,9 @@ namespace Antiphon.Nightly
                     else
                     {
                         var activity = Truthy(session, "working") ? "working" : "idle";
+                        if (BoardCli.Get(session, "briefWaitingMinutes") is JsonValue age && age.TryGetValue<int>(out var minutes))
+                            activity = "brief not delivered since " + Number(minutes) + " minutes"
+                                + (Truthy(session, "briefAttempted") ? " (delivery unconfirmed)" : "");
                         var lastTranscript = Truthy(session, "lastTranscriptAt") ? T(session, "lastTranscriptAt") : "none";
                         Out.WriteLine("Session: " + T(session, "sessionId") + " " + T(session, "status") + ", " + activity + "; last transcript " + lastTranscript);
                     }

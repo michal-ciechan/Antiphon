@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -444,6 +445,19 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
         [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
         [System.Runtime.CompilerServices.CallerMemberName] string callerMember = "") =>
         (await TranscriptWorkingStateQuery.ReadAsync(db, [sessionId], ct, FallbackCaller(callerFile, callerMember)))[sessionId];
+
+    public Task<bool> HasDispatchPromptAsync(Guid sessionId, DateTime? since, CancellationToken ct) =>
+        HasDispatchPromptAsync(db, sessionId, since, ct);
+
+    internal static Task<bool> HasDispatchPromptAsync(AppDbContext db, Guid sessionId, DateTime? since, CancellationToken ct) =>
+        db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId
+            && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt)
+            && (since == null || t.Timestamp == null || t.Timestamp >= since), ct);
+
+    public Task<List<SessionQueuedMessage>> DispatchMessagesAsync(Guid sessionId, DateTime? since, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == sessionId && (since == null || m.CreatedAt >= since))
+            .Take(2).ToListAsync(ct);
 
     public Task<DateTime?> LatestTranscriptAtAsync(Guid sessionId, CancellationToken ct) =>
         db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId).MaxAsync(t => (DateTime?)t.CreatedAt, ct);

@@ -3088,6 +3088,20 @@ public sealed class AgentTaskService
                 var lastTranscriptAt = await _store.LatestTranscriptAtAsync(sessionId, ct);
                 sessionDetail = new AgentTaskSessionDto(sessionId, session.Status, working,
                     session.LastSeenAt, session.EndedAt, lastTranscriptAt);
+                if (!working && session.Status == SessionStatus.Running
+                    && task.Status == AgentTaskStatus.Dispatched && task.DispatchedAt is DateTime dispatch)
+                {
+                    DateTime? since = SessionGeneration.Equal(session.StartedAt, dispatch) ? null : dispatch;
+                    if (!await _store.HasDispatchPromptAsync(sessionId, since, ct))
+                    {
+                        var rows = await _store.DispatchMessagesAsync(sessionId, since, ct);
+                        sessionDetail = sessionDetail with
+                        {
+                            BriefWaitingMinutes = Math.Max(0, (int)(UtcNow() - dispatch).TotalMinutes),
+                            BriefAttempted = rows.Count > 1 || rows.Any(m => !DispatchBriefEvidence.Pristine(m)),
+                        };
+                    }
+                }
                 if (task.Status == AgentTaskStatus.Failed
                     && session.Status is SessionStatus.Created or SessionStatus.Starting
                         or SessionStatus.Running or SessionStatus.Stopping)

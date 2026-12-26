@@ -263,6 +263,10 @@ public interface IAgentTaskStore
         [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
         [System.Runtime.CompilerServices.CallerMemberName] string callerMember = "");
 
+    Task<bool> HasDispatchPromptAsync(Guid sessionId, DateTime? since, CancellationToken ct);
+
+    Task<List<SessionQueuedMessage>> DispatchMessagesAsync(Guid sessionId, DateTime? since, CancellationToken ct);
+
     Task<DateTime?> LatestTranscriptAtAsync(Guid sessionId, CancellationToken ct);
 
     Task<TaskSupervisionNoticeState?> LatestFailureDelegateStateAsync(Guid taskId, int attempt, CancellationToken ct);
