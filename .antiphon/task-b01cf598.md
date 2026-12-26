@@ -1,39 +1,20 @@
 # CARD-2764 retirement audit • Code b01cf598 • Final verification
 
-**Blocked on V-3.** The implementation and all 761 selected cases passed across the successful checkpoint rows. The actual temporary runner inventory is outstanding. The branch also has two inherited integration conflicts. No deployment, landing, live retirement or volume changes. Restart none.
+**Code complete, ready for Review.** V-1 through V-3 and R-1 through R-2 passed. The original selection passed 761/761 across successful rows. The census follow-up passed 25/25, all within the earlier selection. The original merge check found two inherited integration conflicts. No deployment, landing, live retirement or volume changes. Restart none.
 
 ## Ownership and scope
 
 - Original Code task and landing owner `b01cf598-32ee-482f-b707-cee4abaa98c6`, branch `feat/card-task-b01cf598`, runner worktree `/work/worktrees/ws-25-d10`.
 - Base `919bdc45a0ffb2222b10d544b18ba3452988d62f` includes the supplied CARD-2759 and CARD-2763 work.
 - Plan `docs/superpowers/plans/2026-12-26-card-2764-tmp-audit-plan.md`. This evidence supplement is `.antiphon/task-b01cf598.md`. Local raw receipts are under `.antiphon/checkpoints/<run>/`, with TRX in `rows/<CP>/run.trx` and per-case timing JSONL below `rows/<CP>/phase/`. Generated files remain ignored.
-- Code and fixture tip `fed07dbaf8cd73454cfe811e4f08339746919851`. Later changes concern the documentation and checkpoint manifest. The last tested SHA is `01c9914df5342feb2312b08ed417417e9e5d133b`. The subsequent report-only commit carries no new test claim.
+- Original implementation `fed07dbaf8cd73454cfe811e4f08339746919851`. Original recovery tested `01c9914df5342feb2312b08ed417417e9e5d133b`. The census follow-up tested `7b25726145eaff39d48e0e7451173016d508188e`. The later report-only change carries no new test claim.
 - V2 implementation in `scripts/c1008-content-audit.sh`, `scripts/c590-remote.sh` and `scripts/c1008-retirement.sh`. Contract in `docs/docker-stack.md`. Integration support in `scripts/fixtures/c1008-fake-docker.sh` and `scripts/fixtures/c1609-wrapper-v2-cases.mjs`. Tests and roster in `tests/Antiphon.Tests/Scripts/{VolumeRetirementContentTests,VolumeRetirementPublicationFixture,WindowsUnitSkipRoster}.cs`. No project, solution, analyzer, migration or service change.
 
-## Pending manual acceptance
+## V-3 manual acceptance
 
-The runner mirror's Docker daemon has no matching volume. No host listing was supplied. The brief calls the volume `antiphon-runner-temp_tmp`. The deploy code uses `antiphon-runner-temp_runner-tmp`. Have the Orchestrator run this read-only Bash command on server2. It groups directory-entry names by type and path shape, uses physical traversal and reads no repository contents. Retain the volume name and any errors with the counts. An empty or incomplete enumeration does not establish that the real volume is safe.
+The caller supplied the read-only server2 census from 22:22Z on 26 December. The volume named in the original brief did not exist. The actual volume was antiphon-runner-temp_runner-tmp. The census completed without errors and found four regular files matching claude-1654/bash-edit-diff/#/HEAD. There was no .git file or directory. No extra test-repository exception was needed for these results.
 
-```bash
-set -eo pipefail
-found=0
-for v in antiphon-runner-temp_tmp antiphon-runner-temp_runner-tmp; do
-  p=$(docker volume inspect -f '{{.Mountpoint}}' "$v") || continue
-  [[ $p = /*/_data ]] || exit 1
-  found=1
-  printf '%s\n' "$v"
-  sudo find -P "$p" -xdev \( -name .git -o -name HEAD \) -printf '%y %P\0' |
-    python3 -c 'import collections,re,sys
-def shape(p):
-    p=re.sub(rb"(?i)[^/]*(?:credential|secret|password|token|gh[pousr]_|github_pat_)[^/]*",b"REDACTED",p)
-    p=re.sub(rb"[0-9a-f]{32}(?=/)",b"<hex32>",p)
-    return re.sub(rb"[0-9A-Fa-f-]{8,}|[0-9]{5,}",b"#",p)
-for k,n in collections.Counter(shape(p) for p in sys.stdin.buffer.read().split(b"\0") if p).most_common(): print(n,k)'
-done
-(( found ))
-```
-
-Compare the returned shapes with their fixture constructors and the local proof before considering any additional exception. Check cost for the real number of repositories. The 100k discovery measurement does not bound history verification or live binding time with thousands of repositories.
+The listing groups names and selects HEAD and .git only. It does not show siblings such as objects or refs. The assembled preview reproduced the caller's lone-file scenario at four valid cache paths. On the actual mount the existing snapshot directory listing must prove that HEAD is the only entry. Any sibling still requires the complete synthetic snapshot checks. A symlink or an unclassified store refuses. Only the caller ran the census. No actual volume contents or production preview were accessed here.
 
 ## Decisions and limits
 
@@ -47,10 +28,10 @@ Compare the returned shapes with their fixture constructors and the local proof 
 
 - **V-1 passed.** The assembled preview refused the modified orphan with its admin moved away, named the checkout and removed nothing. Dirty standalone scratch prevented Ready beside valid tool snapshots. Removing only that scratch from the fixture preserved the original snapshot controls.
 - **V-2 passed.** Preview refused an unpublished tip, proved the published object for normal, bare and absent-work cases and required the specific origin request. The real wrapper required both work and tmp proofs and all expected removals in the simulated host.
-- **V-3 partial.** All five assembled fixture cases passed. Exact clean location succeeded, dirt, foreign identity, wrong ancestor and symlink refused. The cost check passed. Host census comparison remains blocked.
-- **R-1 passed in split rows.** Content, wrapper, publication, host proof, apply, close, receipt, policy and parallel invariant coverage ran. The original CP-6 timed out. Recovery covered all 28 receipt methods exactly once plus all 30 apply and close cases. Debug follow-up required for suite cost.
+- **V-3 passed.** All five fixture cases passed. Only the exact clean location and local history qualified. Dirt, foreign identity, wrong ancestor and symlink refused. The census comparison, four-cache preview, negative controls and discovery benchmark passed.
+- **R-1 passed in split rows.** Content, wrapper, publication, host proof, apply, close, receipt, policy and parallel invariant coverage ran. The original CP-6 timed out. Recovery covered all 28 receipt methods exactly once plus all 30 apply and close cases. The caller acknowledged the two long batches.
 - **R-2 passed for the requested scope.** `scripts/antiphon impacted-classes --range 919bdc45a0ffb2222b10d544b18ba3452988d62f..HEAD --json` gave five matching kinds. Native Linux roster closure (C1210), test-lane-category and policy, layering, mechanical contract and TaskPlatformGuidanceTests ran in CP-3. Remote-scripts ran all five exact method operands in CP-8. Spawn-limit-rosters ran the three ProcessSpawnLimitTests classes in CP-7/10/11 plus CheckpointLaneCensusTests in CP-12. Test-fixture-cleanup ran in CP-9. No owed or cap-skipped entries or Windows filters. Scope follows the brief's named classes, closed rows and glob matches. The 55 derived suggestions are a different set. No full assembly, Unit lane or rc run.
-- No PC IDs or variants in the plan. No mutant run, red/restore/green cycle, bound pack or candidate. All SourceLanding Mutation work stays with the caller. No positive control claimed from ordinary red or green. No review commissioned here. After the census and any required Code repair, send to Review.
+- No PC IDs or variants in the plan. No mutant run, red/restore/green cycle, bound pack or candidate. All SourceLanding Mutation work stays with the caller. No positive control claimed from ordinary red or green. No review commissioned here. The next stage is Review.
 
 ## Checkpoints and failures
 
@@ -62,12 +43,18 @@ Each command used `scripts/antiphon checkpoints run --plan docs/superpowers/plan
 | 20261226-202233-0de9 | proof-red, CP-1b | All four publication cases failed assertions after the fixture refused a missing previous proof safely. |
 | 20261226-203707-7f6f | green, CP-2 through CP-12 at b36778d | CP-2 94/94, CP-3 347/347, CP-4 12/12, CP-5 61/62, CP-6 deadline, CP-7 154/154, CP-8 5/5, CP-9 22/23, CP-10 2/2. CP-11/12 unstarted. |
 | 20261226-213541-d03c | CP-5,CP-6a,CP-6b,CP-6c,CP-9,CP-11,CP-12 | 62/62, 30/30, 13/13, 15/15, 23/23, 1/1, 3/3. |
+| 20261226-222228-28dd | CP-13 | 1/1 failed before the fix. The assembled preview returned exit 2 and reason=evidence-name when exit 0 was required. |
+| 20261226-222925-89db | CP-14,CP-9 | 2/2 content cases and 23/23 documentation and cleanup cases passed. |
 
 The pre-fix implementation admitted dirty or unproved tmp content, omitted the private origin proof, and treated the bare store as evidence by name. The initial harness exceptions are excluded from defect evidence. The wrapper extension was committed before the fix and exercised in CP-4. The pre-fix red selection used the content witnesses.
 
 CP-5 failed `Selector_fixture_own_gitdir_file_stays_in_full_audit` at the control stage, 64,530 ms against 11,000 ms. It passed unchanged in recovery. Cause unassigned. CP-9 failed `DockerStackDocumentationTests.Main_volume_recycling_is_scripted_only` on missing contract wording. The documentation restored the statement. CP-6 ran for 36 minutes and left 56 journal completions without a TRX. Owner reads failed with 502s/timeouts before CP-11 and CP-12, resulting in exit 10. No ownership bypass. Recovery preflight rejected a mismatched After group and later a missing trailing wildcard on union operands. Both manifest fixes preceded any recovery testing. No widened timeout or weakened assertion. No repeated proof after green.
 
+The census reply reopened Code. CP-13 used the existing native Linux snapshot method. CP-14 ran that method and Evidence_names_and_filesystem_shapes_fail_closed. The preview admitted four lone cache HEAD files alongside the original snapshots. It refused the wrong tool path and the incomplete store with objects and refs. CP-9 covered the updated Docker contract. These 25 cases overlap the original successful selection. No changes to timeouts, assertions, roster or class counts were needed for this follow-up.
+
 ## Costs and R11
+
+**Census follow-up.** The four files were written directly. Two extra refusal previews shared the same host and seed. The modified snapshot method took 137.699s with 37 measured direct Bash starts, up four from the earlier matrix. Setup and teardown took 10ms and 269ms. The adjacent evidence method took 20.013s with three direct Bash and four Node starts. Full descendant counts remain unknown. The product fix uses the already-populated snapshot entry map and adds no child process or filesystem pass. There are no new waits, global locks or Windows branches. The index tool ran on the changed test source at 7b25726 under build-slot label card2764-census-index, slot=granted waited=98s, held 47s. The index remained unchanged with zero compiler warnings or errors.
 
 - **1, 10.** CP-2 timing records show three direct Bash starts for the orphan (2.749 s). Its seed invokes ten Git commands and the second Bash invokes git worktree add. The five local fixture cases use two direct Bash starts each (74–319 ms per case). Their seed invokes rm and six Git commands. Each publication vector uses two direct Bash starts and two direct Git starts, plus one Git start for the bare clone or private commit if applicable, with ten other Git commands inside the seed. Published 13.622 s, absent work 19.139 s, unpublished 5.389 s, bare 30.264 s. The existing snapshot matrix recorded 33 direct Bash starts in 89.435 s. The real wrapper recorded four Node and one Bash start in 183.205 s. Child timings include launcher children, Git internals, coordinator, helpers and cleanup. Full descendant counts are unknown because the phase recorder sees direct launches only. These are native Linux cases. Windows has no equivalent execution cost in this roster. Extrapolating only from direct starts would undercount Git launchers. ProcessSpawnLimit is one per assembly, appropriate for the real child trees. PTY ran separately.
 - **2–4.** No app host, database or actual Docker daemon setup per case. Fixture-owned files and fresh Git state isolate the local mutation, index, admin and origin proofs. Setup/teardown phases for the new vectors were 3–9 ms and 5–48 ms respectively, excluding seed commands in the test body. One published seed per vector and one extra bare clone only where needed, consistent with the plan. The other cases use direct moves, writes and a symlink. The wrapper copies its existing clone in process. Five minimal fixture vectors avoid replaying the whole host for local decisions.
@@ -75,7 +62,7 @@ CP-5 failed `Selector_fixture_own_gitdir_file_stays_in_full_audit` at the contro
 - **7–9.** The physical walk emits candidate lists for the diagnostic and proof phases. A lookup matches registered tmp pointers. No ordinary-file subprocess or per-checkout rediscovery of the whole volume. Existing local layout, status, history, publication and live effect checks retain their separate purposes. No new global lock. The initial long group was split by cost without changing assertions or deadlines.
 - **11–12.** Native project outputs, shared builds within each group and one build at a time. Recovery reused its main build across CP-5 and CP-6a/b/c. No cross-source build claim. CP-3 matched 59 invariant classes, including the named guards. CP-5 matched 29 host and 33 publication cases. CP-6a matched 15 apply and 15 close cases. CP-6b's Journal prefix intentionally includes three methods. CP-6b plus CP-6c matched all 28 source methods without overlap. CP-7 matched 45/5/2/12/90 cases in filter order. CP-8 matched one per operand. CP-9 matched 1 cleanup and 22 documentation cases. All other rows had a single intended class.
 
-**R1 Debug request for the Orchestrator.** Debian 12, 24 cores. Initial Final run 20261226-203707-7f6f at b36778d, 56m54s, observed load 23.93/26.66/26.32. CP-6 reached 36m. Recovery 20261226-213541-d03c at 01c9914, 39m38s, load sample 34.45/23.37/24.22. CP-6b spent 1,210s in tests, including Journal_intents_and_partial_resume_are_exact 289.679s, Manual_attestation_is_exact_and_cannot_waive_findings 244.191s and Manual_attestation_public_entry_preserves_all_guards 176.306s. CP-6c spent 697s in tests. Investigate repeated host/receipt fixture work and partition cost using the exact filters and full SHAs below. No sub-delegation by Code.
+**R1 timing evidence acknowledged by the caller.** Debian 12, 24 cores. Initial Final run 20261226-203707-7f6f at b36778d, 56m54s, observed load 23.93/26.66/26.32. CP-6 reached 36m. Recovery 20261226-213541-d03c at 01c9914, 39m38s, load sample 34.45/23.37/24.22. CP-6b spent 1,210s in tests, including Journal_intents_and_partial_resume_are_exact 289.679s, Manual_attestation_is_exact_and_cannot_waive_findings 244.191s and Manual_attestation_public_entry_preserves_all_guards 176.306s. CP-6c spent 697s in tests. No sub-delegation by Code. The caller took the timings for follow-up.
 
 **Other commands.** The explicitly requested index tool ran under `scripts/antiphon build-slot --label card2764-index -- scripts/antiphon regenerate-derived-impact-index` on fed07db, slot=granted waited=18s, held 34s. Zero compile warnings or errors, index unchanged. The manual requested discovery benchmark ran under `scripts/antiphon build-slot --label card2764-100k -- perl .antiphon/c2764/measure.pl` on the same SHA. Initial preparation stopped for a missing unused Time::HiRes dependency before measuring, slot=granted waited=9s. With that import removed, slot=granted waited=0s. The gate warned that non-dotnet wrappers do not receive the dotnet CPU cap directly. No other build or test driver. The benchmark used 100 directories of 1,000 empty files, plus one .git pointer at 100/.git. It sourced the actual c1609_scan_volume function and checked that the sole find invocation returned the expected candidate. Setup about 3s. One warm walk **0.153674s**, excluding setup, cleanup and Git proof. No extrapolated fleet time.
 
@@ -91,6 +78,9 @@ Shell syntax and diff whitespace checks passed. `scripts/antiphon evidence-diff 
 - 2dc1e667fdb9c13fef220e62177254224d32fddf Restore the registered tmp contract and split the timed-out receipt row by measured cost
 - c3bf0f565b062c6fd3e8451ca32735356cd0f9e5 Keep the replacement receipt rows on one checkpoint build group
 - 01c9914df5342feb2312b08ed417417e9e5d133b Use validated TUnit union operands and share the recovery build with CP-5
+- 7d1fb90e294eaf860bdef843111782a10e1497b7 Initial verification supplement pending the census
+- 8d722c5cc3f26c7d952326a1f408b86e52ebdbbe Reproduce the lone HEAD refusal with four cache remnants
+- 7b25726145eaff39d48e0e7451173016d508188e Allow a lone regular HEAD only in the exact temp edit cache directory
 
 ## Original checkpoint lines and phase timings
 
@@ -190,5 +180,36 @@ BUDGET wall=2378.535s execution=2319.450s admissionOnly=59.085s
 unlisted: none (the tool ran no other build or test command)
 wall: 39m38s  sequential-equivalent: 61m28s  builds: 8  max-concurrent-builds: 1  rows: 7 green 0 red 0 skipped
 evidence: /work/worktrees/ws-25-d10/.antiphon/checkpoints/20261226-213541-d03c/report.md
+verdict: GREEN exit=0
+```
+
+```text
+run: 20261226-222228-28dd   manifest: /work/worktrees/ws-25-d10/.antiphon/checkpoints/20261226-222228-28dd/manifest.resolved.yaml
+commit: 8d722c5cc3f26c7d952326a1f408b86e52ebdbbe  branch: feat/card-task-b01cf598  worktree: /work/worktrees/ws-25-d10  host: Debian GNU/Linux 12 (bookworm) cores=24
+source: 8d722c5cc3f26c7d952326a1f408b86e52ebdbbe state=clean buildSource=verified sourceMode=head
+CHECKPOINT CP-13 commit=8d722c5cc3f26c7d952326a1f408b86e52ebdbbe build=ok filter=/*/*/VolumeRetirementContentTests/Claude_bash_edit_diff_snapshots_are_disposable_tool_scratch executed=1 passed=0 failed=1 skipped=0 trx=/work/worktrees/ws-25-d10/.antiphon/checkpoints/20261226-222228-28dd/rows/CP-13/run.trx slot=granted waited=0s dirty=0 source=8d722c5cc3f26c7d952326a1f408b86e52ebdbbe sourceState=clean buildSource=verified sourceMode=head
+CHECKPOINT-TIMING CP-13 waited=0s executed=48.519s wall=48.533s
+PHASES CP-13 slotWait=148s build=163.6566462s startup=16.7475673s testsWall=23.174954s teardown=1.8918284s hostWall=41.8143494s
+BUDGET wall=366.089s execution=217.923s admissionOnly=148.166s
+unlisted: none (the tool ran no other build or test command)
+wall: 6m06s  sequential-equivalent: 0m48s  builds: 10  max-concurrent-builds: 1  rows: 0 green 1 red 0 skipped
+evidence: /work/worktrees/ws-25-d10/.antiphon/checkpoints/20261226-222228-28dd/report.md
+verdict: RED exit=1
+```
+
+```text
+run: 20261226-222925-89db   manifest: /work/worktrees/ws-25-d10/.antiphon/checkpoints/20261226-222925-89db/manifest.resolved.yaml
+commit: 7b25726145eaff39d48e0e7451173016d508188e  branch: feat/card-task-b01cf598  worktree: /work/worktrees/ws-25-d10  host: Debian GNU/Linux 12 (bookworm) cores=24
+source: 7b25726145eaff39d48e0e7451173016d508188e state=clean buildSource=verified sourceMode=head
+CHECKPOINT CP-9 commit=7b25726145eaff39d48e0e7451173016d508188e build=ok filter=/*/*/(TestFixtureCleanupGuardTests*)|(DockerStackDocumentationTests*)/* executed=23 passed=23 failed=0 skipped=0 trx=/work/worktrees/ws-25-d10/.antiphon/checkpoints/20261226-222925-89db/rows/CP-9/run.trx slot=granted waited=0s dirty=0 source=7b25726145eaff39d48e0e7451173016d508188e sourceState=clean buildSource=verified sourceMode=head
+CHECKPOINT-TIMING CP-9 waited=0s executed=12.546s wall=12.572s
+PHASES CP-9 slotWait=0s build=18.5648358s startup=4.8575068s testsWall=1.5058771s teardown=1.1227481s hostWall=7.4861317s
+CHECKPOINT CP-14 commit=7b25726145eaff39d48e0e7451173016d508188e build=ok filter=/*/*/VolumeRetirementContentTests/(Claude_bash_edit_diff_snapshots_are_disposable_tool_scratch*)|(Evidence_names_and_filesystem_shapes_fail_closed*) executed=2 passed=2 failed=0 skipped=0 trx=/work/worktrees/ws-25-d10/.antiphon/checkpoints/20261226-222925-89db/rows/CP-14/run.trx slot=granted waited=0s dirty=0 source=7b25726145eaff39d48e0e7451173016d508188e sourceState=clean buildSource=verified sourceMode=head
+CHECKPOINT-TIMING CP-14 waited=0s executed=179.448s wall=179.451s
+PHASES CP-14 slotWait=13s build=34.3836445s startup=13.4111159s testsWall=157.8064289s teardown=1.7774499s hostWall=172.9949946s
+BUDGET wall=255.954s execution=255.563s admissionOnly=0.391s
+unlisted: none (the tool ran no other build or test command)
+wall: 4m16s  sequential-equivalent: 3m12s  builds: 10  max-concurrent-builds: 1  rows: 2 green 0 red 0 skipped
+evidence: /work/worktrees/ws-25-d10/.antiphon/checkpoints/20261226-222925-89db/report.md
 verdict: GREEN exit=0
 ```
