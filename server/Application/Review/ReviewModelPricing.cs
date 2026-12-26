@@ -56,6 +56,7 @@ public static class ReviewModelPricing
 
         var total = 0m;
         var priced = 0;
+        var unpriced = new List<string>();
         foreach (var usage in models)
         {
             var row = table.Find(usage.Model)
@@ -68,16 +69,19 @@ public static class ReviewModelPricing
             }
             else if (profile.ReportsCost)
             {
+                if (!unpriced.Contains(usage.Model, StringComparer.OrdinalIgnoreCase))
+                    unpriced.Add(usage.Model);
                 total += ClaudeCliCostBasis.Price(usage.CostUsd ?? 0m, multiplier);
             }
         }
 
         if (priced == 0)
-            return fallback;
+            return fallback with { UnpricedModel = UnpricedLabel(unpriced) };
         var label = Bound(table.Label(profile.Provider));
+        var warning = UnpricedLabel(unpriced);
         return priced == models.Count
-            ? new ReviewPricedCost(total, PriceTable, label)
-            : new ReviewPricedCost(total, Mixed, profile.ReportsCost ? CombineTable(label, cliTable) : label);
+            ? new ReviewPricedCost(total, PriceTable, label) { UnpricedModel = warning }
+            : new ReviewPricedCost(total, Mixed, profile.ReportsCost ? CombineTable(label, cliTable) : label) { UnpricedModel = warning };
     }
 
     /// <summary>
@@ -133,6 +137,11 @@ public static class ReviewModelPricing
     public static string? CliTable(string? cliName, string? cliVersion) =>
         string.IsNullOrWhiteSpace(cliName) ? null
         : Bound(string.IsNullOrWhiteSpace(cliVersion) ? cliName.Trim() : $"{cliName.Trim()} {cliVersion.Trim()}");
+
+    /// <summary>
+    /// GitHub #392: the model list a table priced nothing from, as one comma-separated label; null when it priced every model.
+    /// </summary>
+    private static string? UnpricedLabel(List<string> models) => models.Count == 0 ? null : string.Join(", ", models);
 
     private static string Bound(string text) => text.Length <= MaxTableLength ? text : text[..MaxTableLength];
 

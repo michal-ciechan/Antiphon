@@ -551,7 +551,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     return new ReviewAgentUsage(profile.Provider, ran.Model, ReviewTransport.OneShot, ran.InputTokens, ran.OutputTokens, price.CostUsd,
                         basis, ran.CliName, ran.CliVersion, price.Source)
                     {
-                        CostTable = price.Table, CredentialFingerprint = ran.CredentialFingerprint,
+                        CostTable = price.Table, CostUnpricedModel = price.UnpricedModel, CredentialFingerprint = ran.CredentialFingerprint,
                         CacheReadTokens = cache?.Read, CacheWriteTokens = cache?.Write, UncachedInputTokens = cache?.Uncached,
                     };
                 }

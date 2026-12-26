@@ -184,6 +184,29 @@ public sealed class ReviewWalkCostTests
         walk.Run.CostUsd.ShouldBe(0.000601m);
     }
 
+    [Test]
+    public async Task C392_a_model_with_no_price_row_is_named_in_the_node_warnings_once(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var walk = Walk(db);
+        var fanOut = walk.NewExecution("review", ReviewNodeKind.FanOut);
+        fanOut.Status = ReviewNodeStatus.Running;
+        var child = walk.NewExecution("reviewer", ReviewNodeKind.Agent, "group");
+        child.Status = ReviewNodeStatus.Waiting;
+
+        // Two attempts over the same unpriced model: the warning says it once, not once per attempt.
+        ReviewReviewSteps.Usage(walk, child, Usage(0.001m) with { CostUnpricedModel = "claude-opus-5-6" }, fanOut);
+        ReviewReviewSteps.Usage(walk, child, Usage(0.001m) with { CostUnpricedModel = "claude-opus-5-6" }, fanOut);
+        walk.Warnings.Count(w => w.StartsWith(ReviewReviewSteps.UnpricedModelMarker, StringComparison.Ordinal)).ShouldBe(1);
+        walk.Warnings.ShouldContain(ReviewReviewSteps.UnpricedWarning("claude-opus-5-6"));
+
+        // A priced call adds nothing.
+        walk.Warnings.Clear();
+        ReviewReviewSteps.Usage(walk, child, Usage(0.001m), fanOut);
+        walk.Warnings.ShouldBeEmpty();
+    }
+
     private static ReviewAgentUsage Usage(decimal cost) => new("claude-cli", "fixture", ReviewTransport.OneShot, 100, 0, cost, "actual");
 
     private static ReviewWalk Walk(AppDbContext db)

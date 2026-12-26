@@ -2511,9 +2511,24 @@ public static class ReviewReviewSteps
         child.CostSource = ReviewModelPricing.Combine(child.CostSource, usage.CostSource);
         // GitHub #152 follow-up: and which table priced it (both, when the attempts were priced by different tables).
         child.CostTable = ReviewModelPricing.CombineTable(child.CostTable, usage.CostTable);
+        // GitHub #392: a model the table had no row for was priced by the CLI instead; say so where an operator will see it.
+        if (usage.CostUnpricedModel is { Length: > 0 } unpriced)
+        {
+            var unpricedWarning = UnpricedWarning(unpriced);
+            if (!walk.Warnings.Contains(unpricedWarning))
+                walk.Warnings.Add(unpricedWarning);
+        }
         if (usage.CliName is not null)
             (child.CliName, child.CliVersion) = (usage.CliName, usage.CliVersion);
     }
+
+    /// <summary>
+    /// GitHub #392: the warning for a model the configured table had no row for and the CLI's own figure priced instead.
+    /// </summary>
+    internal static string UnpricedWarning(string model) => $"{UnpricedModelMarker}{model}, priced by the CLI's figure; no table row";
+
+    /// <summary>GitHub #392: how <see cref="UnpricedWarning"/> starts, so an eval's pricing block can find the model in it.</summary>
+    internal const string UnpricedModelMarker = "unpriced-model: ";
 
     /// <summary>GitHub #118: what the model-call cache did for this reviewer's answer, and what a hit saved.</summary>
     private static void CacheOutcome(ReviewNodeExecution child, ReviewModelCacheOutcome? cache)

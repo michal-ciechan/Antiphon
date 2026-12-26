@@ -1142,6 +1142,14 @@ public sealed class ReviewEvalService(
         var nodeTokens = await scoring.NodeTokensAsync(runIds, ct);
         var context = await ContextUseAsync(runIds, nodeTokens, ct);
 
+        // GitHub #392: the models a configured table had no row for, from the warnings the executions recorded.
+        var unpricedModels = (await scoring.SucceededWarningsAsync([.. runIds], ct))
+            .SelectMany(n => (n.Warnings ?? []).Select(w => (n.RunId, Warning: w)))
+            .Where(w => w.Warning.StartsWith(ReviewReviewSteps.UnpricedModelMarker, StringComparison.Ordinal))
+            .Select(w => (w.RunId, Model: w.Warning[ReviewReviewSteps.UnpricedModelMarker.Length..].Split(';')[0].Trim()))
+            .GroupBy(w => w.RunId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(w => w.Model).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+
         // GitHub #152 follow-up: each run's priced calls by cost source and the table that priced them.
         var pricing = (await scoring.PricingAsync(runIds, ct))
             .GroupBy(r => r.RunId)
@@ -1193,6 +1201,7 @@ public sealed class ReviewEvalService(
                 Reviewers = state is null ? null : ReviewEvalReviewerUsage.From(nodeTokens.GetValueOrDefault(runId), fanOuts.GetValueOrDefault(runId)),
                 PathPolicies = pathPolicies.Count == 0 ? null : pathPolicies,
                 Pricing = pricing.GetValueOrDefault(runId),
+                UnpricedModels = unpricedModels.GetValueOrDefault(runId),
             };
         }
 
