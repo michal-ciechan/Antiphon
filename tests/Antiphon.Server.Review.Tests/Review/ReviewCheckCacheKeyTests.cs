@@ -135,6 +135,49 @@ public sealed class ReviewCheckCacheKeyTests
     }
 
     [Test]
+    public void C390_a_variant_file_replacing_a_check_the_earlier_run_read_elsewhere_is_compared_with_the_prompt_hash_its_reviewer_was_keyed_on()
+    {
+        // The earlier run had no variant: it read SEC-0042 from the org bundle, so no earlier file is there to compare with. Its reviewer's
+        // key held that check's prompt hash, kept in the key manifest beside the reviewer's answer.
+        var settings = new ReviewAgentSettings { Transport = ReviewAgentTransports.Cli };
+        var cli = new ReviewerAgent(new ReviewerCliAgent("claude-code", "2.1.0", "sonnet"), HasCheckout: true);
+        var request = new ReviewAgentRequest(Guid.NewGuid(), 1, 1, "SEC-0042", "# pack\nthe diff", "abc123", ["SEC-0042", "SEC-0043"], "acme/widgets",
+            7, new string('a', 40), 1)
+        {
+            CheckHashes = ReviewModelCacheKey.CheckHashes(["SEC-0042"], new Dictionary<string, ReviewCheck> { ["SEC-0042"] = Parse(Check) }),
+        };
+        var stored = new ReviewModelCacheStored("hit", "reviewer", "key-1", ReviewModelCacheManifest.Build(ReviewModelCacheKey.Reviewer("1", settings, request, cli)),
+            null, [], []);
+        var answer = ReviewWalk.ToJson(new ReviewerOutput([],
+            [new AbfCheckStatus("SEC-0042", "pass", null, [], 1), new AbfCheckStatus("SEC-0043", "pass", null, [], 2)], "Reviewed.", []));
+        var keyed = ReviewEvalCacheStep.KeyedCheckHashes(ReviewModelCacheRecord.Attach(answer, stored)).ShouldNotBeNull();
+        keyed.Keys.Order(StringComparer.Ordinal).ToList().ShouldBe(["SEC-0042", "SEC-0043"], customMessage: "a check keyed on its id alone is kept too, and never matches a file");
+        ReviewEvalCacheStep.KeyedCheckHashes(answer).ShouldBeNull("a reviewer answer that kept no key manifest");
+        ReviewEvalCacheStep.KeyedCheckHashes(null).ShouldBeNull();
+
+        ReviewEvalCaseHistory Keyed(string name) => new(name, 1, Guid.NewGuid(), null,
+            [Step("categorise", 0.02m), Step("select", 0.01m), Step("reviewer", 0.40m, "SEED-0001"),
+             Step("reviewer", 0.60m, "SEC-0042", "SEC-0043") with { CheckHashes = keyed }, Step("verify", 0.05m)]);
+
+        foreach (var (text, why) in new[] { (Check, "the same file"), (MaintainersEdit, "a maintainer note"), (HumansEdit, "a note for people") })
+        {
+            var same = Preview(Files(("checks/sec-0042.md", text)), null, Keyed("lease"));
+            (same.ExpectedHits, same.ExpectedMisses, same.StepsByLayerChange, same.LayerChangeUsd, same.Warning).ShouldBe((5, 0, 0, 0m, (string?)null), why);
+            same.AddedChecks.ShouldBeEmpty(why);
+        }
+
+        foreach (var (text, why) in new[] { (PromptEdit, "the prompt"), (SelectorEdit, "the selector") })
+        {
+            var edited = Preview(Files(("checks/sec-0042.md", text)), null, Keyed("lease"));
+            (edited.ExpectedMisses, edited.EstimatedUsd, edited.StepsByLayerChange, edited.LayerChangeUsd).ShouldBe((1, 0.60m, 1, 0.60m), why);
+            edited.Warning.ShouldNotBeNull().ShouldContain("This start changes check SEC-0042 (read by the reviewer steps that rated it)", customMessage: why);
+        }
+
+        var unkeyed = Preview(Files(("checks/sec-0043.md", Check.Replace("SEC-0042", "SEC-0043"))), null, Keyed("lease"));
+        (unkeyed.ExpectedMisses, unkeyed.StepsByLayerChange).ShouldBe((1, 1), "the earlier key held no prompt hash for SEC-0043");
+    }
+
+    [Test]
     public void C390_a_check_only_the_start_holds_is_priced_apart_as_an_upper_bound_and_a_prompts_file_or_other_bundles_miss_every_step()
     {
         var added = Preview(Files(("checks/new-0001.md", Check.Replace("SEC-0042", "NEW-0001"))), null, Earlier("lease"), Earlier("ledger"));

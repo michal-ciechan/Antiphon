@@ -36,6 +36,48 @@ public sealed record ReviewEvalCacheStep(string NodeId, string? CacheKey, bool U
     public IReadOnlyList<string>? Checks { get; init; }
 
     /// <summary>
+    /// GitHub #390 follow-up: what a reviewer step's key held for each of its checks (the <c>check.&lt;id&gt;</c> components of the key
+    /// manifest kept beside its output: a short hash of the check's prompt hash), by check id; null when it kept none (a step before
+    /// #390, or any other step).
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? CheckHashes { get; init; }
+
+    /// <summary>
+    /// GitHub #390 follow-up: the <c>check.&lt;id&gt;</c> components of the key manifest a step kept beside its output (its
+    /// <c>modelCache.manifest</c>), by check id, for <see cref="CheckHashes"/>; null when it kept none.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string>? KeyedCheckHashes(string? outputJson)
+    {
+        const string prefix = "check.";
+        if (string.IsNullOrWhiteSpace(outputJson) || !outputJson.Contains("\"" + prefix, StringComparison.Ordinal))
+            return null;
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(outputJson);
+            var root = document.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !root.TryGetProperty("modelCache", out var stored) || stored.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !stored.TryGetProperty("manifest", out var manifest) || manifest.ValueKind != System.Text.Json.JsonValueKind.Array)
+                return null;
+            var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var component in manifest.EnumerateArray())
+            {
+                if (component.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && component.TryGetProperty("name", out var name) && name.ValueKind == System.Text.Json.JsonValueKind.String
+                    && component.TryGetProperty("hash", out var hash) && hash.ValueKind == System.Text.Json.JsonValueKind.String
+                    && name.GetString() is { Length: > 6 } id && id.StartsWith(prefix, StringComparison.Ordinal))
+                    hashes.TryAdd(id[prefix.Length..], hash.GetString()!);
+            }
+
+            return hashes.Count == 0 ? null : hashes;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// GitHub #390: the check ids a reviewer step's stored answer rated (its <c>checks</c> rows beside its <c>findings</c>); null for any
     /// other step's output.
     /// </summary>

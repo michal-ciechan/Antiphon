@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Cache;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
@@ -80,9 +82,30 @@ public sealed record ReviewEvalLayerChange(bool Everything, bool AllChecks, IRea
 {
     public static readonly ReviewEvalLayerChange None = new(false, false, [], [], []);
 
-    /// <summary>Whether a reviewer step that rated <paramref name="checks"/> reads a change (a file of the start holds one of them anew).</summary>
-    public bool Reads(IReadOnlyList<string>? checks) =>
-        checks is not null && (AllChecks || checks.Any(c => Changed.Contains(c, StringComparer.OrdinalIgnoreCase) || Added.Contains(c, StringComparer.OrdinalIgnoreCase)));
+    /// <summary>
+    /// GitHub #390 follow-up: what a reviewer key holds for each of <see cref="Added"/> under the start (a short hash of its prompt hash,
+    /// as <see cref="ReviewEvalCacheStep.CheckHashes"/> keeps it), by check id. An added file that replaces a check an earlier run read
+    /// elsewhere (an org check the variant copies with an edited maintainer note) has no earlier file to compare with; the earlier
+    /// reviewer's own key does.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> AddedHashes { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether a reviewer step that rated <paramref name="checks"/> reads a change: every check changed, or one of them changed or added
+    /// by a file of the start (<see cref="ChangedFor"/>).
+    /// </summary>
+    public bool Reads(IReadOnlyList<string>? checks, IReadOnlyDictionary<string, string>? keyed = null) =>
+        checks is not null && (AllChecks || ChangedFor(checks, keyed).Any());
+
+    /// <summary>
+    /// The checks among <paramref name="checks"/> (a reviewer step's) that the start changes for that step: a changed one, or an added one
+    /// unless the step's key held the same prompt hash for it (<paramref name="keyed"/>, the step's
+    /// <see cref="ReviewEvalCacheStep.CheckHashes"/>; without it, an added check the step rated counts as changed).
+    /// </summary>
+    public IEnumerable<string> ChangedFor(IReadOnlyList<string> checks, IReadOnlyDictionary<string, string>? keyed) =>
+        checks.Where(c => Changed.Contains(c, StringComparer.OrdinalIgnoreCase)
+            || Added.Contains(c, StringComparer.OrdinalIgnoreCase) && !(keyed is not null && keyed.TryGetValue(c, out var was)
+                && AddedHashes.TryGetValue(c, out var now) && string.Equals(was, now, StringComparison.Ordinal)));
 }
 
 public static class ReviewEvalCachePreviews
@@ -90,7 +113,8 @@ public static class ReviewEvalCachePreviews
     public const string Basis = "each case and repeat goes by its latest earlier run of the suite (the same variant's when there is one): "
         + "a model step hits when the cache is on, its directive is use and the answer that run used is still stored; a step that reads "
         + "layer files this start changes against that run (a prompts file or other candidate bundles: every model step; a check file: the "
-        + "reviewer steps that rated the check, since a reviewer is keyed on its own checks) is counted as a miss, and a check only this "
+        + "reviewer steps that rated the check, since a reviewer is keyed on its own checks' prompt hashes, and a file replacing a check the "
+        + "run read elsewhere only where that reviewer's key held another prompt hash for it) is counted as a miss, and a check only this "
         + "start holds is priced apart as an upper bound (addedChecksUpToUsd); a step whose input the start changes otherwise (a variant's "
         + "threshold, model, workflow or check set) misses although it is counted as a hit here; a step of an earlier run made by another "
         + "review engine build (or before builds were recorded) is counted as a miss, since an engine upgrade changes the request text "
@@ -118,7 +142,7 @@ public static class ReviewEvalCachePreviews
         var changes = runs.GroupBy(h => h.RunId).ToDictionary(g => g.Key, g => LayerChange(start, ReviewRunOverrides.Read(g.First().RunOverridesJson)));
         var steps = runs.SelectMany(h => h.Steps.Select(s => (Step: s, Other: OtherEngine(h), Change: changes[h.RunId])))
             .Select(s => (s.Step, s.Other, Cached: cacheOn && DirectiveOf(s.Step.NodeId) == ReviewModelCacheDirectives.Use && s.Step.Usable,
-                Layer: s.Change.Everything || s.Change.Reads(s.Step.Checks), Usd: s.Step.CostUsd + s.Step.CacheSavedUsd))
+                Layer: s.Change.Everything || s.Change.Reads(s.Step.Checks, s.Step.CheckHashes), Usd: s.Step.CostUsd + s.Step.CacheSavedUsd))
             .Select(s => (s.Step, s.Usd, Hit: s.Cached && !s.Other && !s.Layer, Engine: s.Cached && s.Other, LayerMiss: s.Cached && !s.Other && s.Layer))
             .ToList();
         var nodes = steps.GroupBy(s => s.Step.NodeId, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)
@@ -135,7 +159,9 @@ public static class ReviewEvalCachePreviews
         var warnings = new List<string>();
         if (others.Count > 0)
             warnings.Add(EngineWarning(others, runs.Count, engineVersion!, engineSteps, engineUsd));
-        var rated = runs.SelectMany(h => h.Steps).SelectMany(st => st.Checks ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // The checks some earlier reviewer step reads as changed (an added one whose prompt hash that step's key already held is not).
+        var rated = runs.SelectMany(h => h.Steps.SelectMany(st => st.Checks is null ? [] : changes[h.RunId].ChangedFor(st.Checks, st.CheckHashes)))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (LayerWarning(changes.Values, rated, layerSteps, layerUsd) is { } layerWarning)
             warnings.Add(layerWarning);
         if (added.Count > 0)
@@ -173,6 +199,7 @@ public static class ReviewEvalCachePreviews
         var allChecks = false;
         var changed = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var added = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var addedHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var other = new SortedSet<string>(StringComparer.Ordinal);
         var now = Files(start);
         var then = Files(earlier);
@@ -208,7 +235,12 @@ public static class ReviewEvalCachePreviews
                     if (b is { } was)
                         changed.Add(was.Id);
                     if (a is { } now2)
-                        (b is { } prior && string.Equals(prior.Id, now2.Id, StringComparison.OrdinalIgnoreCase) ? changed : added).Add(now2.Id);
+                    {
+                        var replaced = b is { } prior && string.Equals(prior.Id, now2.Id, StringComparison.OrdinalIgnoreCase);
+                        (replaced ? changed : added).Add(now2.Id);
+                        if (!replaced)
+                            addedHashes[now2.Id] = ReviewModelCacheManifest.ShortHash(JsonValue.Create(now2.PromptHash));
+                    }
                 }
             }
         }
@@ -216,8 +248,12 @@ public static class ReviewEvalCachePreviews
         added.ExceptWith(changed);
         return everything || allChecks || changed.Count > 0 || added.Count > 0 || other.Count > 0
             ? new ReviewEvalLayerChange(everything, allChecks, changed.ToList(), added.ToList(), other.ToList())
+            {
+                AddedHashes = addedHashes.Where(h => added.Contains(h.Key)).ToDictionary(h => h.Key, h => h.Value, StringComparer.OrdinalIgnoreCase),
+            }
             : ReviewEvalLayerChange.None;
     }
+
 
     /// <summary>
     /// GitHub #390: the checks only the start holds that no reviewer step of a run rated, and an upper bound on their cost: one reviewer
@@ -260,14 +296,14 @@ public static class ReviewEvalCachePreviews
     /// A check file's id and what a model reads of it: its fields and its prompt hash (the <c>@model</c> sections, or a regex check's
     /// pattern), not its <c>@maintainers</c> or <c>@humans</c> sections; null when it does not parse.
     /// </summary>
-    private static (string Id, string View)? ModelView(string text, string path)
+    private static (string Id, string View, string PromptHash)? ModelView(string text, string path)
     {
         if (ReviewCheckParser.Parse(text, path).Check is not { } c)
             return null;
         var view = string.Join("\n", c.Id, c.Title, c.Category, c.Severity, string.Join(",", c.Flags), c.Status, c.RequiresHuman,
             JsonSerializer.Serialize(c.Triggers, Execution.ReviewWalk.Json), string.Join(",", c.RelatedFiles), c.PromptHash, c.OwnGroup, c.Model?.Kind,
             c.Model?.Name, c.Model?.Fallback, c.Kind, c.Pattern, c.Lines, c.DerivedFrom);
-        return (c.Id, view);
+        return (c.Id, view, c.PromptHash);
     }
 
     /// <summary>"This start changes check SEC-0042 (read by the reviewer steps that rated it) against earlier runs: 6 cached steps are counted as misses ($2.40 of the estimate). ..."</summary>
@@ -276,7 +312,8 @@ public static class ReviewEvalCachePreviews
         var list = changes.ToList();
         var prompts = list.Any(c => c.Everything);
         var allChecks = list.Any(c => c.AllChecks);
-        // A check only the start's files hold counts here when an earlier reviewer rated it (the file replaces a check that run had).
+        // A check only the start's files hold counts here when an earlier reviewer reads it as changed (the file replaces a check that run
+        // had, and that reviewer's key held another prompt hash for it).
         var checks = list.SelectMany(c => c.Changed.Concat(c.Added.Where(rated.Contains))).Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.OrdinalIgnoreCase).ToList();
         if (!prompts && !allChecks && checks.Count == 0)

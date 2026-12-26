@@ -101,6 +101,7 @@ public sealed class ReviewEvalStore(AppDbContext db) : IReviewEvalStore
                 byRun[r.Id].Select(s => new ReviewEvalCacheStep(s.NodeId, s.CacheKey, s.Usable, s.CostUsd, s.CacheSavedUsd)
                 {
                     Checks = ReviewEvalCacheStep.ReviewerChecks(s.Output),
+                    CheckHashes = ReviewEvalCacheStep.KeyedCheckHashes(s.Output),
                 }).ToList(),
                 r.EngineVersion)
             {

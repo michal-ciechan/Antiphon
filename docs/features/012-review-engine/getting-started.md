@@ -5382,7 +5382,9 @@ the rest of the file. Read these before relying on them, and set `textJudgeable:
   files and candidate bundles (a variant's `files` and `bundles`) are compared with each earlier run's, and a step that reads one
   the start changes is counted as a miss (`stepsByLayerChange`, `layerChangeUsd`): a prompts file or other bundles changes every
   model step; a check file changes the reviewer steps that rated that check, and an edit to only its `@maintainers` or `@humans`
-  sections changes nothing. A check only the start's files hold has no earlier calls to price: `addedChecks` names those
+  sections changes nothing. A file that replaces a check the earlier run read from a bundle (a variant copying an org check) has
+  no earlier file to compare with, so it is compared with the prompt hash that run's reviewer was keyed on (the `check.<id>` part
+  of its key manifest): the same hash is no change. A reviewer step from before that manifest counts such a file as a change. A check only the start's files hold has no earlier calls to price: `addedChecks` names those
   checks and `addedChecksUpToUsd` is an upper bound (one reviewer call per check and run, at that run's mean reviewer-call
   cost, as if every case selected every added check in a group of its own). Three kinds of step are not counted: the select
   step of a case where a changed or added check is a candidate, the later steps of the cases that select it, and steps that
