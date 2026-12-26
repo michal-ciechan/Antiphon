@@ -263,6 +263,7 @@ namespace Antiphon.Nightly
         public HashSet<string> DerivedFiles { get; } = new HashSet<string>(StringComparer.Ordinal);
 
         internal List<ImpactedInvariantDeclaration> InvariantDeclarations { get; } = new List<ImpactedInvariantDeclaration>();
+        internal HashSet<string> TestSources { get; } = new(StringComparer.Ordinal);
 
         /// <summary>Time spent reading files.</summary>
         public double ReadMilliseconds { get; private set; }
@@ -287,7 +288,7 @@ namespace Antiphon.Nightly
         public static string WithoutCommentLines(string text) => CommentLine.Replace(text, "");
 
         public static ImpactedClassesCensus Scan(string repo, Regex declaration, IReadOnlyList<Regex> derive, bool includeInvariants = false,
-            IReadOnlyDictionary<string, string> pinned = null)
+            IReadOnlyDictionary<string, string> pinned = null, bool releaseDeclarations = false)
         {
             var result = new ImpactedClassesCensus();
             var root = Path.Combine(repo, "tests");
@@ -315,9 +316,9 @@ namespace Antiphon.Nightly
                     var text = pinned?[file] ?? File.ReadAllText(file);
                     readTicks += Stopwatch.GetTimestamp() - phase;
                     phase = Stopwatch.GetTimestamp();
-                    foreach (var match in DeclarationLines(text, declaration))
+                    var declarations = releaseDeclarations ? result.ReleaseDeclarations(relative, text) : DeclarationLines(text, declaration).Select(m => m.Groups[1].Value);
+                    foreach (var name in declarations)
                     {
-                        var name = match.Groups[1].Value;
                         if (!result.FilesByClass.TryGetValue(name, out var files)) result.FilesByClass.Add(name, files = new List<string>());
                         files.Add(relative);
                         if (!result.ClassesByFile.TryGetValue(relative, out var names)) result.ClassesByFile.Add(relative, names = new List<string>());
@@ -347,6 +348,23 @@ namespace Antiphon.Nightly
             result.DeclarationMilliseconds = declarationTicks * 1000.0 / Stopwatch.Frequency;
             result.DeriveMilliseconds = deriveTicks * 1000.0 / Stopwatch.Frequency;
             return result;
+        }
+
+        // A release owes real declarations, never the examples inside raw strings or comments.
+        private IEnumerable<string> ReleaseDeclarations(string relative, string text)
+        {
+            if (!text.Contains("Tests", StringComparison.Ordinal)) yield break;
+            var root = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview, Microsoft.CodeAnalysis.DocumentationMode.None)).GetRoot();
+            foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                var name = type.Identifier.ValueText;
+                if (!name.EndsWith("Tests", StringComparison.Ordinal) || type is not (ClassDeclarationSyntax or RecordDeclarationSyntax)) continue;
+                if (type.Modifiers.Any(m => m.Kind() is SyntaxKind.AbstractKeyword or SyntaxKind.StaticKeyword)) continue;
+                var tests = type.Members.OfType<MethodDeclarationSyntax>().Any(m => m.AttributeLists.Count > 0);
+                if (tests) TestSources.Add(relative);
+                if (!tests && type.Ancestors().OfType<TypeDeclarationSyntax>().Any()) continue;
+                yield return name;
+            }
         }
 
         // The declaration regex is line-bound and needs the literal "class": only the lines holding it are matched. The
@@ -421,6 +439,8 @@ namespace Antiphon.Nightly
     /// <summary>tests/derived-impact-index.json (CARD-1820): reverse edges, capped paths, the allowlist and the OS labels.</summary>
     public sealed class ImpactedDerivedIndex
     {
+        // Absent on historical pins whose immutable selections used the lexical catalog census.
+        internal List<string> TestProjects { get; private set; }
         /// <summary>Path to the classes that reference it.</summary>
         public Dictionary<string, List<string>> Edges { get; } = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
@@ -457,6 +477,8 @@ namespace Antiphon.Nightly
                 if (edges == null || edges.Value.ValueKind == JsonValueKind.Null || capped == null || capped.Value.ValueKind == JsonValueKind.Null)
                     throw new ImpactedIndexRefusal("edges and cappedPaths are required");
                 var index = new ImpactedDerivedIndex();
+                if (ImpactedJson.Prop(doc, "testProjects") is JsonElement projects)
+                    index.TestProjects = ImpactedJson.AsList(projects).ToList();
                 foreach (var edge in ImpactedJson.Elements(edges.Value))
                 {
                     if (edge.ValueKind != JsonValueKind.Object) continue;
