@@ -25,6 +25,7 @@ public sealed class SessionStateLoader(IServiceScopeFactory scopes) : ISessionSt
 
     // Trusted enum literals, matching the persisted int representation. This is pinning,
     // never liveness: a phone-home outage must not evict an active conversation's evidence.
+    // Land notes 4, 6 and 7 (NotRequired, Canceled, LegacyUnverified) are terminal: nothing delivers them.
     private const string Pinned = """
         (s."Status" IN (1, 2, 3)
          OR s."Id" IN (SELECT id FROM task_pins)
@@ -32,11 +33,13 @@ public sealed class SessionStateLoader(IServiceScopeFactory scopes) : ISessionSt
              AND (q."Status" = 0 OR (q."Status" = 1 AND (q."DeliveryVerdict" IS NULL
                  OR (q."Origin" = 1 AND q."ChannelReplySettledAt" IS NULL)))))
          OR EXISTS (SELECT 1 FROM "AgentTaskLandNotifications" n WHERE n."ParentSessionId" = s."Id"
-             AND n."ConfirmedAt" IS NULL AND n."State" <> 4)
+             AND n."ConfirmedAt" IS NULL AND n."State" NOT IN (4, 6, 7))
          OR EXISTS (SELECT 1 FROM "AgentTaskDispatchWarningIntents" i WHERE i."ParentSessionId" = s."Id"
              AND i."MaterializedAt" IS NULL AND i."InitialState" <> 4))
         """;
 
+    // The activity bound is one plain comparison on purpose. "end IS NULL OR sequence > end" is not an
+    // index range: it read all four million rows of one production session for the few after its last end.
     private const string Sql = $"""
         {OpenTaskPins}
         SELECT requested."SessionId", s."Id" IS NOT NULL AS "Exists",
@@ -76,7 +79,7 @@ public sealed class SessionStateLoader(IServiceScopeFactory scopes) : ISessionSt
             SELECT count(*) > 0 AS "HasActivity", count(*) FILTER (WHERE a."Timestamp" IS NULL) > 0 AS "HasNullTimestampActivity",
                 max(a."Timestamp") AS "ActivityTimestamp"
             FROM "TranscriptEntries" a WHERE a."AgentSessionId" = requested."SessionId"
-                AND (end_seq."Sequence" IS NULL OR a."Sequence" > end_seq."Sequence")
+                AND a."Sequence" >= COALESCE(end_seq."Sequence" + 1, '-9223372036854775808'::bigint)
                 AND {TranscriptWorkingStateQuery.ActivityPredicate}
         ) activity ON true
         LEFT JOIN LATERAL (

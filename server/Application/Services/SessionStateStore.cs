@@ -15,9 +15,15 @@ public sealed class SessionStateStore : IDisposable
 {
     private readonly object _directoryGate = new();
     private readonly Dictionary<Guid, Entry> _entries = [];
+    // Maintenance only: a pinned session whose load failed, and when a later pass may try it again.
+    private readonly Dictionary<Guid, (int Failures, DateTimeOffset RetryAt)> _warmRetries = [];
+    private const int WarmConcurrency = 4;
+    // This many failures in one pass mean the database is in trouble, not one session: stop asking.
+    private const int FailuresPerPass = 3;
     private readonly ISessionStateLoader _loader;
     private readonly TimeProvider _clock;
     private readonly SessionStateSettings _settings;
+    private readonly ILogger<SessionStateStore>? _logger;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly Meter _meter = new("Antiphon.SessionState");
     private readonly Counter<long> _hits, _misses, _faults, _evictions, _pressure, _ingests, _rows;
@@ -26,8 +32,10 @@ public sealed class SessionStateStore : IDisposable
     public Guid ServerEpoch { get; } = Guid.NewGuid();
     public bool Enabled => _settings.Enabled;
 
-    public SessionStateStore(ISessionStateLoader loader, TimeProvider clock, IOptions<SessionStateSettings> settings)
+    public SessionStateStore(ISessionStateLoader loader, TimeProvider clock, IOptions<SessionStateSettings> settings,
+        ILogger<SessionStateStore>? logger = null)
     {
+        _logger = logger;
         _loader = loader;
         _clock = clock;
         _settings = settings.Value;
@@ -67,14 +75,56 @@ public sealed class SessionStateStore : IDisposable
         var result = new Dictionary<Guid, SessionStateSnapshot>();
         foreach (var batch in ids.Chunk(_settings.WarmupBatchSize))
         {
+            // Only sessions that need a load keep their gate while the statement runs. One that failed
+            // before is loaded alone, so a slow session never holds or faults its neighbours.
+            var alone = new List<Guid>();
             var held = new List<Lease>();
             try
             {
-                foreach (var id in batch) held.Add(await AcquireAsync(id, _shutdown.Token));
-                await EnsureLoadedAsync(held.Select(l => l._entry).ToArray(), _shutdown.Token);
-                foreach (var lease in held) result.Add(lease.SessionId, lease.Snapshot);
+                foreach (var id in batch)
+                {
+                    var lease = await AcquireAsync(id, _shutdown.Token);
+                    var faulted = lease._entry.Fault is not null;
+                    if (!faulted && NeedsLoad(lease._entry, _clock.GetUtcNow())) { held.Add(lease); continue; }
+                    using (lease)
+                    {
+                        if (faulted) { alone.Add(id); continue; }
+                        _hits.Add(1);
+                        Interlocked.Increment(ref _hitCount);
+                        result.Add(id, lease.Snapshot);
+                    }
+                }
+                try
+                {
+                    if (held.Count > 0)
+                        await LoadAsync(held.Select(l => l._entry).ToArray(), reset: false, _shutdown.Token, faultOnFailure: held.Count == 1);
+                    foreach (var lease in held) result.Add(lease.SessionId, lease.Snapshot);
+                }
+                catch (Exception) when (held.Count > 1 && !_shutdown.IsCancellationRequested)
+                {
+                    // Nothing was faulted: ask one at a time and let the culprit fault itself.
+                    alone.AddRange(held.Select(l => l.SessionId));
+                }
             }
             finally { for (var i = held.Count - 1; i >= 0; i--) held[i].Dispose(); }
+
+            ExceptionDispatchInfo? failure = null;
+            var failures = 0;
+            foreach (var id in alone)
+            {
+                try
+                {
+                    using var lease = await AcquireAsync(id, _shutdown.Token);
+                    await EnsureLoadedAsync(lease._entry, _shutdown.Token);
+                    result.Add(id, lease.Snapshot);
+                }
+                catch (Exception ex)
+                {
+                    failure ??= ExceptionDispatchInfo.Capture(ex);
+                    if (++failures >= FailuresPerPass) break;
+                }
+            }
+            failure?.Throw();
         }
         return result;
     }
@@ -86,7 +136,7 @@ public sealed class SessionStateStore : IDisposable
         try
         {
             if (lease._entry.State?.Readiness == SessionStateReadiness.Missing) lease._entry.State = null;
-            await EnsureLoadedAsync([lease._entry], ct);
+            await EnsureLoadedAsync(lease._entry, ct);
             return lease;
         }
         catch { lease.Dispose(); throw; }
@@ -187,20 +237,18 @@ public sealed class SessionStateStore : IDisposable
         private Entry[] Entries() => _leases.Select(lease => lease._entry).ToArray();
     }
 
-    private async Task EnsureLoadedAsync(Entry[] entries, CancellationToken ct)
+    private static bool NeedsLoad(Entry entry, DateTimeOffset now) => entry.State is null || entry.Fault is not null
+        || (entry.State.Readiness == SessionStateReadiness.Missing && now >= entry.RetryAt);
+
+    private async Task EnsureLoadedAsync(Entry entry, CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
-        foreach (var entry in entries)
-            if (entry.Fault is not null && now < entry.RetryAt) entry.Fault.Throw();
-        var cold = entries.Where(e => e.State is null || e.Fault is not null
-            || (e.State.Readiness == SessionStateReadiness.Missing && now >= e.RetryAt)).ToArray();
-        _hits.Add(entries.Length - cold.Length);
-        Interlocked.Add(ref _hitCount, entries.Length - cold.Length);
-        if (cold.Length == 0) return;
-        await LoadAsync(cold, reset: false, ct);
+        if (entry.Fault is not null && now < entry.RetryAt) entry.Fault.Throw();
+        if (NeedsLoad(entry, now)) await LoadAsync([entry], reset: false, ct);
+        else { _hits.Add(1); Interlocked.Increment(ref _hitCount); }
     }
 
-    private async Task LoadAsync(Entry[] entries, bool reset, CancellationToken ct)
+    private async Task LoadAsync(Entry[] entries, bool reset, CancellationToken ct, bool faultOnFailure = true)
     {
         _misses.Add(1);
         Interlocked.Increment(ref _loadCount);
@@ -230,7 +278,8 @@ public sealed class SessionStateStore : IDisposable
         {
             _faults.Add(1);
             Interlocked.Increment(ref _faultCount);
-            foreach (var entry in entries)
+            // Only a caller that loads each of these entries again, alone, may leave them unfaulted.
+            if (faultOnFailure) foreach (var entry in entries)
             {
                 entry.Fault = ExceptionDispatchInfo.Capture(ex);
                 entry.RetryAt = _clock.GetUtcNow().AddSeconds(_settings.FailureRetrySeconds);
@@ -239,15 +288,51 @@ public sealed class SessionStateStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// Refreshes the pins and loads every pinned session that is not loaded yet, each with its own
+    /// statement and only its own gate. A session that cannot be loaded stays unavailable, is logged by
+    /// id and is left out of the following passes for 2, 4, 8, 16, then 30 minutes; a reader who needs it
+    /// still retries it after the ordinary throttle. Throws only when the pins cannot be read.
+    /// </summary>
     public async Task WarmAsync(CancellationToken ct)
     {
         var pinned = await _loader.LoadPinnedIdsAsync(ct);
+        Guid[] due;
         lock (_directoryGate)
         {
             foreach (var entry in _entries.Values) entry.Pinned = pinned.Contains(entry.Id);
             EvictIdleLocked();
+            var now = _clock.GetUtcNow();
+            bool Cold(Guid id) => !_entries.TryGetValue(id, out var entry) || NeedsLoad(entry, now);
+            foreach (var id in _warmRetries.Keys.Where(id => !pinned.Contains(id) || !Cold(id)).ToArray()) _warmRetries.Remove(id);
+            due = pinned.Where(id => Cold(id) && !(_warmRetries.TryGetValue(id, out var retry) && now < retry.RetryAt)).ToArray();
         }
-        await ReadBatchAsync(pinned.ToArray(), ct);
+        var failures = 0;
+        await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = WarmConcurrency, CancellationToken = ct }, async (id, token) =>
+        {
+            if (Volatile.Read(ref failures) >= FailuresPerPass) return;
+            try { await ReadAsync(id, token); }
+            catch (Exception ex) when (!token.IsCancellationRequested && !_shutdown.IsCancellationRequested)
+            {
+                Interlocked.Increment(ref failures);
+                RecordWarmFailure(id, ex);
+            }
+        });
+        if (failures >= FailuresPerPass)
+            _logger?.LogWarning("Session state warmup stopped after {Failures} failed sessions; the rest load on first use or in the next pass", failures);
+    }
+
+    private void RecordWarmFailure(Guid id, Exception ex)
+    {
+        (int Failures, DateTimeOffset RetryAt) retry;
+        lock (_directoryGate)
+        {
+            var failures = _warmRetries.GetValueOrDefault(id).Failures + 1;
+            retry = (failures, _clock.GetUtcNow().AddMinutes(Math.Min(30, 1 << Math.Min(failures, 5))));
+            _warmRetries[id] = retry;
+        }
+        _logger?.LogWarning(ex, "Session state for session {SessionId} could not be loaded ({Failures} in a row); it stays unavailable and maintenance retries it after {RetryAt:O}",
+            id, retry.Failures, retry.RetryAt);
     }
 
     private void EvictIdleLocked()
