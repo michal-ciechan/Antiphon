@@ -577,7 +577,7 @@ public partial class CapacityRecoverySupervisionTests
     {
         public required string TempRoot { get; init; }
         public required IsolatedTestSchema Schema { get; init; }
-        public required AgentSupervisionTests.Harness Harness { get; init; }
+        public required AgentSupervisionHarness.Harness Harness { get; init; }
         public required FakeAgentProtocolAdapter Adapter { get; init; }
         public required AgentDetailDto Agent { get; init; }
         public required CapacityRecoveryService Recovery { get; init; }
@@ -597,11 +597,11 @@ public partial class CapacityRecoverySupervisionTests
             IInterceptor? interceptor = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            var tempRoot = AgentSupervisionTests.NewTempRoot();
+            var tempRoot = AgentSupervisionHarness.NewTempRoot();
             var adapter = new FakeAgentProtocolAdapter();
             try
             {
-                var harness = AgentSupervisionTests.BuildHarness(
+                var harness = AgentSupervisionHarness.BuildHarness(
                     tempRoot,
                     [adapter],
                     definitionKind: "ClaudeCode",
@@ -619,7 +619,7 @@ public partial class CapacityRecoverySupervisionTests
                     configure: boundary is null
                         ? null
                         : services => services.AddSingleton<LandDeliveryBoundary>(boundary));
-                var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(harness, tempRoot);
+                var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(harness, tempRoot);
                 Guid? sessionId = null;
                 DateTime? started = null;
                 await using (var db = CapacityRecoveryTestSupport.CreateContext(schema))
@@ -678,7 +678,7 @@ public partial class CapacityRecoverySupervisionTests
             catch
             {
                 await schema.DisposeAsync();
-                await AgentSupervisionTests.CleanupAsync(tempRoot);
+                await AgentSupervisionHarness.CleanupAsync(tempRoot);
                 throw;
             }
         }
@@ -749,7 +749,7 @@ public partial class CapacityRecoverySupervisionTests
             _tickScope?.Dispose();
             await Harness.DisposeAsync();
             await Schema.DisposeAsync();
-            await AgentSupervisionTests.CleanupAsync(TempRoot);
+            await AgentSupervisionHarness.CleanupAsync(TempRoot);
         }
     }
 

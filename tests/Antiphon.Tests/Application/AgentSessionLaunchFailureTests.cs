@@ -262,7 +262,7 @@ public class AgentSessionLaunchFailureTests
     public async Task A_runner_detect_timeout_409_stamps_DetectTimeout_and_keeps_the_runner_prose()
     {
         await using var fixture = await LaunchFixture.CreateAsync(new FakeAgentProtocolAdapter
-            { ThrowOnStart = HerdrSupervisionBackoffTests.Timeout() });
+            { ThrowOnStart = AgentSupervisionHarness.HerdrDetectTimeout() });
         await Should.ThrowAsync<ConflictException>(fixture.LaunchInteractiveAsync());
         await using var db = LaunchFixture.CreateContext();
         var row = await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId);
@@ -645,8 +645,8 @@ public class AgentSessionLaunchFailureTests
             {
                 // The runner's refreshed inventory is empty even after the Starting grace expires.
                 clock.Advance(TimeSpan.FromMinutes(2));
-                var reconciler = SessionReconciliationServiceTests.BuildService(db,
-                    new SessionReconciliationServiceTests.FakeRunnerClient(),
+                var reconciler = SessionReconciliationFixture.BuildService(db,
+                    new SessionReconciliationFixture.FakeRunnerClient(),
                     fixture.Services.GetRequiredService<MockEventBus>(), time: clock, ownership: ownership);
                 await reconciler.ScanAsync(ct);
             }
@@ -1467,7 +1467,7 @@ public class AgentSessionLaunchFailureTests
     public async Task Missing_resume_does_not_launch_a_second_process_or_invent_its_Herdr_timeout()
     {
         var resume = new FakeAgentProtocolAdapter { StartupOutput = "No conversation found with session ID: 0b5f2f7e", ReadyResult = false };
-        var fresh = new FakeAgentProtocolAdapter { ThrowOnStart = HerdrSupervisionBackoffTests.Timeout() };
+        var fresh = new FakeAgentProtocolAdapter { ThrowOnStart = AgentSupervisionHarness.HerdrDetectTimeout() };
         await using var fixture = await LaunchFixture.CreateAsync(resume, fresh);
         await Should.ThrowAsync<ResumeTargetMissingException>(fixture.LaunchInteractiveAsync(resume: true));
         fresh.Started.ShouldBeFalse();

@@ -525,7 +525,7 @@ public class GitHubReviewPickupAdmissionTests
             await db.AgentSessions.Where(s => s.Id == graph.SessionId)
                 .ExecuteUpdateAsync(set => set.SetProperty(s => s.DefinitionName, GitHubReviewWorker.Definition));
             await using var sweepDb = f.Db();
-            var sweep = SessionReconciliationServiceTests.BuildService(sweepDb, graph.Runner, graph.EventBus,
+            var sweep = SessionReconciliationFixture.BuildService(sweepDb, graph.Runner, graph.EventBus,
                 time: f.Clock, ownership: graph.Provider.GetRequiredService<ILaunchOwnership>());
             await sweep.ScanAsync(default);
             var sessions = db.AgentSessions.AsNoTracking();

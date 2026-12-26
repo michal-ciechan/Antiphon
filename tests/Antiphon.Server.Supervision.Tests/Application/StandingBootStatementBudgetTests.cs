@@ -199,7 +199,7 @@ public class StandingBootStatementBudgetTests
         Directory.CreateDirectory(tempRoot);
         try
         {
-            await using var harness = AgentSupervisionTests.BuildHarness(
+            await using var harness = AgentSupervisionHarness.BuildHarness(
                 tempRoot, [], connectionString: f.ConnectionString, configureDb: o => o.AddInterceptors(prune));
             var supervisor = harness.Supervisor();
             prune.Reset();

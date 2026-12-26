@@ -29,19 +29,19 @@ public partial class StandingRestartEscalationTests
         foreach (var alreadyHeld in new[] { false, true })
         {
             await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            var root = AgentSupervisionTests.NewTempRoot();
+            var root = AgentSupervisionHarness.NewTempRoot();
             try
             {
                 var fresh = new FakeAgentProtocolAdapter();
                 // Freeze scheduling and its fresh failure scopes, while launch/queue polling
                 // continues to use the harness's advancing clock.
                 var supervisorClock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-                await using var h = AgentSupervisionTests.BuildHarness(root, [fresh],
+                await using var h = AgentSupervisionHarness.BuildHarness(root, [fresh],
                     new SupervisionSettings { CapacityRecovery = new CapacityRecoverySettings
                         { Enabled = true, JitterSeconds = 0 } }, includeModelAvailability: modelDisabled,
                     definitionKind: "ClaudeCode", connectionString: schema.ConnectionString,
                     supervisorTimeProvider: supervisorClock);
-                var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+                var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
                 var oldId = Guid.NewGuid();
                 var now = supervisorClock.GetUtcNow().UtcDateTime;
                 var generation = now.AddMinutes(-10);
@@ -133,7 +133,7 @@ public partial class StandingRestartEscalationTests
                     fresh.StartedSessionId.ShouldNotBe(oldId);
                 }
             }
-            finally { await AgentSupervisionTests.CleanupAsync(root); }
+            finally { await AgentSupervisionHarness.CleanupAsync(root); }
         }
     }
 }

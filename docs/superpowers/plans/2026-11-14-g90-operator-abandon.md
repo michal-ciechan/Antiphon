@@ -94,7 +94,7 @@ and adds Sent uncertainty, exact ids, the actual queue route and operator action
 | CP-2 | green | CP-1 | standing-switch | `/*/*/StandingSessionSwitchConcurrencyTests/*` | V-2 | all listed, 0 failed | 31 | 2 |
 | CP-3 | green | CP-1 | standing-history | `/*/*/(StandingSessionSelectionTests*)\|(StandingSessionOwnershipTests*)\|(StandingSessionQueueSwitchTests*)\|(StandingSessionRecoveryHttpTests*)/*` | R-1,V-2 | all listed, 0 failed | 54 | 3 |
 | CP-4 | green | CP-1 | control-resume | `/*/*/(AgentControlServiceIntegrationTests*)\|(StandingResumeReceiptReadinessTests*)/*` | R-1 | all listed, 0 failed | 34 | 2 |
-| CP-5 | green | CP-1 | standing-recovery | `/*/*/(StandingContinuityRecoveryTests*)\|(StandingRestartEscalationTests*)/*` | R-1 | all listed, 0 failed | 63 | 4 |
+| CP-5 | green | CP-1 | standing-recovery | `/*/*/(StandingContinuityRecoveryTests*)\|(StandingRestartEscalationTests*)/*` | R-1 | all listed, 0 failed | 60 | 4 |
 | CP-6 | green | CP-1 | outage-mention | `/*/*/PhoneHomeOutageMentionTests/*` | R-1 | all listed, 0 failed | 8 | 2 |
 | CP-7 | green | CP-1 | rules-recovery | `/*/*/(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)/*` | R-1,R-3 | all listed, 0 failed | 16 | 2 |
 | CP-8 | green | CP-1 | delivery-witnesses | `/*/*/(LandRefusalDeliveryWitnessTests*)\|(AgentTaskMidTurnRefineTests*)/*` | R-1,R-3 | all listed, 0 failed | 63 | 3 |

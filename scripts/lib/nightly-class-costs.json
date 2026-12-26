@@ -294,6 +294,15 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-3; 6 nodes; 25 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-246080-6faf1de1d1b04ecca2169ed56c7e0758.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Agents.HerdrPaneDisposalHttpWireTests": {
+      "nodes": 9,
+      "seconds": 3.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 9 nodes; 3.2 serial test-seconds; completed 9 of 9; not a p95."
+    },
     "Antiphon.Tests.Agents.OwnedPtyFixtureCleanupWindowsTests": {
       "nodes": 2,
       "seconds": 9,
@@ -448,9 +457,12 @@
     },
     "Antiphon.Tests.Application.AgentCreateSupervisionTests": {
       "nodes": 3,
-      "seconds": 5,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-53; 3 nodes; 5 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-110588-0f81af2f1b554656865ff0aa28d5957b.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 2.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 3 nodes; 2.3 serial test-seconds; completed 3 of 3; not a p95."
     },
     "Antiphon.Tests.Application.AgentModelLevelBindTests": {
       "nodes": 8,
@@ -549,6 +561,15 @@
       "seconds": 10,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-51; 4 nodes; 10 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-79052-268a29e12bfc4fa4a68aafa3cfef7b60.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.AgentSupervisionTests": {
+      "nodes": 10,
+      "seconds": 4.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 10 nodes; 4.2 serial test-seconds; completed 10 of 10; not a p95."
     },
     "Antiphon.Tests.Application.AgentSystemPromptLaunchTests": {
       "nodes": 28,
@@ -1358,6 +1379,15 @@
       "measuredRunId": "split-batch1-1",
       "source": "measured serial test-seconds; run split-batch1-1; Antiphon.Server.HostLoad.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 1 nodes; 0.1 serial test-seconds; completed 1 of 1; not a p95."
     },
+    "Antiphon.Tests.Application.C2074IncidentCapIntentTests": {
+      "nodes": 6,
+      "seconds": 8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 6 nodes; 8.0 serial test-seconds; completed 6 of 6; not a p95."
+    },
     "Antiphon.Tests.Application.C2126HostStatsSampleTests": {
       "nodes": 4,
       "seconds": 0.1,
@@ -1376,6 +1406,24 @@
       "measuredRunId": "split-batch1-1",
       "source": "measured serial test-seconds; run split-batch1-1; Antiphon.Server.HostLoad.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 3 nodes; 0.1 serial test-seconds; completed 3 of 3; not a p95."
     },
+    "Antiphon.Tests.Application.C2693DeafSessionTests": {
+      "nodes": 7,
+      "seconds": 9.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 7 nodes; 9.1 serial test-seconds; completed 7 of 7; not a p95."
+    },
+    "Antiphon.Tests.Application.CapacityObsoleteStandingTests": {
+      "nodes": 18,
+      "seconds": 12.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 18 nodes; 12.1 serial test-seconds; completed 18 of 18; not a p95."
+    },
     "Antiphon.Tests.Application.CapacityRecoveryAttentionTests": {
       "nodes": 3,
       "seconds": 2,
@@ -1387,6 +1435,15 @@
       "seconds": 11,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-50; 5 nodes; 11 serial test-seconds; completed 5 of 5 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-95124-20ae999458254bfd8602898d663491d1.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.CapacityRecoverySupervisionTests": {
+      "nodes": 24,
+      "seconds": 13.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 24 nodes; 13.5 serial test-seconds; completed 24 of 24; not a p95."
     },
     "Antiphon.Tests.Application.CapacityRecoveryTranscriptTests": {
       "nodes": 1,
@@ -2383,8 +2440,8 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 6 nodes; 0.0 serial test-seconds; completed 6 of 6; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 6 nodes; 0.0 serial test-seconds; completed 6 of 6; not a p95."
     },
     "Antiphon.Tests.Application.HerdrAlwaysOnChannelParityTests": {
       "nodes": 26,
@@ -2398,17 +2455,17 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 9 nodes; 3.7 serial test-seconds; completed 9 of 9; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 9 nodes; 3.7 serial test-seconds; completed 9 of 9; not a p95."
     },
     "Antiphon.Tests.Application.HerdrLabelFollowFlowTests": {
       "nodes": 19,
-      "seconds": 54.8,
+      "seconds": 61.3,
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 19 nodes; 54.8 serial test-seconds; completed 19 of 19; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 19 nodes; 61.3 serial test-seconds; completed 19 of 19; not a p95."
     },
     "Antiphon.Tests.Application.HerdrLabelFollowPostgresTests": {
       "nodes": 3,
@@ -2416,8 +2473,8 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 3 nodes; 0.5 serial test-seconds; completed 3 of 3; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 3 nodes; 0.5 serial test-seconds; completed 3 of 3; not a p95."
     },
     "Antiphon.Tests.Application.HerdrLabelFollowTests": {
       "nodes": 30,
@@ -2425,17 +2482,17 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 30 nodes; 0.0 serial test-seconds; completed 30 of 30; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 30 nodes; 0.0 serial test-seconds; completed 30 of 30; not a p95."
     },
     "Antiphon.Tests.Application.HerdrLabelFollowWireTests": {
       "nodes": 4,
-      "seconds": 3.5,
+      "seconds": 4.4,
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 4 nodes; 3.5 serial test-seconds; completed 4 of 4; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 4 nodes; 4.4 serial test-seconds; completed 4 of 4; not a p95."
     },
     "Antiphon.Tests.Application.HerdrLaneUnitTests": {
       "nodes": 4,
@@ -2443,8 +2500,8 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 4 nodes; 0.0 serial test-seconds; completed 4 of 4; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 4 nodes; 0.0 serial test-seconds; completed 4 of 4; not a p95."
     },
     "Antiphon.Tests.Application.HerdrLaunchContextResolverTests": {
       "nodes": 9,
@@ -2452,8 +2509,8 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 9 nodes; 0.4 serial test-seconds; completed 9 of 9; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 9 nodes; 0.4 serial test-seconds; completed 9 of 9; not a p95."
     },
     "Antiphon.Tests.Application.HerdrLaunchContextResolverUnitTests": {
       "nodes": 6,
@@ -2461,8 +2518,8 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 6 nodes; 0.0 serial test-seconds; completed 6 of 6; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 6 nodes; 0.0 serial test-seconds; completed 6 of 6; not a p95."
     },
     "Antiphon.Tests.Application.HerdrLaunchContextTitleTests": {
       "nodes": 4,
@@ -2470,8 +2527,26 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 4 nodes; 0.0 serial test-seconds; completed 4 of 4; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 4 nodes; 0.0 serial test-seconds; completed 4 of 4; not a p95."
+    },
+    "Antiphon.Tests.Application.HerdrPaneDisposalApplicationTests": {
+      "nodes": 14,
+      "seconds": 2.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 14 nodes; 2.8 serial test-seconds; completed 14 of 14; not a p95."
+    },
+    "Antiphon.Tests.Application.HerdrPaneDisposalEndpointTests": {
+      "nodes": 14,
+      "seconds": 0.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 14 nodes; 0.7 serial test-seconds; completed 14 of 14; not a p95."
     },
     "Antiphon.Tests.Application.HerdrPlacementSettingsTests": {
       "nodes": 9,
@@ -2485,8 +2560,8 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 7 nodes; 0.0 serial test-seconds; completed 7 of 7; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 7 nodes; 0.0 serial test-seconds; completed 7 of 7; not a p95."
     },
     "Antiphon.Tests.Application.HerdrStatusDisagreementTests": {
       "nodes": 14,
@@ -2494,8 +2569,8 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 14 nodes; 0.0 serial test-seconds; completed 14 of 14; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 14 nodes; 0.0 serial test-seconds; completed 14 of 14; not a p95."
     },
     "Antiphon.Tests.Application.HerdrSupervisionAttentionTests": {
       "nodes": 5,
@@ -2506,14 +2581,23 @@
       "measuredRunId": "split-5ap-land",
       "source": "measured serial test-seconds; run split-5ap-land; Antiphon.Server.Attention.Tests, whole project at a cap of one; HP laptop, 2026-12-25; 5 nodes; 1.1 serial test-seconds; completed 5 of 5; not a p95."
     },
+    "Antiphon.Tests.Application.HerdrSupervisionBackoffTests": {
+      "nodes": 30,
+      "seconds": 14.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 30 nodes; 14.2 serial test-seconds; completed 30 of 30; not a p95."
+    },
     "Antiphon.Tests.Application.HerdrSupervisionFailureEvidenceTests": {
       "nodes": 23,
       "seconds": 0.1,
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 23 nodes; 0.0 serial test-seconds; completed 23 of 23; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 23 nodes; 0.0 serial test-seconds; completed 23 of 23; not a p95."
     },
     "Antiphon.Tests.Application.HerdrSupervisionStateUnitTests": {
       "nodes": 5,
@@ -2521,8 +2605,8 @@
       "basis": "trx",
       "hostId": "dev-laptop",
       "os": "windows",
-      "measuredRunId": "split-5ao-land",
-      "source": "measured serial test-seconds; run split-5ao-land; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 5 nodes; 0.0 serial test-seconds; completed 5 of 5; not a p95."
+      "measuredRunId": "split-batch1-herdr",
+      "source": "measured serial test-seconds; run split-batch1-herdr; Antiphon.Server.Herdr.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 5 nodes; 0.0 serial test-seconds; completed 5 of 5; not a p95."
     },
     "Antiphon.Tests.Application.HomeTaskServiceIntegrationTests": {
       "nodes": 15,
@@ -2877,9 +2961,12 @@
     },
     "Antiphon.Tests.Application.PermissionWaitTests": {
       "nodes": 12,
-      "seconds": 173,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-40; 12 nodes; 173 serial test-seconds; completed 12 of 12 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-297392-cae3794ca46644b0976b88060df2385d.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 17.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 12 nodes; 17.8 serial test-seconds; completed 12 of 12; not a p95."
     },
     "Antiphon.Tests.Application.PhoneHomeBackpressureTests": {
       "nodes": 6,
@@ -3912,27 +3999,93 @@
     },
     "Antiphon.Tests.Application.StandingBootAttentionTests": {
       "nodes": 30,
-      "seconds": 63,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-33; 30 nodes; 63 serial test-seconds; completed 30 of 30 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-114056-25cf76158acf4d27ac66bb998519e77d.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 14.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 30 nodes; 14.7 serial test-seconds; completed 30 of 30; not a p95."
     },
     "Antiphon.Tests.Application.StandingBootQueueWitnessTests": {
       "nodes": 5,
-      "seconds": 9,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-51; 5 nodes; 9 serial test-seconds; completed 5 of 5 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-79052-268a29e12bfc4fa4a68aafa3cfef7b60.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 8.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 5 nodes; 8.6 serial test-seconds; completed 5 of 5; not a p95."
     },
     "Antiphon.Tests.Application.StandingBootStatementBudgetTests": {
       "nodes": 11,
-      "seconds": 8,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-41; 11 nodes; 8 serial test-seconds; completed 11 of 11 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-216280-db627bbd022a46bcb6693adb71e32491.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 2.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 11 nodes; 2.6 serial test-seconds; completed 11 of 11; not a p95."
+    },
+    "Antiphon.Tests.Application.StandingBootWatchPolicyTests": {
+      "nodes": 33,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 33 nodes; 0.0 serial test-seconds; completed 33 of 33; not a p95."
     },
     "Antiphon.Tests.Application.StandingBootWatchdogTests": {
       "nodes": 31,
-      "seconds": 57,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-33; 31 nodes; 57 serial test-seconds; completed 31 of 31 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-114056-25cf76158acf4d27ac66bb998519e77d.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 8.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 31 nodes; 8.8 serial test-seconds; completed 31 of 31; not a p95."
+    },
+    "Antiphon.Tests.Application.StandingContinuityAttentionTests": {
+      "nodes": 5,
+      "seconds": 2.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 5 nodes; 2.3 serial test-seconds; completed 5 of 5; not a p95."
+    },
+    "Antiphon.Tests.Application.StandingContinuityRecoveryTests": {
+      "nodes": 11,
+      "seconds": 1.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 11 nodes; 1.6 serial test-seconds; completed 11 of 11; not a p95."
+    },
+    "Antiphon.Tests.Application.StandingContinuityStateUnitTests": {
+      "nodes": 2,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 2 nodes; 0.0 serial test-seconds; completed 2 of 2; not a p95."
+    },
+    "Antiphon.Tests.Application.StandingRestartAccountingTests": {
+      "nodes": 22,
+      "seconds": 20.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 22 nodes; 20.2 serial test-seconds; completed 22 of 22; not a p95."
+    },
+    "Antiphon.Tests.Application.StandingRestartEscalationTests": {
+      "nodes": 49,
+      "seconds": 27.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 49 nodes; 27.8 serial test-seconds; completed 49 of 49; not a p95."
     },
     "Antiphon.Tests.Application.StandingResumeReceiptReadinessTests": {
       "nodes": 6,
@@ -4080,6 +4233,33 @@
       "seconds": 7,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-46; 8 nodes; 7 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-441892-be79a8ec24954393b8e76a98f136b3c1.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.TaskSupervisionNoticeServiceUnitTests": {
+      "nodes": 3,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 3 nodes; 0.0 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Application.TaskSupervisionNoticeWriterUnitTests": {
+      "nodes": 3,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 3 nodes; 0.0 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Application.TaskSupervisionVisibilityTests": {
+      "nodes": 22,
+      "seconds": 8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-supervision",
+      "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 22 nodes; 8.0 serial test-seconds; completed 22 of 22; not a p95."
     },
     "Antiphon.Tests.Application.TaskWorktreeRetirementTests": {
       "nodes": 40,

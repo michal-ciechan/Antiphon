@@ -18,7 +18,7 @@ public partial class StandingRestartEscalationTests
     [Test]
     public async Task C510_S2_three_failed_resumes_reserve_fresh_only_once()
     {
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         var resumes = Enumerable.Range(1, 3).Select(_ => new FakeAgentProtocolAdapter()).ToArray();
         var fresh = new FakeAgentProtocolAdapter();
         try
@@ -26,15 +26,15 @@ public partial class StandingRestartEscalationTests
             Guid agentId;
             Guid oldId;
             Guid newId;
-            await using (var h = AgentSupervisionTests.BuildHarness(root,
+            await using (var h = AgentSupervisionHarness.BuildHarness(root,
                 [new FakeAgentProtocolAdapter(), .. resumes, fresh], definitionKind: "ClaudeCode"))
             {
-                var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+                var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
                 agentId = agent.Id;
                 oldId = Guid.Parse((await h.Control.StartAsync(agent.Id, new(), default)).PersistentSessionId!);
                 await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
                 await SessionExitObservation.ObserveMatchingAsync(h.Provider.GetRequiredService<AgentSessionRuntime>(),
-                    oldId, 1, AgentExitReason.ProcessExited, AgentSupervisionTests.CreateContext);
+                    oldId, 1, AgentExitReason.ProcessExited, AgentSupervisionHarness.CreateContext);
                 await h.Supervisor().TickAsync(default);
                 (await ReadAsync(agentId)).AutomaticResumeFailures.ShouldBe(0);
                 for (var n = 1; n <= 3; n++)
@@ -43,7 +43,7 @@ public partial class StandingRestartEscalationTests
                     await h.Supervisor().TickAsync(default);
                     await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
                     await SessionExitObservation.ObserveMatchingAsync(h.Provider.GetRequiredService<AgentSessionRuntime>(),
-                        oldId, 1, AgentExitReason.ProcessExited, AgentSupervisionTests.CreateContext);
+                        oldId, 1, AgentExitReason.ProcessExited, AgentSupervisionHarness.CreateContext);
                     await h.Supervisor().TickAsync(default);
                     resumes[n - 1].StartedSessionId.ShouldBe(oldId);
                     resumes[n - 1].StartedArgs.ShouldContain("--resume");
@@ -52,7 +52,7 @@ public partial class StandingRestartEscalationTests
                 h.Clock.Advance(TimeSpan.FromSeconds(81));
                 await h.Supervisor().TickAsync(default);
                 await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
-                await using var db = AgentSupervisionTests.CreateContext();
+                await using var db = AgentSupervisionHarness.CreateContext();
                 newId = Guid.Parse((await db.Agents.FindAsync(agentId))!.PersistentSessionId!);
                 newId.ShouldNotBe(oldId, "the fourth recovery must reserve a new conversation");
                 fresh.StartedSessionId.ShouldBe(newId);
@@ -63,14 +63,14 @@ public partial class StandingRestartEscalationTests
                 state.AutomaticFreshConsumed.ShouldBeTrue();
                 state.AutomaticResumeFailures.ShouldBe(3, "queued fresh is not health");
                 await SessionExitObservation.ObserveMatchingAsync(h.Provider.GetRequiredService<AgentSessionRuntime>(),
-                    newId, 1, AgentExitReason.ProcessExited, AgentSupervisionTests.CreateContext);
+                    newId, 1, AgentExitReason.ProcessExited, AgentSupervisionHarness.CreateContext);
             }
             // The failed Fresh must not re-arm when the provider and scoped services restart.
-            await using var rebuilt = AgentSupervisionTests.BuildHarness(root, [], definitionKind: "ClaudeCode");
+            await using var rebuilt = AgentSupervisionHarness.BuildHarness(root, [], definitionKind: "ClaudeCode");
             await rebuilt.Supervisor().TickAsync(default);
             rebuilt.Clock.Advance(TimeSpan.FromDays(1));
             await rebuilt.Supervisor().TickAsync(default);
-            await using var verify = AgentSupervisionTests.CreateContext();
+            await using var verify = AgentSupervisionHarness.CreateContext();
             (await verify.Agents.FindAsync(agentId))!.PersistentSessionId.ShouldBe(newId.ToString("D"));
             (await verify.AgentSessions.CountAsync(s => s.StandingAgentId == agentId)).ShouldBe(2);
             var held = await ReadAsync(agentId);
@@ -78,6 +78,6 @@ public partial class StandingRestartEscalationTests
             held.ContinuityReason.ShouldBe(StandingContinuityReason.RepeatedResumeFailure);
             held.NextRestartAt.ShouldBeNull();
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 }

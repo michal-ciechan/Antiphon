@@ -18,7 +18,7 @@ public partial class StandingRestartEscalationTests
     public async Task C510_S2_cleared_model_hold_grant_starts_resume_on_the_next_tick()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         try
         {
             var resume = new FakeAgentProtocolAdapter();
@@ -27,10 +27,10 @@ public partial class StandingRestartEscalationTests
             {
                 CapacityRecovery = new CapacityRecoverySettings { Enabled = true, JitterSeconds = 0 },
             };
-            await using var h = AgentSupervisionTests.BuildHarness(root, [resume], settings,
+            await using var h = AgentSupervisionHarness.BuildHarness(root, [resume], settings,
                 includeModelAvailability: true, definitionKind: "ClaudeCode",
                 connectionString: schema.ConnectionString, supervisorTimeProvider: supervisorClock);
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
             var sessionId = Guid.NewGuid();
             var now = supervisorClock.GetUtcNow().UtcDateTime;
             var generation = now.AddMinutes(-10);
@@ -97,7 +97,7 @@ public partial class StandingRestartEscalationTests
         }
         finally
         {
-            await AgentSupervisionTests.CleanupAsync(root);
+            await AgentSupervisionHarness.CleanupAsync(root);
         }
     }
 }

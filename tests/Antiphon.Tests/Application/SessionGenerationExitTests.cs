@@ -434,7 +434,7 @@ public class SessionGenerationExitTests
         ];
         await using (var scan = scenario.Db())
         {
-            var service = SessionReconciliationServiceTests.BuildService(
+            var service = SessionReconciliationFixture.BuildService(
                 scan, scenario.Client, new MockEventBus(), reAdoptions: scenario.ReAdoptions);
             await service.ScanAsync(CancellationToken.None);
         }
@@ -456,7 +456,7 @@ public class SessionGenerationExitTests
         ];
         await using (var scan = scenario.Db())
         {
-            var service = SessionReconciliationServiceTests.BuildService(
+            var service = SessionReconciliationFixture.BuildService(
                 scan, scenario.Client, new MockEventBus(), reAdoptions: scenario.ReAdoptions);
             await service.ScanAsync(CancellationToken.None);
         }

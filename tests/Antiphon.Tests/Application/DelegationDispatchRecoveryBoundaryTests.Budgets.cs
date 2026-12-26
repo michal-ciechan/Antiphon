@@ -285,8 +285,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         }
 
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection, counter));
-        var service = SessionReconciliationServiceTests.BuildService(
-            db, new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = [] }, new MockEventBus());
+        var service = SessionReconciliationFixture.BuildService(
+            db, new SessionReconciliationFixture.FakeRunnerClient { Sessions = [] }, new MockEventBus());
         counter.Reset();
         await service.ScanAsync(CancellationToken.None);
         var total = counter.Total;
@@ -531,7 +531,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         var runner = new RecoveryRunner(seeded.SessionId) { AcceptedStartedAt = seeded.StartedAt };
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection, counter));
-        var service = SessionReconciliationServiceTests.BuildService(db, runner, new MockEventBus());
+        var service = SessionReconciliationFixture.BuildService(db, runner, new MockEventBus());
         counter.Reset();
         await service.ScanAsync(CancellationToken.None);
         var first = counter.Total;
@@ -565,7 +565,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         var queue = world.Harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
         await using var db = new AppDbContext(
             TestDbFixture.CreateDbContextOptions(world.Harness.ConnectionString, counter));
-        var service = SessionReconciliationServiceTests.BuildService(
+        var service = SessionReconciliationFixture.BuildService(
             db,
             world.Harness.Provider.GetRequiredService<ISessionRunnerClient>(),
             world.Harness.EventBus,

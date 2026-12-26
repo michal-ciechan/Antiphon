@@ -10,7 +10,7 @@ namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// The provider-wait binding over an in-memory <see cref="ITaskProviderWaitStore"/> (CARD-1729 Phase 9). Observation,
-/// caching and the binding races stay on PostgreSQL in <see cref="PermissionWaitTests"/>.
+/// caching and the binding races stay on PostgreSQL in <c>PermissionWaitTests</c>.
 /// </summary>
 [Category("Unit")]
 public sealed class TaskProviderWaitReaderUnitTests

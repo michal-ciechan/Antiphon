@@ -183,7 +183,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         DispatchBriefRecoveryAdmission admission)
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
-        var service = SessionReconciliationServiceTests.BuildService(
+        var service = SessionReconciliationFixture.BuildService(
             db, runner, new MockEventBus(), ownership: queue, time: clock, admission: admission);
         await service.ScanAsync(CancellationToken.None);
     }

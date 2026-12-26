@@ -32,7 +32,7 @@ public class PhoneHomeRestartResumeTests
         await using var world = await ResumeWorld.CreateAsync(listOnRunner: true);
         var queue = world.Queue;
         await using var db = world.OpenDb();
-        var service = SessionReconciliationServiceTests.BuildService(
+        var service = SessionReconciliationFixture.BuildService(
             db, world.Host.Local, new MockEventBus(),
             ownership: queue,
             directory: world.Host.Directory);
@@ -75,7 +75,7 @@ public class PhoneHomeRestartResumeTests
         var coordinator = world.Host.App.Services.GetRequiredService<OperatorShutdownCoordinator>();
         await coordinator.RecordInterruptedLaunchesAsync(new OperatorShutdownStore(db), new EfUnitOfWork(db), "restart-apphost", CancellationToken.None);
 
-        var service = SessionReconciliationServiceTests.BuildService(
+        var service = SessionReconciliationFixture.BuildService(
             db, world.Host.Local, new MockEventBus(),
             ownership: world.Queue,
             directory: world.Host.Directory,

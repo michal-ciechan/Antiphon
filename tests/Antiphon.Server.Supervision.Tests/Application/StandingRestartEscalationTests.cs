@@ -21,24 +21,24 @@ public partial class StandingRestartEscalationTests
     [Test]
     public async Task C510_counts_only_distinct_admitted_failed_resumes()
     {
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         var healthy = new FakeAgentProtocolAdapter();
         try
         {
-            await using var h = AgentSupervisionTests.BuildHarness(root,
+            await using var h = AgentSupervisionHarness.BuildHarness(root,
                 [new FakeAgentProtocolAdapter(),
                     new FakeAgentProtocolAdapter { ThrowOnStart = new InvalidOperationException("resume 1") },
                     new FakeAgentProtocolAdapter { ThrowOnStart = new ArgumentException("resume 2") },
                     new FakeAgentProtocolAdapter { ThrowOnStart = new InvalidOperationException("resume 3") },
                     healthy],
                 new SupervisionSettings { HealthyUptimeResetMinutes = 5 }, definitionKind: "ClaudeCode");
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
             var accepted = await h.Control.StartAsync(agent.Id, new(), default);
             var id = Guid.Parse(accepted.PersistentSessionId!);
             await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
             await SessionExitObservation.ObserveMatchingAsync(
                 h.Provider.GetRequiredService<AgentSessionRuntime>(),
-                id, 1, AgentExitReason.ProcessExited, AgentSupervisionTests.CreateContext);
+                id, 1, AgentExitReason.ProcessExited, AgentSupervisionHarness.CreateContext);
             await h.Supervisor().TickAsync(default);
             (await ReadAsync(agent.Id)).AutomaticResumeFailures.ShouldBe(0, "initial crash was not an automatic resume");
             for (var attempt = 1; attempt <= 3; attempt++)
@@ -64,7 +64,7 @@ public partial class StandingRestartEscalationTests
             healthy.StartedArgs.ShouldNotContain("--resume");
             (await ReadAsync(agent.Id)).AutomaticResumeFailures.ShouldBe(3, "queued acceptance is not recovery");
             DateTime healthyBoundary;
-            await using (var db = AgentSupervisionTests.CreateContext())
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 var state = (await db.AgentSupervisionStates.FindAsync(agent.Id))!;
                 state.AutomaticFreshConsumed.ShouldBeTrue();
@@ -84,12 +84,12 @@ public partial class StandingRestartEscalationTests
             recovered.AutomaticFreshConsumed.ShouldBeFalse();
             recovered.AutomaticFreshAlertedHoldAt.ShouldBeNull();
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
     internal static async Task<AgentSupervisionState> ReadAsync(Guid agentId)
     {
-        await using var db = AgentSupervisionTests.CreateContext();
+        await using var db = AgentSupervisionHarness.CreateContext();
         return await db.AgentSupervisionStates.AsNoTracking().SingleAsync(s => s.AgentId == agentId);
     }
 }

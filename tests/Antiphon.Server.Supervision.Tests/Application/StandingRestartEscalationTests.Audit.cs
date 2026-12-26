@@ -19,13 +19,13 @@ public partial class StandingRestartEscalationTests
     public async Task C510_S3_refused_fresh_hold_raises_one_error_alert()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         try
         {
             var fresh = new FakeAgentProtocolAdapter();
             await using (var h = Harness(root, schema, [fresh]))
             {
-                var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+                var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
                 var oldId = Guid.NewGuid();
                 var messageId = Guid.NewGuid();
                 var generation = h.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
@@ -67,14 +67,14 @@ public partial class StandingRestartEscalationTests
                 messageId: (await again.SessionQueuedMessages.SingleAsync()).Id,
                 body: "CANARY-attempted-body");
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
     [Test]
     public async Task C510_S3_fresh_episode_audits_once()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         try
         {
             Guid agentId;
@@ -82,7 +82,7 @@ public partial class StandingRestartEscalationTests
             var fresh = new FakeAgentProtocolAdapter();
             await using (var h = Harness(root, schema, [fresh]))
             {
-                var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+                var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
                 agentId = agent.Id;
                 oldId = Guid.NewGuid();
                 var generation = h.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
@@ -110,19 +110,19 @@ public partial class StandingRestartEscalationTests
             var pointer = Guid.Parse((await verify.Agents.FindAsync(agentId))!.PersistentSessionId!);
             await AssertFreshAuditAsync(schema, agentId, oldId, pointer, queueIds: []);
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
     [Test]
     public async Task C510_S3_untouched_input_transfers_with_the_fresh_reservation()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         try
         {
             var fresh = new FakeAgentProtocolAdapter();
             await using var h = Harness(root, schema, [fresh]);
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
             var oldId = Guid.NewGuid();
             var firstId = Guid.NewGuid();
             var secondId = Guid.NewGuid();
@@ -160,14 +160,14 @@ public partial class StandingRestartEscalationTests
             audit.Message.ShouldNotContain(firstBody);
             audit.Message.ShouldNotContain(secondBody);
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
     [Test]
     public async Task C510_S3_later_episode_raises_one_warning_per_reservation()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         try
         {
             var first = new FakeAgentProtocolAdapter();
@@ -176,7 +176,7 @@ public partial class StandingRestartEscalationTests
             var resume3 = new FakeAgentProtocolAdapter { ThrowOnStart = new InvalidOperationException("resume 3") };
             var second = new FakeAgentProtocolAdapter();
             await using var h = Harness(root, schema, [first, resume1, resume2, resume3, second]);
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
             var oldId = Guid.NewGuid();
             var generation = h.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
             await using (var db = CapacityRecoveryTestSupport.CreateContext(schema))
@@ -256,12 +256,12 @@ public partial class StandingRestartEscalationTests
                 replayed.ShouldContain(a => a.DedupKey == FreshDedupKey(agent.Id, incident.Id));
             replayed.Select(a => a.DedupKey).Distinct().Count().ShouldBe(2);
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
-    private static AgentSupervisionTests.Harness Harness(
+    private static AgentSupervisionHarness.Harness Harness(
         string root, IsolatedTestSchema schema, IReadOnlyList<Antiphon.Server.Application.Interfaces.IAgentProtocolAdapter> adapters) =>
-        AgentSupervisionTests.BuildHarness(root, adapters, new SupervisionSettings(),
+        AgentSupervisionHarness.BuildHarness(root, adapters, new SupervisionSettings(),
             definitionKind: "ClaudeCode", connectionString: schema.ConnectionString);
 
     private static AgentSession Session(Guid id, Guid agentId, string cwd, DateTime generation) => new()
@@ -271,7 +271,7 @@ public partial class StandingRestartEscalationTests
     };
 
     private static AgentSupervisionState Eligible(
-        Guid agentId, Guid sessionId, DateTime generation, AgentSupervisionTests.Harness harness) => new()
+        Guid agentId, Guid sessionId, DateTime generation, AgentSupervisionHarness.Harness harness) => new()
     {
         AgentId = agentId, AutomaticResumeFailures = 3, ContinuityResumeFailures = 4, RestartBackoffFailures = 4,
         LastAutomaticResumeSessionId = sessionId, LastAutomaticResumeStartedAt = generation,
@@ -387,7 +387,7 @@ public partial class StandingRestartEscalationTests
             .ToListAsync();
     }
 
-    private static async Task ReplayFreshStartedAlertAsync(AgentSupervisionTests.Harness harness, Guid agentId)
+    private static async Task ReplayFreshStartedAlertAsync(AgentSupervisionHarness.Harness harness, Guid agentId)
     {
         var supervisor = harness.Supervisor();
         var method = typeof(AgentSupervisorService).GetMethod(

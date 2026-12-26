@@ -77,7 +77,7 @@ public sealed class SessionReconciliationPolicyTests
             Service = new SessionReconciliationService(
                 new Store(Sessions, Agents, unitOfWork), unitOfWork, new InMemoryRowLocks(unitOfWork),
                 new HerdrLane(new HerdrPendingAlertState()),
-                new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = [] },
+                new SessionReconciliationFixture.FakeRunnerClient { Sessions = [] },
                 Events, new NoOpAlerts(), new RunnerReachabilityState(), new SessionReAdoptionState(),
                 new SessionGenerationCompatState(), new UnavailableCensus(), new PtyHostCensusAlertState(),
                 Options.Create(new SessionReconciliationSettings

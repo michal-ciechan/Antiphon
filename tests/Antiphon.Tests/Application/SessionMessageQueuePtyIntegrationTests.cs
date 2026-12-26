@@ -820,9 +820,9 @@ public class SessionMessageQueuePtyIntegrationTests
 
     // CARD-2746 records the failure through the supervisor before saving Pending, even for
     // an unowned session. Keep the real runner and wall clock for the native Enter loop.
-    internal static AgentSupervisionTests.Harness BuildVerificationHarness(
+    internal static AgentSupervisionHarness.Harness BuildVerificationHarness(
         string sessionLogPath, DirectSessionRunnerClient client, DeliveryVerificationSettings verification) =>
-        AgentSupervisionTests.BuildHarness(sessionLogPath, [],
+        AgentSupervisionHarness.BuildHarness(sessionLogPath, [],
             new SupervisionSettings { DeliveryVerification = verification }, client,
             configure: services => services.AddSingleton(TimeProvider.System));
 

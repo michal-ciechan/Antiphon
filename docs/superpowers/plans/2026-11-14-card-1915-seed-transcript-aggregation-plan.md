@@ -628,7 +628,7 @@ repeat after creating new classes. Never rely on `--list-tests` as execution pro
 | CP-27 | S8 | CP-8 | impacted-20 | `/*/*/(RunnerSlotEndpointTests*)\|(ScopeResolverAreaTests*)\|(SeatOccupancySamplerTests*)\|(SessionRunnerEventPumpTests*)/*` | R-1,R-2 | all listed, 0 failed | 4 | 4 |
 | CP-28 | S8 | CP-8 | impacted-21 | `/*/*/(SessionRuntimeActionRoutingTests*)\|(SessionRuntimeActionTests*)\|(SessionStateWarmupTests*)\|(SpecialistExecutionIdentityTests*)/*` | R-1,R-2 | all listed, 0 failed | 4 | 4 |
 | RP-29a | S8 | CP-8 | impacted-rp-29a | `/*/*/(StandingSpecialistRoutingMigrationTests*)\|(StaleWorkingTranscriptWatchdogTests*)/*` | R-1,R-2 | all listed, 0 failed | 57 | 4 |
-| RP-29b | S8 | CP-8 | impacted-rp-29b | `/*/*/(StandingRestartEscalationTests*)\|(StandingSessionOwnershipTests*)/*` | R-1,R-2 | all listed, 0 failed | 57 | 2 |
+| RP-29b | S8 | CP-8 | impacted-rp-29b | `/*/*/(StandingRestartEscalationTests*)\|(StandingSessionOwnershipTests*)/*` | R-1,R-2 | all listed, 0 failed | 50 | 2 |
 | CP-30 | S8 | CP-8 | impacted-23 | `/*/*/(TaskPlatformDispatchTests*)\|(TaskPlatformPersistenceTests*)\|(TestDbFixtureLifecycleTests*)\|(TranscriptHotPathMigrationTests*)\|(TaskPlatformPersistenceInvariantTests*)/*` | R-1,R-2 | all listed, 0 failed | 4 | 4 |
 | CP-31 | S8 | CP-8 | impacted-24 | `/*/*/(WorkerWorkspaceDefaultMigrationTests*)\|(WorkingTranscriptRecoveryTests*)\|(WorktreeBaseSelectionTests*)\|(WorktreeDefaultCallerTests*)\|(WorktreeBaseSelectionInvariantTests*)/*` | R-1,R-2 | all listed, 0 failed | 4 | 4 |
 | CP-32 | S8 | tests/Antiphon.Messaging.Tests -> bin-c1915-r2-messaging/ | migration-messaging | `/*/*/(InboxConversationMigrationTests*)/*` | R-1 | all listed, 0 failed | 1 | 4 |

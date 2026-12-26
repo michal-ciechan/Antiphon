@@ -16,6 +16,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.TestHelpers.SessionReconciliationFixture;
 
 namespace Antiphon.Tests.Application;
 
@@ -2428,57 +2429,6 @@ public class SessionReconciliationServiceTests
     private static AppDbContext CreateContext(IInterceptor interceptor) =>
         new(TestDbFixture.CreateDbContextOptions(Store.Value ?? TestDbFixture.ConnectionString, interceptor));
 
-    internal static SessionReconciliationService BuildService(
-        AppDbContext db,
-        ISessionRunnerClient runnerClient,
-        MockEventBus eventBus,
-        IAlertService? alerts = null,
-        SessionReAdoptionState? reAdoptions = null,
-        bool reAdoptEnabled = true,
-        IPtyHostCensusProbe? census = null,
-        PtyHostCensusAlertState? censusAlerts = null,
-        bool censusAlertEnabled = true,
-        HerdrPendingAlertState? pendingAlerts = null,
-        TimeProvider? time = null,
-        int herdrPendingAlertMinutes = 5,
-        ILaunchOwnership? ownership = null,
-        bool launchResumeEnabled = true,
-        int maxReAdoptions = 3,
-        ILogger<SessionReconciliationService>? logger = null,
-        SessionGenerationCompatState? generationCompat = null,
-        ISessionRunnerDirectory? directory = null,
-        DispatchBriefRecoveryAdmission? admission = null) =>
-        new(
-            new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
-            HerdrLane.ForContext(new HerdrLaneStore(db), pendingAlerts),
-            runnerClient,
-            eventBus,
-            alerts ?? new NoOpAlertService(),
-            new RunnerReachabilityState(),
-            reAdoptions ?? new SessionReAdoptionState(),
-            generationCompat ?? new SessionGenerationCompatState(),
-            // Default OFF for every pre-existing case: the census is global by nature and these
-            // tests share a database, so a suite that had not thought about it must not start
-            // raising census alerts as a side effect of other tests' rows.
-            census ?? new StatedCensusProbe(PtyHostCensus.Unavailable),
-            censusAlerts ?? new PtyHostCensusAlertState(),
-            Options.Create(new SessionReconciliationSettings
-            {
-                Enabled = true,
-                StartingGraceMs = 90_000,
-                AgentGraceMs = 120_000,
-                ReAdoptEnabled = reAdoptEnabled,
-                CensusAlertEnabled = censusAlertEnabled && census is not null,
-                HerdrPendingAlertMinutes = herdrPendingAlertMinutes,
-                LaunchResumeEnabled = launchResumeEnabled,
-                MaxReAdoptionsPerSession = maxReAdoptions,
-            }),
-            time ?? TimeProvider.System,
-            logger ?? NullLogger<SessionReconciliationService>.Instance,
-            ownership,
-            directory,
-            admission: admission);
-
     /// <summary>A runner that reports one session Running, with a real process behind it.</summary>
     private static FakeRunnerClient RunnerRunning(
         Guid sessionId, DateTime? acceptedStartedAt = null, int? pid = 4242, int? hostPid = 4243) =>
@@ -2515,11 +2465,6 @@ public class SessionReconciliationServiceTests
                 LastSequence: 10, Adopted: true, Backend: SessionBackends.Herdr,
                 HerdrVerifiedAtUtc: verifiedAtUtc, AcceptedStartedAt: acceptedStartedAt)
         };
-
-    private sealed class NoOpAlertService : IAlertService
-    {
-        public Task RaiseAsync(AlertRaise alert, CancellationToken ct) => Task.CompletedTask;
-    }
 
     private sealed class RecordingAlertService : IAlertService
     {
@@ -2700,129 +2645,6 @@ public class SessionReconciliationServiceTests
         public bool TryRegister(Guid sessionId) => Owned.Add(sessionId);
 
         public void Unregister(Guid sessionId) => Owned.Remove(sessionId);
-    }
-
-    internal sealed class FakeRunnerClient : ISessionRunnerClient
-    {
-        public IReadOnlyList<SessionRunnerSessionDto> Sessions { get; set; } = [];
-        public Exception? ListError { get; set; }
-
-        /// <summary>The per-session liveness probe: what it answers, and which sessions asked.</summary>
-        public Exception? BufferError { get; set; }
-        public List<Guid> Probed { get; } = [];
-        public List<Guid> Killed { get; } = [];
-        public List<(Guid SessionId, DateTime Expected)> KillGenerationCalls { get; } = [];
-
-        /// <summary>
-        /// CARD-2144. Unset advertises <c>sessionGenerationV1</c>. Null is the interface default
-        /// (no evidence). A list is returned as that feature set.
-        /// </summary>
-        public IReadOnlyList<string>? Features
-        {
-            get => _features;
-            set
-            {
-                _featuresAssigned = true;
-                _features = value;
-            }
-        }
-
-        /// <summary>When set, <see cref="KillGenerationAsync"/> returns this instead of inferring from the list.</summary>
-        public RunnerKillGenerationResult? KillGenerationResult { get; set; }
-
-        private bool _featuresAssigned;
-        private IReadOnlyList<string>? _features;
-        public Func<CancellationToken, Task>? OnList { get; set; }
-        public Func<Guid, CancellationToken, Task>? OnProbe { get; set; }
-
-        public async Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
-        {
-            if (OnList is not null)
-                await OnList(ct);
-            if (ListError is not null)
-                throw ListError;
-            return Sessions;
-        }
-
-        public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Func<Guid, SessionRunnerSessionDto>? GetOverride { get; set; }
-
-        public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct)
-        {
-            if (GetOverride is { } get)
-                return Task.FromResult(get(sessionId));
-            var match = Sessions.FirstOrDefault(s => s.SessionId == sessionId)
-                ?? throw new KeyNotFoundException($"session {sessionId} not in fake runner");
-            return Task.FromResult(match);
-        }
-
-        public async Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct)
-        {
-            if (OnProbe is not null)
-                await OnProbe(sessionId, ct);
-            Probed.Add(sessionId);
-            if (BufferError is not null)
-                throw BufferError;
-            return new SessionRunnerBufferDto(sessionId, "> ", 10);
-        }
-
-        public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct)
-        {
-            if (!_featuresAssigned)
-                return Task.FromResult<RunnerCapabilitiesDto?>(Capabilities(
-                    [RunnerCapabilityFeatures.SessionGenerationV1]));
-            if (_features is null)
-                return Task.FromResult<RunnerCapabilitiesDto?>(null);
-            return Task.FromResult<RunnerCapabilitiesDto?>(Capabilities(_features));
-        }
-
-        public Task<RunnerKillGenerationResult> KillGenerationAsync(
-            Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
-        {
-            KillGenerationCalls.Add((sessionId, expectedAcceptedStartedAt));
-            if (KillGenerationResult is { } forced)
-                return Task.FromResult(forced);
-
-            var listed = Sessions.FirstOrDefault(s => s.SessionId == sessionId)?.AcceptedStartedAt;
-            if (SessionGeneration.Equal(listed, expectedAcceptedStartedAt))
-            {
-                return Task.FromResult(new RunnerKillGenerationResult(
-                    sessionId, true, KillGenerationOutcomes.Killed, expectedAcceptedStartedAt));
-            }
-
-            return Task.FromResult(new RunnerKillGenerationResult(
-                sessionId, false, KillGenerationOutcomes.Mismatch, listed));
-        }
-
-        private static RunnerCapabilitiesDto Capabilities(IReadOnlyList<string> features) =>
-            new("ModernConPty", "modern", "test", false, Features: features);
-
-        public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct)
-        {
-            Killed.Add(sessionId);
-            return Task.FromResult(
-                Sessions.First(s => s.SessionId == sessionId) with { Status = "Exited", ExitCode = 0 });
-        }
-
-        public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) =>
-            throw new NotSupportedException();
     }
 
     // ---- pass 4: the census alert (CARD-0102 / coverage plan P0-3) --------------------------------
@@ -3188,9 +3010,4 @@ public class SessionReconciliationServiceTests
     private static StatedCensusProbe Census(int ptyHosts, int claude, IReadOnlySet<int>? livePids = null) =>
         new(new PtyHostCensus(
             ptyHosts, claude, livePids ?? Enumerable.Range(0, 100_000).ToHashSet()));
-
-    private sealed class StatedCensusProbe(PtyHostCensus census) : IPtyHostCensusProbe
-    {
-        public PtyHostCensus Take() => census;
-    }
 }

@@ -365,8 +365,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         }
 
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection, counter));
-        var service = SessionReconciliationServiceTests.BuildService(
-            db, new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = [] }, new MockEventBus());
+        var service = SessionReconciliationFixture.BuildService(
+            db, new SessionReconciliationFixture.FakeRunnerClient { Sessions = [] }, new MockEventBus());
         counter.Reset();
         await service.ScanAsync(CancellationToken.None);
         var total = counter.Total;

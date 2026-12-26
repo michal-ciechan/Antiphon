@@ -156,9 +156,9 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
             var clock = new FakeTimeProvider(
                 new DateTimeOffset(DateTime.SpecifyKind(session.StartedAt, DateTimeKind.Utc)).AddSeconds(91));
-            var recon = SessionReconciliationServiceTests.BuildService(
+            var recon = SessionReconciliationFixture.BuildService(
                 db,
-                new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = [] },
+                new SessionReconciliationFixture.FakeRunnerClient { Sessions = [] },
                 new MockEventBus(),
                 time: clock);
             await recon.ScanAsync(CancellationToken.None);

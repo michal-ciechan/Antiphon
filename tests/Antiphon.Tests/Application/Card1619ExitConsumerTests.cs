@@ -67,8 +67,8 @@ public class Card1619ExitConsumerTests
         await reconciled.AddTaskAsync(AgentTaskStatus.Working, SessionStatus.Running,
             nativeId: native.Id, nativeGeneration: native.Generation);
         await using var scan = reconciled.CreateContext();
-        var runner = new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = [new RunnerContractMapper().Map(native.Snapshot)] };
-        await SessionReconciliationServiceTests.BuildService(scan, runner, new MockEventBus(), launchResumeEnabled: false).ScanAsync(default);
+        var runner = new SessionReconciliationFixture.FakeRunnerClient { Sessions = [new RunnerContractMapper().Map(native.Snapshot)] };
+        await SessionReconciliationFixture.BuildService(scan, runner, new MockEventBus(), launchResumeEnabled: false).ScanAsync(default);
         scan.ChangeTracker.Clear();
         var recovered = await scan.AgentSessions.SingleAsync(x => x.Id == native.Id);
         recovered.Status.ShouldBe(signal > 0 || code != 0 ? SessionStatus.Failed : SessionStatus.Stopped);
@@ -134,7 +134,7 @@ public class Card1619ExitConsumerTests
         var root = Path.Combine(Path.GetTempPath(), "card1619-supervisor-" + Guid.NewGuid().ToString("N"));
         try
         {
-            await using var harness = AgentSupervisionTests.BuildHarness(root, [], connectionString: s.ConnectionString);
+            await using var harness = AgentSupervisionHarness.BuildHarness(root, [], connectionString: s.ConnectionString);
             await harness.Supervisor().TickAsync(default);
             await using var db = s.CreateContext();
             var incident = await db.AgentIncidents.SingleAsync(x => x.AgentId == task.AgentId && x.Kind == AgentIncidentKind.Crash);
@@ -379,7 +379,7 @@ public class Card1619ExitConsumerTests
 
     private static async Task AssertAdapterAsync(SessionRunnerSessionDto observed)
     {
-        var runner = new SessionReconciliationServiceTests.FakeRunnerClient {
+        var runner = new SessionReconciliationFixture.FakeRunnerClient {
             Sessions = [observed with { Status = "Running", ExitCode = null, ExitSignal = null }] };
         await using var adapter = new RunnerRawAdapter(runner);
         await adapter.AttachAsync(observed.SessionId, default);

@@ -19,12 +19,12 @@ public partial class StandingRestartAccountingTests
     [Arguments(SessionStatus.Starting)] [Arguments(SessionStatus.Running)]
     public async Task An_old_start_timestamp_without_completed_boot_cannot_reset_failure_counters(SessionStatus status)
     {
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         try
         {
-            await using var h = AgentSupervisionTests.BuildHarness(root, [], definitionKind: "ClaudeCode");
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root); var id = Guid.NewGuid();
-            await using (var db = AgentSupervisionTests.CreateContext())
+            await using var h = AgentSupervisionHarness.BuildHarness(root, [], definitionKind: "ClaudeCode");
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root); var id = Guid.NewGuid();
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 var old = h.Clock.GetUtcNow().UtcDateTime.AddHours(-1);
                 db.AgentSessions.Add(new AgentSession { Id = id, StandingAgentId = agent.Id, AgentKind = AgentKind.ClaudeCode,
@@ -35,7 +35,7 @@ public partial class StandingRestartAccountingTests
                 await db.SaveChangesAsync();
             }
             await h.Supervisor().TickAsync(default);
-            await using (var db = AgentSupervisionTests.CreateContext())
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 var state = (await db.AgentSupervisionStates.FindAsync(agent.Id))!;
                 state.ConsecutiveFailures.ShouldBe(7); state.RestartBackoffFailures.ShouldBe(9);
@@ -44,18 +44,18 @@ public partial class StandingRestartAccountingTests
                 row.InteractiveLaunchCompletedAt = h.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10); await db.SaveChangesAsync();
             }
             await h.Supervisor().TickAsync(default);
-            await using var verify = AgentSupervisionTests.CreateContext();
+            await using var verify = AgentSupervisionHarness.CreateContext();
             (await verify.AgentSupervisionStates.FindAsync(agent.Id))!.RestartBackoffFailures.ShouldBe(0);
             (await verify.AgentSupervisionStates.FindAsync(agent.Id))!.ConsecutiveFailures.ShouldBe(0);
             (await verify.AgentSupervisionStates.FindAsync(agent.Id))!.ContinuityResumeFailures.ShouldBe(0);
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
     [Test]
     public async Task Early_running_infrastructure_evidence_survives_provider_rebuild_and_distinct_failed_generations()
     {
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         Guid agentId = default, sessionId = default; DateTime previousGeneration = default;
         try
         {
@@ -63,13 +63,13 @@ public partial class StandingRestartAccountingTests
             {
                 var fault = new EarlyRunningFailure();
                 var adapter = new FakeAgentProtocolAdapter();
-                await using var h = AgentSupervisionTests.BuildHarness(root, [adapter], definitionKind: "ClaudeCode",
+                await using var h = AgentSupervisionHarness.BuildHarness(root, [adapter], definitionKind: "ClaudeCode",
                     configureDb: b => b.AddInterceptors(fault));
                 try
                 {
                     if (generation == 1)
                     {
-                        var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root); agentId = agent.Id;
+                        var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root); agentId = agent.Id;
                         fault.AgentId = agentId;
                         var start = await h.Control.StartAsync(agentId, new(), default); sessionId = Guid.Parse(start.PersistentSessionId!);
                     }
@@ -77,14 +77,14 @@ public partial class StandingRestartAccountingTests
                     {
                         fault.AgentId = agentId;
                         await h.Supervisor().TickAsync(default);
-                        await using (var db = AgentSupervisionTests.CreateContext())
+                        await using (var db = AgentSupervisionHarness.CreateContext())
                             (await db.AgentSupervisionStates.FindAsync(agentId))!.RestartBackoffFailures.ShouldBe(1);
                         h.Clock.Advance(TimeSpan.FromSeconds(11)); await h.Supervisor().TickAsync(default);
                     }
                     await fault.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
                     h.LaunchQueue.Owns(sessionId).ShouldBeTrue();
                     await h.Supervisor().TickAsync(default);
-                    await using (var db = AgentSupervisionTests.CreateContext())
+                    await using (var db = AgentSupervisionHarness.CreateContext())
                     {
                         var state = (await db.AgentSupervisionStates.FindAsync(agentId))!;
                         state.RestartBackoffFailures.ShouldBe(generation - 1); state.ConsecutiveFailures.ShouldBe(0);
@@ -98,9 +98,9 @@ public partial class StandingRestartAccountingTests
                     if (generation == 2) { adapter.StartedArgs.ShouldContain("--resume"); adapter.StartedArgs.ShouldNotContain("--session-id"); }
                     await SessionExitObservation.ObserveMatchingAsync(
                         h.Provider.GetRequiredService<AgentSessionRuntime>(),
-                        sessionId, 1, AgentExitReason.ProcessExited, AgentSupervisionTests.CreateContext);
+                        sessionId, 1, AgentExitReason.ProcessExited, AgentSupervisionHarness.CreateContext);
                     for (var repeat = 0; repeat < 2; repeat++) await h.Supervisor().TickAsync(default);
-                    await using var verify = AgentSupervisionTests.CreateContext();
+                    await using var verify = AgentSupervisionHarness.CreateContext();
                     var outcome = (await verify.AgentSessions.FindAsync(sessionId))!;
                     outcome.RestartFailureKind.ShouldBe(RestartFailureKind.Infrastructure); outcome.InteractiveLaunchCompletedAt.ShouldBeNull();
                     var consumed = (await verify.AgentSupervisionStates.FindAsync(agentId))!;
@@ -109,29 +109,29 @@ public partial class StandingRestartAccountingTests
                 }
                 finally { fault.Release.TrySetResult(); await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default); }
             }
-            await using var rebuilt = AgentSupervisionTests.BuildHarness(root, [], definitionKind: "ClaudeCode");
+            await using var rebuilt = AgentSupervisionHarness.BuildHarness(root, [], definitionKind: "ClaudeCode");
             await rebuilt.Supervisor().TickAsync(default);
-            await using var final = AgentSupervisionTests.CreateContext();
+            await using var final = AgentSupervisionHarness.CreateContext();
             (await final.AgentSupervisionStates.FindAsync(agentId))!.RestartBackoffFailures.ShouldBe(2);
             (await final.AgentSessions.CountAsync(s => s.StandingAgentId == agentId)).ShouldBe(1);
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
     [Test]
     [Arguments(false)] [Arguments(true)]
     public async Task Timeout_retries_but_requested_cancellation_does_not_charge(bool requested)
     {
-        var root = AgentSupervisionTests.NewTempRoot(); using var cancellation = new CancellationTokenSource();
+        var root = AgentSupervisionHarness.NewTempRoot(); using var cancellation = new CancellationTokenSource();
         var fault = new CompositionFailure(); var resumed = new FakeAgentProtocolAdapter();
         try
         {
-            await using var h = AgentSupervisionTests.BuildHarness(root, [new FakeAgentProtocolAdapter(), resumed],
+            await using var h = AgentSupervisionHarness.BuildHarness(root, [new FakeAgentProtocolAdapter(), resumed],
                 definitionKind: "ClaudeCode", configureDb: b => b.AddInterceptors(fault));
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
             var start = await h.Control.StartAsync(agent.Id, new(), default); var id = Guid.Parse(start.PersistentSessionId!);
             await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
-            await using (var db = AgentSupervisionTests.CreateContext())
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 var row = (await db.AgentSessions.FindAsync(id))!; row.Status = SessionStatus.Failed;
                 var state = (await db.AgentSupervisionStates.FindAsync(agent.Id))!;
@@ -144,7 +144,7 @@ public partial class StandingRestartAccountingTests
             if (requested) await Should.ThrowAsync<OperationCanceledException>(h.Supervisor().TickAsync(cancellation.Token));
             else await h.Supervisor().TickAsync(cancellation.Token);
             fault.Hits.ShouldBe(1); resumed.Started.ShouldBeFalse();
-            await using (var db = AgentSupervisionTests.CreateContext())
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 var state = (await db.AgentSupervisionStates.FindAsync(agent.Id))!;
                 state.ConsecutiveFailures.ShouldBe(7); state.RestartBackoffFailures.ShouldBe(requested ? 0 : 1);
@@ -154,7 +154,7 @@ public partial class StandingRestartAccountingTests
             await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
             resumed.StartedSessionId.ShouldBe(id); resumed.StartedArgs.ShouldContain("--resume");
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
     private sealed class EarlyRunningFailure : SaveChangesInterceptor

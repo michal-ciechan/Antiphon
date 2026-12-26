@@ -138,7 +138,7 @@ public sealed class StandingRecoveryWebAppFactory : AntiphonWebAppFactory
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
-        await AgentSupervisionTests.CleanupAsync(RecoveryRoot);
+        await AgentSupervisionHarness.CleanupAsync(RecoveryRoot);
     }
     private sealed class CaseAdapter : IAgentProtocolAdapterFactory
     {

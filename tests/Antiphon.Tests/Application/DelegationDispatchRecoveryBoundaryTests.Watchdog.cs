@@ -615,7 +615,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     {
         var queue = world.Harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(world.Harness.ConnectionString));
-        var service = SessionReconciliationServiceTests.BuildService(
+        var service = SessionReconciliationFixture.BuildService(
             db,
             world.Harness.Provider.GetRequiredService<ISessionRunnerClient>(),
             world.Harness.EventBus,

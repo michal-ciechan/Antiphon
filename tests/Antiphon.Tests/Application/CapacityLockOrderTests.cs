@@ -848,10 +848,10 @@ public sealed class CapacityLockOrderTests
     {
         path.ShouldBe("supervisor-start");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentSupervisionTests.NewTempRoot();
+        var tempRoot = AgentSupervisionHarness.NewTempRoot();
         var tail = new ProviderTail();
         var adapter = new FakeAgentProtocolAdapter();
-        await using var harness = AgentSupervisionTests.BuildHarness(
+        await using var harness = AgentSupervisionHarness.BuildHarness(
             tempRoot,
             [adapter],
             definitionKind: "ClaudeCode",
@@ -871,7 +871,7 @@ public sealed class CapacityLockOrderTests
             });
         try
         {
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(harness, tempRoot);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(harness, tempRoot);
             var sessionId = Guid.NewGuid();
             var started = DateTime.UtcNow.AddMinutes(-10);
             await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
@@ -919,7 +919,7 @@ public sealed class CapacityLockOrderTests
         finally
         {
             await harness.DisposeAsync();
-            await AgentSupervisionTests.CleanupAsync(tempRoot);
+            await AgentSupervisionHarness.CleanupAsync(tempRoot);
         }
     }
 

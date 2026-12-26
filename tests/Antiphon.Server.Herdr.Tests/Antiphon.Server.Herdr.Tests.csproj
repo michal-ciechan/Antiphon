@@ -26,9 +26,13 @@
     <Compile Include="../Antiphon.SessionRunner.Tests/FakeHerdrServer.cs" Link="TestHelpers/FakeHerdrServer.cs" />
     <Compile Include="../Antiphon.SessionRunner.Tests/FakeHerdrTransport.cs" Link="TestHelpers/FakeHerdrTransport.cs" />
     <Compile Include="../Antiphon.Tests/Agents/GrokLinuxStartupFixture.cs" Link="Agents/GrokLinuxStartupFixture.cs" />
+    <Compile Include="../Antiphon.SessionRunner.Tests/HerdrPaneDisposalFixture.cs" Link="TestHelpers/HerdrPaneDisposalFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Application/StandingRecoveryFixture.cs" Link="Application/StandingRecoveryFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/AgentControlServiceFixture.cs" Link="TestHelpers/AgentControlServiceFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/AgentSupervisionHarness.cs" Link="TestHelpers/AgentSupervisionHarness.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/HerdrDisposalHttpFixture.cs" Link="TestHelpers/HerdrDisposalHttpFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />

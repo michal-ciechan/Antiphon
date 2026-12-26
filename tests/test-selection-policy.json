@@ -513,6 +513,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Supervision\\.Tests/.*$",
+      "sets": [
+        "server.supervision"
+      ],
+      "full": false,
+      "id": "P-SERVER-SUPERVISION"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup",
@@ -5016,6 +5025,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5as selects the agent and task supervision tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.supervision",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5692,7 +5729,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "8508e1cc726d45314b0bff138fd1dea5cd9570cb4406612c1168cb4920071b91",
+  "catalogHash": "61260f17d36fca92afa445819db6f8d32142ae43dfb50e23a1b6e35be7bf2a7e",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

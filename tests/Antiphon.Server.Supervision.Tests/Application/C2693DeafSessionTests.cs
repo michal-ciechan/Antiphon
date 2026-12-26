@@ -304,7 +304,7 @@ public class C2693DeafSessionTests
     private sealed class Scenario : IAsyncDisposable
     {
         private readonly IsolatedTestSchema _schema;
-        private readonly AgentSupervisionTests.Harness _harness;
+        private readonly AgentSupervisionHarness.Harness _harness;
         private long _sequence;
         public string Root { get; } = Directory.CreateTempSubdirectory("c2693-").FullName;
         public AppDbContext Db { get; }
@@ -336,7 +336,7 @@ public class C2693DeafSessionTests
                         AgentExitReason.Unknown, 0, Adopted: Adopted.Contains(id));
                 },
             };
-            _harness = AgentSupervisionTests.BuildHarness(Root, [], new SupervisionSettings(), runner,
+            _harness = AgentSupervisionHarness.BuildHarness(Root, [], new SupervisionSettings(), runner,
                 connectionString: schema.ConnectionString, configureDb: options => options.AddInterceptors(Counter),
                 configure: services => services.AddSingleton<TimeProvider>(Clock));
         }

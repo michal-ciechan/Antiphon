@@ -243,7 +243,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         }).ToArray();
         await f.Db.SaveChangesAsync(Ct);
         var summaries = await f.SummariesAsync();
-        await using var launch = AgentSupervisionTests.BuildHarness(f.Root, starts.Select(s => s.adapter).ToArray(),
+        await using var launch = AgentSupervisionHarness.BuildHarness(f.Root, starts.Select(s => s.adapter).ToArray(),
             definitionKind: "ClaudeCode", connectionString: f.ConnectionString);
         var retry = new StartAgentRequest(RetryContinuity: true);
         var refused = await Should.ThrowAsync<ConflictException>(() => launch.Control.StartAsync(starts[0].agent.Id, retry, Ct));
@@ -335,7 +335,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         await f.HoldAsync(native, session.Id);
         var missing = new FakeAgentProtocolAdapter { ReadyResult = false,
             StartupOutput = "No conversation found with session ID: synthetic missing history" };
-        await using (var launch = AgentSupervisionTests.BuildHarness(f.Root, [missing], new SupervisionSettings(),
+        await using (var launch = AgentSupervisionHarness.BuildHarness(f.Root, [missing], new SupervisionSettings(),
             definitionKind: "ClaudeCode", connectionString: f.ConnectionString))
         {
             await launch.Control.StartAsync(native.Id, new StartAgentRequest(RetryContinuity: true), Ct);
@@ -889,7 +889,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         public FullCommandCounter Counter { get; } = new();
         public WriteFailure WriteFault { get; } = new();
         public SinkFailure SinkFault { get; } = new();
-        public AgentSupervisionTests.Harness Harness { get; private set; }
+        public AgentSupervisionHarness.Harness Harness { get; private set; }
         public int Probes { get; private set; }
 
         public static async Task<Scenario> CreateAsync(Receiver receiver) =>
@@ -904,9 +904,9 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             RefuseRunner();
         }
 
-        private AgentSupervisionTests.Harness Build()
+        private AgentSupervisionHarness.Harness Build()
         {
-            var harness = AgentSupervisionTests.BuildHarness(Root, [_forbidden], Settings, definitionKind: "ClaudeCode",
+            var harness = AgentSupervisionHarness.BuildHarness(Root, [_forbidden], Settings, definitionKind: "ClaudeCode",
                 connectionString: ConnectionString, configureDb: options => options.AddInterceptors(Counter, WriteFault, SinkFault),
                 configure: services => services.AddSingleton<TimeProvider>(Clock)
                     .AddSingleton(Options.Create(Routing))

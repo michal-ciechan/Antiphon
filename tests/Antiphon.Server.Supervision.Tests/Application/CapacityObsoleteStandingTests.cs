@@ -345,7 +345,7 @@ public class CapacityObsoleteStandingTests
     {
         public required IsolatedTestSchema Schema { get; init; }
         public required string TempRoot { get; init; }
-        public required AgentSupervisionTests.Harness Harness { get; init; }
+        public required AgentSupervisionHarness.Harness Harness { get; init; }
         public CapacityRecoveryService Recovery => Harness.Provider.GetRequiredService<CapacityRecoveryService>();
         public DateTime Now => Harness.Clock.GetUtcNow().UtcDateTime;
 
@@ -353,9 +353,9 @@ public class CapacityObsoleteStandingTests
             ProbeBoundary? boundary = null, CommandLog? commands = null, int batch = 100)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            var tempRoot = AgentSupervisionTests.NewTempRoot();
+            var tempRoot = AgentSupervisionHarness.NewTempRoot();
             var adapters = Enumerable.Range(0, 8).Select(_ => new FakeAgentProtocolAdapter()).ToArray();
-            var harness = AgentSupervisionTests.BuildHarness(
+            var harness = AgentSupervisionHarness.BuildHarness(
                 tempRoot, adapters, definitionKind: "ClaudeCode",
                 connectionString: schema.ConnectionString,
                 configureDb: commands is null ? null : options => options.AddInterceptors(commands),
@@ -384,7 +384,7 @@ public class CapacityObsoleteStandingTests
 
         public async Task<AgentDetailDto> CreateAgentAsync()
         {
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(Harness, TempRoot);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(Harness, TempRoot);
             await using var db = Ctx();
             await db.Agents.Where(a => a.Id == agent.Id).ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.Kind, AgentKind.ClaudeCode));

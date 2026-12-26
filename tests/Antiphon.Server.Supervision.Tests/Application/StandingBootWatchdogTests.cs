@@ -65,7 +65,7 @@ public class StandingBootWatchdogTests
         Directory.CreateDirectory(tempRoot);
         try
         {
-            await using var harness = AgentSupervisionTests.BuildHarness(tempRoot, [], connectionString: f.ConnectionString);
+            await using var harness = AgentSupervisionHarness.BuildHarness(tempRoot, [], connectionString: f.ConnectionString);
             await harness.Supervisor().TickAsync(CancellationToken.None);
             var afterTick = await f.SnapshotAsync();
             await AssertSupervisorKeptCustodyAsync(f, before, afterTick);

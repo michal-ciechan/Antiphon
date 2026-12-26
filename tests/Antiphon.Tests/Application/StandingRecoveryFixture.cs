@@ -54,6 +54,6 @@ internal sealed class StandingRecoveryFixture : IAsyncDisposable
     {
         await IdleAsync();
         await Harness.DisposeAsync();
-        await AgentSupervisionTests.CleanupAsync(Root);
+        await AgentSupervisionHarness.CleanupAsync(Root);
     }
 }

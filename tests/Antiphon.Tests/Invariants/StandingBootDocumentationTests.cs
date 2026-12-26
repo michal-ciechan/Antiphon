@@ -12,8 +12,9 @@ namespace Antiphon.Tests.Invariants;
 /// repeated in <c>docs/orchestration-loop.md</c> and <c>docs/agent-kinds.md</c>; the retired
 /// CARD-0312 restart/latch promise and the CARD-1151 <c>AlwaysOnExceptionSentence</c> absent from
 /// all three; and the minutes the detection sentence names checked against the policy's own
-/// clocks at the shipped defaults. A documentation pin, not behavioural proof: every pin is a
-/// <c>nameof</c>, so renaming a pinned test without the document breaks the build. Design V-13 in
+/// clocks at the shipped defaults. A documentation pin, not behavioural proof: a pin is a
+/// <c>nameof</c>, or for a class of Antiphon.Server.Supervision.Tests a name read from its source, so renaming a pinned
+/// test without the document breaks the build or this test. Design V-13 in
 /// <c>docs/superpowers/plans/2026-10-08-card-1156-alwayson-boot-watchdog-test-design.md</c>.
 /// </summary>
 [Category("RepositoryInvariant")]
@@ -93,35 +94,35 @@ public class StandingBootDocumentationTests
 
         // The owner carries all five sentences, each followed by its pins.
         Pinned(runtime, DetectionSentence,
-            Pin(nameof(StandingBootWatchdogTests),
-                nameof(StandingBootWatchdogTests.C1156_Working_boot_keeps_its_session_and_supervisor_custody)),
-            Pin(nameof(StandingBootWatchdogTests),
-                nameof(StandingBootWatchdogTests.C1156_Episodes_deduplicate_and_reopen_only_for_new_identity)),
-            Pin(nameof(StandingBootWatchdogTests),
-                nameof(StandingBootWatchdogTests.C1156_Telemetry_faults_preserve_custody_and_future_writes)),
+            SupervisionPin("StandingBootWatchdogTests",
+                "C1156_Working_boot_keeps_its_session_and_supervisor_custody"),
+            SupervisionPin("StandingBootWatchdogTests",
+                "C1156_Episodes_deduplicate_and_reopen_only_for_new_identity"),
+            SupervisionPin("StandingBootWatchdogTests",
+                "C1156_Telemetry_faults_preserve_custody_and_future_writes"),
             Pin(nameof(BootReplyWatchdogTests),
                 nameof(BootReplyWatchdogTests.boot_silence_preserves_existing_failure_history_without_creating_a_latch)));
         Pinned(runtime, AttentionSentence,
-            Pin(nameof(StandingBootAttentionTests),
-                nameof(StandingBootAttentionTests.C1156_Current_boot_attention_survives_optional_history)),
-            Pin(nameof(StandingBootAttentionTests),
-                nameof(StandingBootAttentionTests.C1156_Positive_resolution_clears_only_the_current_episode)),
-            Pin(nameof(StandingBootAttentionTests),
-                nameof(StandingBootAttentionTests.C1156_Recorded_operator_stage_survives_clock_rollback)));
+            SupervisionPin("StandingBootAttentionTests",
+                "C1156_Current_boot_attention_survives_optional_history"),
+            SupervisionPin("StandingBootAttentionTests",
+                "C1156_Positive_resolution_clears_only_the_current_episode"),
+            SupervisionPin("StandingBootAttentionTests",
+                "C1156_Recorded_operator_stage_survives_clock_rollback"));
         Pinned(runtime, UnknownSentence,
-            Pin(nameof(StandingBootWatchPolicyTests),
-                nameof(StandingBootWatchPolicyTests.C1156_Emission_requires_each_positive_condition)),
-            Pin(nameof(StandingBootWatchdogTests),
-                nameof(StandingBootWatchdogTests.C1156_Fresh_evidence_revokes_stale_emission)),
-            Pin(nameof(StandingBootWatchdogTests),
-                nameof(StandingBootWatchdogTests.C1156_Evidence_variants_never_authorize_recovery)));
+            SupervisionPin("StandingBootWatchPolicyTests",
+                "C1156_Emission_requires_each_positive_condition"),
+            SupervisionPin("StandingBootWatchdogTests",
+                "C1156_Fresh_evidence_revokes_stale_emission"),
+            SupervisionPin("StandingBootWatchdogTests",
+                "C1156_Evidence_variants_never_authorize_recovery"));
         Pinned(runtime, LegacyDiagnosticSentence,
-            Pin(nameof(StandingBootWatchdogTests),
-                nameof(StandingBootWatchdogTests.C1156_Evidence_variants_never_authorize_recovery)));
+            SupervisionPin("StandingBootWatchdogTests",
+                "C1156_Evidence_variants_never_authorize_recovery"));
         Pinned(runtime, ReportedSentence,
             "`CheckCompactionRecoveryFlowTests`",
-            Pin(nameof(StandingBootWatchdogTests),
-                nameof(StandingBootWatchdogTests.C1156_Working_boot_keeps_its_session_and_supervisor_custody)));
+            SupervisionPin("StandingBootWatchdogTests",
+                "C1156_Working_boot_keeps_its_session_and_supervisor_custody"));
 
         // The operator-facing loop doc and the Grok note repeat the two sentences an operator acts on.
         foreach (var (owner, text) in new[] { ("loop", loop), ("agent-kinds", kinds) })
@@ -315,6 +316,14 @@ public class StandingBootDocumentationTests
     }
 
     private static string Pin(string type, string method) => $"`{type}.{method}`";
+
+    /// <summary>A pin on a class of Antiphon.Server.Supervision.Tests, which this project does not reference.</summary>
+    private static string SupervisionPin(string type, string method)
+    {
+        Read($"tests/Antiphon.Server.Supervision.Tests/Application/{type}.cs")
+            .ShouldContain($" {method}(", Case.Sensitive, $"{type} declares the pinned test {method}");
+        return Pin(type, method);
+    }
 
     /// <summary>The sentence verbatim, then each pin before the next owner sentence or bullet.</summary>
     private static void Pinned(string text, string sentence, params string[] pins)

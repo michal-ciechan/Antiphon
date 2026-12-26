@@ -81,9 +81,9 @@ public class Card1619ExitPersistenceTests
         await live.Runtime.ObserveExitAsync(evt, default);
         await using (var db = reconciled.Db())
         {
-            var runner = new SessionReconciliationServiceTests.FakeRunnerClient {
+            var runner = new SessionReconciliationFixture.FakeRunnerClient {
                 Sessions = [new RunnerContractMapper().Map(native.Snapshot)] };
-            await SessionReconciliationServiceTests.BuildService(db, runner, new MockEventBus(), launchResumeEnabled: false)
+            await SessionReconciliationFixture.BuildService(db, runner, new MockEventBus(), launchResumeEnabled: false)
                 .ScanAsync(default);
         }
         await using var a = live.Db();
@@ -120,10 +120,10 @@ public class Card1619ExitPersistenceTests
         {
             await using (var scan = recovered.Db())
             {
-                var runner = new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = [
+                var runner = new SessionReconciliationFixture.FakeRunnerClient { Sessions = [
                     new RunnerContractMapper().Map(native.Snapshot) with { ExitStopIntent = evt.ExitStopIntent }
                 ] };
-                await SessionReconciliationServiceTests.BuildService(scan, runner, new MockEventBus(), launchResumeEnabled: false).ScanAsync(default);
+                await SessionReconciliationFixture.BuildService(scan, runner, new MockEventBus(), launchResumeEnabled: false).ScanAsync(default);
             }
             await using var verify = recovered.Db();
             var terminal = await verify.AgentSessions.SingleAsync();
@@ -157,10 +157,10 @@ public class Card1619ExitPersistenceTests
         // Use production re-adoption's reset path: positive running snapshot, same accepted generation.
         await using (var db = store.Db())
         {
-            var runner = new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = [
+            var runner = new SessionReconciliationFixture.FakeRunnerClient { Sessions = [
                 new RunnerContractMapper().Map(native.Snapshot) with { Status = "Running", ExitCode = null, ExitSignal = null }
             ] };
-            await SessionReconciliationServiceTests.BuildService(db, runner, new MockEventBus(), launchResumeEnabled: false).ScanAsync(default);
+            await SessionReconciliationFixture.BuildService(db, runner, new MockEventBus(), launchResumeEnabled: false).ScanAsync(default);
         }
         await using (var db = store.Db())
         {

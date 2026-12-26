@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "646d97ac0907df76f63932671531bf1bf4cd200c89944d737e29f6d2d6e66b22",
+  "policyHash": "9babad40acfcee563793bc38fbdb93d32520315cd9837d0a158ac8d29da75442",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -69,7 +69,8 @@
     "server-herdr",
     "server-attention",
     "server-runner-capacity",
-    "server-host-load"
+    "server-host-load",
+    "server-supervision"
   ],
   "profiles": {
     "nightly": {
@@ -141,7 +142,8 @@
         "server-herdr",
         "server-attention",
         "server-runner-capacity",
-        "server-host-load"
+        "server-host-load",
+        "server-supervision"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -218,7 +220,8 @@
         "server-herdr",
         "server-attention",
         "server-runner-capacity",
-        "server-host-load"
+        "server-host-load",
+        "server-supervision"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2333,7 +2336,8 @@
     "tests/Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj",
     "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj",
     "tests/Antiphon.Server.RunnerCapacity.Tests/Antiphon.Server.RunnerCapacity.Tests.csproj",
-    "tests/Antiphon.Server.HostLoad.Tests/Antiphon.Server.HostLoad.Tests.csproj"
+    "tests/Antiphon.Server.HostLoad.Tests/Antiphon.Server.HostLoad.Tests.csproj",
+    "tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2860,6 +2864,13 @@
       "name": "Antiphon.Server.HostLoad.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.HostLoad.Tests",
+      "mode": "unattended"
+    },
+    "server-supervision": {
+      "project": "tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj",
+      "name": "Antiphon.Server.Supervision.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Supervision.Tests",
       "mode": "unattended"
     }
   },
@@ -3420,10 +3431,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.HostLoad.Tests/Antiphon.Server.HostLoad.Tests.csproj",
       "reason": "Smaller builds step 5ar gives the host load and host stats tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj",
+      "reason": "Smaller builds step 5as gives the agent and task supervision tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "8508e1cc726d45314b0bff138fd1dea5cd9570cb4406612c1168cb4920071b91",
+    "hash": "61260f17d36fca92afa445819db6f8d32142ae43dfb50e23a1b6e35be7bf2a7e",
     "path": "tests/test-selection-policy.json"
   }
 }

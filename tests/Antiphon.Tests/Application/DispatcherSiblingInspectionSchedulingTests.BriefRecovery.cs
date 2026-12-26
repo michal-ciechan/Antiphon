@@ -145,7 +145,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
                     await using var scope = h.Provider.CreateAsyncScope();
                     await scope.ServiceProvider.GetRequiredService<AgentSessionService>()
                         .ResumeInterruptedLaunchAsync(sid, task.AgentId!.Value, default);
-                    var discovery = SessionReconciliationServiceTests.BuildService(read, runner, h.EventBus, ownership: launches);
+                    var discovery = SessionReconciliationFixture.BuildService(read, runner, h.EventBus, ownership: launches);
                     await discovery.ScanAsync(default);
                     await launches.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
                 }
@@ -187,7 +187,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
                         await read.SaveChangesAsync();
                     }
                     var clock = new FakeTimeProvider(new DateTimeOffset(session.StartedAt).AddSeconds(91));
-                    await SessionReconciliationServiceTests.BuildService(read, runner, h.EventBus, time: clock).ScanAsync(default);
+                    await SessionReconciliationFixture.BuildService(read, runner, h.EventBus, time: clock).ScanAsync(default);
                 }
                 var sweepClock = new FakeTimeProvider(DateTimeOffset.UtcNow);
                 await using (var sweep = AbsentSweep(schema.ConnectionString, runner, sweepClock, h.Queue))

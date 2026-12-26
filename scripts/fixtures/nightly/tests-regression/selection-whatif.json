@@ -73,7 +73,8 @@
       "server-herdr",
       "server-attention",
       "server-runner-capacity",
-      "server-host-load"
+      "server-host-load",
+      "server-supervision"
     ]
   },
   "trace": [

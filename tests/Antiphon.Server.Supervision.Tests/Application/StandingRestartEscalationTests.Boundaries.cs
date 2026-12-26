@@ -32,7 +32,7 @@ public partial class StandingRestartEscalationTests
     [Arguments("sync-after-commit")]
     public async Task C510_admission_and_outcome_boundaries_preserve_the_streak(string variant)
     {
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         var fault = new ReservationFailure();
         var adapter = new FakeAgentProtocolAdapter
         {
@@ -48,16 +48,16 @@ public partial class StandingRestartEscalationTests
         {
             Guid agentId;
             Guid id;
-            await using (var h = AgentSupervisionTests.BuildHarness(root, [new FakeAgentProtocolAdapter(), adapter],
+            await using (var h = AgentSupervisionHarness.BuildHarness(root, [new FakeAgentProtocolAdapter(), adapter],
                 definitionKind: "ClaudeCode", configureDb: b => b.AddInterceptors(fault)))
             {
-                var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+                var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
                 agentId = agent.Id;
                 id = Guid.Parse((await h.Control.StartAsync(agent.Id, new(), default)).PersistentSessionId!);
                 await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
                 await SessionExitObservation.ObserveMatchingAsync(h.Provider.GetRequiredService<AgentSessionRuntime>(),
-                    id, 1, AgentExitReason.ProcessExited, AgentSupervisionTests.CreateContext);
-                await using (var db = AgentSupervisionTests.CreateContext())
+                    id, 1, AgentExitReason.ProcessExited, AgentSupervisionHarness.CreateContext);
+                await using (var db = AgentSupervisionHarness.CreateContext())
                 {
                     var row = (await db.AgentSessions.FindAsync(id))!;
                     var state = (await db.AgentSupervisionStates.FindAsync(agent.Id))!;
@@ -96,9 +96,9 @@ public partial class StandingRestartEscalationTests
                     admitted.AutomaticResumeFailures.ShouldBe(3);
                     adapter.Started.ShouldBeFalse();
                     await SessionExitObservation.ObserveMatchingAsync(h.Provider.GetRequiredService<AgentSessionRuntime>(),
-                        id, 1, AgentExitReason.ProcessExited, AgentSupervisionTests.CreateContext);
+                        id, 1, AgentExitReason.ProcessExited, AgentSupervisionHarness.CreateContext);
                 }
-                await using (var db = AgentSupervisionTests.CreateContext())
+                await using (var db = AgentSupervisionHarness.CreateContext())
                 {
                     var state = (await db.AgentSupervisionStates.FindAsync(agent.Id))!;
                     state.NextRestartAt = null;
@@ -117,14 +117,14 @@ public partial class StandingRestartEscalationTests
                     return;
                 }
             }
-            await using var rebuilt = AgentSupervisionTests.BuildHarness(root, [], definitionKind: "ClaudeCode");
+            await using var rebuilt = AgentSupervisionHarness.BuildHarness(root, [], definitionKind: "ClaudeCode");
             await rebuilt.Supervisor().TickAsync(default);
             await rebuilt.Supervisor().TickAsync(default);
             var persisted = await ReadAsync(agentId);
             persisted.AutomaticResumeFailures.ShouldBe(3);
             persisted.LastAutomaticResumeSessionId.ShouldBe(id);
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
     [Test]
@@ -141,19 +141,19 @@ public partial class StandingRestartEscalationTests
     [Arguments("clear-only")]
     public async Task C510_health_and_human_acceptance_reset_the_episode(string variant)
     {
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         try
         {
-            await using var h = AgentSupervisionTests.BuildHarness(root,
+            await using var h = AgentSupervisionHarness.BuildHarness(root,
                 [new FakeAgentProtocolAdapter(), new FakeAgentProtocolAdapter()],
                 new SupervisionSettings { HealthyUptimeResetMinutes = 5 }, definitionKind: "ClaudeCode");
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
             var id = Guid.Parse((await h.Control.StartAsync(agent.Id, new(), default)).PersistentSessionId!);
             await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
             await SessionExitObservation.ObserveMatchingAsync(h.Provider.GetRequiredService<AgentSessionRuntime>(),
-                id, 1, AgentExitReason.ProcessExited, AgentSupervisionTests.CreateContext);
+                id, 1, AgentExitReason.ProcessExited, AgentSupervisionHarness.CreateContext);
             DateTime marker;
-            await using (var db = AgentSupervisionTests.CreateContext())
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 var session = (await db.AgentSessions.FindAsync(id))!;
                 marker = session.StartedAt;
@@ -175,7 +175,7 @@ public partial class StandingRestartEscalationTests
                 await TickAtAsync(h, marker.AddMinutes(5).AddTicks(variant == "healthy-before" ? -1 : 0));
             else if (variant == "clear-only")
             {
-                await using var db = AgentSupervisionTests.CreateContext();
+                await using var db = AgentSupervisionHarness.CreateContext();
                 StandingContinuityState.Clear((await db.AgentSupervisionStates.FindAsync(agent.Id))!);
                 await db.SaveChangesAsync();
             }
@@ -217,11 +217,11 @@ public partial class StandingRestartEscalationTests
                 else after.LastAutomaticResumeStartedAt.ShouldBe(marker);
             }
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
     // Freeze only the observation. Queue polling retains the harness's advancing clock.
-    private async Task TickAtAsync(AgentSupervisionTests.Harness h, DateTime at)
+    private async Task TickAtAsync(AgentSupervisionHarness.Harness h, DateTime at)
     {
         await using var scope = h.Provider.CreateAsyncScope();
         var supervisor = ActivatorUtilities.CreateInstance<AgentSupervisorService>(

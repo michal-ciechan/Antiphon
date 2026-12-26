@@ -35,9 +35,9 @@ public class HerdrSupervisionBackoffTests
         await using (var reconcileDb = f.Db())
         {
             var row = await f.SessionAsync();
-            var runner = new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = [new SessionRunnerSessionDto(
+            var runner = new SessionReconciliationFixture.FakeRunnerClient { Sessions = [new SessionRunnerSessionDto(
                 row.Id, null, row.StartedAt, "Exited", null, AgentExitReason.HerdrPaneClosed, 0)] };
-            await SessionReconciliationServiceTests.BuildService(reconcileDb, runner, new MockEventBus()).ScanAsync(CancellationToken.None);
+            await SessionReconciliationFixture.BuildService(reconcileDb, runner, new MockEventBus()).ScanAsync(CancellationToken.None);
         }
         await f.TickAsync();
         (await f.StateAsync()).HerdrConsecutiveFailures.ShouldBe(1);
@@ -108,9 +108,9 @@ public class HerdrSupervisionBackoffTests
         await using (var reconcileDb = f.Db())
         {
             var row = await f.SessionAsync();
-            var runner = new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = [new SessionRunnerSessionDto(
+            var runner = new SessionReconciliationFixture.FakeRunnerClient { Sessions = [new SessionRunnerSessionDto(
                 row.Id, null, row.StartedAt, "Exited", null, AgentExitReason.HerdrPaneClosed, 0)] };
-            await SessionReconciliationServiceTests.BuildService(reconcileDb, runner, new MockEventBus()).ScanAsync(CancellationToken.None);
+            await SessionReconciliationFixture.BuildService(reconcileDb, runner, new MockEventBus()).ScanAsync(CancellationToken.None);
         }
         await f.TickAsync();
         await f.TickAsync();
@@ -434,7 +434,7 @@ public class HerdrSupervisionBackoffTests
         await f.TickAsync();
         var first = (await f.StateAsync()).HerdrHealthySince;
         await f.Harness.DisposeAsync();
-        f.Harness = AgentSupervisionTests.BuildHarness(f.Root, [], definitionKind: "ClaudeCode",
+        f.Harness = AgentSupervisionHarness.BuildHarness(f.Root, [], definitionKind: "ClaudeCode",
             connectionString: f.Schema.ConnectionString);
         f.Harness.Clock.Advance(TimeSpan.FromMinutes(9));
         await f.TickAsync();
@@ -515,7 +515,7 @@ public class HerdrSupervisionBackoffTests
         await f.SeedTerminalAsync(HerdrSupervisionFailureKind.PaneClosed, streak: 1);
         await f.TickAsync();
         await f.Harness.DisposeAsync();
-        f.Harness = AgentSupervisionTests.BuildHarness(f.Root, [], definitionKind: "ClaudeCode",
+        f.Harness = AgentSupervisionHarness.BuildHarness(f.Root, [], definitionKind: "ClaudeCode",
             connectionString: f.Schema.ConnectionString);
         await f.TickAsync();
         (await f.StateAsync()).HerdrConsecutiveFailures.ShouldBe(2);
@@ -526,7 +526,7 @@ public class HerdrSupervisionBackoffTests
         await f.TickAsync();
         (await f.StateAsync()).HerdrFailureHeldAt.ShouldNotBeNull();
         await f.Harness.DisposeAsync();
-        f.Harness = AgentSupervisionTests.BuildHarness(f.Root, [f.Sentinel], new SupervisionSettings { HerdrFailureLimit = 10 },
+        f.Harness = AgentSupervisionHarness.BuildHarness(f.Root, [f.Sentinel], new SupervisionSettings { HerdrFailureLimit = 10 },
             definitionKind: "ClaudeCode", connectionString: f.Schema.ConnectionString);
         await f.NoLaunchAsync();
         (await f.StateAsync()).HerdrConsecutiveFailures.ShouldBe(3);
@@ -608,13 +608,13 @@ public class HerdrSupervisionBackoffTests
         finally { await db.ModelAvailabilityHolds.Where(h => h.Id == hold.Id).ExecuteDeleteAsync(); }
     }
 
-    internal static ConflictException Timeout() => new("herdr did not detect agent kind 'grok' within 60000ms (last observed: none)", "detect_timeout");
+    private static ConflictException Timeout() => AgentSupervisionHarness.HerdrDetectTimeout();
 
     internal sealed class Fixture : IAsyncDisposable
     {
         public required string Root { get; init; }
         public required Guid AgentId { get; init; }
-        public required AgentSupervisionTests.Harness Harness { get; set; }
+        public required AgentSupervisionHarness.Harness Harness { get; set; }
         public required FakeAgentProtocolAdapter Sentinel { get; init; }
         public required IsolatedTestSchema Schema { get; init; }
 
@@ -629,7 +629,7 @@ public class HerdrSupervisionBackoffTests
             try
             {
                 var sentinel = new FakeAgentProtocolAdapter { ThrowOnStart = new InvalidOperationException("CARD-0388 sentinel: a launch reached the sentinel") };
-                var h = AgentSupervisionTests.BuildHarness(root, [..adapters, sentinel],
+                var h = AgentSupervisionHarness.BuildHarness(root, [..adapters, sentinel],
                     new SupervisionSettings { HerdrFailureLimit = limit }, includeModelAvailability: includeModelAvailability,
                     definitionKind: "ClaudeCode", configureDb: configureDb, connectionString: schema.ConnectionString);
                 var agent = await h.Scope.ServiceProvider.GetRequiredService<AgentService>().CreateAsync(
@@ -702,7 +702,7 @@ public class HerdrSupervisionBackoffTests
         public async ValueTask DisposeAsync()
         {
             await Harness.DisposeAsync();
-            await AgentSupervisionTests.CleanupAsync(Root);
+            await AgentSupervisionHarness.CleanupAsync(Root);
             await Schema.DisposeAsync();
         }
     }

@@ -201,7 +201,7 @@ public sealed class SessionReconciliationExitEvidenceTests
 
     private static SessionReconciliationService Service(AppDbContext db, IReadOnlyList<SessionRunnerSessionDto> sessions,
         ILogger<SessionReconciliationService>? log = null) =>
-        SessionReconciliationServiceTests.BuildService(db, new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = sessions },
+        SessionReconciliationFixture.BuildService(db, new SessionReconciliationFixture.FakeRunnerClient { Sessions = sessions },
             new MockEventBus(), launchResumeEnabled: false, logger: log);
 
     private static async Task<int> ScanAsync(IsolatedTestSchema schema, IReadOnlyList<SessionRunnerSessionDto> sessions,

@@ -1261,7 +1261,7 @@ public class PhoneHomeLaunchTransportTests
                 jobs.Attempts.ShouldBe(1);
                 await using var db = OpenDb();
                 var queue = _harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
-                var scan = SessionReconciliationServiceTests.BuildService(db, _host.Local, new MockEventBus(),
+                var scan = SessionReconciliationFixture.BuildService(db, _host.Local, new MockEventBus(),
                     ownership: queue, directory: _host.Directory);
                 await scan.ScanAsync(stop.Token);
                 await queue.WaitForIdleAsync(LoadTimeoutBounds.RestartScanIdleWait, stop.Token);

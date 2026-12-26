@@ -22,19 +22,19 @@ public partial class CapacityRecoverySupervisionTests
     public async Task Card0412_D8_stalled_standing_start_rearms_and_actually_starts_again()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var tempRoot = AgentSupervisionTests.NewTempRoot();
+        var tempRoot = AgentSupervisionHarness.NewTempRoot();
         try
         {
             var first = new FakeAgentProtocolAdapter();
             var retry = new FakeAgentProtocolAdapter();
-            await using var harness = AgentSupervisionTests.BuildHarness(tempRoot, [first, retry],
+            await using var harness = AgentSupervisionHarness.BuildHarness(tempRoot, [first, retry],
                 definitionKind: "ClaudeCode",
                 configureDb: options => options.UseNpgsql(schema.ConnectionString),
                 supervision: new SupervisionSettings
                 {
                     CapacityRecovery = new CapacityRecoverySettings { Enabled = true, JitterSeconds = 0 },
                 });
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(harness, tempRoot);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(harness, tempRoot);
             var sessionId = Guid.NewGuid();
             await using (var db = CapacityRecoveryTestSupport.CreateContext(schema))
             {
@@ -94,20 +94,20 @@ public partial class CapacityRecoverySupervisionTests
         }
         finally
         {
-            await AgentSupervisionTests.CleanupAsync(tempRoot);
+            await AgentSupervisionHarness.CleanupAsync(tempRoot);
         }
     }
 
     [Test]
     public async Task Card0412_V17_capacity_wait_skips_crash_scheduling_branch()
     {
-        var tempRoot = AgentSupervisionTests.NewTempRoot();
+        var tempRoot = AgentSupervisionHarness.NewTempRoot();
         try
         {
-            await using var harness = AgentSupervisionTests.BuildHarness(
+            await using var harness = AgentSupervisionHarness.BuildHarness(
                 tempRoot, [new FakeAgentProtocolAdapter()], includeModelAvailability: true);
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(harness, tempRoot);
-            await using (var db = AgentSupervisionTests.CreateContext())
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(harness, tempRoot);
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 db.AgentSupervisionStates.Add(new AgentSupervisionState
                 {
@@ -137,7 +137,7 @@ public partial class CapacityRecoverySupervisionTests
             await harness.Supervisor().TickAsync(CancellationToken.None);
             await harness.Supervisor().TickAsync(CancellationToken.None);
 
-            await using var verify = AgentSupervisionTests.CreateContext();
+            await using var verify = AgentSupervisionHarness.CreateContext();
             var state = await verify.AgentSupervisionStates.SingleAsync(s => s.AgentId == agent.Id);
             state.ConsecutiveFailures.ShouldBe(0);
             state.NextRestartAt.ShouldBeNull();
@@ -148,20 +148,20 @@ public partial class CapacityRecoverySupervisionTests
         }
         finally
         {
-            await AgentSupervisionTests.CleanupAsync(tempRoot);
+            await AgentSupervisionHarness.CleanupAsync(tempRoot);
         }
     }
 
     [Test]
     public async Task Card0412_V16_suspended_blocks_capacity_start()
     {
-        var tempRoot = AgentSupervisionTests.NewTempRoot();
+        var tempRoot = AgentSupervisionHarness.NewTempRoot();
         try
         {
-            await using var harness = AgentSupervisionTests.BuildHarness(
+            await using var harness = AgentSupervisionHarness.BuildHarness(
                 tempRoot, [new FakeAgentProtocolAdapter()], includeModelAvailability: true);
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(harness, tempRoot);
-            await using (var db = AgentSupervisionTests.CreateContext())
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(harness, tempRoot);
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 db.AgentSupervisionStates.Add(new AgentSupervisionState
                 {
@@ -181,20 +181,20 @@ public partial class CapacityRecoverySupervisionTests
         }
         finally
         {
-            await AgentSupervisionTests.CleanupAsync(tempRoot);
+            await AgentSupervisionHarness.CleanupAsync(tempRoot);
         }
     }
 
     [Test]
     public async Task Card0412_V16_capacity_start_requires_always_on()
     {
-        var tempRoot = AgentSupervisionTests.NewTempRoot();
+        var tempRoot = AgentSupervisionHarness.NewTempRoot();
         try
         {
-            await using var harness = AgentSupervisionTests.BuildHarness(
+            await using var harness = AgentSupervisionHarness.BuildHarness(
                 tempRoot, [new FakeAgentProtocolAdapter()], includeModelAvailability: true);
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(harness, tempRoot);
-            await using (var db = AgentSupervisionTests.CreateContext())
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(harness, tempRoot);
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 var row = await db.Agents.SingleAsync(a => a.Id == agent.Id);
                 row.AlwaysOn = false;
@@ -210,21 +210,21 @@ public partial class CapacityRecoverySupervisionTests
         }
         finally
         {
-            await AgentSupervisionTests.CleanupAsync(tempRoot);
+            await AgentSupervisionHarness.CleanupAsync(tempRoot);
         }
     }
 
     [Test]
     public async Task Card0412_V16_capacity_start_does_not_clear_liveness_latch()
     {
-        var tempRoot = AgentSupervisionTests.NewTempRoot();
+        var tempRoot = AgentSupervisionHarness.NewTempRoot();
         try
         {
-            await using var harness = AgentSupervisionTests.BuildHarness(
+            await using var harness = AgentSupervisionHarness.BuildHarness(
                 tempRoot, [new FakeAgentProtocolAdapter()], includeModelAvailability: true);
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(harness, tempRoot);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(harness, tempRoot);
             var latched = DateTime.UtcNow;
-            await using (var db = AgentSupervisionTests.CreateContext())
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 db.AgentSupervisionStates.Add(new AgentSupervisionState
                 {
@@ -240,29 +240,29 @@ public partial class CapacityRecoverySupervisionTests
                     agent.Id,
                     new StartAgentRequest(CapacityRecovery: true, IgnoreSubscriptionQuota: true),
                     CancellationToken.None));
-            await using var verify = AgentSupervisionTests.CreateContext();
+            await using var verify = AgentSupervisionHarness.CreateContext();
             var state = await verify.AgentSupervisionStates.SingleAsync(s => s.AgentId == agent.Id);
             state.LivenessLatchedAt.ShouldNotBeNull();
         }
         finally
         {
-            await AgentSupervisionTests.CleanupAsync(tempRoot);
+            await AgentSupervisionHarness.CleanupAsync(tempRoot);
         }
     }
 
     [Test]
     public async Task Card0412_V18_accepted_action_key_is_not_relaunched()
     {
-        var tempRoot = AgentSupervisionTests.NewTempRoot();
+        var tempRoot = AgentSupervisionHarness.NewTempRoot();
         try
         {
-            await using var harness = AgentSupervisionTests.BuildHarness(
+            await using var harness = AgentSupervisionHarness.BuildHarness(
                 tempRoot, [new FakeAgentProtocolAdapter(), new FakeAgentProtocolAdapter()],
                 includeModelAvailability: true);
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(harness, tempRoot);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(harness, tempRoot);
             var waitId = Guid.NewGuid();
             var actionKey = CapacityRecoveryPolicy.ActionKey(waitId, 0);
-            await using (var db = AgentSupervisionTests.CreateContext())
+            await using (var db = AgentSupervisionHarness.CreateContext())
             {
                 var sessionId = Guid.Parse(agent.PersistentSessionId ?? Guid.NewGuid().ToString("D"));
                 var session = await db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId);
@@ -308,12 +308,12 @@ public partial class CapacityRecoverySupervisionTests
             }
 
             await harness.Supervisor().TickAsync(CancellationToken.None);
-            await using var verify = AgentSupervisionTests.CreateContext();
+            await using var verify = AgentSupervisionHarness.CreateContext();
             (await verify.CapacityRecoveryProviderStateCount(AgentKind.ClaudeCode)).ShouldBeGreaterThanOrEqualTo(0);
         }
         finally
         {
-            await AgentSupervisionTests.CleanupAsync(tempRoot);
+            await AgentSupervisionHarness.CleanupAsync(tempRoot);
         }
     }
 }

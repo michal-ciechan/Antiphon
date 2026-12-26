@@ -20,7 +20,7 @@ namespace Antiphon.Tests.Application;
 /// CARD-1156 S4 (option A): the current-state standing-boot attention projection and the cold
 /// incident prune, over an isolated PostgreSQL database with a <c>FakeTimeProvider</c>, through
 /// <c>AttentionServiceFixture.BuildService</c> and the real <c>AgentSupervisorService.PruneIncidentsAsync</c>
-/// built by <c>AgentSupervisionTests.BuildHarness</c> on the same database. Design V-8, V-9 and
+/// built by <c>AgentSupervisionHarness.BuildHarness</c> on the same database. Design V-8, V-9 and
 /// V-10 in <c>docs/superpowers/plans/2026-10-08-card-1156-alwayson-boot-watchdog-test-design.md</c>.
 /// The projection is read-only: every method asserts zero writes on its context and zero runner
 /// calls beyond <c>GetAsync</c>'s inherited one list.
@@ -807,7 +807,7 @@ public class StandingBootAttentionTests
         Directory.CreateDirectory(tempRoot);
         try
         {
-            await using var harness = AgentSupervisionTests.BuildHarness(
+            await using var harness = AgentSupervisionHarness.BuildHarness(
                 tempRoot, [], supervision: settings, connectionString: f.ConnectionString,
                 configureDb: fault is null ? null : o => o.AddInterceptors(fault));
             var removed = await harness.Supervisor().PruneIncidentsAsync(CancellationToken.None);

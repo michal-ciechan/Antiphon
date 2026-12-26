@@ -488,7 +488,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         {
             var queue = Harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
             await using var db = Read();
-            var service = SessionReconciliationServiceTests.BuildService(
+            var service = SessionReconciliationFixture.BuildService(
                 db, Harness.Provider.GetRequiredService<ISessionRunnerClient>(), Harness.EventBus, ownership: queue);
             await service.ScanAsync(CancellationToken.None);
             await WaitForLaunchIdleAsync(queue);

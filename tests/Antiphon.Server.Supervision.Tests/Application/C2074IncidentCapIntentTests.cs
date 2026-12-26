@@ -257,7 +257,7 @@ public sealed class C2074IncidentCapIntentTests
         Directory.CreateDirectory(tempRoot);
         try
         {
-            await using var harness = AgentSupervisionTests.BuildHarness(
+            await using var harness = AgentSupervisionHarness.BuildHarness(
                 tempRoot, [], supervision: settings, connectionString: connectionString);
             return await harness.Supervisor().PruneIncidentsAsync(ct);
         }

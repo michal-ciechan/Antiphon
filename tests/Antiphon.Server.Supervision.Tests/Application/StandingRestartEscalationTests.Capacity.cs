@@ -20,15 +20,15 @@ public partial class StandingRestartEscalationTests
     public async Task C510_S2_capacity_grant_is_required_and_follows_fresh(string kindName)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var root = AgentSupervisionTests.NewTempRoot();
+        var root = AgentSupervisionHarness.NewTempRoot();
         try
         {
             var fresh = new FakeAgentProtocolAdapter();
             var kind = Enum.Parse<AgentKind>(kindName);
-            await using var h = AgentSupervisionTests.BuildHarness(root, [fresh],
+            await using var h = AgentSupervisionHarness.BuildHarness(root, [fresh],
                 new SupervisionSettings { CapacityRecovery = new CapacityRecoverySettings { Enabled = true, JitterSeconds = 0 } },
                 definitionKind: kindName, connectionString: schema.ConnectionString);
-            var agent = await AgentSupervisionTests.CreateAlwaysOnAgentAsync(h, root);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
             var oldId = Guid.NewGuid();
             await using (var db = CapacityRecoveryTestSupport.CreateContext(schema))
             {
@@ -71,6 +71,6 @@ public partial class StandingRestartEscalationTests
             admitted.ConfirmedPromptSequence.ShouldBeNull();
             (await verify.AgentSessions.FindAsync(oldId)).ShouldNotBeNull();
         }
-        finally { await AgentSupervisionTests.CleanupAsync(root); }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 }

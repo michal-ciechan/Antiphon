@@ -786,9 +786,9 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
         var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
-        var recon = SessionReconciliationServiceTests.BuildService(
+        var recon = SessionReconciliationFixture.BuildService(
             db,
-            new SessionReconciliationServiceTests.FakeRunnerClient { Sessions = [] },
+            new SessionReconciliationFixture.FakeRunnerClient { Sessions = [] },
             new MockEventBus(),
             time: new FakeTimeProvider(new DateTimeOffset(DateTime.SpecifyKind(session.StartedAt, DateTimeKind.Utc)).AddSeconds(91)));
         await recon.ScanAsync(CancellationToken.None);
