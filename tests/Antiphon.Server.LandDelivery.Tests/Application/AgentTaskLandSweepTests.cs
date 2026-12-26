@@ -56,7 +56,8 @@ public class AgentTaskLandSweepTests
             ? await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString })
             : null;
         if (caller is not null) await caller.MarkWorkingAsync();
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        // The tracked request timestamp must round-trip through PostgreSQL on the owner.
+        var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
         var now = clock.GetUtcNow().UtcDateTime;
         var owner = await SeedPendingAsync(db, startedAt: now, attempt: 1);
         owner.LandRequestedAt = now.AddDays(-2);
@@ -194,7 +195,6 @@ public class AgentTaskLandSweepTests
             else await AssertCallerReceiptAsync(db, caller, note);
             return;
         }
-        pending.Single().CurrentLandRequestId.ShouldBe(scenario == "replacement" ? replacementId : request.Id);
         if (scenario == "replacement")
             (await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == replacementId)).State.ShouldBe(LandRequestState.Queued);
         else
@@ -210,6 +210,7 @@ public class AgentTaskLandSweepTests
                 else reason.ShouldNotContain(First);
             }
         }
+        pending.Single().CurrentLandRequestId.ShouldBe(scenario == "replacement" ? replacementId : request.Id);
         stored.TerminalEventId.ShouldBeNull();
         (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
         (await db.AgentTaskLandNotifications.AnyAsync()).ShouldBeFalse();
