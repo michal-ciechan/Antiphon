@@ -26754,11 +26754,11 @@
         "ClientChecksTests",
         "ClientInstallReuseTests",
         "NightlyRunTests",
+        "RcImpactSelectionTests",
         "ReleaseGateRunTests",
         "CliEntryTests",
         "NightlyHostTests",
-        "NightlyRunParityTests",
-        "NightlyTestsPlanTests"
+        "NightlyRunParityTests"
       ],
       "owedClasses": [
         "AwayDigestSendTests",
