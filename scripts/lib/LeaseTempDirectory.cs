@@ -28,9 +28,15 @@ namespace Antiphon.Build
         static LeaseTempDirectory()
         {
             AppDomain.CurrentDomain.ProcessExit += (sender, e) => RemoveLive();
-            // An owner that registered before its first lease and cancels the signal ends its children in its own order.
+            // .NET 10 calls the newest handler first: an owner that ends its children in its own order calls Watch before it
+            // registers, runs before this one and cancels the signal.
             if (OperatingSystem.IsLinux() && Environment.Version.Major >= 10)
                 Termination = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context => { if (!context.Cancel) RemoveLive(); });
+        }
+
+        /// <summary>For an owner that handles SIGTERM itself: call it before registering, so that the owner's handler runs first.</summary>
+        public static void Watch()
+        {
         }
 
         private static void RemoveLive()
