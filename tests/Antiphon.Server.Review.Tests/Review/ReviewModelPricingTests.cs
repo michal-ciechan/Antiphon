@@ -81,17 +81,17 @@ public class ReviewModelPricingTests
     {
         var cli = new ReviewAgentCliSettings();
         cli.Models.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => (m.Key, m.Value))
-            .ShouldBe([("cheap", "claude-haiku-5-5"), ("deep", "claude-opus-5-6"), ("standard", "claude-sonnet-5-6")]);
-        cli.DefaultModel.ShouldBe("claude-sonnet-5-6");
-        cli.ResolveModel(ReviewCliProfiles.ClaudeCode, "standard", ["standard", "deep"]).Value.ShouldBe("claude-sonnet-5-6",
+            .ShouldBe([("cheap", "claude-haiku-5-5"), ("deep", "claude-opus-5-5"), ("standard", "claude-sonnet-5-5")]);
+        cli.DefaultModel.ShouldBe("claude-sonnet-5-5");
+        cli.ResolveModel(ReviewCliProfiles.ClaudeCode, "standard", ["standard", "deep"]).Value.ShouldBe("claude-sonnet-5-5",
             "a CLI pin bump alone no longer changes the model a tier runs");
 
         cli.Models["deep"] = "opus";
         ReviewEffectiveTierModel.Of(cli).ShouldBe([
             new ReviewEffectiveTierModel("cheap", "claude-haiku-5-5", true),
             new ReviewEffectiveTierModel("deep", "opus", false),
-            new ReviewEffectiveTierModel("standard", "claude-sonnet-5-6", true),
-            new ReviewEffectiveTierModel("default", "claude-sonnet-5-6", true),
+            new ReviewEffectiveTierModel("standard", "claude-sonnet-5-5", true),
+            new ReviewEffectiveTierModel("default", "claude-sonnet-5-5", true),
         ]);
     }
 

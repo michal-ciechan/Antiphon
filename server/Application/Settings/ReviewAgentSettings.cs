@@ -503,8 +503,9 @@ public sealed class ReviewAgentCliSettings
     /// <summary>
     /// The <c>--model</c> per group tier; a tier with no row takes the nearest more capable tier's row (GitHub #143), else
     /// <see cref="DefaultModel"/>. GitHub #392: the defaults are full model ids (<see cref="PinnedModels"/>), not the CLI's family
-    /// aliases. An alias resolves to whatever the installed Claude Code version maps it to, so a CLI pin bump (2.1.327 to 2.1.354)
-    /// moved every reviewer from the 5.5 to the 5.6 models, and with them cost, quality and every cache key, with no setting changed.
+    /// aliases. An alias resolves to whatever the installed Claude Code maps it to for the signed-in account, so a CLI pin bump (2.1.327
+    /// to 2.1.354) moved one team's reviewers from the 5.5 to the 5.6 models, and with them cost, quality and every cache key, with no
+    /// setting changed.
     /// The ids change only in a deliberate commit. An operator can still set an alias, and the effective configuration says so.
     /// </summary>
     public Dictionary<string, string> Models { get; set; } = new(StringComparer.OrdinalIgnoreCase)
@@ -518,14 +519,16 @@ public sealed class ReviewAgentCliSettings
     public string DefaultModel { get; set; } = PinnedModels.Standard;
 
     /// <summary>
-    /// GitHub #392: the full model ids the tiers default to, what the pinned Claude Code (2.1.354) resolved <c>haiku</c>, <c>sonnet</c>
-    /// and <c>opus</c> to when they were pinned (2026-12-26; docs/agent-kinds.md). Bumping one is a release note.
+    /// GitHub #392: the full model ids the tiers default to: the 5.5 models every instance reviewed with before Claude Code 2.1.354.
+    /// On 2026-12-26 the same 2.1.354 resolved <c>sonnet</c> and <c>opus</c> to the 5.6 models for one account and to the 5.5 models
+    /// for another (each id answered a real call), so the pin alone does not say which model an alias runs. The 5.6 models are a
+    /// setting (<see cref="Models"/>). Bumping one of these is a release note.
     /// </summary>
     public static class PinnedModels
     {
         public const string Cheap = "claude-haiku-5-5";
-        public const string Standard = "claude-sonnet-5-6";
-        public const string Deep = "claude-opus-5-6";
+        public const string Standard = "claude-sonnet-5-5";
+        public const string Deep = "claude-opus-5-5";
     }
 
     /// <summary>At most this many reviewers run at once; the rest wait their turn.</summary>

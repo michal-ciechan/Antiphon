@@ -1446,8 +1446,8 @@ from `usage` (input counts cache reads and writes), the model from the main `mod
   reviewer runs in an empty folder with the pack alone, and the brief says so. Point `LocalPath`
   at a clone the server may fetch into; this transport takes no repository mutation lease.
   `claude` gets `Read,Grep,Glob` only (`--tools` and `--allowedTools`), the brief with the pack
-  always inline, the model of the group's tier from `Review:Agents:Cli:Models` (`deep` `claude-opus-5-6`,
-  `standard` `claude-sonnet-5-6`, any other tier `DefaultModel`, `claude-sonnet-5-6`; full ids since GitHub #392), and `Review:Agents:TimeoutMinutes`
+  always inline, the model of the group's tier from `Review:Agents:Cli:Models` (`deep` `claude-opus-5-5`,
+  `standard` `claude-sonnet-5-5`, any other tier `DefaultModel`, `claude-sonnet-5-5`; full ids since GitHub #392), and `Review:Agents:TimeoutMinutes`
   (90). `Review:Agents:Cli:MaxParallel` (2) bounds how many run at once. Runs live in memory, so a
   handle from before a server restart fails the node ("the run was lost"); Refresh reruns it.
   GitHub #330: an answer is saved (`ReviewAgentAnswers`, keyed by the handle) as soon as the CLI
