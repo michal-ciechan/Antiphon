@@ -1627,6 +1627,10 @@ namespace Antiphon.Server.Migrations
 
                     b.HasIndex("ActiveLandingId");
 
+                    b.HasIndex("AgentId")
+                        .HasDatabaseName("IX_AgentTasks_AgentId")
+                        .HasFilter("\"RequestedModelAlias\" IS NOT NULL");
+
                     b.HasIndex("AgentSessionId")
                         .HasDatabaseName("IX_AgentTasks_AgentSessionId");
 
