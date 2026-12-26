@@ -432,8 +432,12 @@ c1609_audit_failure_detail() {
 
 # CARD-2436. The operator accept token is per operation, like the apply token,
 # so a value left over from an earlier rollout cannot accept a new loss.
+# TEMP_PROJECT is assigned by c590-remote.sh. A standalone source of this file
+# leaves it unset, and under set -u the bare expansion aborts before the refusal.
+# An absent name is not the temp project.
 c1609_accept_loss_enabled() {
-    [ "${C1008_PROJECT:-}" = "$TEMP_PROJECT" ] && [[ "${C1008_OPERATION:-}" =~ ^c1008[0-9a-f]{32}$ ]] &&
+    [ -n "${TEMP_PROJECT:-}" ] && [ "${C1008_PROJECT:-}" = "$TEMP_PROJECT" ] &&
+      [[ "${C1008_OPERATION:-}" =~ ^c1008[0-9a-f]{32}$ ]] &&
       [ "${ANTIPHON_VOLUME_RETIREMENT_ACCEPT_LOSS:-}" = "enabled-${C1008_OPERATION}" ]
 }
 
