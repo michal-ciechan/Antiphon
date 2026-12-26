@@ -7,8 +7,6 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.Tests.TestHelpers.Ports;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -107,7 +105,7 @@ public sealed class RetirementLeaseTests
         await held.DisposeAsync();
         await held.DisposeAsync();
         var message = w.Log.Entries.ShouldHaveSingleItem().Message;
-        message.ShouldContain("31");
+        message.ShouldContain("31.000s");
         message.ShouldContain(tagged ? tag.Purpose : "untagged");
         if (tagged) message.ShouldContain(tag.TaskId!.Value.ToString());
     }
@@ -127,9 +125,7 @@ public sealed class RetirementLeaseTests
         public World()
         {
             Waiters = new(Options.Create(new DelegationSettings { LandYieldToDispatchMaxSeconds = 5 }), Clock);
-            using var services = new ServiceCollection().AddSingleton<TimeProvider>(Clock)
-                .AddSingleton<ILogger<RepositoryMutationLease>>(Log).AddSingleton(Waiters).BuildServiceProvider();
-            Leases = ActivatorUtilities.CreateInstance<RepositoryMutationLease>(services, Git);
+            Leases = new RepositoryMutationLease(Git, leaseWaiters: Waiters, clock: Clock, logger: Log);
             var work = new InMemoryDatabase().OpenUnitOfWork();
             _service = new(new TaskWorktreeRetirementPolicyTests.ReleaseStore(work, _tasks), work,
                 new InMemoryRowLocks(work), new TaskWorktreeRetirementPolicyTests.UnusedWorkspaceContext(),
