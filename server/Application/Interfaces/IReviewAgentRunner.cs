@@ -295,6 +295,11 @@ public sealed record ReviewAgentUsage(
     /// </summary>
     public string? CostTable { get; init; }
 
+    /// <summary>
+    /// GitHub #392: a model the price table had no row for, priced by the CLI's own figure; null when every model resolved.
+    /// </summary>
+    public string? CostUnpricedModel { get; init; }
+
     /// <summary>GitHub #158: the fingerprint of the credential profile key the reviewer's process was launched with; null when none.</summary>
     public string? CredentialFingerprint { get; init; }
 

@@ -847,6 +847,12 @@ public static class ReviewReviewSteps
         // CARD-2522: an unusable session store is one run warning, however many groups it sent on their own.
         if (groupRecords.Any(g => g.Session?.StoreUnusable == true))
             walk.Warnings.Add(StoreUnusableWarning);
+        // GitHub #392: a model the configured table had no row for is a run warning too, rebuilt from the children on every pass so
+        // a reviewer that answered on an earlier pass keeps saying so after another group polls or finishes.
+        foreach (var (_, child) in children)
+            foreach (var unpricedWarning in (child.Warnings ?? []).Where(w => w.StartsWith(UnpricedModelMarker, StringComparison.Ordinal)))
+                if (!walk.Warnings.Contains(unpricedWarning))
+                    walk.Warnings.Add(unpricedWarning);
         // GitHub #164: every capped reviewer is a run warning on the fan-out (each pass rebuilds the step's warnings).
         foreach (var (group, child) in children.Where(c => c.Child.Outcome == ReviewNodeExecution.CappedOutcome))
             walk.Warnings.Add(child.Warnings?.FirstOrDefault() ?? $"Reviewer {group.Key} was capped");
@@ -2511,9 +2517,40 @@ public static class ReviewReviewSteps
         child.CostSource = ReviewModelPricing.Combine(child.CostSource, usage.CostSource);
         // GitHub #152 follow-up: and which table priced it (both, when the attempts were priced by different tables).
         child.CostTable = ReviewModelPricing.CombineTable(child.CostTable, usage.CostTable);
+        // GitHub #392: a model the table had no row for was priced by the CLI instead; say so where an operator will see it.
+        if (usage.CostUnpricedModel is { Length: > 0 } unpriced)
+            // GitHub #392: one warning per model, so a second attempt that misses a different model adds to the first instead of
+            // replacing it. Kept on the child's own warnings, which persist, so the fan-out can rebuild them on every pass rather
+            // than the run warning lasting only the pass that collected the result.
+            foreach (var unpricedWarning in UnpricedWarnings(unpriced))
+            {
+                if (child.Warnings?.Contains(unpricedWarning) != true)
+                    child.Warnings = [.. child.Warnings ?? [], unpricedWarning];
+                if (!walk.Warnings.Contains(unpricedWarning))
+                    walk.Warnings.Add(unpricedWarning);
+            }
         if (usage.CliName is not null)
             (child.CliName, child.CliVersion) = (usage.CliName, usage.CliVersion);
     }
+
+    /// <summary>
+    /// GitHub #392: the warning for a model the configured table had no row for and the CLI's own figure priced instead.
+    /// </summary>
+    internal static string UnpricedWarning(string model) => $"{UnpricedModelMarker}{model}, priced by the CLI's figure; no table row";
+
+    /// <summary>
+    /// GitHub #392: one warning per model, from the comma-joined label the pricer reports (`a, b`), so a model is named once and a
+    /// later attempt that misses another adds to it. Ids carry no comma themselves.
+    /// </summary>
+    internal static IEnumerable<string> UnpricedWarnings(string models) =>
+        models.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(UnpricedWarning);
+
+    /// <summary>GitHub #392: the model a warning names, so an eval can list models rather than warning prose.</summary>
+    internal static string UnpricedModelOf(string warning) =>
+        warning[UnpricedModelMarker.Length..].Split(',')[0].Trim();
+
+    /// <summary>GitHub #392: how <see cref="UnpricedWarning"/> starts, so an eval's pricing block can find the model in it.</summary>
+    internal const string UnpricedModelMarker = "unpriced-model: ";
 
     /// <summary>GitHub #118: what the model-call cache did for this reviewer's answer, and what a hit saved.</summary>
     private static void CacheOutcome(ReviewNodeExecution child, ReviewModelCacheOutcome? cache)

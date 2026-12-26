@@ -67,7 +67,8 @@ public class ReviewModelPricingTests
         // GitHub #152 follow-up: each figure names its table: the provider's (no Name set) or the CLI's own (no version reported).
         priced.ShouldBe(new ReviewPricedCost(0.0315m, ReviewModelPricing.PriceTable, "claude-cli"));
         ReviewModelPricing.Price(Table("claude-cli", "another-model", price), ReviewCliProfiles.ClaudeCode, "x", answer, 0.5)
-            .ShouldBe(new ReviewPricedCost(0.40625m, ReviewModelPricing.Cli, "claude-code"), "no row for the model: the CLI figure, scaled as before");
+            .ShouldBe(new ReviewPricedCost(0.40625m, ReviewModelPricing.Cli, "claude-code") { UnpricedModel = "gateway-cheap" },
+                "no row for the model: the CLI figure, scaled as before, and the miss is named");
         ReviewModelPricing.Price(null, ReviewCliProfiles.ClaudeCode, "x", answer, null)
             .ShouldBe(new ReviewPricedCost(0.8125m, ReviewModelPricing.Cli, "claude-code"), "no price table at all is today's behaviour");
         ReviewModelPricing.Price(Table("claude-cli", "gateway-cheap", new ReviewModelPrice { Input = 1m, Output = 2m }), ReviewCliProfiles.ClaudeCode,
@@ -88,12 +89,55 @@ public class ReviewModelPricingTests
         var requested = Table("claude-cli", "opus", new ReviewModelPrice { Input = 2m, Output = 10m });
 
         ReviewModelPricing.Price(requested, ReviewCliProfiles.ClaudeCode, "opus", answer, null)
-            .ShouldBe(new ReviewPricedCost(3.25m, ReviewModelPricing.Mixed, "claude-cli + claude-code"),
-                "opus by the requested row (2 + 1), haiku keeps the CLI's 0.25: both tables priced the call");
+            .ShouldBe(new ReviewPricedCost(3.25m, ReviewModelPricing.Mixed, "claude-cli + claude-code") { UnpricedModel = "claude-haiku-5-5" },
+                "opus by the requested row (2 + 1), haiku keeps the CLI's 0.25 and is named as having no row: both tables priced the call");
 
         requested["claude-cli"].Prices["*"] = new ReviewModelPrice { Input = 1m, Output = 5m };
         ReviewModelPricing.Price(requested, ReviewCliProfiles.ClaudeCode, "opus", answer, null)
             .ShouldBe(new ReviewPricedCost(3.015m, ReviewModelPricing.PriceTable, "claude-cli"), "the * row prices haiku: 0.01 + 0.005");
+    }
+
+    [Test]
+    public void A_model_with_no_row_is_named_so_the_fallback_is_not_silent()
+    {
+        // The #392 situation: the instance's table has rows for the 5.5 generation only, and the CLI pin bump made the reviewers
+        // call 5.6. The CLI's figure priced them and, because it happened to match the gateway, nothing said a word.
+        var answer = ClaudeCliProcess.Parse(0, ClaudeGatewayResult.ReplaceLineEndings(" "), "");
+        var table = Table("claude-cli", "gateway-cheap", new ReviewModelPrice { Input = 0.2m, Output = 1m });
+        table["claude-cli"].Prices.Clear();
+        table["claude-cli"].Prices["gateway-cheap-5-5"] = new ReviewModelPrice { Input = 0.2m, Output = 1m };
+
+        var priced = ReviewModelPricing.Price(table, ReviewCliProfiles.ClaudeCode, "gateway-cheap", answer, null);
+
+        priced.Source.ShouldBe(ReviewModelPricing.Cli);
+        priced.UnpricedModel.ShouldBe("gateway-cheap");
+        ReviewModelPricing.Price(Table("claude-cli", "gateway-cheap", new ReviewModelPrice { Input = 0.2m, Output = 1m }),
+            ReviewCliProfiles.ClaudeCode, "gateway-cheap", answer, null).UnpricedModel.ShouldBeNull("the row resolves");
+    }
+
+    [Test]
+    public void A_partly_priced_call_names_only_the_model_that_missed_a_row()
+    {
+        var answer = new ClaudeCliResult("x", "claude-opus-5-6[1m]", 0, 0, 0.5m)
+        {
+            Models = [new ClaudeCliModelUsage("claude-opus-5-6[1m]", 1_000_000, 100_000, 0, 0, 0.25m)],
+        };
+
+        var priced = ReviewModelPricing.Price(Table("claude-cli", "claude-opus-5-5", new ReviewModelPrice { Input = 4m, Output = 20m }),
+            ReviewCliProfiles.ClaudeCode, "opus", answer, null);
+
+        priced.Source.ShouldBe(ReviewModelPricing.Cli);
+        priced.UnpricedModel.ShouldBe("claude-opus-5-6[1m]");
+    }
+
+    [Test]
+    public void No_table_at_all_offers_nothing_to_name()
+    {
+        // Unpriced for a model is only meaningful where a table exists to have missed it.
+        var answer = ClaudeCliProcess.Parse(0, ClaudeGatewayResult.ReplaceLineEndings(" "), "");
+        ReviewModelPricing.Price(null, ReviewCliProfiles.ClaudeCode, "gateway-cheap", answer, null).UnpricedModel.ShouldBeNull();
+        ReviewModelPricing.Price(new Dictionary<string, ReviewProviderPriceSettings> { ["claude-cli"] = new() },
+            ReviewCliProfiles.ClaudeCode, "gateway-cheap", answer, null).UnpricedModel.ShouldBeNull();
     }
 
     [Test]

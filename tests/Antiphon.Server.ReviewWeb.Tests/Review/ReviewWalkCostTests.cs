@@ -184,6 +184,77 @@ public sealed class ReviewWalkCostTests
         walk.Run.CostUsd.ShouldBe(0.000601m);
     }
 
+    [Test]
+    public async Task C392_a_model_with_no_price_row_is_named_in_the_node_warnings_once(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var walk = Walk(db);
+        var fanOut = walk.NewExecution("review", ReviewNodeKind.FanOut);
+        fanOut.Status = ReviewNodeStatus.Running;
+        var child = walk.NewExecution("reviewer", ReviewNodeKind.Agent, "group");
+        child.Status = ReviewNodeStatus.Waiting;
+
+        // Two attempts over the same unpriced model: the warning says it once, not once per attempt.
+        ReviewReviewSteps.Usage(walk, child, Usage(0.001m) with { CostUnpricedModel = "claude-opus-5-6" }, fanOut);
+        ReviewReviewSteps.Usage(walk, child, Usage(0.001m) with { CostUnpricedModel = "claude-opus-5-6" }, fanOut);
+        walk.Warnings.Count(w => w.StartsWith(ReviewReviewSteps.UnpricedModelMarker, StringComparison.Ordinal)).ShouldBe(1);
+        walk.Warnings.ShouldContain(ReviewReviewSteps.UnpricedWarning("claude-opus-5-6"));
+
+        // A priced call adds nothing.
+        walk.Warnings.Clear();
+        ReviewReviewSteps.Usage(walk, child, Usage(0.001m), fanOut);
+        walk.Warnings.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C392_a_second_attempt_that_misses_another_model_adds_to_the_first(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var walk = Walk(db);
+        var fanOut = walk.NewExecution("review", ReviewNodeKind.FanOut);
+        fanOut.Status = ReviewNodeStatus.Running;
+        var child = walk.NewExecution("reviewer", ReviewNodeKind.Agent, "group");
+        child.Status = ReviewNodeStatus.Waiting;
+
+        ReviewReviewSteps.Usage(walk, child, Usage(0.001m) with { CostUnpricedModel = "claude-opus-5-6" }, fanOut);
+        walk.Warnings.Clear();
+        ReviewReviewSteps.Usage(walk, child, Usage(0.001m) with { CostUnpricedModel = "claude-sonnet-5-5" }, fanOut);
+
+        // Both models stay named on the child, which is what the fan-out rebuilds from; the second does not replace the first.
+        child.Warnings.ShouldContain(ReviewReviewSteps.UnpricedWarning("claude-opus-5-6"));
+        child.Warnings.ShouldContain(ReviewReviewSteps.UnpricedWarning("claude-sonnet-5-5"));
+        child.Warnings!.Count(w => w.StartsWith(ReviewReviewSteps.UnpricedModelMarker, StringComparison.Ordinal)).ShouldBe(2);
+    }
+
+    [Test]
+    public async Task C392_the_warning_survives_a_later_pass_that_collects_no_usage(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var walk = Walk(db);
+        var fanOut = walk.NewExecution("review", ReviewNodeKind.FanOut);
+        fanOut.Status = ReviewNodeStatus.Running;
+        var answered = walk.NewExecution("reviewer", ReviewNodeKind.Agent, "group-a");
+        answered.Status = ReviewNodeStatus.Waiting;
+        var stillRunning = walk.NewExecution("reviewer", ReviewNodeKind.Agent, "group-b");
+        stillRunning.Status = ReviewNodeStatus.Waiting;
+
+        // Group A answers on this pass and is unpriced.
+        ReviewReviewSteps.Usage(walk, answered, Usage(0.001m) with { CostUnpricedModel = "claude-opus-5-6" }, fanOut);
+        answered.Status = ReviewNodeStatus.Succeeded;
+
+        // A later pass starts fresh (the executor clears the run warnings) and collects nothing from group A, which has finished.
+        walk.Warnings.Clear();
+
+        // The fan-out's rebuild is what keeps it: the model is named from the child that recorded it.
+        foreach (var warning in (answered.Warnings ?? []).Where(w => w.StartsWith(ReviewReviewSteps.UnpricedModelMarker, StringComparison.Ordinal)))
+            walk.Warnings.Add(warning);
+        walk.Warnings.ShouldContain(ReviewReviewSteps.UnpricedWarning("claude-opus-5-6"));
+        ReviewReviewSteps.UnpricedModelOf(ReviewReviewSteps.UnpricedWarning("claude-opus-5-6")).ShouldBe("claude-opus-5-6");
+    }
+
     private static ReviewAgentUsage Usage(decimal cost) => new("claude-cli", "fixture", ReviewTransport.OneShot, 100, 0, cost, "actual");
 
     private static ReviewWalk Walk(AppDbContext db)

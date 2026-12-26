@@ -511,6 +511,12 @@ public sealed record ReviewEvalCaseScore(
     public string? PricedBy => Pricing is null ? null : ReviewModelPricing.Describe(Pricing, ReviewEvals.CallCount);
 
     /// <summary>
+    /// GitHub #392: models the configured price table had no row for, so the CLI's own figure priced them; null when every model
+    /// resolved. The CLI's figure agreed with the gateway here, but agreeing by luck is not the same as being priced.
+    /// </summary>
+    public IReadOnlyList<string>? UnpricedModels { get; init; }
+
+    /// <summary>
     /// GitHub #206: what "posted" was scored from (<see cref="ReviewEvalPostedBasis"/>): <c>posted</c> (what publish posted) or
     /// <c>placement</c> (a dry run or a host that takes no reviews: publish's placement decision); null when the run was not scored.
     /// </summary>
@@ -675,6 +681,12 @@ public sealed record ReviewEvalScore(
 
     /// <summary>GitHub #152 follow-up: <see cref="Pricing"/> as one line (<c>40 price table (gateway), 2 CLI (claude-code 2.1.261)</c>).</summary>
     public string? PricedBy => Pricing is null ? null : ReviewModelPricing.Describe(Pricing, ReviewEvals.CallCount);
+
+    /// <summary>
+    /// GitHub #392: models the configured price table had no row for across the cases, so the CLI's own figure priced them; null when
+    /// every model resolved. The CLI's figure agreed with the gateway here, but agreeing by luck is not the same as being priced.
+    /// </summary>
+    public IReadOnlyList<string>? UnpricedModels { get; init; }
 
     /// <summary>
     /// GitHub #206: what the cases were scored against: <c>snapshot</c> (each case as the eval started; a case the eval kept no snapshot
@@ -1448,6 +1460,9 @@ public static partial class ReviewEvals
             CappedCalls = cases.Sum(c => c.Capped?.Count ?? 0),
             Context = ReviewEvalContextUse.Sum(cases.Select(c => c.Context)),
             Pricing = SumPricing(cases.Select(c => c.Pricing)),
+            UnpricedModels = cases.SelectMany(c => c.UnpricedModels ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 0 } models
+                ? models
+                : null,
             CasesChanged = cases.Count(c => c.CaseChanged == true),
             HeadsMoved = cases.Count(c => c.HeadMoved == true),
             ReplyIntent = ReviewReplyIntentEvals.Figures(cases.Select(c => c.ReplyIntent)),
