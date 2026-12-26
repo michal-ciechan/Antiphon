@@ -414,10 +414,11 @@ public sealed class VolumeRetirementWrapperTests
     [Arguments("Applying", "manual", 4, false)]
     [Arguments("Applying", "scripted", 4, true)]
     [Arguments("PartialRefused", "scripted", 4, true)]
+    [NativeLinuxOnly(WindowsUnitSkipRoster.VolumeRetirementNativeLinuxReason)]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Unresolved_command_matches_resume_with_absent_targets(string state, string mode, int removed, bool resume)
     {
-        if (!OperatingSystem.IsLinux()) return;
+        NativeLinuxGate.Require(WindowsUnitSkipRoster.VolumeRetirementNativeLinuxReason);
         var output = await Shell("0", state, removed, removed, "0", "exit=1 reason=TempRetirementUnresolved", mode);
         output.ShouldContain(resume ? "resume=0" : "resume=1", customMessage: output);
         output.ShouldContain(resume ? $"--resume-recycle {Operation}" : $"--close --operation-id {Operation} --expected-journal-digest ",

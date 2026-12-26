@@ -2209,7 +2209,8 @@
           "suite": "antiphon",
           "class": "VolumeRetirementWrapperTests",
           "methods": [
-            "Retire_temp_real_wrapper_renews_each_effect"
+            "Retire_temp_real_wrapper_renews_each_effect",
+            "Unresolved_command_matches_resume_with_absent_targets"
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: the real wrapper renewal witness requires native Linux Bash and POSIX mounts.",
