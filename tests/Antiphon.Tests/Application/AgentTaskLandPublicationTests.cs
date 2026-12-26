@@ -77,6 +77,41 @@ public sealed partial class AgentTaskLandPublicationTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2762_ReplaysAnEmptyCommitOrACleanInternalMerge(bool empty)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        if (empty)
+            await f.RequiredAsync(f.Source, "commit", "--allow-empty", "-m", "empty");
+        else
+        {
+            await h.AddSourceAsync();
+            await File.WriteAllTextAsync(Path.Combine(f.Repository, "side.txt"), "side\n");
+            await f.RequiredAsync(f.Repository, "add", ".");
+            await f.RequiredAsync(f.Repository, "commit", "-m", "side");
+            await f.RequiredAsync(f.Source, "merge", "--no-ff", "--no-edit", "master");
+        }
+        await f.RequiredAsync(f.Repository, "commit", "--allow-empty", "-m", "new target");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.Publication.ShouldBe(LandPublicationOutcome.Landed);
+        op.RebaseStartedAt.ShouldNotBeNull();
+        if (empty)
+            (await f.RequiredAsync(f.Remote, "diff", "--name-only", op.TargetBeforeSha, "master")).ShouldBeEmpty();
+        else
+        {
+            (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).Trim().ShouldBe("valuable feature");
+            (await f.RequiredAsync(f.Remote, "show", "master:side.txt")).Trim().ShouldBe("side");
+        }
+    }
+
+    [Test]
     public async Task C494_LostPushAckReconcilesRealTargetBeforeSourceChecks()
     {
         await using var h = new LandingSafetyHarness();
