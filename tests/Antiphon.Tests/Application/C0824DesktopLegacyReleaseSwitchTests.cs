@@ -63,20 +63,23 @@ public sealed class C0824DesktopLegacyReleaseSwitchTests
         await using var w = await DesktopLegacyWorld.CreateAsync();
         var a = await w.AddTaskAsync();
         var origin = await w.OriginRefsAsync();
-        WorktreeRemoval? other = null;
+        Task<WorktreeRemoval>? other = null;
         var previous = w.Fixture.Git.AfterCommand;
         w.Fixture.Git.AfterCommand = async (directory, args, result) =>
         {
             if (previous is not null) await previous(directory, args, result);
             if (!IsStageListing(args) || !LandingGit.PathsEqual(directory, a.Path)) return;
+            var active = (await w.ReleasesAsync(a)).SingleOrDefault();
+            if (active?.CommandIntentId is null) return; // The eligibility pre-check also lists the index.
             w.Fixture.Git.AfterCommand = previous;
             await using var scope = w.Host.Services.CreateAsyncScope();
             var retirement = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
-            other = await retirement.TryRetireAsync((await w.ReleasesAsync(a)).Single(), Guid.NewGuid(), default);
+            other = retirement.TryRetireAsync(active, Guid.NewGuid(), default);
+            await other;
         };
 
         await w.TickAsync();
-        other.ShouldNotBeNull().Residue.ShouldBe("repository_lease_required");
+        (await other.ShouldNotBeNull()).Residue.ShouldBe("repository_lease_required");
         (await w.AttemptsAsync(a)).ShouldHaveSingleItem();
         await w.AssertRetiredAsync(a, origin);
     }
