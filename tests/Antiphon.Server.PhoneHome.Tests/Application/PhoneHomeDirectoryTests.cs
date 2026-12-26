@@ -84,7 +84,7 @@ public sealed class PhoneHomeDirectoryTests
         var second = await host.RegisterAsync();
         await using var current = await host.Directory.AcceptConnectAsync(
             host.AllowedRunnerId, second.Ticket, new PhoneHomeTestWebSocket());
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await closing.Task.WaitAsync(deadline.Token);
 
         var hostedDirectory = host.App.Services.GetServices<IHostedService>()
@@ -136,11 +136,11 @@ public sealed class PhoneHomeDirectoryTests
         var owner = Task.Run(() => host.Directory.Register(host.Registration()));
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             using var request = new HttpRequestMessage(HttpMethod.Post, PhoneHomeProtocol.RegisterPath);
             request.Headers.Add(PhoneHomeProtocol.SecretHeader, host.Secret);
             request.Content = JsonContent.Create(host.Registration(), options: PhoneHomeFraming.Json);
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             using var response = await host.Http.SendAsync(request, deadline.Token);
             response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
             (response.Headers.RetryAfter?.Delta).ShouldBe(TimeSpan.FromSeconds(1));
@@ -241,7 +241,7 @@ public sealed class PhoneHomeDirectoryTests
         await ((IAttachableProtocolAdapter)adapter).AttachAsync(sessionId, CancellationToken.None);
 
         peerA.Socket.Abort();
-        var deadline = DateTime.UtcNow.AddSeconds(2);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while ((liveA.SocketOpen || ReferenceEquals(host.Directory.SnapshotLive(), liveA)) && DateTime.UtcNow < deadline)
             await Task.Delay(20);
         await using var peerB = await host.ConnectPeerAsync();

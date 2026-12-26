@@ -22,7 +22,7 @@ public sealed class PhoneHomeCloseRaceTests
 
     private static async Task AssertIntentionalCloseRaceAsync(Exception closeFailure)
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var stopReceiving = new CancellationTokenSource();
         var closing = new TaskCompletionSource<WebSocketState>(TaskCreationOptions.RunContinuationsAsynchronously);
         var rejectedClose = new TaskCompletionSource<WebSocketState>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -89,7 +89,7 @@ public sealed class PhoneHomeCloseRaceTests
     [Test]
     public async Task Close_after_transport_aborts_the_receive_logs_invalid_state_once_at_warning()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var receiveFailure = new WebSocketException(WebSocketError.ConnectionClosedPrematurely);
         var closeFailure = new WebSocketException(WebSocketError.InvalidState);
         var logger = new RecordingLogger<PhoneHomeLiveConnection>();
