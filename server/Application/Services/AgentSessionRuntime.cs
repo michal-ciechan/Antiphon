@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Text;
+using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -2339,7 +2340,8 @@ public sealed partial class AgentSessionRuntime
     }
 
     public async Task SendInputAsync(
-        Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true, RunnerTaskLaunch? taskLaunch = null)
+        Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true, RunnerTaskLaunch? taskLaunch = null,
+        bool correction = false)
     {
         if (string.IsNullOrEmpty(input)) return;
         await using var scope = _scopeFactory.CreateAsyncScope();
@@ -2350,12 +2352,32 @@ public sealed partial class AgentSessionRuntime
             await SendInteractiveInputAsync(sessionId, input, ct, trackManualTurn, taskLaunch);
             return;
         }
-        var observation = await ObserveDialogAsync(sessionId, ct);
-        var request = ProviderDialogObservationService.Request(observation, sessionId,
-            SessionGeneration.Normalize(session.StartedAt), input) with { TaskLaunch = taskLaunch };
-        ProviderDialogObservationService.RequireWritten(await WriteConditionalAsync(sessionId, request, ct));
-        var submitted = RecordTerminalInput(sessionId, input);
-        if (submitted && trackManualTurn) TryStartManualTurnTracking(sessionId, observation!.OutputSequence);
+        // A busy Claude redraw can invalidate a snapshot before the conditional write. Only
+        // stale-observation guarantees zero bytes and permits refreshing the output sequence.
+        var generation = SessionGeneration.Normalize(session.StartedAt);
+        ProviderDialogObservation? first = null;
+        for (var attempt = 1; ; attempt++)
+        {
+            var (observation, screen) = await ObserveDialogScreenAsync(sessionId, ct);
+            var request = ProviderDialogObservationService.Request(observation, sessionId, generation, input)
+                with { TaskLaunch = taskLaunch };
+            if (first is not null && (first.RuntimeEpoch != observation!.RuntimeEpoch
+                || first.InputRevision != observation.InputRevision))
+                throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.StaleObservation);
+            if (correction && input != "\r" && (screen is null || !ClaudeScreen.TryReadComposer(screen, out var composer)
+                || !ClaudeScreen.ComposerContentIsEmpty(composer)))
+                throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
+            var result = await WriteConditionalAsync(sessionId, request, ct);
+            if (correction && result.Outcome == ConditionalInputOutcomes.StaleObservation && attempt < 3)
+            {
+                first ??= observation;
+                continue;
+            }
+            ProviderDialogObservationService.RequireWritten(result);
+            var submitted = RecordTerminalInput(sessionId, input);
+            if (submitted && trackManualTurn) TryStartManualTurnTracking(sessionId, observation!.OutputSequence);
+            return;
+        }
     }
 
     internal async Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct) =>

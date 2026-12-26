@@ -303,10 +303,12 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
     public Task<SessionQueuedMessage?> FindQueuedByConversationKeyAsync(string conversationKey, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking().FirstOrDefaultAsync(m => m.ConversationKey == conversationKey, ct);
 
-    public Task<List<SessionQueuedMessage>> ListPendingByKeyPrefixAsync(
+    public Task<List<SessionQueuedMessage>> ListUnconfirmedByKeyPrefixAsync(
         Guid sessionId, string first, string second, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending && m.ConversationKey != null
+            .Where(m => m.AgentSessionId == sessionId && m.ConversationKey != null
+                && (m.Status == QueuedMessageStatus.Pending
+                    || m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null && m.DeliveryAttempts > 0)
                 && (m.ConversationKey.StartsWith(first) || m.ConversationKey.StartsWith(second)))
             .OrderBy(m => m.CreatedAt)
             .ToListAsync(ct);

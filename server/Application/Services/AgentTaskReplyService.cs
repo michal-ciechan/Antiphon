@@ -3191,7 +3191,7 @@ public sealed partial class AgentTaskReplyService
     }
 
     /// <summary>
-    /// CARD-2719: when each refinement still Pending on the delegate's session was queued. Interrupt
+    /// CARD-2719: when each pending or typed but unconfirmed refinement was queued. Interrupt
     /// refinements carry their own key; ordinary ones share the task-input key with replies, so those
     /// count only when their event is a Refined one.
     /// </summary>
@@ -3199,7 +3199,7 @@ public sealed partial class AgentTaskReplyService
         IAgentTaskReplyStore db, Guid taskId, Guid sessionId, CancellationToken ct)
     {
         var interrupt = MidTurnInterruptPolicy.ConversationKeyPrefix + taskId.ToString("N") + ":";
-        var rows = await db.ListPendingByKeyPrefixAsync(sessionId, interrupt, AgentTaskInputService.ConversationKeyPrefix(taskId), ct);
+        var rows = await db.ListUnconfirmedByKeyPrefixAsync(sessionId, interrupt, AgentTaskInputService.ConversationKeyPrefix(taskId), ct);
         if (rows.Count == 0) return [];
         var refined = await db.ListRefinedEventIdsAsync(taskId, ct);
         return rows.Where(r => r.ConversationKey!.StartsWith(interrupt, StringComparison.Ordinal)
