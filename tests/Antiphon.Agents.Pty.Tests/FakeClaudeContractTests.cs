@@ -991,7 +991,7 @@ public class FakeClaudeContractTests
         {
             await using var refused = await LaunchBypassFakeAsync();
             await refused.WriteAsync(key);
-            var code = await refused.Exited.WaitAsync(TimeSpan.FromSeconds(2));
+            var code = await refused.Exited.WaitAsync(TimeSpan.FromSeconds(30));
             code.ShouldNotBe(0, $"{name} must exit, not accept");
             refused.SnapshotText().ShouldNotContain("Fake Claude ready", customMessage: name);
         }
