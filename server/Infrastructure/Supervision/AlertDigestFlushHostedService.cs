@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -73,28 +74,83 @@ public sealed class AlertDigestFlushHostedService : BackgroundService
     }
 
     private const string LateTranscript = "late-transcript";
+    private const int SingleWarningLimit = 3;
 
     internal static async Task<int> SweepAsync(IServiceProvider services, DateTime cutoff, CancellationToken ct)
     {
         var db = services.GetRequiredService<AppDbContext>();
         var pruned = await PruneExpiredAsync(db, cutoff, ct);
 
-        // CARD-2748. One indexed tail lookup per ended session. Exclude only the known
-        // CARD-2747 incident. The session id doubles as this warning's durable alert id.
-        var known = Guid.Parse("b2f1a869-9bc5-4974-b8ae-53686448fd20");
-        var late = await db.AgentSessions
-            .Where(s => s.EndedAt != null && s.Id != known && !db.Alerts.Any(a => a.Id == s.Id))
-            .Where(s => db.TranscriptEntries.Where(t => t.AgentSessionId == s.Id)
-                .OrderByDescending(t => t.Sequence).Select(t => (DateTime?)t.CreatedAt).FirstOrDefault()
-                > s.EndedAt!.Value.AddHours(1))
-            .Select(s => s.Id).ToListAsync(ct);
-        foreach (var id in late)
-            await services.GetRequiredService<IAlertService>().TryRaiseAsync(id, new AlertRaise(
-                AlertSeverity.Warning, LateTranscript, "Transcript grew after session ended",
-                $"Session {id} received a transcript row more than one hour after it ended. Check for replayed records.",
-                $"{LateTranscript}:{id}", SessionId: id), ct);
+        // CARD-2748. One indexed tail lookup per ended session: the highest sequence, then
+        // its CreatedAt, which is the arrival. An arrival in the last 24 hours and more than
+        // an hour after the end warns. Older arrivals stay silent. The session id is the
+        // durable alert id, so a session warns once. A sweep raises at most three of those
+        // warnings; more than three become one summary naming the count and the three
+        // highest sequences.
+        var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+        var recent = now.AddHours(-24);
+        var late = await (
+            from session in db.AgentSessions
+            where session.EndedAt != null && !db.Alerts.Any(alert => alert.Id == session.Id)
+            let tail = db.TranscriptEntries
+                .Where(entry => entry.AgentSessionId == session.Id)
+                .OrderByDescending(entry => entry.Sequence)
+                .Select(entry => new { entry.CreatedAt, entry.Sequence })
+                .FirstOrDefault()
+            where tail != null
+                && tail.CreatedAt > session.EndedAt!.Value.AddHours(1)
+                && tail.CreatedAt >= recent
+            select new { session.Id, tail.Sequence }
+        ).ToListAsync(ct);
+        if (late.Count == 0)
+            return pruned;
+
+        var alerts = services.GetRequiredService<IAlertService>();
+        if (late.Count <= SingleWarningLimit)
+        {
+            foreach (var item in late)
+                await alerts.TryRaiseAsync(item.Id, Individual(item.Id), ct);
+            return pruned;
+        }
+
+        var largest = late
+            .OrderByDescending(item => item.Sequence)
+            .ThenBy(item => item.Id)
+            .Take(SingleWarningLimit)
+            .Select(item => item.Id)
+            .ToArray();
+        foreach (var item in late)
+            db.Alerts.Add(Covered(item.Id, now));
+        await alerts.TryRaiseAsync(Guid.NewGuid(), Summary(late.Count, largest), ct);
         return pruned;
     }
+
+    private static AlertRaise Individual(Guid sessionId) => new(
+        AlertSeverity.Warning, LateTranscript, "Transcript grew after session ended",
+        $"Session {sessionId} received a transcript row more than one hour after it ended. Check for replayed records.",
+        $"{LateTranscript}:{sessionId}", SessionId: sessionId);
+
+    private static Alert Covered(Guid sessionId, DateTime now)
+    {
+        var raise = Individual(sessionId);
+        return new Alert
+        {
+            Id = sessionId,
+            Severity = raise.Severity,
+            Source = raise.Source,
+            SessionId = sessionId,
+            Title = raise.Title,
+            Detail = raise.Detail,
+            DedupKey = raise.DedupKey ?? $"{LateTranscript}:{sessionId}",
+            CreatedAt = now,
+            RoutedAt = now,
+        };
+    }
+
+    private static AlertRaise Summary(int count, IReadOnlyList<Guid> largest) => new(
+        AlertSeverity.Warning, LateTranscript, "Transcripts grew after sessions ended",
+        $"{count} ended sessions received a transcript row more than one hour after they ended. Largest: {string.Join(", ", largest)}.",
+        $"{LateTranscript}:summary:{string.Join(",", largest)}");
 
     internal static async Task<int> PruneExpiredAsync(AppDbContext db, DateTime cutoff, CancellationToken ct)
     {

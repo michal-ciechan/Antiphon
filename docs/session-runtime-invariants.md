@@ -340,9 +340,13 @@ runs. A legacy row in a gap may be appended once before it has a durable key.
 Codex supplies a synthetic UUID and the server gives restart boundaries a UUID.
 
 The six-hour alert maintenance pass checks the highest stored sequence of each
-ended session when alert routing is enabled. A row created more than an hour after
-the end raises one `late-transcript` warning, retained while the session exists.
-The known CARD-2747 session is excluded. The warning never changes session state.
+ended session when alert routing is enabled. `CreatedAt` is that row's arrival.
+An arrival within the last 24 hours and more than an hour after the end raises
+one `late-transcript` warning, retained while the session exists. An older arrival
+stays silent. A sweep raises at most three of those warnings. More than three
+become one warning naming the count and the three sessions with the highest
+stored sequences. Each session still has one warning. The warning never changes
+session state.
 
 Four hosted workers consume at most 128 session hints; ingestion uses nonblocking
 offers. Durable discovery uses 128-session keyset pages, startup/overflow wakeups
