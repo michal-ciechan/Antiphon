@@ -82,6 +82,12 @@ namespace Antiphon.CliLauncher
         /// <summary>Published folders kept, the current one included (more when in use).</summary>
         public int Keep { get; init; } = 3;
 
+        /// <summary>
+        /// A launcher's bootstrap: builds that no bootstrap made are neither reused nor built on (CliCache.IsBootstrapped),
+        /// except a published one in use, which only a checkout that is no reset workspace slot can have.
+        /// </summary>
+        public bool Bootstrap { get; init; }
+
         /// <summary>Runs one build (production: dotnet).</summary>
         public Func<CliBuildRequest, CliBuildResult> Build { get; init; } = CliPublisher.RunBuild;
     }
@@ -216,6 +222,12 @@ namespace Antiphon.CliLauncher
         {
             var product = cache.Product;
             var project = Path.Combine(cache.Checkout, product.Project.Replace('/', Path.DirectorySeparatorChar));
+            if (options.Bootstrap && !cache.IsBuildBootstrapped() && Directory.Exists(cache.BuildDirectory))
+            {
+                CliCache.Discard(cache.BuildDirectory);
+                if (Directory.Exists(cache.BuildDirectory)) return Fail(options, product, "cannot remove the old build " + cache.BuildDirectory);
+                File.Delete(cache.BuildContentPath);
+            }
             for (var attempt = 1; attempt <= Math.Max(1, options.Attempts); attempt++)
             {
                 var record = CliManifest.Read(cache.RecordPath);
@@ -223,7 +235,8 @@ namespace Antiphon.CliLauncher
                 var inputs = CliInputs.Discover(cache.Checkout, product.Project);
                 var before = CliIdentity.Compute(inputs, record, now, product.Recipe);
                 var folder = cache.FolderOf(before.Name);
-                if (CliCache.IsPublished(folder, before.Identity, product.DllName) && CliCache.IsIntact(folder))
+                if (CliCache.IsPublished(folder, before.Identity, product.DllName) && CliCache.IsIntact(folder)
+                    && (!options.Bootstrap || cache.IsBootstrapped(before.Name) || CliCache.InUse(folder)))
                 {
                     // Built before (another process, or these sources earlier): point at it again.
                     CliCache.Touch(folder);
@@ -296,6 +309,7 @@ namespace Antiphon.CliLauncher
         {
             cache.WritePointer(name, options.Sleep);
             cache.MarkVerified(name);
+            if (options.Bootstrap) cache.MarkBootstrapped(name);
             cache.Prune(name, options.Keep, options.UtcNow());
             return Path.Combine(cache.FolderOf(name), cache.Product.DllName);
         }
