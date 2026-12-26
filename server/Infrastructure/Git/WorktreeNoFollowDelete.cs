@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -101,6 +102,7 @@ internal static class WorktreeNoFollowDelete
                 () =>
                 {
                     Probe.Value?.Hashed(path);
+                    CountHash();
                     return WindowsRegularFileHash(path, denyWrite: true);
                 });
         if (isDirectory)
@@ -195,6 +197,23 @@ internal static class WorktreeNoFollowDelete
         public Action<string> Hashed { get; init; } = _ => { };
     }
 
+    /// <summary>
+    /// Counts the removal's per-path reads for a test's own async flow. Null in production; it changes no decision.
+    /// </summary>
+    internal static readonly AsyncLocal<ReadTally?> Tally = new();
+
+    internal sealed class ReadTally
+    {
+        /// <summary>One call that opens or stats a single path for its attributes.</summary>
+        public int PathReads;
+        /// <summary>One file read to its end for a digest.</summary>
+        public int FileHashes;
+    }
+
+    internal static void CountPathRead() { if (Tally.Value is { } tally) Interlocked.Increment(ref tally.PathReads); }
+
+    private static void CountHash() { if (Tally.Value is { } tally) Interlocked.Increment(ref tally.FileHashes); }
+
     // CARD-1717 D-5: a path walk can lstat a directory and then enumerate the symlink that replaced it.
     // Linux holds a directory descriptor from a no-follow walk and unlinks names relative to that
     // descriptor. A swapped symlink is unlinked as the link; a different directory inode is refused.
@@ -220,6 +239,7 @@ internal static class WorktreeNoFollowDelete
     /// <summary>No-follow kind, length and UTC write ticks. Null when the entry is already absent.</summary>
     internal static EntryStamp? TryStamp(string path)
     {
+        CountPathRead();
         if (OperatingSystem.IsLinux())
         {
             if (Statx(AtFdCwd, path, AtSymlinkNoFollow, StatxBasicStats, out var stat) != 0)
@@ -250,12 +270,62 @@ internal static class WorktreeNoFollowDelete
         return new EntryStamp(windowsKind, windowsLength, DateTime.FromFileTimeUtc(write).Ticks);
     }
 
+    /// <summary>One entry of a directory's listing. <see cref="Kind"/> is <see cref="TryStamp"/>'s; null when the entry
+    /// was gone before its kind could be read.</summary>
+    internal readonly record struct ListedEntry(string Path, string Relative, string? Kind, long Length);
+
+    /// <summary>
+    /// Every entry under <paramref name="root"/> except its own <c>.git</c>, each directory before what is in it. A link
+    /// is listed and never entered. The kind comes from the directory's own listing, which on Windows already carries the
+    /// attributes (reparse point included), so a tree of n files costs one listing per directory instead of n opens. On
+    /// Linux a listing cannot tell a FIFO or socket from a file, so each entry is stamped as before.
+    /// <see cref="ListedEntry.Length"/> is the listing's and can lag an open or hard-linked file: it is for reporting.
+    /// A caller that compares content reads <see cref="TryStamp"/> or a hash itself.
+    /// </summary>
+    internal static IEnumerable<ListedEntry> Walk(string root)
+    {
+        var pending = new Stack<(string Directory, string Relative)>();
+        pending.Push((root, ""));
+        while (pending.TryPop(out var current))
+        {
+            foreach (var entry in List(current.Directory, current.Relative))
+            {
+                if (entry.Relative.Equals(".git", StringComparison.OrdinalIgnoreCase)) continue;
+                yield return entry;
+                if (entry.Kind == "dir") pending.Push((entry.Path, entry.Relative));
+            }
+        }
+    }
+
+    /// <summary>Test seam: true lists as Windows does on any system. Null in production.</summary>
+    internal static readonly AsyncLocal<bool?> KindsFromListing = new();
+
+    private static IEnumerable<ListedEntry> List(string directory, string relative)
+    {
+        string Child(ReadOnlySpan<char> name) => relative.Length == 0 ? name.ToString() : string.Concat(relative, "/", name);
+        if (KindsFromListing.Value ?? !OperatingSystem.IsLinux())
+            return new FileSystemEnumerable<ListedEntry>(directory, (ref FileSystemEntry entry) =>
+            {
+                var kind = KindOf(entry.Attributes);
+                return new(entry.ToSpecifiedFullPath(), Child(entry.FileName), kind, kind == "file" ? entry.Length : 0);
+            }, ListOnly);
+        return Directory.EnumerateFileSystemEntries(directory).Select(path =>
+        {
+            var stamp = TryStamp(path);
+            return new ListedEntry(path, Child(Path.GetFileName(path.AsSpan())), stamp?.Kind, stamp?.Length ?? 0);
+        });
+    }
+
+    internal static string KindOf(FileAttributes attributes) => (attributes & FileAttributes.ReparsePoint) != 0 ? "link"
+        : (attributes & FileAttributes.Directory) != 0 ? "dir" : "file";
+
     // Test seam for the Win32 result. An unset seam calls the operating system.
     internal static readonly AsyncLocal<Func<string, int?>?> WindowsAttributeError = new();
 
     /// <summary>Read entry attributes without throwing for a missing file or parent directory.</summary>
     internal static FileAttributes? ReadPathAttributes(string path)
     {
+        CountPathRead();
         var info = new FileInfo(path);
         var attributes = info.Attributes;
         if (attributes != (FileAttributes)(-1)) return attributes;
@@ -293,6 +363,7 @@ internal static class WorktreeNoFollowDelete
     /// </summary>
     internal static string? RegularFileHash(string path)
     {
+        CountHash();
         if (OperatingSystem.IsLinux()) return LinuxRegularFileHash(path);
         if (OperatingSystem.IsWindows()) return WindowsRegularFileHash(path);
         if (!File.Exists(path)) return null;
@@ -305,6 +376,7 @@ internal static class WorktreeNoFollowDelete
     /// </summary>
     internal static string? GitBlobSha1(string path)
     {
+        CountHash();
         if (OperatingSystem.IsLinux()) return LinuxGitBlob(path);
         if (OperatingSystem.IsWindows()) return WindowsGitBlob(path);
         if (!File.Exists(path)) return null;
@@ -318,6 +390,7 @@ internal static class WorktreeNoFollowDelete
     /// </summary>
     internal static ReceiptDigest? ReadReceipt(string path)
     {
+        CountHash();
         if (OperatingSystem.IsLinux()) return LinuxReadReceipt(path);
         if (OperatingSystem.IsWindows()) return WindowsReadReceipt(path);
         if (!File.Exists(path)) return null;
@@ -459,6 +532,7 @@ internal static class WorktreeNoFollowDelete
     private static string? HashAt(SafeFileHandle parent, string name, in LinuxStatx listed, out LinuxStatx? after)
     {
         after = null;
+        CountHash();
         var raw = openat(Fd(parent), name, ORdOnly | ONoFollow | OCloExec);
         if (raw < 0)
         {
@@ -722,7 +796,7 @@ internal static class WorktreeNoFollowDelete
         Directory.Delete(path, recursive: false);
     }
 
-    private static readonly EnumerationOptions ListOnly = new()
+    internal static readonly EnumerationOptions ListOnly = new()
     {
         RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false, ReturnSpecialDirectories = false,
     };
@@ -824,29 +898,17 @@ internal static class RemovalApproval
 
         public void RejectDrift(string root)
         {
-            var pending = new Stack<string>();
-            pending.Push(root);
-            while (pending.TryPop(out var directory))
+            foreach (var entry in WorktreeNoFollowDelete.Walk(root))
             {
-                foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+                if (entry.Kind is null || !Names.Contains(entry.Relative) || !Kinds.TryGetValue(entry.Relative, out var kind))
+                    throw new ApprovedTreeRejectedException("set_aside_content_changed");
+                if (entry.Kind == "link") continue;
+                if (kind != entry.Kind) throw new ApprovedTreeRejectedException("set_aside_content_changed");
+                if (Hashes.TryGetValue(entry.Relative, out var expected))
                 {
-                    var relative = Path.GetRelativePath(root, entry).Replace(Path.DirectorySeparatorChar, '/');
-                    if (relative.Equals(".git", StringComparison.OrdinalIgnoreCase)
-                        || relative.StartsWith(".git/", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    var stamp = WorktreeNoFollowDelete.TryStamp(entry)
-                        ?? throw new ApprovedTreeRejectedException("set_aside_content_changed");
-                    if (!Names.Contains(relative) || !Kinds.TryGetValue(relative, out var kind))
+                    var hash = WorktreeNoFollowDelete.RegularFileHash(entry.Path);
+                    if (hash is null || hash.Length == 0 || !hash.Equals(expected, StringComparison.OrdinalIgnoreCase))
                         throw new ApprovedTreeRejectedException("set_aside_content_changed");
-                    if (stamp.Kind == "link") continue;
-                    if (kind != stamp.Kind) throw new ApprovedTreeRejectedException("set_aside_content_changed");
-                    if (Hashes.TryGetValue(relative, out var expected))
-                    {
-                        var hash = WorktreeNoFollowDelete.RegularFileHash(entry);
-                        if (hash is null || hash.Length == 0 || !hash.Equals(expected, StringComparison.OrdinalIgnoreCase))
-                            throw new ApprovedTreeRejectedException("set_aside_content_changed");
-                    }
-                    if (stamp.Kind == "dir") pending.Push(entry);
                 }
             }
         }
