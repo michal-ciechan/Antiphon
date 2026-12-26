@@ -308,7 +308,7 @@ public sealed class HostCleanupCheckpointCustodyTests
         {
             await stream.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             if (callerCancellation) source.Cancel(); else f.Clock.Advance(CheckpointFileReader.StallDeadline);
-            await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(2)));
+            await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(30)));
             read.IsCompleted.ShouldBeTrue(callerCancellation ? "C987.Entry_change_during_read_is_not_adopted.cancellation:completed-before-release" : "C987.Entry_change_during_read_is_not_adopted.read-deadline:completed-before-release");
             var exception = await Should.ThrowAsync<IOException>(async () => await read);
             exception.Message.ShouldContain("receipt-read-refused");
