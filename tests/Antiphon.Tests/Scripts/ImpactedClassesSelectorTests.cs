@@ -467,7 +467,7 @@ public sealed partial class ImpactedClassesSelectorTests
 
     // CARD-1820. Undeclared classes stay on this Linux row. The hand windows:only e2e class does not.
     private const string LandNotificationDerivedFilter =
-        "/*/*/(AgentTaskCommitEndpointTests*)|(AgentTaskDispatchBaseGuardTests*)"
+        "/*/*/(AgentTaskDispatchBaseGuardTests*)"
         + "|(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)"
         + "|(AgentTaskReplyIntegrationTests*)"
         + "|(BlockedTaskParkDeliveryTests*)|(C0747LandReceiptReplayTests*)"
@@ -489,7 +489,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)"
         + "|(AgentTaskLandNotificationReconcileLoadTests*)|(AgentTaskLandNotificationRescanTests*)"
         + "|(AgentTaskLandQueueAgingTests*)|(AgentTaskLandQueuedReceiptTests*)|(AgentTaskLandReceiptTests*)"
-        + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)/*";
+        + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)|(AgentTaskLandSweepTests*)/*";
 
     // The C1432 roster: every server file that starts a git process, plus the CARD-1546 project.
     private static readonly string[] ServerGitStartSites =
@@ -603,6 +603,9 @@ public sealed partial class ImpactedClassesSelectorTests
         ran.Exit.ShouldBe(0, ran.Text);
         using var json = JsonDocument.Parse(ran.Stdout);
         json.RootElement.GetProperty("treenodeFilter").GetString().ShouldBe(LandNotificationDerivedFilter);
+        // The sweep now exercises receipt delivery. The displaced reader stays in the capped remainder.
+        var owed = json.RootElement.GetProperty("owed").EnumerateArray().Single(row => row.GetProperty("path").GetString() == path);
+        Strings(owed, "first").ShouldContain("AgentTaskCommitEndpointTests");
         // The printed treenodeFilter stays the Antiphon.Tests row; the E2E row is the Linux probe only.
         FilterRows(json.RootElement, "filters").ShouldBe([
             ("tests/Antiphon.E2E", e2e),
