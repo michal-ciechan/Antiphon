@@ -363,6 +363,168 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-3; 5 nodes; 6 serial test-seconds; completed 5 of 5 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-246080-6faf1de1d1b04ecca2169ed56c7e0758.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Analyzers.AnalyzerIsolationTests": {
+      "nodes": 2,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.0 serial test-seconds; completed 2 of 2; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.BuildSlotClientClockAnalyzerTests": {
+      "nodes": 14,
+      "seconds": 2.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 14 nodes; 2.1 serial test-seconds; completed 14 of 14; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.CodexBoundaryAnalyzerTests": {
+      "nodes": 6,
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 6 nodes; 0.5 serial test-seconds; completed 6 of 6; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.DelegationHarnessAnalyzerTests": {
+      "nodes": 6,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 6 nodes; 0.1 serial test-seconds; completed 6 of 6; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.E2EArtifactPathAnalyzerTests": {
+      "nodes": 6,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 6 nodes; 0.0 serial test-seconds; completed 6 of 6; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.EfQueryLiteralCallAnalyzerTests": {
+      "nodes": 9,
+      "seconds": 0.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 9 nodes; 0.3 serial test-seconds; completed 9 of 9; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.GitProbeBoundaryAnalyzerTests": {
+      "nodes": 10,
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 10 nodes; 0.5 serial test-seconds; completed 10 of 10; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.HerdrBoundaryAnalyzerTests": {
+      "nodes": 6,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 6 nodes; 0.1 serial test-seconds; completed 6 of 6; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.HostedPumpCancellationAnalyzerTests": {
+      "nodes": 11,
+      "seconds": 0.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 11 nodes; 0.2 serial test-seconds; completed 11 of 11; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.LayeringAnalyzerTests": {
+      "nodes": 49,
+      "seconds": 0.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 49 nodes; 0.7 serial test-seconds; completed 49 of 49; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.PostgresConnectionPolicyAnalyzerTests": {
+      "nodes": 13,
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 13 nodes; 0.5 serial test-seconds; completed 13 of 13; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.RawSourceNeedleAnalyzerTests": {
+      "nodes": 7,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 7 nodes; 0.0 serial test-seconds; completed 7 of 7; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.RunnerBoundaryAnalyzerTests": {
+      "nodes": 7,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 7 nodes; 0.1 serial test-seconds; completed 7 of 7; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.SpecialistRoleAnalyzerTests": {
+      "nodes": 4,
+      "seconds": 0.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 4 nodes; 0.3 serial test-seconds; completed 4 of 4; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.TestFixtureCleanupAnalyzerTests": {
+      "nodes": 12,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 12 nodes; 0.0 serial test-seconds; completed 12 of 12; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.TestTimingLabelAnalyzerTests": {
+      "nodes": 3,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 3 nodes; 0.0 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.WindowsShellGuardAnalyzerTests": {
+      "nodes": 5,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 5 nodes; 0.0 serial test-seconds; completed 5 of 5; not a p95."
+    },
+    "Antiphon.Tests.Analyzers.WorkspaceAdmissionPolicyAnalyzerTests": {
+      "nodes": 5,
+      "seconds": 0.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers",
+      "source": "measured serial test-seconds; run split-batch345-analyzers; Antiphon.Analyzers.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 5 nodes; 0.3 serial test-seconds; completed 5 of 5; not a p95."
+    },
     "Antiphon.Tests.Api.ExpectationHoldReleaseEndpointTests": {
       "nodes": 4,
       "seconds": 19.5,

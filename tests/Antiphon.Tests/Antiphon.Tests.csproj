@@ -128,7 +128,7 @@
     <Compile Include="..\Antiphon.IO.WriteBehind.Tests\WriteBehindFileSystemTests.cs" Link="IO\WriteBehindFileSystemTests.cs" />
     <ProjectReference Include="..\..\src\Antiphon.IO.ReadThrough\Antiphon.IO.ReadThrough.csproj" />
     <!-- The repository analyzers: the compiler runs them here, as in every test project, and they are referenced as a library
-         for their unit tests (tests/Antiphon.Tests/Analyzers, Invariants/TestLaneCategoryGuardTests). -->
+         for Invariants/TestLaneCategoryGuardTests. The unit tests of the rules are in tests/Antiphon.Analyzers.Tests. -->
     <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" />
     <Compile Include="..\Antiphon.IO.ReadThrough.Tests\ReadThroughFileSystemTests.cs" Link="IO\ReadThroughFileSystemTests.cs" />
     <ProjectReference Include="..\Antiphon.Checkpoints.LifecycleHost\Antiphon.Checkpoints.LifecycleHost.csproj" ReferenceOutputAssembly="false" />

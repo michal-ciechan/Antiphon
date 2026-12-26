@@ -13,7 +13,7 @@ namespace Antiphon.Tests.Invariants;
 /// <summary>
 /// CARD-0277: a hosted pump does not end on a cancellation its owning token did not request. The compiler checks the pumps
 /// (ANT1021/ANT1022, HostedPumpCancellationAnalyzer, unit-tested with this class's former vectors in
-/// tests/Antiphon.Tests/Analyzers) in every project that references the analyzers. This guard runs the same analyzer over
+/// tests/Antiphon.Analyzers.Tests) in every project that references the analyzers. This guard runs the same analyzer over
 /// the production projects (server/, src/, Antiphon.AppHost/) that do not and that can hold a pump at all: their project
 /// files reach a hosting SDK, framework or package, or Antiphon.Messaging (IChannelAdapter), directly or through a
 /// project reference (<see cref="UnanalyzedProjects"/>). Today those are the published Antiphon.Messaging* packages and

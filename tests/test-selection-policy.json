@@ -576,6 +576,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Analyzers\\.Tests/.*$",
+      "sets": [
+        "tests.analyzers"
+      ],
+      "full": false,
+      "id": "P-ANALYZERS-TESTS"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.TestHarness\\.Tests/.*$",
       "sets": [
         "tests.harness"
@@ -5320,6 +5329,34 @@
         "nativePty": false,
         "postgres": true,
         "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Analyzers.Tests/Antiphon.Analyzers.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5be selects the analyzer tests on edits of their project. Edits of the analyzers stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "tests.analyzers",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
         "broker": false
       }
     },

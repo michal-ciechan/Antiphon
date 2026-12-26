@@ -410,6 +410,83 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Analyzers.AnalyzerIsolationTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
+    "Antiphon.Tests.Analyzers.BuildSlotClientClockAnalyzerTests": {
+      "seconds": 2.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
+    "Antiphon.Tests.Analyzers.CodexBoundaryAnalyzerTests": {
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
+    "Antiphon.Tests.Analyzers.EfQueryLiteralCallAnalyzerTests": {
+      "seconds": 0.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
+    "Antiphon.Tests.Analyzers.GitProbeBoundaryAnalyzerTests": {
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
+    "Antiphon.Tests.Analyzers.HerdrBoundaryAnalyzerTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
+    "Antiphon.Tests.Analyzers.HostedPumpCancellationAnalyzerTests": {
+      "seconds": 0.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
+    "Antiphon.Tests.Analyzers.LayeringAnalyzerTests": {
+      "seconds": 0.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
+    "Antiphon.Tests.Analyzers.PostgresConnectionPolicyAnalyzerTests": {
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
+    "Antiphon.Tests.Analyzers.TestFixtureCleanupAnalyzerTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
+    "Antiphon.Tests.Analyzers.WorkspaceAdmissionPolicyAnalyzerTests": {
+      "seconds": 0.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-analyzers"
+    },
     "Antiphon.Tests.Api.ExpectationHoldReleaseEndpointTests": {
       "seconds": 19.5,
       "basis": "trx",
