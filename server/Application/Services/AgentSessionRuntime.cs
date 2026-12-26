@@ -2341,7 +2341,7 @@ public sealed partial class AgentSessionRuntime
 
     public async Task SendInputAsync(
         Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true, RunnerTaskLaunch? taskLaunch = null,
-        bool correction = false)
+        bool correction = false, string? expectedComposer = null)
     {
         if (string.IsNullOrEmpty(input)) return;
         await using var scope = _scopeFactory.CreateAsyncScope();
@@ -2349,6 +2349,8 @@ public sealed partial class AgentSessionRuntime
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
         if (session.AgentKind != AgentKind.ClaudeCode)
         {
+            if (expectedComposer is not null)
+                throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
             await SendInteractiveInputAsync(sessionId, input, ct, trackManualTurn, taskLaunch);
             return;
         }
@@ -2359,6 +2361,10 @@ public sealed partial class AgentSessionRuntime
         for (var attempt = 1; ; attempt++)
         {
             var (observation, screen) = await ObserveDialogScreenAsync(sessionId, ct);
+            // Bind a repeated Enter to the same observation as the conditional write, including stale retries.
+            if (expectedComposer is not null && (screen is null || !ClaudeScreen.TryReadComposer(screen, out var draft)
+                || !ComposerDeliveryEvidence.WholeBodyEquals(expectedComposer, draft)))
+                throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
             var request = ProviderDialogObservationService.Request(observation, sessionId, generation, input)
                 with { TaskLaunch = taskLaunch };
             if (first is not null && (first.RuntimeEpoch != observation!.RuntimeEpoch

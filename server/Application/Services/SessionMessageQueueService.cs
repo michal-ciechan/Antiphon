@@ -1840,7 +1840,8 @@ public sealed partial class SessionMessageQueueService
                 if (typed && ComposerStillHoldsTypedBody(reading.Finding)
                     && !DeliveryGenerationChanged(message, SessionGeneration.Normalize(session.StartedAt)))
                 {
-                    await EnterOnlyConfirmLockedAsync(store, sessionId, [message], message.Body, ct, ceilings);
+                    await EnterOnlyConfirmLockedAsync(store, sessionId, [message], message.Body, ct, ceilings,
+                        sendingCorrectionNow: correction);
                     return await ReconciledQueueAsync(sessionId, message, ct);
                 }
                 if (reading.Finding != TypedComposerFinding.Clear)
@@ -3886,13 +3887,24 @@ public sealed partial class SessionMessageQueueService
         return FlushResult.Nothing;
     }
 
+    private static bool CanRetryEnter(AgentKind? kind, string screen, string body, bool correction, out string? draft)
+    {
+        draft = null;
+        if (kind != AgentKind.ClaudeCode || !ClaudeScreen.TryReadComposer(screen, out draft))
+            return !correction; // Ordinary overflow has its own CARD-2742 reading.
+        if (draft.StartsWith("[Pasted text #", StringComparison.Ordinal) && body.Contains('\n'))
+            return draft.EndsWith($" +{body.Count(c => c == '\n')} lines]", StringComparison.Ordinal);
+        return correction ? ComposerDeliveryEvidence.WholeBodyEquals(body, draft)
+            : ComposerDeliveryEvidence.IsVisible("", draft, body);
+    }
+
     private async Task<FlushResult> EnterOnlyConfirmLockedAsync(
         ISessionMessageQueueStore store,
         Guid sessionId,
         IReadOnlyList<SessionQueuedMessage> run,
         string body,
         CancellationToken ct,
-        PtyDeliveryCeilings ceilings)
+        PtyDeliveryCeilings ceilings, bool sendingCorrectionNow = false)
     {
         foreach (var message in run)
             if (!await SupervisionInputCurrentAsync(store, message, ct)) return FlushResult.Nothing;
@@ -3917,12 +3929,8 @@ public sealed partial class SessionMessageQueueService
         if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } before)
             return FlushResult.Nothing;
 
-        // A readable box showing unrelated text is a private draft. Use the same paste
-        // evidence as the initial write. Overflow has its own CARD-2742 reading.
-        if (kind == AgentKind.ClaudeCode && ClaudeScreen.TryReadComposer(before.RenderedScreen, out var draft)
-            && (!ComposerDeliveryEvidence.IsVisible("", draft, body)
-                || draft.StartsWith("[Pasted text #", StringComparison.Ordinal) && body.Contains('\n')
-                    && !draft.EndsWith($" +{body.Count(c => c == '\n')} lines]", StringComparison.Ordinal)))
+        var correction = IsCorrection(head);
+        if (!CanRetryEnter(kind, before.RenderedScreen, body, correction, out var draft))
             return FlushResult.Nothing;
 
         var submitBaseline = await SettlePostEvidenceAsync(sessionId, ct);
@@ -3943,7 +3951,7 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await _runtime.SendInputAsync(sessionId, "\r", ct, taskLaunch: await TaskLaunchForAsync(store, head, ct),
-                correction: kind == AgentKind.ClaudeCode && IsCorrection(head));
+                correction: correction, expectedComposer: correction ? draft : null);
         }
         catch (Exception ex) when (IsHerdrUnreachable(ex))
         {
@@ -3958,6 +3966,15 @@ public sealed partial class SessionMessageQueueService
             return FlushResult.Nothing;
         }
 
+        if (sendingCorrectionNow)
+        {
+            // A working Claude can queue this Enter until the tool finishes. Keep the original attempt floor.
+            head.Status = QueuedMessageStatus.Sent;
+            head.SentAt = UtcNow();
+            ClearAttemptVerdict(head);
+            await store.SaveAsync(CancellationToken.None);
+        }
+
         _logger.LogInformation(
             "Enter-only recovery for {Count} message(s) on session {SessionId}: the composer still "
             + "holds the typed body, so nothing is re-typed",
@@ -3969,7 +3986,7 @@ public sealed partial class SessionMessageQueueService
             outcome = await WaitForTranscriptConfirmAsync(
                 sessionId, body, baseline, submitBaseline.Sequence, before.RenderedScreen, kind,
                 ct, ceilings, unobservableFrom, firstInputDeadlineAt: FirstInputDeadline(run), pointerAttempt: pointerAttempt,
-                resumeNote: StandingResumeNote.IsNote(head), correction: IsCorrection(head));
+                resumeNote: StandingResumeNote.IsNote(head), correction: correction);
             outcome = outcome with { PointerConsumed = pointerAttempt is not null };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -4015,6 +4032,8 @@ public sealed partial class SessionMessageQueueService
             return FlushResult.Failed;
         }
 
+        if (sendingCorrectionNow && outcome.Verdict == DeliveryVerdict.NoTranscriptRecord)
+            throw new ConflictException(SendNowHold("Typed but unconfirmed. Do not resend", head.CreatedAt));
         if (outcome.Verdict == DeliveryVerdict.BackendUnreachable)
             return FlushResult.Nothing;
 
@@ -4792,12 +4811,8 @@ public sealed partial class SessionMessageQueueService
     /// record is written once, waiting will not grow it, and another Enter would submit
     /// whatever is now in the composer — not repair the splice.
     ///
-    /// The retry is ENTER-ONLY and this is not negotiable. If the first Enter really did submit,
-    /// the composer is empty and a re-press is a no-op (the documented <c>VerifiedSubmitOptions</c>
-    /// contract the boot path has relied on since 2026-08-08); the per-session queue lock guarantees
-    /// no OTHER body can be standing in the composer for a re-press to submit. Re-TYPING the body
-    /// would be the one move that can double-send to a human, so nothing here does it — and the
-    /// redelivery path that could (slice 3) late-confirms before it types.
+    /// The retry is Enter-only. On a working turn an empty Enter can force queued input,
+    /// so only a correction still visible in Claude's composer permits another Enter.
     ///
     /// Both measured shapes resolve here: a swallowed Enter gets a re-press that submits the body
     /// still held in the composer, and a stale-body submit produces a record whose text FAILS the
@@ -4819,6 +4834,8 @@ public sealed partial class SessionMessageQueueService
         var reEnterAfter = TimeSpan.FromSeconds(Math.Max(0, _verification.ReEnterIntervalSeconds));
         var lastEnter = UtcNow();
         var entersSent = 1; // the caller's submitting Enter
+        string? expectedComposer = null;
+        var canRetry = !correction || CanRetryEnter(kind, screenBeforeSubmit, body, correction, out expectedComposer);
         var sawSequenceAdvance = false;
         var sawPositiveSubmit = false;
         var workingLatched = false;
@@ -5019,9 +5036,9 @@ public sealed partial class SessionMessageQueueService
             // Re-press when the submit may have been swallowed. On the unobservable path, once
             // sequence has advanced the screen already shows a submit happened — further Enters
             // cannot help transcript confirmation (and would break the measured empty-composer
-            // contract only if something else stood in the composer). Observable path keeps today's
-            // schedule unconditionally (stale-body recovery needs the re-press even after a redraw).
-            var mayReEnter = entersSent < _verification.SubmitAttempts
+            // contract only if something else stood in the composer). Ordinary messages keep
+            // their observable retry schedule even after a redraw.
+            var mayReEnter = canRetry && entersSent < _verification.SubmitAttempts
                 && UtcNow() - lastEnter >= reEnterAfter
                 && (observable || !sawPositiveSubmit);
             if (mayReEnter)
@@ -5056,9 +5073,7 @@ public sealed partial class SessionMessageQueueService
                 else
                 {
                     _logger.LogInformation(
-                        "No transcript record yet for the delivery to session {SessionId}; pressing Enter again "
-                        + "(attempt {Attempt} of {Max}). This never re-types the body — if the first Enter did "
-                        + "submit, the composer is empty and this is a no-op",
+                        "No transcript record yet for session {SessionId}; trying Enter again (attempt {Attempt} of {Max})",
                         sessionId, entersSent + 1, _verification.SubmitAttempts);
                     // CARD-0693: never the attempt's first write (the caller's Enter went first), so
                     // an unreachable runner propagates rather than refunding the attempt.
@@ -5068,9 +5083,15 @@ public sealed partial class SessionMessageQueueService
                     // stale refusal whose sequence has not moved, still leaves this method.
                     try
                     {
-                        await _runtime.SendInputAsync(sessionId, "\r", ct, correction: correction);
+                        await _runtime.SendInputAsync(sessionId, "\r", ct, correction: correction,
+                            expectedComposer: expectedComposer);
                         entersSent++;
                         lastEnter = UtcNow();
+                    }
+                    catch (ProviderDialogInputRefusedException) when (correction)
+                    {
+                        // Keep polling for the receipt without pressing Enter again.
+                        canRetry = false;
                     }
                     catch (ProviderDialogInputRefusedException ex)
                         when (ex.Reason == ConditionalInputOutcomes.StaleObservation)
