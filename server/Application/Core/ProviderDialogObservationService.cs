@@ -7,8 +7,15 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>Demand-driven, bounded reads. No cached Clear grants input authority.</summary>
 public sealed class ProviderDialogObservationService(ISessionRunnerClient runner)
 {
-    public Task<ProviderDialogObservation?> ReadAsync(Guid id, CancellationToken ct) =>
-        ReadBoundedAsync(async token => (await runner.GetSnapshotAsync(id, token)).Dialog, ct);
+    public async Task<ProviderDialogObservation?> ReadAsync(Guid id, CancellationToken ct) =>
+        (await ReadScreenAsync(id, ct)).Dialog;
+
+    internal Task<(ProviderDialogObservation? Dialog, string? Screen)> ReadScreenAsync(Guid id, CancellationToken ct) =>
+        ReadBoundedAsync<(ProviderDialogObservation?, string?)>(async token =>
+        {
+            var snapshot = await runner.GetSnapshotAsync(id, token);
+            return (snapshot.Dialog, snapshot.RenderedScreen);
+        }, ct);
 
     private const int ReadAttempts = 2;
     private static readonly TimeSpan ReadBudget = TimeSpan.FromSeconds(2);
@@ -20,8 +27,8 @@ public sealed class ProviderDialogObservationService(ISessionRunnerClient runner
     /// evidence of a dialog. The retry shares the one 2 s deadline, so a slow read ends when it
     /// always did.
     /// </summary>
-    internal static async Task<ProviderDialogObservation?> ReadBoundedAsync(
-        Func<CancellationToken, Task<ProviderDialogObservation?>> read, CancellationToken ct)
+    internal static async Task<T?> ReadBoundedAsync<T>(
+        Func<CancellationToken, Task<T>> read, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(ReadBudget);
@@ -30,10 +37,10 @@ public sealed class ProviderDialogObservationService(ISessionRunnerClient runner
             try { return await read(deadline.Token).WaitAsync(deadline.Token); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception) when (attempt < ReadAttempts && !deadline.IsCancellationRequested) { }
-            catch { return null; }
+            catch { return default; }
             try { await Task.Delay(ReadRetryDelay, deadline.Token); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (OperationCanceledException) { return null; }
+            catch (OperationCanceledException) { return default; }
         }
     }
 

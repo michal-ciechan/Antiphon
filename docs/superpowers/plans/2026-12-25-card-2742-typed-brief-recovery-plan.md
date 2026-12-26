@@ -202,6 +202,10 @@ method has five callers, including `ClaudeSubmittedInputHistory.cs:25`,
 - `ClaudeDialogObservation.Observe`, after `TryReadComposer` fails (`:33`), gives the overflow
   reading `Clear` only when `SlashPaletteCarriesAnotherDialog` finds no known dialog or warning.
   It keeps the overflow marker on the runner's cached observation.
+- Queue admission (Review e01a03a6 D-3) reads the overflow tail from the rendered screen
+  paired with that same Clear observation. A waiting, never-typed row gets the durable
+  screen-unknown hold before a write attempt. Send-now returns the reason from that read.
+  The queue excludes those rows from any Enter-only recovery batch.
 - `SessionMessageQueueService.Expectations.cs:355-359` `TryReadComposerRegion`, giving a non-empty
   tail and so `BoxOccupied`.
 
@@ -324,7 +328,9 @@ All are fake-driven, portable and Any lane. They use `ClaudeDialogFixture.Create
 | V-18 | `C2742OverflowRecoveryTests.C2742_Interrupted_overflowed_composer_presses_enter_only` | Claude, `Sent`/null, started now−4 min, screen = frame 12 → `Inputs == ["\r"]`, one `UserPrompt`, verdict `Delivered` by transcript, attempts unchanged semantics per CARD-0501 | `Inputs` empty |
 | V-19 | `C2742UnconfirmedTypingAlarmTests.C2742_A_held_row_the_transcript_confirms_records_nothing` | S2 repair, transcript confirms a held row → no Error | S2 before late confirmation |
 | V-20 | `ClaudeDialogInputGuardTests.C2742_Overflowed_composer_admits_only_a_single_enter` | Frame 12 → body, body plus Enter, double Enter, CRLF, LF and Escape refused, child receives only `"\r"` | S1 wrote the body |
-| V-21 | `C2742OverflowRecoveryTests.C2742_Never_typed_row_cannot_append_to_an_overflowed_draft` | Frame 12, fresh Pending row → no bytes, draft intact, still Pending with zero attempts and no start | S1 typed over the draft |
+| V-21 | `C2742OverflowRecoveryTests.C2742_Never_typed_row_cannot_append_to_an_overflowed_draft` | Frame 12, fresh Pending row, two flushes → one durable screen-unknown hold with first timestamp, no conditional write, draft intact, zero attempts and no start | S1 typed over the draft, then the runner-only guard left no hold |
+| V-21 send-now | `…C2742_Send_now_reports_an_overflowed_draft_as_screen_unknown` | Frame 12, one read → screen-unknown text, Pending with one durable hold and no conditional write | raw observation-unknown |
+| V-21 batch | `…C2742_Only_the_typed_draft_is_confirmed_when_a_new_note_waits_in_the_same_batch` | Refunded draft and new note in the same conversation → one Enter confirms the draft alone, waiting note stays Pending with one hold | extra Enters on a combined body |
 | V-22 | `C2742OverflowedComposerTests.C2742_Overflowed_body_above_a_slash_palette_is_not_clear` | Frame 12 body above highlighted `/clear` → no overflow, never `Clear` | control for removing the slash guard |
 | V-23 | `C2742OverflowedComposerTests.C2742_Overflow_requires_three_non_blank_indented_rows` | Two indented rows separated by a blank → `Unknown`, a third non-blank row → overflow | control for removing the minimum |
 
@@ -371,7 +377,7 @@ with `C2742Refunded`, `C2742Unconfirmed`, `C2742Swallowed`, `C2742Overflow`,
 | CP-11 | S1-red | `tests/Antiphon.Agents.Pty.Tests -> bin-c2742-s1-pty-red/` | s1-pty-red | `/*/Antiphon.Agents.Pty.Tests/C2742OverflowedComposerTests/*` | V-13..V-17 | 5 executed; V-13 fails on the `Clear` assertion; V-14..V-17 pass; 0 skipped | 5 | 3 |
 | CP-12 | S1-red | `tests/Antiphon.Server.SessionQueue.Tests -> bin-c2742-s1-queue-red/` | s1-queue-red | `/*/Antiphon.Tests.Application/C2742OverflowRecoveryTests/*` | V-18 | 1 executed, fails on `Inputs == ["\r"]`; 0 skipped | 1 | 6 |
 | CP-13 | S1-green | `tests/Antiphon.Agents.Pty.Tests -> bin-c2742-s1-pty-green/` | s1-pty-green | `/*/Antiphon.Agents.Pty.Tests/(C2742OverflowedComposerTests*)\|(ClaudeScreenTests*)\|(ClaudeDialogObservationTests*)/*` | V-13..V-17, V-22..V-23, impacted S1 | 25 passed, 0 failed or skipped | 25 | 3 |
-| CP-14 | S1-green | `tests/Antiphon.Server.SessionQueue.Tests -> bin-c2742-s1-queue-green/` | s1-queue-green | `/*/Antiphon.Tests.Application/C2742OverflowRecoveryTests/*` | V-18, V-21, both mixed versions | 4 passed, 0 failed or skipped | 4 | 6 |
+| CP-14 | S1-green | `tests/Antiphon.Server.SessionQueue.Tests -> bin-c2742-s1-queue-green/` | s1-queue-green | `/*/Antiphon.Tests.Application/C2742OverflowRecoveryTests/*` | V-18, V-21 including send-now and batch, both mixed versions | 6 passed, 0 failed or skipped | 6 | 6 |
 | CP-15 | S1-green | `tests/Antiphon.SessionRunner.Tests -> bin-c2742-s1-runner/` | s1-runner | `/*/Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests/*` | V-20, impacted S1 | 18 passed, 0 failed or skipped | 18 | 6 |
 
 Plan-time import (`9fa006743` tool, 78 s build) accepted all 15 rows; its only notes were the expected CLASS-OWNER warnings for the five new classes.
@@ -442,13 +448,15 @@ S2 makes the hold visible at 80 s.
 - **R-3 (S1).** An unrecognised dialog that matches all the overflow rules could read `Clear`.
   A guarded Enter could activate it or submit another person's draft. The tail cannot prove
   ownership. V-15..V-17 and V-22..V-23 cover known shapes. V-20 and V-21 prevent a fresh body
-  from being appended to an overflowed draft. The exception for a single Enter applies only to
+  from being appended to an overflowed draft. V-21 also pins the durable hold on a new row
+  and the separation of that row from a typed batch. The exception for a single Enter applies only to
   ordinary guarded input. It supplies no delivery receipt.
 - **R-4 (S1 activation).** Roll out the **server before the runner**. With the old runner,
   the server sees `Unknown`, retains CARD-2488 custody and raises the S2 Error once for an
   overdue unconfirmed attempt. Upgrading the runner first creates a silent window until the
   server catches up. The new runner reports `Clear`, bypassing the S2 alarm, while the old
-  server cannot read the overflowed box and leaves the typed row alone. The mixed-version test
+  server cannot read the overflowed box and leaves the typed row alone. On that pairing a new
+  body is still refused at the runner without a server-side withhold record. The mixed-version test
   models that unreadable box and V-13 verifies the old reader on frame 12. With both upgraded,
   V-18 recovers by Enter only. Verify both versions on each host after the qualifying rc.
 - **R-5 (overlap).** CARD-0121 (Review, plan only) edits the same retry branch (`:2964-2977`). Its

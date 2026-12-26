@@ -20,7 +20,10 @@ exact restoration and a clean pass. Ordinary checkpoint results give no mutation
 | Omit the overflow fallback in TryReadComposerRegion | C2742OverflowRecoveryTests.C2742_Interrupted_overflowed_composer_presses_enter_only | No Enter |
 | Omit the overflow refusal in CheckDialogInput | ClaudeDialogInputGuardTests.C2742_Overflowed_composer_admits_only_a_single_enter | Body written |
 | Allow two carriage returns in RefusesOverflowInput | ClaudeDialogInputGuardTests.C2742_Overflowed_composer_admits_only_a_single_enter | Double Enter written |
-| Omit the overflow marker on the Clear observation | C2742OverflowRecoveryTests.C2742_Never_typed_row_cannot_append_to_an_overflowed_draft | Nonempty input list |
+| Omit the overflow marker on the Clear observation | ClaudeDialogInputGuardTests.C2742_Overflowed_composer_admits_only_a_single_enter | Body written |
+| Omit the queue overflow hold | C2742OverflowRecoveryTests.C2742_Never_typed_row_cannot_append_to_an_overflowed_draft | WithholdCount zero |
+| Ignore overflow at send-now admission | C2742OverflowRecoveryTests.C2742_Send_now_reports_an_overflowed_draft_as_screen_unknown | Raw observation-unknown |
+| Include the waiting note in recovery | C2742OverflowRecoveryTests.C2742_Only_the_typed_draft_is_confirmed_when_a_new_note_waits_in_the_same_batch | Extra Enters or waiting note loses Pending |
 
 The recovery methods belong to `Antiphon.Server.SessionQueue.Tests`. The guard methods belong
 to `Antiphon.SessionRunner.Tests`.

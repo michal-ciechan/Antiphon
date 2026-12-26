@@ -1338,7 +1338,7 @@ public sealed partial class SessionMessageQueueService
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-        return await BuildQueueDtoAsync(store, sessionId, Math.Max(1, _verification.MaxDeliveryAttempts), since, limit, ct);
+        return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, since, limit, null, ct);
     }
 
     /// <summary>Remove a pending message before it is delivered.</summary>
@@ -1762,15 +1762,13 @@ public sealed partial class SessionMessageQueueService
             await EnsureRulesAllowOrdinaryInputAsync(sessionId, ct);
             await EnsureNoUnconfirmedExpectationBodyAsync(sessionId, ct);
 
-            if (await ReadDialogWithholdAsync(store, sessionId, ct) is { } sendNowWithhold)
+            if (await ReadDialogWithholdAsync(store, sessionId,
+                includeOverflow: !WasTyped(message, AgentKind.ClaudeCode), ct) is { } sendNowWithhold)
             {
                 if (sendNowWithhold.ChargeAttempt)
                     await ChargeDurableWithholdAsync(store, sessionId, sendNowWithhold.Text, ct);
-                return await GetQueueAsync(sessionId, ct) with
-                {
-                    ModalBlocked = true,
-                    ModalBlockedReason = sendNowWithhold.Text,
-                };
+                return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, 0, PendingNotePageDefault,
+                    sendNowWithhold.Text, ct);
             }
 
             // Same late-confirm as the automatic paths: a previously attempted message whose body
@@ -2627,10 +2625,11 @@ public sealed partial class SessionMessageQueueService
             return TemporaryBlock();
         }
 
-        if (await ReadDialogWithholdAsync(store, sessionId, ct) is { } flushWithhold)
+        var withhold = await ReadDialogWithholdAsync(store, sessionId, includeOverflow: true, ct);
+        if (withhold is { ChargeAttempt: true } durable)
+            await ChargeDurableWithholdAsync(store, sessionId, durable.Text, ct);
+        if (withhold is { NewBodyOnly: false } flushWithhold)
         {
-            if (flushWithhold.ChargeAttempt)
-                await ChargeDurableWithholdAsync(store, sessionId, flushWithhold.Text, ct);
             // CARD-2742: a typed, unconfirmed row held here past the transcript deadline gets the
             // same one-per-attempt Error as a composerless kind. No write, no charge, no kill.
             // The transcript is asked first: a row it confirms is delivered, not stuck.
@@ -2698,8 +2697,11 @@ public sealed partial class SessionMessageQueueService
         }
 
         var pending = await store.ListDeliverablePendingAsync(sessionId, rulesClosed, ct);
+        // A refunded attempt can still finish by Enter. Never batch a waiting row into it.
+        if (withhold is { NewBodyOnly: true })
+            pending.RemoveAll(m => !WasTyped(m, rulesSession.AgentKind));
         if (pending.Count == 0)
-            return rulesClosed ? TemporaryBlock() : FlushResult.Nothing;
+            return rulesClosed || withhold is not null ? TemporaryBlock() : FlushResult.Nothing;
 
         // CARD-1543: share provider metadata only within this generation-bound attempt.
         // Runtime writes still revalidate the generation and live dialog/input revisions.
@@ -6154,10 +6156,11 @@ public sealed partial class SessionMessageQueueService
     /// </param>
     private Task<SessionQueueDto> BuildQueueDtoAsync(
         ISessionMessageQueueStore store, Guid sessionId, int maxAttempts, CancellationToken ct) =>
-        BuildQueueDtoAsync(store, sessionId, maxAttempts, 0, PendingNotePageDefault, ct);
+        BuildQueueDtoAsync(store, sessionId, maxAttempts, 0, PendingNotePageDefault, null, ct);
 
     private async Task<SessionQueueDto> BuildQueueDtoAsync(
-        ISessionMessageQueueStore store, Guid sessionId, int maxAttempts, long since, int limit, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, int maxAttempts, long since, int limit,
+        string? knownWithhold, CancellationToken ct)
     {
         since = Math.Max(0, since);
         limit = Math.Clamp(limit <= 0 ? PendingNotePageDefault : limit, 1, PendingNotePageMax);
@@ -6175,7 +6178,7 @@ public sealed partial class SessionMessageQueueService
             bytes += size;
         }
         var working = await ReadWorkingAsync(store, sessionId, ct);
-        var reason = await ModalBlockReasonAsync(store, sessionId, ct);
+        var reason = knownWithhold ?? (await ReadDialogWithholdAsync(store, sessionId, includeOverflow: true, ct))?.Text;
         var modalBlocked = reason is not null;
 
         var dtos = modalBlocked
@@ -6203,7 +6206,7 @@ public sealed partial class SessionMessageQueueService
         await ModalBlockReasonAsync(store, sessionId, ct) is not null;
 
     private async Task<string?> ModalBlockReasonAsync(ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct) =>
-        (await ReadDialogWithholdAsync(store, sessionId, ct))?.Text;
+        (await ReadDialogWithholdAsync(store, sessionId, includeOverflow: false, ct))?.Text;
 
     private async Task<string?> ModalBlockReasonAsync(Guid sessionId, CancellationToken ct)
     {

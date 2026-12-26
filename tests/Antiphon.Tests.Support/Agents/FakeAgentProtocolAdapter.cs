@@ -432,14 +432,19 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
     private ClaudeDialogObservation ObserveRunnerDialog(string screen) =>
         RunnerDialogObserver?.Invoke(screen) ?? ClaudeDialogObservation.Observe(screen);
 
-    public Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct)
+    public async Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct) =>
+        (await ObserveDialogScreenAsync(sessionId, ct)).Dialog;
+
+    public Task<(ProviderDialogObservation? Dialog, string? Screen)> ObserveDialogScreenAsync(
+        Guid sessionId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         ObserveDialogCalls++;
         if (ObserveDialogFailure?.Invoke(ObserveDialogCalls) is { } failure)
-            return Task.FromException<ProviderDialogObservation?>(failure);
-        if (!DialogGuardEnabled) return Task.FromResult<ProviderDialogObservation?>(null);
-        var observed = ObserveRunnerDialog(SnapshotRenderedScreen());
+            return Task.FromException<(ProviderDialogObservation?, string?)>(failure);
+        if (!DialogGuardEnabled) return Task.FromResult<(ProviderDialogObservation?, string?)>(default);
+        var screen = SnapshotRenderedScreen();
+        var observed = ObserveRunnerDialog(screen);
         var classified = observed.State switch
         {
             ClaudeDialogState.Clear => ProviderDialogState.Clear,
@@ -448,9 +453,10 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
         };
         var known = !DialogAdopted && !DialogInputUncertain;
         var state = known ? classified : ProviderDialogState.Unknown;
-        return Task.FromResult<ProviderDialogObservation?>(new(sessionId, _dialogEpoch, AcceptedStartedAt,
+        var dialog = new ProviderDialogObservation(sessionId, _dialogEpoch, AcceptedStartedAt,
             SnapshotSequence, _dialogInputRevision, state, observed.Kind.ToString(), observed.CanCancel,
-            known, null, DialogAdopted, DialogInputUncertain, classified));
+            known, null, DialogAdopted, DialogInputUncertain, classified);
+        return Task.FromResult<(ProviderDialogObservation?, string?)>((dialog, screen));
     }
     public long SnapshotSequence { get; set; }
     public List<string> ConditionalInputs { get; } = [];
