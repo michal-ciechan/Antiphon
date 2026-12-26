@@ -2530,7 +2530,7 @@ public sealed partial class AgentTaskDispatcher
             ct.ThrowIfCancellationRequested();
             var observedAttempt = task.Attempt;
             var sessionId = task.AgentSessionId!.Value;
-            if (_launchQueue.IsWorkspaceAdmissionDeferred(sessionId))
+            if (_launchQueue.Owns(sessionId))
                 continue;
             sessionById.TryGetValue(sessionId, out var sessionSnap);
             if (sessionSnap?.GrokRulesState is GrokRulesState.Pending or GrokRulesState.Failed)
@@ -2544,7 +2544,9 @@ public sealed partial class AgentTaskDispatcher
                 clock = resumed;
             // Only a fresh pool dispatch owns the process. The old missing-prompt
             // failure must not kill it when either source of input evidence is unknown.
-            if (sessionSnap is { Status: SessionStatus.Running, StartedAt: { } generation }
+            // Without a runner channel the existing bind-refusal scan owns the outcome.
+            if ((_runnerClient is not null || _runners is not null)
+                && sessionSnap is { Status: SessionStatus.Running, StartedAt: { } generation }
                 && SessionGeneration.Equal(generation, task.DispatchedAt)
                 && task.AgentId is Guid agentId && task.Kind == AgentTaskKind.Worker
                 && await _store.SingleAgentUntrackedAsync(agentId, ct) is { IsPoolDelegate: true } agent)

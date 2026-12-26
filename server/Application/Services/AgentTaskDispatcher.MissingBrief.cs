@@ -14,7 +14,7 @@ public sealed partial class AgentTaskDispatcher
         if (agent.AlwaysOn || agent.Status != AgentStatus.Running
             || agent.PersistentSessionId != sessionId.ToString("D")
             || task.RepliedAt is not null || task.ReleasedSeatAnswerId is not null
-            || _runtime is null || _launchQueue.Owns(sessionId))
+            || _runtime is null)
             return false;
 
         var gate = _queue.GetLock(sessionId);
@@ -24,6 +24,7 @@ public sealed partial class AgentTaskDispatcher
             var session = await _store.FindSessionUntrackedSingleAsync(sessionId, ct);
             if (session is not { Status: SessionStatus.Running, EndedAt: null, StandingAgentId: null }
                 || session.StartedAt != generation || session.SessionBackend == SessionBackend.Herdr
+                || session.AgentKind != task.AgentKind || session.AgentKind != agent.Kind
                 || session.DefinitionName == GitHubReviewWorker.Definition
                 || session.RunnerId != RunnerRequestIntent.CanonicalRunnerId(task.RunnerId)
                 || session.RunnerId is not null && (session.RunnerStoreId is null
