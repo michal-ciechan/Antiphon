@@ -117,7 +117,7 @@ public sealed class WindowsSuiteFilterTests
             "A|",
             "Partial|m,B",
         });
-        WindowsSuiteFilter.TreeNode(Json, "session-runner", "windows").ShouldBe("/*/*/(!(A|WinWhole|b))/(!(B*|m*))");
+        WindowsSuiteFilter.TreeNode(Json, "session-runner", "windows").ShouldBe("/*/*/(!(A|WinWhole|b))/(!(B*|Shared*|m*))");
 
         const string Blank = """
             {"profiles":{"rc":{"requiredSuites":["x"],"exclusions":[
