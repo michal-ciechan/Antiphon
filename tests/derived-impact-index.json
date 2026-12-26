@@ -2394,7 +2394,7 @@
     },
     {
       "path": "global.json",
-      "classes": 54,
+      "classes": 55,
       "reason": "allowlist"
     },
     {
@@ -30791,6 +30791,7 @@
     {
       "path": "scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj",
       "classes": [
+        "AgentTaskLandPublicationTests",
         "LandGeneratedArtifactTests"
       ]
     },
@@ -41726,6 +41727,7 @@
     {
       "path": "server/Application/Services/DerivedImpactIndexRegen.cs",
       "classes": [
+        "AgentTaskLandPublicationTests",
         "LandGeneratedArtifactTests"
       ]
     },
@@ -71859,6 +71861,7 @@
     {
       "path": "tests/derived-impact-index-known-os-gated.txt",
       "classes": [
+        "AgentTaskLandPublicationTests",
         "DerivedImpactIndexInvariantTests",
         "DerivedImpactIndexTests",
         "LandGeneratedArtifactTests"
@@ -71867,6 +71870,7 @@
     {
       "path": "tests/derived-impact-index.json",
       "classes": [
+        "AgentTaskLandPublicationTests",
         "AgentTaskReplyIntegrationTests",
         "C2607ImpactReleaseTests",
         "ChannelOutboundRecoveryTests",
@@ -71941,6 +71945,7 @@
     {
       "path": "tests/impacted-classes.json",
       "classes": [
+        "AgentTaskLandPublicationTests",
         "C2607ImpactReleaseTests",
         "DerivedImpactIndexInvariantTests",
         "DerivedImpactIndexTests",
@@ -72120,6 +72125,7 @@
     {
       "path": "tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs",
       "classes": [
+        "AgentTaskLandPublicationTests",
         "LandGeneratedArtifactTests"
       ]
     },
