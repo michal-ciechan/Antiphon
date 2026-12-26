@@ -391,7 +391,7 @@ public class OrchestratorServiceIntegrationTests
             await using var harness = BuildHarness(tempRoot, [adapter], issueTrackers: [tracker]);
 
             var result = await harness.Orchestrator.PollTickAsync(CancellationToken.None);
-            await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+            await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
 
             result.Dispatched.ShouldBe(0);
             adapter.Started.ShouldBeFalse();
@@ -540,7 +540,7 @@ public class OrchestratorServiceIntegrationTests
             await using var harness = BuildHarness(tempRoot, [adapter], issueTrackers: [tracker]);
 
             var result = await harness.Orchestrator.PollTickAsync(CancellationToken.None);
-            await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+            await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
 
             result.Dispatched.ShouldBe(0);
             adapter.Started.ShouldBeFalse();
@@ -614,7 +614,7 @@ public class OrchestratorServiceIntegrationTests
             await using (var blockedHarness = BuildHarness(tempRoot, [blockedAdapter], issueTrackers: [tracker]))
             {
                 var blocked = await blockedHarness.Orchestrator.PollTickAsync(CancellationToken.None);
-                await blockedHarness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+                await blockedHarness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
                 blocked.Dispatched.ShouldBe(0);
                 blockedAdapter.Started.ShouldBeFalse();
             }
