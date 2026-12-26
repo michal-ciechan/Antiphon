@@ -214,31 +214,11 @@ c1609_prepare_common() {
     c1609_refuse_reason no-remote-unclassified "$rep"
 }
 
-# Walk from the proof heads once. A truncated list of unpublished commits
-# could look like success. Instead require a complete positive walk. In topo
-# order every row must be a head or a parent promised by an earlier row.
 c1609_commit_published() {
-    local oid
-    printf '%s\n' "${comparisons[@]}" > "$scratch/fetch-roots" || fail 2
-    { timeout --kill-after=5s 30s "${cmp[@]}" rev-list --topo-order --parents --stdin \
-          < "$scratch/fetch-roots" 2>/dev/null && printf 'end\n'; } |
-        awk '
-            FILENAME == ARGV[1] { if ($2 == "commit") wanted[$1] = 1; next }
-            FILENAME == ARGV[2] { need[$1] = 1; next }
-            done { exit 1 }
-            $0 == "end" { done = 1; next }
-            !($1 in need) || length($0) != 41 * NF - 1 || /[^0-9a-f ]/ { exit 1 }
-            {
-                delete need[$1]
-                for (i = 2; i <= NF; i++) {
-                    if (length($i) != 40) exit 1
-                    need[$i] = 1
-                }
-                if ($1 in wanted) print $1
-            }
-            END { if (!done || length(need)) exit 1 }
-        ' "$scratch/fetch-types" "$scratch/fetch-roots" - > "$scratch/fetch-published" || fail 2
-    while IFS= read -r oid; do published[$oid]=1; done < "$scratch/fetch-published"
+    local oid="$1" count
+    [ "${#comparisons[@]}" -gt 0 ] || return 1
+    count="$( { printf '%s\n' "$oid"; printf '^%s\n' "${comparisons[@]}"; } | timeout --kill-after=5s 30s "${cmp[@]}" rev-list --count --stdin 2>/dev/null )" || return 1
+    [ "$count" = 0 ]
 }
 
 c1609_object_published() {
@@ -252,69 +232,50 @@ c1609_object_published() {
 }
 
 c1609_consider_fetch_head() {
-    local file="$1" line oid type malformed=0 commits=0 n=0
-    local -a entries=() distinct=()
-    local -A types=() published=()
-    local pattern=$'^([0-9a-f]{40})\t(not-for-merge)?\t'
+    local file="$1" line oid flag note type rest
     [ "${C1609_CONTENT_V2:-}" = 1 ] || { consider_pseudoref "$file" FETCH_HEAD; return 0; }
     audit_check=fetch-head
-    [ -f "$file" ] && [ ! -L "$file" ] && [ -r "$file" ] || fail 2
-    # Retain the valid prefix so a missing or malformed entry still stops
-    # the transcript in exactly the same place, even with duplicate heads.
+    [ -f "$file" ] && [ ! -L "$file" ] || fail 2
     while IFS= read -r line || [ -n "$line" ]; do
         [ -n "$line" ] || continue
-        [[ "$line" =~ $pattern ]] || { malformed=1; break; }
-        oid="${BASH_REMATCH[1]}"
-        entries+=("$oid")
-        if [ -z "${types[$oid]+x}" ]; then
-            distinct+=("$oid")
-            types[$oid]=pending
-        fi
-    done < "$file"
-
-    if [ "${#distinct[@]}" -gt 0 ]; then
-        printf '%s\n' "${distinct[@]}" | timeout --kill-after=5s 30s git --git-dir="$top" \
-            cat-file --batch-check='%(objectname) %(objecttype)' > "$scratch/fetch-types" 2>/dev/null || fail 2
-        while IFS= read -r line; do
-            oid="${distinct[n]:-}"
-            type="${line#* }"
-            [ -n "$oid" ] && [ "$line" = "$oid $type" ] || fail 2
-            case "$type" in
-                commit) commits=1 ;;
-                missing|blob|tree|tag) ;;
-                *) fail 2 ;;
-            esac
-            types[$oid]="$type"
-            n=$((n + 1))
-        done < "$scratch/fetch-types"
-        [ -z "$line" ] && [ "$n" = "${#distinct[@]}" ] || fail 2
-        if [ "$commits" = 1 ] && [ "${#comparisons[@]}" -gt 0 ]; then
-            c1609_commit_published
-        fi
-    fi
-
-    # Even published commits remain tips for the independent local graph
-    # and final unpublished-work checks.
-    for oid in "${entries[@]}"; do
+        case "$line" in
+            *$'\t'*) ;;
+            *) c1609_refuse_reason fetch-head-malformed "$audit_repo" ;;
+        esac
+        oid="${line%%$'\t'*}"
+        rest="${line#*$'\t'}"
+        case "$rest" in
+            *$'\t'*) ;;
+            *) c1609_refuse_reason fetch-head-malformed "$audit_repo" ;;
+        esac
+        flag="${rest%%$'\t'*}"
+        note="${rest#*$'\t'}"
+        case "$flag" in
+            ''|not-for-merge) ;;
+            *) c1609_refuse_reason fetch-head-malformed "$audit_repo" ;;
+        esac
+        [[ "$oid" =~ ^[0-9a-f]{40}$ ]] || c1609_refuse_reason fetch-head-malformed "$audit_repo"
         printf '%s\n' "$oid"
-        case "${types[$oid]}" in
+        type="$(git --git-dir="$top" cat-file -t "$oid" 2>/dev/null || printf missing)"
+        case "$type" in
             missing) c1609_refuse_reason fetch-head-missing "$audit_repo" ;;
             commit)
-                if [ -n "${published[$oid]+x}" ]; then
+                if c1609_commit_published "$oid"; then
                     printf 'published-fetch-head %s\n' "$oid"
                 fi
-                printf '%s\n' "$oid" >> "$scratch/tips" || fail 2
+                printf '%s\n' "$oid" >> "$scratch/tips"
                 ;;
             blob|tree|tag)
                 if c1609_object_published "$oid"; then
                     printf 'published-fetch-head %s\n' "$oid"
                 else
-                    printf '%s\n' "$oid" >> "$scratch/tips" || fail 2
+                    printf '%s\n' "$oid" >> "$scratch/tips"
                 fi
                 ;;
+            *) c1609_refuse_reason fetch-head-malformed "$audit_repo" ;;
         esac
-    done
-    [ "$malformed" = 0 ] || c1609_refuse_reason fetch-head-malformed "$audit_repo"
+        : "$note"
+    done < "$file"
 }
 
 c1609_emit_side() {
