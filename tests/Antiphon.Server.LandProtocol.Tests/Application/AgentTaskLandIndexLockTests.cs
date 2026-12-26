@@ -439,6 +439,7 @@ public sealed class AgentTaskLandIndexLockTests
 
     [Test]
     [Arguments("land-worktree")]
+    [Arguments("rebase-worktree")]
     [Arguments("main-checkout")]
     public async Task C688_AdmissionProbesLandWorktreeAndMainCheckoutWithoutListing(string where)
     {
@@ -452,8 +453,9 @@ public sealed class AgentTaskLandIndexLockTests
             { WorktreeBasePath = Path.Combine(h.Fixture.Root, "trees") }), TimeProvider.System);
         var common = await h.Fixture.Git.CommonDirectoryAsync(h.Fixture.Repository, CancellationToken.None);
         var land = workspace.PathFor(common);
+        if (where == "rebase-worktree") land = Antiphon.Server.Application.Interfaces.ILandWorkspace.RebasePathFor(land);
         (await workspace.EnsureAsync(h.Fixture.Repository, land, h.Fixture.SeedSha, null, CancellationToken.None)).Reason.ShouldBeNull();
-        var path = await CreateLockAsync(where == "land-worktree" ? land : h.Fixture.Repository, TimeSpan.FromHours(1));
+        var path = await CreateLockAsync(where == "main-checkout" ? h.Fixture.Repository : land, TimeSpan.FromHours(1));
         h.Fixture.Git.Trace.Clear();
 
         (await h.RunAsync()).ShouldBe(LandRunResult.Held);

@@ -505,7 +505,7 @@ public partial class DelegationWorktreeTests
         (await RequiredGitAsync(remote.Path, "show", "master:shared.md")).ShouldBe("target version\n");
         operation.LandWorktreePath.ShouldNotBeNull();
         (await RequiredGitAsync(operation.LandWorktreePath!, "status", "--porcelain")).Trim().ShouldBeEmpty();
-        (await RebaseStateDirectoryAsync(operation.LandWorktreePath!)).ShouldBeNull();
+        (await RebaseStateDirectoryAsync(ILandWorkspace.RebasePathFor(operation.LandWorktreePath!))).ShouldBeNull();
         (await db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == task.Id
             && (e.Type == AgentTaskEventType.Landed || e.Type == AgentTaskEventType.AlreadyPresent
                 || e.Type == AgentTaskEventType.LandedWithResidue))).ShouldBe(0);

@@ -79,7 +79,7 @@ public sealed class AgentTaskLandAdoptionConcurrencyTests
         DateTime evaluated = default;
         git.BeforeCommand = async (directory, args) =>
         {
-            if (args[0] != "reset" && !(args.Count == 5 && args[0] == "update-ref" && args[1] == "--no-deref" && args[2] == h.Fixture.SourceRef)) return null;
+            if (!(args[0] == "reset" && directory == h.Fixture.Source) && !(args.Count == 5 && args[0] == "update-ref" && args[1] == "--no-deref" && args[2] == h.Fixture.SourceRef)) return null;
             h.CurrentLandContext!.Database.CurrentTransaction.ShouldBeNull("V2.NoTransactionAcrossAdoptionGit");
             await using var observer = h.CreateContext();
             var intent = await observer.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.RequestId);

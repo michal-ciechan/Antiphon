@@ -2750,6 +2750,16 @@ within `Delegation:LandTargetRaceRetries`. A busy execution lock records
 still fence the mutation lease after a restart; loss of the execution lock alone
 does not authorize reuse of the land worktree.
 
+**Two land worktrees.** A repository has a land worktree, `<worktree root>/land/<id>`, where the
+verification build runs, and a rebase worktree beside it, `<worktree root>/land/<id>-rebase`, where
+the land rebases, resolves an index-only conflict and regenerates the derived impact index. Both are
+detached, locked against pruning, reset before use and safe to delete. A rebase first rewinds to the
+reviewed commit's old base. Git gives every rewound file a new write time, and the incremental build
+then recompiles projects whose content did not change. So the land worktree moves only once per land,
+from the previous candidate to the new one after `Prepared`, and a refused rebase leaves it alone. An
+interrupted rebase stays in the rebase worktree until the next land resets it. Admission probes both
+for a held index lock.
+
 `Landing:ReuseVerificationArtifacts` defaults to `true`. The verifier retains
 owned build generations under
 `<git-common>/antiphon/land-verify/v1/<toolchain-key>/`, outside the disposable

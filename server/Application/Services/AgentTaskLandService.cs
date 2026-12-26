@@ -1012,14 +1012,16 @@ public sealed class AgentTaskLandService
                 return (source.Code, source.Detail);
         }
 
-        string? land = null, targetCheckout = null;
+        string? land = null, rebase = null, targetCheckout = null;
         try
         {
             var common = await _landingGit.CommonDirectoryAsync(task.RepoPath, ct);
             land = _protocol?.LandWorkspace?.PathFor(common);
+            if (land is not null && !request.CleanupOnly) rebase = ILandWorkspace.RebasePathFor(land);
             // Only a real worktree can hold a lock; a foreign directory there is EnsureAsync's named refusal,
             // never a permanent index_lock_path_error hold.
             if (land is not null && !Path.Exists(Path.Combine(land, ".git"))) land = null;
+            if (rebase is not null && !Path.Exists(Path.Combine(rebase, ".git"))) rebase = null;
             var targetRef = FullRef(task.MergeTargetRef ?? "master");
             var main = Infrastructure.Git.LandingHeadFiles.Scan(common).First(h => h.IsMain);
             if (main.SymbolicRef == targetRef) targetCheckout = main.WorktreePath ?? task.RepoPath;
@@ -1029,7 +1031,7 @@ public sealed class AgentTaskLandService
             targetCheckout = task.RepoPath;
         }
 
-        foreach (var checkout in new[] { land, targetCheckout })
+        foreach (var checkout in new[] { land, rebase, targetCheckout })
         {
             if (checkout is null || GitIndexLock.PathsEqual(checkout, task.WorktreePath)) continue;
             if (await ProbeCheckoutIndexLockAsync(checkout, ct) is { } hit) return (hit.Code, hit.Detail);
