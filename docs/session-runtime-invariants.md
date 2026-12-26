@@ -674,6 +674,31 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   slot, or a linked directory, is quarantined with nothing run in it. A cold reset runs the same
   ownership, free-invariant and unpushed preflight before its clean (D-2): it removes keep-list native
   output only and quarantines anything a lease would.
+- Holder scans around a Linux clean. A process can keep its working directory or an open file in a slot while its
+  files are deleted, so the clean asks the host's process table. On a phone-home runner it scans twice: after the
+  inventory and nested-repository custody and before the first deletion, and after the last deletion. The number of
+  output folders does not matter. The first scan finding a holder deletes nothing; the last one refuses the reset.
+  Both quarantine the directory, so it never returns to Free. Incomplete scans keep the CARD-2403 rule: a release
+  retries twice over all its scans, every other reset not at all. A clean with nothing to delete runs neither scan;
+  the callers' own scans remain (the preflight or the release's first checks, the one before the checkout and the
+  free check), as before.
+  Between the two scans the slot is Releasing, Leasing or ColdResetting, which no lease takes, and the dispatcher's
+  mutation lock holds back every phone-home launch and slot operation. Ownership, identity, write-stamp and
+  nested-repository checks still run for every candidate and entry.
+  What the two scans do not see, which a scan before every folder could:
+  - A process that enters after the first scan and exits before the last one. An agent in another slot can do this
+    with `cd` or by opening a file. If it changed an entry that was not yet deleted or added one to a folder of the
+    inventory, the per-entry checks refuse the clean (`changed_since_inventory`). The free check finds other new or
+    changed files, but not a new keep-list folder such as a `bin/`, which stays as warm output. If it only read,
+    nothing records it; it saw files disappear.
+  - A process that enters after the first scan and stays is still found, but by the last scan: the remaining output
+    is already deleted and the directory is quarantined. A scan before every folder stopped at the next folder.
+  - `POST /sessions` on a phone-home runner starts a session without the mutation lock or a check of the slot state.
+    The server does not use it there. The last scan quarantines the slot if such a session is still running; one that
+    starts and exits between the scans is not noticed.
+  A direct runner (`desktop`) starts its sessions over that route, so a Linux direct pool keeps one scan before every
+  candidate. Windows cleans with `git clean` and has no scan inside the clean.
+  Pinned by `SlotResetHolderScanTests`.
 - Slots plus drains are supported only with the D-3 rule: a queued slot-bound task on a draining runner
   moves to the redirect only after the old runner confirms the slot released (`released`, `already_free`,
   `quarantined`); otherwise it stays on the old runner with a `workspace_slot_release_pending` hold. A
