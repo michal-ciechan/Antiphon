@@ -1290,13 +1290,6 @@ public sealed partial class SessionMessageQueueService
 
             if (outcome.Verdict == DeliveryVerdict.SpillBodyMissing)
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
-            if (correction && outcome.Verdict != DeliveryVerdict.Delivered)
-            {
-                // A delayed tool boundary can outlast the confirmation window. Preserve the
-                // original floor and typed attempt for transcript / Enter-only recovery.
-                throw new ConflictException(
-                    SendNowHold("Correction attempted but not confirmed by transcript. Do not resend", message.CreatedAt));
-            }
             if (outcome.SubmitWithheld)
             {
                 // CARD-2488: the typed body keeps custody (Sent, no verdict) and the session is
@@ -1938,6 +1931,13 @@ public sealed partial class SessionMessageQueueService
                 throw new ConflictException(
                     "Message delivery reached the transcript truncated "
                     + $"({Describe(outcome.Verdict)}). The message has been parked in the queue.");
+            }
+            if (correction && outcome.Verdict != DeliveryVerdict.Delivered)
+            {
+                // A delayed tool boundary can outlast the confirmation window. Preserve the
+                // original floor and typed attempt for transcript / Enter-only recovery.
+                throw new ConflictException(
+                    SendNowHold("Correction attempted but not confirmed by transcript. Do not resend", message.CreatedAt));
             }
             if (outcome.SubmitWithheld)
             {
