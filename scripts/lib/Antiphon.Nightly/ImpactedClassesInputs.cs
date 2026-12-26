@@ -263,6 +263,9 @@ namespace Antiphon.Nightly
         public HashSet<string> DerivedFiles { get; } = new HashSet<string>(StringComparer.Ordinal);
 
         internal List<ImpactedInvariantDeclaration> InvariantDeclarations { get; } = new List<ImpactedInvariantDeclaration>();
+        internal HashSet<string> TestSources { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> FixtureNames { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, string[]> Contracts { get; } = new(StringComparer.Ordinal);
 
         /// <summary>Time spent reading files.</summary>
         public double ReadMilliseconds { get; private set; }
@@ -287,13 +290,14 @@ namespace Antiphon.Nightly
         public static string WithoutCommentLines(string text) => CommentLine.Replace(text, "");
 
         public static ImpactedClassesCensus Scan(string repo, Regex declaration, IReadOnlyList<Regex> derive, bool includeInvariants = false,
-            IReadOnlyDictionary<string, string> pinned = null)
+            IReadOnlyDictionary<string, string> pinned = null, ICollection<string> releaseLinks = null)
         {
             var result = new ImpactedClassesCensus();
             var root = Path.Combine(repo, "tests");
             if (pinned == null && !Directory.Exists(root)) return result;
             var prefix = repo.Replace('\\', '/').TrimEnd('/') + "/";
             long readTicks = 0, declarationTicks = 0, deriveTicks = 0;
+            var sources = new List<(string File, string Text)>();
             var stack = new Stack<string>();
             stack.Push(root);
             while (stack.Count != 0)
@@ -315,14 +319,12 @@ namespace Antiphon.Nightly
                     var text = pinned?[file] ?? File.ReadAllText(file);
                     readTicks += Stopwatch.GetTimestamp() - phase;
                     phase = Stopwatch.GetTimestamp();
-                    foreach (var match in DeclarationLines(text, declaration))
+                    if (releaseLinks != null)
                     {
-                        var name = match.Groups[1].Value;
-                        if (!result.FilesByClass.TryGetValue(name, out var files)) result.FilesByClass.Add(name, files = new List<string>());
-                        files.Add(relative);
-                        if (!result.ClassesByFile.TryGetValue(relative, out var names)) result.ClassesByFile.Add(relative, names = new List<string>());
-                        if (!names.Contains(name)) names.Add(name);
+                        if (text.Contains("Tests", StringComparison.Ordinal)) sources.Add((relative, text));
                     }
+                    else
+                        foreach (var match in DeclarationLines(text, declaration)) result.Add(relative, match.Groups[1].Value);
                     if (includeInvariants && text.Contains(NightlyTestsPlan.RepositoryInvariantCategory, StringComparison.Ordinal))
                         result.ReadInvariantDeclarations(relative, text);
                     declarationTicks += Stopwatch.GetTimestamp() - phase;
@@ -337,6 +339,12 @@ namespace Antiphon.Nightly
                     deriveTicks += Stopwatch.GetTimestamp() - phase;
                 }
             }
+            if (releaseLinks != null)
+            {
+                var start = Stopwatch.GetTimestamp();
+                result.ReadReleaseDeclarations(sources, releaseLinks);
+                declarationTicks += Stopwatch.GetTimestamp() - start;
+            }
             foreach (var files in result.FilesByClass.Values)
             {
                 var sorted = new SortedSet<string>(files, StringComparer.Ordinal);
@@ -348,6 +356,118 @@ namespace Antiphon.Nightly
             result.DeriveMilliseconds = deriveTicks * 1000.0 / Stopwatch.Frequency;
             return result;
         }
+
+        private void Add(string relative, string name)
+        {
+            if (!FilesByClass.TryGetValue(name, out var files)) FilesByClass.Add(name, files = new List<string>());
+            files.Add(relative);
+            if (!ClassesByFile.TryGetValue(relative, out var names)) ClassesByFile.Add(relative, names = new List<string>());
+            if (!names.Contains(name)) names.Add(name);
+        }
+
+        // Parse independently, then reduce in source order. A contract's file selects the inheritors,
+        // but only the files declaring those inheritors determine which projects compile them.
+        private void ReadReleaseDeclarations(List<(string File, string Text)> sources, ICollection<string> links)
+        {
+            var bases = new List<(string File, string Name)>();
+            var children = new List<(string Parent, string Name)>();
+            var declared = new HashSet<string>(StringComparer.Ordinal);
+            var parsed = sources.AsParallel().AsOrdered().WithDegreeOfParallelism(Math.Min(Environment.ProcessorCount, 6))
+                .Select(s => ParseReleaseFile(s, links.Contains(s.File)));
+            foreach (var file in parsed)
+            {
+                declared.UnionWith(file.Declared);
+                FixtureNames.UnionWith(file.Examples);
+                foreach (var name in file.Classes) Add(file.Path, name);
+                if (file.Tests) TestSources.Add(file.Path);
+                foreach (var name in file.Bases) bases.Add((file.Path, name));
+                children.AddRange(file.Children);
+            }
+            FixtureNames.ExceptWith(declared);
+            var byBase = children.ToLookup(c => c.Parent, c => c.Name, StringComparer.Ordinal);
+            foreach (var (path, name) in bases)
+            {
+                var names = Contracts[name] = byBase[name].Distinct(StringComparer.Ordinal).ToArray();
+                if (!ClassesByFile.TryGetValue(path, out var classes)) ClassesByFile[path] = classes = new();
+                classes.AddRange(names.Except(classes));
+            }
+        }
+
+        private sealed class ReleaseFile(string path)
+        {
+            internal readonly string Path = path;
+            internal readonly List<string> Declared = new(), Examples = new(), Classes = new(), Bases = new();
+            internal readonly List<(string Parent, string Name)> Children = new();
+            internal bool Tests;
+        }
+
+        private static readonly CSharpParseOptions ReleaseOptions = new(LanguageVersion.Preview, Microsoft.CodeAnalysis.DocumentationMode.None);
+        private static readonly Regex Candidate = new(@"\b(?:class|record)\b\s*(\w*Tests\b|[/@#\\])", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        private static ReleaseFile ParseReleaseFile((string File, string Text) source, bool linked)
+        {
+            var file = new ReleaseFile(source.File);
+            var candidates = Candidate.Matches(source.Text);
+            // For a single ordinary unlinked class, no method can affect ownership. Require a
+            // complete, top-level Roslyn header. Parse the full file for links, contracts,
+            // nested classes, examples, directives, escaped names and ambiguous declarations.
+            var escaped = source.Text.Contains(@"\u") || source.Text.Contains(@"\U");
+            if (!escaped && candidates.Count == 0) return file;
+            if (!linked && !escaped && candidates.Count == 1 && candidates[0].Groups[1].Length > 1)
+            {
+                var candidate = candidates[0];
+                var brace = source.Text.IndexOf('{', candidate.Index + candidate.Length);
+                if (brace >= 0)
+                {
+                    var header = CSharpSyntaxTree.ParseText(source.Text[..(brace + 1)] + "}", ReleaseOptions).GetRoot();
+                    if (!header.ContainsDiagnostics && header.FindToken(candidate.Index).Parent is ClassDeclarationSyntax type &&
+                        type.Keyword.SpanStart == candidate.Index &&
+                        type.Parent is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax &&
+                        !type.Modifiers.Any(m => m.Kind() is SyntaxKind.AbstractKeyword or SyntaxKind.StaticKeyword) &&
+                        !source.Text.Contains("InheritsTests", StringComparison.Ordinal))
+                    {
+                        file.Declared.Add(type.Identifier.ValueText);
+                        file.Classes.Add(type.Identifier.ValueText);
+                        return file;
+                    }
+                }
+            }
+            var root = CSharpSyntaxTree.ParseText(source.Text, ReleaseOptions).GetRoot();
+            foreach (var type in root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax).OfType<TypeDeclarationSyntax>())
+            {
+                var name = type.Identifier.ValueText;
+                if (!name.EndsWith("Tests", StringComparison.Ordinal)) continue;
+                file.Declared.Add(name);
+                if (type is not (ClassDeclarationSyntax or RecordDeclarationSyntax) || type.Modifiers.Any(m => m.Kind() == SyntaxKind.StaticKeyword)) continue;
+                var methods = type.Members.OfType<MethodDeclarationSyntax>();
+                if (type.Modifiers.Any(m => m.Kind() == SyntaxKind.AbstractKeyword))
+                {
+                    if (methods.SelectMany(m => m.AttributeLists).SelectMany(l => l.Attributes).Any(a => AttributeName(a) == "Test"))
+                        file.Bases.Add(name);
+                    continue;
+                }
+                var inherits = type.AttributeLists.SelectMany(l => l.Attributes).Any(a => AttributeName(a) == "InheritsTests");
+                if (inherits && type.BaseList?.Types.FirstOrDefault()?.Type is NameSyntax parent)
+                    file.Children.Add((RcImpactSelection.SimpleName(parent.ToString()), name));
+                var tests = inherits || methods.Any(m => m.AttributeLists.Count > 0);
+                if (tests) file.Tests = true;
+                if (tests || type.Parent is not TypeDeclarationSyntax) file.Classes.Add(name);
+            }
+            // Only a declaration inside literal text or a comment excuses an absent index name.
+            foreach (Match match in candidates)
+            {
+                if (match.Groups[1].Length == 1) continue;
+                var token = root.FindToken(match.Index);
+                if (token.Span.Contains(match.Index)
+                    ? token.Kind() is SyntaxKind.StringLiteralToken or SyntaxKind.SingleLineRawStringLiteralToken
+                        or SyntaxKind.MultiLineRawStringLiteralToken or SyntaxKind.InterpolatedStringTextToken
+                    : root.FindTrivia(match.Index).Kind() is SyntaxKind.SingleLineCommentTrivia or SyntaxKind.MultiLineCommentTrivia)
+                    file.Examples.Add(match.Groups[1].Value);
+            }
+            return file;
+        }
+
+        private static string AttributeName(AttributeSyntax attribute) => attribute.Name.GetLastToken().ValueText.Replace("Attribute", "");
 
         // The declaration regex is line-bound and needs the literal "class": only the lines holding it are matched. The
         // verdict is the regex's own, lexical false positives included.
@@ -388,7 +508,6 @@ namespace Antiphon.Nightly
                 InvariantDeclarations.Add(new ImpactedInvariantDeclaration(relative, ns, type.Identifier.ValueText, methods.ToArray()));
             }
 
-            static string AttributeName(AttributeSyntax attribute) => attribute.Name.GetLastToken().ValueText.Replace("Attribute", "");
             static bool Category(AttributeSyntax attribute, string value) => AttributeName(attribute) == "Category"
                 && attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax literal && literal.Token.ValueText == value;
         }
@@ -421,6 +540,8 @@ namespace Antiphon.Nightly
     /// <summary>tests/derived-impact-index.json (CARD-1820): reverse edges, capped paths, the allowlist and the OS labels.</summary>
     public sealed class ImpactedDerivedIndex
     {
+        // Absent on historical pins whose immutable selections used the lexical catalog census.
+        internal List<string> TestProjects { get; private set; }
         /// <summary>Path to the classes that reference it.</summary>
         public Dictionary<string, List<string>> Edges { get; } = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
@@ -457,6 +578,8 @@ namespace Antiphon.Nightly
                 if (edges == null || edges.Value.ValueKind == JsonValueKind.Null || capped == null || capped.Value.ValueKind == JsonValueKind.Null)
                     throw new ImpactedIndexRefusal("edges and cappedPaths are required");
                 var index = new ImpactedDerivedIndex();
+                if (ImpactedJson.Prop(doc, "testProjects") is JsonElement projects)
+                    index.TestProjects = ImpactedJson.AsList(projects).ToList();
                 foreach (var edge in ImpactedJson.Elements(edges.Value))
                 {
                     if (edge.ValueKind != JsonValueKind.Object) continue;

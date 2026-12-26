@@ -40,6 +40,7 @@ namespace Antiphon.Nightly
     /// <summary>A validated impact selection: its rows already batched under the filter limit.</summary>
     public sealed class RcImpactPlan
     {
+        internal bool DeclaredOwners { get; set; }
         public string[] Classes { get; set; } = Array.Empty<string>();
         public IReadOnlyList<RcImpactRow> Rows { get; set; } = Array.Empty<RcImpactRow>();
         public IReadOnlyList<RcImpactRow> WindowsRows { get; set; } = Array.Empty<RcImpactRow>();
@@ -95,6 +96,8 @@ namespace Antiphon.Nightly
 
     public static class RcImpactSelection
     {
+        internal const string Ownership = "declarations-v1";
+
         /// <summary>The selection mode (--selection-mode Impact, -SelectionMode Impact).</summary>
         public const string Mode = "Impact";
 
@@ -132,7 +135,14 @@ namespace Antiphon.Nightly
             JsonObject document;
             try { document = JsonNode.Parse(selector.Read() ?? "") as JsonObject; }
             catch (System.Text.Json.JsonException) { document = null; }
+            return FromDocument(document, limit);
+        }
+
+        internal static RcImpactPlan FromDocument(JsonObject document, int limit = FilterLimit)
+        {
             if (document == null || (document["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var fine) && !fine)) throw new NightlyRefusal(SelectionInvalid);
+            if (document.ContainsKey("ownership") && Text(document["ownership"]) != Ownership)
+                throw new NightlyRefusal($"impact-ownership-version: expected {Ownership}, got {document["ownership"]}");
             var reasons = (document["incompleteReasons"] as JsonArray ?? new JsonArray()).Select(Text).Where(r => r.Length > 0).ToList();
             var whole = (document["complete"] is JsonValue complete && complete.TryGetValue<bool>(out var done) && !done)
                 || string.Equals(Text(document["fallback"]), "Full", StringComparison.OrdinalIgnoreCase);
@@ -149,6 +159,7 @@ namespace Antiphon.Nightly
                 .Where(entry => entry.Class.Length > 0).ToArray();
             return new RcImpactPlan
             {
+                DeclaredOwners = document.ContainsKey("ownership"),
                 Restart = document["restart"] is JsonObject restart
                     ? new RcRestartSet { Run = RestartRows(restart["run"]), Skip = RestartRows(restart["skip"]) }
                     : document["restart"] == null ? null : throw new NightlyRefusal(SelectionInvalid),
@@ -209,8 +220,7 @@ namespace Antiphon.Nightly
         /// every chunk. Otherwise a chunk is kept when its id is a prior failure of the suite, or when the suite's test project
         /// (its csproj or directory) is a project of a selected class and the chunk holds that class (its classes compared by
         /// simple type name) or names no class (a chunk the plan cannot map runs with its suite's selection). A suite with no
-        /// project (client, scripts) always runs. A restart selection (suiteId names the suite) keeps what
-        /// RestartChunks keeps.
+        /// project (client, scripts) always runs. A restart also keeps every group without an exact previous case match.
         /// </summary>
         public static object[] SelectChunks(RcImpactPlan plan, string suiteProject, object[] chunks, ICollection<string> priorChunkIds, string suiteId = "",
             object suite = null)
@@ -218,39 +228,24 @@ namespace Antiphon.Nightly
             chunks = chunks ?? Array.Empty<object>();
             if (plan == null) throw new NightlyRefusal(SelectionRequired);
             if (suiteId is "client" or "scripts") return chunks;
-            if (plan.Restart != null) return RestartChunks(plan.Restart, suiteId ?? "", chunks, priorChunkIds, suite);
             if (plan.Whole) return chunks;
             var project = ProjectDirectory(suiteProject);
-            var names = new HashSet<string>(plan.Entries
-                .Where(e => project.Length > 0 && (e.Project.Length == 0 || string.Equals(ProjectDirectory(e.Project), project, StringComparison.OrdinalIgnoreCase)))
-                .Select(e => SimpleName(e.Class)), StringComparer.Ordinal);
-            return chunks.Where(chunk =>
-            {
-                if (priorChunkIds != null && priorChunkIds.Contains(PsValue.Str(PsValue.Prop(chunk, "id")))) return true;
-                if (names.Count == 0) return false;
-                var held = PsValue.Prop(chunk, "classes");
-                var classes = (held == null ? Array.Empty<object>() : PsValue.AsArray(held)).Select(PsValue.Str).Where(c => c.Length > 0).ToArray();
-                return classes.Length == 0 || classes.Any(c => names.Contains(SimpleName(c)));
-            }).ToArray();
-        }
-
-        /// <summary>
-        /// Task 6ea4dc38, a restart selection (qualification-plan-restart): the recut re-plans its chunks, so its ids need not
-        /// match the stopped run's. CARD-2741: of the suite's chunks every one runs except a skipped one: a chunk that is no
-        /// prior failure and no run row's id, whose planned cases (CaseDigest of PlannedCases) are exactly the cases of one of
-        /// the suite's skip rows. A changed, added, removed or re-split case, or a skip row without its cases, runs.
-        /// </summary>
-        private static object[] RestartChunks(RcRestartSet restart, string suiteId, object[] chunks, ICollection<string> priorChunkIds, object suite)
-        {
+            var names = RcImpactSelectedClass.Required(plan, project);
             bool Mine(RcRestartChunk row) => string.Equals(row.Suite, suiteId, StringComparison.OrdinalIgnoreCase);
-            var runIds = new HashSet<string>(restart.Run.Where(Mine).Select(row => row.Chunk), StringComparer.Ordinal);
-            var passed = restart.Skip.Where(Mine).Select(row => row.Cases).Where(cases => cases.Length > 0).ToHashSet(StringComparer.Ordinal);
+            var runIds = plan.Restart?.Run.Where(Mine).Select(row => row.Chunk).ToHashSet(StringComparer.Ordinal);
+            var passed = plan.Restart?.Skip.Where(Mine).Select(row => row.Cases).Where(c => c.Length > 0).ToHashSet(StringComparer.Ordinal);
             return chunks.Where(chunk =>
             {
                 var id = PsValue.Str(PsValue.Prop(chunk, "id"));
-                if ((priorChunkIds != null && priorChunkIds.Contains(id)) || runIds.Contains(id)) return true;
-                var cases = CaseDigest(PlannedCases(chunk, suite));
-                return cases.Length == 0 || !passed.Contains(cases);
+                if (priorChunkIds?.Contains(id) == true || runIds?.Contains(id) == true) return true;
+                if (names.Count > 0)
+                {
+                    var classes = PsValue.AsArray(PsValue.Prop(chunk, "classes") ?? Array.Empty<object>()).Select(PsValue.Str)
+                        .Where(c => c.Length > 0).ToArray();
+                    if (classes.Length == 0 || RcImpactSelectedClass.Holds(names, classes)) return true;
+                }
+                // Only a restart can carry a group. A matching case digest never cancels a current obligation.
+                return passed != null && !passed.Contains(CaseDigest(PlannedCases(chunk, suite)));
             }).ToArray();
         }
 

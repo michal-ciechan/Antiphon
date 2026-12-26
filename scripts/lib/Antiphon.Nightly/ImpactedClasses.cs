@@ -228,6 +228,7 @@ namespace Antiphon.Nightly
         private ImpactedClassesCensus _census;
         private HashSet<string> _censusNames;
         private List<string> _projectDirs;
+        private readonly Dictionary<string, List<string>> _links = new(StringComparer.Ordinal);
         private ImpactedDerivedIndex _index;
         private List<string> _tracked;
         private string _addedText;
@@ -311,6 +312,8 @@ namespace Antiphon.Nightly
             }
 
             _projectDirs = ProjectDirectories();
+            var projects = _options.ReleaseUncapped ? Index().TestProjects : null;
+            if (projects != null) ReadReleaseProjects(projects);
             SetTiming("tableMs", tableClock.Elapsed.TotalMilliseconds);
             var censusClock = Stopwatch.StartNew();
             // One walk: class declarations and downgrade-pattern files. A file is a derive hit when any pattern matches,
@@ -320,7 +323,8 @@ namespace Antiphon.Nightly
                 derive.Add(new Regex(string.Join("|", parsed.DerivePatterns.Select(pattern => "(?:" + pattern + ")")), RegexOptions.CultureInvariant | RegexOptions.Compiled));
             SetTiming("censusCompileMs", 0);
             var walkClock = Stopwatch.StartNew();
-            _census = ImpactedClassesCensus.Scan(_repo, ImpactedClassesCensus.Declaration, derive, _options.MergeSubset || _options.RepositoryInvariants, _options.PinnedInputs);
+            _census = ImpactedClassesCensus.Scan(_repo, ImpactedClassesCensus.Declaration, derive,
+                _options.MergeSubset || _options.RepositoryInvariants, _options.PinnedInputs, releaseLinks: projects == null ? null : _links.Keys);
             SetTiming("censusWalkMs", walkClock.Elapsed.TotalMilliseconds);
             SetTiming("censusReadMs", _census.ReadMilliseconds);
             SetTiming("censusDeclarationsMs", _census.DeclarationMilliseconds);
@@ -510,9 +514,8 @@ namespace Antiphon.Nightly
                     incomplete.Add("owed-classes-unlisted:" + row.Path);
                     continue;
                 }
-                foreach (var className in row.Classes)
+                foreach (var className in IndexedClasses(row.Path, row.Classes))
                 {
-                    if (!_censusNames.Contains(className)) continue;
                     Reason(className, "owed", row.Path, null);
                     // As a derived class: the lanes of the index, a hand method row kept.
                     if (index.LinuxOnly.Contains(className)) { if (!methodsByClass.ContainsKey(className)) whole.Add(className); }
@@ -600,6 +603,7 @@ namespace Antiphon.Nightly
                 .Add("owed", derived.Owed.Select(row => new ImpactedRecord().Add("path", row.Path).Add("count", row.Count)
                     .Add("listed", row.Classes != null).Add("classes", row.Classes ?? Empty)).ToList())
                 .Add("filters", Rows(rows, false)).Add("windowsFilters", Rows(windowsRows, false));
+            if (index.TestProjects != null) payload.Add("ownership", RcImpactSelection.Ownership);
             if (solution != null)
                 payload.Add("solution", new ImpactedRecord().Add("path", SolutionImpact.SolutionPath).Add("whole", solution.Whole).Add("rule", solution.Rule)
                     .Add("added", solution.Added.Select(p => new ImpactedRecord().Add("name", p.Name).Add("path", p.Path.Replace('\\', '/'))).ToList()));
@@ -1043,11 +1047,40 @@ namespace Antiphon.Nightly
             }
         }
 
+        // The remainder catalog is not a list of release projects. Include explicit linked sources
+        // (including tests/Shared), in addition to the directory and Checkpoints wildcard owners.
+        private void ReadReleaseProjects(List<string> projects)
+        {
+            foreach (var file in projects)
+            {
+                var project = RcImpactSelection.ProjectDirectory(file);
+                _projectDirs.Add(project);
+                var xml = _options.PinnedInputs == null ? XDocument.Load(Path.Combine(_repo, file)) : XDocument.Parse(_options.PinnedInputs[file]);
+                foreach (var item in xml.Descendants("Compile"))
+                {
+                    var include = ((string)item.Attribute("Include") ?? "").Replace('\\', '/');
+                    if (!include.StartsWith("../", StringComparison.Ordinal) || !include.EndsWith(".cs", StringComparison.Ordinal)) continue;
+                    var path = Path.GetRelativePath(_repo, Path.Combine(_repo, project, include)).Replace('\\', '/');
+                    if (!_links.TryGetValue(path, out var owners)) _links[path] = owners = new();
+                    owners.Add(project);
+                }
+            }
+        }
+
         // CARD-1843. A class name declared in several projects (ProcessSpawnLimitTests) runs in each of them.
         private List<string> ClassProjects(string className)
         {
+            IEnumerable<string> Owners(string file)
+            {
+                if (_census.TestSources.Contains(file) && _links.TryGetValue(file, out var linked))
+                {
+                    foreach (var owner in linked) yield return owner;
+                    if (file.StartsWith("tests/Shared/", StringComparison.Ordinal)) yield break;
+                }
+                yield return ImpactedProjects.Of(_projectDirs, file);
+            }
             var projects = _census.FilesByClass.TryGetValue(className, out var files)
-                ? Sorted(files.Select(relative => ImpactedProjects.Of(_projectDirs, relative)))
+                ? Sorted(files.SelectMany(Owners))
                 : new List<string>();
             if (projects.Count == 0) projects.Add(ImpactedProjects.Default);
             return projects;
@@ -1225,6 +1258,26 @@ namespace Antiphon.Nightly
             else whole.Add(className);
         }
 
+        // Both kept edges and the capped remainder owe executable names. A stale index cannot
+        // turn an unknown obligation into a complete, empty release selection.
+        private IEnumerable<string> IndexedClasses(string path, IEnumerable<string> names)
+        {
+            foreach (var name in names)
+            {
+                if (_censusNames.Contains(name)) yield return name;
+                else if (_census.Contracts.TryGetValue(name, out var children) && children.Length > 0)
+                {
+                    foreach (var child in children) yield return child;
+                }
+                else if (_options.ReleaseUncapped && !_census.FixtureNames.Contains(name))
+                {
+                    var message = $"derived-impact index refused: {path}: unknown test class '{name}'";
+                    _host.Error.WriteLine(message);
+                    ExitJson(RefusalRecord(message), 1);
+                }
+            }
+        }
+
         // A changed tests file selects the classes it declares; the index adds each path's reverse edges. A capped path
         // keeps its most specific classes and owes the rest; an allowlisted path derives nothing.
         private ImpactedDerived ResolveDerived(List<string> paths)
@@ -1247,9 +1300,8 @@ namespace Antiphon.Nightly
                 if (cappedRow != null && !allow && cappedRow.Owed > 0)
                     result.Owed.Add(new ImpactedOwed(norm, cappedRow.Owed, cappedRow.First.Where(name => !string.IsNullOrWhiteSpace(name)).ToArray(), cappedRow.OwedClasses));
                 if (allow || !index.Edges.TryGetValue(norm, out var edge)) continue;
-                foreach (var className in edge)
+                foreach (var className in IndexedClasses(norm, edge))
                 {
-                    if (!_censusNames.Contains(className)) continue;
                     var methodOnly = toolOnly && ImpactedProjects.PsEq(className, "LandGraphEvaluationTests") && !result.Whole.Contains(className) && !result.Windows.Contains(className);
                     if (methodOnly) result.Methods.Add("LandGraphEvaluationTests/EvaluationBudgetRefusesSlowDotnet");
                     else AddDerivedClass(index, className, result.Whole, result.Windows);

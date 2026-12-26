@@ -130,7 +130,7 @@ namespace Antiphon.Nightly
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
                 .Select(t => PsValue.Str(PsValue.Prop(t, "suite")) + "/" + PsValue.Str(PsValue.Prop(t, "chunk"))), StringComparer.Ordinal);
             var impacted = new HashSet<string>(impact.Entries.Select(e => RcImpactSelection.SimpleName(e.Class)), StringComparer.Ordinal);
-            bool Hit(Row row) => impact.Whole || row.Classes.Length == 0 || row.Classes.Any(c => impacted.Contains(RcImpactSelection.SimpleName(c)));
+            bool Hit(Row row) => impact.Whole || row.Classes.Length == 0 || RcImpactSelectedClass.Holds(impacted, row.Classes);
             var rows = new List<Row>();
             foreach (var chunk in PsValue.AsArray(PsValue.Prop(seed, "chunks")))
             {
@@ -196,11 +196,11 @@ namespace Antiphon.Nightly
             IReadOnlyDictionary<string, string> cases)
         {
             var carry = string.IsNullOrEmpty(incoming) ? new List<Row>() : ReadCarry(incoming, oldSha);
-            var rendered = Render(seed, Classify(seed, impact, carry, oldSha, rawEvidence: true, cases), oldSha, newSha);
+            var rendered = Render(seed, Classify(seed, impact, carry, oldSha, rawEvidence: true, cases), impact, oldSha, newSha);
             return (rendered.Selection, rendered.Carry);
         }
 
-        private static (string Selection, string Carry, List<Row> Run, List<Row> Skip) Render(object seed, List<Row> rows, string oldSha, string newSha)
+        private static (string Selection, string Carry, List<Row> Run, List<Row> Skip) Render(object seed, List<Row> rows, RcImpactPlan impact, string oldSha, string newSha)
         {
             string[] order = { "failed", "unrun", "impacted" };
             var run = order.SelectMany(why => rows.Where(r => r.Why == why)).ToList();
@@ -219,6 +219,13 @@ namespace Antiphon.Nightly
                 ["sourceRunId"] = runId, ["classes"] = new JsonArray(), ["filters"] = new JsonArray(), ["owed"] = new JsonArray(),
                 ["restart"] = new JsonObject { ["run"] = Rows(run, false), ["skip"] = Rows(skip, true) },
             };
+            // Bind current obligations as well as old case identities. A regrouped class must run even if its UIDs match a skip.
+            if (impact.DeclaredOwners)
+            {
+                selection["ownership"] = RcImpactSelection.Ownership;
+                selection["classes"] = new JsonArray(impact.Entries.Select(e => (JsonNode)new JsonObject
+                    { ["class"] = e.Class, ["project"] = e.Project }).ToArray());
+            }
             var carry = new JsonObject { ["format"] = CarryFormat, ["sha"] = newSha, ["sourceRunId"] = runId, ["chunks"] = Rows(skip, true) };
             var indented = new JsonSerializerOptions { WriteIndented = true };
             return (selection.ToJsonString(indented), carry.ToJsonString(indented), run, skip);
@@ -226,7 +233,7 @@ namespace Antiphon.Nightly
 
         private static void Write(TextWriter output, string outDir, object seed, string seedPath, RcImpactPlan impact, List<Row> rows, string oldSha, string newSha)
         {
-            var (selection, carry, run, skip) = Render(seed, rows, oldSha, newSha);
+            var (selection, carry, run, skip) = Render(seed, rows, impact, oldSha, newSha);
             var runId = PsValue.Str(PsValue.Prop(seed, "sourceRunId"));
             var candidate = PsValue.Str(PsValue.Prop(seed, "sourceCandidateId"));
             var selectionPath = Path.Combine(outDir, SelectionFile);

@@ -10,10 +10,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Antiphon.Nightly;
 
 /// <summary>
-/// Who owes a class that the impact selection books to a project whose compiled discovery does not hold it. The selector
-/// reads declarations by line: it takes class names out of fixture text, and books a class of a project its catalog does
-/// not list under tests/Antiphon.Tests. Stored selections are replayed with that same selector, so it cannot change; the
-/// admission asks the C# parser about the pinned sources instead. Whatever it cannot place stays refused.
+/// Class obligations shared by scheduling and admission. Older pins used a lexical census and an incomplete
+/// catalog. Admission must still account for their missing names and carry unpaid groups through a restart.
 /// </summary>
 internal static class RcImpactSelectedClass
 {
@@ -24,6 +22,22 @@ internal static class RcImpactSelectedClass
     internal const string Undiscovered = Refusal + "no suite of the declaring project discovered it";
     internal const string OwnerUndispatched = Refusal + "a group of a suite that discovered it was not dispatched";
     internal const string BookedUndispatched = Refusal + "a group of its booked suite that holds it was not dispatched";
+
+    internal static HashSet<string> Required(RcImpactPlan plan, string project) =>
+        plan.Entries.Where(e => e.Project.Length == 0 || Same(project, RcImpactSelection.ProjectDirectory(e.Project)))
+            .Select(e => RcImpactSelection.SimpleName(e.Class)).ToHashSet(StringComparer.Ordinal);
+
+    internal static bool Holds(HashSet<string> required, IEnumerable<string> classes) =>
+        required.Count > 0 && classes.Any(c => required.Contains(RcImpactSelection.SimpleName(c)));
+
+    // A project with a suite is governed by the profile (including manual suites such as Herdr).
+    // A directly booked project with no suite still needs the same child disposition as an indirect owner.
+    internal static IEnumerable<RcImpactClass> WithoutSuite(ExecutionPolicy policy, RcImpactPlan plan)
+    {
+        var projects = policy.Suites.Values.Select(s => RcImpactSelection.ProjectDirectory(s.Project))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return plan.Entries.Where(e => !projects.Contains(e.Project));
+    }
 
     /// <summary>
     /// The other project directories that really declare the class; none when it exists only in text (a string or a comment).

@@ -281,6 +281,18 @@ namespace Antiphon.Nightly
             var selectedSuites = suites ?? Array.Empty<object>();
             // A suite that does not run (its Prepare added its own row) is skipped, as the lazy Full dispatch skips it.
             var prepared = selectedSuites.Select(PsValue.Str).Select(id => steps.Prepare(id, true)).Where(suite => suite != null).ToArray();
+            if (plan.DeclaredOwners)
+            {
+                var missing = new List<string>();
+                foreach (var suite in prepared)
+                {
+                    var project = RcImpactSelection.ProjectDirectory(SuiteProject(suite));
+                    var discovered = Each(PsValue.Prop(suite, "nodes")).Select(n => RcImpactSelection.SimpleName(PsValue.Str(PsValue.Prop(n, "ClassName"))));
+                    foreach (var name in RcImpactSelectedClass.Required(plan, project).Except(discovered))
+                        missing.Add(project + "/" + name);
+                }
+                if (missing.Count != 0) throw new NightlyRefusal(RcImpactSelectedClass.Undiscovered + ": " + string.Join(", ", missing));
+            }
             var schedule = ImpactSchedule(prepared, plan, priorityMembers, unresolved, historyDigest, history, fallbackReason,
                 state.InvocationId, state.Attempt, state.Sha, state.UtcNow, state.Warn, out var origin);
             state.DispatchSchedule = schedule;
