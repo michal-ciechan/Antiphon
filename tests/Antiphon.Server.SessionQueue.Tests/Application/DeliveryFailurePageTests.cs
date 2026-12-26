@@ -540,8 +540,7 @@ public class DeliveryFailurePageTests
     public async Task C2758_Reporting_screen_warning_follows_the_expectation_outcome()
     {
         await using var f = await ExpectationDeliveryFixture.CreateAsync(observable: false);
-        f.Harness.Adapter.SwallowSubmits = 99;
-        f.Harness.Adapter.SubmitAck = "\nclaude submit redraw";
+        f.Harness.Adapter.OnSubmitted = _ => Task.CompletedTask;
         var nudge = await f.NudgeAsync();
         int? atOutcome = null;
         var result = await f.Sender.SendAsync(f.SessionId, await f.GenerationAsync(), f.Harness.AgentId, nudge.Body,
