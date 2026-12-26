@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -53,7 +54,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         var brief = await db.SessionQueuedMessages.SingleAsync(m => m.ExecutionTaskId == seed.TaskId);
         brief.DeliveryAttempts.ShouldBe(1);
         (await db.TranscriptEntries.SingleAsync(e => e.AgentSessionId == seed.SessionId
-            && e.Kind == TranscriptKinds.UserPrompt)).Text.ShouldContain(seed.Goal);
+            && e.Kind == TranscriptKinds.UserPrompt)).Text!.ShouldContain(seed.Goal);
     }
 
     private sealed class BriefReadTimeouts(int count) : DbCommandInterceptor
@@ -136,7 +137,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         wire.Stops[1].Id.ShouldBe(wire.Launches[0].SessionId);
         var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == seed.TaskId);
         task.Status.ShouldBe(AgentTaskStatus.Failed);
-        task.FailureReason.ShouldContain("brief not delivered");
+        task.FailureReason!.ShouldContain("brief not delivered");
         task.BootWedgeRelaunchCount.ShouldBe(1);
     }
 
