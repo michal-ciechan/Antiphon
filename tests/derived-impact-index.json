@@ -28551,6 +28551,7 @@
       "classes": [
         "IncrementalSelectionSoundnessInvariantTests",
         "RcInputOwnersMapTests",
+        "RepositoryAnalyzerWiringGuardTests",
         "SourceRevisionStampContractTests"
       ]
     },
@@ -28567,7 +28568,9 @@
     {
       "path": "Antiphon.AppHost/Supervisor/DaemonProcessService.cs",
       "classes": [
-        "HostedPumpCancellationGuardTests"
+        "HostedPumpCancellationAnalyzerTests",
+        "HostedPumpCancellationGuardTests",
+        "RepositoryAnalyzerTableGuardTests"
       ]
     },
     {
@@ -29908,8 +29911,7 @@
       "path": "scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj",
       "classes": [
         "CliLauncherTests",
-        "LiveLaneProjectIsolationTests",
-        "RepositoryAnalyzerWiringGuardTests"
+        "LiveLaneProjectIsolationTests"
       ]
     },
     {
@@ -30024,6 +30026,7 @@
       "path": "scripts/lib/Antiphon.Nightly/DevPostgresCheck.cs",
       "classes": [
         "PostgresConnectionPolicyAnalyzerTests",
+        "PostgresConnectionPolicyGuardTests",
         "RepositoryAnalyzerTableGuardTests"
       ]
     },
@@ -30801,6 +30804,7 @@
       "path": "server/Api/Endpoints/DiagnosticsEndpoints.cs",
       "classes": [
         "PostgresConnectionPolicyAnalyzerTests",
+        "PostgresConnectionPolicyGuardTests",
         "RepositoryAnalyzerTableGuardTests"
       ]
     },
@@ -37983,7 +37987,9 @@
     {
       "path": "server/Application/Review/ReviewTaskTranscriptService.cs",
       "classes": [
-        "HostedPumpCancellationGuardTests"
+        "HostedPumpCancellationAnalyzerTests",
+        "HostedPumpCancellationGuardTests",
+        "RepositoryAnalyzerTableGuardTests"
       ]
     },
     {
@@ -38079,7 +38085,9 @@
     {
       "path": "server/Application/Review/ReviewTraceOtlpExport.cs",
       "classes": [
+        "HostedPumpCancellationAnalyzerTests",
         "HostedPumpCancellationGuardTests",
+        "RepositoryAnalyzerTableGuardTests",
         "ReviewTraceOtlpExporterTests"
       ]
     },
@@ -38176,7 +38184,6 @@
     {
       "path": "server/Application/Review/ReviewTriggerLedger.cs",
       "classes": [
-        "HostedPumpCancellationGuardTests",
         "PromptSpanOutcomeTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests"
@@ -38352,7 +38359,9 @@
     {
       "path": "server/Application/Review/ReviewWorkflowExecutor.cs",
       "classes": [
+        "HostedPumpCancellationAnalyzerTests",
         "HostedPumpCancellationGuardTests",
+        "RepositoryAnalyzerTableGuardTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewDelegationRunnerApiTests",
@@ -40782,7 +40791,6 @@
         "ChannelPromptCorrelationTests",
         "DataRetentionServiceTests",
         "HerdrAlwaysOnChannelParityTests",
-        "HostedPumpCancellationGuardTests",
         "ReviewOnlyModeTests",
         "ReviewOnlyStartupCompositionTests"
       ]
@@ -46977,6 +46985,7 @@
         "CodexBoundaryAnalyzerTests",
         "HerdrBoundaryAnalyzerTests",
         "PostgresConnectionPolicyAnalyzerTests",
+        "PostgresConnectionPolicyGuardTests",
         "RepositoryAnalyzerTableGuardTests",
         "TrustedProxyCurrentUserTests"
       ]
@@ -49398,6 +49407,7 @@
         "HangfireStorageSelectionTests",
         "MasterCiAttentionTests",
         "PostgresConnectionPolicyAnalyzerTests",
+        "PostgresConnectionPolicyGuardTests",
         "RepositoryAnalyzerTableGuardTests",
         "RepositoryGitMaintenanceTests",
         "RunnerSlotRulesTests",
@@ -50489,6 +50499,7 @@
       "path": "server/Infrastructure/Data/ApplicationPostgresConnection.cs",
       "classes": [
         "PostgresConnectionPolicyAnalyzerTests",
+        "PostgresConnectionPolicyGuardTests",
         "PostgresJitPolicyTests",
         "RepositoryAnalyzerTableGuardTests",
         "TestDbFixtureLifecycleTests"
@@ -54694,7 +54705,9 @@
     {
       "path": "server/Infrastructure/Supervision/AgentSupervisorHostedService.cs",
       "classes": [
+        "HostedPumpCancellationAnalyzerTests",
         "HostedPumpCancellationGuardTests",
+        "RepositoryAnalyzerTableGuardTests",
         "SettingOverridesApiTests"
       ]
     },
@@ -54711,7 +54724,9 @@
     {
       "path": "server/Infrastructure/Supervision/AwayDigestHostedService.cs",
       "classes": [
-        "HostedPumpCancellationGuardTests"
+        "HostedPumpCancellationAnalyzerTests",
+        "HostedPumpCancellationGuardTests",
+        "RepositoryAnalyzerTableGuardTests"
       ]
     },
     {
@@ -54747,7 +54762,9 @@
       "path": "server/Infrastructure/Supervision/SessionHealthHostedService.cs",
       "classes": [
         "AgentTaskAssignmentEndpointTests",
+        "HostedPumpCancellationAnalyzerTests",
         "HostedPumpCancellationGuardTests",
+        "RepositoryAnalyzerTableGuardTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests"
       ]
@@ -55455,6 +55472,7 @@
     {
       "path": "src/Antiphon.Analyzers/Antiphon.Analyzers.csproj",
       "classes": [
+        "HostedPumpCancellationGuardTests",
         "PostgresConnectionPolicyGuardTests",
         "RepositoryAnalyzerWiringGuardTests"
       ]
@@ -55493,6 +55511,14 @@
       ]
     },
     {
+      "path": "src/Antiphon.Analyzers/HostedPumpCancellationAnalyzer.cs",
+      "classes": [
+        "HostedPumpCancellationAnalyzerTests",
+        "HostedPumpCancellationGuardTests",
+        "RepositoryAnalyzerTableGuardTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.Analyzers/LayerMap.cs",
       "classes": [
         "C1729LayeringGuardTests",
@@ -55511,6 +55537,7 @@
       "path": "src/Antiphon.Analyzers/PostgresConnectionPolicyAnalyzer.cs",
       "classes": [
         "PostgresConnectionPolicyAnalyzerTests",
+        "PostgresConnectionPolicyGuardTests",
         "RepositoryAnalyzerTableGuardTests"
       ]
     },
@@ -56521,8 +56548,7 @@
     {
       "path": "src/Antiphon.Messaging.Gateway/GatewayIngressService.cs",
       "classes": [
-        "GatewayTests",
-        "HostedPumpCancellationGuardTests"
+        "GatewayTests"
       ]
     },
     {
@@ -56707,7 +56733,7 @@
       "path": "src/Antiphon.Messaging.Telegram/TelegramChannelAdapter.cs",
       "classes": [
         "AskActionsAdapterTests",
-        "HostedPumpCancellationGuardTests",
+        "HostedPumpCancellationAnalyzerTests",
         "TelegramChannelAdapterTests",
         "TelegramResilienceTests"
       ]
@@ -57763,6 +57789,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Codex/Antiphon.SessionRunner.Codex.csproj",
+      "classes": [
+        "RepositoryAnalyzerWiringGuardTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Codex/CodexAuthProbe.cs",
       "classes": [
         "CodexAuthProbeTests",
@@ -58570,6 +58602,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Herdr/Antiphon.SessionRunner.Herdr.csproj",
+      "classes": [
+        "RepositoryAnalyzerWiringGuardTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrApiModels.cs",
       "classes": [
         "HerdrClientTests",
@@ -58923,13 +58961,16 @@
       "classes": [
         "CodexRunnerBoundaryGuardTests",
         "DaemonBuildCheckTests",
-        "HerdrRunnerBoundaryGuardTests"
+        "HerdrRunnerBoundaryGuardTests",
+        "RepositoryAnalyzerWiringGuardTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner/AuditCleanupService.cs",
       "classes": [
-        "HostedPumpCancellationGuardTests"
+        "HostedPumpCancellationAnalyzerTests",
+        "HostedPumpCancellationGuardTests",
+        "RepositoryAnalyzerTableGuardTests"
       ]
     },
     {
