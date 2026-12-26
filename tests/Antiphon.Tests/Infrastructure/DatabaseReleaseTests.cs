@@ -18,7 +18,7 @@ public sealed class DatabaseReleaseTests
     [Arguments(null)]
     public void Older_release_names_the_exact_step_to_run_first(string? stored)
     {
-        var error = Should.Throw<InvalidOperationException>(() => NextMajor.EnsureCompatible(stored));
+        var error = Should.Throw<InvalidOperationException>(() => NextMajor.EnsureCompatible(() => stored));
         error.Message.ShouldContain("Start " + Minimum + " first");
         error.Message.ShouldContain(stored ?? "major 0");
     }
@@ -30,7 +30,7 @@ public sealed class DatabaseReleaseTests
     [Arguments("v2.20260101.0")]
     [Arguments("v3.20270312.0")]
     public void Minimum_or_newer_including_rollback_is_admitted(string stored) =>
-        Should.NotThrow(() => NextMajor.EnsureCompatible(stored));
+        Should.NotThrow(() => NextMajor.EnsureCompatible(() => stored));
 
     [Test]
     [Arguments("v1.20261225.0+0123456789abcdef0123456789abcdef01234567", "v1.20261225.0")]
@@ -40,7 +40,7 @@ public sealed class DatabaseReleaseTests
         var current = DatabaseRelease.FromBuild(informational);
         current.Running.ShouldBe(expected);
         current.Minimum.ShouldBeNull();
-        Should.NotThrow(() => current.EnsureCompatible(null));
+        Should.NotThrow(() => current.EnsureCompatible(() => throw new InvalidOperationException("no minimum needs no stamp read")));
     }
 
     [Test]
@@ -55,5 +55,6 @@ public sealed class DatabaseReleaseTests
         var release = DatabaseRelease.FromBuild(informational);
         release.Running.ShouldBeNull();
         release.Minimum.ShouldBeNull();
+        Should.NotThrow(() => release.EnsureCompatible(() => throw new InvalidOperationException("checkout queried stamp")));
     }
 }

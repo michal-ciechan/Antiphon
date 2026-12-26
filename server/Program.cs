@@ -84,6 +84,7 @@ try
     builder.Services.AddSingleton(_ =>
         new Antiphon.Server.Infrastructure.Logging.HostLoggerLifetime((IDisposable)ownedLogger!));
     builder.Services.AddSingleton(liveTiming);
+    builder.Services.AddSingleton(DatabaseRelease.FromBuild(AntiphonVersion.Informational));
     builder.Services.AddTransient<LiveTimingHttpHandler>();
     builder.Services.ConfigureHttpClientDefaults(http => http.AddHttpMessageHandler<LiveTimingHttpHandler>());
 
@@ -212,6 +213,7 @@ try
         context => !context.Request.Path.StartsWithSegments("/hubs"),
         branch => branch.UseResponseCompression());
 
+    var databaseRelease = app.Services.GetRequiredService<DatabaseRelease>();
     using var setupTiming = liveTiming.BeginStartup(StartupOperation.Setup);
     var startupPostgresSettings = app.Services.GetRequiredService<IOptions<PostgresConnectionSettings>>().Value;
     // CARD-1743: the lease outlives this scope and is released when the process stops.
@@ -269,7 +271,7 @@ try
             app.Logger, connection => ApplicationPostgresConnection.ConfigureJit(connection, startupJit));
         using (var migrateTiming = liveTiming.BeginStartup(StartupOperation.Migrate))
         {
-            LegacyMigrationChain.EnsureBaselineRecorded(dbContext, app.Logger);
+            LegacyMigrationChain.EnsureBaselineRecorded(dbContext, app.Logger, databaseRelease);
             dbContext.Database.Migrate();
             migrateTiming.Complete();
         }
@@ -395,6 +397,9 @@ try
         {
             Log.Warning(ex, "Operator token file could not be created; force-release will retry on first use");
         }
+
+        // The next major may rely on the one-time conversions above having finished.
+        databaseRelease.TryRecord(dbContext, app.Logger);
     }
 
     if (hangfireWorkerLease is { } heldLease)

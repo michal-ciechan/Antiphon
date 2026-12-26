@@ -19,6 +19,8 @@
     <Compile Include="..\..\server\Infrastructure\Data\**\*.cs" />
     <Compile Include="..\..\server\Infrastructure\Resilience\DatabaseResilienceExecutor.cs" />
     <Compile Include="..\..\server\Infrastructure\Resilience\NpgsqlTransientFailureClassifier.cs" />
+    <Compile Include="../../scripts/lib/Antiphon.Nightly/ReleaseGateTag.cs" Link="ReleaseGateTag.cs" />
+    <EmbeddedResource Include="../../version.json" LogicalName="Antiphon.Server.version.json" />
     <EmbeddedResource Include="..\..\server\Migrations\legacy-chain.txt" LogicalName="Antiphon.Server.LegacyMigrationChain.txt" />
     <EmbeddedResource Include="..\..\server\Infrastructure\Data\PgStatStatementsSnapshot.sql" LogicalName="Antiphon.Server.PgStatStatementsSnapshot.sql" />
   </ItemGroup>
