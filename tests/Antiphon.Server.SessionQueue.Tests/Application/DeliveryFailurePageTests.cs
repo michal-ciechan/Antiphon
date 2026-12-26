@@ -418,7 +418,7 @@ public class DeliveryFailurePageTests
         await Task.WhenAll(first.FlushStrandedQueuesAsync(default), second.FlushStrandedQueuesAsync(default));
         (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(1);
         h.Adapter.Inputs.ShouldBeEmpty();
-        (await TitlesAsync(h)).ShouldBeEmpty("a retry is owed");
+        (await TitlesAsync(h)).Count.ShouldBe(2, "each channel row on a non-always-on session has its own page");
     }
 
     [Test]
@@ -484,6 +484,29 @@ public class DeliveryFailurePageTests
         await h.Queue.FlushStrandedQueuesAsync(default);
         (await IncidentCountAsync(h, kind)).ShouldBe(1);
         h.Adapter.SubmittedBodies.Count.ShouldBe(truncated ? 1 : 0);
+    }
+
+    [Test]
+    public async Task C2758_Boot_wedge_commits_cancellation_and_relaunches_despite_incident_outage()
+    {
+        var fault = new IncidentFault();
+        await using var h = await SessionMessageQueueBootWedgeTests.CreateBootWedgeHarnessAsync(
+            options => options.AddInterceptors(fault));
+        await using var db = h.CreateObserverContext();
+        await db.AgentSessions.Where(s => s.Id == h.SessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentKind, AgentKind.Codex));
+        var taskId = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h);
+        var id = await SeedAsync(h, attempts: 1);
+        await h.Queue.HandleDeliveryFailureAsync(h.SessionId, [id], DeliveryVerdict.NoSubmitOutput, default);
+
+        fault.Hits.ShouldBeGreaterThan(0);
+        (await RowAsync(h, id)).Status.ShouldBe(QueuedMessageStatus.Canceled);
+        h.Adapter.Killed.ShouldBeTrue();
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId)).BootWedgeRelaunchCount.ShouldBe(1);
+        fault.Refuse = false;
+        await h.Queue.FlushStrandedQueuesAsync(default);
+        (await IncidentCountAsync(h, AgentIncidentKind.BootWedged)).ShouldBe(1);
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId)).BootWedgeRelaunchCount.ShouldBe(1);
     }
 
     private sealed class IncidentFault : SaveChangesInterceptor

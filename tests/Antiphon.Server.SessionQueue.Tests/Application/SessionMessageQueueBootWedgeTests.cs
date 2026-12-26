@@ -323,10 +323,11 @@ public class SessionMessageQueueBootWedgeTests
         h.Adapter.Killed.ShouldBeTrue();
     }
 
-    internal static Task<BridgeQueueHarness> CreateBootWedgeHarnessAsync() =>
+    internal static Task<BridgeQueueHarness> CreateBootWedgeHarnessAsync(Action<DbContextOptionsBuilder>? configure = null) =>
         ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = false,
+            ConfigureDbContext = configure,
             ConfigureServices = RegisterDispatcher,
         });
 
