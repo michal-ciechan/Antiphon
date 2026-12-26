@@ -120,6 +120,117 @@ public sealed class C0824DesktopLegacyReleaseSwitchTests
     }
 
     [Test]
+    [Arguments("timeout")]
+    [Arguments("io")]
+    public async Task Lease_error_after_move_yields_without_spending_a_refusal(string fault)
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var a = await w.AddTaskAsync();
+        var origin = await w.OriginRefsAsync();
+        var aside = WorktreeSetAside.SetAsidePath(a.Path);
+        w.Fixture.Git.BeforeCommand = (_, args) =>
+        {
+            if (args.Contains("--git-common-dir") && Directory.Exists(aside))
+            {
+                w.Fixture.Git.BeforeCommand = null;
+                if (fault == "timeout") throw new TimeoutException("lease after move");
+                throw new IOException("lease after move");
+            }
+            return Task.FromResult<LandingGitResult?>(null);
+        };
+
+        var tick = await w.TickAsync();
+        w.Fixture.Git.BeforeCommand.ShouldBeNull("reached lease acquisition after the move");
+        var row = await w.RowAsync(tick.RunId, a);
+        row.ReasonCode.ShouldBe("repository_lease_required");
+        row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Deferred));
+        (await w.RetryCursorAsync(a)).ShouldBeNull();
+        (await w.RegisteredAsync(a.Path)).ShouldBeTrue();
+        WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldNotBeNull();
+
+        await w.TickAsync();
+        await w.AssertRetiredAsync(a, origin);
+        Directory.Exists(aside).ShouldBeFalse();
+        WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldBeNull();
+    }
+
+    [Test]
+    [Arguments("clean")]
+    [Arguments("new-file")]
+    [Arguments("other-command")]
+    [Arguments("other-generation")]
+    public async Task Restart_after_move_resumes_only_the_owned_tree(string state)
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var a = await w.AddTaskAsync();
+        var origin = await w.OriginRefsAsync();
+        var aside = WorktreeSetAside.SetAsidePath(a.Path);
+        using var shutdown = new CancellationTokenSource();
+        w.Fixture.Git.BeforeCommandAsync = (_, args, token) =>
+        {
+            if (args.Contains("--git-common-dir") && Directory.Exists(aside))
+            {
+                shutdown.Cancel();
+                token.ThrowIfCancellationRequested();
+            }
+            return Task.CompletedTask;
+        };
+        await using (var scope = w.Host.Services.CreateAsyncScope())
+        {
+            var policy = scope.ServiceProvider.GetRequiredService<DesktopLegacyReleasePolicyService>();
+            await Should.ThrowAsync<OperationCanceledException>(() => policy.RunTickAsync(shutdown.Token));
+        }
+        w.Fixture.Git.BeforeCommandAsync = null;
+        var receipt = WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldNotBeNull();
+        Directory.Exists(a.Path).ShouldBeFalse();
+        (await w.RegisteredAsync(a.Path)).ShouldBeTrue();
+        var attempt = (await w.AttemptsAsync(a)).Single();
+        attempt.FinishedAt.ShouldBeNull();
+        attempt.CommandIntentId.ShouldNotBeNull();
+        if (state == "new-file")
+            File.WriteAllText(Path.Combine(aside, "later.txt"), "unpublished");
+        if (state is "other-command" or "other-generation")
+        {
+            // Leave the receipt and all paths intact but give the journal a different owner.
+            await using var db = w.Db();
+            var release = await db.TaskWorktreeRetirements.SingleAsync(r => r.Id == attempt.RetirementId);
+            var current = await db.TaskWorktreeRetirementAttempts.SingleAsync(t => t.Id == attempt.Id);
+            if (state == "other-command")
+                release.CommandIntentId = current.CommandIntentId = Guid.NewGuid();
+            else
+                release.ReleasedTaskRevision = current.ReleasedTaskRevision = Guid.NewGuid();
+            await db.SaveChangesAsync();
+        }
+
+        w.Clock.Advance(TimeSpan.FromMinutes(w.Settings.Value.MaxTickMinutes + 1));
+        var next = await w.TickAsync();
+        var row = await w.RowAsync(next.RunId, a);
+        if (state == "clean")
+        {
+            row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Removed), row.ReasonCode);
+            await w.AssertRetiredAsync(a, origin);
+            Directory.Exists(aside).ShouldBeFalse();
+            WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldBeNull();
+            return;
+        }
+        if (state == "new-file")
+        {
+            row.ReasonCode.ShouldBe("source_dirty");
+            File.ReadAllText(Path.Combine(a.Path, "later.txt")).ShouldBe("unpublished");
+        }
+        else
+        {
+            row.ReasonCode.ShouldBe("cleanup_command_slot_spent");
+            WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldBe(receipt);
+            File.ReadAllText(Path.Combine(aside, a.Id8 + ".txt")).ShouldBe(a.Id8 + ".txt\n");
+            (await w.AttemptsAsync(a)).ShouldHaveSingleItem();
+        }
+        (await w.RegisteredAsync(a.Path)).ShouldBeTrue();
+        (await w.BranchExistsAsync(a)).ShouldBeTrue();
+        (await w.OriginRefsAsync()).ShouldBe(origin);
+    }
+
+    [Test]
     public async Task Contended_retirement_yields_before_moving_and_retries_on_the_next_tick()
     {
         await using var w = await DesktopLegacyWorld.CreateAsync();
