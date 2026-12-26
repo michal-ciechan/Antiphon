@@ -102,7 +102,7 @@ internal static class WorktreeNoFollowDelete
                 () =>
                 {
                     Probe.Value?.Hashed(path);
-                    CountHash();
+                    CountHash(path);
                     return WindowsRegularFileHash(path, denyWrite: true);
                 });
         if (isDirectory)
@@ -210,11 +210,24 @@ internal static class WorktreeNoFollowDelete
         public int MarkerListings;
         /// <summary>One file read to its end for a digest.</summary>
         public int FileHashes;
+        /// <summary>Each path counted above, before it is read (on Linux a file about to be unlinked gives its name only).
+        /// A test changes the tree here, as another process could.</summary>
+        public Action<string> Reading { get; init; } = _ => { };
     }
 
-    internal static void CountPathRead() { if (Tally.Value is { } tally) Interlocked.Increment(ref tally.PathReads); }
+    internal static void CountPathRead(string path)
+    {
+        if (Tally.Value is not { } tally) return;
+        Interlocked.Increment(ref tally.PathReads);
+        tally.Reading(path);
+    }
 
-    private static void CountHash() { if (Tally.Value is { } tally) Interlocked.Increment(ref tally.FileHashes); }
+    private static void CountHash(string path)
+    {
+        if (Tally.Value is not { } tally) return;
+        Interlocked.Increment(ref tally.FileHashes);
+        tally.Reading(path);
+    }
 
     // CARD-1717 D-5: a path walk can lstat a directory and then enumerate the symlink that replaced it.
     // Linux holds a directory descriptor from a no-follow walk and unlinks names relative to that
@@ -241,7 +254,7 @@ internal static class WorktreeNoFollowDelete
     /// <summary>No-follow kind, length and UTC write ticks. Null when the entry is already absent.</summary>
     internal static EntryStamp? TryStamp(string path)
     {
-        CountPathRead();
+        CountPathRead(path);
         if (OperatingSystem.IsLinux())
         {
             if (Statx(AtFdCwd, path, AtSymlinkNoFollow, StatxBasicStats, out var stat) != 0)
@@ -334,7 +347,7 @@ internal static class WorktreeNoFollowDelete
     /// <summary>Read entry attributes without throwing for a missing file or parent directory.</summary>
     internal static FileAttributes? ReadPathAttributes(string path)
     {
-        CountPathRead();
+        CountPathRead(path);
         var info = new FileInfo(path);
         var attributes = info.Attributes;
         if (attributes != (FileAttributes)(-1)) return attributes;
@@ -372,7 +385,7 @@ internal static class WorktreeNoFollowDelete
     /// </summary>
     internal static string? RegularFileHash(string path)
     {
-        CountHash();
+        CountHash(path);
         if (OperatingSystem.IsLinux()) return LinuxRegularFileHash(path);
         if (OperatingSystem.IsWindows()) return WindowsRegularFileHash(path);
         if (!File.Exists(path)) return null;
@@ -399,7 +412,7 @@ internal static class WorktreeNoFollowDelete
     /// </summary>
     internal static string? GitBlobSha1(string path)
     {
-        CountHash();
+        CountHash(path);
         if (OperatingSystem.IsLinux()) return LinuxGitBlob(path);
         if (OperatingSystem.IsWindows()) return WindowsGitBlob(path);
         if (!File.Exists(path)) return null;
@@ -413,7 +426,7 @@ internal static class WorktreeNoFollowDelete
     /// </summary>
     internal static ReceiptDigest? ReadReceipt(string path)
     {
-        CountHash();
+        CountHash(path);
         if (OperatingSystem.IsLinux()) return LinuxReadReceipt(path);
         if (OperatingSystem.IsWindows()) return WindowsReadReceipt(path);
         if (!File.Exists(path)) return null;
@@ -555,7 +568,7 @@ internal static class WorktreeNoFollowDelete
     private static string? HashAt(SafeFileHandle parent, string name, in LinuxStatx listed, out LinuxStatx? after)
     {
         after = null;
-        CountHash();
+        CountHash(name);
         var raw = openat(Fd(parent), name, ORdOnly | ONoFollow | OCloExec);
         if (raw < 0)
         {
