@@ -18,6 +18,14 @@ internal static class RepositoryPath
         return at >= 0 ? normal.Substring(at + 1) : normal;
     }
 
+    /// <summary>The path from its last tests/ segment (tests/Antiphon.Tests/...), or null for a file outside tests/.</summary>
+    public static string? UnderTests(string file)
+    {
+        var normal = Normalize(file ?? "");
+        var at = normal.LastIndexOf("/tests/", StringComparison.Ordinal);
+        return at >= 0 ? normal.Substring(at + 1) : normal.StartsWith("tests/", StringComparison.Ordinal) ? normal : null;
+    }
+
     private static string Normalize(string file)
     {
         var parts = new List<string>();

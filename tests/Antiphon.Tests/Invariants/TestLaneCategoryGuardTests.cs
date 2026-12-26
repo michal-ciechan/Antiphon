@@ -12,8 +12,8 @@ namespace Antiphon.Tests.Invariants;
 
 /// <summary>
 /// CARD-0110 S7': every test class is tagged Unit xor Integration so the category-filter fast lane cannot silently rot.
-/// The compiler checks it (ANT1004, src/Antiphon.Analyzers/TestLaneCategoryAnalyzer.cs) in every project listed here, so a
-/// class with neither or both fails the build by name. This class proves each lane project runs the rule, and tests the
+/// The compiler checks it (ANT1004, src/Antiphon.Analyzers/TestLaneCategoryAnalyzer.cs) in every lane project
+/// (TestLaneCategoryAnalyzer.LaneAssemblies), so a class with neither or both fails the build by name. This class proves each lane project runs the rule, and tests the
 /// rule on small compilations. The class and its first two method names stay: the merge qualification preflight
 /// (scripts/lib/Antiphon.Nightly/QualificationInvariantPreflight.cs) selects those two methods.
 /// </summary>
@@ -21,68 +21,20 @@ namespace Antiphon.Tests.Invariants;
 [Category("Unit")]
 public sealed class TestLaneCategoryGuardTests
 {
-    /// <summary>The test projects whose classes must sit in exactly one lane. A new test project joins the list.</summary>
-    internal static readonly string[] LaneProjects =
-    [
-        "Antiphon.Tests",
-        "Antiphon.Tests.Scripts",
-        "Antiphon.Tests.Invariants",
-        "Antiphon.Tests.AssemblyCensus",
-        "Antiphon.Tests.Tui",
-        "Antiphon.Server.Git.Tests",
-        "Antiphon.Server.Review.Tests",
-        "Antiphon.HostCleanup.Tests",
-        "Antiphon.Server.Byoa.Tests",
-        "Antiphon.Server.TeamHome.Tests",
-        "Antiphon.Server.ApiSettings.Tests",
-        "Antiphon.Server.ApiKeys.Tests",
-        "Antiphon.Server.AgentTui.Tests",
-        "Antiphon.Server.Hosting.Tests",
-        "Antiphon.Server.PhoneHome.Tests",
-        "Antiphon.Server.SessionQueue.Tests",
-        "Antiphon.Server.ReviewWeb.Tests",
-        "Antiphon.Server.Routing.Tests",
-        "Antiphon.Server.Channels.Tests",
-        "Antiphon.Server.Distillation.Tests",
-        "Antiphon.Server.Quotas.Tests",
-        "Antiphon.Server.Boot.Tests",
-        "Antiphon.Server.WorktreeCleanup.Tests",
-        "Antiphon.Server.HeldEvents.Tests",
-        "Antiphon.Server.WorkspacePaths.Tests",
-        "Antiphon.Server.ReceiptScan.Tests",
-        "Antiphon.Server.TaskProgress.Tests",
-        "Antiphon.Server.Specialists.Tests",
-        "Antiphon.Server.Settings.Tests",
-        "Antiphon.Server.Orchestrator.Tests",
-        "Antiphon.Server.TrackerSync.Tests",
-        "Antiphon.Server.CapacityRecovery.Tests",
-        "Antiphon.Server.DataRetention.Tests",
-        "Antiphon.Server.OutboundDelivery.Tests",
-        "Antiphon.Server.ContextCompaction.Tests",
-        "Antiphon.Server.Cards.Tests",
-        "Antiphon.Server.Notifications.Tests",
-        "Antiphon.Server.AgentInstructions.Tests",
-        "Antiphon.Server.Workflows.Tests",
-        "Antiphon.Server.LandDelivery.Tests",
-        "Antiphon.Server.LandProtocol.Tests",
-        "Antiphon.Server.LandCleanup.Tests",
-        "Antiphon.Server.Projects.Tests",
-        "Antiphon.Server.RemoteControl.Tests",
-        "Antiphon.Server.Herdr.Tests",
-        "Antiphon.Server.Attention.Tests",
-        "Antiphon.Server.RunnerCapacity.Tests",
-    ];
 
     [Test]
     public void every_test_class_is_tagged_unit_xor_integration()
     {
         var repo = DockerStackDocuments.RepoRoot;
         var unwired = new List<string>();
-        foreach (var project in LaneProjects)
+        foreach (var project in TestLaneCategoryAnalyzer.LaneAssemblies.Order(StringComparer.Ordinal))
         {
             var path = Path.Combine(repo, "tests", project, project + ".csproj");
             File.Exists(path).ShouldBeTrue(path);
             var document = XDocument.Load(path);
+            // The rule holds in a compilation by its assembly name: the project's own, never renamed.
+            if (document.Descendants("AssemblyName").Any(name => name.Value != project))
+                unwired.Add(project + ": its AssemblyName differs from the project name TestLaneCategoryAnalyzer.LaneAssemblies lists");
             var analyzers = document.Descendants("ProjectReference")
                 .Where(reference => ((string?)reference.Attribute("Include"))?.Replace('\\', '/')
                     .EndsWith("/src/Antiphon.Analyzers/Antiphon.Analyzers.csproj", StringComparison.Ordinal) == true)
@@ -109,11 +61,11 @@ public sealed class TestLaneCategoryGuardTests
     });
 
     /// <summary>The messages ANT1004 reports for the source, in source order.</summary>
-    private static async Task<string[]> Reported(string source, bool withTUnit = true)
+    private static async Task<string[]> Reported(string source, bool withTUnit = true, string assembly = "Antiphon.Tests")
     {
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), @"C:\repo\tests\Lane\Cases.cs");
         var references = withTUnit ? References.Value : References.Value.Where(reference => !reference.Display!.Contains("TUnit", StringComparison.Ordinal));
-        var compilation = CSharpCompilation.Create("Antiphon.Lane.Tests", [tree], references,
+        var compilation = CSharpCompilation.Create(assembly, [tree], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         if (withTUnit)
             compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
@@ -223,5 +175,19 @@ public sealed class TestLaneCategoryGuardTests
     public async Task A_project_without_TUnit_reports_nothing()
     {
         (await Reported("public class Tests { public void Case() { } }", withTUnit: false)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task A_project_outside_the_lanes_is_not_checked()
+    {
+        // Every test project runs the analyzers (for TestFixtureCleanupAnalyzer and others); the lane rule holds in the lanes.
+        (await Reported("""
+            using TUnit.Core;
+
+            public sealed class UntaggedTests
+            {
+                [Test] public void Case() { }
+            }
+            """, assembly: "Antiphon.E2E")).ShouldBeEmpty();
     }
 }

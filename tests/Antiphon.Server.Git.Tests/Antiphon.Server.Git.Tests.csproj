@@ -47,7 +47,7 @@
     <Compile Include="..\Antiphon.Tests\TestHelpers\ProcessSpawnLimit.cs" Link="TestHelpers\ProcessSpawnLimit.cs" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Repository rules the compiler checks (src/Antiphon.Analyzers): here, each test class in exactly one lane (TestLaneCategoryAnalyzer). -->
+    <!-- Repository rules the compiler checks in every test project (src/Antiphon.Analyzers): Git fixture cleanup, the build-slot clock and, in the lane projects, one lane per test class. -->
     <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

@@ -7,4 +7,8 @@
     <RootNamespace>Antiphon.Card0490.NativeHarness</RootNamespace>
     <AssemblyName>Antiphon.Card0490.NativeHarness</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks in every test project (src/Antiphon.Analyzers): Git fixture cleanup, the build-slot clock and, in the lane projects, one lane per test class. -->
+    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

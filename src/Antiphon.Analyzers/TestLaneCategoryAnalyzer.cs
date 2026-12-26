@@ -10,11 +10,62 @@ namespace Antiphon.Analyzers;
 /// rot. A class with tests (its own methods carry TUnit's [Test]) is reported when it has neither category, has both, or is
 /// one lane with a test method tagged the other. Attributes are bound, so a partial class's parts count together and a
 /// category spelled through an alias or a derived attribute counts. Replaces the source census of TestLaneCategoryGuardTests.
+/// Every test project runs the repository analyzers; this rule holds in the lane projects (<see cref="LaneAssemblies"/>).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TestLaneCategoryAnalyzer : DiagnosticAnalyzer
 {
     public const string Id = "ANT1004";
+
+    /// <summary>The test projects (assembly names) whose classes must sit in exactly one lane. A new lane project joins the list.</summary>
+    public static readonly ImmutableHashSet<string> LaneAssemblies = ImmutableHashSet.Create(System.StringComparer.Ordinal,
+        "Antiphon.Tests",
+        "Antiphon.Tests.Scripts",
+        "Antiphon.Tests.Invariants",
+        "Antiphon.Tests.AssemblyCensus",
+        "Antiphon.Tests.Tui",
+        "Antiphon.Server.Git.Tests",
+        "Antiphon.Server.Review.Tests",
+        "Antiphon.HostCleanup.Tests",
+        "Antiphon.Server.Byoa.Tests",
+        "Antiphon.Server.TeamHome.Tests",
+        "Antiphon.Server.ApiSettings.Tests",
+        "Antiphon.Server.ApiKeys.Tests",
+        "Antiphon.Server.AgentTui.Tests",
+        "Antiphon.Server.Hosting.Tests",
+        "Antiphon.Server.PhoneHome.Tests",
+        "Antiphon.Server.SessionQueue.Tests",
+        "Antiphon.Server.ReviewWeb.Tests",
+        "Antiphon.Server.Routing.Tests",
+        "Antiphon.Server.Channels.Tests",
+        "Antiphon.Server.Distillation.Tests",
+        "Antiphon.Server.Quotas.Tests",
+        "Antiphon.Server.Boot.Tests",
+        "Antiphon.Server.WorktreeCleanup.Tests",
+        "Antiphon.Server.HeldEvents.Tests",
+        "Antiphon.Server.WorkspacePaths.Tests",
+        "Antiphon.Server.ReceiptScan.Tests",
+        "Antiphon.Server.TaskProgress.Tests",
+        "Antiphon.Server.Specialists.Tests",
+        "Antiphon.Server.Settings.Tests",
+        "Antiphon.Server.Orchestrator.Tests",
+        "Antiphon.Server.TrackerSync.Tests",
+        "Antiphon.Server.CapacityRecovery.Tests",
+        "Antiphon.Server.DataRetention.Tests",
+        "Antiphon.Server.OutboundDelivery.Tests",
+        "Antiphon.Server.ContextCompaction.Tests",
+        "Antiphon.Server.Cards.Tests",
+        "Antiphon.Server.Notifications.Tests",
+        "Antiphon.Server.AgentInstructions.Tests",
+        "Antiphon.Server.Workflows.Tests",
+        "Antiphon.Server.LandDelivery.Tests",
+        "Antiphon.Server.LandProtocol.Tests",
+        "Antiphon.Server.LandCleanup.Tests",
+        "Antiphon.Server.Projects.Tests",
+        "Antiphon.Server.RemoteControl.Tests",
+        "Antiphon.Server.Herdr.Tests",
+        "Antiphon.Server.Attention.Tests",
+        "Antiphon.Server.RunnerCapacity.Tests");
 
     private static readonly DiagnosticDescriptor Rule = new(
         Id,
@@ -34,6 +85,7 @@ public sealed class TestLaneCategoryAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(start =>
         {
+            if (!LaneAssemblies.Contains(start.Compilation.AssemblyName ?? "")) return;
             var test = start.Compilation.GetTypeByMetadataName("TUnit.Core.TestAttribute");
             var category = start.Compilation.GetTypeByMetadataName("TUnit.Core.CategoryAttribute");
             if (test is null || category is null) return;

@@ -30,6 +30,8 @@ public sealed class RepositoryAnalyzerTableGuardTests
             yield return () => ("CodexBoundaryAnalyzer.Allowed", row.Path);
         foreach (var path in WorkspaceAdmissionPolicyAnalyzer.EntryPointFiles)
             yield return () => ("WorkspaceAdmissionPolicyAnalyzer.EntryPointFiles", path);
+        foreach (var path in TestFixtureCleanupAnalyzer.Allowed.Select(row => row.Path).Distinct(StringComparer.Ordinal))
+            yield return () => ("TestFixtureCleanupAnalyzer.Allowed", path);
     }
 
     [Test]
