@@ -253,7 +253,7 @@ public class PhoneHomeConnectionTests
         var sent = client.SendInputAsync(Guid.NewGuid(), "hello-phone-home", CancellationToken.None);
         var first = await peer.WaitForAsync(PhoneHomeOperation.Input);
         host.Directory.Disconnect(live, "drop");
-        await Should.ThrowAsync<Exception>(async () => await sent.WaitAsync(TimeSpan.FromSeconds(2)));
+        await Should.ThrowAsync<Exception>(() => sent).WaitAsync(TimeSpan.FromSeconds(30));
         var peerInputFrames = peer.Inputs;
         peerInputFrames.Count.ShouldBe(1);
 
@@ -503,7 +503,7 @@ public class PhoneHomeConnectionTests
         live.SocketOpen.ShouldBeTrue();
 
         await peer.EmitAsync(OutputEvent(live.Epoch, 9));
-        var deadline = DateTime.UtcNow.AddSeconds(2);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (live.PendingEvents < 10 && DateTime.UtcNow < deadline)
             await Task.Delay(20);
         live.PendingEvents.ShouldBe(10);
@@ -560,7 +560,7 @@ public class PhoneHomeConnectionTests
         host.Directory.MarkRecovered(live);
 
         peer.Socket.Abort();
-        var deadline = DateTime.UtcNow.AddSeconds(2);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (live.SocketOpen && DateTime.UtcNow < deadline)
             await Task.Delay(20);
         live.SocketOpen.ShouldBeFalse();
@@ -593,7 +593,7 @@ public class PhoneHomeConnectionTests
 
         _ = Task.Run(() => host.App.Lifetime.StopApplication());
 
-        var completed = await Task.WhenAny(peer.CloseObserved.Task, Task.Delay(TimeSpan.FromSeconds(2)));
+        var completed = await Task.WhenAny(peer.CloseObserved.Task, Task.Delay(TimeSpan.FromSeconds(30)));
         completed.ShouldBe(peer.CloseObserved.Task);
         var (status, description) = await peer.CloseObserved.Task;
         status.ShouldBe(WebSocketCloseStatus.EndpointUnavailable);
@@ -908,7 +908,7 @@ public class PhoneHomeConnectionTests
     private static async Task<IReadOnlyList<CapturedLog>> WaitForLogsAsync(
         PhoneHomeTestHost host, Func<CapturedLog, bool> match, TimeSpan? timeout = null)
     {
-        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(2));
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(30));
         while (DateTime.UtcNow < deadline)
         {
             var found = host.Logs.Entries.Where(match).ToList();

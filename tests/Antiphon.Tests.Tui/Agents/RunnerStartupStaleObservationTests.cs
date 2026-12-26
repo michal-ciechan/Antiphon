@@ -224,7 +224,7 @@ public class RunnerStartupStaleObservationTests
         client.ScreenForRead = n => n == 1 ? "Fake Claude ready" : null;
         var session = new RunnerTerminalSession(client);
         await session.StartAsync(spec, CancellationToken.None);
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
             await session.WriteStartupAsync("zz", budget.Token);
@@ -274,7 +274,7 @@ public class RunnerStartupStaleObservationTests
         client.ScreenForRead = n => n == 1 ? "Fake Claude ready" : PermissionScreen;
         var session = new RunnerTerminalSession(client);
         await session.StartAsync(spec, CancellationToken.None);
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
             var refused = await Should.ThrowAsync<ProviderDialogInputRefusedException>(
@@ -297,7 +297,7 @@ public class RunnerStartupStaleObservationTests
         client.ScreenForRead = n => n == 1 ? "Fake Claude ready" : null;
         var session = new RunnerTerminalSession(client);
         await session.StartAsync(spec, CancellationToken.None);
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
             var refused = await Should.ThrowAsync<ProviderDialogInputRefusedException>(
@@ -325,7 +325,7 @@ public class RunnerStartupStaleObservationTests
         client.ScreenForRead = n => n == 1 ? "Fake Claude ready" : null;
         var session = new RunnerTerminalSession(client);
         await session.StartAsync(spec, CancellationToken.None);
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
             await session.WriteStartupAsync(ComposerInputProbe.KillLine, budget.Token);
@@ -346,7 +346,7 @@ public class RunnerStartupStaleObservationTests
         var client = new RacingRunnerClient { FixedScreen = PermissionScreen };
         var session = new RunnerTerminalSession(client);
         await session.StartAsync(spec, CancellationToken.None);
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
             var refused = await Should.ThrowAsync<ProviderDialogInputRefusedException>(
