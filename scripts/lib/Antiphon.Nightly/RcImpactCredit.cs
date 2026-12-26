@@ -316,7 +316,7 @@ internal sealed class RcImpactCredit
 
     // Read the census, project names and selector tables from the pin, including for historical
     // runs. Chunk the batch so a long history never requires a second worktree or a preview write.
-    private static Dictionary<string, string> PinnedInputs(string checkout, string sha, bool impact)
+    internal static Dictionary<string, string> PinnedInputs(string checkout, string sha, bool impact)
     {
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         var paths = new List<string> { "tests/expected-platform-skips.json" };
@@ -387,15 +387,39 @@ internal sealed class RcImpactCredit
         else Require(S(r.Selection, "sourceRunId") == source && S(r.Selection, "oldSha") == old && S(r.Selection, "sourceCandidateId") == candidate
             && S(r.Selection, "seedDigest") == r.SeedDigest && S(r.Selection, "carryDigest") == NightlyPaths.FileSha256(r.Carry), "impact-seed-binding");
 
-        var seed = r.Seed = StoppedSeedFiles.Read(seedPath, r.SeedDigest);
-        Require(Value(seed, "sourceSha") == old && Value(seed, "sourceRunId") == source && Value(seed, "sourceCandidateId") == candidate, "impact-seed-identity");
-        var prior = r.Prior = Load(old, source, false);
-        // The planner read each group's cases from the stopped run's planned manifests, the same ones Plan(prior) verified.
-        var cases = prior.Groups.ToDictionary(g => g.Key.Suite + "/" + g.Key.Chunk, g => RcImpactSelection.CaseDigest(g.Value.Uids), StringComparer.Ordinal);
-        var rendered = QualificationRestart.Replay(seed, plan, prior.Carry, old, r.Sha, cases);
+        var rendered = Restart(r, old, source, seedPath);
         Require(File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection)), "impact-plan-replay");
         Require(File.ReadAllBytes(r.Carry).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)), "impact-carry-replay");
         r.Plan = RcImpactSelection.Plan(new RcImpactSelectionFile(path));
+    }
+
+    private (string Selection, string Carry) Restart(Run r, string old, string source, string seedPath)
+    {
+        var seed = r.Seed = StoppedSeedFiles.Read(seedPath, r.SeedDigest);
+        Require(Value(seed, "sourceSha") == old && Value(seed, "sourceRunId") == source &&
+            Value(seed, "sourceCandidateId") == ReleaseGateCredit.Candidate(_line, old).CandidateId, "impact-seed-identity");
+        var prior = r.Prior = Load(old, source, false);
+        // The planner read each group's cases from the stopped run's planned manifests, the same ones Plan(prior) verified.
+        var cases = prior.Groups.ToDictionary(g => g.Key.Suite + "/" + g.Key.Chunk, g => RcImpactSelection.CaseDigest(g.Value.Uids), StringComparer.Ordinal);
+        return QualificationRestart.Replay(seed, r.Range, prior.Carry, old, r.Sha, cases);
+    }
+
+    internal static void ReplayRestart(string checkout, string release, string line, string path, string seed, string digest,
+        RcImpactPlan range, string old, string sha, string source, ReleaseGateSeams io, List<string> reasons)
+    {
+        Require(!string.IsNullOrEmpty(line) && !string.IsNullOrEmpty(release), "impact-restart-requires-ref-and-release-root");
+        var proof = new RcImpactCredit(release, checkout, ReleasePublishOptions.DefaultRepository,
+            new ReleaseGateRemote(io?.Git, null, null), io, DateTime.UtcNow) { _line = Line(line) };
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path));
+        seed ??= Path.Combine(dir, QualificationRestart.SeedFile);
+        var run = new Run { Sha = sha, Range = range, SeedDigest = digest ?? NightlyPaths.FileSha256(seed) };
+        var rendered = proof.Restart(run, old, source, seed);
+        if (!File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection))) reasons.Add("impact-plan-replay");
+        if (!File.ReadAllBytes(Path.Combine(dir, QualificationRestart.CarryFile)).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)))
+            reasons.Add("impact-carry-replay");
+        var prior = run.Prior;
+        if (S(JsonNode.Parse(File.ReadAllBytes(seed)), "payload") != StoppedSeedFiles.ReplayPayload(prior.Log, prior.Timing, prior.Id, prior.Candidate, prior.Sha))
+            reasons.Add("impact-source-evidence");
     }
 
     private sealed class TextSelector(string text) : IRcImpactSelector

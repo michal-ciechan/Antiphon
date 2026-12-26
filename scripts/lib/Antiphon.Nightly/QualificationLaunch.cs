@@ -174,6 +174,10 @@ namespace Antiphon.Nightly
                 host.Out.WriteLine(LongPathsFix(checkout));
                 return 2;
             }
+            string Arg(string key) => ArgumentValue(nightlyArguments, key);
+            if (RcImpactSelection.Is(Arg("SelectionMode")) && QualificationReplay.Check(host.Out, checkout, expected,
+                Arg("ImpactSelectionPath"), Arg("BaselineSha"), Arg("Ref"), Arg("ReleaseRoot"), Arg("PriorFailuresPath"), Arg("PriorFailuresDigest")) != 0)
+                return 2;
             var label = RcQualificationRecords.Text(RcQualificationRecords.Member(record, "buildSlotLabel"));
             if (string.IsNullOrWhiteSpace(label)) label = "rc-qualification";
             host.Out.WriteLine(Prefix + host.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " build-slot -> nightly-run " + string.Join(" ", nightlyArguments));
