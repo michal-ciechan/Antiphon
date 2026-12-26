@@ -67,13 +67,14 @@ public sealed partial class AgentTaskLandPublicationTests
         }
         await CommitTextAsync(f, f.Repository, index, "newer\n", "regenerate");
         await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
-        await h.AddSourceAsync();
+        // Modifying this tracked text file leaves the index inputs unchanged.
+        await CommitTextAsync(f, f.Source, "keep.txt", "valuable feature\n", "feature");
 
         (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
 
         (await h.OperationAsync()).ShouldNotBeNull().Publication.ShouldBe(LandPublicationOutcome.Landed);
         (await f.RequiredAsync(f.Remote, "show", "master:" + index)).ShouldBe("newer\n");
-        (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).ShouldBe("valuable feature\n");
+        (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).ShouldBe("valuable feature\n");
     }
 
     [Test]
