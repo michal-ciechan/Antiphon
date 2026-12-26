@@ -50,6 +50,9 @@
       "codex-runner",
       "shared-pty-runner"
     ],
+    "src/Antiphon.Analyzers/Antiphon.Analyzers.csproj": [
+      "tooling"
+    ],
     "src/Antiphon.FakeClaude/Antiphon.FakeClaude.csproj": [
       "claude-runner"
     ],
