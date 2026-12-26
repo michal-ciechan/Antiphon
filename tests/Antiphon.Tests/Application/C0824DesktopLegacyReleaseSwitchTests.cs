@@ -154,21 +154,12 @@ public sealed class C0824DesktopLegacyReleaseSwitchTests
         WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldBeNull();
     }
 
-    [Test]
-    [Arguments("clean")]
-    [Arguments("new-file")]
-    [Arguments("other-command")]
-    [Arguments("other-generation")]
-    public async Task Restart_after_move_resumes_only_the_owned_tree(string state)
+    private static async Task InterruptAtLeaseAsync(DesktopLegacyWorld w, Func<bool> atBoundary)
     {
-        await using var w = await DesktopLegacyWorld.CreateAsync();
-        var a = await w.AddTaskAsync();
-        var origin = await w.OriginRefsAsync();
-        var aside = WorktreeSetAside.SetAsidePath(a.Path);
         using var shutdown = new CancellationTokenSource();
         w.Fixture.Git.BeforeCommandAsync = (_, args, token) =>
         {
-            if (args.Contains("--git-common-dir") && Directory.Exists(aside))
+            if (args.Contains("--git-common-dir") && atBoundary())
             {
                 shutdown.Cancel();
                 token.ThrowIfCancellationRequested();
@@ -181,6 +172,77 @@ public sealed class C0824DesktopLegacyReleaseSwitchTests
             await Should.ThrowAsync<OperationCanceledException>(() => policy.RunTickAsync(shutdown.Token));
         }
         w.Fixture.Git.BeforeCommandAsync = null;
+    }
+
+    [Test]
+    [Arguments("clean")]
+    [Arguments("other-claim")]
+    [Arguments("other-command")]
+    [Arguments("other-generation")]
+    [Arguments("recreated")]
+    public async Task Restart_after_delete_finishes_only_the_owned_command(string state, CancellationToken ct)
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var a = await w.AddTaskAsync();
+        var origin = await w.OriginRefsAsync();
+        var aside = WorktreeSetAside.SetAsidePath(a.Path);
+        await InterruptAtLeaseAsync(w, () => !Path.Exists(a.Path) && !Path.Exists(aside));
+
+        WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldBeNull();
+        (await w.RegisteredAsync(a.Path)).ShouldBeFalse();
+        (await w.BranchExistsAsync(a)).ShouldBeTrue();
+        var attempt = (await w.AttemptsAsync(a)).Single();
+        attempt.CommandIntentId.ShouldNotBeNull();
+        attempt.DirectoryRemoved.ShouldBeNull();
+        attempt.FinishedAt.ShouldBeNull();
+        var marker = Path.Combine(a.Path, "new.txt");
+        if (state == "recreated")
+        {
+            Directory.CreateDirectory(a.Path);
+            await File.WriteAllTextAsync(marker, "unpublished", ct);
+        }
+        else if (state != "clean")
+        {
+            await using var db = w.Db();
+            var release = await db.TaskWorktreeRetirements.SingleAsync(r => r.Id == attempt.RetirementId, ct);
+            if (state == "other-claim") release.ClaimAttemptId = Guid.NewGuid();
+            if (state == "other-command") release.CommandIntentId = Guid.NewGuid();
+            if (state == "other-generation") release.ReleasedTaskRevision = Guid.NewGuid();
+            await db.SaveChangesAsync(ct);
+        }
+
+        w.Clock.Advance(TimeSpan.FromMinutes(w.Settings.Value.MaxTickMinutes + 1));
+        var next = await w.TickAsync();
+        var row = await w.RowAsync(next.RunId, a);
+        var saved = (await w.AttemptsAsync(a)).Single();
+        saved.Id.ShouldBe(attempt.Id);
+        saved.CommandIntentId.ShouldBe(attempt.CommandIntentId);
+        if (state == "clean")
+        {
+            row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Removed), row.ReasonCode);
+            await w.AssertRetiredAsync(a, origin);
+            return;
+        }
+
+        row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Refused));
+        row.ReasonCode.ShouldBe("cleanup_command_slot_spent");
+        (await w.BranchExistsAsync(a)).ShouldBeTrue();
+        (await w.OriginRefsAsync()).ShouldBe(origin);
+        if (state == "recreated") (await File.ReadAllTextAsync(marker, ct)).ShouldBe("unpublished");
+    }
+
+    [Test]
+    [Arguments("clean")]
+    [Arguments("new-file")]
+    [Arguments("other-command")]
+    [Arguments("other-generation")]
+    public async Task Restart_after_move_resumes_only_the_owned_tree(string state)
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var a = await w.AddTaskAsync();
+        var origin = await w.OriginRefsAsync();
+        var aside = WorktreeSetAside.SetAsidePath(a.Path);
+        await InterruptAtLeaseAsync(w, () => Directory.Exists(aside));
         var receipt = WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldNotBeNull();
         Directory.Exists(a.Path).ShouldBeFalse();
         (await w.RegisteredAsync(a.Path)).ShouldBeTrue();
