@@ -72,7 +72,7 @@ internal static class CheckoutWarmup
     // The tracked files that match Pathspecs, as full paths. The listing is the process-wide one (TrackedCheckout);
     // git reads no file content here, and Defender does not scan git.exe on the maintainers' laptops.
     private static IEnumerable<string> TrackedFiles(string root) =>
-        TrackedCheckout.Files(root)
+        TrackedCheckout.Files(root, timeoutSeconds: 30)
             .Where(relative => Pathspecs.Any(spec => relative.EndsWith(spec[1..], StringComparison.Ordinal)))
             .Select(relative => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
 }

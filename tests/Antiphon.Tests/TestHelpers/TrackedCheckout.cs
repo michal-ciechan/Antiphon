@@ -5,40 +5,40 @@ using System.Text;
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
-/// One <c>git ls-files</c> of a checkout per process. Repository invariants ask which tracked
-/// files exist in the same run; another caller waits for that answer instead of starting a second walk.
+/// Repository invariants share the first successful <c>git ls-files</c> per checkout and process.
 /// </summary>
 internal static class TrackedCheckout
 {
-    private const int LimitMilliseconds = 15_000;
+    private const int ReadSeconds = 15;
     private static readonly ConcurrentDictionary<string, Listing> Listings = new(StringComparer.Ordinal);
 
     internal sealed class Listing
     {
         private readonly Lock _gate = new();
-        private Lazy<string[]>? _files;
+        private string[]? _files;
 
         internal string[] Get(Func<string[]> read)
         {
+            // A caller waiting on a failed warm-up must get its own attempt.
             lock (_gate)
-                return (_files ??= new Lazy<string[]>(read)).Value;
+                return _files ??= read();
         }
     }
 
     /// <summary>Tracked paths relative to <paramref name="root"/>, '/' separated, as <c>git ls-files -z</c> prints them.</summary>
-    internal static string[] Files(string root)
+    internal static string[] Files(string root, int timeoutSeconds = ReadSeconds)
     {
         var key = Path.GetFullPath(root);
-        return Listings.GetOrAdd(key, static _ => new Listing()).Get(() => ReadListing(key));
+        return Listings.GetOrAdd(key, static _ => new Listing()).Get(() => ReadListing(key, timeoutSeconds));
     }
 
     /// <summary>Tracked files under <paramref name="pathspec"/> whose text contains <paramref name="fixedText"/> (git grep -F -l).</summary>
     internal static string[] GrepFiles(string root, string fixedText, string pathspec)
     {
-        var (exit, stdout, stderr, timedOut) = Run(Path.GetFullPath(root),
+        var (exit, stdout, stderr, timedOut) = Run(Path.GetFullPath(root), ReadSeconds,
             ["-c", "core.fsmonitor=false", "grep", "-F", "-I", "-l", "-z", "--", fixedText, "--", pathspec]);
         if (timedOut)
-            throw new TimeoutException("git grep exceeded 15 seconds." + Detail(stderr));
+            throw new TimeoutException($"git grep exceeded {ReadSeconds} seconds." + Detail(stderr));
         // Exit 1 is "no match".
         if (exit == 1 && string.IsNullOrWhiteSpace(stderr))
             return [];
@@ -47,11 +47,11 @@ internal static class TrackedCheckout
         return stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries);
     }
 
-    private static string[] ReadListing(string root)
+    private static string[] ReadListing(string root, int timeoutSeconds)
     {
-        var (exit, stdout, stderr, timedOut) = Run(root, ["-c", "core.fsmonitor=false", "ls-files", "-z"]);
+        var (exit, stdout, stderr, timedOut) = Run(root, timeoutSeconds, ["-c", "core.fsmonitor=false", "ls-files", "-z"]);
         if (timedOut)
-            throw new TimeoutException("git ls-files exceeded 15 seconds." + Detail(stderr));
+            throw new TimeoutException($"git ls-files exceeded {timeoutSeconds} seconds." + Detail(stderr));
         if (exit != 0)
             throw new InvalidOperationException("git ls-files failed: " + stderr.Trim());
         return stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries);
@@ -65,7 +65,7 @@ internal static class TrackedCheckout
 
     // Pipes drain on their own threads. A full test-host pool must not be what stops the read:
     // ReadToEndAsync waits for a pool thread, the pipe fills, and git sits until the limit.
-    private static (int Exit, string Stdout, string Stderr, bool TimedOut) Run(string root, string[] arguments)
+    private static (int Exit, string Stdout, string Stderr, bool TimedOut) Run(string root, int timeoutSeconds, string[] arguments)
     {
         var start = new ProcessStartInfo("git")
         {
@@ -86,7 +86,7 @@ internal static class TrackedCheckout
         var error = new Thread(() => stderr = process.StandardError.ReadToEnd()) { IsBackground = true, Name = "tracked-checkout stderr" };
         output.Start();
         error.Start();
-        if (!process.WaitForExit(LimitMilliseconds))
+        if (!process.WaitForExit(TimeSpan.FromSeconds(timeoutSeconds)))
         {
             try { process.Kill(entireProcessTree: true); }
             catch (InvalidOperationException) { }
