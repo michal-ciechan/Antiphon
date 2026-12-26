@@ -20,7 +20,9 @@ public sealed class HostLoadTaskWindowObserver(AppDbContext db, IOptions<HostLoa
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({"host-load:events"}))", ct);
-        var events = await db.AgentTaskEvents.Where(e => e.LoadAttempt != null
+        // The flag bounds the read to open events. The observed row still decides: a previous build
+        // that ran after the migration records only that row.
+        var events = await db.AgentTaskEvents.Where(e => e.LoadAttempt != null && e.LoadObservationPending
             && !db.HostLoadObservedEvents.Any(o => o.EventId == e.Id)).OrderBy(e => e.At)
             .ThenBy(e => e.Type == AgentTaskEventType.Dispatched ? 0 : 1).ThenBy(e => e.Id).Take(120).ToListAsync(ct);
         var taskIds = events.Select(e => e.AgentTaskId).Distinct().ToArray();
@@ -66,6 +68,7 @@ public sealed class HostLoadTaskWindowObserver(AppDbContext db, IOptions<HostLoa
                 }
             }
             db.HostLoadObservedEvents.Add(new() { EventId = ev.Id, ObservedAt = time.GetUtcNow() });
+            ev.LoadObservationPending = false;
         }
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return events.Count;
     }

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
@@ -8,6 +9,7 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Shouldly;
 using TUnit.Core;
 namespace Antiphon.Tests.Application;
@@ -177,5 +179,57 @@ public class C1514TaskLoadWindowTests(C1514HostLoadFixture fixture)
         cpu.GetProperty("complete").GetBoolean().ShouldBeFalse();
         api.RootElement.GetProperty("complete").GetBoolean().ShouldBeFalse();
         api.RootElement.GetProperty("gaps").GetArrayLength().ShouldBeGreaterThan(0);
+    }
+    [Test]
+    public async Task Observed_events_leave_the_poll()
+    {
+        await using var world = await fixture.WorldAsync();
+        var task = await world.StartTaskAsync(C1514HostLoadWorld.T0); await world.DeriveAsync();
+        var late = Guid.NewGuid(); var observedByOldBuild = Guid.NewGuid();
+        await using var db = world.Db(false);
+        // Weeks of observed events, then two rows from a build that does not know the flag: one it never
+        // observed, older than all the others, and one it observed without clearing the flag.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "AgentTaskEvents" ("Id", "AgentTaskId", "Type", "Detail", "At", "IsLandTerminal", "LoadAttempt", "LoadObservationPending")
+            SELECT gen_random_uuid(), {task.Id}, {(int)AgentTaskEventType.Warning}, 'seen', {C1514HostLoadWorld.T0.UtcDateTime}, FALSE, 1, FALSE FROM generate_series(1, 5000);
+            INSERT INTO "AgentTaskEvents" ("Id", "AgentTaskId", "Type", "Detail", "At", "IsLandTerminal", "LoadAttempt")
+            VALUES ({late}, {task.Id}, {(int)AgentTaskEventType.Warning}, 'late', {C1514HostLoadWorld.T0.AddDays(-30).UtcDateTime}, FALSE, 1),
+                ({observedByOldBuild}, {task.Id}, {(int)AgentTaskEventType.Warning}, 'seen', {C1514HostLoadWorld.T0.UtcDateTime}, FALSE, 1);
+            INSERT INTO "HostLoadObservedEvents" ("EventId", "ObservedAt")
+            SELECT "Id", now() FROM "AgentTaskEvents" WHERE "Detail" = 'seen';
+            """);
+        await db.Database.ExecuteSqlRawAsync("ANALYZE \"AgentTaskEvents\"; ANALYZE \"HostLoadObservedEvents\";");
+        // The rule before the flag existed: a load event is open until its observed row exists.
+        var open = db.AgentTaskEvents.AsNoTracking().Where(e => e.LoadAttempt != null
+            && !db.HostLoadObservedEvents.Any(o => o.EventId == e.Id)).Select(e => e.Id);
+        (await open.ToListAsync()).ShouldBe([late]);
+        var before = await db.HostLoadObservedEvents.CountAsync();
+
+        var poll = new PollCapture(); world.Interceptor = poll; world.RecreateServices(); await world.DeriveAsync();
+
+        (await open.ToListAsync()).ShouldBeEmpty();
+        (await db.HostLoadObservedEvents.CountAsync()).ShouldBe(before + 1, "the late event only");
+        (await db.AgentTaskEvents.AsNoTracking().Where(e => e.LoadAttempt != null && e.LoadObservationPending).Select(e => e.Id).ToListAsync())
+            .ShouldBe([observedByOldBuild]);
+        await db.Database.OpenConnectionAsync();
+        await using var explain = db.Database.GetDbConnection().CreateCommand();
+        explain.CommandText = "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + poll.Sql.ShouldNotBeNull();
+        foreach (var (name, value) in poll.Parameters) { var p = explain.CreateParameter(); p.ParameterName = name; p.Value = value; explain.Parameters.Add(p); }
+        using var plan = JsonDocument.Parse((string)(await explain.ExecuteScalarAsync())!);
+        plan.RootElement.GetRawText().ShouldContain("IX_AgentTaskEvents_LoadObservationPending");
+        // 5,000 observed events cost more than 15,000 buffers when each is looked up.
+        plan.RootElement[0].GetProperty("Plan").GetProperty("Shared Hit Blocks").GetInt64().ShouldBeLessThan(50);
+    }
+    private sealed class PollCapture : DbCommandInterceptor
+    {
+        public string? Sql { get; private set; }
+        public List<(string Name, object? Value)> Parameters { get; } = [];
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Sql is null && command.CommandText.Contains("\"HostLoadObservedEvents\"") && command.CommandText.Contains("\"AgentTaskEvents\""))
+            { Sql = command.CommandText; Parameters.AddRange(command.Parameters.Cast<DbParameter>().Select(p => (p.ParameterName, p.Value))); }
+            return ValueTask.FromResult(result);
+        }
     }
 }

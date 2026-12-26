@@ -58,6 +58,10 @@ public partial class AppDbContext
         model.Entity<HostLoadRetentionState>(e => { e.HasKey(r => r.Id); e.Property(r => r.Id).ValueGeneratedNever(); });
         model.Entity<AgentTaskEvent>().HasIndex(e => new { e.At, e.Id }).HasFilter("\"LoadAttempt\" IS NOT NULL")
             .HasDatabaseName("IX_AgentTaskEvents_LoadObservation");
+        // Every observed event stays in the index above for its 90 days; the poll needs one that empties.
+        model.Entity<AgentTaskEvent>().Property(e => e.LoadObservationPending).HasDefaultValue(true);
+        model.Entity<AgentTaskEvent>().HasIndex(e => new { e.At, e.Id }, "IX_AgentTaskEvents_LoadObservationPending")
+            .HasFilter("\"LoadAttempt\" IS NOT NULL AND \"LoadObservationPending\"");
     }
 
     // Snapshot existing tracked facts at the authoritative event insert. No query, extra save,

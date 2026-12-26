@@ -1936,6 +1936,11 @@ namespace Antiphon.Server.Migrations
                     b.Property<DateTime?>("LoadDispatchedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("LoadObservationPending")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<DateTime?>("LoadQueuedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1966,6 +1971,9 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("At", "Id")
                         .HasDatabaseName("IX_AgentTaskEvents_LoadObservation")
                         .HasFilter("\"LoadAttempt\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "At", "Id" }, "IX_AgentTaskEvents_LoadObservationPending")
+                        .HasFilter("\"LoadAttempt\" IS NOT NULL AND \"LoadObservationPending\"");
 
                     b.ToTable("AgentTaskEvents", (string)null);
                 });

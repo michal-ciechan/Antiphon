@@ -755,6 +755,8 @@ public class AgentTaskEvent
     public DateTime? LoadQueuedAt { get; set; }
     public DateTime? LoadDispatchedAt { get; set; }
     public AgentTaskStatus? LoadStatus { get; set; }
+    /// <summary>True until the host-load observer has consumed this event, so its poll reads only the open ones.</summary>
+    public bool LoadObservationPending { get; set; } = true;
     public Guid Id { get; set; }
     public Guid AgentTaskId { get; set; }
     /// <summary>Worker session bound by a Dispatched event; null on older and other events.</summary>
