@@ -1368,6 +1368,72 @@ public sealed class LandingRemovalPolicyControlTests
         (await TalliedRemovalAsync(large)).PathReads.ShouldBe((await TalliedRemovalAsync(small)).PathReads);
     }
 
+    // Each full reading of a tracked file, and what it guards: the receipt before the move, custody while the tree can
+    // still be put back, and the delete's own hash with writers shut out. Git's clean form is asked for once.
+    [Test]
+    public async Task A_removal_hashes_each_tracked_file_three_times()
+    {
+        using var f = new RemovalFixture();
+        var (tracked, _) = f.AddTree(trackedDirectories: 10, filesPerDirectory: 12, outputDirectories: 4, outputPerDirectory: 5, trackedBytes: 10);
+
+        (await TalliedRemovalAsync(f)).FileHashes.ShouldBe(3 * (tracked + 1), "the fixture's own keep.txt is tracked too");
+
+        f.CleanFormFiles.ShouldBe(tracked);
+    }
+
+    // A file rewritten with another size after custody was read, once the registration is gone: the later reading sees the
+    // stamp move, hashes it and refuses before anything is deleted.
+    [Test]
+    public async Task A_file_changed_after_custody_was_read_keeps_the_whole_tree()
+    {
+        using var f = new RemovalFixture();
+        f.AddTree(trackedDirectories: 2, filesPerDirectory: 3, outputDirectories: 1, outputPerDirectory: 2, trackedBytes: 10);
+        f.AfterUnregister = () => File.WriteAllText(Path.Combine(f.SetAsideTrees().Single(), "src", "d1", "f2.cs"), "only copy of new work");
+
+        var result = await f.RemoveAsync(gate: true);
+
+        result.IsClean.ShouldBeFalse();
+        result.Residue.ShouldBe("set_aside_content_changed");
+        var aside = f.SetAsideTrees().ShouldHaveSingleItem();
+        File.ReadAllText(Path.Combine(aside, "src", "d1", "f2.cs")).ShouldBe("only copy of new work");
+        Directory.GetFiles(aside, "*", SearchOption.AllDirectories).Length.ShouldBe(9, "nothing was deleted");
+        f.BranchPresent.ShouldBeTrue();
+    }
+
+    // The same window with the size and write time put back. The stamp cannot tell, so the walk starts; the delete's own
+    // hash still can, and those bytes are never unlinked.
+    [Test]
+    public async Task A_same_stamp_rewrite_after_custody_was_read_is_not_deleted()
+    {
+        using var f = new RemovalFixture();
+        f.AddTree(trackedDirectories: 2, filesPerDirectory: 3, outputDirectories: 1, outputPerDirectory: 2, trackedBytes: 10);
+        var rewritten = "";
+        f.AfterUnregister = () =>
+        {
+            var file = Path.Combine(f.SetAsideTrees().Single(), "src", "d1", "f2.cs");
+            var stamp = WorktreeNoFollowDelete.TryStamp(file);
+            rewritten = new string('Z', (int)new FileInfo(file).Length);
+            var written = File.GetLastWriteTimeUtc(file);
+            File.WriteAllText(file, rewritten);
+            File.SetLastWriteTimeUtc(file, written);
+            WorktreeNoFollowDelete.TryStamp(file).ShouldBe(stamp);
+        };
+
+        var result = await f.RemoveAsync(gate: true);
+
+        result.IsClean.ShouldBeFalse();
+        result.Residue.ShouldBe("set_aside_content_changed");
+        var aside = f.SetAsideTrees().ShouldHaveSingleItem();
+        File.ReadAllText(Path.Combine(aside, "src", "d1", "f2.cs")).ShouldBe(rewritten);
+        f.SetAsideRecords().ShouldNotBeEmpty("a later pass still holds it against the receipt");
+        f.BranchPresent.ShouldBeTrue();
+
+        // The next pass starts with no memory of the first one's hashes.
+        f.AfterUnregister = null;
+        (await f.RemoveAsync(gate: true)).Residue.ShouldBe("set_aside_content_changed");
+        File.ReadAllText(Path.Combine(aside, "src", "d1", "f2.cs")).ShouldBe(rewritten);
+    }
+
     private sealed class RecordingRetention(RemovalFixture fixture) : IWorktreeEvidenceRetention
     {
         public List<(int Evidence, int AtInspection)> Calls { get; } = [];
@@ -1516,6 +1582,9 @@ public sealed class LandingRemovalPolicyControlTests
         /// <summary>The <c>hash-object</c> processes a removal started.</summary>
         public int HashObjectCalls { get; private set; }
 
+        /// <summary>The files those processes read.</summary>
+        public int CleanFormFiles { get; private set; }
+
         private static byte[] CleanForm(byte[] raw) => raw.Where(b => b != (byte)'\r').ToArray();
 
         public RemovalFixture()
@@ -1607,6 +1676,7 @@ public sealed class LandingRemovalPolicyControlTests
             else if (args.Contains("hash-object"))
             {
                 HashObjectCalls++;
+                CleanFormFiles += args.SkipWhile(a => a != "--").Skip(1).Count();
                 result = new(0, string.Concat(args.SkipWhile(a => a != "--").Skip(1)
                     .Select(path => GitBlob(CleanForm(File.ReadAllBytes(Path.Combine(repository, path)))) + "\n")), "");
             }

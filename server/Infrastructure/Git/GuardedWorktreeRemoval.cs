@@ -112,9 +112,10 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     // Nothing below awaits before the delete.
                     var resumed = await LiveAuthorizationAsync(request, ct);
                     if (resumed is not null) return Finish(resumed, "set-aside: " + aside);
-                    var custody = CustodyOf(pending, out var remainingBytes);
+                    var hashed = new Dictionary<string, WorktreeNoFollowDelete.EntryStamp>(StringComparer.Ordinal);
+                    var custody = CustodyOf(pending, hashed, out var remainingBytes);
                     if (custody is not null) return Finish(custody, "set-aside: " + aside);
-                    try { DeleteApproved(aside, pending); }
+                    try { DeleteApproved(aside, pending, hashed); }
                     catch (NestedRepositoryPreservedException preserved) { return Preserve(preserved, aside); }
                     catch (ApprovedTreeRejectedException rejected) { return Finish(rejected.Reason, "set-aside: " + aside); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -223,10 +224,12 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     return Finish("worktree_remove_failed");
                 }
                 // The rename can admit a new file or a different directory before Git's entry is dropped.
-                var drifted = CustodyOf(recorded, out _);
+                // This reading hashes every bound byte against the receipt, and the receipt's bytes are the commit's, so
+                // the index is compared with the commit again but the files are not read a second time.
+                var hashed = new Dictionary<string, WorktreeNoFollowDelete.EntryStamp>(StringComparer.Ordinal);
+                var drifted = CustodyOf(recorded, hashed, out _);
                 if (drifted is null) drifted = await LateUntrackedAsync(aside, final.Snapshot!, ct);
-                if (drifted is null) drifted = await TrackedBytesAsync(aside, request,
-                    new Dictionary<string, BoundReading>(StringComparer.Ordinal), ct);
+                if (drifted is null) drifted = await TrackedBytesAsync(aside, request, bound.Readings!, ct);
                 // CARD-1717 D-1: those checks are awaits and the unregister drops Git's entry. A switch turned off
                 // here puts the tree back; nothing awaits between this read and the unregister command.
                 if (drifted is null) drifted = await LiveAuthorizationAsync(request, ct);
@@ -275,13 +278,13 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     directoryGone = IsAbsent(source.WorktreePath);
                     return Finish(stopped, "set-aside: " + aside);
                 }
-                var held = CustodyOf(recorded, out var payloadBytes);
+                var held = CustodyOf(recorded, hashed, out var payloadBytes);
                 if (held is not null)
                 {
                     directoryGone = IsAbsent(source.WorktreePath);
                     return Finish(held, "set-aside: " + aside);
                 }
-                try { DeleteApproved(aside, recorded); }
+                try { DeleteApproved(aside, recorded, hashed); }
                 catch (NestedRepositoryPreservedException preserved) { return Preserve(preserved, aside); }
                 catch (ApprovedTreeRejectedException rejected) { return Finish(rejected.Reason, "set-aside: " + aside); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -645,16 +648,19 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         return hash.Length != 0 && hash.Equals(expected, StringComparison.OrdinalIgnoreCase);
     }
 
-    private readonly record struct BoundContent(string? Reason, string? Entries, string? Evidence);
+    private readonly record struct BoundContent(string? Reason, string? Entries, string? Evidence,
+        Dictionary<string, BoundReading>? Readings = null);
 
-    /// <summary>One attempt's receipt. Discarded when <see cref="BindContentAsync"/> returns.</summary>
-    private readonly record struct BoundReading(WorktreeNoFollowDelete.EntryStamp Stamp, string Sha256, string? GitBlob);
+    /// <summary>One attempt's receipt of a file, discarded with the attempt. <see cref="Committed"/>: these bytes were
+    /// proven to be the commit's, raw or in Git's clean form.</summary>
+    private readonly record struct BoundReading(WorktreeNoFollowDelete.EntryStamp Stamp, string Sha256, string? GitBlob,
+        bool Committed = false);
 
     /// <summary>
     /// One read of each content-bound file records the receipt SHA-256 and, for a tracked regular file,
     /// the git blob id. The second manifest reuses that SHA-256 when <see cref="WorktreeNoFollowDelete.TryStamp"/>
-    /// still matches. A stamp change is hashed again. <see cref="CustodyOf"/> and the delete-time hash are
-    /// separate reads and are not reused. The readings live only for this call.
+    /// still matches. A stamp change is hashed again. <see cref="CustodyOf"/> after the move and the delete-time hash
+    /// are separate reads and never reuse it.
     /// </summary>
     private async Task<BoundContent> BindContentAsync(WorktreeRemovalRequest request, string root, WorktreeIgnoredContent content,
         IReadOnlyList<RetainedWorktreeFile>? retained, CancellationToken ct)
@@ -674,7 +680,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         try { after = EntryManifest(root, names.Names!, disposable, evidenceNames, readings); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new("source_changed", null, null); }
         if (!string.Equals(before, after, StringComparison.Ordinal)) return new("source_changed", null, null);
-        return new(null, after, EvidenceManifest(retained));
+        return new(null, after, EvidenceManifest(retained), readings);
     }
 
     private async Task<(string? Reason, HashSet<string>? Names)> TrackedNamesAsync(string root, CancellationToken ct)
@@ -696,6 +702,8 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
     /// not the pushed blob; the commit's own tree is the authority. A link entry is its target text, a
     /// regular file holding that text where links are not checked out. A gitlink holds no bytes here
     /// unless its directory is populated, and a populated one is a nested repository the census keeps.
+    /// A file already proven in this attempt whose stamp still matches is not read again: after the move
+    /// <see cref="CustodyOf"/> has just hashed it against that same receipt.
     /// </summary>
     private async Task<string?> TrackedBytesAsync(string root, WorktreeRemovalRequest request,
         Dictionary<string, BoundReading> readings, CancellationToken ct)
@@ -707,6 +715,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         if (committed is null) return "source_changed";
         if (staged.Count != committed.Count) return "tracked_bytes_changed";
         var filtered = new List<(string Relative, string Oid)>();
+        var proven = new List<string>();
         var rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar;
         foreach (var (relative, entry) in staged)
         {
@@ -733,9 +742,10 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     && File.GetUnixFileMode(full).HasFlag(UnixFileMode.UserExecute) != (entry.Mode == "100755"))
                     return "tracked_bytes_changed";
                 // The receipt read already hashed these bytes. Re-read only when the stamp moved.
-                oid = readings.TryGetValue(relative, out var bound) && bound.GitBlob is { Length: > 0 } && bound.Stamp == stamp.Value
-                    ? bound.GitBlob
-                    : WorktreeNoFollowDelete.GitBlobSha1(full);
+                var current = readings.TryGetValue(relative, out var bound) && bound.GitBlob is { Length: > 0 } && bound.Stamp == stamp.Value;
+                if (current && bound.Committed) continue;
+                oid = current ? bound.GitBlob : WorktreeNoFollowDelete.GitBlobSha1(full);
+                if (current) proven.Add(relative);
                 // CARD-1717 A-B-7: a checkout through core.autocrlf, an eol/text attribute or a clean filter holds
                 // bytes that differ from the blob. Git's own clean form decides those below; the raw hashes of the
                 // receipt still bind every byte that is later deleted.
@@ -748,7 +758,9 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
             if (oid is null || oid.Length == 0 || !oid.Equals(entry.Oid, StringComparison.OrdinalIgnoreCase))
                 return "tracked_bytes_changed";
         }
-        return filtered.Count == 0 ? null : await CleanFormDiffersAsync(root, filtered, ct);
+        if (filtered.Count != 0 && await CleanFormDiffersAsync(root, filtered, ct) is { } differs) return differs;
+        foreach (var relative in proven) readings[relative] = readings[relative] with { Committed = true };
+        return null;
     }
 
     /// <summary>
@@ -865,17 +877,19 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         return names;
     }
 
-    private void DeleteApproved(string aside, WorktreeSetAsideRecord record)
+    private void DeleteApproved(string aside, WorktreeSetAsideRecord record,
+        Dictionary<string, WorktreeNoFollowDelete.EntryStamp> hashed)
     {
         if (string.IsNullOrEmpty(record.EntryManifest)) throw new ApprovedTreeRejectedException("set_aside_unsealed");
-        var listing = ApprovalListing(record.EntryManifest);
+        var listing = ApprovalListing(record.EntryManifest, hashed);
         var previous = RemovalApproval.Current.Value;
         RemovalApproval.Current.Value = listing;
         try { WorktreeNoFollowDelete.DeleteSettled(aside, preserveNestedRepositories: true, Renames); }
         finally { RemovalApproval.Current.Value = previous; }
     }
 
-    private static RemovalApproval.Listing ApprovalListing(string manifest)
+    private static RemovalApproval.Listing ApprovalListing(string manifest,
+        Dictionary<string, WorktreeNoFollowDelete.EntryStamp> hashed)
     {
         WorktreeApprovedEntry[] entries;
         try { entries = JsonSerializer.Deserialize<WorktreeApprovedEntry[]>(manifest) ?? []; }
@@ -889,7 +903,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
             kinds[entry.Path] = entry.Kind;
             if (entry.Hash is not null) hashes[entry.Path] = entry.Hash;
         }
-        return new RemovalApproval.Listing { Names = names, Kinds = kinds, Hashes = hashes };
+        return new RemovalApproval.Listing { Names = names, Kinds = kinds, Hashes = hashes, Hashed = hashed };
     }
 
     /// <summary>Null when this directory may be moved back. Identity is the only restore authority.</summary>
@@ -911,8 +925,12 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
     /// Null when the recorded tree may be deleted. Missing approved names are finished work, and an approved
     /// name that is now a link is only unlinked. A new or changed entry is refused. A nested repository, and
     /// nothing else unexpected, falls through so the delete's own census can preserve it.
+    /// <paramref name="hashed"/> is this pass's memory of the files whose bytes matched the receipt, each with the stamp
+    /// it had before it was read. The first reading in a pass hashes every bound file; a later one hashes again only
+    /// what no longer has that stamp. Every file is hashed once more, with writers shut out, just before its own delete.
     /// </summary>
-    private static string? CustodyOf(WorktreeSetAsideRecord record, out long payloadBytes)
+    private static string? CustodyOf(WorktreeSetAsideRecord record,
+        Dictionary<string, WorktreeNoFollowDelete.EntryStamp> hashed, out long payloadBytes)
     {
         payloadBytes = 0;
         if (string.IsNullOrEmpty(record.DirectoryIdentity) || string.IsNullOrEmpty(record.EntryManifest)
@@ -959,12 +977,8 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 // CARD-1017: an approved name that is now a link holds no worktree bytes; the delete unlinks it.
                 if (entry.Kind == "link") continue;
                 if (expected.Kind != entry.Kind) return "set_aside_content_changed";
-                if (expected.Hash is not null)
-                {
-                    var hash = WorktreeNoFollowDelete.RegularFileHash(entry.Path);
-                    if (hash is null || hash.Length == 0 || !hash.Equals(expected.Hash, StringComparison.OrdinalIgnoreCase))
-                        return "set_aside_content_changed";
-                }
+                if (expected.Hash is not null && !WorktreeNoFollowDelete.HasBytes(entry, expected.Hash, hashed))
+                    return "set_aside_content_changed";
                 if (entry.Kind == "file") payloadBytes += entry.Length;
             }
         }

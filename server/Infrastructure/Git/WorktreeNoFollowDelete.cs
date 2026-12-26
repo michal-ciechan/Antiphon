@@ -146,7 +146,7 @@ internal static class WorktreeNoFollowDelete
         // Debug 847c35c6 / Review c67d7aff B-1: a refusal is never retried on this handle. It admits writers once
         // the receipt hash's deny-write handle has closed, so a later success could delete bytes the receipt never
         // approved. The refusal (5, 32 or 33 from a scanner) goes back to DeleteSettled, whose next walk re-checks
-        // drift and every hash before anything goes.
+        // drift, and hashes each file again before that file goes.
         var probe = Probe.Value;
         SettleDisposition(path, extended =>
             probe?.Disposition(path, extended) is { } injected ? injected : SetDisposition(handle, extended));
@@ -368,6 +368,20 @@ internal static class WorktreeNoFollowDelete
         if (OperatingSystem.IsWindows()) return WindowsRegularFileHash(path);
         if (!File.Exists(path)) return null;
         return Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+    }
+
+    /// <summary>
+    /// Whether the file holds the bytes of <paramref name="sha256"/>. A file <paramref name="hashed"/> already matched
+    /// under the stamp it still has is not read again; a match is added with the stamp taken before the read, so a write
+    /// during it is seen next time. This only decides whether a walk may go on: the delete hashes the file itself.
+    /// </summary>
+    internal static bool HasBytes(ListedEntry entry, string sha256, Dictionary<string, EntryStamp>? hashed)
+    {
+        if (TryStamp(entry.Path) is not { Kind: "file" } stamp) return false;
+        if (hashed is not null && hashed.TryGetValue(entry.Relative, out var known) && known == stamp) return true;
+        if (!string.Equals(RegularFileHash(entry.Path), sha256, StringComparison.OrdinalIgnoreCase)) return false;
+        if (hashed is not null) hashed[entry.Relative] = stamp;
+        return true;
     }
 
     /// <summary>
@@ -895,6 +909,9 @@ internal static class RemovalApproval
         public required HashSet<string> Names { get; init; }
         public required Dictionary<string, string> Kinds { get; init; }
         public required Dictionary<string, string> Hashes { get; init; }
+        /// <summary>The files this pass has already matched to <see cref="Hashes"/>; see <see cref="WorktreeNoFollowDelete.HasBytes"/>.
+        /// Only <see cref="RejectDrift"/> uses it. <see cref="RejectChanged"/> always reads the file.</summary>
+        public Dictionary<string, WorktreeNoFollowDelete.EntryStamp>? Hashed { get; init; }
 
         public void RejectDrift(string root)
         {
@@ -904,12 +921,9 @@ internal static class RemovalApproval
                     throw new ApprovedTreeRejectedException("set_aside_content_changed");
                 if (entry.Kind == "link") continue;
                 if (kind != entry.Kind) throw new ApprovedTreeRejectedException("set_aside_content_changed");
-                if (Hashes.TryGetValue(entry.Relative, out var expected))
-                {
-                    var hash = WorktreeNoFollowDelete.RegularFileHash(entry.Path);
-                    if (hash is null || hash.Length == 0 || !hash.Equals(expected, StringComparison.OrdinalIgnoreCase))
-                        throw new ApprovedTreeRejectedException("set_aside_content_changed");
-                }
+                if (Hashes.TryGetValue(entry.Relative, out var expected)
+                    && !WorktreeNoFollowDelete.HasBytes(entry, expected, Hashed))
+                    throw new ApprovedTreeRejectedException("set_aside_content_changed");
             }
         }
 
