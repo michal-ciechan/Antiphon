@@ -110,6 +110,49 @@ public sealed class RetirementLeaseTests
         if (tagged) message.ShouldContain(tag.TaskId!.Value.ToString());
     }
 
+    [Test]
+    public async Task Abandoned_land_refusal_does_not_delay_retirement_after_the_cap()
+    {
+        using var w = new World();
+        var land = new RepositoryLeaseOwnerTag(Guid.NewGuid(), RepositoryLeasePurposes.Land);
+        await using (var held = await w.AcquireAsync(new RepositoryLeaseOwnerTag(Guid.NewGuid(), RepositoryLeasePurposes.Dispatch)))
+        {
+            held.ShouldNotBeNull();
+            (await w.AcquireAsync(land)).ShouldBeNull();
+        }
+
+        w.Waiters.Any(w.Git.CommonDir).ShouldBeTrue();
+        // The world cap is five seconds. Past it, only the age-out lets the next retirement finish.
+        w.Clock.Advance(TimeSpan.FromSeconds(6));
+        var before = w.Clock.GetUtcNow();
+        var retired = w.RetireAsync();
+        (await retired.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(WorktreeRemoval.Clean);
+        w.Clock.GetUtcNow().ShouldBe(before);
+    }
+
+    [Test]
+    public async Task Refreshing_land_refusal_keeps_retirement_yielding_past_the_cap()
+    {
+        using var w = new World();
+        var land = new RepositoryLeaseOwnerTag(Guid.NewGuid(), RepositoryLeasePurposes.Land);
+        await using (var held = await w.AcquireAsync(new RepositoryLeaseOwnerTag(Guid.NewGuid(), RepositoryLeasePurposes.Dispatch)))
+        {
+            held.ShouldNotBeNull();
+            (await w.AcquireAsync(land)).ShouldBeNull();
+            w.Clock.Advance(TimeSpan.FromSeconds(3));
+            (await w.AcquireAsync(land)).ShouldBeNull();
+            w.Clock.Advance(TimeSpan.FromSeconds(3));
+            (await w.AcquireAsync(land)).ShouldBeNull();
+        }
+
+        var retired = w.RetireAsync();
+        retired.IsCompleted.ShouldBeFalse();
+        w.Clock.Advance(TimeSpan.FromSeconds(1));
+        retired.IsCompleted.ShouldBeFalse();
+        w.Clock.Advance(TimeSpan.FromSeconds(4));
+        (await retired).ShouldBe(WorktreeRemoval.Clean);
+    }
+
     private sealed class World : IWorktreeManager, IRetirementCommandJournal, IDisposable
     {
         public ControlledLandingGit Git { get; } = new();
