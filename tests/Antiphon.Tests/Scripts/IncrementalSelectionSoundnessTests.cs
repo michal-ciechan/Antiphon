@@ -216,7 +216,9 @@ public sealed class IncrementalSelectionSoundnessTests
             .ShouldBe(2, "P.roster duplicate content replaces a required identity at the same count");
     }
 
-    [Test, Timeout(25_000)]
+    // Laptop (i9-13900H, 2026-12-26): 22.0 and 22.7 s alone, 25.4 s in a 46-class run, where 25 s timed it out. The first
+    // replay is 9.5 s of it, the other three 2.6-2.8 s each. Round up twice the worst run, as for the tests below.
+    [Test, Timeout(51_000)]
     public async Task ProvenSubtractionReplayRefusesUnverifiableOutcomes(CancellationToken cancellationToken)
     {
         using var world = new ProvenReplayWorld();
