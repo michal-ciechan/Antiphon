@@ -182,9 +182,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             AcceptedStartedAt = seed.StartedAt,
             Transcript = new(seed.SessionId, history, history.Count, AcceptedStartedAt: seed.StartedAt),
         };
-        var adapter = new FakeAgentProtocolAdapter();
-        await using var world = await OpenRecoveryAsync(schema.ConnectionString, adapter, runner, null);
-        await using var db = world.Read();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         (await db.Agents.SingleAsync()).Kind = kind;
         (await db.AgentTasks.SingleAsync()).AgentKind = kind;
         var session = await db.AgentSessions.SingleAsync();
@@ -192,6 +190,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         session.StartedAt = seed.StartedAt;
         session.GrokRulesState.ShouldBe(GrokRulesState.None);
         await db.SaveChangesAsync();
+        var adapter = new FakeAgentProtocolAdapter();
+        await using var world = await OpenRecoveryAsync(schema.ConnectionString, adapter, runner, null);
         WirePrompt(adapter, world, seed.SessionId, history.Count);
         world.Harness.Runtime.SetTestAcceptedStartedAt(seed.SessionId, seed.StartedAt);
 
