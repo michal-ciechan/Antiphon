@@ -1424,8 +1424,9 @@ public sealed class AgentTaskLandService
 
         var attempt = request.Attempt;
         var reviewed = request.ExpectedSourceSha!;
-        AgentTaskLanding? carrier;
-        string[]? missing;
+        Guid? probed = null;
+        AgentTaskLanding? carrier = null;
+        string? reason;
         try
         {
             if (await _store.LatestCarrierIdAsync(request, ct) is not Guid latest
@@ -1433,23 +1434,34 @@ public sealed class AgentTaskLandService
             await using var lease = await _leases.TryAcquireAsync(owner.RepoPath,
                 new RepositoryLeaseOwnerTag(owner.Id, RepositoryLeasePurposes.WorktreeSettlement), ct);
             if (lease is null) return;
-            _queue.CarrierChecks[request.Id] = (latest, _clock.GetUtcNow().AddMinutes(5));
+            probed = latest;
             var tip = await MergeHelperContainment.FetchAsync(_landingGit, owner.RepoPath, branch, ct);
-            if (tip is null) return;
-            carrier = await _store.FindCarrierAsync(request, tip, ct);
-            if (carrier is null || !new AgentTaskLandingState().HasPublication(carrier)) return;
-            var proof = await MergeHelperContainment.ReadTargetAsync(_landingGit, owner.RepoPath,
-                carrier.TargetFullRef, tip, classifyBranch: null, ct);
-            if (proof.Verdict != MergeHelperContainment.Verdict.Supersede) return;
-            missing = tip == reviewed ? [] : await MergeHelperContainment.MissingPatchesAsync(
-                _landingGit, owner.RepoPath, proof.TargetTip!, reviewed, ct);
-            if (missing is null) return;
+            if (tip is null) reason = "Carrier evidence unreadable on the owner branch";
+            else
+            {
+                carrier = await _store.FindCarrierAsync(request, tip, ct);
+                if (carrier is null || !new AgentTaskLandingState().HasPublication(carrier)) return;
+                var proof = await MergeHelperContainment.ReadTargetAsync(_landingGit, owner.RepoPath,
+                    carrier.TargetFullRef, tip, classifyBranch: null, ct);
+                if (proof.Verdict == MergeHelperContainment.Verdict.Uncontained) return;
+                reason = proof.Verdict == MergeHelperContainment.Verdict.Supersede
+                    ? await MergeHelperContainment.CarrierErrorAsync(_landingGit, owner.RepoPath,
+                        carrier.TargetFullRef, proof.TargetTip!, tip, reviewed, ct)
+                    : $"Carrier evidence unreadable on {carrier.TargetFullRef}: {proof.Reason}";
+            }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning("Carrier publication unknown for land request {RequestId}: {ExceptionType}",
                 request.Id, ex.GetType().Name);
-            return;
+            if (probed is null) return;
+            reason = "Carrier publication evidence unreadable";
+        }
+        finally
+        {
+            // A slow fetch can itself consume the entire pause.
+            if (probed is Guid id)
+                _queue.CarrierChecks[request.Id] = (id, _clock.GetUtcNow().AddMinutes(5));
         }
 
         // A heartbeat may have restamped the request, or another admission may have replaced it.
@@ -1463,9 +1475,8 @@ public sealed class AgentTaskLandService
             || request.ExpectedSourceSha != reviewed
             || request.TerminalEventId is not null || !LandApproval.RequestStatusEligible(owner, request)) return;
 
-        if (missing.Length != 0)
+        if (reason is not null)
         {
-            var reason = $"Reviewed commits missing from {carrier.TargetFullRef}: {string.Join(",", missing)}";
             if (request.ReconciliationError == reason) return;
             request.ReconciliationError = reason;
             LandRequestWriteProvenance.Stamp(request, "carrier-missing", _clock);
@@ -1474,7 +1485,7 @@ public sealed class AgentTaskLandService
             return;
         }
         request.ReconciliationError = null;
-        var terminal = Supersede(request, $"Merge task {carrier.TaskId:N} "
+        var terminal = Supersede(request, $"Merge task {carrier!.TaskId:N} "
             + $"publishing {carrier.VerifiedSourceSha} to {carrier.DestinationFullRef} (operation {carrier.Id:N}).",
             "carrier-supersession", _clock.GetUtcNow().UtcDateTime);
         AddNotification(owner, request, terminal, LandNotificationKind.Outcome);

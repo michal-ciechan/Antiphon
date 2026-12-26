@@ -87,8 +87,36 @@ internal static class MergeHelperContainment
             DerivedImpactIndexRegen.IsOnlyIndex(changed) ? PushedClass.IndexOnly : PushedClass.ContentEdit, changed);
     }
 
+    /// <summary>Under the lease, after finding the publication on the target. Null means the carrier covers R.</summary>
+    internal static async Task<string?> CarrierErrorAsync(ILandingGit git, string repo, string targetRef,
+        string targetTip, string published, string reviewed, CancellationToken ct)
+    {
+        if (published == reviewed) return null;
+        var missing = await MissingPatchesAsync(git, repo, targetTip, reviewed, ct);
+        if (missing is null) return $"Reviewed patch evidence unreadable on {targetRef}";
+        if (missing.Length > 0)
+        {
+            const int limit = 5;
+            var suffix = missing.Length > limit ? $", ... and {missing.Length - limit} more" : "";
+            return $"Reviewed commits missing from {targetRef}: {string.Join(",", missing.Take(limit))}{suffix}";
+        }
+
+        // Cherry can match a reverted, repeated or whitespace-edited patch. Merging R must
+        // leave the carrier's own tree unchanged, regardless of later edits on the target.
+        var merge = await git.RunAsync(repo, ["merge-tree", "--write-tree", published, reviewed], ct);
+        if (merge.ExitCode == 1) return $"Reviewed changes conflict with carrier tree {published}";
+        var mergedTree = merge.Output.Trim();
+        if (!merge.Succeeded || !GitObjectId.IsFull(mergedTree))
+            return $"Merge tree evidence unreadable for carrier {published}";
+        var tree = await git.RunAsync(repo, ["rev-parse", "--verify", published + "^{tree}"], ct);
+        var publishedTree = tree.Output.Trim();
+        if (!tree.Succeeded || !GitObjectId.IsFull(publishedTree))
+            return $"Published tree unreadable for carrier {published}";
+        return mergedTree == publishedTree ? null : $"Reviewed changes would modify carrier tree {published}";
+    }
+
     /// <summary>Only the fetched target can prove the reviewed patches. Null means unreadable evidence.</summary>
-    internal static async Task<string[]?> MissingPatchesAsync(ILandingGit git, string repo, string target,
+    private static async Task<string[]?> MissingPatchesAsync(ILandingGit git, string repo, string target,
         string reviewed, CancellationToken ct)
     {
         // Cherry omits merges. Inventory the range first so neither a merge nor an incomplete
