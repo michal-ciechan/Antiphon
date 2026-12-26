@@ -74,7 +74,7 @@ public sealed class C0824DesktopLegacyReleaseSwitchTests
             w.Fixture.Git.AfterCommand = previous;
             await using var scope = w.Host.Services.CreateAsyncScope();
             var retirement = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
-            other = retirement.TryRetireAsync(active, Guid.NewGuid(), default);
+            other = retirement.TryRetireAsync(active, runId: null, default);
             await other;
         };
 
