@@ -1326,7 +1326,7 @@ public sealed class VolumeRetirementContentTests
                     echo unpublished > {{q(fixture.Work)}}/wt/new.txt ;;
                 clean-linked) git worktree add -q --detach "$tmp/wt" ;;
                 bare) git config core.bare true; echo unpublished > new.txt ;;
-                redirect) git config core.worktree "$tmp"; echo unpublished > new.txt ;;
+                redirect) cp note "$tmp/"; git config core.worktree "$tmp"; echo unpublished > new.txt ;;
                 stray) echo unpublished > .git/save ;;
                 hidden-bare)
                     git clone -q --bare . .git/hooks/hidden.git

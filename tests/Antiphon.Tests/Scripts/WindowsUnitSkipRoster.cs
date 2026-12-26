@@ -116,6 +116,8 @@ internal static class WindowsUnitSkipRoster
     // frozen child runtime selection or its exact outcome counts.
     internal static readonly Entry[] NativeSourceOnly =
     [
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Test_output_preserves_local_work_and_routes_origins", 16, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementWrapperTests", "Unresolved_command_matches_resume_with_absent_targets", 5, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementWrapperTests", "Retire_temp_real_wrapper_renews_each_effect", 1, "CARD-1901: the real wrapper renewal witness requires native Linux Bash and POSIX mounts."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementReceiptTests", "Manual_attestation_public_entry_preserves_all_guards", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementReceiptTests", "Ready_publication_requires_file_and_directory_durability", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
