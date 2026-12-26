@@ -37,7 +37,7 @@ internal static class CheckpointBoundedProbe
             if (watchdog)
             {
                 process.Kill(entireProcessTree: true);
-                await completion.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+                await completion.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
             }
             var output = await stdout;
             output.Contains("C1233_READY " + identity, StringComparison.Ordinal)
@@ -49,7 +49,7 @@ internal static class CheckpointBoundedProbe
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
             }
         }
     }

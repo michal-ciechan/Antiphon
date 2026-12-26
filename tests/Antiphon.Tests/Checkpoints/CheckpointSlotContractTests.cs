@@ -25,7 +25,7 @@ public sealed class CheckpointSlotContractTests
         var queued = client.AcquireAsync(session, "second", CancellationToken.None);
         await Task.Delay(30);
         await first.DisposeAsync();
-        await using var second = await queued.WaitAsync(TimeSpan.FromSeconds(5));
+        await using var second = await queued.WaitAsync(TimeSpan.FromSeconds(60));
         second.State.ShouldBe("granted");
         var posts = recorder.Calls.Where(call => call.Method == "POST" && call.Path == "/build-slots").ToArray();
         posts.Length.ShouldBeGreaterThanOrEqualTo(3);

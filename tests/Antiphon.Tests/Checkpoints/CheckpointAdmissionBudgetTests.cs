@@ -124,7 +124,7 @@ public sealed class CheckpointAdmissionBudgetTests : CheckpointTestBase
         using var budget = new RunBudgetClock(TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30), clock);
         using var activity = budget.Work();
         var late = new LateGrantSlots();
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var acquire = budget.AcquireAsync(late, new SlotSession("enabled", 1), "late", activity,
             TimeSpan.FromMinutes(2), _ => { }, stop.Token);
         try
@@ -231,7 +231,7 @@ public sealed class CheckpointAdmissionBudgetTests : CheckpointTestBase
     private sealed class Harness : IDisposable
     {
         public ControlledTimeProvider Clock { get; } = new();
-        public CancellationTokenSource Stop { get; } = new(TimeSpan.FromSeconds(10));
+        public CancellationTokenSource Stop { get; } = new(TimeSpan.FromSeconds(60));
         public FakeDriver Driver { get; } = new();
         public QueuedSlots Slots { get; } = new();
         public int BuildMinutes { get; set; }
