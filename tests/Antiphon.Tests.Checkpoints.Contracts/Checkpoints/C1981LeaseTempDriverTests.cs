@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Antiphon.Checkpoints;
 using Antiphon.TestSupport;
@@ -102,6 +103,55 @@ public sealed class C1981LeaseTempDriverTests : CheckpointTestBase
             if (link.Exists && link.LinkTarget is not null && LeasePath.IsMatch(path))
                 link.Delete();
         }
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-1981 the SDK temp leak was observed on Linux only")]
+    [Timeout(60_000)]
+    public async Task A_lease_goes_when_its_process_is_terminated(CancellationToken cancellationToken)
+    {
+        // timeout and an agent's tool limit end a run with SIGTERM: the runtime exits without running any finally.
+        using var owner = Process.Start(new ProcessStartInfo("pwsh", ["-NoProfile", "-NonInteractive", "-Command",
+            "Add-Type -Path '" + typeof(ProcessDriver).Assembly.Location + "'; "
+            + "[Console]::Out.WriteLine([Antiphon.Build.LeaseTempDirectory]::TryCreate().DirectoryPath); Start-Sleep 50"])
+        { RedirectStandardOutput = true, UseShellExecute = false })!;
+        try
+        {
+            var path = (await owner.StandardOutput.ReadLineAsync(cancellationToken))!;
+            path.ShouldMatch(LeasePath.ToString());
+            Directory.Exists(path).ShouldBeTrue();
+            Directory.CreateDirectory(Path.Combine(path, "aB3dE9"));
+
+            using (var kill = Process.Start("kill", ["-TERM", owner.Id.ToString()])) await kill.WaitForExitAsync(cancellationToken);
+            await owner.WaitForExitAsync(cancellationToken);
+
+            Directory.Exists(path).ShouldBeFalse();
+        }
+        finally { if (!owner.HasExited) owner.Kill(true); }
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-1981 the SDK temp leak was observed on Linux only")]
+    [Timeout(30_000)]
+    public void Stopping_an_executor_removes_its_leases_and_no_others()
+    {
+        // checkpoints stop kills the executor outright, so nothing in it can clean up.
+        using var executor = Process.Start("sleep", ["25"]);
+        var type = typeof(ProcessDriver).Assembly.GetType("Antiphon.Build.LeaseTempDirectory", throwOnError: true)!;
+        using var own = (IDisposable)type.GetMethod("TryCreate")!.Invoke(null, null)!;
+        using var killed = (IDisposable)type.GetMethod("TryCreate")!.Invoke(null, null)!;
+        static string PathOf(IDisposable lease) => (string)lease.GetType().GetProperty("DirectoryPath")!.GetValue(lease)!;
+        var marker = Path.Combine(PathOf(killed), ".lease");
+        var token = File.ReadAllText(marker);
+        token.ShouldEndWith(" " + Environment.ProcessId);
+        File.WriteAllText(marker, token[..token.IndexOf(' ')] + " " + executor.Id);
+        File.WriteAllText(Path.Combine(PathOf(killed), "left"), "x");
+        var identity = new ProcessIdentityProbe().Capture(executor.Id).ShouldNotBeNull();
+
+        new ProcessControl().StopAndWait(identity, TimeSpan.FromSeconds(10)).ShouldBeTrue();
+
+        Directory.Exists(PathOf(killed)).ShouldBeFalse();
+        Directory.Exists(PathOf(own)).ShouldBeTrue();
     }
 
     private static string Value(string stdout, string prefix)

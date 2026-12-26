@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -10,10 +11,21 @@ namespace Antiphon.Build
     // CARD-1981. A Linux build lease gets a private TMPDIR so the SDK's empty
     // six-character directory is created there and removed with the lease.
     // Windows keeps its own TEMP. The leak was observed on Linux only.
+    // A lease goes when its handle is disposed, when its process exits (SIGTERM included, where no finally runs), or,
+    // for a process killed outright, when its killer calls RemoveOwnedBy: the marker names the owner's pid.
     public static class LeaseTempDirectory
     {
         public static readonly AsyncLocal<string> Ambient = new AsyncLocal<string>();
         private static readonly Regex OwnedPath = new Regex("^/tmp/aslot-[0-9a-f]{8}\\z", RegexOptions.CultureInvariant);
+        internal static readonly ConcurrentDictionary<LeaseTempHandle, byte> Live = new ConcurrentDictionary<LeaseTempHandle, byte>();
+
+        static LeaseTempDirectory()
+        {
+            AppDomain.CurrentDomain.ProcessExit += (sender, e) =>
+            {
+                foreach (var handle in Live.Keys) handle.Dispose();
+            };
+        }
 
         public static LeaseTempHandle TryCreate()
         {
@@ -30,7 +42,7 @@ namespace Antiphon.Build
                     try
                     {
                         File.SetUnixFileMode(path, (UnixFileMode)0x1C0);
-                        var token = Guid.NewGuid().ToString("N");
+                        var token = Guid.NewGuid().ToString("N") + OwnerSuffix(Environment.ProcessId);
                         var marker = path + "/.lease";
                         File.WriteAllText(marker, token);
                         File.SetUnixFileMode(marker, (UnixFileMode)0x180);
@@ -40,7 +52,9 @@ namespace Antiphon.Build
                             Abandon(path);
                             continue;
                         }
-                        return new LeaseTempHandle(path, token, id);
+                        var handle = new LeaseTempHandle(path, token, id);
+                        Live.TryAdd(handle, 0);
+                        return handle;
                     }
                     catch (Exception)
                     {
@@ -53,6 +67,33 @@ namespace Antiphon.Build
             }
             return null;
         }
+
+        // Removes the leases of a process the caller has seen exit. Without it a killed owner leaves them for good.
+        public static void RemoveOwnedBy(int pid)
+        {
+            if (!OperatingSystem.IsLinux())
+                return;
+            try
+            {
+                foreach (var path in Directory.EnumerateDirectories("/tmp", "aslot-*"))
+                {
+                    LinuxStat id;
+                    var marker = path + "/.lease";
+                    if (!OwnedPath.IsMatch(path) || !File.Exists(marker) || !TryStat(path, out id))
+                        continue;
+                    string token;
+                    try { token = File.ReadAllText(marker); }
+                    catch (Exception) { continue; }
+                    if (token.EndsWith(OwnerSuffix(pid), StringComparison.Ordinal))
+                        BestEffortRemove(path, token, id);
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private static string OwnerSuffix(int pid) => " " + pid.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         // Removes a directory this process just created and has not published.
         // A path statx cannot identify is left in place. A symlink is left in place,
@@ -190,6 +231,7 @@ namespace Antiphon.Build
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
+            LeaseTempDirectory.Live.TryRemove(this, out _);
             LeaseTempDirectory.BestEffortRemove(DirectoryPath, _token, _created);
         }
     }

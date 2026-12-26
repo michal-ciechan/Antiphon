@@ -157,7 +157,12 @@ public sealed class CheckpointToolCommandTests
         });
         build.WorkingDirectory.ShouldBe(fixture.Root);
         build.CaptureOutput.ShouldBeTrue("the build log goes to build.log, not the console");
-        build.Environment.ShouldNotBeNull().Keys.ShouldBe(new[] { "PATH" }, "the caller's MSBuild* names stay out of the build");
+        build.Environment.ShouldNotBeNull().Keys.ShouldBe(OperatingSystem.IsWindows() ? ["PATH"] : ["PATH", "TMPDIR"], "the caller's MSBuild* names stay out of the build");
+        if (!OperatingSystem.IsWindows())
+        {
+            Path.GetDirectoryName(build.Environment["TMPDIR"]).ShouldBe(Cache(fixture.Root), "the SDK's temp folder stays out of /tmp");
+            Directory.Exists(build.Environment["TMPDIR"]).ShouldBeFalse("it goes after the build");
+        }
         File.ReadAllText(Path.Combine(Cache(fixture.Root), "build.log")).ShouldContain("Build succeeded.");
         var exec = first.Launches[1];
         exec.Arguments.ShouldBe(new[] { "exec", Path.Combine(folder, CheckpointTool.DllName), "row", "--name", "CP-1", "--filter", "/*/*/(A*)|(B*)/*", "" });
