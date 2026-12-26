@@ -1059,7 +1059,7 @@ namespace Antiphon.Nightly
                 var xml = _options.PinnedInputs == null ? XDocument.Load(Path.Combine(_repo, file)) : XDocument.Parse(_options.PinnedInputs[file]);
                 foreach (var item in xml.Descendants("Compile"))
                 {
-                    var include = ((string)item.Attribute("Include") ?? "");
+                    var include = ((string)item.Attribute("Include") ?? "").Replace('\\', '/');
                     if (!include.StartsWith("../", StringComparison.Ordinal) || !include.EndsWith(".cs", StringComparison.Ordinal)) continue;
                     var path = Path.GetRelativePath(_repo, Path.Combine(_repo, project, include)).Replace('\\', '/');
                     if (!_links.TryGetValue(path, out var owners)) _links[path] = owners = new();
@@ -1075,7 +1075,7 @@ namespace Antiphon.Nightly
             {
                 if (_census.TestSources.Contains(file) && _links.TryGetValue(file, out var linked))
                 {
-                    foreach (var owner in linked) yield return owner;
+                    if (file.StartsWith("tests/Shared/", StringComparison.Ordinal)) yield break;
                 }
                 yield return ImpactedProjects.Of(_projectDirs, file);
             }
