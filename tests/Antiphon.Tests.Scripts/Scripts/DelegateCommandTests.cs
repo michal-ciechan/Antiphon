@@ -140,6 +140,22 @@ public sealed class DelegateCommandTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void C2756_Status_reports_missing_brief_and_uncertainty(bool attempted)
+    {
+        var http = Ok($$"""
+            {"summary":{"status":"Dispatched"},"session":{"status":"Running","working":false,
+             "briefWaitingMinutes":7,"briefAttempted":{{(attempted ? "true" : "false")}} } }
+            """);
+        var run = DelegateCommandRun.Run(http.Transport, ["status", TaskId]);
+        run.Exit.ShouldBe(0, run.All);
+        run.Output.ShouldContain("brief not delivered since 7 minutes");
+        run.Output.ShouldNotContain("Running, idle");
+        run.Output.Contains("delivery unconfirmed").ShouldBe(attempted);
+    }
+
+    [Test]
     public void Status_shows_a_pending_correction()
     {
         var http = Ok("""{"summary":{"status":"Working"},"correctionWaiting":"correction waiting for 17 minutes"}""");
