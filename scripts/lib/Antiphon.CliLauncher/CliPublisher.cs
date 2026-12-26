@@ -40,6 +40,12 @@ namespace Antiphon.CliLauncher
 
         /// <summary>The dotnet arguments.</summary>
         public IReadOnlyList<string> Arguments { get; init; } = Array.Empty<string>();
+
+        /// <summary>
+        /// The build's TMPDIR, removed after it; null on Windows, whose temp folder is not TMPDIR. Every dotnet build leaves an
+        /// empty six-character folder there. It lies in the cache, where a killed build's folder is pruned as a tmp-*.
+        /// </summary>
+        public string Temporary { get; init; }
     }
 
     /// <summary>What a build returned: its exit code and its output (stdout then stderr).</summary>
@@ -189,6 +195,7 @@ namespace Antiphon.CliLauncher
             foreach (var name in start.Environment.Keys.Where(key => key.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase)).ToArray())
                 start.Environment.Remove(name);
             start.Environment.Remove(CliGate.Variable);
+            if (request.Temporary != null) start.Environment["TMPDIR"] = request.Temporary;
             using var process = Process.Start(start) ?? throw new InvalidOperationException("dotnet did not start");
             process.StandardInput.Close();
             var errors = process.StandardError.ReadToEndAsync();
@@ -231,17 +238,23 @@ namespace Antiphon.CliLauncher
                 // An interrupted build leaves no record, so the next one is clean.
                 if (File.Exists(cache.RecordPath)) File.Delete(cache.RecordPath);
                 CliBuildResult build;
+                var scratch = OperatingSystem.IsWindows() ? null : Path.Combine(cache.Root, "tmp-" + Guid.NewGuid().ToString("N"));
                 try
                 {
+                    if (scratch != null) Directory.CreateDirectory(scratch);
                     build = options.Build(new CliBuildRequest
                     {
                         Checkout = cache.Checkout, Project = project, Artifacts = cache.BuildDirectory,
-                        Arguments = product.Arguments(project, cache.BuildDirectory),
+                        Arguments = product.Arguments(project, cache.BuildDirectory), Temporary = scratch,
                     });
                 }
                 catch (Exception e) when (e is Win32Exception || e is InvalidOperationException)
                 {
                     return Fail(options, product, "dotnet did not start to build " + product.Title + ": " + e.Message);
+                }
+                finally
+                {
+                    if (scratch != null && Directory.Exists(scratch)) CliCache.Discard(scratch);
                 }
                 var ended = options.UtcNow();
                 before.WithBuildEnd(Math.Max(ended.Ticks, 1)).Write(cache.RecordPath);

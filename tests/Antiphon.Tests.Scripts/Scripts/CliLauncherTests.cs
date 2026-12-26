@@ -423,6 +423,28 @@ public sealed class CliLauncherTests
         error.ToString().ShouldStartWith("antiphon-cli: the CLI did not build (exit 0, log ");
     }
 
+    // SDK 10 leaves an empty six-character folder in TMPDIR on every build; the CLI's own builds left theirs in /tmp.
+    [Test]
+    public void Each_build_has_its_own_temp_folder_that_goes_after_it()
+    {
+        using var fixture = Checkout();
+        var builds = new Builds();
+        var cache = new CliCache(fixture.Root);
+        string? during = null;
+        builds.During = () =>
+        {
+            during = builds.Requests[^1].Temporary;
+            if (during != null) Directory.CreateDirectory(Path.Combine(during, "aB3dE9"));
+        };
+
+        CliPublisher.Ensure(fixture.Root, Options(builds, new StringWriter())).ShouldNotBeNull();
+
+        if (OperatingSystem.IsWindows()) { during.ShouldBeNull("Windows builds use TEMP"); return; }
+        Path.GetDirectoryName(during).ShouldBe(cache.Root);
+        Path.GetFileName(during)!.ShouldStartWith("tmp-", Case.Sensitive, "a killed build's folder is pruned with the other tmp-*");
+        Directory.GetDirectories(cache.Root).Select(Path.GetFileName).Where(name => name!.StartsWith("tmp-") || name.StartsWith("trash-")).ShouldBeEmpty();
+    }
+
     [Test]
     public void Inputs_that_change_during_a_build_are_built_again_from_clean()
     {

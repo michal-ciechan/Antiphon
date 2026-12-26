@@ -57441,6 +57441,7 @@
         "AnchoredPathDeleteWitnessTests",
         "C1307CancellationTests",
         "C1307CliCancellationTests",
+        "C1981LeaseTempDriverTests",
         "CheckpointLaunchCleanupTests",
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",

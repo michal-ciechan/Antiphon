@@ -24,6 +24,7 @@ namespace Antiphon.Scripts
             var current = Environment.CurrentDirectory;
             var options = ImpactIndexRegenerationOptions.Parse(args.Skip(1).ToArray(), SourceCheckout.Root() ?? current, current,
                 Environment.GetEnvironmentVariable("ANTIPHON_BUILD_SLOT_MAXCPUCOUNT"));
+            using var temp = BuildSlotCommands.OwnTemp();
             return ImpactIndexRegeneration.Run(options, NightlyHost.Production(Console.Out, Console.Error), new FileSystem());
         }
     }

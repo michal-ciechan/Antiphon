@@ -13,6 +13,9 @@ public sealed class ProcessControl : IProcessControl
         var current = new ProcessIdentityProbe().Observe(identity);
         if (current.Verdict != ProcessVerdict.AliveSame) return false;
         process.Kill(entireProcessTree: true);
-        return process.WaitForExit((int)timeout.TotalMilliseconds);
+        if (!process.WaitForExit((int)timeout.TotalMilliseconds)) return false;
+        // The killed executor could not remove the temp folders of its dotnet children.
+        Antiphon.Build.LeaseTempDirectory.RemoveOwnedBy(identity.Pid);
+        return true;
     }
 }

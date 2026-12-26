@@ -114,7 +114,7 @@ namespace Antiphon.Nightly
                     built = true;
                     host.Error.WriteLine("checkpoints: building the checkpoint tool");
                     var build = host.Launch(new NightlyLaunch("dotnet", request.Arguments, request.Checkout,
-                        Environment: WithoutMsBuild(options.Environment), CaptureOutput: true));
+                        Environment: BuildEnvironment(options.Environment, request.Temporary), CaptureOutput: true));
                     return new CliBuildResult { ExitCode = build.ExitCode, Log = build.LogText ?? "" };
                 },
             }, Product);
@@ -154,6 +154,13 @@ namespace Antiphon.Nightly
             foreach (var pair in environment)
                 if (!pair.Key.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase)) child[pair.Key] = pair.Value;
             return child;
+        }
+
+        // The build child's environment: no MSBuild* names, and its own TMPDIR.
+        private static IReadOnlyDictionary<string, string> BuildEnvironment(IReadOnlyDictionary<string, string> environment, string temporary)
+        {
+            var child = WithoutMsBuild(environment);
+            return child == null || temporary == null ? child : new Dictionary<string, string>(child, StringComparer.Ordinal) { ["TMPDIR"] = temporary };
         }
 
         // The warm path, without the lock: the folder the pointer names, when its manifest still matches the inputs (the
