@@ -159,6 +159,94 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     }
 
     [Test]
+    [Arguments(AgentKind.Codex, "idle")]
+    [Arguments(AgentKind.Grok, "idle")]
+    [Arguments(AgentKind.Codex, "prompt-since-dispatch")]
+    [Arguments(AgentKind.Codex, "working")]
+    public async Task C2756_No_readiness_on_reused_session(AgentKind kind, string scenario)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seed = await SeedCurrentAsync(schema.ConnectionString, "Deliver the second task once.");
+        seed = seed with { StartedAt = seed.DispatchedAt.AddHours(-1) };
+        var at = seed.DispatchedAt.AddMinutes(scenario == "prompt-since-dispatch" ? 1 : -1);
+        List<SessionRunnerTranscriptEvent> history =
+        [
+            new(seed.SessionId, 1, TranscriptKinds.UserPrompt, "other", null, at, "user", "Another task",
+                null, null, null, null, null),
+        ];
+        if (scenario != "working")
+            history.Add(new(seed.SessionId, 2, TranscriptKinds.TurnEnd, "end", null, at.AddSeconds(1),
+                null, null, null, null, null, null, "end_turn"));
+        var runner = new RecoveryRunner(seed.SessionId)
+        {
+            AcceptedStartedAt = seed.StartedAt,
+            Transcript = new(seed.SessionId, history, history.Count, AcceptedStartedAt: seed.StartedAt),
+        };
+        var adapter = new FakeAgentProtocolAdapter();
+        await using var world = await OpenRecoveryAsync(schema.ConnectionString, adapter, runner, null);
+        await using var db = world.Read();
+        (await db.Agents.SingleAsync()).Kind = kind;
+        (await db.AgentTasks.SingleAsync()).AgentKind = kind;
+        var session = await db.AgentSessions.SingleAsync();
+        session.AgentKind = kind;
+        session.StartedAt = seed.StartedAt;
+        session.GrokRulesState.ShouldBe(GrokRulesState.None);
+        await db.SaveChangesAsync();
+        WirePrompt(adapter, world, seed.SessionId, history.Count);
+        world.Harness.Runtime.SetTestAcceptedStartedAt(seed.SessionId, seed.StartedAt);
+
+        await world.ResumeAsync(seed);
+        await world.ResumeAsync(seed);
+
+        runner.Kills.ShouldBe(0);
+        runner.Starts.ShouldBe(0);
+        if (scenario != "idle")
+        {
+            adapter.SubmittedBodies.ShouldBeEmpty();
+            (await db.SessionQueuedMessages.AnyAsync()).ShouldBeFalse();
+            adapter.ReadyWaits.ShouldBe(0);
+            (await db.TranscriptEntries.CountAsync()).ShouldBe(history.Count);
+            (await SessionMessageQueueStore.IsWorkingAsync(db, seed.SessionId, default)).ShouldBe(scenario == "working");
+            return;
+        }
+        adapter.ReadyWaits.ShouldBe(1);
+        var brief = await db.SessionQueuedMessages.SingleAsync(m => m.ExecutionTaskId == seed.TaskId);
+        AssertRecoveredBrief(brief, seed.Goal, scenario);
+        brief.DeliveryAttempts.ShouldBe(1);
+        PromptSubmissionMatch.IsCompleteIn(brief.Body, adapter.SubmittedBodies.ShouldHaveSingleItem()).ShouldBeTrue();
+        var prompts = await db.TranscriptEntries.Where(e => e.Kind == TranscriptKinds.UserPrompt)
+            .OrderBy(e => e.Sequence).Select(e => e.Text).ToListAsync();
+        prompts.Count.ShouldBe(2);
+        prompts[0].ShouldBe("Another task");
+        PromptSubmissionMatch.IsCompleteIn(brief.Body, prompts[1]!).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task C2756_No_readiness_with_entries_refuses_stop()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seed = await SeedCurrentAsync(schema.ConnectionString, "Require proof before stopping.");
+        var wire = new BriefRunner(schema.ConnectionString);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await wire.BindAsync(db, seed);
+        (await db.Agents.SingleAsync()).Kind = AgentKind.Codex;
+        (await db.AgentSessions.SingleAsync()).AgentKind = AgentKind.Codex;
+        (await db.AgentTasks.SingleAsync()).AgentKind = AgentKind.Codex;
+        await db.SaveChangesAsync();
+        await using var host = wire.Open(new FakeTimeProvider(seed.DispatchedAt.AddMinutes(5)));
+        await wire.HandoffAsync(host, seed);
+        wire.Adapter.ReadyWaits.ShouldBe(1);
+        // Idle, no prompt, same generation and awaiting-input. Only the nonempty snapshot rules out a stop.
+        wire.Runner.ReadTranscript = id => Task.FromResult(new SessionRunnerTranscriptDto(id,
+            [new(id, 1, TranscriptKinds.TurnEnd, "end", null, seed.StartedAt, null, null, null, null, null, null, "end_turn")],
+            1, AcceptedStartedAt: seed.StartedAt));
+        await host.NeverStartedAsync();
+        wire.Stops.ShouldBeEmpty();
+        wire.Launches.ShouldBeEmpty();
+        (await db.AgentTasks.AsNoTracking().SingleAsync()).Status.ShouldBe(AgentTaskStatus.Dispatched);
+    }
+
+    [Test]
     [Arguments(AgentKind.Grok, null)]
     [Arguments(AgentKind.Codex, "awaiting-input")]
     [Arguments(AgentKind.ClaudeCode, "locating")]

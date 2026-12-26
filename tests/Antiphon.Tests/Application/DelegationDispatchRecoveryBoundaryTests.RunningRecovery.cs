@@ -411,9 +411,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         payload.Contains(goal, StringComparison.Ordinal).ShouldBeTrue(label);
     }
 
-    private static void WirePrompt(FakeAgentProtocolAdapter adapter, RecoveryWorld world, Guid sessionId)
+    private static void WirePrompt(FakeAgentProtocolAdapter adapter, RecoveryWorld world, Guid sessionId, int sequence = 0)
     {
-        var sequence = 0;
         adapter.OnSubmitted = async body =>
         {
             var promptSequence = Interlocked.Add(ref sequence, 2) - 1;
@@ -512,6 +511,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public string? Pending { get; set; }
         public bool ThrowOnGet { get; set; }
         public bool TranscriptUnavailable { get; set; }
+        public SessionRunnerTranscriptDto? Transcript { get; init; }
         public int Starts { get; private set; }
         public int Kills { get; private set; }
 
@@ -543,7 +543,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             Task.FromResult(new SessionRunnerSnapshotDto(id, "", "", 0, DateTime.UtcNow));
         public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid id, CancellationToken ct) =>
             TranscriptUnavailable ? throw new IOException("transcript unavailable")
-                : Task.FromResult(UnboundTranscript(id, AcceptedStartedAt));
+                : Task.FromResult(Transcript ?? UnboundTranscript(id, AcceptedStartedAt));
         public Task SendInputAsync(Guid id, string input, CancellationToken ct) => Task.CompletedTask;
         public Task ClearLiveBufferAsync(Guid id, CancellationToken ct) => Task.CompletedTask;
         public Task ResizeAsync(Guid id, int cols, int rows, CancellationToken ct) => Task.CompletedTask;
