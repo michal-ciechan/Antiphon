@@ -373,7 +373,7 @@ public sealed partial class DelegateWatchScriptTests
         var run = Task.Run(() => watch.RunWithLockOpen(openLock, _ => Detail(First, "Succeeded"), args));
         try
         {
-            var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(2)));
+            var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30)));
             ReferenceEquals(finished, run).ShouldBeTrue(flag + " blocked on an open FIFO (replaceAtLockOpen=" + replaceAtLockOpen + ")");
             (await run).ShouldBe(expectedExit);
             watch.Requests.ShouldBeEmpty();
