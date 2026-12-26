@@ -2939,9 +2939,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -2967,6 +2967,7 @@
         "AgentTaskLandReceiptWatermarkTests",
         "AgentTaskMidTurnRefineTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskPoolTests",
         "AgentTaskStandingAgentDispatchTests",
         "AttentionServiceTests",
         "C1081BlockedCeilingTests",
