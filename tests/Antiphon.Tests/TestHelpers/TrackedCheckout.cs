@@ -11,11 +11,26 @@ namespace Antiphon.Tests.TestHelpers;
 internal static class TrackedCheckout
 {
     private const int LimitMilliseconds = 15_000;
-    private static readonly ConcurrentDictionary<string, Lazy<string[]>> Listings = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Listing> Listings = new(StringComparer.Ordinal);
+
+    internal sealed class Listing
+    {
+        private readonly Lock _gate = new();
+        private Lazy<string[]>? _files;
+
+        internal string[] Get(Func<string[]> read)
+        {
+            lock (_gate)
+                return (_files ??= new Lazy<string[]>(read)).Value;
+        }
+    }
 
     /// <summary>Tracked paths relative to <paramref name="root"/>, '/' separated, as <c>git ls-files -z</c> prints them.</summary>
-    internal static string[] Files(string root) =>
-        Listings.GetOrAdd(Path.GetFullPath(root), static key => new Lazy<string[]>(() => ReadListing(key))).Value;
+    internal static string[] Files(string root)
+    {
+        var key = Path.GetFullPath(root);
+        return Listings.GetOrAdd(key, static _ => new Listing()).Get(() => ReadListing(key));
+    }
 
     /// <summary>Tracked files under <paramref name="pathspec"/> whose text contains <paramref name="fixedText"/> (git grep -F -l).</summary>
     internal static string[] GrepFiles(string root, string fixedText, string pathspec)

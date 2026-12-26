@@ -35,6 +35,19 @@ public sealed class CheckoutWarmupTests
     }
 
     [Test]
+    public void A_failed_warmup_listing_is_read_again_and_only_success_is_shared()
+    {
+        var listing = new TrackedCheckout.Listing();
+        var reads = 0;
+        string[] Read() => ++reads == 1 ? throw new TimeoutException("slow listing") : ["server/Program.cs"];
+
+        Should.Throw<TimeoutException>(() => listing.Get(Read));
+        listing.Get(Read).ShouldBe(new[] { "server/Program.cs" });
+        listing.Get(Read).ShouldBe(new[] { "server/Program.cs" });
+        reads.ShouldBe(2);
+    }
+
+    [Test]
     public void The_checkout_is_found_from_the_test_output()
     {
         var root = CheckoutWarmup.FindCheckout(AppContext.BaseDirectory);
