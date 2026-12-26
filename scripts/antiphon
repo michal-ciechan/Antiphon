@@ -23,11 +23,12 @@ mark="$root/.antiphon/launcher/antiphon-scripts"
 # projects in it): AntiphonCliLauncherTests compares this with CliInputs.
 inputs="scripts/lib src/Antiphon.Hosting/PwshPrivateCache.cs src/Antiphon.IO.ReadThrough src/Antiphon.IO.WriteBehind src/Antiphon.SessionRunner.Contracts tests/Shared"
 
+sum=sha256sum
+command -v sha256sum >/dev/null 2>&1 || sum='shasum -a 256'
+
 # One SHA-256 over the name and bytes of every input, so an added or deleted file changes it too.
 digest() (
 	cd "$root" || exit 1
-	sum=sha256sum
-	command -v sha256sum >/dev/null 2>&1 || sum='shasum -a 256'
 	files=$({
 		find . scripts src -maxdepth 1 -type f \( -iname 'Directory.Build.*' -o -iname Directory.Packages.props -o -iname global.json \
 			-o -iname NuGet.config -o -iname .editorconfig -o -iname .globalconfig \) -print0
@@ -38,6 +39,11 @@ digest() (
 	printf %s "$files" | $sum | cut -c1-64
 )
 
+# What sources records of build $id: with its content, so that a later publish under the same name is no longer that build.
+build() {
+	content=$($sum <"$cache/$id/cli-content" 2>/dev/null) && printf '%s %s' "$id" "${content%% *}"
+}
+
 # Whether build $id was checked since the last reset, or was bootstrapped from these inputs and holds exactly the files its
 # cli-content lists.
 intact() {
@@ -47,7 +53,7 @@ intact() {
 	[ -f "$cache/$id/cli-content" ] && [ -f "$cache/sources" ] || return 1
 	recorded=
 	IFS= read -r recorded <"$cache/sources" || :
-	[ "$recorded" = "$(digest) $id" ] || return 1
+	[ "$recorded" = "$(digest) $(build)" ] || return 1
 	if ! (
 		cd "$cache/$id" || exit 1
 		files=$(find . ! -type d ! -path ./cli-content ! -path ./cli-inuse | wc -l)
@@ -103,7 +109,7 @@ bootstrap() {
 	id=
 	[ ! -f "$cache/current" ] || IFS= read -r id <"$cache/current" || :
 	if [ -n "$before" ] && [ "$before" = "$(digest)" ]; then
-		printf '%s\n' "$before $id" >"$cache/sources.$$" && mv -f "$cache/sources.$$" "$cache/sources"
+		printf '%s\n' "$before $(build)" >"$cache/sources.$$" && mv -f "$cache/sources.$$" "$cache/sources"
 	fi
 	resolve
 }

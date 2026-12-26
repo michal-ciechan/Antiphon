@@ -32,7 +32,7 @@ namespace Antiphon.CliLauncher
                 Console.Error.WriteLine("antiphon-cli: no checkout at " + args[1]);
                 return CliPublisher.Unavailable;
             }
-            return CliPublisher.Ensure(checkout, new CliPublishOptions()) == null ? CliPublisher.Unavailable : 0;
+            return CliPublisher.Ensure(checkout, new CliPublishOptions { Bootstrap = true }) == null ? CliPublisher.Unavailable : 0;
         }
     }
 }

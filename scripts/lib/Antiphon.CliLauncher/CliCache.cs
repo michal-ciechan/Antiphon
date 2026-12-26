@@ -7,6 +7,8 @@
 //   build/         the shared incremental build (dotnet build --artifacts-path); never run from
 //   build.record   the manifest of the inputs build/ was last built from, with the build's end time
 //   build.content  the hashes of build/'s files after that build (CliContent)
+//   bootstrapped   the build a launcher's bootstrap published or reused last, with its content and build/'s (IsBootstrapped)
+//   sources        scripts/antiphon's own record of that build and of the inputs' digest
 //   build.lock     one build at a time (FileShare.None; MSBuild-free callers never take it)
 //   build.log      the last build's output
 //   tmp-<guid>/    a build being published, renamed to <identity> when complete
@@ -181,6 +183,37 @@ namespace Antiphon.CliLauncher
             MarkVerified(name);
             return true;
         }
+
+        /// <summary>
+        /// Whether a bootstrap published this build and nobody has published it again since. The bootstrap's launcher is built
+        /// from the checkout, but any other build here may come from a CLI with a broken publisher, under a right identity.
+        /// </summary>
+        public bool IsBootstrapped(string name)
+        {
+            var record = Bootstrapped();
+            return record.Length == 3 && record[0] == name && record[1] == HashOf(Path.Combine(FolderOf(name), ContentName));
+        }
+
+        /// <summary>Whether the shared build is as the last bootstrap left it.</summary>
+        public bool IsBuildBootstrapped()
+        {
+            var record = Bootstrapped();
+            return record.Length == 3 && record[2] == HashOf(BuildContentPath);
+        }
+
+        /// <summary>Records a bootstrap's build, and the shared build as it is now.</summary>
+        public void MarkBootstrapped(string name) =>
+            File.WriteAllLines(BootstrappedPath, new[] { name, HashOf(Path.Combine(FolderOf(name), ContentName)), HashOf(BuildContentPath) });
+
+        private string BootstrappedPath => Path.Combine(Root, "bootstrapped");
+
+        private string[] Bootstrapped()
+        {
+            try { return File.ReadAllLines(BootstrappedPath); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return Array.Empty<string>(); }
+        }
+
+        private static string HashOf(string path) => File.Exists(path) ? CliIdentity.HashFile(path) : "none";
 
         /// <summary>Records that a build's content was checked. Best effort: without it the next call checks again.</summary>
         public void MarkVerified(string name)
