@@ -24233,14 +24233,14 @@
       "reason": "cap",
       "owed": 78,
       "first": [
+        "ChannelPromptCorrelationTests",
         "CompactionRecoveryTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "PendingSettlementDeliveryTests",
         "RepairSourceSettlementTests",
         "SessionGenerationDeliveryOverlapTests",
         "SessionMessageQueueSupervisionTests",
-        "SessionRunnerEventPumpTests",
-        "SessionRuntimeActionLogVolumeTests"
+        "SessionRunnerEventPumpTests"
       ],
       "owedClasses": [
         "AgentSessionInterruptedLaunchResumeTests",
@@ -24262,7 +24262,6 @@
         "C0747QueueRowExpiryTests",
         "C0824RefOnlyLandingTests",
         "C2719CallerNoteCollectTests",
-        "C2742OverflowRecoveryTests",
         "C2742SwallowedEnterTests",
         "C2742UnconfirmedTypingAlarmTests",
         "CapacityObsoleteQueueTests",
@@ -24272,6 +24271,7 @@
         "ChannelFollowUpAttachmentTests",
         "ChannelInputWithheldIncidentTests",
         "ChannelPasteCollapseSpillTests",
+        "ChannelPromptCorrelationTests",
         "CheckCompactionCrashTests",
         "CheckCompactionReceiptTests",
         "CodexCliObservationTests",
@@ -63102,9 +63102,9 @@
         "AgentTaskLandReceiptTests",
         "AgentTaskReplyIntegrationTests",
         "ApiErrorRecoveryServiceTests",
+        "C2742OverflowRecoveryTests",
         "C2742RefundedTypingTests",
         "CapacityRecoveryQueueTests",
-        "ChannelPromptCorrelationTests",
         "ChannelReplyDurabilityTests",
         "ChannelReplyLateConfirmDispatchTests",
         "CheckNoteDeliveryHandoffTests",
