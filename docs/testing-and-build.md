@@ -674,33 +674,9 @@ must already be on the landing target; a source commit introducing it cannot be
 assumed to resolve its own first landing conflict. Other registries and Markdown
 files do not use this union rule.
 
-### Checkpoint manifest (CARD-0585)
+### Repository analyzers (2026-12-26)
 
-Apply the [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) when choosing checkpoint rows. Code and Review skip mutant cycles, including negative-control source mutations. Plan and TestDesign may design positive controls, and execution requires a separate operator-requested activity. Code builds and runs only the new or changed test classes that directly cover the change, red on the pre-fix source and green after. Review runs at most the new direct class.
-
-Write task rows for the assigned worktree. Pass committed HEAD as the expected
-SHA so the default head mode binds the receipt to HEAD and tracked files.
-Reserve strict proof for Merge and rc/nightly qualification. [Checkpoint runner tool](#checkpoint-runner-tool-card-0723)
-
-**Analyzers off in inner-loop rows (2026-11-30).** The checkpoint tool's `row`, `run`
-and `start` verbs build with `RunAnalyzers=false` by default, because analyzers cost
-41 s of a 231 s `Antiphon.Tests` rebuild (`docs/investigations/2026-11-30-dev-loop-speed.md`).
-Source generators, including TUnit's, still run. A build keeps analyzers when it gets
-`--analyzers`, names `RunAnalyzers` itself (`--msbuild-property RunAnalyzers=true`, or
-the manifest's `build.properties`; that value wins), or selects a Merge or rc-cut
-`CP-merge-subset-*` row. `report.json` records `analyzers: on|off`, and the row prints an
-`ANALYZERS` line before its trailer, so an analyzer-free receipt cannot pass for a full
-build. A `--no-build` row also replays a producer that kept analyzers. The decision is
-`tools/Antiphon.Checkpoints/Execution/AnalyzerPolicy.cs`. `Directory.Build.props` is
-unchanged, so a plain `dotnet build`, including the Merge's solution compile, still runs
-analyzers.
-
-Switching between the two in one worktree stays warm. `Directory.Build.targets` replaces the SDK's
-`_TouchLastBuildWithSkipAnalyzers`, which stamped `obj/<project>.csproj.BuildWithSkipAnalyzers` even when nothing
-compiled, so an unchanged checkpoint build made the next plain build recompile every project. Now only a project
-that was compiled without analyzers is compiled again with them. Guard: `WarmBuildReuseTests`.
-
-**Repository analyzers (2026-12-26).** `src/Antiphon.Analyzers` holds repository rules that the
+`src/Antiphon.Analyzers` holds repository rules that the
 compiler checks while it builds, so a test run no longer parses or compiles the checkout a second time to check
 them. Each rule is an error with an `ANT` id:
 
@@ -754,6 +730,32 @@ checkpoint rows build with `RunAnalyzers=false` (above) and do not check them. T
 2. Write unit tests on small compilations in `tests/Antiphon.Tests/Analyzers`.
 3. Name each project that must run it in `RepositoryAnalyzerWiringGuardTests.AnalyzedProjects`; add any file
    table to `RepositoryAnalyzerTableGuardTests`.
+
+### Checkpoint manifest (CARD-0585)
+
+Apply the [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) when choosing checkpoint rows. Code and Review skip mutant cycles, including negative-control source mutations. Plan and TestDesign may design positive controls, and execution requires a separate operator-requested activity. Code builds and runs only the new or changed test classes that directly cover the change, red on the pre-fix source and green after. Review runs at most the new direct class.
+
+Write task rows for the assigned worktree. Pass committed HEAD as the expected
+SHA so the default head mode binds the receipt to HEAD and tracked files.
+Reserve strict proof for Merge and rc/nightly qualification. [Checkpoint runner tool](#checkpoint-runner-tool-card-0723)
+
+**Analyzers off in inner-loop rows (2026-11-30).** The checkpoint tool's `row`, `run`
+and `start` verbs build with `RunAnalyzers=false` by default, because analyzers cost
+41 s of a 231 s `Antiphon.Tests` rebuild (`docs/investigations/2026-11-30-dev-loop-speed.md`).
+Source generators, including TUnit's, still run. A build keeps analyzers when it gets
+`--analyzers`, names `RunAnalyzers` itself (`--msbuild-property RunAnalyzers=true`, or
+the manifest's `build.properties`; that value wins), or selects a Merge or rc-cut
+`CP-merge-subset-*` row. `report.json` records `analyzers: on|off`, and the row prints an
+`ANALYZERS` line before its trailer, so an analyzer-free receipt cannot pass for a full
+build. A `--no-build` row also replays a producer that kept analyzers. The decision is
+`tools/Antiphon.Checkpoints/Execution/AnalyzerPolicy.cs`. `Directory.Build.props` is
+unchanged, so a plain `dotnet build`, including the Merge's solution compile, still runs
+analyzers.
+
+Switching between the two in one worktree stays warm. `Directory.Build.targets` replaces the SDK's
+`_TouchLastBuildWithSkipAnalyzers`, which stamped `obj/<project>.csproj.BuildWithSkipAnalyzers` even when nothing
+compiled, so an unchanged checkpoint build made the next plain build recompile every project. Now only a project
+that was compiled without analyzers is compiled again with them. Guard: `WarmBuildReuseTests`.
 
 **Evidence Git policy (CARD-1015).** Keep generated TRX, JSON receipts, logs,
 archives and checkpoint output ignored; the generic slice-commit requirement does
