@@ -190,8 +190,10 @@ volumes and the retirement journal. That read is before `/drain/clear`, `/drain`
 `TempVolumesRetained` and names it. An unresolved journal (Applying, Partial,
 PartialRefused, close-pending, or any record that still has effects or intents)
 also refuses while the four volumes are absent. That refusal names the open
-operation's id, outcome and age, and prints the command that clears it. An
-in-flight consumed apply (Applying or PartialRefused) prints
+operation's id, outcome and age. A consumed scripted Apply (Applying or
+PartialRefused) prints Resume only when the lifecycle and Resume precheck
+accept the receipt with all four volumes absent. In particular, every target
+present at Preview must have a durable removal intent. The command is
 `scripts/antiphon deploy-server2 --rolling --phase retire-temp --resume-recycle <id>`.
 Every other unresolved outcome prints
 `scripts/antiphon retire-runner-volumes --close --operation-id <id> --expected-journal-digest <sha256> --reason-file <file>`.
@@ -507,9 +509,18 @@ own ignore rules ignore both the scratch root and the fixture path. The fixture'
 own `.git` must be a real directory at that exact checkout, without a symlink;
 a `.git` file or symlink retains the full audit. The enclosing
 checkout must still be independently audited, clean and published before Ready.
-A repository outside that root, or with any remote configuration, keeps the normal
-Git audit and its refusals. New selector fixture repositories belong in system temp,
+New selector fixture repositories belong in system temp,
 so repeated tests do not populate the work volume with independent repositories.
+
+Below `.antiphon/test-output/` a clean standalone checkout with a real local
+`.git` directory and no remote can waive only the origin comparison. Inventory
+and the full audit check local Git state, including dirty files, linked worktrees
+and operations in progress. A bare, redirected, linked or nested repository
+cannot qualify. Every retained tip must be a commit. The entire history,
+including reflogs and pseudorefs, must be readable and every raw author and
+committer must be `Fixture <fixture@example.invalid>`. This identity is a test
+convention. Never use it to store work you need to keep. A configured remote
+uses the normal publication proof. Other repositories retain the ordinary audit.
 
 Before removing work, apply CARD-0831: enumerate every runner-side mirror and its
 worktrees, run `git worktree list --porcelain` in each repository, and run

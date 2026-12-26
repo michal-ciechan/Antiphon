@@ -1,9 +1,7 @@
 # CARD-1609. Spliced into the temp audit body. v1 stays fail-fast when
 # C1609_CONTENT_V2 is unset. This file must not contain the audit delimiters.
-# A repository under .antiphon/test-output is disposable when it has no remote and
-# every reachable commit, including the reflog, is authored by
-# Fixture <fixture@example.invalid>. Looking at that rule and missing names the
-# failed condition. Any other repository keeps today's publication refusal.
+# The test-output exception waives only origin proof for a clean, standalone
+# repository with no remote and only raw Fixture authors and committers.
 
 # V2 binds the complete repository/origin request roster and fetched graph.
 c1609_apply_host_proof() {
@@ -97,55 +95,56 @@ c1609_origin_configured() {
     git --git-dir="$top" config --get remote.origin.url >/dev/null 2>&1
 }
 
-# Look only when the lexical path is below .antiphon/test-output. A miss names
-# the first failed condition and exits. Anything else returns without looking.
+# Inventory and the full audit use the same local proof. A configured remote
+# always belongs to the normal origin path, including under test-output.
 c1609_consider_test_output() {
-    local rep="${common_repo[$top]}" rel walk part prev stage=0 names saw=0 oid author tip=""
-    local -a parts=()
+    local rep="${common_repo[$top]}" status=0 nested oid
     c1609_skip_publication=0
-    rel="$(rel_repo "$rep")"
-    case "$rel" in
+    case "${rep#"$root"/}" in
         .antiphon/test-output/*|*/.antiphon/test-output/*) ;;
         *) return 0 ;;
     esac
-    walk="$root"
-    prev=""
-    IFS=/ read -r -a parts <<< "$rel"
-    for part in "${parts[@]}"; do
-        if [ -z "$part" ] || [ "$part" = "." ] || [ "$part" = ".." ]; then
-            c1609_refuse_reason path "$rep"
-        fi
-        if [ "$stage" = 1 ]; then stage=2; fi
-        if [ "$prev" = ".antiphon" ] && [ "$part" = "test-output" ]; then stage=1; fi
-        prev="$part"
-        walk="$walk/$part"
-        if [ -L "$walk" ] || [ ! -d "$walk" ]; then
-            c1609_refuse_reason path "$rep"
-        fi
-    done
-    [ "$stage" = 2 ] || return 0
-    if ! names="$(git --git-dir="$top" remote 2>/dev/null)"; then
-        c1609_refuse_reason remote "$rep"
-    fi
-    if [ -n "$names" ]; then
-        c1609_refuse_reason remote "$rep"
-    fi
-    if git --git-dir="$top" config --local --get-regexp '^remote\..*\.url$' >/dev/null 2>&1; then
-        c1609_refuse_reason remote "$rep"
-    fi
-    while IFS= read -r oid; do
-        [ -n "$oid" ] || continue
-        saw=1
-        author="$(git --git-dir="$top" log -1 --format='%aN <%aE>' "$oid" 2>/dev/null || true)"
-        [ "$author" = 'Fixture <fixture@example.invalid>' ] || c1609_refuse_reason author "$rep"
-        tip="$oid"
-    done < <(git --git-dir="$top" rev-list --all --reflog 2>/dev/null || true)
-    [ "$saw" = 1 ] || c1609_refuse_reason author "$rep"
-    oid="$(git --git-dir="$top" rev-parse --verify HEAD 2>/dev/null || true)"
-    [[ "$oid" =~ ^[0-9a-f]{40}$ || "$oid" =~ ^[0-9a-f]{64}$ ]] || oid="$tip"
+    git --git-dir="$top" config --includes --get-regexp '^remote\.' >/dev/null 2>&1 || status=$?
+    case "$status" in
+        0) return 0 ;;
+        1) ;;
+        *) c1609_refuse_reason remote "$rep" ;;
+    esac
+
+    # Discovery walks physical directories only. Require the common directory
+    # right here, never a gitfile, a symlink, or a separate bare repository.
+    [ "$top" = "$rep/.git" ] && [ -d "$top" ] && [ ! -L "$top" ] || c1609_refuse_reason layout "$rep"
+    # FETCH_HEAD has no published objects here. Include every entry as a tip,
+    # even if the preceding repository had an advertisement.
+    local -a comparisons=() present=()
+    : > "$scratch/advertised"
+    consider_local
+    drain_dirty
+    [ ! -e "$top/worktrees" ] && [ ! -e "$top/commondir" ] && [ ! -e "$top/gitdir" ] ||
+        c1609_refuse_reason linked "$rep"
+    [ ! -e "$top/objects/info/alternates" ] && [ ! -e "$top/BISECT_HEAD" ] && [ ! -e "$top/REBASE_HEAD" ] ||
+        c1609_refuse_reason layout "$rep"
+    # The volume walk prunes .git. Even opaque admin directories (hooks,
+    # objects, etc.) and ignored output must not hide a second repository.
+    nested="$(cd "$rep" && find . -xdev \( -name .git ! -path './.git' -o \
+        -name HEAD ! -path './.git/HEAD' ! -path './.git/logs/HEAD' -o \
+        -type l -path './.git/*' \) -print -quit 2>/dev/null)" || c1609_refuse_reason layout "$rep"
+    [ -z "$nested" ] || c1609_refuse_reason layout "$rep"
+    [ ! -s "$scratch/tag-tips" ] && [ ! -s "$scratch/tree-tips" ] && [ ! -s "$scratch/blob-tips" ] ||
+        c1609_refuse_reason tip-type "$rep"
+
+    # Supply both sides of every reflog and the pseudorefs too. Git can omit
+    # them from --all --reflog alone. Never accept a partial walk.
+    git --git-dir="$top" log --all --reflog --stdin --no-notes --no-show-signature --no-use-mailmap \
+        --format='%an <%ae>%x09%cn <%ce>' < "$scratch/unique" > "$scratch/identities" 2> "$scratch/log-errors" ||
+        c1609_refuse_reason history "$rep"
+    [ ! -s "$scratch/log-errors" ] && [ -s "$scratch/identities" ] || c1609_refuse_reason history "$rep"
+    awk -v id='Fixture <fixture@example.invalid>' '$0 != id "\t" id { exit 1 }' "$scratch/identities" ||
+        c1609_refuse_reason author "$rep"
+    # Without linked worktrees the last tip from consider_tips is HEAD.
+    oid="$(tail -n 1 "$scratch/tips")" || c1609_refuse_reason history "$rep"
     c1609_skip_publication=1
-    printf 'disposable-fixture classifier=v1 path=%s commit=%s\n' "$rel" "$oid"
-    return 0
+    printf 'disposable-fixture classifier=v1 path=%s commit=%s\n' "$(rel_repo "$rep")" "$oid"
 }
 
 c1609_inventory_git_file() {
@@ -196,10 +195,7 @@ c1609_prepare_common() {
     local rep="${common_repo[$top]}"
     c1609_skip_publication=0
     [ "${C1609_CONTENT_V2:-}" = 1 ] || return 0
-    c1609_consider_test_output || return $?
-    if [ "${c1609_skip_publication:-0}" = 1 ]; then
-        return 0
-    fi
+    c1609_consider_test_output
     # Only Git metadata is hashed. Agent evidence and ignored payloads are never
     # opened by this inventory. Hashes bind reflog sides and linked-admin files
     # as well as the ref/object roster, without exporting their raw bytes.
@@ -211,7 +207,7 @@ c1609_prepare_common() {
         > "$scratch/c1609-local-refs" 2>/dev/null || refuse_unknown local-inventory 2 "$rep"
     ref_digest="$(sha256sum "$scratch/c1609-local-refs" | cut -d' ' -f1)" || refuse_unknown local-inventory 2 "$rep"
     printf 'inventory-local-refs=%s common=%s\n' "$ref_digest" "$(digest "$top")" || refuse_unknown local-inventory 2 "$rep"
-    if c1609_origin_configured; then
+    if [ "$c1609_skip_publication" = 1 ] || c1609_origin_configured; then
         return 0
     fi
     git --git-dir="$top" rev-list --all 2>/dev/null || true
