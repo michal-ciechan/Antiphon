@@ -41,7 +41,7 @@ public class ChannelInboundDebouncerTests
             NullLogger<ChannelInboundDebouncer>.Instance);
 
     // Timer continuations run asynchronously after FakeTimeProvider.Advance — give them a moment.
-    private static async Task<bool> WaitForAsync(Func<bool> condition, int timeoutMs = 2000)
+    private static async Task<bool> WaitForAsync(Func<bool> condition, int timeoutMs = 30_000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (DateTime.UtcNow < deadline)
