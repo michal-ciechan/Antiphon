@@ -508,6 +508,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["rev-parse", "--path-format=absolute", "--git-common-dir"] => true,
             ["rev-parse", "--absolute-git-dir"] => true,
             ["rev-parse", var revision] => IsRevision(revision),
+            ["rev-parse", "--verify", var tree] when tree.EndsWith("^{tree}", StringComparison.Ordinal) => LooksOid(tree[..^7]),
             ["rev-parse", "--verify", var revision] => IsRevision(revision),
             // IGitRepository.ResolveCommitAsync's form: a missing revision exits 1 with nothing on stderr.
             ["rev-parse", "--verify", "--quiet", var revision] => IsRevision(revision),
@@ -538,6 +539,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["ls-remote", "--refs", "--exit-code", var endpoint, var fullRef] =>
                 endpoint == _endpoint && (fullRef == TargetRef || fullRef == SourceRef),
             ["merge-base", "--is-ancestor", var source, var target] => LooksOid(source) && LooksOid(target),
+            ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", var tip, var source] => LooksOid(tip) && LooksOid(source),
             ["rev-list", "--parents", "--max-count=1", var tip] => LooksOid(tip),
             // CARD-1637: the land conflict path scans target..source for a merge commit.
             ["rev-list", "--min-parents=2", "--max-count=1", var range] => IsOidRange(range),
@@ -548,7 +550,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["update-ref", var name, var sha, var expected] => IsFullRef(name) && LooksOid(sha) && LooksOid(expected),
             ["update-ref", "--no-deref", "-d", var name, var expected] => IsFullRef(name) && LooksOid(expected),
             ["rebase", "--abort"] => true,
-            ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", var sha] => LooksOid(sha),
+            ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", "--reapply-cherry-picks", var sha] => LooksOid(sha),
             ["-c", "merge.autoStash=false", "merge", "--ff-only", var sha] => LooksOid(sha),
             ["diff", "--name-only", "--diff-filter=U", "-z"] => true,
             ["diff", "--cached"] => true,
@@ -667,6 +669,13 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args[0] == "ls-files") return ListFiles(repository, args);
         if (args[0] == "ls-tree") return ListTree(repository, args[^1]);
         if (args[0] == "-c" && args[2] == "hash-object") return HashObjects(repository, args.Skip(4));
+        if (args[0] == "merge-tree")
+        {
+            // The model's rebase copies the full source tree. Leave nontrivial merges to real Git.
+            var tree = TreeId(args[^2]);
+            if (tree != TreeId(args[^1])) throw Unsupported(args);
+            return new(0, tree + "\0", "");
+        }
         if (IsLand(repository)) return DispatchLand(args);
         if (args[0] == "rev-parse") return RevParse(repository, args);
         if (args[0] == "symbolic-ref") return SymbolicRef(repository, args);
@@ -873,6 +882,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         throw Unsupported(args);
     }
 
+    private string TreeId(string commit) => BlobOf(ListTree(Repository, commit).Output);
+
     private LandingGitResult RevParse(string repository, IReadOnlyList<string> args)
     {
         if (args.Contains("--git-common-dir") || args.Contains("--path-format=absolute") && args.Contains("--git-common-dir"))
@@ -880,6 +891,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args.Contains("--absolute-git-dir"))
             return new(0, Path.GetFullPath(IsSource(repository) ? SourceGitDirectory : GitDirectory) + "\n", "");
         var spec = args.Last(a => a != "rev-parse" && a != "--verify" && !a.StartsWith("--", StringComparison.Ordinal));
+        if (spec.EndsWith("^{tree}", StringComparison.Ordinal)) return new(0, TreeId(spec[..^7]) + "\n", "");
         if (spec.EndsWith("^{commit}", StringComparison.Ordinal)) spec = spec[..^9];
         if (spec is "HEAD") return new(0, HeadOf(repository) + "\n", "");
         if (_refs.TryGetValue(spec, out var sha) || _refs.TryGetValue("refs/heads/" + spec, out sha))

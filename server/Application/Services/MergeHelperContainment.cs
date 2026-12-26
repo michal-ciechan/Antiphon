@@ -101,18 +101,41 @@ internal static class MergeHelperContainment
             return $"Reviewed commits missing from {targetRef}: {string.Join(",", missing.Take(limit))}{suffix}";
         }
 
-        // Cherry can match a reverted, repeated or whitespace-edited patch. Merging R must
-        // leave the carrier's own tree unchanged, regardless of later edits on the target.
-        var merge = await git.RunAsync(repo, ["merge-tree", "--write-tree", published, reviewed], ct);
-        if (merge.ExitCode == 1) return $"Reviewed changes conflict with carrier tree {published}";
-        var mergedTree = merge.Output.Trim();
-        if (!merge.Succeeded || !GitObjectId.IsFull(mergedTree))
+        return await TreeErrorAsync(git, repo, published, reviewed, false, ct);
+    }
+
+    // Cherry can match a reverted, repeated or whitespace-edited patch. Merging the reviewed
+    // source must leave the carrier's own tree unchanged, regardless of later edits on the target.
+    internal static async Task<string?> TreeErrorAsync(ILandingGit git, string repo, string published,
+        string reviewed, bool resolvedIndex, CancellationToken ct)
+    {
+        var merge = await git.RunAsync(repo,
+            ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", published, reviewed], ct);
+        var fields = merge.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        if (merge.ExitCode == 1 && !(resolvedIndex && fields is [_, DerivedImpactIndexRegen.RelativePath]))
+            return $"Reviewed {reviewed} conflicts with carrier tree {published} in "
+                + AgentTaskLandingProtocol.ConflictFileSummary(fields.Skip(1).ToArray());
+        if (merge.ExitCode is not (0 or 1) || fields.Length == 0 || !GitObjectId.IsFull(fields[0])
+            || merge.Succeeded && fields.Length != 1)
             return $"Merge tree evidence unreadable for carrier {published}";
-        var tree = await git.RunAsync(repo, ["rev-parse", "--verify", published + "^{tree}"], ct);
-        var publishedTree = tree.Output.Trim();
-        if (!tree.Succeeded || !GitObjectId.IsFull(publishedTree))
-            return $"Published tree unreadable for carrier {published}";
-        return mergedTree == publishedTree ? null : $"Reviewed changes would modify carrier tree {published}";
+        if (!resolvedIndex)
+        {
+            var tree = await git.RunAsync(repo, ["rev-parse", "--verify", published + "^{tree}"], ct);
+            var publishedTree = tree.Output.Trim();
+            if (!tree.Succeeded || !GitObjectId.IsFull(publishedTree))
+                return $"Published tree unreadable for carrier {published}";
+            if (fields[0] == publishedTree) return null;
+        }
+
+        // A refusal names the lost paths. After FT-5 regenerated an index-only conflict,
+        // check the whole merge result too: a cleanly added path would not be in the conflict list.
+        var diff = await git.RunAsync(repo,
+            ["diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", published, fields[0]], ct);
+        var paths = diff.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        if (resolvedIndex && diff.Succeeded && (paths is [DerivedImpactIndexRegen.RelativePath] || merge.Succeeded && paths.Length == 0))
+            return null;
+        var detail = diff.Succeeded && paths.Length > 0 ? ": " + AgentTaskLandingProtocol.ConflictFileSummary(paths) : "";
+        return $"Reviewed {reviewed} would modify carrier tree {published}{detail}";
     }
 
     /// <summary>Only the fetched target can prove the reviewed patches. Null means unreadable evidence.</summary>

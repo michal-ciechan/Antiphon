@@ -280,9 +280,11 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                     await TransitionAsync(op, LandPhase.RebaseStarted, ct);
                     await RecheckApprovalAsync(op, request, ct);
                     await RecheckSourceAsync(op, ct);
+                    // Patch equivalence in the target's history survives a later revert (CARD-2762).
                     var rebase = await MutateAsync(op, land,
-                        ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", op.TargetBeforeSha], ct);
+                        ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", "--reapply-cherry-picks", op.TargetBeforeSha], ct);
                     string? regeneratedHead = null;
+                    var resolvedIndex = false;
                     if (!rebase.Succeeded)
                     {
                         // Only this live invocation may abort the rebase it started.
@@ -290,7 +292,6 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                         var files = conflicts.Succeeded ? conflicts.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
                         // FT-5: the derived-impact index is the only conflict this land resolves, and only when
                         // the candidate is linear. Every other path aborts first, then scans, as before.
-                        var resolved = false;
                         if (DerivedImpactIndexRegen.IsOnlyIndex(files))
                         {
                             var attempt = await TryResolveIndexOnlyAsync(op, land, ct);
@@ -303,10 +304,10 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                                 if (regenerated.Refusal is not null)
                                     return regenerated.Refusal;
                                 regeneratedHead = regenerated.Head;
-                                resolved = true;
+                                resolvedIndex = true;
                             }
                         }
-                        if (!resolved)
+                        if (!resolvedIndex)
                         {
                             await AbortRebaseAsync(op, land, ct);
                             // CARD-1637: ordinary replay flattens internal merges. When that conflicts, a
@@ -334,8 +335,12 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                             return regenerated.Refusal;
                         regeneratedHead = regenerated.Head;
                     }
-                    preparedHead = regeneratedHead ?? rebase.RebaseHeadSha;
-                    Require(preparedHead is not null, "interrupted_rebase");
+                    // Prove the replay itself. RegenerateIndexAsync separately confines its commit to the index.
+                    var replay = rebase.RebaseHeadSha ?? throw new LandingRefusal("interrupted_rebase");
+                    if (replay != op.OriginalSourceSha && await MergeHelperContainment.TreeErrorAsync(
+                        git, op.RepositoryPath, replay, op.OriginalSourceSha, resolvedIndex, ct) is { } error)
+                        throw new LandingRefusal("rebase_missing_reviewed_changes", error);
+                    preparedHead = regeneratedHead ?? replay;
                 }
                 await RecheckSourceAsync(op, ct);
                 Require(await CommitAsync(land, "HEAD", ct) == preparedHead, "land_worktree_changed");
