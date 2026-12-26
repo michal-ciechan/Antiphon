@@ -194,10 +194,12 @@ public sealed class QualificationRefusalLinesTests
         lines.ShouldNotContain(line => line.Contains("unexecuted-outcome:", StringComparison.Ordinal));
     }
 
-    static string[] Status(JsonObject snapshot, IEnumerable<string> errors = null)
+    static string[] Status(JsonObject snapshot) => Status(snapshot, Array.Empty<string>());
+
+    static string[] Status(JsonObject snapshot, IEnumerable<string> errors)
     {
         var printed = new StringWriter();
-        OperatorFleetStatus.Print(snapshot, printed, errors ?? Array.Empty<string>());
+        OperatorFleetStatus.Print(snapshot, printed, errors);
         return Lines(printed.ToString());
     }
 
