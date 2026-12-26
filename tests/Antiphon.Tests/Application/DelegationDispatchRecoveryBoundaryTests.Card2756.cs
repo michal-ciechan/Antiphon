@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.WorkspaceHooks;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
@@ -112,12 +113,16 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         await wire.BindAsync(db, seed);
         await using (var host = wire.Open(clock))
         {
+            await wire.HandoffAsync(host, seed);
+            wire.Adapter.ReadyWaits.ShouldBe(1);
             await host.NeverStartedAsync();
             wire.Stops.ShouldBeEmpty();
             clock.Advance(TimeSpan.FromSeconds(1));
             await host.NeverStartedAsync();
             wire.Stops.ShouldBe([(seed.SessionId, seed.StartedAt)]);
             var launch = wire.Launches.ShouldHaveSingleItem();
+            (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == seed.TaskId
+                && e.Detail!.Contains("missing brief relaunch"))).ShouldBeTrue();
             launch.Spec.TaskLaunch!.TaskId.ShouldBe(seed.TaskId);
             launch.Spec.TaskLaunch.Attempt.ShouldBe(1);
             launch.Spec.Args.ShouldContain("--test-argument");
@@ -133,10 +138,15 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             next.Status = SessionStatus.Running;
             await db.SaveChangesAsync();
             wire.List(next.Id, next.StartedAt);
+            seed = seed with { SessionId = next.Id, StartedAt = next.StartedAt, DispatchedAt = next.StartedAt };
         }
 
         await using var restarted = wire.Open(clock);
         clock.Advance(TimeSpan.FromMinutes(5));
+        (await restarted.NeverStartedAsync()).ShouldBe(0);
+        wire.Stops.Count.ShouldBe(1);
+        await wire.HandoffAsync(restarted, seed);
+        wire.Adapter.ReadyWaits.ShouldBe(2);
         (await restarted.NeverStartedAsync()).ShouldBe(1);
         await restarted.NeverStartedAsync();
         wire.Launches.Count.ShouldBe(1);
@@ -150,6 +160,131 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
     [Test]
     [Arguments("typed")]
+    [Arguments("exhausted")]
+    [Arguments("follow-up")]
+    [Arguments("unreadable")]
+    public async Task C2756_Delivery_watchdog_still_decides_at_eleven_minutes(string scenario)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seed = await SeedCurrentAsync(schema.ConnectionString, "Decide the original delivery debt.");
+        var wire = new BriefRunner(schema.ConnectionString);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await wire.BindAsync(db, seed);
+        var brief = HealthyRow(seed, seed.Goal);
+        db.SessionQueuedMessages.Add(brief);
+        switch (scenario)
+        {
+            case "typed":
+                brief.LastDeliveryGeneration = seed.StartedAt;
+                brief.LastDeliveryStartedAt = seed.StartedAt;
+                brief.DeliveryAttempts = 1;
+                brief.Status = QueuedMessageStatus.Sent;
+                break;
+            case "exhausted": brief.DeliveryAttempts = 3; break;
+            case "follow-up":
+                db.SessionQueuedMessages.Add(new SessionQueuedMessage
+                {
+                    Id = Guid.NewGuid(), AgentSessionId = seed.SessionId, Body = "A second request.",
+                    Sequence = 2, CreatedAt = seed.DispatchedAt.AddMinutes(1), Status = QueuedMessageStatus.Pending,
+                });
+                break;
+            case "unreadable": wire.Runner.ReadTranscript = _ => throw new IOException(); break;
+        }
+        await db.SaveChangesAsync();
+        var clock = new FakeTimeProvider(seed.DispatchedAt.AddMinutes(11));
+        await using var host = wire.Open(clock);
+        await host.NeverStartedAsync();
+        var task = await db.AgentTasks.AsNoTracking().SingleAsync();
+        task.Status.ShouldBe(scenario == "typed" ? AgentTaskStatus.Failed : AgentTaskStatus.Blocked);
+        if (scenario == "typed") task.FailureReason!.ShouldContain("Boot prompt was never delivered");
+        else task.FailureReason.ShouldBe(AgentTaskDispatcher.DispatchBriefRecoveryHeldReason);
+        wire.Launches.ShouldBeEmpty();
+        wire.Stops.ShouldBeEmpty();
+        wire.Runner.Inputs.ShouldBe(0);
+        (await db.AgentSessions.AsNoTracking().SingleAsync()).Status.ShouldBe(SessionStatus.Running);
+    }
+
+    [Test]
+    public async Task C2756_Deferred_attach_counts_toward_the_three_handoff_cap()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seed = await SeedCurrentAsync(schema.ConnectionString, "Keep the reused agent.");
+        var wire = new BriefRunner(schema.ConnectionString);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await wire.BindAsync(db, seed);
+        (await db.AgentSessions.SingleAsync()).StartedAt = seed.StartedAt.AddHours(-1);
+        await db.SaveChangesAsync();
+        wire.List(seed.SessionId, seed.StartedAt.AddHours(-1));
+        var clock = new FakeTimeProvider(seed.DispatchedAt.AddMinutes(11));
+        await using var host = wire.Open(clock);
+        for (var minute = 0; minute <= 60; minute++)
+        {
+            await host.NeverStartedAsync();
+            if (minute == 2)
+                await AssertCapRowAsync(schema.ConnectionString, seed, AgentTaskStatus.Dispatched, "third handoff");
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+        wire.Adapter.ReadyWaits.ShouldBe(3);
+        await AssertCapRowAsync(schema.ConnectionString, seed, AgentTaskStatus.Blocked, "cap holds for an hour");
+        (await ReadFailureReasonAsync(schema.ConnectionString, seed.TaskId))
+            .ShouldBe(AgentTaskDispatcher.DispatchBriefRecoveryHeldReason);
+        wire.Stops.ShouldBeEmpty();
+        wire.Runner.Inputs.ShouldBe(0);
+    }
+
+    [Test]
+    [Arguments("outage")]
+    [Arguments("restart")]
+    [Arguments("slow-start")]
+    public async Task C2756_Requires_a_completed_handoff_since_contact(string scenario)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var seed = await SeedCurrentAsync(schema.ConnectionString, "Try recovery before a stop.");
+        var wire = new BriefRunner(schema.ConnectionString);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await wire.BindAsync(db, seed);
+        db.SessionQueuedMessages.Add(HealthyRow(seed, seed.Goal));
+        await db.SaveChangesAsync();
+        var clock = new FakeTimeProvider(seed.DispatchedAt.AddMinutes(4));
+        if (scenario == "restart")
+        {
+            await using var old = wire.Open(clock);
+            await wire.HandoffAsync(old, seed);
+            wire.Adapter.ReadyWaits.ShouldBe(1);
+        }
+        var fault = new BriefReadTimeouts(1);
+        await using var host = wire.Open(clock, scenario == "slow-start" ? fault : null);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        if (scenario == "outage")
+        {
+            wire.Offline = true;
+            await host.NeverStartedAsync();
+            wire.Stops.ShouldBeEmpty();
+            clock.Advance(TimeSpan.FromMinutes(1));
+            wire.Offline = false;
+        }
+        if (scenario == "slow-start")
+        {
+            wire.Adapter.ReadyResult = true;
+            await wire.HandoffAsync(host, seed);
+            fault.Failures.ShouldBe(1);
+            wire.Adapter.ReadyResult = false;
+        }
+        clock.Advance(TimeSpan.FromSeconds(5));
+        await host.NeverStartedAsync();
+        wire.Stops.ShouldBeEmpty();
+        wire.Launches.ShouldBeEmpty();
+        wire.Runner.Inputs.ShouldBe(0);
+        await AssertCapRowAsync(schema.ConnectionString, seed, AgentTaskStatus.Dispatched, "no completed recovery");
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await wire.HandoffAsync(host, seed);
+        wire.Adapter.ReadyWaits.ShouldBe(scenario == "outage" ? 1 : 2);
+        await host.NeverStartedAsync();
+        wire.Stops.ShouldBe([(seed.SessionId, seed.StartedAt)]);
+        wire.Launches.Count.ShouldBe(1);
+    }
+
+    [Test]
     [Arguments("generation-only")]
     [Arguments("stored-prompt")]
     [Arguments("queued-prompt")]
@@ -167,18 +302,15 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         var wire = new BriefRunner(schema.ConnectionString);
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         await wire.BindAsync(db, seed);
+        var clock = new FakeTimeProvider(seed.DispatchedAt.AddMinutes(5));
+        await using var host = wire.Open(clock);
+        await wire.HandoffAsync(host, seed);
+        wire.Adapter.ReadyWaits.ShouldBe(1);
         switch (scenario)
         {
-            case "typed":
             case "generation-only":
                 var row = HealthyRow(seed, seed.Goal);
                 row.LastDeliveryGeneration = seed.StartedAt;
-                if (scenario == "typed")
-                {
-                    row.DeliveryAttempts = 1;
-                    row.LastDeliveryStartedAt = seed.StartedAt;
-                    row.Status = QueuedMessageStatus.Sent;
-                }
                 db.SessionQueuedMessages.Add(row);
                 break;
             case "stored-prompt":
@@ -196,8 +328,6 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             case "stop-refused": wire.RefuseStop = true; break;
         }
         await db.SaveChangesAsync();
-        var clock = new FakeTimeProvider(seed.DispatchedAt.AddMinutes(scenario == "typed" ? 11 : 5));
-        await using var host = wire.Open(clock);
         if (scenario == "launch-owned") host.Queue.TryRegister(seed.SessionId).ShouldBeTrue();
         await host.NeverStartedAsync();
         wire.Launches.ShouldBeEmpty();
@@ -223,10 +353,14 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             db.SessionQueuedMessages.Add(row);
             await db.SaveChangesAsync();
         }
-        var clock = new FakeTimeProvider(seed.DispatchedAt.AddSeconds(456));
+        var clock = new FakeTimeProvider(seed.DispatchedAt.AddSeconds(59));
         await using var host = new BriefRunner(schema.ConnectionString).Open(clock);
         async Task<JsonElement> Detail() => JsonSerializer.SerializeToElement(
             (await host.DetailAsync(seed.TaskId)).Session, JsonSerializerOptions.Web);
+        (await Detail()).GetProperty("briefWaitingMinutes").ValueKind.ShouldBe(JsonValueKind.Null);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        (await Detail()).GetProperty("briefWaitingMinutes").GetInt32().ShouldBe(1);
+        clock.Advance(TimeSpan.FromSeconds(396));
         var session = await Detail();
         session.GetProperty("briefWaitingMinutes").GetInt32().ShouldBe(7);
         session.GetProperty("briefAttempted").GetBoolean().ShouldBe(attempted);
@@ -242,11 +376,27 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public List<(Guid Id, DateTime Generation)> Stops { get; } = [];
         public List<(Guid SessionId, Guid AgentId, AgentLaunchSpec Spec)> Launches { get; } = [];
         public bool RefuseStop { get; set; }
+        public bool Offline { get; set; }
+        public FakeAgentProtocolAdapter Adapter { get; } = new() { ReadyResult = false };
+        private DispatchBriefRecoveryAdmission _admission = new();
 
-        public SweepHost Open(FakeTimeProvider clock) =>
-            OpenSweep(connection, Runner, new RecordingSessionStopper(), clock, new DeadSessionFirstSeenState(),
-                directory: this, admission: new(), configure: services =>
+        public async Task HandoffAsync(SweepHost host, CurrentBrief seed)
+        {
+            _admission.Decide(seed.SessionId, seed.TaskId, seed.DispatchedAt, host.Clock.GetUtcNow().UtcDateTime)
+                .ShouldBe(DispatchBriefRecoveryDecision.Admit);
+            host.Queue.ResumeInterrupted(seed.SessionId, seed.AgentId);
+            await WaitForLaunchIdleAsync(host.Queue);
+        }
+
+        public SweepHost Open(FakeTimeProvider clock, IInterceptor? fault = null) =>
+            OpenSweep(connection, Runner, new RecordingSessionStopper(), clock, new DeadSessionFirstSeenState(), fault,
+                directory: this, admission: _admission = new(), configure: services =>
                 {
+                    services.AddSingleton<IAgentProtocolAdapterFactory>(new RecoveryAdapterFactory(Adapter));
+                    services.AddSingleton<IWorkspaceHookRunner, WorkspaceHookRunner>();
+                    services.AddScoped<WorkspaceHookService>();
+                    services.AddScoped<IAgentSessionStore, AgentSessionStore>();
+                    services.AddScoped<AgentSessionService>();
                     services.AddSingleton<RemoteSpillCourier>();
                     services.AddSingleton<IDelegateSessionStopper>(this);
                     services.AddSingleton<IAgentTaskLaunchSink>(this);
@@ -301,7 +451,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public Task<SessionRunnerBinding> GetBindingAsync(Guid id, CancellationToken ct) =>
             Task.FromResult<SessionRunnerBinding>(new SessionRunnerBinding.Remote(Owner));
         public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) =>
-            Task.FromResult<RunnerInventory>(new RunnerInventory.Available(Runner.Sessions));
+            Offline ? throw new IOException("runner unreachable")
+                : Task.FromResult<RunnerInventory>(new RunnerInventory.Available(Runner.Sessions));
         public IReadOnlyList<string> KnownRunnerIds => [Owner.RunnerId];
         public Guid? GetLiveStoreId(string? runnerId) => Owner.RunnerStoreId;
     }
