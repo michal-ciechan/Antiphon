@@ -530,11 +530,24 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     public void C2753_Green_dispatch_earns_credit_for_observability(bool firstCut)
     {
         using var w = new World(history, direct: firstCut, live: true);
+        w.Replay().ShouldBe((0, "ACCEPTED"));
         w.StageGreen("observability");
         Doc(w.Schedule)["entries"]!.AsArray().Select(e => e!["suite"] + "/" + e["chunk"]).ShouldContain("observability/all");
         var selected = JsonNode.Parse(w.LiveSelection!)!["classes"]!.AsArray();
         selected.Select(e => e!["class"] + "/" + e["project"]).ShouldBe(
             ["KTests/tests/Antiphon.Tests", "LiveStartupIntegrationTests/tests/Antiphon.Observability.Tests"]);
+        var damaged = Doc(w.Selection);
+        foreach (var row in damaged["classes"]!.AsArray()) row!["project"] = "tests/Antiphon.E2E";
+        Write(w.Selection, damaged);
+        var rejected = w.Replay();
+        rejected.Exit.ShouldBe(1);
+        rejected.Output.ShouldStartWith("REFUSED");
+        rejected.Output.ShouldContain(firstCut ? "impact-range-replay" : "impact-plan-replay");
+        if (firstCut)
+        {
+            rejected.Output.ShouldContain("tests/Antiphon.Tests/KTests");
+            rejected.Output.ShouldContain("tests/Antiphon.Observability.Tests/LiveStartupIntegrationTests");
+        }
     }
 
     // Repair round 2 of the CARD-1781 fixture branch: Impact 9bdb52ca completed checkpoint-contracts-all-group-2 with a
@@ -1154,6 +1167,13 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 File.Delete(path);
             }
             Restart(OldLog, h.B);
+        }
+
+        internal (int Exit, string Output) Replay()
+        {
+            var output = new StringWriter();
+            var exit = QualificationReplay.Check(output, _history.Repo.Root, Sha, Selection, _history.A, Line, Root, seams: Host().Seams);
+            return (exit, output.ToString().Trim());
         }
 
         private void Journal()

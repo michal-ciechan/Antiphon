@@ -254,6 +254,8 @@ For a first cut add `-SelectionMode Impact -BaselineSha <base> -ImpactSelectionP
 After repairs use the printed `LAUNCH` arguments from `qualification-plan-restart`, including
 `-ImpactSelectionPath <out>\restart-selection.json -PriorFailuresPath <seed> -PriorFailuresDigest <sha256> -AcceptCrossCandidateSeed -SeedSourceCandidateId <source>`.
 Pass the previous `restart-carry.json` to the planner with `--carry` when applicable.
+From the pinned checkout, replay offline with `scripts/antiphon qualification-replay-impact --selection <uncapped-json> --baseline-sha <base>` or use `--plan <restart-selection.json> --ref <rc-line> --release-root <root>` for a restart.
+`qualification-launch` runs this check automatically before taking a slot and stops on REFUSED, so resolve each reason before launching again.
 In both cases include `-Ref <rc-line> -ExpectedSha <sha> -Profile rc -Trigger rc -RunId <id> -ReleaseRoot <root>`
 and private state and log roots in `nightlyArguments`. Keep the same run ID throughout.
 

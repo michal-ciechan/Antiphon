@@ -54,6 +54,7 @@ namespace Antiphon.Scripts
             [Antiphon.Nightly.NightlySeedCommands.MergeSeeds] = NightlySeedCommand.Run,
             // The restart planner answers every input itself: exit 0 planned, 1 refused (one stderr line), 2 usage.
             [Antiphon.Nightly.NightlySeedCommands.PlanRestart] = NightlySeedCommand.Run,
+            [Antiphon.Nightly.QualificationReplay.Command] = args => Antiphon.Nightly.QualificationReplay.Run(args.Skip(1).ToArray(), Console.Out),
             // The toolchain floor warnings answer every input themselves: exit 0 whatever the warnings, 2 usage.
             [ToolchainFloorCommand.Name] = ToolchainFloorCommand.Run,
             // The herdr upstream check (GitHub #255) answers every input itself, its JSON summary the last stdout line: exit 0
@@ -453,6 +454,7 @@ namespace Antiphon.Scripts
                 + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage + " | " + GithubIssueQueueCommand.Usage + " | " + UxVotesCommand.Usage
                 + " | " + RcQualificationStatusCommand.Usage
                 + " | " + QualificationObserveCommand.Usage + " | " + QualificationPreflightCommand.Usage + " | " + QualificationInvariantPreflightCommand.Usage + " | " + QualificationLaunchCommand.Usage
+                + " | " + Antiphon.Nightly.QualificationReplay.Usage
                 + " | " + QualificationStartSupervisorCommand.Usage + " | " + QualificationSuperviseCommand.Usage + " | " + QualificationStopCommand.Usage
                 + " | " + StatusSnapshotCommand.Usage + " | " + SelectRcProjectBatchesCommand.Usage + " | " + RcSelectionReplayCommand.Usage
                 + " | " + DeployNightlyWatchdogCommand.Usage + " | " + ReleaseStatusCommand.Usage + " | " + RegisterReleaseGatesCommand.Usage
