@@ -122,7 +122,7 @@ namespace Antiphon.Nightly
             return proof;
         }
 
-        internal sealed record ImpactAssets(OrderedDictionary Manifest, OrderedDictionary Summary, PublicationAuthority Publication, OrderedDictionary Inputs);
+        internal sealed record ImpactAssets(OrderedDictionary Manifest, OrderedDictionary Summary, PublicationAuthority Publication);
 
         // Compute the same public shape for a first attempt, draft recovery, and a promotion recheck.
         internal static ImpactAssets ProjectImpact(ReleaseGateCandidatePaths paths, AuthorityCheck authority,
@@ -173,7 +173,7 @@ namespace Antiphon.Nightly
                         throw new NightlyRefusal("impact-asset-changed:" + Path.GetFileName(path));
                 }
             }
-            return new ImpactAssets(manifest, summary, pub, inputs);
+            return new ImpactAssets(manifest, summary, pub);
         }
 
         internal sealed record ImpactRelease(string Id, string Url, bool Draft, HashSet<string> Assets);

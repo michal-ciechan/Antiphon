@@ -263,7 +263,7 @@ namespace Antiphon.Nightly
             {
                 { "profile", "rc" }, { "policyHash", pinned.PolicyHash ?? "" }, { "suites", suites }, { "exclusions", exclusions },
             }));
-            var publicationAuthority = impact == null ? ReleaseAuthority.Publication(paths.Root, authority.Pinned, summaryDigest, options.WhatIf) : null;
+            var publicationAuthority = impact == null ? ReleaseAuthority.Publication(paths.Root, authority.Pinned, summaryDigest, noWrite: true) : null;
             if (publicationAuthority != null && !publicationAuthority.Ok) return Refuse(publicationAuthority.Reason, 3, "REFUSED: " + publicationAuthority.Reason + ".");
 
             var publicationJournal = Path.Combine(releaseRoot, "publications.json");
@@ -275,29 +275,11 @@ namespace Antiphon.Nightly
             // The major comes from version.json at the tested SHA, read through git; a missing or malformed file refuses
             // (version-file-missing, version-file-malformed) before anything is reserved.
             var major = ReleaseGateTags.MajorAt(checkout, sha);
-            // Read-only: -WhatIf reports the proposed tag and never reserves it, so publications.json is untouched.
-            var reservation = options.WhatIf || impact != null
-                ? journals.Proposal(publicationJournal, candidateId, sha, cutUtc, remoteTags, major)
-                : journals.Reserve(publicationJournal, candidateId, sha, cutUtc, remoteTags, major);
+            // Both paths need the proposed tag to render the complete notes before reservation.
+            var reservation = journals.Proposal(publicationJournal, candidateId, sha, cutUtc, remoteTags, major);
             var tag = reservation.Tag;
             result.Tag = tag;
             result.Resumed = reservation.Reused;
-
-            if (!options.WhatIf)
-            {
-                // A reservation's identity never changes after an external race. Refuse before creating even a local tag,
-                // and leave the reservation for recovery.
-                var selected = remote.Tag(checkout, tag);
-                if (selected.Status != Absent && (selected.Status != Found || !string.Equals(selected.Sha, sha, StringComparison.Ordinal)))
-                    return Refuse("tag-conflict", 3, null);
-                var parsedTag = ReleaseGateTags.Tag(tag);
-                if (parsedTag.Prerelease)
-                {
-                    var final = remote.Tag(checkout, ReleaseGateTags.FinalTag(parsedTag));
-                    if (final.Status != Absent && (final.Status != Found || !string.Equals(final.Sha, sha, StringComparison.Ordinal)))
-                        return Refuse("final-tag-conflict", 3, null);
-                }
-            }
 
             var assets = impact == null ? null : ReleaseGatePublication.ProjectImpact(paths, authority, green, tag, false);
             if (assets != null) publicationAuthority = assets.Publication;
@@ -336,11 +318,35 @@ namespace Antiphon.Nightly
                 if (!reservation.Reused) throw new NightlyRefusal("impact-reservation-missing");
                 recipient = ReleaseGatePublication.ReadImpactRelease(remote, checkout, tag, paths);
             }
+            // A different candidate checkout need not have the last published tag locally.
+            // Compare its journalled SHA, but name the published tag in the reader's range.
+            var previous = ReleaseGateJournal.PreviousPublished(reservation.Journal, candidateId);
+            var previousTag = ReleaseGateJournal.Str(previous?["tag"]);
+            var previousSha = ReleaseGateJournal.Str(previous?["sha"]);
+            if (previous != null && (Blank(previousTag) || !ReleaseGateCredit.FullSha(previousSha)))
+                throw new NightlyRefusal("release-notes-previous-invalid");
+            var log = remote.Git(checkout, "log", "--no-merges", "--format=%h %s", previous == null ? sha : previousSha + ".." + sha);
+            if (log.ExitCode != 0) throw new NightlyRefusal("release-notes-log-failed");
+            var notes = RenderNotes(manifest, previousTag, log.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
             if (options.WhatIf)
             {
                 Line(host, "WhatIf: would publish " + tag + " at " + sha);
+                Line(host, $"notes characters={notes.Characters} listed={notes.Listed} omitted={notes.Omitted}");
                 result.ExitCode = 0;
                 return result;
+            }
+
+            // Full preserves its reservation if a remote tag appears after inventory.
+            if (impact == null) journals.Reserve(publicationJournal, candidateId, sha, reservation);
+            var selected = remote.Tag(checkout, tag);
+            if (selected.Status != Absent && (selected.Status != Found || !string.Equals(selected.Sha, sha, StringComparison.Ordinal)))
+                return Refuse("tag-conflict", 3, null);
+            var parsedTag = ReleaseGateTags.Tag(tag);
+            if (parsedTag.Prerelease)
+            {
+                var final = remote.Tag(checkout, ReleaseGateTags.FinalTag(parsedTag));
+                if (final.Status != Absent && (final.Status != Found || !string.Equals(final.Sha, sha, StringComparison.Ordinal)))
+                    return Refuse("final-tag-conflict", 3, null);
             }
 
             var intent = new OrderedDictionary
@@ -356,15 +362,23 @@ namespace Antiphon.Nightly
                 // Freeze the allocation before committing anything derived from its date or sequence.
                 if (!reservation.Reused)
                 {
-                    journals.Reserve(publicationJournal, candidateId, sha, cutUtc, remoteTags, major);
+                    journals.Reserve(publicationJournal, candidateId, sha, reservation);
                     var saved = journals.Proposal(publicationJournal, candidateId, sha, cutUtc, remoteTags, major);
                     if (!saved.Reused || saved.Tag != tag) throw new NightlyRefusal("impact-reservation-mismatch");
                 }
-                if (!File.Exists(publicationAuthority.Path))
-                    ReleaseAuthority.WritePublication(publicationAuthority.Path, publicationAuthority.Digest, assets.Inputs);
             }
+            if (publicationAuthority.PendingInputs != null)
+                ReleaseAuthority.WritePublication(publicationAuthority.Path, publicationAuthority.Digest, publicationAuthority.PendingInputs);
             journals.WriteStep(publishJournal, "intent", intent);
             PlainJson.WriteAtomic(paths.ManifestPath, manifest);
+            var notesPath = Path.Combine(paths.Root, "release-notes.md");
+            ReleaseGateJournal.WriteAtomic(notesPath, notes.Body);
+            var summaryAssetPath = Path.Combine(paths.Root, "verification-summary.json");
+            PlainJson.WriteAtomic(summaryAssetPath, assets?.Summary ?? new OrderedDictionary
+            {
+                { "schemaVersion", 1 }, { "tag", tag }, { "sha", sha }, { "profile", "rc" }, { "policyHash", pinned.PolicyHash ?? "" },
+                { "suites", manifest["suites"] }, { "exclusions", manifest["exclusions"] },
+            });
 
             // 2/3. The local annotated tag, then a create-only push of that tag alone.
             if (!ReleaseGateJournal.HasStep(publishJournal, "tag-local"))
@@ -397,19 +411,10 @@ namespace Antiphon.Nightly
                 return Refuse("tag-peel-mismatch", 3, "REFUSED: remote tag peels to " + verify.Sha + ", expected " + sha + ".");
 
             // 5. The draft release.
-            var notesPath = Path.Combine(paths.Root, "release-notes.md");
-            var previousTag = ReleaseGateJournal.PreviousPublishedTag(publicationJournal, candidateId);
-            var commits = new List<string>();
-            var log = remote.Git(checkout, "log", "--no-merges", "--format=%h %s", Blank(previousTag) ? sha : previousTag + ".." + sha);
-            if (log.ExitCode == 0)
-                foreach (var line in (log.Output ?? "").Split('\n'))
-                    if (!Blank(line)) commits.Add(line.Trim());
-            ReleaseGateJournal.WriteAtomic(notesPath, NotesBody(manifest, previousTag, commits));
             if (!ReleaseGateJournal.HasStep(publishJournal, "draft-created"))
             {
                 var create = Bag(("tag", tag), ("notesFile", notesPath));
-                var parsed = ReleaseGateTags.Tag(tag);
-                if (parsed.Ok && parsed.Prerelease) create["prerelease"] = true;
+                if (parsedTag.Ok && parsedTag.Prerelease) create["prerelease"] = true;
                 var created = remote.GitHub("release-create", create, checkout);
                 if (impact != null)
                     recipient = ReleaseGatePublication.ReadImpactRelease(remote, checkout, tag, paths, creating: true);
@@ -419,12 +424,6 @@ namespace Antiphon.Nightly
             }
 
             // 6/7. The assets, each journalled and read back by digest.
-            var summaryAssetPath = Path.Combine(paths.Root, "verification-summary.json");
-            PlainJson.WriteAtomic(summaryAssetPath, assets?.Summary ?? new OrderedDictionary
-            {
-                { "schemaVersion", 1 }, { "tag", tag }, { "sha", sha }, { "profile", "rc" }, { "policyHash", pinned.PolicyHash ?? "" },
-                { "suites", manifest["suites"] }, { "exclusions", manifest["exclusions"] },
-            });
             foreach (var asset in new[] { paths.ManifestPath, summaryAssetPath })
             {
                 var name = Path.GetFileName(asset);
@@ -496,7 +495,15 @@ namespace Antiphon.Nightly
         /// and exclusions, evidence identities and the previous release; the first release says there is no earlier
         /// release. Raw logs, credentials, hostnames and transcripts never appear here.
         /// </summary>
-        public static string NotesBody(IDictionary manifest, string previousTag, IEnumerable<string> commits)
+        public static string NotesBody(IDictionary manifest, string previousTag, IEnumerable<string> commits) =>
+            RenderNotes(manifest, previousTag, (commits ?? Array.Empty<string>()).Where(c => !Blank(c)).ToArray()).Body;
+
+        // GitHub limits the release body to 125,000 characters. Count Unicode code points,
+        // including line endings, and keep 5,000 characters in reserve.
+        private const int NotesLimit = 120_000;
+
+        private static (string Body, int Characters, int Listed, int Omitted) RenderNotes(
+            IDictionary manifest, string previousTag, string[] rows)
         {
             string M(string name) => PsValue.Str(manifest?[name]);
             var sb = new StringBuilder();
@@ -537,15 +544,39 @@ namespace Antiphon.Nightly
             if (!anyExclusion) sb.AppendLine("- none");
             sb.AppendLine("");
             sb.AppendLine("Commits");
-            var anyCommit = false;
-            foreach (var commit in commits ?? Array.Empty<string>())
+            if (rows.Length == 0) sb.AppendLine("- none recorded");
+            var remaining = NotesLimit - sb.ToString().EnumerateRunes().Count();
+            if (remaining < 0) throw new NightlyRefusal("release-notes-too-long");
+
+            // Git supplies newest first. Keep whole lines and only make room for a
+            // range footer if the complete list would overflow.
+            int RowSize(string row) => "- ".Length + row.EnumerateRunes().Count() + Environment.NewLine.Length;
+            var listed = 0;
+            foreach (var row in rows)
             {
-                if (Blank(commit)) continue;
-                anyCommit = true;
-                sb.AppendLine("- " + commit);
+                var size = RowSize(row);
+                if (size > remaining) break;
+                remaining -= size;
+                listed++;
             }
-            if (!anyCommit) sb.AppendLine("- none recorded");
-            return sb.ToString();
+            var footer = "";
+            var range = Blank(previousTag) ? M("sha") : previousTag + ".." + M("sha");
+            while (listed < rows.Length)
+            {
+                var omitted = rows.Length - listed;
+                footer = $"- and {omitted} more commit{(omitted == 1 ? "" : "s")} ({range})" + Environment.NewLine;
+                var size = footer.EnumerateRunes().Count();
+                if (size <= remaining)
+                {
+                    remaining -= size;
+                    break;
+                }
+                if (listed == 0) throw new NightlyRefusal("release-notes-too-long");
+                remaining += RowSize(rows[--listed]);
+            }
+            for (var i = 0; i < listed; i++) sb.Append("- ").AppendLine(rows[i]);
+            sb.Append(footer);
+            return (sb.ToString(), NotesLimit - remaining, listed, rows.Length - listed);
         }
     }
 }

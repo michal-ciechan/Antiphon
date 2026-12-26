@@ -298,9 +298,12 @@ namespace Antiphon.Nightly
         /// New-ReleaseGateTagReservation: the candidate's existing reservation (Reused), or the proposal appended to the
         /// journal as an unpublished row stamped reservedAt now. Idempotent by candidate id; refuses as Proposal does.
         /// </summary>
-        public ReleaseGateProposal Reserve(string journalPath, string candidateId, string sha, DateTime cutUtc, string[] remoteTags, int major)
+        public ReleaseGateProposal Reserve(string journalPath, string candidateId, string sha, DateTime cutUtc, string[] remoteTags, int major) =>
+            Reserve(journalPath, candidateId, sha, Proposal(journalPath, candidateId, sha, cutUtc, remoteTags, major));
+
+        // The publisher owns the journal and has already projected its assets for this proposal.
+        internal ReleaseGateProposal Reserve(string journalPath, string candidateId, string sha, ReleaseGateProposal proposal)
         {
-            var proposal = Proposal(journalPath, candidateId, sha, cutUtc, remoteTags, major);
             if (proposal.Reused) return proposal;
             var entries = new List<JsonNode>();
             foreach (var entry in Entries(proposal.Journal)) entries.Add(Clone(entry));
@@ -336,12 +339,15 @@ namespace Antiphon.Nightly
         /// The release notes' previous release: the tag of the last published row of another candidate (ignoring case);
         /// empty when there is none.
         /// </summary>
-        public static string PreviousPublishedTag(string journalPath, string candidateId)
+        public static string PreviousPublishedTag(string journalPath, string candidateId) =>
+            Str(PreviousPublished(Read(journalPath), candidateId)?["tag"]);
+
+        internal static JsonObject PreviousPublished(JsonObject journal, string candidateId)
         {
-            var previous = "";
-            foreach (var row in Rows(Read(journalPath)))
+            JsonObject previous = null;
+            foreach (var row in Rows(journal))
                 if (Truthy(row["published"]) && !string.Equals(Str(row["candidateId"]), candidateId ?? "", StringComparison.OrdinalIgnoreCase))
-                    previous = Str(row["tag"]);
+                    previous = row;
             return previous;
         }
 
