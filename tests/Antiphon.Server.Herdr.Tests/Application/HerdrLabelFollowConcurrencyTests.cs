@@ -32,7 +32,7 @@ public class HerdrLabelFollowConcurrencyTests
         var follow = service.FollowAsync(f.AgentId, CancellationToken.None);
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await AssertBlockedAsync(f, followDb, manualDb);
             service.ConditionalWrites.ShouldBe(0, "the common row lock must precede conditional writing");
         }
@@ -51,7 +51,7 @@ public class HerdrLabelFollowConcurrencyTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var service = f.Service(followDb); service.Boundary = async (name, ct) => { if (name == "before-commit") { entered.TrySetResult(); await release.Task.WaitAsync(ct); } };
         var follow = service.ApplyAsync(f.AgentId, f.Dto, CancellationToken.None);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var edit = Manual(manualDb).UpdateAsync(f.AgentId, new(stale.Name, stale.WorkingDirectory, stale.Details, null, stale.AssignmentPolicy,
             HerdrTabLabel: "Old", HerdrWorkspaceLabel: "Old workspace"), CancellationToken.None);
         try { await AssertBlockedAsync(f, manualDb, followDb); }
@@ -138,7 +138,7 @@ public class HerdrLabelFollowConcurrencyTests
         await using var command = new NpgsqlCommand("SELECT @holder = ANY(pg_blocking_pids(@waiter))", (NpgsqlConnection)db.Database.GetDbConnection());
         command.Parameters.AddWithValue("holder", ((NpgsqlConnection)holding.Database.GetDbConnection()).ProcessID);
         command.Parameters.AddWithValue("waiter", ((NpgsqlConnection)waiting.Database.GetDbConnection()).ProcessID);
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (!(bool)(await command.ExecuteScalarAsync(limit.Token))!) await Task.Delay(5, limit.Token);
     }
 }

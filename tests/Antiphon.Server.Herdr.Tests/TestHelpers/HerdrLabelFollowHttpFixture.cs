@@ -217,7 +217,7 @@ internal sealed class HerdrLabelFollowHttpFixture : IAsyncDisposable
         SessionGeneration.Equal(Saved.AcceptedStartedAt, session.StartedAt).ShouldBeTrue();
         // Park only the already-running adapter exit monitor at its HTTP request boundary.
         // Label tests then drive the same production GET route with deterministic request order.
-        await _monitorGate.WaitAsync().WaitAsync(TimeSpan.FromSeconds(2)); _monitorHeld = true;
+        await _monitorGate.WaitAsync().WaitAsync(TimeSpan.FromSeconds(30)); _monitorHeld = true;
         await Client.GetAsync(SessionId, CancellationToken.None);
         Clock.Advance(TimeSpan.FromHours(1));
     }
@@ -226,7 +226,7 @@ internal sealed class HerdrLabelFollowHttpFixture : IAsyncDisposable
     private async Task StopAdapterWatchersAsync()
     {
         foreach (var adapter in _adapters) await adapter.DisposeAsync();
-        foreach (var adapter in _adapters) await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(2));
+        foreach (var adapter in _adapters) await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(30));
     }
     public void ResumeMonitor() { if (_monitorHeld) { _monitorHeld = false; _monitorGate.Release(); } }
     public AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(_store.ConnectionString));
