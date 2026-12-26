@@ -24,6 +24,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Antiphon.Nightly
 {
@@ -67,7 +68,7 @@ namespace Antiphon.Nightly
         /// <summary>
         /// Invoke-TestSelectionGit: git with the arguments in root. A timeout or an exit outside allowedExit is refused
         /// (git-read-failed:&lt;first argument&gt;:&lt;exit or timed-out&gt;; git stderr is never part of the reason). Git's own
-        /// message stays on the result's Stderr when the read is returned, and on the trace when it is refused. More than
+        /// message stays on the result's Stderr when returned. On refusal any message goes to standard error as one bounded line. More than
         /// 16 MiB of output is git-output-too-large.
         /// </summary>
         public static TestSelectionGitResult Run(string root, string[] arguments, int[] allowedExit)
@@ -85,8 +86,8 @@ namespace Antiphon.Nightly
             var (exit, bytes, error, timedOut) = Execute(directory, arguments);
             if (timedOut || Array.IndexOf(allowedExit, exit) < 0)
             {
-                var detail = OneLine(error);
-                if (detail.Length > 0) Trace.WriteLine("git-read " + First(arguments) + " " + detail);
+                if (!string.IsNullOrWhiteSpace(error))
+                    Console.Error.WriteLine(OneLine("git-read " + First(arguments) + " " + error));
                 throw new TestSelectionRefusal(Refusal(arguments, exit, timedOut));
             }
             if (bytes.Length > OutputLimit) throw new TestSelectionRefusal("git-output-too-large");
@@ -108,7 +109,6 @@ namespace Antiphon.Nightly
 
         private static string OneLine(string error)
         {
-            if (string.IsNullOrWhiteSpace(error)) return "";
             var text = string.Join(" ", error.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
             return text.Length <= 240 ? text : text.Substring(0, 240);
         }
@@ -247,28 +247,21 @@ namespace Antiphon.Nightly
             // A saturated test-host pool cannot drain these pipes: CopyToAsync waits for a pool thread, the pipe
             // fills (~64 KiB), git blocks, and WaitForExit then reports a timeout that looks like exit 128.
             var output = new MemoryStream();
-            Exception copyFault = null;
-            var stdout = new Thread(() =>
-            {
-                try { process.StandardOutput.BaseStream.CopyTo(output); }
-                catch (Exception ex) { copyFault = ex; }
-            }) { IsBackground = true, Name = "git-read stdout" };
-            var stderr = "";
-            var error = new Thread(() => stderr = process.StandardError.ReadToEnd()) { IsBackground = true, Name = "git-read stderr" };
-            stdout.Start();
-            error.Start();
+            var stdout = Task.Factory.StartNew(() => process.StandardOutput.BaseStream.CopyTo(output),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var stderr = Task.Factory.StartNew(process.StandardError.ReadToEnd,
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             if (!process.WaitForExit(TimeoutMilliseconds))
             {
                 try { process.Kill(true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
                 try { process.WaitForExit(1000); } catch (InvalidOperationException) { }
-                stdout.Join(1000);
-                error.Join(1000);
-                return (128, Array.Empty<byte>(), stderr ?? "", true);
+                try { Task.WaitAll(new Task[] { stdout, stderr }, 1000); }
+                catch (AggregateException) { } // A broken pipe during teardown must preserve the timeout refusal.
+                return (128, Array.Empty<byte>(), stderr.IsCompletedSuccessfully ? stderr.Result : "", true);
             }
-            stdout.Join();
-            error.Join();
-            if (copyFault != null) throw copyFault;
-            return (process.ExitCode, output.ToArray(), stderr ?? "", false);
+            if (!Task.WaitAll(new Task[] { stdout, stderr }, TimeoutMilliseconds))
+                return (128, Array.Empty<byte>(), "git exited but its output did not drain within 30 seconds", true);
+            return (process.ExitCode, output.ToArray(), stderr.Result, false);
         }
     }
 }

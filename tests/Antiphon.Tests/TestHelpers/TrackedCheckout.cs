@@ -35,10 +35,8 @@ internal static class TrackedCheckout
     /// <summary>Tracked files under <paramref name="pathspec"/> whose text contains <paramref name="fixedText"/> (git grep -F -l).</summary>
     internal static string[] GrepFiles(string root, string fixedText, string pathspec)
     {
-        var (exit, stdout, stderr, timedOut) = Run(Path.GetFullPath(root), ReadSeconds,
-            ["-c", "core.fsmonitor=false", "grep", "-F", "-I", "-l", "-z", "--", fixedText, "--", pathspec]);
-        if (timedOut)
-            throw new TimeoutException($"git grep exceeded {ReadSeconds} seconds." + Detail(stderr));
+        var (exit, stdout, stderr) = Run(Path.GetFullPath(root), ReadSeconds,
+            ["grep", "-F", "-I", "-l", "-z", "--", fixedText, "--", pathspec]);
         // Exit 1 is "no match".
         if (exit == 1 && string.IsNullOrWhiteSpace(stderr))
             return [];
@@ -49,9 +47,7 @@ internal static class TrackedCheckout
 
     private static string[] ReadListing(string root, int timeoutSeconds)
     {
-        var (exit, stdout, stderr, timedOut) = Run(root, timeoutSeconds, ["-c", "core.fsmonitor=false", "ls-files", "-z"]);
-        if (timedOut)
-            throw new TimeoutException($"git ls-files exceeded {timeoutSeconds} seconds." + Detail(stderr));
+        var (exit, stdout, stderr) = Run(root, timeoutSeconds, ["ls-files", "-z"]);
         if (exit != 0)
             throw new InvalidOperationException("git ls-files failed: " + stderr.Trim());
         return stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries);
@@ -65,7 +61,7 @@ internal static class TrackedCheckout
 
     // Pipes drain on their own threads. A full test-host pool must not be what stops the read:
     // ReadToEndAsync waits for a pool thread, the pipe fills, and git sits until the limit.
-    private static (int Exit, string Stdout, string Stderr, bool TimedOut) Run(string root, int timeoutSeconds, string[] arguments)
+    private static (int Exit, string Stdout, string Stderr) Run(string root, int timeoutSeconds, string[] arguments)
     {
         var start = new ProcessStartInfo("git")
         {
@@ -77,28 +73,29 @@ internal static class TrackedCheckout
             UseShellExecute = false,
         };
         start.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("core.fsmonitor=false");
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start git.");
-        var stdout = "";
-        var stderr = "";
-        var output = new Thread(() => stdout = process.StandardOutput.ReadToEnd()) { IsBackground = true, Name = "tracked-checkout stdout" };
-        var error = new Thread(() => stderr = process.StandardError.ReadToEnd()) { IsBackground = true, Name = "tracked-checkout stderr" };
-        output.Start();
-        error.Start();
+        var stdout = Task.Factory.StartNew(process.StandardOutput.ReadToEnd,
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        var stderr = Task.Factory.StartNew(process.StandardError.ReadToEnd,
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         if (!process.WaitForExit(TimeSpan.FromSeconds(timeoutSeconds)))
         {
             try { process.Kill(entireProcessTree: true); }
             catch (InvalidOperationException) { }
             try { process.WaitForExit(5_000); }
             catch (InvalidOperationException) { }
-            output.Join(5_000);
-            error.Join(5_000);
-            return (128, "", stderr, true);
+            try { Task.WaitAll([stdout, stderr], 5_000); }
+            catch (AggregateException) { } // Preserve the original timeout if killing git broke a pipe.
+            var detail = stderr.IsCompletedSuccessfully ? Detail(stderr.Result) : "";
+            throw new TimeoutException($"git {arguments[0]} exceeded {timeoutSeconds} seconds." + detail);
         }
 
-        output.Join();
-        error.Join();
-        return (process.ExitCode, stdout, stderr, false);
+        if (!Task.WaitAll([stdout, stderr], 30_000))
+            throw new TimeoutException($"git {arguments[0]} exited but its output did not drain within 30 seconds.");
+        return (process.ExitCode, stdout.Result, stderr.Result);
     }
 }

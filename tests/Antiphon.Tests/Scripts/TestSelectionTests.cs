@@ -112,21 +112,19 @@ public sealed class TestSelectionTests
             foreach (var name in new[] { "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE" }) start.Environment.Remove(name);
             foreach (var argument in arguments) start.ArgumentList.Add(argument);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("git did not start");
-            var stdout = "";
-            var stderr = "";
-            var output = new Thread(() => stdout = process.StandardOutput.ReadToEnd()) { IsBackground = true };
-            var error = new Thread(() => stderr = process.StandardError.ReadToEnd()) { IsBackground = true };
-            output.Start();
-            error.Start();
+            var stdout = Task.Factory.StartNew(process.StandardOutput.ReadToEnd,
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var stderr = Task.Factory.StartNew(process.StandardError.ReadToEnd,
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             if (!process.WaitForExit(30000))
             {
                 try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
                 throw new InvalidOperationException("git " + arguments[0] + " timed out");
             }
-            output.Join();
-            error.Join();
-            if (process.ExitCode != 0) throw new InvalidOperationException("git " + string.Join(" ", arguments) + " exit " + process.ExitCode + ": " + stderr);
-            return stdout.Trim();
+            if (!Task.WaitAll([stdout, stderr], 30_000))
+                throw new TimeoutException($"git {arguments[0]} exited but its output did not drain within 30 seconds.");
+            if (process.ExitCode != 0) throw new InvalidOperationException("git " + string.Join(" ", arguments) + " exit " + process.ExitCode + ": " + stderr.Result);
+            return stdout.Result.Trim();
         }
     }
 
