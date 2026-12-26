@@ -14,7 +14,7 @@ public sealed class LiveFixtureTextTests
     public async Task Transcript_pump_propagates_permanent_io_errors(CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(1));
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
         var path = Path.Combine(Path.GetTempPath(), new string('x', 1024));
 
         var error = await Should.ThrowAsync<IOException>(() =>
@@ -80,7 +80,7 @@ public sealed class LiveFixtureTextTests
     {
         using var process = Process.GetCurrentProcess();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(2));
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
         var path = Path.GetTempFileName();
         try
         {

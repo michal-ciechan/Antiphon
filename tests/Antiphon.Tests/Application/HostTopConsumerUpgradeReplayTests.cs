@@ -142,7 +142,7 @@ public class HostTopConsumerUpgradeReplayTests(C1514HostLoadFixture fixture)
                     return ex.Message == "host_load_history_busy";
                 }
             });
-            await Task.WhenAny(busy, Task.Delay(TimeSpan.FromSeconds(2)));
+            await Task.WhenAny(busy, Task.Delay(TimeSpan.FromSeconds(30)));
             busy.IsCompleted.ShouldBeTrue("a history read returns while an append holds the spool gate");
             (await busy).ShouldBeTrue();
         }

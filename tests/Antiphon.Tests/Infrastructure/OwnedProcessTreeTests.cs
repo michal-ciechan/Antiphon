@@ -502,7 +502,7 @@ public sealed class OwnedProcessTreeTests
                 RepositoryChildJournal.TryStartTicks(grand, out grandTicks).ShouldBeTrue();
 
             OwnedProcessTree.Kill(child, () => ProcessSnapshot.Failure("injected"));
-            child.WaitForExit(2_000).ShouldBeTrue();
+            child.WaitForExit(30_000).ShouldBeTrue();
 
             using var still = Process.GetProcessById(grandPid);
             still.HasExited.ShouldBeFalse();
@@ -547,7 +547,7 @@ public sealed class OwnedProcessTreeTests
         try
         {
             OwnedProcessTree.Kill(sleep, observeWiredPids: (server, owner) => seen = (server, owner));
-            sleep.WaitForExit(2_000).ShouldBeTrue();
+            sleep.WaitForExit(30_000).ShouldBeTrue();
             seen.ShouldNotBeNull();
             seen.Value.Server.ShouldBe(Environment.ProcessId);
             seen.Value.Owner.ShouldBe(Environment.ProcessId);

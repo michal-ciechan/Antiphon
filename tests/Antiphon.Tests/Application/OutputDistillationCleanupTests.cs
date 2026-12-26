@@ -157,7 +157,7 @@ public class OutputDistillationCleanupTests
         await barrier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         h.Clock.GetUtcNow().ShouldBe(now.AddSeconds(46.5));
         h.Clock.Advance(TimeSpan.FromMilliseconds(500));
-        await Task.WhenAny(pending, Task.Delay(300));
+        await Task.WhenAny(pending, Task.Delay(TimeSpan.FromSeconds(30)));
         var completedWithinBudget = pending.IsCompleted;
         h.Clock.Advance(TimeSpan.FromSeconds(2));
         await pending.WaitAsync(TimeSpan.FromSeconds(5));

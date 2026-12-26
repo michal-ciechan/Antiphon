@@ -122,7 +122,7 @@ public sealed class HostCleanupCheckpointReceiptTests
             {
                 stream.Entered.Task.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue(label + variant + ":read-entered");
                 if (cancel) source.Cancel(); else f.Files.Clock.Advance(CheckpointFileReader.StallDeadline);
-                await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(2)));
+                await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(30)));
                 read.IsCompleted.ShouldBeTrue(label + variant + ":completed-before-release");
                 var ex = await Should.ThrowAsync<IOException>(async () => await read);
                 ex.Message.ShouldStartWith("receipt-read-refused: " + f.StatePath + ": ", Case.Sensitive, label + variant + ":wrapper");

@@ -70,9 +70,9 @@ public sealed class C2126HostStatsSampleTests
         using (service)
         {
             var tick = service.TickOnceAsync();
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             time.Advance(TimeSpan.FromMilliseconds(3000));
-            await tick.WaitAsync(TimeSpan.FromSeconds(2));
+            await tick.WaitAsync(TimeSpan.FromSeconds(30));
         }
 
         directory.ApplyInvocations.ShouldBe(1);

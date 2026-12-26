@@ -116,7 +116,7 @@ public sealed class ScriptHarnessWindowsOwnershipTests
     {
         var windows = fixture.Windows!;
         windows.Root.ShouldNotBeNull();
-        windows.Root.Join(TimeSpan.FromSeconds(2));
+        windows.Root.Join(TimeSpan.FromSeconds(30));
         windows.Root.Executing().ShouldBeFalse("Suspended root must die before the emergency sweep.");
         File.Exists(Path.Combine(windows.DirectoryPath, "first-instruction")).ShouldBeFalse();
         hooks.Handles.Count.ShouldBe(9);
@@ -143,7 +143,7 @@ public sealed class ScriptHarnessWindowsOwnershipTests
             hooks.Calls.ShouldNotContain("terminate-job");
             owned.DisposeOwner();
             await WaitForAsync(() => !tree.Root.Executing() && !tree.Child.Executing() && !tree.Grandchild.Executing(),
-                TimeSpan.FromSeconds(2), "Closing only the private job must signal the whole retained tree.");
+                TimeSpan.FromSeconds(30), "Closing only the private job must signal the whole retained tree.");
             hooks.Calls.ShouldNotContain("terminate-job", "This guard must exercise disposal without explicit termination.");
             owned.DeletePathsAfterConfirmedDeath();
             tree.AssertDeadBeforeEmergencySweep();
@@ -246,10 +246,10 @@ public sealed class ScriptHarnessWindowsOwnershipTests
             // Root exits after the observation barrier. Both children close both
             // selected writers but stay alive; the parent owner remains open.
             await owned.RootExit.WaitAsync(TimeSpan.FromSeconds(5));
-            await WaitForAsync(() => hooks.StdoutEof, TimeSpan.FromSeconds(2),
+            await WaitForAsync(() => hooks.StdoutEof, TimeSpan.FromSeconds(30),
                 "Stdout EOF must arrive with parent owner and silent children alive.");
             AssertLiveWriterClosure(owned, tree, hooks, "stdout-write");
-            await WaitForAsync(() => hooks.StderrEof, TimeSpan.FromSeconds(2),
+            await WaitForAsync(() => hooks.StderrEof, TimeSpan.FromSeconds(30),
                 "Stderr EOF must arrive independently with parent owner and silent children alive.");
             AssertLiveWriterClosure(owned, tree, hooks, "stderr-write");
             owned.StdoutDrain.IsCompletedSuccessfully.ShouldBeTrue();

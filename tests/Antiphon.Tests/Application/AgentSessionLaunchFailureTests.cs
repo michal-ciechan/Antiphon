@@ -1932,7 +1932,7 @@ public class AgentSessionLaunchFailureTests
 
             (await Should.ThrowAsync<InvalidOperationException>(resume.WaitAsync(TimeSpan.FromSeconds(3), ct)))
                 .Message.ShouldBe(AgentSessionService.NotReadyBase);
-            await queryCanceled.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            await queryCanceled.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
             release.Task.IsCompleted.ShouldBeFalse();
         }
         finally

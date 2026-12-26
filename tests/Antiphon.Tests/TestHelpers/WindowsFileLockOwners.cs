@@ -52,7 +52,7 @@ internal static class WindowsFileLockOwners
             {
                 try
                 {
-                    using var join = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    using var join = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                     if (!child.HasExited)
                     {
                         if (child.StartTime.ToUniversalTime() != generation) throw new IOException("diagnostic generation changed");

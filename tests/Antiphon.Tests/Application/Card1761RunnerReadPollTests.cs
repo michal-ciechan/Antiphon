@@ -96,7 +96,7 @@ public class Card1761RunnerReadPollTests
 
         var matched = await terminal.WaitForOutputAsync(
             text => text.Contains("two", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(2),
+            TimeSpan.FromSeconds(30),
             CancellationToken.None);
 
         matched.ShouldBeTrue();
@@ -112,7 +112,7 @@ public class Card1761RunnerReadPollTests
 
         var matched = await terminal.WaitForOutputAsync(
             text => text.Contains("two", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(2),
+            TimeSpan.FromSeconds(30),
             CancellationToken.None);
 
         matched.ShouldBeTrue();

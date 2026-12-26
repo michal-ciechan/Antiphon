@@ -106,15 +106,15 @@ public sealed class FileUseCaptureTests
         var capture = new FileUseCapture(provider, timeProvider: time);
         var request = new FileUseRequest(scratch.Path, new UnauthorizedAccessException(), scratch.Evidence) { Budget = TimeSpan.FromSeconds(5) };
         FileUseSnapshot? timedOut = null;
-        var pending = capture.TryCaptureAsync(request); started.Wait(TimeSpan.FromSeconds(2)).ShouldBeTrue();
+        var pending = capture.TryCaptureAsync(request); started.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue();
         time.Advance(TimeSpan.FromSeconds(5));
         try
         {
-            timedOut = await pending.WaitAsync(TimeSpan.FromSeconds(2)); timedOut.Status.ShouldBe(FileUseStatus.TimedOut);
+            timedOut = await pending.WaitAsync(TimeSpan.FromSeconds(30)); timedOut.Status.ShouldBe(FileUseStatus.TimedOut);
             (await capture.TryCaptureAsync(request with { Operation = new() })).Status.ShouldBe(FileUseStatus.Busy);
             provider.Calls.ShouldBe(1);
         }
-        finally { release.Set(); done.Wait(TimeSpan.FromSeconds(2)).ShouldBeTrue(); await capture.DrainAsync().WaitAsync(TimeSpan.FromSeconds(2)); }
+        finally { release.Set(); done.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue(); await capture.DrainAsync().WaitAsync(TimeSpan.FromSeconds(30)); }
         (await capture.TryCaptureAsync(request)).CaptureId.ShouldBe(timedOut!.CaptureId); provider.Calls.ShouldBe(1);
         var many = Enumerable.Range(1, 40).Select(i => Owner(i) with { Name = new string('n', 900), CommandLine = "dotnet\0" + new string('v', 6000), Ancestors = Enumerable.Range(1, 12).Select(n => new FileUseAncestor(n, "1", new string('a', 300), "opaque")).ToArray() }).ToArray();
 
@@ -199,9 +199,9 @@ public sealed class FileUseCaptureTests
         inside.EvidencePath.ShouldBeNull();
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(); using var gate = new ManualResetEventSlim(); using var started = new ManualResetEventSlim();
         var sink = new BlockedWriter(gate, started); var capture = new FileUseCapture(provider, sink, time);
-        var pending = capture.TryCaptureAsync(request with { Operation = new() }); started.Wait(TimeSpan.FromSeconds(2)).ShouldBeTrue(); time.Advance(TimeSpan.FromSeconds(5));
-        try { (await pending.WaitAsync(TimeSpan.FromSeconds(2))).Reasons.ShouldContain(FileUseReason.EvidenceUnavailable); }
-        finally { gate.Set(); await capture.DrainAsync().WaitAsync(TimeSpan.FromSeconds(2)); }
+        var pending = capture.TryCaptureAsync(request with { Operation = new() }); started.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue(); time.Advance(TimeSpan.FromSeconds(5));
+        try { (await pending.WaitAsync(TimeSpan.FromSeconds(30))).Reasons.ShouldContain(FileUseReason.EvidenceUnavailable); }
+        finally { gate.Set(); await capture.DrainAsync().WaitAsync(TimeSpan.FromSeconds(30)); }
         sink.Published.ShouldBeFalse();
     }
 

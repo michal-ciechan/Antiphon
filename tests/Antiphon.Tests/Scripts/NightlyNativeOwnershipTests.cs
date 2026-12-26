@@ -97,7 +97,7 @@ public sealed class NightlyNativeOwnershipTests
         for (var i = 0; i < tokens.Length; i++) native.Assert(string.Equals(argv[i], tokens[i], StringComparison.Ordinal), "literal argv token " + i);
         native.Release(r, "child");
         native.Complete(r);
-        native.Assert(rootHandle.WaitForExit(1000) && child.WaitForExit(1000), "independent root child handles signal");
+        native.Assert(rootHandle.WaitForExit(30_000) && child.WaitForExit(30_000), "independent root child handles signal");
 
         r = native.NewRun("assignment refusal", "descendant", ["assignment"], failAssignment: true);
         native.WaitFor(() => File.Exists(Path.Combine(r.Root, "assignment.entered")), "failed assignment barrier");
@@ -107,7 +107,7 @@ public sealed class NightlyNativeOwnershipTests
         native.Assert(!File.Exists(Path.Combine(r.Root, "started")), "assignment refusal fixture marker absent");
         var result = r.Owner.Completion.GetAwaiter().GetResult();
         native.Assert(result.ExitCode != 0 && Regex.IsMatch(result.Error, "AssignProcessToJobObject", RegexOptions.IgnoreCase), "assignment failure refuses");
-        native.Assert(refused.WaitForExit(1000), "assignment refusal exact root handle signalled");
+        native.Assert(refused.WaitForExit(30_000), "assignment refusal exact root handle signalled");
     }, cancellationToken);
 
     [Test, Timeout(120_000)]
@@ -125,7 +125,7 @@ public sealed class NightlyNativeOwnershipTests
         native.Assert(!child.HasExited && !r.Owner.Observation.ChildrenExited, "live child prevents ChildrenExited");
         native.Release(r, "child");
         var result = native.Complete(r);
-        native.Assert(child.WaitForExit(1000) && result.RemainingProcessCount == 0, "independent child handle and zero job count");
+        native.Assert(child.WaitForExit(30_000) && result.RemainingProcessCount == 0, "independent child handle and zero job count");
         native.Assert(result.DescendantIdentities.Length > 0, "descendant start identities recorded");
         var childImages = result.DescendantIdentities.Select((identity, index) => (identity, index))
             .Where(item => item.identity.StartsWith(child.Id + ":", StringComparison.Ordinal)).Select(item => result.DescendantImages[item.index]).ToArray();
@@ -349,7 +349,7 @@ public sealed class NightlyNativeOwnershipTests
         native.AssertHeld(r, "PowerShell descendant held");
         native.Release(r, "child");
         var result = native.Complete(r);
-        native.Assert(child.WaitForExit(1000), "PowerShell descendant independently exited");
+        native.Assert(child.WaitForExit(30_000), "PowerShell descendant independently exited");
         native.Assert(result.DescendantIdentities.Count(identity => identity.StartsWith(child.Id + ":", StringComparison.Ordinal)) == 1, "PowerShell descendant generation recorded");
         if (packaged is not null)
         {

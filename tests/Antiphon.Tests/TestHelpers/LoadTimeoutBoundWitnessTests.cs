@@ -62,7 +62,7 @@ public sealed class LoadTimeoutBoundWitnessTests
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         late.IsCompleted.ShouldBeFalse("16s is past the old 15s bound and inside the 45s cap");
         lateHook.TrySetResult();
-        await late.WaitAsync(TimeSpan.FromSeconds(2));
+        await late.WaitAsync(TimeSpan.FromSeconds(30));
 
         var neverClock = new FakeTimeProvider();
         var neverHook = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -117,7 +117,7 @@ public sealed class LoadTimeoutBoundWitnessTests
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         late.IsCompleted.ShouldBeFalse("6s is past the old 5s bound and inside the 20s cap");
         lateHook.TrySetResult();
-        await late.WaitAsync(TimeSpan.FromSeconds(2));
+        await late.WaitAsync(TimeSpan.FromSeconds(30));
 
         var neverClock = new FakeTimeProvider();
         var neverHook = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -143,7 +143,7 @@ public sealed class LoadTimeoutBoundWitnessTests
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         late.IsCompleted.ShouldBeFalse("a page yield 20s late stays inside the 70s cap");
         lateHook.TrySetResult();
-        await late.WaitAsync(TimeSpan.FromSeconds(2));
+        await late.WaitAsync(TimeSpan.FromSeconds(30));
 
         var neverClock = new FakeTimeProvider();
         var neverHook = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

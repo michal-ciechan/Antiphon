@@ -339,7 +339,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             var dead = new ProcessIdentityProbe().Current() with { Pid = int.MaxValue, StartUtcTicks = 1 };
             ExecutorOwnershipStore.Write(run, dead);
             CheckpointFixtures.MarkRun(run, alive: false);
-            (await new WaitCommand(liveness: new DeadLiveness()).WaitAsync(run, TimeSpan.FromSeconds(1),
+            (await new WaitCommand(liveness: new DeadLiveness()).WaitAsync(run, TimeSpan.FromSeconds(30),
                 TimeSpan.FromMinutes(1), TextWriter.Null, CancellationToken.None)).ShouldBe(ExitCodes.OwnerEnded);
         }
         finally

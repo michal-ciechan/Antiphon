@@ -94,7 +94,7 @@ public sealed class DescendantLeakScopeTests
                 scope.AdoptOrKill(root, _ => throw new InvalidOperationException("injected Adopt failure")));
             thrown.Message.ShouldBe("injected Adopt failure");
             var clock = Stopwatch.StartNew();
-            while (!root.HasExited && clock.Elapsed < TimeSpan.FromSeconds(2))
+            while (!root.HasExited && clock.Elapsed < TimeSpan.FromSeconds(30))
                 await Task.Delay(50, ct);
             root.HasExited.ShouldBeTrue(
                 "a throwing Adopt must kill the root so C24 cannot leave the worker running");

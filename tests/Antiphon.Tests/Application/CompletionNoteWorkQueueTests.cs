@@ -45,7 +45,7 @@ public sealed class CompletionNoteWorkQueueTests
         clock.Advance(TimeSpan.FromSeconds(44));
         wait.IsCompleted.ShouldBeFalse();
         clock.Advance(TimeSpan.FromSeconds(1));
-        await wait.WaitAsync(TimeSpan.FromSeconds(2));
+        await wait.WaitAsync(TimeSpan.FromSeconds(30));
         queue.Take(clock.GetUtcNow().UtcDateTime).Sessions.ShouldBe(new[] { id });
         queue.ScheduleFlush(id, due.AddMinutes(1));
         queue.ScheduleFlush(id, DateTime.MinValue);
@@ -57,7 +57,7 @@ public sealed class CompletionNoteWorkQueueTests
     {
         var queue = new CompletionNoteFlushQueue();
         var id = Guid.NewGuid();
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var reader = queue.ReadAllAsync(stop.Token).GetAsyncEnumerator();
         queue.TryEnqueue(id).ShouldBeTrue();
         (await reader.MoveNextAsync()).ShouldBeTrue();

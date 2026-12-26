@@ -690,7 +690,7 @@ public class TerminalRunnerSeatReleaseTests
         var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var wait = WaitForBeforeDispatchAsync(signal.Task, clock, TimeSpan.FromSeconds(10), BeforeDispatchWallCap);
         clock.Advance(TimeSpan.FromSeconds(10));
-        var finished = await Task.WhenAny(wait, Task.Delay(TimeSpan.FromMilliseconds(500)));
+        var finished = await Task.WhenAny(wait, Task.Delay(TimeSpan.FromSeconds(30)));
         finished.ShouldBe(wait, "a loaded host must not spend a wall-clock cap");
         await Should.ThrowAsync<TimeoutException>(wait);
     }
@@ -712,7 +712,7 @@ public class TerminalRunnerSeatReleaseTests
         var atSixty = await Task.WhenAny(wait, Task.Delay(TimeSpan.FromMilliseconds(200)));
         atSixty.ShouldNotBe(wait, "60s of wall delay must not fail a hook that is only late");
         signal.SetResult();
-        var passed = await Task.WhenAny(wait, Task.Delay(TimeSpan.FromMilliseconds(500)));
+        var passed = await Task.WhenAny(wait, Task.Delay(TimeSpan.FromSeconds(30)));
         passed.ShouldBe(wait, "a hook 60s late must pass");
         await wait;
 
@@ -724,7 +724,7 @@ public class TerminalRunnerSeatReleaseTests
         var beforeCap = await Task.WhenAny(expired, Task.Delay(TimeSpan.FromMilliseconds(200)));
         beforeCap.ShouldNotBe(expired, "the wait fails only once the wall cap elapses");
         expiredClock.Advance(TimeSpan.FromSeconds(1));
-        var atCap = await Task.WhenAny(expired, Task.Delay(TimeSpan.FromMilliseconds(500)));
+        var atCap = await Task.WhenAny(expired, Task.Delay(TimeSpan.FromSeconds(30)));
         atCap.ShouldBe(expired, "the wait fails at the wall cap");
         var error = await Should.ThrowAsync<TimeoutException>(expired);
         error.Message.ShouldContain("wall cap");

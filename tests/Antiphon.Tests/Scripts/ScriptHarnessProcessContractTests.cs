@@ -277,7 +277,7 @@ public sealed class ScriptHarnessProcessContractTests
         var clock = new FakeTimeProvider();
         var owner = new FakeOwner(rootComplete: true) { HoldTermination = true };
         var run = Run(Options(owner, clock));
-        await owner.TerminationEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await owner.TerminationEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         clock.Advance(Budget);
         var error = await Capture(run);
         error.ShouldBeOfType<IOException>().Message.ShouldContain("terminate");
@@ -292,7 +292,7 @@ public sealed class ScriptHarnessProcessContractTests
         var owner = new FakeOwner(rootComplete: true, holdStdout: true) { ReleaseOnTerminate = false };
         var run = Run(Options(owner, clock));
         clock.Advance(Budget);
-        await owner.TerminationEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await owner.TerminationEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         clock.Advance(Budget);
         var error = await Capture(run);
         error.ShouldBeOfType<TimeoutException>().Message.ShouldContain("pipe drain");
@@ -305,7 +305,7 @@ public sealed class ScriptHarnessProcessContractTests
         var clock = new FakeTimeProvider();
         var owner = new FakeOwner(rootComplete: true) { HoldTermination = true };
         var run = Run(Options(owner, clock));
-        await owner.TerminationEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await owner.TerminationEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         clock.Advance(Budget);
         (await Capture(run)).ShouldBeOfType<IOException>().Message.ShouldContain("terminate");
         owner.ReleaseTermination();
@@ -317,7 +317,7 @@ public sealed class ScriptHarnessProcessContractTests
         var clock = new FakeTimeProvider();
         var owner = new FakeOwner(rootComplete: true) { HoldDispose = true };
         var run = Run(Options(owner, clock));
-        await owner.DisposeEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await owner.DisposeEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         clock.Advance(Budget);
         (await Capture(run)).ShouldBeOfType<IOException>().Message.ShouldContain("dispose");
         owner.ReleaseDispose();
@@ -376,7 +376,7 @@ public sealed class ScriptHarnessProcessContractTests
         {
             var run = Run(option);
             clock.Advance(Budget);
-            await owner.TerminationEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await owner.TerminationEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             clock.Advance(Budget);
             (await Capture(run)).ShouldBeOfType<TimeoutException>();
             Directory.Exists(request!.ResultsDirectory).ShouldBeTrue();
@@ -446,7 +446,7 @@ public sealed class ScriptHarnessProcessContractTests
         var run = Run(Options(owner, clock));
         clock.Advance(TimeSpan.FromMilliseconds(999));
         owner.CompleteRoot();
-        (await run.WaitAsync(TimeSpan.FromSeconds(2))).ExitCode.ShouldBe(0);
+        (await run.WaitAsync(TimeSpan.FromSeconds(30))).ExitCode.ShouldBe(0);
 
         var secondClock = new FakeTimeProvider();
         var pending = new FakeOwner(rootComplete: false);

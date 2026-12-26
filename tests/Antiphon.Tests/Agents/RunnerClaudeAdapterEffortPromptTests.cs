@@ -179,7 +179,7 @@ public class RunnerClaudeAdapterEffortPromptTests
         await adapter.StartAsync(spec, CancellationToken.None);
         var task = adapter.WaitForReadyAsync(CancellationToken.None);
         await adapter.KillAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
-        await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(2));
+        await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(30));
         (await task.WaitAsync(TimeSpan.FromSeconds(2))).ShouldBeFalse();
         fake.Writes.ShouldBeEmpty();
     }

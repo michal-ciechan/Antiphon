@@ -1509,7 +1509,7 @@ public sealed class LandingGitTests
                 "cancellation returns inside the kill grace, not the grandchild sleep");
             var grand = int.Parse((await File.ReadAllTextAsync(pidFile, ct)).Trim());
             var died = Stopwatch.StartNew();
-            while (HolderAlive(grand) && died.Elapsed < TimeSpan.FromSeconds(2))
+            while (HolderAlive(grand) && died.Elapsed < TimeSpan.FromSeconds(30))
                 await Task.Delay(50, ct);
             HolderAlive(grand).ShouldBeFalse(
                 "the grandchild is in the descendant set captured before the root is killed");

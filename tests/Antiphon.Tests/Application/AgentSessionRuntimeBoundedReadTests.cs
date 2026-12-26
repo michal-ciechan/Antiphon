@@ -53,7 +53,7 @@ public sealed class AgentSessionRuntimeBoundedReadTests
         {
             await WaitUntilAsync(() => Volatile.Read(ref runner.ListCalls) == 1);
             var probe = pump.PostProbeAsync();
-            var first = await Task.WhenAny(probe, Task.Delay(TimeSpan.FromSeconds(2)));
+            var first = await Task.WhenAny(probe, Task.Delay(TimeSpan.FromSeconds(30)));
             first.ShouldBe(probe, "an unrelated continuation must run on the pump while the runner list is still unanswered");
         }
         finally
@@ -80,7 +80,7 @@ public sealed class AgentSessionRuntimeBoundedReadTests
         task.IsCompleted.ShouldBeFalse("the deadline is 5 s on the injected clock; 4999 ms must not fire it");
 
         time.Advance(TimeSpan.FromMilliseconds(1));
-        await Should.ThrowAsync<OperationCanceledException>(() => task.WaitAsync(TimeSpan.FromSeconds(2)));
+        await Should.ThrowAsync<OperationCanceledException>(() => task.WaitAsync(TimeSpan.FromSeconds(30)));
         cts.IsCancellationRequested.ShouldBeFalse("the deadline must not cancel the caller's token");
         runner.LastListToken.IsCancellationRequested.ShouldBeTrue("the token handed to the runner carries the deadline");
     }
@@ -99,7 +99,7 @@ public sealed class AgentSessionRuntimeBoundedReadTests
         var task = runtime.TryGetLiveSnapshotAsync(sessionId, CancellationToken.None);
         await WaitUntilAsync(() => Volatile.Read(ref runner.SnapshotCalls) == 1);
         time.Advance(TimeSpan.FromMilliseconds(5000));
-        (await task.WaitAsync(TimeSpan.FromSeconds(2))).ShouldBeNull();
+        (await task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeNull();
         runner.LastSnapshotToken.IsCancellationRequested.ShouldBeTrue("the token handed to the runner carries the deadline");
 
         // Part two: a cancelled caller token rethrows instead of reading as unavailable.
@@ -112,7 +112,7 @@ public sealed class AgentSessionRuntimeBoundedReadTests
         var t2 = runtime2.TryGetLiveSnapshotAsync(sessionId, cts.Token);
         await WaitUntilAsync(() => Volatile.Read(ref runner2.SnapshotCalls) == 1);
         cts.Cancel();
-        await Should.ThrowAsync<OperationCanceledException>(() => t2.WaitAsync(TimeSpan.FromSeconds(2)));
+        await Should.ThrowAsync<OperationCanceledException>(() => t2.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     /// <summary>

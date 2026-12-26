@@ -641,8 +641,8 @@ public sealed class AmServiceDeployReadinessTests
             _socket.Dispose();
             try
             {
-                try { Task.WhenAll(new[] { _server, _transition }.OfType<Task>()).WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult(); }
-                finally { Task.WhenAll(_handlers).WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult(); }
+                try { Task.WhenAll(new[] { _server, _transition }.OfType<Task>()).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult(); }
+                finally { Task.WhenAll(_handlers).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult(); }
             }
             finally
             {

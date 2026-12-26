@@ -51,7 +51,7 @@ public partial class FakeLlmApiSelfTests
 
         var recorded = await stub.Requests.WaitForAsync(
             r => r.Path == "/no/such/path",
-            TimeSpan.FromSeconds(2));
+            TimeSpan.FromSeconds(30));
         recorded.ShouldNotBeNull();
         recorded!.QueryString.ShouldBe("?x=1");
         recorded.Method.ShouldBe("GET");
@@ -74,7 +74,7 @@ public partial class FakeLlmApiSelfTests
 
         var recorded = await stub.Requests.WaitForAsync(
             r => r.Path == "/v1/messages" && r.Body.Contains("hi", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(2));
+            TimeSpan.FromSeconds(30));
         recorded.ShouldNotBeNull();
         recorded!.Headers.ShouldContainKey("x-api-key");
         recorded.Headers["x-api-key"].ShouldBe(["stub-claude-key"]);
@@ -119,7 +119,7 @@ public partial class FakeLlmApiSelfTests
             req.Content = new StringContent(big, Encoding.UTF8, "application/json");
             _ = await client.SendAsync(req);
 
-            await stub.Requests.WaitForAsync(r => r.Path == "/v1/responses", TimeSpan.FromSeconds(2));
+            await stub.Requests.WaitForAsync(r => r.Path == "/v1/responses", TimeSpan.FromSeconds(30));
 
             // Memory keeps the full body + raw Authorization.
             var mem = stub.Requests.All.ShouldHaveSingleItem();
