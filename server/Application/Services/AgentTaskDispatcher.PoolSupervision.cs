@@ -189,14 +189,15 @@ public sealed partial class AgentTaskDispatcher
     private static DateTime AsUtc(DateTime value) => FailedTaskSessionFacts.AsUtc(value);
 
     /// <summary>
-    /// CARD-1719. Release a Failed seat whose recorded mirror is clean and equal to origin.
+    /// CARD-2767. Stop an unused generation, or apply CARD-1719 to a Failed seat
+    /// whose recorded mirror is clean and equal to origin.
     /// The qualified coordinator, when it owns the task, has already taken the agent out of
     /// the pool; OwnsAutomaticPath is the second fence and a hold there is not force-released.
     /// A runner that cannot be released is kept. This never calls KillAsync.
     /// </summary>
-    private async Task<int> ReleaseCleanGhostSeatsAsync(
+    private async Task<int> ReleaseTerminalPoolSeatsAsync(
         List<(Agent Agent, Guid? SessionId)> parsed,
-        IReadOnlyDictionary<Guid, FailedTaskSessionOwnership.Binding> failedOwners,
+        IReadOnlyDictionary<Guid, FailedTaskSessionOwnership.Binding> owners,
         IReadOnlyDictionary<Guid, SessionStatus> sessionStatus,
         IReadOnlyDictionary<Guid, string?> sessionRunnerIds,
         IReadOnlyDictionary<Guid, DateTime> sessionStartedAt,
@@ -209,26 +210,22 @@ public sealed partial class AgentTaskDispatcher
         DateTime now,
         CancellationToken ct)
     {
-        if (failedOwners.Count == 0 || _runners is null)
+        if (owners.Count == 0 || _runners is null && _runnerClient is null)
             return 0;
 
-        var ownerIds = failedOwners.Values.Select(owner => owner.Id).ToList();
+        var ownerIds = owners.Values.Select(owner => owner.Id).ToList();
         var tasks = await _store.ListTasksByIdsAsync(ownerIds, ct);
         var released = 0;
         var attempts = 0;
         foreach (var row in parsed)
         {
-            if (attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep)
-                break;
-            if (row.SessionId is not Guid sessionId || !failedOwners.TryGetValue(sessionId, out var owner))
+            if (row.SessionId is not Guid sessionId || !owners.TryGetValue(sessionId, out var owner))
                 continue;
-            if (!tasks.TryGetValue(owner.Id, out var task) || task.Status != AgentTaskStatus.Failed)
+            if (!tasks.TryGetValue(owner.Id, out var task) || task.Status != owner.Status)
                 continue;
             if (busyAgentIds.Contains(row.Agent.Id) || sourcedOwnerIds.Contains(row.Agent.Id))
                 continue;
-            if (workingSessions.GetValueOrDefault(sessionId)
-                || uncertainSessionIds.Contains(sessionId)
-                || missingTurnBoundary.Contains(sessionId))
+            if (workingSessions.GetValueOrDefault(sessionId) || uncertainSessionIds.Contains(sessionId))
                 continue;
             if (row.Agent.Status != AgentStatus.Idle || row.Agent.PoolIdleSince is null)
                 continue;
@@ -237,6 +234,34 @@ public sealed partial class AgentTaskDispatcher
             if (_terminalSeatRelease?.OwnsAutomaticPath(task) == true)
                 continue;
 
+            // The idle row is the retry record until a generation stop takes ownership.
+            // Remote Stopping has a durable runner-slot intent and its own retry deadline.
+            var generation = sessionStartedAt[sessionId];
+            if (owner.AgentId == row.Agent.Id && task.Kind == AgentTaskKind.Worker
+                && task.DispatchedAt == generation && task.AgentSessionId == sessionId)
+            {
+                try
+                {
+                    var result = await RecoverMissingBriefAsync(task, row.Agent, sessionId, generation, ct);
+                    if (result == MissingBriefResult.Released)
+                    {
+                        retire.Remove(row.Agent);
+                        released++;
+                        continue;
+                    }
+                    if (result != MissingBriefResult.Declined)
+                        continue;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    _logger.LogWarning(ex, "Release of unused session {SessionId} for task {TaskId} deferred", sessionId, task.Id);
+                    continue;
+                }
+            }
+
+            if (task.Status != AgentTaskStatus.Failed || _runners is null || missingTurnBoundary.Contains(sessionId)
+                || attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep)
+                continue;
             var disposition = GhostSeatRelease.Read(
                 TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)?.RemoteSync);
             if (disposition != GhostSeatRelease.MirrorDisposition.CleanEqual)

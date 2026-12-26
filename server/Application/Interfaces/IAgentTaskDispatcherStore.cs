@@ -119,6 +119,8 @@ public sealed record PoolReleaseTaskRow(
 public sealed record UnfinishedSessionRow(
     Guid Id, SessionStatus Status, DateTime StartedAt, string? RunnerId);
 
+public sealed record RunnerSeatRow(Guid SessionId, bool HasOpenTask);
+
 /// <summary>
 /// CARD-1729 Phase 9, round (d): what <c>AgentTaskDispatcher</c> reads and writes. The caller's store is the scoped
 /// context. Task, session, reply and queue ports, and the transaction ports, are the ones already registered for that
@@ -297,7 +299,7 @@ public interface IAgentTaskDispatcherStore
 
     Task<bool> TaskRowExistsAsync(Guid taskId, CancellationToken ct);
 
-    Task<int> CountRunnerSessionsAsync(string runnerId, bool excludeRetainedSessions, CancellationToken ct);
+    Task<List<RunnerSeatRow>> ListRunnerSeatsAsync(string runnerId, bool excludeRetainedSessions, CancellationToken ct);
 
     Task<int> CountPendingLaunchTasksAsync(string runnerId, Guid exceptTaskId, CancellationToken ct);
 

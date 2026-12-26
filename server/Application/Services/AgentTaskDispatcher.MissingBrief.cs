@@ -5,14 +5,16 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed partial class AgentTaskDispatcher
 {
-    private enum MissingBriefResult { Declined, InFlight, Unclear, Relaunched, Failed }
+    private enum MissingBriefResult { Declined, InFlight, Unclear, Relaunched, Failed, Released }
 
     // A fresh dispatch writes the same instant to DispatchedAt and StartedAt. Reuse and
     // resume cannot establish that identity. A launch owner still doing readiness wins.
     private async Task<MissingBriefResult> RecoverMissingBriefAsync(
         AgentTask task, Agent agent, Guid sessionId, DateTime generation, CancellationToken ct)
     {
-        if (agent.AlwaysOn || agent.Status != AgentStatus.Running || agent.PersistentSessionId != sessionId.ToString("D")
+        var terminal = task.Status is AgentTaskStatus.Failed or AgentTaskStatus.Canceled;
+        if (agent.AlwaysOn || agent.Status != (terminal ? AgentStatus.Idle : AgentStatus.Running)
+            || agent.PersistentSessionId != sessionId.ToString("D")
             || task.RepliedAt is not null || task.ReleasedSeatAnswerId is not null || _runtime is null)
             return MissingBriefResult.Declined;
 
@@ -28,7 +30,7 @@ public sealed partial class AgentTaskDispatcher
                 || session.RunnerId != RunnerRequestIntent.CanonicalRunnerId(task.RunnerId)
                 || session.RunnerId is not null && (session.RunnerStoreId is null
                     || _runners?.GetLiveStoreId(session.RunnerId) != session.RunnerStoreId)
-                || await _store.Tasks.SessionHasOtherOpenTaskAsync(sessionId, task.Id, ct))
+                || !terminal && await _store.Tasks.SessionHasOtherOpenTaskAsync(sessionId, task.Id, ct))
                 return MissingBriefResult.Declined;
 
             var rows = await _store.Tasks.DispatchMessagesAsync(sessionId, null, ct);
@@ -47,26 +49,36 @@ public sealed partial class AgentTaskDispatcher
                 || !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct,
                     allowUnbound: listing == DispatchRecoveryListing.AwaitingInput))
             {
-                _admission?.SetTried(sessionId, task.Id, generation, false);
+                if (!terminal) _admission?.SetTried(sessionId, task.Id, generation, false);
                 return MissingBriefResult.Unclear;
             }
-            if (_admission?.HasTried(sessionId, task.Id, generation) != true
+            // The handoff is a prerequisite for replacing a live dispatch. After settlement
+            // there is no replacement, and the queue's durable attempt evidence survives restart.
+            if (!terminal && _admission?.HasTried(sessionId, task.Id, generation) != true
                 || await _store.Tasks.HasDispatchPromptAsync(sessionId, null, ct)
                 || await _store.IsWorkingAsync(sessionId, ct))
                 return MissingBriefResult.Declined;
 
-            var current = await _store.ReadAdmissionRevisionAsync(task.Id, task.ConcurrencyToken, AgentTaskStatus.Dispatched, ct);
+            if (terminal && (await _store.GhostSeatHasOpenWorkAsync(agent.Id, sessionId, ct)
+                || await _store.Tasks.HasPoolReservationAsync(agent.Id, ct)
+                || await _store.SingleAgentUntrackedAsync(agent.Id, ct) is not { Status: AgentStatus.Idle } owner
+                || !PoolDelegateRelease.CanRelease(owner) || owner.PersistentSessionId != agent.PersistentSessionId))
+                return MissingBriefResult.Declined;
+
+            var current = await _store.ReadAdmissionRevisionAsync(task.Id, task.ConcurrencyToken, task.Status, ct);
             if (current is null || current.Attempt != task.Attempt || current.AgentSessionId != sessionId
                 || current.DispatchedAt != generation || current.AgentId != agent.Id)
                 return MissingBriefResult.Declined;
             if (!_launchQueue.TryRegister(sessionId, generation))
                 return MissingBriefResult.InFlight;
 
-            _bootWedgePending?.Mark(task.Id);
+            if (!terminal) _bootWedgePending?.Mark(task.Id);
             try
             {
                 if (!await _sessions.KillGenerationAsync(sessionId, generation, SessionTerminationSource.SystemRequest, ct))
                     return MissingBriefResult.Unclear;
+                if (terminal)
+                    return MissingBriefResult.Released;
 
                 _admission?.RecordDelivered(sessionId, task.Id, generation);
                 if (task.BootWedgeRelaunchCount == 0)
@@ -81,7 +93,7 @@ public sealed partial class AgentTaskDispatcher
             }
             finally
             {
-                _bootWedgePending?.Forget(task.Id);
+                if (!terminal) _bootWedgePending?.Forget(task.Id);
                 _launchQueue.Unregister(sessionId);
             }
         }

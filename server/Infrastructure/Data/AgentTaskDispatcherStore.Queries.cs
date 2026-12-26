@@ -105,8 +105,8 @@ public sealed partial class AgentTaskDispatcherStore
     public Task<bool> TaskRowExistsAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().AnyAsync(t => t.Id == taskId, ct);
 
-    public Task<int> CountRunnerSessionsAsync(string runnerId, bool excludeRetainedSessions, CancellationToken ct) =>
-        db.AgentSessions.CountAsync(
+    public Task<List<RunnerSeatRow>> ListRunnerSeatsAsync(string runnerId, bool excludeRetainedSessions, CancellationToken ct) =>
+        db.AgentSessions.Where(
             s => s.RunnerId == runnerId
                 && (!excludeRetainedSessions || !db.AgentTasks.Any(t =>
                     t.AgentSessionId == s.Id && t.RunnerId == runnerId
@@ -114,8 +114,11 @@ public sealed partial class AgentTaskDispatcherStore
                 && (s.Status == SessionStatus.Created
                     || s.Status == SessionStatus.Starting
                     || s.Status == SessionStatus.Running
-                    || s.Status == SessionStatus.Stopping),
-            ct);
+                    || s.Status == SessionStatus.Stopping))
+            .Select(s => new RunnerSeatRow(s.Id, db.AgentTasks.Any(t => t.AgentSessionId == s.Id
+                && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
+                    || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked))))
+            .ToListAsync(ct);
 
     public Task<int> CountPendingLaunchTasksAsync(string runnerId, Guid exceptTaskId, CancellationToken ct) =>
         db.AgentTasks.CountAsync(
