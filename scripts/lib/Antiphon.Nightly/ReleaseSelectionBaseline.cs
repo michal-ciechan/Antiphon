@@ -6,7 +6,7 @@
 // (antiphon-full-release-baseline-v1) names the published candidate's immutable artifacts under the release root by
 // SHA-256, and every one of them must bind to the others - the pinned authority and policy blob, the Full ledger with its
 // prepublication receipt, the publication authority, manifest and publish record, the complete green, every required
-// suite's planned chunks and rosters with passing TRX at their digests, and the historical selection contract. Without a
+// suite's planned chunks and rosters with qualifying TRX at their digests, and the historical selection contract. Without a
 // receipt path the archive (<release root>/baselines/*.json, by name) is read: every receipt is validated before one is
 // chosen (a corrupt one refuses rather than being skipped for an older green), and the last compatible one naming the
 // requested B (or any B) wins. Any mismatch refuses with its reason (baseline-full-only, baseline-digest:<file>, ...).
@@ -155,6 +155,7 @@ namespace Antiphon.Nightly
                 || !Is(ledger, "candidateId", candidateId) || !Is(manifest, "candidateId", candidateId)) throw new NightlyRefusal("baseline-ledger-binding");
 
             var evidence = Get(inputs, "evidence");
+            var platformSkips = ReleaseAuthority.PlatformSkipsAt(request.RepositoryRoot, sha);
             foreach (var suite in policy.RequiredSuites)
             {
                 var planned = Items(Get(plan, "suites")).Where(s => Is(s, "id", suite)).ToList();
@@ -171,21 +172,33 @@ namespace Antiphon.Nightly
                 }
                 var nodes = Items(Get(Get(discovery, "suites"), suite));
                 var requiredUids = ReleaseAuthority.RequiredUids(nodes, policy.Exclusions, suite);
-                var executed = new List<string>();
+                var suiteResults = new ReleaseAuthority.FullSuiteResults(nodes, platformSkips);
+                var satisfied = new List<string>();
                 foreach (var chunk in Items(Get(planned[0], "chunks")))
                 {
                     var chunkId = Text(Get(chunk, "id"));
                     var rows = Items(Get(ledger, "chunks")).Where(r => Is(r, "chunk", chunkId)).ToList();
-                    if (rows.Count != 1 || Text(Get(rows[0], "exitCode")) != "0") throw new NightlyRefusal("baseline-chunk-incomplete");
-                    var trx = ReleaseSelectionAttempt.AssertPath(ReleaseGateCredit.Join(root, Text(Get(rows[0], "trx"))), root);
-                    var trxSha = Text(Get(rows[0], "trxSha256"));
+                    if (rows.Count != 1) throw new NightlyRefusal("baseline-chunk-incomplete");
+                    var row = rows[0];
+                    var trx = ReleaseSelectionAttempt.AssertPath(ReleaseGateCredit.Join(root, Text(Get(row, "trx"))), root);
+                    var trxSha = Text(Get(row, "trxSha256"));
                     if (!File.Exists(trx) || NightlyPaths.FileSha256(trx) != trxSha || !Is(evidence, chunkId ?? "", trxSha)) throw new NightlyRefusal("baseline-trx-digest");
-                    var terminals = NightlyTrx.ReadIdentities(trx);
-                    if (terminals.Any(t => t.Outcome != "Passed") || Joined(terminals.Select(t => t.TestId)) != Joined(Items(Get(chunk, "uids")).Select(Text)))
+                    var terminals = NightlyTrx.ReadIdentities(trx, out var doc);
+                    if (Joined(terminals.Select(t => t.TestId)) != Joined(Items(Get(chunk, "uids")).Select(Text)))
                         throw new NightlyRefusal("baseline-chunk-incomplete");
-                    executed.AddRange(terminals.Select(t => t.TestId));
+                    var exit = Get(row, "exitCode");
+                    var result = suiteResults.Chunk(terminals, doc, exit is long code ? code : -1);
+                    // Historical all-pass receipts can omit ledger counts. Skip credit requires the full publication evidence.
+                    if (result.Skipped == 0 && Text(exit) != "0") throw new NightlyRefusal("baseline-chunk-incomplete");
+                    if (result.Skipped > 0 && (!Is(row, "suite", suite) || result.CountMismatches(row).Any()))
+                        throw new NightlyRefusal("baseline-chunk-incomplete");
+                    foreach (var t in terminals)
+                    {
+                        if (t.Outcome != "Passed" && !result.ListedSkip(t)) throw new NightlyRefusal("baseline-uid-not-passed:" + t.TestId);
+                        satisfied.Add(t.TestId);
+                    }
                 }
-                if (requiredUids.Length == 0 || Joined(executed) != Joined(requiredUids)) throw new NightlyRefusal("baseline-uids-incomplete");
+                if (requiredUids.Length == 0 || Joined(satisfied) != Joined(requiredUids)) throw new NightlyRefusal("baseline-uids-incomplete");
             }
             var compatible = NightlyDocuments.CanonicalJson(historical) == NightlyDocuments.CanonicalJson(contract);
             return new ReleaseSelectionBaselineChoice
