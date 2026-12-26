@@ -14749,9 +14749,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 982,
+      "classes": 981,
       "reason": "cap",
-      "owed": 957,
+      "owed": 956,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15068,7 +15068,6 @@
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
-        "DatabaseReleaseBootTests",
         "DatabaseSeederTests",
         "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
@@ -15816,9 +15815,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 980,
+      "classes": 979,
       "reason": "cap",
-      "owed": 955,
+      "owed": 954,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -16134,7 +16133,6 @@
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
-        "DatabaseReleaseBootTests",
         "DatabaseSeederTests",
         "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
@@ -16815,9 +16813,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 980,
+      "classes": 979,
       "reason": "cap",
-      "owed": 955,
+      "owed": 954,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -17133,7 +17131,6 @@
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
-        "DatabaseReleaseBootTests",
         "DatabaseSeederTests",
         "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
@@ -18252,9 +18249,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 980,
+      "classes": 979,
       "reason": "cap",
-      "owed": 955,
+      "owed": 954,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18570,7 +18567,6 @@
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
-        "DatabaseReleaseBootTests",
         "DatabaseSeederTests",
         "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
@@ -19270,9 +19266,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 981,
+      "classes": 980,
       "reason": "cap",
-      "owed": 956,
+      "owed": 955,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -19588,7 +19584,6 @@
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
-        "DatabaseReleaseBootTests",
         "DatabaseSeederTests",
         "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
@@ -20244,9 +20239,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 980,
+      "classes": 979,
       "reason": "cap",
-      "owed": 955,
+      "owed": 954,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20562,7 +20557,6 @@
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
-        "DatabaseReleaseBootTests",
         "DatabaseSeederTests",
         "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
@@ -21549,9 +21543,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 980,
+      "classes": 979,
       "reason": "cap",
-      "owed": 955,
+      "owed": 954,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -21867,7 +21861,6 @@
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DatabaseReadResilienceTests",
-        "DatabaseReleaseBootTests",
         "DatabaseSeederTests",
         "DatabaseUnavailableResponseTests",
         "DbCommandMetricsTests",
