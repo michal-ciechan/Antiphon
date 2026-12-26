@@ -184,6 +184,9 @@ public sealed class QualificationTestHost : IQualificationHost
     /// <summary>CARD-2743: the Job answer (default: in no job).</summary>
     public QualificationJob JobAnswer { get; set; } = new(QualificationJob.None);
 
+    public Dictionary<string, string> Variables { get; } = [];
+    public IEnumerable<string> VariableNames() => Variables.Keys;
+
     /// <summary>The Job calls so far.</summary>
     public int JobProbes { get; private set; }
 
@@ -264,6 +267,7 @@ public sealed class QualificationWorld : IDisposable
         Error = Fixture.Error,
         Trace = Fixture.Trace,
         Qualification = Seams,
+        Variables = name => Seams.Variables.GetValueOrDefault(name)!,
         Sleep = span =>
         {
             Sleeps.Add(span);

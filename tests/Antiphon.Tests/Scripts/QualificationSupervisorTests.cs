@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.Scripts.Nightly;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -510,6 +511,7 @@ public sealed class QualificationSupervisorTests
     // device, the added variable is in its environment, it runs in the directory given (review-standalone, unit 42), and its
     // pid, start and exit code are read back.
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public void DetachedStartWritesItsOwnFilesAndExitCode()
     {
         using var runs = new Runs();
@@ -541,28 +543,27 @@ public sealed class QualificationSupervisorTests
     // CARD-2204: a null value removes an inherited variable from the detached child's environment on every OS (review-standalone
     // --local-only removes the caller's tokens this way). A regression guard: on Unix .NET omits a null-valued entry.
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public void DetachedStartRemovesAnInheritedVariableGivenNull()
     {
         using var runs = new Runs();
         var dir = runs.World.Directory("detached-removal");
         var stdout = Path.Combine(dir, "child-stdout.log");
         var stderr = Path.Combine(dir, "child-stderr.log");
-        // The child prints its whole environment without a shell (a shell may define a default PATH itself).
+        // Check only presence. Never write the caller's environment to the child logs.
         var name = OperatingSystem.IsWindows() ? "PATH" : "HOME";
         Environment.GetEnvironmentVariable(name).ShouldNotBeNullOrEmpty("this process has " + name + " to remove");
         var removal = new Dictionary<string, string> { [name] = null! };
         var start = OperatingSystem.IsWindows()
-            ? new QualificationStart(Path.Combine(Environment.SystemDirectory, "cmd.exe"), ["/d", "/c", "set"],
+            ? new QualificationStart(Path.Combine(Environment.SystemDirectory, "cmd.exe"), ["/d", "/c", "if defined PATH (exit /b 1) else (echo removed)"],
                 stdout, stderr, SameSession: true, Environment: removal, WorkingDirectory: dir)
-            : new QualificationStart("/usr/bin/env", [], stdout, stderr, SameSession: true, Environment: removal, WorkingDirectory: dir);
+            : new QualificationStart("/bin/sh", ["-c", "test -z \"${HOME+x}\" && echo removed"], stdout, stderr, SameSession: true, Environment: removal, WorkingDirectory: dir);
         using (var child = new QualificationOs().Start(start))
         {
             child.WaitForExit(TimeSpan.FromSeconds(60)).ShouldBeTrue("the child exits");
             child.ExitCode.ShouldBe(0, File.ReadAllText(stderr));
         }
-        var lines = File.ReadAllLines(stdout);
-        lines.ShouldNotBeEmpty("the child printed its environment");
-        lines.ShouldNotContain(line => line.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase), "the null value removes " + name);
+        File.ReadAllText(stdout).Trim().ShouldBe("removed");
     }
 
     // End to end in process: start-supervisor -> (detached) supervise -> launch child that writes a TRX, prints and exits 7;
@@ -590,7 +591,9 @@ public sealed class QualificationSupervisorTests
                 var arguments = start.Arguments.SkipWhile(a => a != "qualification-supervise").Skip(1).ToArray();
                 supervisorExit = QualificationSupervise.Run(QualificationSuperviseOptions.Parse(arguments), world.Host(supervisorProcesses), world.Files);
                 world.Processes.Set(supervisorPid, "absent");
-                return new QualificationFakeChild(supervisorPid, QualificationProcessWorld.Started(supervisorPid)) { OnWait = _ => true, Exit = supervisorExit };
+                var supervisor = new QualificationFakeChild(supervisorPid, QualificationProcessWorld.Started(supervisorPid)) { Exit = supervisorExit };
+                supervisor.WaitForExit(TimeSpan.Zero);
+                return supervisor;
             }
             File.WriteAllText(start.StandardOutput, "bound run=" + start.Environment![QualificationSupervise.RunIdVariable] + "\nfake launch done\n");
             return new QualificationFakeChild(childPid, Now, world.Clock)
@@ -609,9 +612,9 @@ public sealed class QualificationSupervisorTests
         var rows = new NightlyCaseRows();
         var identity = JsonNode.Parse(File.ReadAllText(Path.Combine(task, "supervisor-identity.json")))!.AsObject();
         var started = world.LastJson();
-        rows.Check(code == 0 && supervisorExit == 0 && identity["pid"]!.GetValue<int>() == supervisorPid && started["supervisorPid"]!.GetValue<int>() == supervisorPid
+        rows.Check(code == 1 && supervisorExit == 0 && identity["pid"]!.GetValue<int>() == supervisorPid && started["supervisorPid"]!.GetValue<int>() == supervisorPid
             && S(started, "observation") == "absent" && File.Exists(Path.Combine(task, "start-supervisor.json")),
-            "C1667 start-supervisor returns after the supervisor records its own identity", world.Out);
+            "C1667 start-supervisor binds the finished supervisor and reports the failed launch", world.Out);
         var supervisorStart = world.Seams.Starts[0];
         rows.Check(world.Seams.Staged.SequenceEqual([Path.Combine(task, "cli")]) && supervisorStart.FileName == "dotnet" && !supervisorStart.SameSession
             && supervisorStart.StandardOutput == Path.Combine(task, "supervisor-stdout.log") && supervisorStart.StandardError == Path.Combine(task, "supervisor-stderr.log")

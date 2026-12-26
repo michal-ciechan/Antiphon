@@ -1,361 +1,247 @@
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Scripts;
 
-/// <summary>
-/// CARD-2743: run e9008ad2 died with the session whose Job Object held its supervisor, although start-supervisor.json said
-/// detach new-console and alive. qualification-start-supervisor now reads its own Job Object membership; in any job it starts
-/// the supervisor through Win32_Process Create (outside the job, its environment carried on a pipe) or refuses with the
-/// command that starts the starter outside the job, and only the supervisor's own probe (supervisor-identity.json job)
-/// proves it outside. The decision runs on every platform against QualificationTestHost; the environment pipe is real on
-/// every platform; the real kill-on-close job, the native probe and Win32_Process Create run only on Windows
-/// (A_starter_in_a_real_kill_on_close_job_leaves_it_or_refuses, skipped elsewhere and rostered in
-/// tests/expected-platform-skips.json).
-/// </summary>
+// CARD-2743. Only the supervisor knows whether its new console is still inside a job.
 [Category("Unit")]
 public sealed class QualificationJobTests
 {
-    private const int SupervisorPid = 5100;
+    private const int Pid = 5100;
+    private const string Run = "c2743";
 
-    private sealed class Start : IDisposable
+    private sealed class Launch : IDisposable
     {
-        public readonly QualificationWorld World = QualificationWorld.Create("c2743");
-        public readonly string Task, State, Logs;
+        public readonly QualificationWorld World = QualificationWorld.Create(Run);
+        public readonly QualificationStartOptions Options;
 
-        public Start(string name)
+        public Launch()
         {
-            Task = World.Directory(name + "-task");
-            State = World.Directory(name + "-state");
-            Logs = World.Directory(name + "-logs");
-            File.WriteAllText(Path.Combine(Task, "launch-record.json"), "{}");
+            var task = World.Directory("one task");
+            var record = Path.Combine(task, "launch-record.json");
+            File.WriteAllText(record, "{}"); // The real launch must stop at expectedSha, before git or a slot.
+            Options = QualificationStartOptions.Parse(["--task-root", task, "--launch-record", record,
+                "--log-root", World.Directory("logs"), "--state-root", World.Directory("state"), "--run-id", Run], "pwsh");
+            World.Processes.Set(Pid, "alive");
+            World.Processes.CurrentPid = Pid;
         }
 
-        public QualificationStartOptions Options(string runId) =>
-            QualificationStartOptions.Parse(["--task-root", Task, "--launch-record", Path.Combine(Task, "launch-record.json"), "--log-root", Logs, "--state-root", State, "--run-id", runId], "pwsh-fake");
+        public string FileInTask(string name) => Path.Combine(Options.TaskRoot, name);
+        public JsonNode Read(string name) => JsonNode.Parse(File.ReadAllText(FileInTask(name)))!;
+        public int Supervise() => QualificationSupervise.Run(QualificationSuperviseOptions.Parse(Options.SharedArguments().ToArray()), World.Host(), World.Files);
 
-        public int Run(string runId) => QualificationStartSupervisor.Run(Options(runId), World.Host(), World.Files);
-
-        // The supervisor qualification-supervise would be: alive, its identity naming the run and its own job (null: none recorded).
-        public IQualificationChild Supervisor(string runId, string? job)
+        public int Start(string? job, string mismatch = "", string? exit = null)
         {
-            var identity = new JsonObject { ["pid"] = SupervisorPid, ["processStartedAt"] = QualificationProcessWorld.StartedText(SupervisorPid), ["runId"] = runId };
-            if (job != null) identity["job"] = job;
-            File.WriteAllText(Path.Combine(Task, "supervisor-identity.json"), identity.ToJsonString());
-            World.Processes.Set(SupervisorPid, "alive");
-            return new QualificationFakeChild(SupervisorPid, QualificationProcessWorld.Started(SupervisorPid)) { OnWait = _ => false };
+            World.Seams.OnStart = _ =>
+            {
+                var identity = new JsonObject { ["runId"] = mismatch == "run" ? "other" : Run, ["pid"] = mismatch == "pid" ? Pid + 1 : Pid,
+                    ["processStartedAt"] = QualificationProcessWorld.StartedText(mismatch == "time" ? Pid + 1 : Pid), ["job"] = job };
+                File.WriteAllText(FileInTask("supervisor-identity.json"), identity.ToJsonString());
+                var child = new QualificationFakeChild(Pid, QualificationProcessWorld.Started(Pid));
+                if (exit != null)
+                {
+                    World.Processes.Set(Pid, "absent");
+                    File.WriteAllText(FileInTask("commission-exit.txt"), exit);
+                    child.WaitForExit(TimeSpan.Zero);
+                }
+                return child;
+            };
+            return QualificationStartSupervisor.Run(Options, World.Host(), World.Files);
         }
 
-        public JsonObject Record() => JsonNode.Parse(File.ReadAllText(Path.Combine(Task, "start-supervisor.json")))!.AsObject();
+        public string SupervisorCommand() => QualificationDetach.CommandLine(new[] { ScriptHarnessProcessFixture.ResolveDotnet(),
+            Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll"), "qualification-supervise" }.Concat(Options.SharedArguments()));
 
         public void Dispose() => World.Dispose();
     }
 
-    private static string? S(JsonObject json, string name) => json[name]?.GetValueKind() == System.Text.Json.JsonValueKind.String ? json[name]!.GetValue<string>() : null;
-
-    private static string Proof(JsonObject record) => string.Join(" ", S(record, "detach"), S(record, "starterJob"), S(record, "supervisorJob") ?? "null", S(record, "jobProof"));
-
     [Test]
     public void Only_a_process_in_no_job_is_proven_outside()
     {
-        QualificationJob.Classify(false, null).ShouldBe(new QualificationJob(QualificationJob.None));
+        QualificationJob.Classify(false, null).ShouldBe(new QualificationJob("none"));
         QualificationJob.Classify(false, null).Outside.ShouldBeTrue();
-        QualificationJob.Classify(true, 0x2000).ShouldBe(new QualificationJob(QualificationJob.KillOnClose, 0x2000));
-        QualificationJob.Classify(true, 0x2000 | 0x800).State.ShouldBe(QualificationJob.KillOnClose, "breakaway-ok does not undo kill-on-close");
-        var nested = QualificationJob.Classify(true, 0x800);
-        nested.State.ShouldBe(QualificationJob.InJob);
-        nested.Outside.ShouldBeFalse("an enclosing job of a nested one is not readable and may still end the process");
-        QualificationJob.Classify(true, null).ShouldBe(new QualificationJob(QualificationJob.Unknown));
-        QualificationJob.Classify(true, null).Outside.ShouldBeFalse();
-        new QualificationJob(QualificationJob.NotWindows).Outside.ShouldBeFalse();
+        QualificationJob.Classify(true, 0x2800).ShouldBe(new QualificationJob("kill-on-close", 0x2800));
+        QualificationJob.Classify(true, 0x800).ShouldBe(new QualificationJob("job", 0x800));
+        QualificationJob.Classify(true, null).ShouldBe(new QualificationJob("unknown"));
     }
 
     [Test]
-    public void A_starter_in_no_job_starts_the_supervisor_directly_and_records_its_proof()
+    [Arguments("kill-on-close", 8192)]
+    [Arguments("job", 0)]
+    [Arguments("unknown", -1)]
+    public void Unproven_supervisor_refuses_before_launch(string job, int flags)
     {
-        using var start = new Start("direct");
-        start.World.Seams.OnStart = _ => start.Supervisor("c2743direct", QualificationJob.None);
-        start.Run("c2743direct").ShouldBe(0, start.World.Out);
-        start.World.Seams.JobProbes.ShouldBe(1);
-        start.World.Seams.OutsideStarts.ShouldBeEmpty();
-        start.World.Seams.Starts.Count.ShouldBe(1);
-        start.World.Seams.Starts[0].Arguments.ShouldNotContain(QualificationEnvironmentCarry.Flag);
-        Proof(start.Record()).ShouldBe("new-console none none outside");
-        start.World.LastJson().ToJsonString().ShouldBe(start.Record().ToJsonString(), "the record is printed last");
-    }
-
-    // Any job counts: kill-on-close, a job whose enclosing jobs cannot be read, or a failed probe.
-    [Test]
-    [Arguments("kill-on-close")]
-    [Arguments("job")]
-    [Arguments("unknown")]
-    public void A_starter_in_a_job_starts_the_supervisor_through_Win32_Process_Create(string starterJob)
-    {
-        using var start = new Start("leave-" + starterJob);
-        start.World.Seams.JobAnswer = new QualificationJob(starterJob);
-        start.World.Seams.OnStartOutsideJob = (_, _) => start.Supervisor("c2743leave", QualificationJob.None);
-        start.Run("c2743leave").ShouldBe(0, start.World.Out);
-        start.World.Seams.Starts.ShouldBeEmpty("no direct start: it would stay in the job");
-        var (supervisor, pipe) = start.World.Seams.OutsideStarts.ShouldHaveSingleItem();
-        pipe.ShouldStartWith("antiphon-qualification-env-");
-        supervisor.Arguments[0].ShouldBe("qualification-supervise");
-        supervisor.Arguments.TakeLast(4).ShouldBe(new[] { "--detach", "win32-process-create", QualificationEnvironmentCarry.Flag, pipe });
-        supervisor.Arguments.Count(a => a == QualificationEnvironmentCarry.Flag).ShouldBe(1);
-        supervisor.Environment.ShouldNotBeNull().Keys.ShouldBe(new[] { RcPrerequisiteBuild.Variable }, customMessage: "the additions ride the pipe with this environment, never argv");
-        supervisor.StandardOutput.ShouldBe(Path.Combine(start.Task, "supervisor-stdout.log"));
-        Proof(start.Record()).ShouldBe("win32-process-create " + starterJob + " none outside");
+        using var launch = new Launch();
+        var world = launch.World;
+        world.Seams.JobAnswer = new QualificationJob(job, flags < 0 ? null : flags);
+        var code = launch.Supervise();
+        world.Seams.Starts.Count.ShouldBe(0, "only the launch child can request the release slot");
+        world.Launcher.Launches.Count.ShouldBe(0);
+        code.ShouldBe(1);
+        File.Exists(launch.FileInTask("launch-child.json")).ShouldBeFalse();
+        File.ReadAllText(launch.FileInTask("supervisor.log")).ShouldContain("REFUSED job=" + job);
+        var identity = launch.Read("supervisor-identity.json");
+        identity["job"]!.GetValue<string>().ShouldBe(job);
+        identity["jobLimitFlags"]?.GetValue<int>().ShouldBe(flags < 0 ? null : flags);
+        QualificationObserve.Run(new QualificationObserveOptions { TaskRoot = launch.Options.TaskRoot, StateRoot = launch.Options.StateRoot }, world.Host(), world.Files);
+        world.LastJson()["supervisorJob"]!.GetValue<string>().ShouldBe(job);
     }
 
     [Test]
-    public void A_failed_Win32_Process_Create_refuses_with_the_command_that_starts_the_starter_outside_the_job()
+    [Arguments("kill-on-close", "in-job")]
+    [Arguments("job", "in-job")]
+    [Arguments("unknown", "unproven")]
+    [Arguments(null, "unproven")]
+    public void Starter_reports_refusal_even_while_child_is_alive(string? job, string proof)
     {
-        using var start = new Start("nowmi");
-        start.World.Seams.JobAnswer = new QualificationJob(QualificationJob.KillOnClose, 0x2000);
-        start.World.Seams.OnStartOutsideJob = (_, _) => throw new InvalidOperationException("Win32_Process Create returned 2");
-        start.Run("c2743nowmi").ShouldBe(1, start.World.Out);
-        var line = start.World.Out.Replace("\r\n", "\n").Trim();
-        line.ShouldStartWith(QualificationStartSupervisor.Prefix + "refused, this starter is in a Job Object (kill-on-close)");
-        line.ShouldContain("Win32_Process Create returned 2");
-        line.ShouldContain("Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'antiphon-scripts qualification-start-supervisor --task-root ");
-        line.ShouldContain("--run-id c2743nowmi");
-        start.World.Seams.Starts.ShouldBeEmpty();
-        File.Exists(Path.Combine(start.Task, "start-supervisor.json")).ShouldBeFalse();
-
-        // The command quotes for CommandLineToArgvW, then doubles each single quote for PowerShell.
-        var options = QualificationStartOptions.Parse(["--task-root", @"C:\it's task", "--launch-record", @"C:\r.json", "--log-root", @"C:\l", "--state-root", @"C:\s", "--run-id", "r1"], "pwsh");
-        var command = QualificationStartSupervisor.OutsideCommand([@"C:\a b\antiphon-scripts.exe"], options, start.World.Files);
-        command.ShouldStartWith(@"Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '""C:\a b\antiphon-scripts.exe"" qualification-start-supervisor --task-root ""C:\it''s task"" --launch-record C:\r.json ");
-        command.ShouldContain(" --identity-timeout-seconds 60'; CurrentDirectory = '");
-        command.ShouldEndWith("' }");
-    }
-
-    // The proof is the supervisor's own answer: a supervisor in a job, or one that recorded none, is refused (exit 1).
-    [Test]
-    public void A_supervisor_not_proven_outside_every_job_is_refused()
-    {
-        using var inside = new Start("inside");
-        inside.World.Seams.JobAnswer = new QualificationJob(QualificationJob.KillOnClose, 0x2000);
-        inside.World.Seams.OnStartOutsideJob = (_, _) => inside.Supervisor("c2743inside", QualificationJob.KillOnClose);
-        inside.Run("c2743inside").ShouldBe(1, inside.World.Out);
-        Proof(inside.Record()).ShouldBe("win32-process-create kill-on-close kill-on-close in-job");
-        S(inside.Record(), "observation").ShouldBe("alive", "alive alone is no proof");
-        inside.World.Out.ShouldContain(QualificationStartSupervisor.Prefix + "refused, the supervisor (pid 5100) is not proven outside every Job Object (job kill-on-close)");
-        inside.World.Out.ShouldContain("Invoke-CimMethod -ClassName Win32_Process -MethodName Create");
-        inside.World.LastJson().ToJsonString().ShouldBe(inside.Record().ToJsonString());
-
-        using var silent = new Start("silent");
-        silent.World.Seams.OnStart = _ => silent.Supervisor("c2743silent", null);
-        silent.Run("c2743silent").ShouldBe(1, silent.World.Out);
-        Proof(silent.Record()).ShouldBe("new-console none null unproven");
-        silent.World.Out.ShouldContain("not proven outside every Job Object (job unrecorded)");
+        using var launch = new Launch();
+        launch.World.Seams.CliArgv = [@"C:\it's here\scripts.exe"];
+        launch.Start(job).ShouldBe(1);
+        var record = launch.Read("start-supervisor.json");
+        record["jobProof"]!.GetValue<string>().ShouldBe(proof);
+        record["supervisorJob"]?.GetValue<string>().ShouldBe(job);
+        var output = launch.World.Out;
+        output.ShouldContain("Invoke-CimMethod -ClassName Win32_Process -MethodName Create");
+        output.ShouldContain(@"""C:\it''s here\scripts.exe"" qualification-start-supervisor");
+        output.ShouldContain("--task-root <fresh-task-dir>");
+        output.ShouldContain("--run-id <fresh-run-id>");
+        output.ShouldNotContain("ends when that job closes");
     }
 
     [Test]
-    public void A_Unix_starter_has_no_job_to_leave()
+    [Arguments("run")]
+    [Arguments("pid")]
+    [Arguments("time")]
+    public void Foreign_identity_cannot_prove_a_finished_launch(string mismatch)
     {
-        using var start = new Start("unix");
-        start.World.Probe.PlatformName = "linux";
-        start.World.Seams.JobAnswer = new QualificationJob(QualificationJob.KillOnClose, 0x2000);
-        start.World.Seams.OnStart = _ => start.Supervisor("c2743unix", QualificationJob.NotWindows);
-        start.Run("c2743unix").ShouldBe(0, start.World.Out);
-        start.World.Seams.JobProbes.ShouldBe(0);
-        start.World.Seams.OutsideStarts.ShouldBeEmpty();
-        Proof(start.Record()).ShouldBe("setsid not-applicable not-windows not-applicable");
+        using var launch = new Launch();
+        launch.Start("none", mismatch, "0").ShouldBe(1);
+        var record = launch.Read("start-supervisor.json");
+        record["observation"]!.GetValue<string>().ShouldBe("identity-mismatch");
+        record["jobProof"]!.GetValue<string>().ShouldBe("unproven");
     }
 
-    // The supervisor records its own job and how its environment came; observe names a supervisor still in a job.
     [Test]
-    public void The_supervisor_records_its_own_job_and_observe_names_it()
+    [Arguments(null, 0)]
+    [Arguments("0", 0)]
+    [Arguments("2", 1)]
+    public void Starter_binds_the_actual_child_and_its_outcome(string? exit, int expected)
     {
-        using var start = new Start("identity");
-        var world = start.World;
-        world.Seams.JobAnswer = new QualificationJob(QualificationJob.KillOnClose, 0x2000);
-        world.Seams.OnStart = _ => new QualificationFakeChild(5200, QualificationWorld.Now.UtcDateTime, world.Clock);
-        var options = QualificationSuperviseOptions.Parse(["--task-root", start.Task, "--launch-record", Path.Combine(start.Task, "launch-record.json"), "--log-root", start.Logs,
-            "--state-root", start.State, "--run-id", "c2743id", "--detach", "win32-process-create", QualificationEnvironmentCarry.Flag, "pipe-1"]);
-        options.EnvironmentPipe.ShouldBe("pipe-1");
-        QualificationSupervise.Run(options, world.Host(), world.Files).ShouldBe(0);
-        var identity = JsonNode.Parse(File.ReadAllText(Path.Combine(start.Task, "supervisor-identity.json")))!.AsObject();
-        (S(identity, "detach") + " " + S(identity, "job") + " " + identity["jobLimitFlags"] + " " + S(identity, "environment")).ShouldBe("win32-process-create kill-on-close 8192 carried");
-        world.ClearOutput();
-        QualificationObserve.Run(QualificationObserveOptions.Parse(["--task-root", start.Task, "--state-root", start.State]), world.Host(), world.Files);
-        S(world.LastJson(), "supervisorJob").ShouldBe(QualificationJob.KillOnClose);
-
-        var plain = QualificationSuperviseOptions.Parse(["--task-root", "t", "--launch-record", "r", "--log-root", "l", "--state-root", "s", "--run-id", "c2743p"]);
-        plain.EnvironmentPipe.ShouldBeNull();
-        Should.Throw<NightlyUsageException>(() => QualificationSuperviseOptions.Parse(["--task-root", "t", "--launch-record", "r", "--log-root", "l", "--state-root", "s", "--run-id", "c2743p", "--detach", "wmi"]));
-
-        // An identity from before CARD-2743 names no job.
-        File.WriteAllText(Path.Combine(start.Task, "supervisor-identity.json"), new JsonObject { ["pid"] = SupervisorPid, ["runId"] = "c2743id" }.ToJsonString());
-        world.ClearOutput();
-        QualificationObserve.Run(QualificationObserveOptions.Parse(["--task-root", start.Task, "--state-root", start.State]), world.Host(), world.Files);
-        world.LastJson()["supervisorJob"].ShouldBeNull();
+        using var launch = new Launch();
+        launch.Start("none", exit: exit).ShouldBe(expected);
+        var record = launch.Read("start-supervisor.json");
+        record["jobProof"]!.GetValue<string>().ShouldBe("outside");
+        record["runId"]!.GetValue<string>().ShouldBe(Run);
+        record["supervisorPid"]!.GetValue<int>().ShouldBe(Pid);
+        record["supervisorStartedAt"]!.GetValue<string>().ShouldBe(QualificationProcessWorld.StartedText(Pid));
+        launch.World.Seams.JobProbes.ShouldBe(0, "the starter cannot answer for its child");
     }
 
-    // The real pipe on every platform: each value arrives exactly (newlines, '=', non-ASCII) once, and nothing is left to read.
     [Test]
-    public async Task The_environment_pipe_carries_each_variable_once()
+    public void Unix_uses_setsid_without_a_job_probe()
     {
-        var name = QualificationEnvironmentCarry.NewPipeName();
-        var sent = new Dictionary<string, string> { ["PATH"] = @"C:\a b;/usr/bin", ["MULTI"] = "one\r\ntwo\n", ["EQ"] = "a=b=c", ["WIDE"] = "caf\u00e9" };
-        using (var server = QualificationEnvironmentCarry.Listen(name))
+        using var launch = new Launch();
+        launch.World.Probe.PlatformName = "linux";
+        launch.World.Seams.JobAnswer = new QualificationJob("unknown");
+        launch.Supervise().ShouldBe(0);
+        launch.World.Seams.JobProbes.ShouldBe(0);
+        launch.World.Seams.Starts.Single().Arguments.ShouldContain("qualification-launch");
+        using var starter = new Launch();
+        starter.World.Probe.PlatformName = "linux";
+        starter.Start(null).ShouldBe(0);
+        starter.World.Seams.Starts.Single().Arguments.ShouldContain("setsid");
+        starter.Read("start-supervisor.json")["jobProof"]!.GetValue<string>().ShouldBe("not-applicable");
+    }
+
+    [Test]
+    [Arguments((string?)null)]
+    [Arguments("")]
+    [Arguments("clean")]
+    public void Launch_environment_excludes_agent_state(string? mode)
+    {
+        using var launch = new Launch();
+        var world = launch.World;
+        var inherited = world.Seams.Variables;
+        if (mode != null) inherited[RcPrerequisiteBuild.Variable] = mode;
+        inherited.ContainsKey(RcPrerequisiteBuild.Variable).ShouldBe(mode != null);
+        inherited.GetValueOrDefault(RcPrerequisiteBuild.Variable).ShouldBe(mode);
+        inherited["PATH"] = "tools";
+        inherited["ANTIPHON_BUILD_SLOTS_URL"] = "slot-url";
+        foreach (var key in new[] { "ANTIPHON_TASK_TOKEN", "ANTIPHON_SESSION_ID", "ANTIPHON_TASK_ID", "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "C589_SLOT_WAIT_SECONDS", "ANTIPHON_BUILD_MEMORY_POLICY_OPTOUT" })
+            inherited[key] = "sentinel-value";
+        launch.Supervise().ShouldBe(0);
+        var child = world.Seams.Starts.Single();
+        var environment = new Dictionary<string, string>(inherited);
+        foreach (var pair in child.Environment)
+            if (pair.Value == null) environment.Remove(pair.Key); else environment[pair.Key] = pair.Value;
+        environment.ContainsValue("sentinel-value").ShouldBeFalse();
+        environment["PATH"].ShouldBe("tools");
+        environment["ANTIPHON_BUILD_SLOTS_URL"].ShouldBe("slot-url");
+        environment[QualificationSupervise.RunIdVariable].ShouldBe(Run);
+        environment[RcPrerequisiteBuild.Variable].ShouldBe("clean");
+        (world.Out + world.Error + File.ReadAllText(launch.FileInTask("supervisor.log")) + string.Join(" ", child.Arguments)).ShouldNotContain("sentinel-value");
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void Windows_refuses_inside_a_kill_on_close_job()
+    {
+        WindowsUnitSkipRoster.SkipOnLinux(nameof(QualificationJobTests), nameof(Windows_refuses_inside_a_kill_on_close_job));
+        using var launch = new Launch();
+        using var job = new ScriptHarnessWindowsProcessFixture.OuterJob();
+        using var supervisor = job.StartAssigned(launch.SupervisorCommand());
+        try
         {
-            var connected = server.WaitForConnectionAsync();
-            var received = Task.Run(() => QualificationEnvironmentCarry.Receive(name, TimeSpan.FromSeconds(30)));
-            QualificationEnvironmentCarry.Send(server, connected, sent, TimeSpan.FromSeconds(30));
-            server.Dispose();
-            (await received).OrderBy(p => p.Key, StringComparer.Ordinal).ShouldBe(sent.OrderBy(p => p.Key, StringComparer.Ordinal));
+            supervisor.Join(TimeSpan.FromSeconds(10));
+            supervisor.ReadProbeExit()!.Value.ExitCode.ShouldBe(1);
+            var identity = launch.Read("supervisor-identity.json");
+            identity["pid"]!.GetValue<int>().ShouldBe(supervisor.Pid);
+            identity["job"]!.GetValue<string>().ShouldBe("kill-on-close");
+            (identity["jobLimitFlags"]!.GetValue<int>() & 0x2000).ShouldBe(0x2000);
+            File.ReadAllText(launch.FileInTask("supervisor.log")).ShouldContain("REFUSED job=kill-on-close");
+            File.Exists(launch.FileInTask("launch-child.json")).ShouldBeFalse();
+            job.Contains(job.Sentinel).ShouldBeTrue();
+            job.Sentinel.Executing().ShouldBeTrue();
+            job.Handle.Dispose();
+            job.Sentinel.Join(TimeSpan.FromSeconds(5));
+            job.Sentinel.ReadProbeExit()!.Value.ExitCode.ShouldNotBe(0, "natural sentinel completion is not a job kill");
         }
-        Should.Throw<TimeoutException>(() => QualificationEnvironmentCarry.Receive(name, TimeSpan.FromMilliseconds(300)), "the pipe serves one client only");
-        using (var lonely = QualificationEnvironmentCarry.Listen(QualificationEnvironmentCarry.NewPipeName()))
-            Should.Throw<TimeoutException>(() => QualificationEnvironmentCarry.Send(lonely, lonely.WaitForConnectionAsync(), sent, TimeSpan.FromMilliseconds(300)));
-
-        var calls = new List<string>();
-        QualificationEnvironmentCarry.Apply(new Dictionary<string, string> { ["B"] = "2", ["PATH"] = "p", ["C"] = "3" }, ["A", "B", "PATH"], (n, v) => calls.Add(n + "=" + (v ?? "<removed>")));
-        string.Join(",", calls).ShouldBe("A=<removed>,B=2,PATH=p,C=3", "the carried environment replaces the default one");
+        finally
+        {
+            if (supervisor.Executing()) supervisor.Terminate();
+            supervisor.Join(TimeSpan.FromSeconds(5));
+        }
     }
 
-    // The native witness (Windows only): the staged CLI's starter runs inside a real kill-on-close job. Either it leaves the
-    // job through Win32_Process Create, its supervisor proves itself outside and runs to its own end after the job is closed,
-    // or it refuses with the Win32_Process Create command. A plain child in the same job is the control that the close kills.
     [Test]
-    public void A_starter_in_a_real_kill_on_close_job_leaves_it_or_refuses()
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void Windows_accepts_outside_every_job()
     {
-        if (!OperatingSystem.IsWindows()) Skip.Test("CARD-2743: Job Objects and Win32_Process Create are Windows only");
-        using var start = new Start("native");
-        var runId = "c2743n" + Guid.NewGuid().ToString("N")[..8];
-        var cli = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
-        var output = Path.Combine(start.Task, "starter-output.log");
-        int exit;
-        using (var job = NativeJob.KillOnClose())
-        {
-            using var control = job.Start("cmd.exe /d /c ping -n 120 127.0.0.1", start.Task, null);
-            using (var starter = job.Start(QualificationDetach.CommandLine(["dotnet", cli, "qualification-start-supervisor", "--task-root", start.Task,
-                       "--launch-record", Path.Combine(start.Task, "launch-record.json"), "--log-root", start.Logs, "--state-root", start.State, "--run-id", runId,
-                       "--powershell-path", "pwsh"]), start.Task, output))
-            {
-                starter.Wait(TimeSpan.FromSeconds(180)).ShouldBeTrue("the starter returns");
-                exit = starter.ExitCode;
-            }
-            var text = File.ReadAllText(output);
-            var recordPath = Path.Combine(start.Task, "start-supervisor.json");
-            if (exit == 0)
-            {
-                Proof(start.Record()).ShouldBe("win32-process-create kill-on-close none outside", text);
-                var identity = JsonNode.Parse(File.ReadAllText(Path.Combine(start.Task, "supervisor-identity.json")))!.AsObject();
-                (S(identity, "job") + " " + S(identity, "environment")).ShouldBe("none carried");
-            }
-            else
-            {
-                exit.ShouldBe(1, text);
-                text.ShouldContain("Invoke-CimMethod -ClassName Win32_Process -MethodName Create");
-                if (File.Exists(recordPath)) S(start.Record(), "jobProof").ShouldNotBe("outside", text);
-            }
-            control.Wait(TimeSpan.Zero).ShouldBeFalse("the control runs until the job closes");
-            job.Dispose();
-            control.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue("closing the kill-on-close job ends the processes in it");
-        }
-        if (exit != 0) return;
-        // The launch refuses the empty record at once, so the supervisor ends by itself: after the close it still writes its end.
-        var log = Path.Combine(start.Task, "supervisor.log");
-        var deadline = DateTime.UtcNow.AddSeconds(120);
-        while (DateTime.UtcNow < deadline && !(File.Exists(log) && File.ReadAllText(log).Contains("SUPERVISOR-END", StringComparison.Ordinal))) Thread.Sleep(250);
-        File.Exists(Path.Combine(start.Task, "commission-exit.txt")).ShouldBeTrue("the supervisor outside the job ran to its end");
-        File.ReadAllText(log).ShouldContain("SUPERVISOR-END");
-    }
-
-    // A real Job Object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE and children started suspended into it.
-    private sealed class NativeJob : IDisposable
-    {
-        private IntPtr _handle;
-
-        private NativeJob(IntPtr handle) => _handle = handle;
-
-        public static NativeJob KillOnClose()
-        {
-            var handle = CreateJobObjectW(IntPtr.Zero, null);
-            if (handle == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "CreateJobObject");
-            var size = IntPtr.Size == 8 ? 144 : 112;
-            var buffer = Marshal.AllocHGlobal(size);
-            try
-            {
-                for (var i = 0; i < size; i++) Marshal.WriteByte(buffer, i, 0);
-                Marshal.WriteInt32(buffer, 16, unchecked((int)QualificationJob.KillOnCloseFlag));
-                if (!SetInformationJobObject(handle, 9, buffer, (uint)size)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "SetInformationJobObject");
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(buffer);
-            }
-            return new NativeJob(handle);
-        }
-
-        // CREATE_SUSPENDED | CREATE_NO_WINDOW, assigned to the job before it runs; stdout and stderr to the file when given.
-        public Child Start(string commandLine, string directory, string? output)
-        {
-            using var file = output == null ? null : File.OpenHandle(output, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
-            var startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>() };
-            if (file != null)
-            {
-                if (!SetHandleInformation(file.DangerousGetHandle(), 1, 1)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "SetHandleInformation");
-                startup.flags = 0x100;
-                startup.stdout = startup.stderr = file.DangerousGetHandle();
-            }
-            if (!CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, file != null, 0x4 | 0x08000000, IntPtr.Zero, directory, ref startup, out var info))
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "CreateProcess " + commandLine);
-            try
-            {
-                if (!AssignProcessToJobObject(_handle, info.Process)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "AssignProcessToJobObject");
-                ResumeThread(info.Thread);
-            }
-            catch
-            {
-                TerminateProcess(info.Process, 1);
-                CloseHandle(info.Process);
-                throw;
-            }
-            finally
-            {
-                CloseHandle(info.Thread);
-            }
-            return new Child(info.Process);
-        }
-
-        public void Dispose()
-        {
-            if (_handle != IntPtr.Zero) CloseHandle(_handle);
-            _handle = IntPtr.Zero;
-        }
-
-        public sealed class Child(IntPtr process) : IDisposable
-        {
-            public bool Wait(TimeSpan timeout) => WaitForSingleObject(process, (uint)timeout.TotalMilliseconds) == 0;
-
-            public int ExitCode => GetExitCodeProcess(process, out var code) ? unchecked((int)code) : throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "GetExitCodeProcess");
-
-            public void Dispose()
-            {
-                TerminateProcess(process, 1);
-                CloseHandle(process);
-            }
-        }
-
-        [StructLayout(LayoutKind.Sequential)] private struct StartupInfo { public int cb; public IntPtr reserved, desktop, title; public int x, y, cx, cy, charsX, charsY, fill, flags; public short show, reservedBytes; public IntPtr reserved2, stdin, stdout, stderr; }
-        [StructLayout(LayoutKind.Sequential)] private struct ProcessInfo { public IntPtr Process, Thread; public uint Pid, Tid; }
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateJobObjectW(IntPtr attributes, string? name);
-        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetInformationJobObject(IntPtr job, int informationClass, IntPtr information, uint length);
-        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool CreateProcessW(string? application, StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInfo info);
-        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
-        [DllImport("kernel32.dll", SetLastError = true)] private static extern uint ResumeThread(IntPtr thread);
-        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateProcess(IntPtr process, uint code);
-        [DllImport("kernel32.dll", SetLastError = true)] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
-        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
-        [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+        WindowsUnitSkipRoster.SkipOnLinux(nameof(QualificationJobTests), nameof(Windows_accepts_outside_every_job));
+        using var launch = new Launch();
+        // The Windows test host itself runs in a job. Use the operator's CIM route for this fixture only.
+        // Join the supervisor, which waits for its own harmless launch child before exiting.
+        var script = "$ErrorActionPreference='Stop'\n"
+            + "$startup = New-CimInstance -ClientOnly -ClassName Win32_ProcessStartup -Property @{ CreateFlags=[uint32]0x01000000 }\n"
+            + "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ ProcessStartupInformation=$startup; CommandLine='"
+            + launch.SupervisorCommand().Replace("'", "''") + "' }\n"
+            + "if ($r.ReturnValue) { throw 'supervisor creation failed' }\n"
+            + "$p = Get-Process -Id $r.ProcessId -ErrorAction SilentlyContinue\n"
+            + "if ($p) { try { if (!$p.WaitForExit(15000)) { $p.Kill($true); $p.WaitForExit(5000) | Out-Null; throw 'supervisor timeout' } } finally { $p.Dispose() } }\n"
+            + "Write-Output $r.ProcessId";
+        var host = NightlyHost.Production(TextWriter.Null, TextWriter.Null);
+        var result = host.Launch(new NightlyLaunch(ScriptHarnessProcessFixture.ResolveInstalledPowerShell(),
+            ["-NoProfile", "-NonInteractive", "-Command", script], launch.Options.TaskRoot, TimeoutMilliseconds: 30000, CaptureOutput: true));
+        result.ExitCode.ShouldBe(0);
+        var identity = launch.Read("supervisor-identity.json");
+        identity["pid"]!.GetValue<int>().ShouldBe(int.Parse(result.StandardOutputText.Trim()));
+        identity["job"]!.GetValue<string>().ShouldBe("none");
+        launch.Read("launch-child.json")["runId"]!.GetValue<string>().ShouldBe(Run);
+        File.ReadAllText(launch.FileInTask("commission-exit.txt")).Trim().ShouldBe("2");
+        File.ReadAllText(launch.FileInTask("commission-console.log")).ShouldContain("expectedSha");
     }
 }

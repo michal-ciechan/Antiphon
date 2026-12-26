@@ -220,7 +220,6 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
         {
             Handle = CreateJobObjectW(IntPtr.Zero, null);
             if (Handle.IsInvalid) { Handle.Dispose(); throw NativeError("Create outer job"); }
-            SafeFileHandle? process = null, thread = null;
             try
             {
                 var buffer = Marshal.AllocHGlobal(144);
@@ -231,17 +230,28 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
                     if (!SetInformationJobObject(Handle, 9, buffer, 144)) throw NativeError("Set outer job limits");
                 }
                 finally { Marshal.FreeHGlobal(buffer); }
+                Sentinel = StartAssigned($"dotnet \"{ScriptHarnessProcessFixture.HelperPath}\" windows-sentinel");
+            }
+            catch { Handle.Dispose(); throw; }
+        }
+
+        internal ObservedProcess StartAssigned(string commandLine)
+        {
+            SafeFileHandle? process = null, thread = null;
+            ObservedProcess? observed = null;
+            try
+            {
                 var startup = new ProbeStartupInfo { Size = Marshal.SizeOf<ProbeStartupInfo>() };
-                // Paths are quoted as whole Windows arguments; neither contains a quote.
-                var command = new StringBuilder($"dotnet \"{ScriptHarnessProcessFixture.HelperPath}\" windows-sentinel");
+                var command = new StringBuilder(commandLine);
                 if (!CreateProcessW(null, command, IntPtr.Zero, IntPtr.Zero, false, 4,
                         IntPtr.Zero, Directory.GetCurrentDirectory(), ref startup, out var information))
-                    throw NativeError("Create suspended sentinel");
+                    throw NativeError("Create suspended process");
                 process = new SafeFileHandle(information.Process, true);
                 thread = new SafeFileHandle(information.Thread, true);
                 Assign(process);
-                Sentinel = ObservedProcess.Retain(process);
-                if (ResumeThread(thread) != 1) throw NativeError("Resume sentinel");
+                observed = ObservedProcess.Retain(process);
+                if (ResumeThread(thread) != 1) throw NativeError("Resume assigned process");
+                return observed;
             }
             catch
             {
@@ -250,8 +260,7 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
                     TerminateProcess(process, 99);
                     if (WaitForSingleObject(process, 2000) != 0) throw new TimeoutException("Sentinel setup unwind deadline.");
                 }
-                Sentinel?.Dispose();
-                Handle.Dispose();
+                observed?.Dispose();
                 throw;
             }
             finally { thread?.Dispose(); process?.Dispose(); }
