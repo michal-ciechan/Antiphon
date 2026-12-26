@@ -544,10 +544,12 @@ eligibility and cleanup policy are unchanged.
   --runner desktop`, `inspect --runner desktop --slot ws-NN`, `record --runner desktop --slot ws-NN --task-id <guid>
   --generation <n> --reason "<why>"`.
 - `POST /api/session-runners/{runnerId}/workspace-slots/cold-reset` (operator token) with
-  `{ "slots": ["ws-03", "ws-01"], "all": false, "reason": "...", "requester": "..." }` or
-  `{ "all": true, ... }` forwards the list unchanged to the runner's `WorkspaceSlotColdReset`
-  phone-home operation and returns its request id and per-slot outcome (`cold_reset`, `pending` for a
-  leased slot, `duplicate`, `unknown`). Front door: `scripts\antiphon.cmd workspace-slots cold-reset`.
+  `{ "slots": ["ws-03", "ws-01"], "reason": "...", "requester": "..." }` forwards the list unchanged to
+  the runner's `WorkspaceSlotColdReset` phone-home operation and returns its request id and per-slot outcome
+  (`cold_reset`, `pending` for a leased slot, `duplicate`, `unknown`). It names at least one slot: `"all": true` or an
+  empty list answers 400 `workspace_slot_cold_reset_slots_required`, and the runner refuses the same. Front door:
+  `scripts\antiphon.cmd workspace-slots cold-reset --runner <id> --slot <ws-NN>[,<ws-NN>] --reason "<why>"`. For one task
+  use `scripts/antiphon delegate create --cold-workspace`.
 - `POST /api/session-runners/{runnerId}/workspace-slots/{slotId}/record-release` (operator token) with
   `{ "taskId": "...", "generation": 3, "reason": "...", "requester": "..." }` stamps the task's slot release after
   three combined `slot_unknown` or unproved `slot_generation_mismatch` answers recorded

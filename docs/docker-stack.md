@@ -1261,11 +1261,11 @@ A custody quarantine with unpublished work still refuses a CARD-1008 recycle; a 
 is published passes it. The slot ledger and quarantined directories must be read before a temp-runner
 drain (CARD-0831).
 
-The weekly cold-reset schedule and idle overflow retirement default to dry-run behavior.
-Set `PhoneHome__WorkspaceSlots__ScheduledExecute=true` in the owning runner's stack environment
-and recreate that runner to allow these automatic deletions. A previously queued schedule mark
-also requires the flag when a slot is leased or released. Explicit cold requests still run
-through the slot custody checks.
+Idle overflow retirement defaults to dry-run behavior. Set `PhoneHome__WorkspaceSlots__ScheduledExecute=true`
+in the owning runner's stack environment and recreate that runner to allow it. The flag no longer controls cold
+resets: there is no schedule for them, and a cold reset names its slots
+([rule](session-runtime-invariants.md)). The former keys `ColdResetSchedule`, `ColdResetDayOfWeek` and
+`ColdResetHourUtc` are ignored.
 
 Automatic quarantine release on Linux uses `PhoneHome:WorkspaceSlots:AutoReleaseVerifiedQuarantines`
 (default true) independently of `ScheduledExecute`. The new runner image supplies both this default

@@ -154,7 +154,7 @@ namespace Antiphon.Scripts
             [LandGraphAuditCommand.PrecheckName] = LandGraphAuditCommand.RunPrecheck,
             [LandGraphLandRefreshCommand.Name] = LandGraphLandRefreshCommand.Run,
             // The operator API commands answer every input themselves (unit 21). host-load: exit 0 read, 1 failed (one fixed
-            // stderr line). runner-drain: 0 done, 1 not eligible, failed or no token file. workspace-slots: 0 every runner
+            // stderr line). runner-drain: 0 done, 1 not eligible, failed or no token file. workspace-slots: 0 the runner
             // answered (release: removed), 1 a call failed (release: refused or removal_failed), 2 an unreadable token file.
             // herdr-pane: 0 answered or dry run, 1 the request failed. worktree-residue: 0 done, 1 a request or batch item failed.
             // runner-slots (unit 23): 0 answered, 1 failed or no token file. keep-six (unit 23): 0 answered, 1 a refused value, no

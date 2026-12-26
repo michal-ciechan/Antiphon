@@ -128,7 +128,6 @@ public sealed class C0824WorkspaceSlotServerTests
                 ["DirectWorkspaceSlots:Enabled"] = "true",
                 ["DirectWorkspaceSlots:Root"] = root,
                 ["PhoneHome:Enabled"] = "false",
-                ["DirectWorkspaceSlots:Pool:ColdResetSchedule"] = "Off",
                 ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
                 ["Operator:TokenPath"] = operatorPath,
             });
@@ -276,7 +275,6 @@ public sealed class C0824WorkspaceSlotServerTests
             // One task seat: the second task must reuse the first task's leaf.
             ["DirectWorkspaceSlots:TaskCapacity"] = "1",
             ["PhoneHome:Enabled"] = "false",
-            ["DirectWorkspaceSlots:Pool:ColdResetSchedule"] = "Off",
             ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
             ["Operator:TokenPath"] = operatorPath,
         });
@@ -602,8 +600,9 @@ public sealed class C0824WorkspaceSlotServerTests
     [ParallelLimiter<Antiphon.Tests.TestHelpers.WorkspaceRigConcurrencyLimit>]
     public async Task C0824_OperatorColdResetRouteRecordsAndForwards()
     {
-        // V-37b (pre-rc cold reset). The operator route needs the token and forwards the slot list (order and set)
-        // or all, with the requester and reason, to the runner's cold-reset operation.
+        // V-37b. The operator route needs the token and forwards the slot list (order and set), with the requester and
+        // reason, to the runner's cold-reset operation. A request for every slot, as an older command sends it, or for
+        // no slot is refused and reaches no runner.
         await using var host = await PhoneHomeTestHost.StartAsync(configureServices: services =>
             services.AddSingleton<ISessionRunnerDirectory>(provider => provider.GetRequiredService<PhoneHomeRunnerDirectory>()));
         await using var peer = await host.ConnectPeerAsync(capabilities: SlotRunner());
@@ -614,21 +613,31 @@ public sealed class C0824WorkspaceSlotServerTests
             ((int)refused.StatusCode).ShouldBeInRange(400, 403);
         peer.RequestCount(PhoneHomeOperation.WorkspaceSlotColdReset).ShouldBe(0);
         var token = OperatorTokenFile.ReadOrCreate(host.OperatorTokenPath);
-        var cases = new (WorkspaceSlotColdResetRouteRequest Body, IReadOnlyList<string>? Slots, bool All)[]
+        foreach (var body in new WorkspaceSlotColdResetRouteRequest[]
+                 {
+                     new(null, true, "rc qualification"), new(["ws-01"], true, "rc qualification"),
+                     new(null, false, "rc qualification"), new([], false, "rc qualification"), new(["ws-01", " "], false, "rc qualification"),
+                 })
         {
-            (new(["ws-03", "ws-01"], false, "stale dlls", "operator-x"), ["ws-03", "ws-01"], false),
-            (new(null, true, "rc qualification rc/2026-11-01 0123456789ab", "orchestrator"), null, true),
+            using var refused = await host.PostOperatorAsync(route, body, token);
+            refused.StatusCode.ShouldBe(System.Net.HttpStatusCode.BadRequest);
+            var detail = await refused.Content.ReadAsStringAsync();
+            detail.ShouldContain(WorkspaceSlotCodes.ColdResetNeedsSlots);
+            detail.ShouldContain("delegate create --cold-workspace");
+        }
+        peer.RequestCount(PhoneHomeOperation.WorkspaceSlotColdReset).ShouldBe(0);
+        var cases = new (WorkspaceSlotColdResetRouteRequest Body, IReadOnlyList<string> Slots)[]
+        {
+            (new(["ws-03", "ws-01"], false, "stale dlls", "operator-x"), ["ws-03", "ws-01"]),
+            (new(["ws-02"], false, "stale output", "orchestrator"), ["ws-02"]),
         };
         for (var i = 0; i < cases.Length; i++)
         {
             var post = host.PostOperatorAsync(route, cases[i].Body, token);
             var frame = await WaitForAsync(peer, PhoneHomeOperation.WorkspaceSlotColdReset, i + 1);
             var sent = frame.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotColdResetRequest>(PhoneHomeFraming.Json)!;
-            if (cases[i].Slots is { } slots)
-                sent.Slots.ShouldBe(slots, "order and set unchanged");
-            else
-                sent.Slots.ShouldBeNull();
-            sent.All.ShouldBe(cases[i].All);
+            sent.Slots.ShouldBe(cases[i].Slots, "order and set unchanged");
+            sent.All.ShouldBeFalse();
             sent.Requester.ShouldBe(cases[i].Body.Requester);
             sent.Reason.ShouldBe(cases[i].Body.Reason);
             sent.RequestId.ShouldNotBe(Guid.Empty);
@@ -890,7 +899,6 @@ public sealed class C0824WorkspaceSlotServerTests
         void EnableQuarantineRecovery()
         {
             world.RunnerSettings.WorkspaceSlots.ScheduledExecute = true;
-            world.RunnerSettings.WorkspaceSlots.ColdResetSchedule = "Off";
             var gate = new RunnerWorkspaceUseGate(journal);
             gate.CompleteCensus();
             world.Workspace.WorkspaceUseGate = gate;

@@ -23121,6 +23121,18 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Contracts/WorkspaceSlotContracts.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "RunnerWorktreeRetentionServiceUnitTests"
+      ],
+      "owedClasses": [
+        "RunnerWorktreeRetentionServiceUnitTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrClient.cs",
       "classes": 46,
       "reason": "cap",
@@ -23284,9 +23296,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/PhoneHomeSettings.cs",
-      "classes": 61,
+      "classes": 60,
       "reason": "cap",
-      "owed": 36,
+      "owed": 35,
       "first": [
         "AgentTaskInputFallbackTests",
         "BlockedParkWireTests",
@@ -23300,7 +23312,6 @@
       "owedClasses": [
         "AgentTaskInputFallbackTests",
         "BlockedParkWireTests",
-        "C0824WorkspaceSlotColdResetTests",
         "C0824WorkspaceSlotResetTests",
         "C1514HostLoadWireTests",
         "C1677TempSweepDispatchTests",
@@ -57612,6 +57623,7 @@
         "GrokAuthProbeTests",
         "HerdrAttachWorkspaceGuardTests",
         "LegacyWorkspaceRemovalGateTests",
+        "NamedSlotColdResetTests",
         "RunnerWorkspaceBindingTests",
         "RunnerWorkspaceServiceTests",
         "StandingRunnerCwdTests"
@@ -58667,9 +58679,9 @@
         "C2616SettledSlotHolderTests",
         "C2682PendingSlotReleaseTests",
         "C2682WarmRetentionTests",
+        "NamedSlotColdResetTests",
         "PhoneHomeLaunchTransportTests",
-        "PhoneHomeRollingRunnerTests",
-        "RunnerWorktreeRetentionServiceUnitTests"
+        "PhoneHomeRollingRunnerTests"
       ]
     },
     {

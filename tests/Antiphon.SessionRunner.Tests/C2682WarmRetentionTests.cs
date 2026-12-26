@@ -426,42 +426,30 @@ public sealed class C2682WarmRetentionTests
             if (mode is "held" or "unreadable" or "direct") await w.Pool.MaintainAsync(ct);
             w.Disk.Measured.ShouldBeEmpty(mode);
         }
+    }
 
-        foreach (var schedule in new[] { false, true })
-        {
-            var held = true;
-            using var w = new World(fence: new WorkspaceSlotFenceFile("lock", _ => held));
-            var lease = await w.Lease(ct, 1);
-            Dependencies(lease.Path, false);
-            string mark;
-            if (schedule)
-            {
-                w.Pool.Settings.ScheduledExecute = true;
-                await w.Pool.MaintainAsync(ct);
-                w.Scratch.Clock.Advance(TimeSpan.FromDays(7));
-                await w.Pool.MaintainAsync(ct);
-                mark = w.Pool.Ledger().Slot(lease.SlotId)!.ColdResetPending!.RequestId;
-                mark.ShouldStartWith("schedule:");
-            }
-            else
-            {
-                var request = Cold();
-                (await w.Pool.ColdResetAsync(request, ct)).Slots.Single().Outcome.ShouldBe("pending");
-                mark = request.RequestId.ToString("D");
-            }
-            (await w.Settle(lease, ct)).ShouldBe("released");
-            w.Free(lease, "warm").ColdResetPending!.RequestId.ShouldBe(mark);
-            Present(lease.Path, Bin);
-            var next = await w.Pool.LeaseAsync(w.B, ct);
-            held = false;
-            (await w.Settle(next, ct, task: TaskB)).ShouldBe("released");
-            var slot = w.Free(next, "cold");
-            slot.ColdResetPending.ShouldBeNull();
-            slot.LastColdReset!.RequestId.ShouldBe(mark);
-            w.Disk.Measured.ShouldBeEmpty();
-            foreach (var name in new[] { First, Second, Bin, Obj, "client/dist/bin/kept" })
-                Exists(lease.Path, name).ShouldBeFalse(name);
-        }
+    [Test]
+    public async Task A_cold_request_waits_for_the_fence(CancellationToken ct)
+    {
+        var held = true;
+        using var w = new World(fence: new WorkspaceSlotFenceFile("lock", _ => held));
+        var lease = await w.Lease(ct, 1);
+        Dependencies(lease.Path, false);
+        var request = Cold();
+        (await w.Pool.ColdResetAsync(request, ct)).Slots.Single().Outcome.ShouldBe("pending");
+        var mark = request.RequestId.ToString("D");
+        (await w.Settle(lease, ct)).ShouldBe("released");
+        w.Free(lease, "warm").ColdResetPending!.RequestId.ShouldBe(mark);
+        Present(lease.Path, Bin);
+        var next = await w.Pool.LeaseAsync(w.B, ct);
+        held = false;
+        (await w.Settle(next, ct, task: TaskB)).ShouldBe("released");
+        var slot = w.Free(next, "cold");
+        slot.ColdResetPending.ShouldBeNull();
+        slot.LastColdReset!.RequestId.ShouldBe(mark);
+        w.Disk.Measured.ShouldBeEmpty();
+        foreach (var name in new[] { First, Second, Bin, Obj, "client/dist/bin/kept" })
+            Exists(lease.Path, name).ShouldBeFalse(name);
     }
 
     [Test]

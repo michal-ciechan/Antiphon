@@ -534,7 +534,7 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   `bin/` and `obj/` directories that Git reports as exactly ignored. It preserves
   `node_modules`, `client/dist`, output containing dependencies or multiply linked
   files, and the ordinary warm keep-list on a held or unreadable qualification fence.
-  Explicit and enabled scheduled cold resets take precedence. Terminal-inventory
+  A requested cold reset takes precedence. Terminal-inventory
   release, direct slots and lease checkout never select a trim.
 - Each slot gets an equal share of the budget left after reserving one slot estimate
   and open quarantines, divided by the larger of the active population and the
@@ -661,9 +661,15 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   server treats that as removed. Ownership ambiguity compares (runner, slot, generation), never the reused
   path. A Claude `--continue` is refused in a slot cwd (`continue_in_shared_workspace`): it would resume
   the previous lessee's conversation; `--resume <id>` is unaffected.
-- A cold reset (native output too) runs only on `scripts/antiphon delegate create --cold-workspace`, an operator or pre-rc
-  request (`scripts\antiphon.cmd workspace-slots cold-reset`), or the weekly schedule (Sunday 02:00 UTC), and never
-  on a leased slot: there it is recorded as pending and runs inside that slot's release.
+- A cold reset (native output too) runs only for the slot of one task (`scripts/antiphon delegate create --cold-workspace`)
+  or for slots an operator names (`scripts\antiphon.cmd workspace-slots cold-reset --runner <id> --slot <ws-NN>`), and
+  never on a leased slot: there it is recorded as pending and runs inside that slot's release.
+  All slots at once is not possible (operator, 2026-12-26): the command, the server route and the runner each refuse a
+  request that names no slot or asks for all (`workspace_slot_cold_reset_slots_required`). The runner refuses too, so
+  an older server cannot do it on a phone-home runner. On `desktop` an older server turns `all` into named slots
+  before it calls the runner, so there only the newer server refuses.
+  There is no scheduled cold reset. A weekly mark that an older runner left in the ledger (`requestId` starting with
+  `schedule:`) is dropped when the ledger is read and never wipes a slot. Pinned by `NamedSlotColdResetTests`.
 - At the bound (`MaxOverflowSlots` above capacity plus headroom, or the disk budget) the lease refuses
   `workspace_slot_unavailable:<bound>`; the task stays Queued with a Held event and never gets a per-task
   mirror. Resets, re-homes and overflow creation take no build slot.
