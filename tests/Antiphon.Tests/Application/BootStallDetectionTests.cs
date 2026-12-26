@@ -16,7 +16,7 @@ using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
-using static Antiphon.Tests.Application.BootStallWorkingTickCharacterizationTests;
+using static Antiphon.Tests.TestHelpers.BootStallAssertions;
 
 namespace Antiphon.Tests.Application;
 
