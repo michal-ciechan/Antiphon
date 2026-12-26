@@ -879,7 +879,7 @@ namespace Antiphon.Nightly
             };
         }
 
-        // Full candidates without exit 8 need no roster. Read it once at the same pin as the Windows rc policy.
+        // Full candidates without skips need no roster. Read it once at the same pin as the Windows rc policy.
         private static object[] PinnedPlatformSkips(string repositoryRoot, string sha)
         {
             const string path = "tests/expected-platform-skips.json";
@@ -892,20 +892,25 @@ namespace Antiphon.Nightly
             catch (NightlyRefusal) { return []; } // Missing or invalid roster cannot excuse any UID.
         }
 
-        private static bool SkipSummary(XmlDocument doc, int count)
+        private static bool SkipSummary(XmlDocument doc, long exit, int passed, int skipped)
         {
-            var summary = doc.SelectSingleNode("/*[local-name()='TestRun']/*[local-name()='ResultSummary']") as XmlElement;
-            var counters = summary?.SelectSingleNode("./*[local-name()='Counters']") as XmlElement;
-            var total = count.ToString(CultureInfo.InvariantCulture);
-            return count > 0 && summary?.GetAttribute("outcome") is "Failed" or "Completed"
-                && counters?.GetAttribute("total") == total && counters.GetAttribute("notExecuted") == total
-                && counters.GetAttribute("executed") == "0" && counters.GetAttribute("passed") == "0" && counters.GetAttribute("failed") == "0";
+            var summaries = doc.SelectNodes("/*[local-name()='TestRun']/*[local-name()='ResultSummary']");
+            if (summaries.Count != 1 || summaries[0] is not XmlElement summary) return false;
+            var counts = summary.SelectNodes("./*[local-name()='Counters']");
+            if (counts.Count != 1 || counts[0] is not XmlElement counters) return false;
+            var outcome = summary.GetAttribute("outcome");
+            // MTP may report Failed for exit 8 (zero tests ran). A mixed class must finish normally.
+            var completed = exit == 8 ? passed == 0 && outcome is "Failed" or "Completed"
+                                      : exit == 0 && passed > 0 && outcome == "Completed";
+            bool Count(string field, int expected) => counters.GetAttribute(field) == expected.ToString(CultureInfo.InvariantCulture);
+            return completed && Count("total", passed + skipped) && Count("notExecuted", skipped)
+                && Count("executed", passed) && Count("passed", passed) && Count("failed", 0);
         }
 
         /// <summary>
         /// D-15 (Test-ReleaseGateExecutionLedger): the frozen plan and full ledger. Every chunk, every required expanded UID
         /// and every declared roster entry, each joined to the same intent, candidate, SHA, native RunId and authority. A
-        /// passing sibling never hides a failed, skipped, missing, unknown, duplicate or stale row. No instant may be later
+        /// passing sibling never hides an unexpected skip or a failed, missing, unknown, duplicate or stale row. No instant may be later
         /// than nowUtc (the publisher's injectable clock) plus a small skew, and the D-14 prepublication receipt must be
         /// typed, addressed to the release card bound to the authority, and correlated to this run - and the card itself,
         /// read back through the Antiphon API at cardApiBaseUrl, must be at exactly the receipt's revision with this run's
@@ -1086,7 +1091,7 @@ namespace Antiphon.Nightly
                     foreach (var eid in seen.Keys) if (!declared.Contains(eid, StringComparer.OrdinalIgnoreCase)) reasons.Add("roster-entry-unknown:" + id + ":" + eid);
                     summaryRows.Add(new OrderedDictionary
                     {
-                        { "id", id }, { "kind", "roster" }, { "required", declared.Count }, { "executed", seen.Count }, { "passed", seen.Values.Count(v => v == "passed") },
+                        { "id", id }, { "kind", "roster" }, { "required", declared.Count }, { "executed", seen.Count }, { "passed", seen.Values.Count(v => v == "passed") }, { "skipped", 0 },
                     });
                     continue;
                 }
@@ -1117,8 +1122,19 @@ namespace Antiphon.Nightly
 
                 var terminal = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
                 ILookup<string, object> discovered = null;
+                bool Listed(TrxIdentity t)
+                {
+                    discovered ??= nodes.ToLookup(n => AuthorityValue.Text(AuthorityValue.Get(n, "uid")), StringComparer.Ordinal);
+                    var matches = discovered[t.TestId];
+                    if (matches.Count() != 1) return false;
+                    var node = matches.First();
+                    return AuthorityValue.IsText(AuthorityValue.Get(node, "class"), t.ClassName)
+                        && AuthorityValue.IsText(AuthorityValue.Get(node, "method"), t.MethodName)
+                        && NightlyChunkVerdict.FindSkipEntry(t, "windows", pinned.PlatformSkips?.Value) != null;
+                }
                 var executed = 0;
                 var passed = 0;
+                var skipped = 0;
                 foreach (var c in planChunks)
                 {
                     if (!(AuthorityValue.Norm(AuthorityValue.Get(c, "id")) is string cid)) continue;
@@ -1144,32 +1160,28 @@ namespace Antiphon.Nightly
                     XmlDocument doc;
                     try { results = NightlyTrx.ReadIdentities(trx, out doc); }
                     catch (NightlyRefusal) { reasons.Add("chunk-trx-unreadable:" + cid); continue; }
-                    var allSkipped = false;
-                    if (exit == 8)
-                    {
-                        discovered ??= nodes.ToLookup(n => AuthorityValue.Text(AuthorityValue.Get(n, "uid")), StringComparer.Ordinal);
-                        bool Listed(TrxIdentity t)
-                        {
-                            var matches = discovered[t.TestId];
-                            if (t.Outcome != "NotExecuted" || matches.Count() != 1) return false;
-                            var node = matches.First();
-                            return AuthorityValue.IsText(AuthorityValue.Get(node, "class"), t.ClassName)
-                                && AuthorityValue.IsText(AuthorityValue.Get(node, "method"), t.MethodName)
-                                && NightlyChunkVerdict.FindSkipEntry(t, "windows", pinned.PlatformSkips?.Value) != null;
-                        }
-                        allSkipped = SkipSummary(doc, results.Length) && results.All(Listed);
-                        if (!allSkipped) reasons.Add("chunk-exit:" + cid);
-                    }
                     int cp = 0, cf = 0, cs = 0;
                     foreach (var t in results)
                     {
+                        if (t.Outcome == "Passed") cp++;
+                        else if (t.Outcome == "Failed") cf++;
+                        else cs++;
+                    }
+                    var validSummary = cs > 0 && cf == 0 && SkipSummary(doc, exit, cp, cs);
+                    if (cs > 0 && !validSummary) reasons.Add("chunk-skip-summary:" + cid);
+                    var accepted = 0;
+                    foreach (var t in results)
+                    {
                         var uid = t.TestId;
-                        if (t.Outcome == "Passed") cp++; else if (t.Outcome == "Failed") cf++; else cs++;
                         if (!member.TryGetValue(uid, out var owner)) { reasons.Add("uid-unknown:" + uid); continue; }
                         if (owner != cid) { reasons.Add("uid-wrong-chunk:" + uid); continue; }
                         if (terminal.ContainsKey(uid)) { reasons.Add("uid-duplicate:" + uid); continue; }
-                        terminal[uid] = t.Outcome == "Passed" || allSkipped;
+                        var listed = t.Outcome == "NotExecuted" && validSummary && Listed(t);
+                        if (listed) accepted++;
+                        terminal[uid] = t.Outcome == "Passed" || listed;
                     }
+                    var allSkipped = exit == 8 && accepted > 0 && accepted == results.Length;
+                    if (exit == 8 && !allSkipped) reasons.Add("chunk-exit:" + cid);
                     var cx = cp + cf;
                     foreach (var (name, count) in new[] { ("executed", cx), ("passed", cp), ("failed", cf), ("skipped", cs) })
                     {
@@ -1179,6 +1191,7 @@ namespace Antiphon.Nightly
                     if (cx == 0 && !allSkipped) reasons.Add("chunk-zero-executed:" + cid);
                     executed += cx;
                     passed += cp;
+                    skipped += accepted;
                 }
                 foreach (var u in requiredUids)
                 {
@@ -1187,7 +1200,7 @@ namespace Antiphon.Nightly
                 }
                 summaryRows.Add(new OrderedDictionary
                 {
-                    { "id", id }, { "kind", "native" }, { "chunks", planChunks.Length }, { "required", requiredUids.Length }, { "executed", executed }, { "passed", passed },
+                    { "id", id }, { "kind", "native" }, { "chunks", planChunks.Length }, { "required", requiredUids.Length }, { "executed", executed }, { "passed", passed }, { "skipped", skipped },
                 });
             }
             foreach (var row in AuthorityValue.Elements(L("chunks")))
