@@ -7526,7 +7526,10 @@ consider_stale_index() {
 #     (a missing object fails the complete-graph traversal: unknown)
 #   AUTO_MERGE (a tree): ignored after the operation; unknown while one is in progress
 #   MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply sequencer
-#     BISECT_* NOTES_MERGE_* and *.lock: interrupted operation, unknown
+#     BISECT_* NOTES_MERGE_* and *.lock: interrupted operation, unknown.
+#     antiphon-build-output.lock is the checkpoint tool's build lock. A regular
+#     empty file that no process holds is idle and passes. A link, any bytes, a
+#     held file, and every other *.lock stay unknown. refs/*.lock stays unknown.
 #   refs/replace (loose or packed), info/grafts, reftable, modules: unknown
 #   index: the proven checkout's content (consider_dirty) or, with no proven
 #     checkout, equal to HEAD (consider_stale_index); in a bare directory: unknown
@@ -7692,6 +7695,18 @@ consider_mirror_owner() {
     [ "${BASH_REMATCH[1]}" = 1 ] && [ "${BASH_REMATCH[2]}" = "$(id -u)" ] && [ "${BASH_REMATCH[3]}" -le 4096 ] \
         || refuse_gitdir_entry "$directory"
 }
+# The checkpoint tool's build lock (WorktreeOutputLock) lives in the worktree git
+# directory under this exact name. .NET FileShare.None takes an exclusive flock.
+# An idle lock is a regular empty file that exclusive flock can take. The probe
+# opens read-only, so a read-only volume mount still sees a free file.
+consider_checkpoint_output_lock() {
+    local entry="$1" status=0
+    audit_check=lock-antiphon-build-output.lock
+    [ ! -L "$entry" ] && [ -f "$entry" ] || refuse_unknown lock-antiphon-build-output.lock 0 "$audit_repo"
+    [ ! -s "$entry" ] || refuse_unknown lock-antiphon-build-output.lock 0 "$audit_repo"
+    flock -n -x -- "$entry" true || status=$?
+    [ "$status" = 0 ] || refuse_unknown lock-antiphon-build-output.lock 0 "$audit_repo"
+}
 # A name that makes a directory openable by Git. Other names stay, including
 # other dot-names, config, index, hooks, info, description, modules, lock
 # files and editor backups. logs is not here: a directory of build logs is
@@ -7803,6 +7818,7 @@ consider_gitdir() {
             git-daemon-export-ok)
                 [ "$level" = common ] && [ -f "$entry" ] && [ ! -L "$entry" ] && [ ! -s "$entry" ] \
                     || refuse_unknown gitdir-daemon-export 0 "$audit_repo" ;;
+            antiphon-build-output.lock) consider_checkpoint_output_lock "$entry" ;;
             MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|rebase-merge|rebase-apply|sequencer|BISECT_*|NOTES_MERGE_*|*.lock)
                 refuse_unknown "lock-$name" 0 "$audit_repo" ;;
             shallow|modules) refuse_unknown "gitdir-$name" 0 "$audit_repo" ;;
