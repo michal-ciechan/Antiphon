@@ -523,11 +523,22 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     }
 
     [Test]
+    public void C2760_Restart_reselects_a_failed_summary_even_for_listed_skips()
+    {
+        using var w = new World(history, elsewhere: true, skipOnlyOutcome: "Failed");
+        File.ReadAllText(Path.Combine(w.OldLog, "antiphon-H.trx")).ShouldContain("outcome=\"Failed\"><Counters total=\"1\" executed=\"0\"");
+        var run = Doc(w.Selection)["restart"]!["run"]!.AsArray().Single(c => c!["chunk"]!.ToString() == "H")!;
+        run["why"]!.ToString().ShouldBe("failed");
+        Doc(w.Carry)["chunks"]!.AsArray().Select(c => c!["chunk"]!.ToString()).ShouldNotContain("H");
+    }
+
+    [Test]
     public void C2760_Restart_carries_the_original_skip_only_group()
     {
-        using var w = new World(history, elsewhere: true, skipOnly: true);
+        using var w = new World(history, elsewhere: true, skipOnlyOutcome: "Completed");
         var origin = Path.Combine(w.OldLog, "antiphon-H.trx");
-        File.ReadAllText(origin).ShouldContain("outcome=\"Failed\"><Counters total=\"1\" executed=\"0\"");
+        File.ReadAllText(origin).ShouldContain("outcome=\"Completed\"><Counters total=\"1\" executed=\"0\"");
+        Doc(Path.Combine(w.OldLog, "summary.json"))["suites"]!.AsArray().Single(s => s!["chunk"]!.ToString() == "H")!["exitCode"]!.GetValue<int>().ShouldBe(8);
         var carried = Doc(w.Carry)["chunks"]!.AsArray().Single(c => c!["chunk"]!.ToString() == "H")!;
         carried["passedSha"]!.ToString().ShouldBe(history.B);
         carried["cases"]!.ToString().ShouldBe(RcImpactSelection.CaseDigest(["H"]));
@@ -542,7 +553,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     [Arguments(false)]
     public void C1963_Impact_accepts_only_listed_skips_on_first_cut_and_restart(bool firstCut)
     {
-        using var w = new World(history, direct: firstCut, whole: firstCut) { SkipOnly = true };
+        using var w = new World(history, direct: firstCut, whole: firstCut) { SkipOnlyOutcome = "Failed" };
         w.StageGreen("exit-8");
         var trx = Path.Combine(w.Log, "antiphon-H.trx");
         File.ReadAllText(trx).ShouldContain("outcome=\"Failed\"><Counters total=\"1\" executed=\"0\"");
@@ -1059,7 +1070,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal readonly Dictionary<string, byte[]> Assets = [];
         internal string Notes = "", Status = "", Origin = NightlyRunOptions.DefaultRemoteUrl;
         internal bool InvalidPack, NonAncestor, StillDraft, RecordFailure, DropUpload;
-        internal bool Decorated, OmitSelected, Invariant, SkipOnly;
+        internal bool Decorated, OmitSelected, Invariant;
+        internal string? SkipOnlyOutcome;
         internal string? ViewTag, ViewId, Peel;
         internal string? HeadAnswer;
         internal string Root => Night.Releases;
@@ -1098,10 +1110,10 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal World(ImpactHistory h, bool impactSource = false, bool direct = false, bool whole = false,
             bool badCold = false, bool wrongRange = false, bool packs = true, bool stopped = false,
             bool windowsExclusions = false, bool? earlierFailure = null, bool substituteBeforeExport = false, bool elsewhere = false, bool text = false, bool live = false,
-            bool skipOnly = false)
+            string? skipOnlyOutcome = null)
         {
             _history = h;
-            SkipOnly = skipOnly;
+            SkipOnlyOutcome = skipOnlyOutcome;
             _inputs = h.Files;
             if (live)
             {
@@ -1267,12 +1279,12 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         private static string Definition(string id, string cls, string method) =>
             $"<UnitTest id=\"{id}\"><TestMethod className=\"{cls}\" name=\"{method}\" /></UnitTest>";
 
-        private static void Trx(string path, string definitions, string results, int passed, int failed = 0, int skipped = 0)
+        private static void Trx(string path, string definitions, string results, int passed, int failed = 0, int skipped = 0, string outcome = "Completed")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, $"""
                 <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Times start="{Now}" finish="{Now}" />
-                <ResultSummary outcome="{(passed + failed == 0 ? "Failed" : "Completed")}"><Counters total="{passed+failed+skipped}" executed="{passed+failed}" passed="{passed}" failed="{failed}" notExecuted="{skipped}" /></ResultSummary>
+                <ResultSummary outcome="{outcome}"><Counters total="{passed+failed+skipped}" executed="{passed+failed}" passed="{passed}" failed="{failed}" notExecuted="{skipped}" /></ResultSummary>
                 <TestDefinitions>{definitions}</TestDefinitions><Results>{results}</Results></TestRun>
                 """);
             File.SetLastWriteTimeUtc(path, NightTime);
@@ -1326,7 +1338,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     var parameter = name == "K";
                     var chunk = Chunk(name);
                     if (invariant) chunk = "invariant-K";
-                    var only = name == "H" && SkipOnly;
+                    var only = name == "H" && SkipOnlyOutcome != null;
                     var skip = name == "H" && !only && !first && !_elsewhere && LiveSelection == null || name == "K" && _badCold;
                     if (!process)
                     {
@@ -1373,7 +1385,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     File.SetLastWriteTimeUtc(diag, NightTime);
                     if (only)
                     {
-                        Trx(stem + ".trx", Definition(name, cls, "Linux"), TrxRow(name, "Linux", "NotExecuted"), 0, skipped: 1);
+                        Trx(stem + ".trx", Definition(name, cls, "Linux"), TrxRow(name, "Linux", "NotExecuted"), 0, skipped: 1, outcome: SkipOnlyOutcome!);
                         continue;
                     }
                     Trx(stem + ".trx", Definition(name, cls, "Run") + (parameter ? Definition("second", cls, "Run") : "") + (skip ? Definition(name + "L", cls, "Linux") : ""),

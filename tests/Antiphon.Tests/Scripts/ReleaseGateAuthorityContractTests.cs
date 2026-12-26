@@ -42,14 +42,14 @@ public sealed class ReleaseGateAuthorityContractTests
         pinned.Ok.ShouldBeTrue(string.Join(", ", pinned.Reasons));
         var green = ReleaseGateHost.ReadDocument(fx.GreenPath);
         var path = fx.TrxPath(chunk);
-        const string mixed = """
+        static string Mixed(int pass, int skip) => $"""
             <TestRun><ResultSummary outcome="Completed"><Counters total="2" executed="1" passed="1" failed="0" notExecuted="1"/></ResultSummary>
             <TestDefinitions>
               <UnitTest id="antiphon-u1"><TestMethod className="antiphonAlphaTests" name="One"/></UnitTest>
               <UnitTest id="antiphon-u2"><TestMethod className="antiphonAlphaTests" name="Two"/></UnitTest>
             </TestDefinitions><Results>
-              <UnitTestResult testId="antiphon-u1" outcome="Passed"/>
-              <UnitTestResult testId="antiphon-u2" outcome="NotExecuted"><Output><DebugTrace>Skipped: Linux only.</DebugTrace></Output></UnitTestResult>
+              <UnitTestResult testId="antiphon-u{pass}" outcome="Passed"/>
+              <UnitTestResult testId="antiphon-u{skip}" outcome="NotExecuted"><Output><DebugTrace>Skipped: Linux only.</DebugTrace></Output></UnitTestResult>
             </Results></TestRun>
             """;
         void Evidence(string xml, int skipped = 1)
@@ -70,14 +70,15 @@ public sealed class ReleaseGateAuthorityContractTests
             result.Reasons.ShouldContain(reason);
         }
 
-        Evidence(mixed.Replace("testId=\"antiphon-u1\"", "testId=\"temp\"").Replace("testId=\"antiphon-u2\"", "testId=\"antiphon-u1\"").Replace("temp", "antiphon-u2"));
+        Evidence(Mixed(2, 1));
         Refuses("uid-not-passed:antiphon-u1");
+        var mixed = Mixed(1, 2);
         foreach (var xml in new[]
         {
             mixed.Replace("Linux only.", "Linux only. extra"), mixed.Replace("Linux only.", "New reason."),
             mixed.Replace("Linux only.", "Windows only."), mixed.Replace("Two", "Other"),
             mixed.Replace("antiphon-u2", "antiphon-U2"), mixed.Replace("NotExecuted", "Skipped"),
-            mixed.Replace("Completed", "Failed"), mixed.Replace("total=\"2\"", "total=\"3\""),
+            mixed.Replace("Completed", "Failed"), mixed.Replace("Counters", "Missing"), mixed.Replace("total=\"2\"", "total=\"3\""),
             mixed.Replace("executed=\"1\"", "executed=\"2\""), mixed.Replace("passed=\"1\"", "passed=\"0\""),
             mixed.Replace("failed=\"0\"", "failed=\"1\""), mixed.Replace("notExecuted=\"1\"", "notExecuted=\"0\"")
         })
@@ -88,15 +89,20 @@ public sealed class ReleaseGateAuthorityContractTests
         Evidence(mixed, skipped: 0);
         Refuses("chunk-count-skipped:" + chunk);
         Evidence(mixed);
+        fx.UpdateChunkRow(chunk, row => row["exitCode"] = 8);
+        Refuses("chunk-exit:" + chunk);
+        fx.UpdateChunkRow(chunk, row => row["exitCode"] = 0);
         fx.UpdateTrx("antiphon-002", rows => [.. rows, new("antiphon-u2", "antiphonAlphaTests", "Two", "Failed")]);
         Refuses("uid-wrong-chunk:antiphon-u2");
         fx.UpdateTrx("antiphon-002", rows => rows.Where(r => r.Id != "antiphon-u2"));
 
         var published = fx.Publish().Result;
         published.Published.ShouldBeTrue(published.Refusal);
-        var notes = File.ReadLines(fx.NotesPath).Single(line => line.StartsWith("- antiphon:", StringComparison.Ordinal));
-        notes.ShouldContain("required 4, executed 3, passed 3,");
-        notes.ShouldContain(", skipped 1,");
+        var notes = File.ReadAllLines(fx.NotesPath);
+        var suite = notes.Single(line => line.StartsWith("- antiphon:", StringComparison.Ordinal));
+        suite.ShouldContain("required 4, executed 3, passed 3,");
+        suite.ShouldContain(", skipped 1,");
+        notes.Single(line => line.StartsWith("- messaging:", StringComparison.Ordinal)).ShouldContain(", skipped 0,");
     }
 
     [Test]
@@ -151,6 +157,7 @@ public sealed class ReleaseGateAuthorityContractTests
         var suite = gate.Suites.Single(s => (string)s["id"]! == "antiphon");
         suite["executed"].ShouldBe(2);
         suite["passed"].ShouldBe(2);
+        suite["skipped"].ShouldBe(2);
         Evidence(trx, 1);
         Refuses("chunk-exit:" + chunk);
         Evidence(trx, 0);
@@ -169,7 +176,6 @@ public sealed class ReleaseGateAuthorityContractTests
         Evidence(trx);
         fx.UpdateChunkRow(chunk, row => row["executed"] = 2);
         Refuses("chunk-count-executed:" + chunk);
-        suite["skipped"].ShouldBe(2);
     }
 
     [Test]
