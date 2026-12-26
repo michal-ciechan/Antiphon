@@ -1060,7 +1060,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         finally { File.Move(path + ".held", path); }
     }
 
-    private sealed class World : IDisposable
+    internal sealed class World : IDisposable
     {
         private readonly ImpactHistory _history;
         internal readonly NightlyRunWorld Night = new("c2607-private");
