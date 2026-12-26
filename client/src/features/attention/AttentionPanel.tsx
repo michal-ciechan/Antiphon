@@ -37,6 +37,7 @@ import {
 import { getApiErrorMessage } from '../../api/client'
 import { useClearModelAvailabilityHold } from '../../api/modelAvailability'
 import { cancelQueuedMessage, sendQueuedMessageNow, stopSession } from '../../api/sessions'
+import { useSuggestion } from '../../shared/suggestions'
 import { formatCost, formatDuration } from '../delegations/taskVisuals'
 import { BlockedReplyRow } from './BlockedReplyRow'
 import { AttentionInspectionDrawer } from './AttentionInspectionDrawer'
@@ -48,6 +49,7 @@ import {
   groupOf,
   keyOf,
   openAttentionCount,
+  masterCiBadge,
   targetOf,
   visualOf,
   type AttentionGroupKey,
@@ -237,7 +239,11 @@ export function AttentionRow({
   item: AttentionItemDto
   onOpen: (target: string) => void
 }) {
-  const visual = visualOf(item.kind)
+  // CARD-2736. Off in the app: MasterCiFailed keeps the grey "Unknown kind" badge.
+  const testsRed = useSuggestion('master-ci-tests-red')
+  const named = useSuggestion('master-ci-named')
+  const github = useSuggestion('master-ci-github')
+  const visual = masterCiBadge(item.kind, testsRed, named, github) ?? visualOf(item.kind)
   const Icon = visual.icon
   const target = targetOf(item)
   const seconds = ageSeconds(item)

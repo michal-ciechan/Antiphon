@@ -416,6 +416,35 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
   },
 }
 
+/**
+ * CARD-2736. Three names for the red-tests line. The server already sends MasterCiFailed; this
+ * client still has no entry for it, so the line stays "Unknown kind" until a suggestion is on.
+ * The first id that is on wins, which is what "All suggestions" shows. Choose one.
+ */
+export const MASTER_CI_BADGES = {
+  'master-ci-tests-red': {
+    label: 'Tests red', color: 'danger', icon: TbX,
+    hint: 'The latest finished test run on master failed. A later green run removes this line. Nothing here reruns it.',
+  },
+  'master-ci-named': {
+    label: 'Master CI', color: 'danger', icon: TbX,
+    hint: 'Master CI\'s latest finished run failed. The line below names the run. A later green run removes this line.',
+  },
+  'master-ci-github': {
+    label: 'GitHub CI', color: 'danger', icon: TbX,
+    hint: 'The GitHub test workflow on master failed. This is not the nightly qualification. A later green run removes this line.',
+  },
+} as const satisfies Record<string, AttentionVisual>
+
+/** The suggested badge for this kind, or null when every CARD-2736 switch is off. */
+export function masterCiBadge(kind: string, testsRed: boolean, named: boolean, github: boolean): AttentionVisual | null {
+  if (kind !== 'MasterCiFailed') return null
+  if (testsRed) return MASTER_CI_BADGES['master-ci-tests-red']
+  if (named) return MASTER_CI_BADGES['master-ci-named']
+  if (github) return MASTER_CI_BADGES['master-ci-github']
+  return null
+}
+
 /** Drawn when the server sends a kind this build does not know. Never throw on a missing entry. */
 const UNKNOWN_ATTENTION_VISUAL: AttentionVisual = {
   label: 'Unknown kind',

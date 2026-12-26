@@ -25,6 +25,19 @@ const DECISION_ROW_TOO = row('CardNeedsDecision', 'Critical', TITLE_TOO, 'Parked
   cardId: DECIDE_TOO.id, boardId: BOARD_ID, actions: ['OpenCard'],
   evidence: 'Three customers still send v1 webhooks. Do we switch it off on 1 January, or give them until March?',
 })
+/** CARD-2736. The shape MasterCiSweep writes while the latest finished CI run on master is red. */
+export const MASTER_CI_ROW = row('MasterCiFailed' as AttentionKind, 'Error', 'Master CI red: run #4821',
+  'CI run #4821 (attempt 1) on master commit 474fb943207 ended failure at 2026-12-21 13:40 UTC. '
+  + 'The failed jobs are on the run page: https://github.com/michal-ciechan/Antiphon/actions/runs/4821000001. '
+  + 'A later green run clears this row.',
+  90, {
+    conditionKey: 'master-ci:github.com/michal-ciechan/Antiphon:873421:master',
+    evidence: 'repository=github.com/michal-ciechan/Antiphon; workflowId=873421; runId=4821000001; runNumber=4821; '
+      + 'attempt=1; sha=474fb94320772f4966f36c4d68b5dd8b8c1170f2; conclusion=failure; '
+      + 'updatedAt=2026-12-21T13:40:00.0000000Z; lastReadAt=2026-12-21T13:45:00.0000000Z; read=ok; '
+      + 'url=https://github.com/michal-ciechan/Antiphon/actions/runs/4821000001',
+  })
+
 export const LEAKED_ROW = row('SessionDisagreement', 'Warning', 'payout-table-ui', 'Still running, but the database says it stopped.', 64, {
   sessionId: session(4).id, evidence: 'Started 13:22, last output 2 minutes ago.', actions: ['KillSession'],
 })
