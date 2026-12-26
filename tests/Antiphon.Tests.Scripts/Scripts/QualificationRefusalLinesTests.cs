@@ -110,6 +110,32 @@ public sealed class QualificationRefusalLinesTests
     }
 
     [Test]
+    public void No_run_prints_no_refusal_line()
+    {
+        var snapshot = Snapshot();
+        snapshot["rc"]!["lastRun"] = null;
+        Status(snapshot).ShouldNotContain(line => line.StartsWith("REFUSAL ", StringComparison.Ordinal));
+
+        snapshot["rc"]!.AsObject().Remove("lastRun");
+        Status(snapshot).ShouldNotContain(line => line.StartsWith("REFUSAL ", StringComparison.Ordinal));
+
+        var files = new MockFileSystem();
+        var state = files.Path.Combine(files.Path.GetTempPath(), "empty-state");
+        files.Directory.CreateDirectory(state);
+        var errors = new List<string>();
+        var read = OperatorRcStatus.Read(new StatusSnapshotOptions { RcStateDir = state }, files, Now, errors);
+        read["lastRun"].ShouldBeNull();
+        snapshot["rc"] = read;
+        Status(snapshot, errors).ShouldNotContain(line => line.StartsWith("REFUSAL ", StringComparison.Ordinal));
+
+        errors.Clear();
+        read = OperatorRcStatus.Read(new StatusSnapshotOptions(), files, Now, errors);
+        read["lastRun"].ShouldBeNull();
+        snapshot["rc"] = read;
+        Status(snapshot, errors).ShouldNotContain(line => line.StartsWith("REFUSAL ", StringComparison.Ordinal));
+    }
+
+    [Test]
     public void Unreadable_last_run_prints_the_same_unknown_line_as_watch()
     {
         var files = new MockFileSystem();
@@ -166,10 +192,10 @@ public sealed class QualificationRefusalLinesTests
         lines.ShouldNotContain(line => line.Contains("unexecuted-outcome:", StringComparison.Ordinal));
     }
 
-    static string[] Status(JsonObject snapshot)
+    static string[] Status(JsonObject snapshot, IEnumerable<string> errors = null)
     {
         var printed = new StringWriter();
-        OperatorFleetStatus.Print(snapshot, printed, Array.Empty<string>());
+        OperatorFleetStatus.Print(snapshot, printed, errors ?? Array.Empty<string>());
         return Lines(printed.ToString());
     }
 
