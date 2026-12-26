@@ -2661,6 +2661,10 @@ public partial class AppDbContext : DbContext
             entity.Property(t => t.ExplicitModelLevel).IsRequired(false);
             // Null keeps the tier ladder. Not SpecialistModelAlias: that column is an internal snapshot.
             entity.Property(t => t.RequestedModelAlias).HasMaxLength(80).IsRequired(false);
+            // CARD-2012. Warm-pool reuse probes AgentId only among tasks that requested an alias.
+            entity.HasIndex(t => t.AgentId)
+                .HasFilter("\"RequestedModelAlias\" IS NOT NULL")
+                .HasDatabaseName("IX_AgentTasks_AgentId");
             // CARD-0272. Null on every pre-existing row: S2 fills these at create.
             entity.Property(t => t.Stage).IsRequired(false);
             entity.Property(t => t.FollowUpOfTaskId).IsRequired(false);
