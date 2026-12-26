@@ -696,6 +696,11 @@ build. A `--no-build` row also replays a producer that kept analyzers. The decis
 unchanged, so a plain `dotnet build`, including the Merge's solution compile, still runs
 analyzers.
 
+Switching between the two in one worktree stays warm. `Directory.Build.targets` replaces the SDK's
+`_TouchLastBuildWithSkipAnalyzers`, which stamped `obj/<project>.csproj.BuildWithSkipAnalyzers` even when nothing
+compiled, so an unchanged checkpoint build made the next plain build recompile every project. Now only a project
+that was compiled without analyzers is compiled again with them. Guard: `WarmBuildReuseTests`.
+
 **Evidence Git policy (CARD-1015).** Keep generated TRX, JSON receipts, logs,
 archives and checkpoint output ignored; the generic slice-commit requirement does
 not include them. Under root `.antiphon/` (case-insensitive), permitted formats are

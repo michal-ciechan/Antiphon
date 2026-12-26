@@ -74,9 +74,10 @@
     <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\src\Antiphon.PtyHost\Antiphon.PtyHost.csproj"
              Targets="Restore"
              Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true" />
+    <!-- As in Shared/OwnedPtyHost.targets: only the pty-host itself builds into this folder. -->
     <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\src\Antiphon.PtyHost\Antiphon.PtyHost.csproj"
              Targets="Build"
-             Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true;OutDir=$(_F5PtyHostNativeDir)" />
+             Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true;OutDir=$(_F5PtyHostNativeDir);_GlobalPropertiesToRemoveFromProjectReferences=%3BOutDir" />
     <Copy SourceFiles="$(_F5PtyHostNativeDir)Antiphon.PtyHost"
           DestinationFiles="$(TargetDir)Antiphon.PtyHost" SkipUnchangedFiles="true" />
   </Target>

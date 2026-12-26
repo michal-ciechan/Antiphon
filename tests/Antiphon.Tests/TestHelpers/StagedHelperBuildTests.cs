@@ -171,7 +171,7 @@ public sealed class StagedHelperBuildTests
             .ToString();
     }
 
-    private static void Write(string root, string relative, string text)
+    internal static void Write(string root, string relative, string text)
     {
         var path = Path.Combine(root, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -185,7 +185,7 @@ public sealed class StagedHelperBuildTests
             "--property:UseAppHost=false", .. layout,
         ], cancellationToken);
 
-    private static async Task<(int Exit, string Text)> RunAsync(string root, string file, string[] args, CancellationToken cancellationToken)
+    internal static async Task<(int Exit, string Text)> RunAsync(string root, string file, string[] args, CancellationToken cancellationToken)
     {
         var start = new ProcessStartInfo(file)
         {
@@ -214,7 +214,7 @@ public sealed class StagedHelperBuildTests
         return (process.ExitCode, await stdout + await stderr);
     }
 
-    private static string FindRepoRoot()
+    internal static string FindRepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {

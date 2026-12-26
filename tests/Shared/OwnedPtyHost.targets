@@ -12,9 +12,12 @@
     <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\src\Antiphon.PtyHost\Antiphon.PtyHost.csproj"
              Targets="Restore"
              Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true" />
+    <!-- OutDir is for the pty-host only. Its project references are built already; with OutDir passed on they
+         compiled again into this folder over the same obj/, so each build invalidated the other and every
+         unchanged build recompiled three projects twice. Guard: Antiphon.Tests WarmBuildReuseTests. -->
     <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\src\Antiphon.PtyHost\Antiphon.PtyHost.csproj"
              Targets="Build"
-             Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true;OutDir=$(_PtyHostNativeDir)" />
+             Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true;OutDir=$(_PtyHostNativeDir);_GlobalPropertiesToRemoveFromProjectReferences=%3BOutDir" />
     <Copy SourceFiles="$(_PtyHostNativeDir)Antiphon.PtyHost"
           DestinationFiles="$(TargetDir)Antiphon.PtyHost" SkipUnchangedFiles="true" />
   </Target>

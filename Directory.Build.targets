@@ -57,6 +57,21 @@
           Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'TreeSitter.DotNet' and $([System.Text.RegularExpressions.Regex]::IsMatch('%(RuntimeTargetsCopyLocalItems.Filename)', '^(lib)?tree-sitter-(?!(c|cpp|python)$)'))" />
     </ItemGroup>
   </Target>
+  <!-- The SDK stamps obj/<project>.BuildWithSkipAnalyzers after every build with RunAnalyzers=false (the checkpoint
+       tool's inner-loop default), also when CoreCompile was up to date. The stamp is an input of the next build that
+       runs analyzers, so an unchanged checkpoint build made the next plain dotnet build recompile every project
+       (Antiphon.Tests: 76 of them). This replaces the SDK target of the same name (Microsoft.Managed.Core.targets):
+       stamp only when this build compiled, so an assembly compiled without analyzers is still recompiled with them.
+       Guard: Antiphon.Tests WarmBuildReuseTests. -->
+  <Target Name="AntiphonReadAssemblyTimeBeforeCompile" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_AntiphonAssemblyTimeBeforeCompile>@(IntermediateAssembly->'%(ModifiedTime)')</_AntiphonAssemblyTimeBeforeCompile>
+    </PropertyGroup>
+  </Target>
+  <Target Name="_TouchLastBuildWithSkipAnalyzers" AfterTargets="CoreCompile" Condition="'$(_SkipAnalyzers)' == 'true'">
+    <Touch Condition="'$(_AntiphonAssemblyTimeBeforeCompile)' != '@(IntermediateAssembly->'%(ModifiedTime)')'"
+           AlwaysCreate="true" Files="$(_LastBuildWithSkipAnalyzers)" />
+  </Target>
   <Import Project="$(MSBuildThisFileDirectory)tests/Shared/CheckpointRepeat.targets"
           Condition="Exists('$(MSBuildThisFileDirectory)tests/Shared/CheckpointRepeat.targets')" />
 

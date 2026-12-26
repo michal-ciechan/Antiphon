@@ -220,7 +220,7 @@ internal sealed class PrecheckAudit : IDisposable
 
     private static readonly HashSet<string> AllowedProperties = new(
     [
-        "_AntiphonCleanFileChars", "_AntiphonRepeatAdditional", "_AntiphonRepeatFile", "_CustodyChildOutputDir",
+        "_AntiphonAssemblyTimeBeforeCompile", "_AntiphonCleanFileChars", "_AntiphonRepeatAdditional", "_AntiphonRepeatFile", "_CustodyChildOutputDir",
         "_F5PtyHostNativeDir", "_FakeClaudeOutputDir", "_FakeGrokOutputDir", "_GitHeadSha", "_GitHeadShaTrimmed",
         "_GitRevParseExitCode", "_LandFakeGrokDir", "_PtyHostNativeDir", "_StagedHelperDest", "_StagedHelperDir", "_StagedHelperFolder",
         "_StagedHelperFramework", "_StagedHelperGlob", "_StagedHelperShared", "AntiphonCleanFileMaxBytes", "AntiphonMessagingVersion",

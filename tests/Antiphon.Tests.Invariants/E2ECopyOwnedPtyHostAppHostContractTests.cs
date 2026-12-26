@@ -38,6 +38,9 @@ public sealed class E2ECopyOwnedPtyHostAppHostContractTests
             "CARD-1177: CopyOwnedPtyHostAppHost must restore Antiphon.PtyHost with UseAppHost=true");
         buildAt.ShouldBeGreaterThan(restoreAt,
             "the UseAppHost=true restore must precede the inner build");
+        // The same call as tests/Shared/OwnedPtyHost.targets, whose behaviour WarmBuildReuseTests proves with real builds.
+        Properties(calls[buildAt]).ShouldContain("_GlobalPropertiesToRemoveFromProjectReferences=%3BOutDir", Case.Sensitive,
+            "OutDir passed on to the project references compiles them twice in every unchanged build");
     }
 
     private static string Properties(XElement element) => (string?)element.Attribute("Properties") ?? "";

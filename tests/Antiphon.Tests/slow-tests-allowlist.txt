@@ -369,6 +369,9 @@ Antiphon.Tests.Application.CardFileGitFailureAcceptanceTests
 # CARD-1841: real dotnet builds of a Lib/Helper/Consumer fixture through the shipped CopyStagedHelpers target, shared and native output.
 Antiphon.Tests.TestHelpers.StagedHelperBuildTests
 
+# Real dotnet builds of small fixtures through the shipped analyzer-stamp and native pty-host targets; two methods measured 1.8 s and 2.1 s on an idle Mac, two to three builds each.
+Antiphon.Tests.TestHelpers.WarmBuildReuseTests
+
 # CARD-1887: production-scale PostgreSQL seed/pins EXPLAIN and differential membership.
 Antiphon.Tests.Application.SessionStatePinQueryTests
 # CARD-1886: isolated PostgreSQL destination/drain differential and 12,000-row prepared EXPLAIN matrix; methods measured 25.2s and 33.7s on loaded Linux.

@@ -348,6 +348,11 @@
       "reasonPrefix": "older inbox conhost strips the markers; the test above pins that"
     },
     {
+      "platform": "windows",
+      "test": "Antiphon.Tests.TestHelpers.WarmBuildReuseTests.Native_pty_host_build_does_not_recompile_its_references",
+      "reasonPrefix": "CopyOwnedPtyHostAppHost does not run on Windows"
+    },
+    {
       "platform": "linux",
       "test": "Antiphon.Tests.Scripts.Nightly.NightlyTestsRunTests.C487_G044",
       "reasonPrefix": "C487 G044 launches through the owned launcher, which requires Windows native custody."
