@@ -9761,14 +9761,16 @@
     },
     {
       "path": "server/Application/Services/SessionStateStore.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
+        "SessionRuntimeActionDeferralTests",
         "SessionStateProjectionTests",
         "WorkingTranscriptRecoveryTests"
       ],
       "owedClasses": [
+        "SessionRuntimeActionDeferralTests",
         "SessionStateProjectionTests",
         "WorkingTranscriptRecoveryTests"
       ]
@@ -11368,9 +11370,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 301,
+      "classes": 302,
       "reason": "cap",
-      "owed": 276,
+      "owed": 277,
       "first": [
         "TaskPlatformDispatchTests",
         "AgentReviewCheckpointServiceUnitTests",
@@ -11434,6 +11436,7 @@
         "BootReplyWatchdogTests",
         "BootWedgeRelaunchParityTests",
         "C2693DeafSessionTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CallerWakePolicyTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
@@ -11745,9 +11748,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 367,
+      "classes": 368,
       "reason": "cap",
-      "owed": 342,
+      "owed": 343,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "SessionRuntimeActionRoutingTests",
@@ -11838,6 +11841,7 @@
         "C2683StandingRecoveryTests",
         "C2693DeafSessionTests",
         "C2696BuildOutputPruneTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CallerWakePolicyTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityLockOrderTests",
@@ -12932,9 +12936,9 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 165,
+      "classes": 164,
       "reason": "cap",
-      "owed": 140,
+      "owed": 139,
       "first": [
         "TrackerSyncNotifierTests",
         "AgentTaskCardBindingTests",
@@ -13061,7 +13065,6 @@
         "ProjectReadinessTests",
         "ProjectServiceTests",
         "PublishedCardCompletionTests",
-        "RestrictCapabilityScopeDeleteMigrationTests",
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceRecoveryEndpointTests",
         "ReviewEvidenceResettlementTests",
@@ -13488,9 +13491,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 233,
+      "classes": 232,
       "reason": "cap",
-      "owed": 208,
+      "owed": 207,
       "first": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
@@ -13671,7 +13674,6 @@
         "ProjectReadinessTests",
         "ProjectServiceTests",
         "PublishedCardCompletionTests",
-        "RestrictCapabilityScopeDeleteMigrationTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceRecoveryEndpointTests",
@@ -14209,9 +14211,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 180,
+      "classes": 181,
       "reason": "cap",
-      "owed": 155,
+      "owed": 156,
       "first": [
         "DelegateCheckProbeTests",
         "GhostSeatReleaseTests",
@@ -14249,6 +14251,7 @@
         "C0824RefOnlyLandingTests",
         "C1081BlockedCeilingTests",
         "C2693DeafSessionTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CallerWakeTests",
         "CapacityObsoleteQueueTests",
         "CapacityRecoveryAcceptanceTests",
@@ -14993,6 +14996,7 @@
         "C2742RefundedTypingTests",
         "C2742SwallowedEnterTests",
         "C2742UnconfirmedTypingAlarmTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CapacityLockOrderTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
@@ -15537,7 +15541,6 @@
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
-        "RestrictCapabilityScopeDeleteMigrationTests",
         "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
@@ -16060,6 +16063,7 @@
         "C2742RefundedTypingTests",
         "C2742SwallowedEnterTests",
         "C2742UnconfirmedTypingAlarmTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CapacityLockOrderTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
@@ -16602,7 +16606,6 @@
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
-        "RestrictCapabilityScopeDeleteMigrationTests",
         "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
@@ -16851,18 +16854,18 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 450,
+      "classes": 451,
       "reason": "cap",
-      "owed": 425,
+      "owed": 426,
       "first": [
         "AgentTaskReviewEvidenceTests",
+        "C394DuplicateQueueRowRetentionTests",
         "ProjectSetupServiceTests",
         "ReviewEvidenceRebindingTests",
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionTests",
         "StandingResumeReceiptReadinessTests",
-        "AdvisoryChangePolicyTests",
-        "AgentTuiProfileServiceTests"
+        "AdvisoryChangePolicyTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -16962,6 +16965,7 @@
         "C2639DesktopDiskFloorTests",
         "C2682PendingSlotReleaseTests",
         "C2683StandingRecoveryTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CapacityRecoveryTaskTests",
@@ -17517,6 +17521,7 @@
         "C2742RefundedTypingTests",
         "C2742SwallowedEnterTests",
         "C2742UnconfirmedTypingAlarmTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CapacityLockOrderTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
@@ -18059,7 +18064,6 @@
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
-        "RestrictCapabilityScopeDeleteMigrationTests",
         "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
@@ -18536,6 +18540,7 @@
         "C2742RefundedTypingTests",
         "C2742SwallowedEnterTests",
         "C2742UnconfirmedTypingAlarmTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CapacityLockOrderTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
@@ -19079,7 +19084,6 @@
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
-        "RestrictCapabilityScopeDeleteMigrationTests",
         "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
@@ -19510,6 +19514,7 @@
         "C2742RefundedTypingTests",
         "C2742SwallowedEnterTests",
         "C2742UnconfirmedTypingAlarmTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CapacityLockOrderTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
@@ -20052,7 +20057,6 @@
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
-        "RestrictCapabilityScopeDeleteMigrationTests",
         "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
@@ -20812,6 +20816,7 @@
         "C2742RefundedTypingTests",
         "C2742SwallowedEnterTests",
         "C2742UnconfirmedTypingAlarmTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CapacityLockOrderTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
@@ -21354,7 +21359,6 @@
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
-        "RestrictCapabilityScopeDeleteMigrationTests",
         "RetentionEvidenceOwnerQueryTests",
         "ReviewActivationEvalTests",
         "ReviewAgentAnswersSchemaTests",
@@ -24620,9 +24624,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 859,
+      "classes": 860,
       "reason": "cap",
-      "owed": 834,
+      "owed": 835,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -24781,6 +24785,7 @@
         "C2626ReleaseAcksExitedHostTests",
         "C2682PendingSlotReleaseTests",
         "C2683StandingRecoveryTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -27334,9 +27339,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 849,
+      "classes": 850,
       "reason": "cap",
-      "owed": 824,
+      "owed": 825,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
@@ -27493,6 +27498,7 @@
         "C2683StandingRecoveryTests",
         "C2693DeafSessionTests",
         "C2719CallerNoteCollectTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CapacityLockOrderTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
@@ -31759,6 +31765,7 @@
     {
       "path": "server/Application/Core/SessionStateSnapshot.cs",
       "classes": [
+        "C394DuplicateQueueRowRetentionTests",
         "DelegationCapabilityTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "LandReceiptScanCacheTests",
@@ -33924,6 +33931,7 @@
     {
       "path": "server/Application/Interfaces/IDataRetentionStore.cs",
       "classes": [
+        "C394DuplicateQueueRowRetentionTests",
         "DataRetentionPolicyTests"
       ]
     },
@@ -40258,6 +40266,7 @@
         "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileServiceTests",
         "BlockedReplyReportRetentionTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CallerWakeTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundRetentionTests",
@@ -41397,6 +41406,7 @@
       "classes": [
         "AgentTaskLandReceiptTests",
         "BlockedReplyReportRetentionTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CallerWakeTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundRetentionTests",
@@ -44421,6 +44431,7 @@
         "AgentTaskReplyOverlayTests",
         "AgentTaskStandingAgentDispatchTests",
         "C1964RecoveryPumpStallTests",
+        "C394DuplicateQueueRowRetentionTests",
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundRetentionTests",
@@ -44430,7 +44441,6 @@
         "GrokDelegateEndToEndTests",
         "MatrixChildReceiptTests",
         "SessionRunnerEventPumpTests",
-        "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionStateWarmupTests",
         "StaleWorkingTranscriptWatchdogTests",
@@ -45541,6 +45551,7 @@
         "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileServiceTests",
         "BlockedReplyReportRetentionTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CallerWakeTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundRetentionTests",
@@ -46121,6 +46132,7 @@
       "classes": [
         "AgentTaskLandReceiptTests",
         "BlockedReplyReportRetentionTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CallerWakeTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundRetentionTests",
@@ -46664,6 +46676,7 @@
         "AgentTaskCatchUpSettlementTests",
         "AgentTaskMidTurnRefineTests",
         "AgentTaskReplyOverlayTests",
+        "C394DuplicateQueueRowRetentionTests",
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundRetentionTests",
@@ -48208,7 +48221,6 @@
         "Phase9DelegationCapabilityStoreTests",
         "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
-        "RestrictCapabilityScopeDeleteMigrationTests",
         "ReviewEvidenceRecoveryEndpointTests"
       ]
     },
@@ -48216,8 +48228,7 @@
       "path": "server/Domain/Entities/DelegationCapabilityEvent.cs",
       "classes": [
         "DelegationCapabilityServiceUnitTests",
-        "Phase9DelegationCapabilityStoreTests",
-        "RestrictCapabilityScopeDeleteMigrationTests"
+        "Phase9DelegationCapabilityStoreTests"
       ]
     },
     {
@@ -48923,6 +48934,7 @@
       "path": "server/Domain/Entities/SessionRuntimeAction.cs",
       "classes": [
         "AgentTaskCatchUpSettlementTests",
+        "C394DuplicateQueueRowRetentionTests",
         "Phase9SessionRuntimeActionStoreTests",
         "RuntimeActionClaimQueryTests",
         "SessionRuntimeActionDeferralTests",
@@ -49213,6 +49225,12 @@
         "SessionTranscriptSummaryAppendTests",
         "TaskInputAttentionCostTests",
         "WorkingTranscriptRecoveryTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/TranscriptQueueDuplicateCheck.cs",
+      "classes": [
+        "C394DuplicateQueueRowRetentionTests"
       ]
     },
     {
@@ -50632,6 +50650,7 @@
         "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileServiceTests",
         "BlockedReplyReportRetentionTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CallerWakeTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundRetentionTests",
@@ -51199,6 +51218,7 @@
       "classes": [
         "AgentTaskLandReceiptTests",
         "BlockedReplyReportRetentionTests",
+        "C394DuplicateQueueRowRetentionTests",
         "CallerWakeTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundRetentionTests",
@@ -61621,7 +61641,6 @@
         "LegacyMigrationChainTests",
         "MigrationTargetModelTests",
         "MigrationWindowGuardTests",
-        "RestrictCapabilityScopeDeleteMigrationTests",
         "WholeMigrationHistoryTests"
       ]
     },
