@@ -346,6 +346,20 @@ public sealed class VolumeRetirementWrapperTests
         await AssertDeploy("schema", """{"volumes":[],"journals":[{"schema":1,"state":"Ready","owner":null,"effects":0,"intents":0,"closed":false}]}""", 2, "TempRetirementJournalUnknown");
         await AssertDeploy("owner", """{"volumes":[],"journals":[{"schema":2,"state":"Ready","owner":"helper-1","effects":0,"intents":0,"closed":false}]}""", 2, "TempRetirementOwnerActive");
         await AssertDeploy("unknown", Census("Weird", 0, 0, false), 2, "TempRetirementJournalUnknown");
+        using (var named = new C1008WrapperFixture())
+        {
+            named.State["allowClear"] = true;
+            named.State["tempRetirementCensus"] = JsonNode.Parse(
+                """{"error":"TempRetirementUnresolved","operationId":"c100800000000000000000000000000000001","outcome":"Ready","age":"42","command":"scripts/antiphon retire-runner-volumes --close --operation-id c100800000000000000000000000000000001 --expected-journal-digest abcdef --reason-file <reason-file>"}""");
+            var run = await named.Run("deploy-temp");
+            run.Exit.ShouldBe(2, run.Output);
+            run.Output.ShouldContain("TempRetirementUnresolved operation=c100800000000000000000000000000000001");
+            run.Output.ShouldContain("outcome=Ready");
+            run.Output.ShouldContain("age=42");
+            run.Output.ShouldContain("--close");
+            run.Output.ShouldContain("--operation-id c100800000000000000000000000000000001");
+            run.Trace.Any(row => row["method"]?.GetValue<string>() == "POST").ShouldBeFalse();
+        }
         using (var broken = new C1008WrapperFixture())
         {
             broken.State["tempRetirementCensusError"] = true;
@@ -405,19 +419,33 @@ public sealed class VolumeRetirementWrapperTests
             fi
             c1609_clear_reason=
             c1609_temp_retirement_clearable
-            printf 'exit=%s reason=%s\n' "$?" "${c1609_clear_reason:-ok}"
+            printf 'exit=%s reason=%s operation=%s outcome=%s age=%s command=%s\n' "$?" "${c1609_clear_reason:-ok}" "${c1609_clear_operation:-}" "${c1609_clear_outcome:-}" "${c1609_clear_age:-}" "${c1609_clear_command:-}"
             """;
-        async Task Shell(string present, string state, int effects, int intents, string closed, string expect)
+        async Task<string> Shell(string present, string state, int effects, int intents, string closed, string expect)
         {
             var output = await Bash(probe,
                 ("PRESENT", present), ("STATE", state), ("EFFECTS", effects.ToString()), ("INTENTS", intents.ToString()),
                 ("RETIREMENT", Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c1008-retirement.sh")), ("CLOSED", closed));
             output.ShouldContain(expect, customMessage: output);
+            return output;
         }
         await Shell("1", "", 0, 0, "0", "exit=1 reason=TempVolumesRetained");
         await Shell("0", "Refused", 0, 0, "0", "exit=0 reason=ok");
-        await Shell("0", "Ready", 1, 0, "0", "exit=1 reason=TempRetirementUnresolved");
-        await Shell("0", "Applying", 1, 1, "0", "exit=1 reason=TempRetirementUnresolved");
+        var ready = await Shell("0", "Ready", 1, 0, "0", "exit=1 reason=TempRetirementUnresolved");
+        ready.ShouldContain("operation=c100800000000000000000000000000000001");
+        ready.ShouldContain("outcome=Ready");
+        ready.ShouldContain("--close");
+        ready.ShouldContain("--operation-id c100800000000000000000000000000000001");
+        ready.ShouldContain("--expected-journal-digest");
+        ready.ShouldContain("--reason-file <reason-file>");
+        var age = ready.Split(' ', StringSplitOptions.RemoveEmptyEntries).Single(part => part.StartsWith("age=", StringComparison.Ordinal))[4..];
+        int.TryParse(age, out var seconds).ShouldBeTrue(ready);
+        seconds.ShouldBeGreaterThan(0);
+        var applying = await Shell("0", "Applying", 1, 1, "0", "exit=1 reason=TempRetirementUnresolved");
+        applying.ShouldContain("operation=c100800000000000000000000000000000001");
+        applying.ShouldContain("outcome=Applying");
+        applying.ShouldContain("--resume-recycle c100800000000000000000000000000000001");
+        applying.ShouldNotContain("--close");
         await Shell("0", "Applying", 1, 1, "1", "exit=0 reason=ok");
         await Shell("0", "Completed", 4, 4, "0", "exit=0 reason=ok");
         await Shell("1", "Completed", 4, 4, "0", "exit=1 reason=TempVolumesRetained");
