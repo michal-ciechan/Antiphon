@@ -18,6 +18,114 @@ public sealed class VolumeRetirementContentTests
     private const string NestedScratchPath = "claude-1654/-work-worktrees-ws-01/finished-task/scratchpad/cp11-wt";
 
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Tmp_orphan_with_uncommitted_content_refuses_retirement()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (repo, scratch) = await SeedNestedScratch(host, "dirty");
+        Directory.Move(Path.Combine(repo, ".git", "worktrees", "cp11-wt"), Path.Combine(host.Root, "removed-admin"));
+        File.Exists(Path.Combine(scratch, ".git")).ShouldBeTrue();
+        var run = await VolumeRetirementFixture.Preview(host);
+        run.Exit.ShouldBe(2, run.Output);
+        run.Output.ShouldContain("RecycleGitAuditUnknown");
+        run.Output.ShouldContain("repo=/tmp/" + NestedScratchPath);
+        run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+        host.Removed.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments("published")]
+    [Arguments("unpublished")]
+    [Arguments("bare")]
+    [Arguments("absent-work")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Tmp_repository_needs_its_own_publication_proof(string shape)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (bare, outer) = await VolumeRetirementFixture.SeedPublishedOuter(host);
+        var tmp = Path.Combine(VolumeRetirementFixture.TmpMount(host), "standalone");
+        const string relative = "./tmp/standalone";
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, relative, bare);
+        Directory.Move(outer, tmp);
+        if (shape == "bare")
+        {
+            var copy = Path.Combine(host.Root, "checkout");
+            Directory.Move(tmp, copy);
+            await fixture.Git(host.Root, "clone", "-q", "--bare", copy, tmp);
+        }
+        if (shape == "absent-work") host.Docker["volumes"]!.AsObject().Remove("antiphon-runner-temp_work");
+        await fixture.Git(tmp, "remote", "set-url", "origin", VolumeRetirementFixture.OriginUrl);
+        if (shape == "unpublished") await fixture.Git(tmp, "commit", "--allow-empty", "-qm", "private");
+        var head = await fixture.Git(tmp, "rev-parse", "HEAD");
+        var proof = await fixture.WriteProof();
+        proof.Exit.ShouldBe(0, proof.Output);
+        var run = await fixture.Preview(proof);
+        if (shape == "unpublished")
+        {
+            run.Exit.ShouldBe(2, run.Output);
+            run.Output.ShouldContain("RecycleUnpublishedWork");
+            run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+        }
+        else
+        {
+            run.Exit.ShouldBe(0, run.Output);
+            run.Output.ShouldContain($"C1609_PROVED_OBJECT repo={relative} object={head} type=commit");
+            run.Output.ShouldContain(VolumeRetirementFixture.ReadyMarker);
+        }
+        run.Output.ShouldContain($"C1008_PRIVATE_ORIGIN repo={relative} origin={VolumeRetirementFixture.OriginUrl} ");
+        host.Removed.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments("exact")]
+    [Arguments("dirty")]
+    [Arguments("foreign")]
+    [Arguments("elsewhere")]
+    [Arguments("symlink")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Tmp_fixture_waiver_requires_location_and_local_proof(string shape)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var root = VolumeRetirementFixture.TmpMount(host);
+        var prefix = shape == "elsewhere" ? "other/c1545-projects-" : "c1545-projects-";
+        var relative = prefix + Guid.NewGuid().ToString("N") + "/repository with spaces";
+        var repo = Path.Combine(root, relative);
+        var seed = await SeedFixtureRepo(repo, shape == "foreign" ? "Someone" : "Fixture", "fixture@example.invalid", 1);
+        seed.Exit.ShouldBe(0, seed.Output);
+        if (shape == "dirty") await File.WriteAllTextAsync(Path.Combine(repo, "untracked"), "retain");
+        if (shape == "symlink")
+        {
+            var target = Path.Combine(host.Root, "outside");
+            Directory.Move(Path.Combine(repo, ".git"), target);
+            Directory.CreateSymbolicLink(Path.Combine(repo, ".git"), target);
+        }
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, "unused", "");
+        var run = await fixture.Audit(new(0, "", "", ""), beforeInventoryClock:
+            $"runner_tmp={VolumeRetirementFixture.Quote(root)}\nC1008_TMP_MOUNT=\"$runner_tmp\"");
+        if (shape == "exact")
+        {
+            run.Exit.ShouldBe(0, run.Output);
+            run.Output.ShouldContain("disposable-fixture classifier=v1 path=/tmp/" + relative + " commit=");
+        }
+        else
+        {
+            run.Exit.ShouldNotBe(0, run.Output);
+            run.Output.ShouldContain(shape switch
+            {
+                "dirty" => "RecycleWorktreeDirty",
+                "foreign" => "reason=author",
+                "elsewhere" => "reason=no-remote-unclassified",
+                "symlink" => "check=dot-git",
+                _ => throw new ArgumentOutOfRangeException(nameof(shape))
+            }, customMessage: run.Output);
+            run.Output.ShouldNotContain("disposable-fixture classifier=v1");
+        }
+    }
+
+    [Test]
     [Arguments("audit-helper-missing", "missing-executable:audit-helper-missing")]
     [Arguments("SENTINEL_PASSWORD", "redacted")]
     [ParallelLimiter<ProcessSpawnLimit>]
@@ -1531,8 +1639,7 @@ public sealed class VolumeRetirementContentTests
     // "snapshot" commit on refs/heads/main, objects borrowed through alternates, no
     // logs, hooks or other refs. Only that exact shape in the tmp volume is
     // disposable tool scratch; every variant keeps the evidence-name refusal.
-    // The dirty/reflog tmp scratch repo and the no-index seed-shaped work clone are
-    // listed but do not block (the retire-temp r3 preview's remaining classes).
+    // Dirty scratch must block independently of the two disposable snapshots.
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Claude_bash_edit_diff_snapshots_are_disposable_tool_scratch()
@@ -1560,6 +1667,15 @@ public sealed class VolumeRetirementContentTests
             rm -f -- {{VolumeRetirementFixture.Quote(Path.Combine(seeded, ".git", "index"))}} {{VolumeRetirementFixture.Quote(Path.Combine(seeded, ".gitignore"))}} {{VolumeRetirementFixture.Quote(Path.Combine(seeded, "readme.txt"))}}
             """);
         planted.Exit.ShouldBe(0, "c1609-r3: plant snapshots; " + planted.Output);
+        var dirty = await VolumeRetirementFixture.Preview(fixture);
+        var dirtyText = dirty.Output + await VolumeRetirementFixture.AuditText(fixture);
+        dirty.Exit.ShouldBe(2, dirtyText);
+        dirtyText.ShouldContain("RecycleWorktreeDirty");
+        dirtyText.ShouldContain("\"kind\":\"dirty\"");
+        dirtyText.ShouldContain("\"kind\":\"reflog\"");
+        dirtyText.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+        fixture.Removed.ShouldBeEmpty();
+        Directory.Move(scratch, Path.Combine(fixture.Root, "retained"));
         var ok = await VolumeRetirementFixture.Preview(fixture);
         var okText = ok.Output + await VolumeRetirementFixture.AuditText(fixture);
         ok.Exit.ShouldBe(0, "c1609-r3: exact snapshots are tool scratch; " + VolumeRetirementFixture.Truncate(okText));
