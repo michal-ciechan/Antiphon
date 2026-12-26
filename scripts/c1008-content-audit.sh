@@ -459,7 +459,7 @@ c1609_tool_snapshot() {
 }
 
 c1609_scan_evidence() {
-    local base="$1" role="$2" path rel parent
+    local base="$1" role="$2" path rel parent dir
     [ -d "$base" ] || return 0
     while IFS= read -r -d '' path; do
         case "$path" in
@@ -471,7 +471,15 @@ c1609_scan_evidence() {
             # reflogs. Unclassified HEAD files remain blocking evidence.
             parent="${path%/*}"
             while [[ "$parent/" == "$base/"* ]]; do
-                if [ -n "${tmp_bare[$parent]+x}" ]; then continue 2; fi
+                if [ -n "${tmp_bare[$parent]+x}" ]; then
+                    # A HEAD beside its own objects directory is another store.
+                    dir="${path%/*}"
+                    if [ "${path##*/}" = HEAD ] && [ -z "${tmp_bare[$dir]+x}" ] &&
+                        [ ! -L "$dir/objects" ] && [ -d "$dir/objects" ]; then
+                        refuse_unknown git-dir-shape 0 "$dir"
+                    fi
+                    continue 2
+                fi
                 parent="${parent%/*}"
             done
         fi
