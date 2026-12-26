@@ -1266,6 +1266,8 @@ in the owning runner's stack environment and recreate that runner to allow it. T
 resets: there is no schedule for them, and a cold reset names exactly one slot
 ([rule](session-runtime-invariants.md)). The former keys `ColdResetSchedule`, `ColdResetDayOfWeek` and
 `ColdResetHourUtc` are ignored.
+After the upgrade, repeat a named cold reset that was still outstanding: a request that the old runner had folded into
+a whole-pool request is dropped with it.
 
 A rollback to an older runner image brings its weekly cold reset of every slot back: `ColdResetSchedule` defaults to
 `Weekly` there, and `ScheduledExecute=true` lets the marks delete. Set `ScheduledExecute=false` before the rollback and
