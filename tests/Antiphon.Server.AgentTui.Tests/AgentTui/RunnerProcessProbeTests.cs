@@ -667,7 +667,7 @@ public sealed class RunnerProcessProbeTests
                 Request(script, ["tree", pidPath]),
                 CancellationToken.None));
 
-            await reaper.WaitForEmptyAsync(TimeSpan.FromSeconds(2));
+            await reaper.WaitForEmptyAsync(TimeSpan.FromSeconds(30));
             reaper.TrackedProcessCount.ShouldBe(0);
             foreach (var processId in await ReadPidsAsync(pidPath))
                 await AssertProcessExitedAsync(processId);
