@@ -793,6 +793,9 @@ public class SessionMessageQueuePtyIntegrationTests
                     .SingleAsync(m => m.AgentSessionId == sessionId);
                 message.Status.ShouldBe(QueuedMessageStatus.Pending,
                     "an unconfirmed delivery must go back in the queue, never be reported Sent");
+                message.DeliveryVerdict.ShouldBe(DeliveryVerdict.NoTranscriptRecord);
+                (await db.AgentIncidents.SingleAsync(i => i.SessionId == sessionId)).Kind
+                    .ShouldBe(AgentIncidentKind.DeliveryVerificationFailed);
                 message.SentAt.ShouldBeNull();
                 message.DeliveryAttempts.ShouldBe(1, "the attempt survives the revert — it is the retry brake");
                 message.LastDeliveryBaselineSequence.ShouldNotBeNull(
@@ -920,6 +923,7 @@ public class SessionMessageQueuePtyIntegrationTests
         await client.DisposeAsync();
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
         {
+            await db.AgentIncidents.Where(i => i.SessionId == sessionId).ExecuteDeleteAsync();
             await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).ExecuteDeleteAsync();
             await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).ExecuteDeleteAsync();
             await db.AgentSessions.Where(s => s.Id == sessionId).ExecuteDeleteAsync();

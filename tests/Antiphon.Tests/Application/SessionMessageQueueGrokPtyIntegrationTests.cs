@@ -682,6 +682,7 @@ public class SessionMessageQueueGrokPtyIntegrationTests
         var sessionId = Guid.NewGuid();
         var cwd = Path.Combine(Path.GetTempPath(), $"antiphon-fake-grok-cwd-{sessionId:N}");
         var grokHome = Path.Combine(Path.GetTempPath(), $"antiphon-fake-grok-home-{sessionId:N}");
+        var inputLog = Path.Combine(cwd, "fakegrok-input.log");
         Directory.CreateDirectory(cwd);
         using var pump = new CancellationTokenSource();
         Task? pumping = null;
@@ -695,6 +696,7 @@ public class SessionMessageQueueGrokPtyIntegrationTests
             {
                 ["GROK_HOME"] = grokHome,
                 ["ANTIPHON_FAKE_SWALLOW_ENTER"] = "3",
+                ["ANTIPHON_FAKE_INPUT_LOG"] = inputLog,
             },
             Cwd: cwd,
             Cols: 120,
@@ -728,8 +730,10 @@ public class SessionMessageQueueGrokPtyIntegrationTests
 
             var afterFirst = await client.GetSnapshotAsync(sessionId, CancellationToken.None);
             var firstRaw = afterFirst.RawOutput ?? string.Empty;
-            firstRaw.ShouldContain("SWALLOWED-ENTER", customMessage: "the three confirm Enters must be swallowed");
+            CountOccurrences(firstRaw, "SWALLOWED-ENTER:").ShouldBe(3, "the three confirm Enters must be swallowed");
             CountOccurrences(firstRaw, body).ShouldBe(1, customMessage: "the body is typed once during the first attempt");
+            var firstInput = await LiveFixtureText.ReadWithRetryAsync(inputLog);
+            CountOccurrences(firstInput, body).ShouldBe(1);
 
             await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
             {
@@ -737,6 +741,12 @@ public class SessionMessageQueueGrokPtyIntegrationTests
                 message.Status.ShouldBe(QueuedMessageStatus.Pending,
                     "redraw-only output must not settle as Sent. Screen:\n" + firstRaw);
                 message.DeliveryVerdict.ShouldBe(DeliveryVerdict.NoSubmitOutput);
+                message.SentAt.ShouldBeNull();
+                message.DeliveryAttempts.ShouldBe(1);
+                (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId
+                    && t.Kind == Antiphon.SessionRunner.Contracts.TranscriptKinds.UserPrompt)).ShouldBeFalse();
+                (await db.AgentIncidents.SingleAsync(i => i.SessionId == sessionId)).Kind
+                    .ShouldBe(AgentIncidentKind.DeliveryVerificationFailed);
             }
 
             await queue.FlushStrandedQueuesAsync(CancellationToken.None);
@@ -745,6 +755,8 @@ public class SessionMessageQueueGrokPtyIntegrationTests
                 client, sessionId, s => s.Contains("SUBMITTED:" + body.Replace("\n", "")),
                 TimeSpan.FromSeconds(15));
             submitted.ShouldBeTrue("Enter-only recovery must submit the held composer");
+            (await LiveFixtureText.ReadWithRetryAsync(inputLog)).ShouldBe(firstInput + "\r",
+                "the stranded sweep must write only Enter");
 
             var afterRecovery = await client.GetSnapshotAsync(sessionId, CancellationToken.None);
             var recoveryRaw = afterRecovery.RawOutput ?? string.Empty;
@@ -757,6 +769,9 @@ public class SessionMessageQueueGrokPtyIntegrationTests
                 message.Status.ShouldBe(QueuedMessageStatus.Sent);
                 message.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
                 message.DeliveryAttempts.ShouldBe(1, "Enter-only finishes the original attempt");
+                var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == sessionId
+                    && t.Kind == Antiphon.SessionRunner.Contracts.TranscriptKinds.UserPrompt);
+                prompt.Text.ShouldBe(body);
             }
         }
         finally
@@ -767,6 +782,7 @@ public class SessionMessageQueueGrokPtyIntegrationTests
             await client.DisposeAsync();
             await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
             {
+                await db.AgentIncidents.Where(i => i.SessionId == sessionId).ExecuteDeleteAsync();
                 await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).ExecuteDeleteAsync();
                 await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).ExecuteDeleteAsync();
                 await db.AgentSessions.Where(s => s.Id == sessionId).ExecuteDeleteAsync();
