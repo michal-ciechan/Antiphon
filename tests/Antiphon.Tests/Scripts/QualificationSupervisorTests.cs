@@ -433,6 +433,22 @@ public sealed class QualificationSupervisorTests
         rows.ShouldAllPass(4);
     }
 
+    [Test]
+    public void Impact_launch_refuses_invalid_selection_before_the_build_slot()
+    {
+        using var runs = new Runs();
+        var world = runs.World;
+        var checkout = world.Directory("checkout");
+        world.Git.Reply("rev-parse", new NightlyGitResult(0, "0123456789abcdef0123456789abcdef01234567"));
+        var selection = Path.Combine(checkout, "empty.json");
+        Write(selection, new JsonObject());
+        var result = Launch(world, LaunchRecord(world, "invalid", checkout, "-RunId", Run, "-SelectionMode:Impact",
+            "-ImpactSelectionPath", selection, "-StateRoot", world.Directory("state")), Run);
+        result.Code.ShouldBe(2);
+        result.Text.ShouldContain("REFUSED");
+        result.Text.ShouldContain("impact-selection-invalid");
+    }
+
     // The launch with HEAD and core.longpaths in order runs nightly-run with the record's arguments under a build slot this
     // process holds (no build-slot.ps1 child; the slot itself is BuildSlotScriptTests'), on its console, and exits with its code.
     [Test]
