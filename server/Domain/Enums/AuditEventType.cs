@@ -24,4 +24,6 @@ public enum AuditEventType
     WorkflowClosed = 16,
     SessionDisconnected = 17,
     BootPromptDelivery = 18,
+    DeliveryFailurePending = 19,
+    DeliveryFailure = 20,
 }

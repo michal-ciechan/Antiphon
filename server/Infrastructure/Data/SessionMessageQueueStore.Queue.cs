@@ -354,6 +354,13 @@ public sealed partial class SessionMessageQueueStore
         db.AgentTasks.Where(t => t.AgentSessionId == sessionId && t.Status == AgentTaskStatus.Dispatched)
             .OrderByDescending(t => t.DispatchedAt).FirstOrDefaultAsync(ct);
 
+    public Task<bool> AgentExistsAsync(Guid agentId, CancellationToken ct) =>
+        db.Agents.AnyAsync(a => a.Id == agentId, ct);
+
+    public Task<List<AuditRecord>> ListPendingDeliveryFailuresAsync(CancellationToken ct) =>
+        db.AuditRecords.AsNoTracking().Where(a => a.EventType == AuditEventType.DeliveryFailurePending)
+            .OrderBy(a => a.CreatedAt).ToListAsync(ct);
+
     public Task<bool> HasIncidentKindAsync(Guid sessionId, AgentIncidentKind kind, CancellationToken ct) =>
         db.AgentIncidents.AnyAsync(i => i.SessionId == sessionId && i.Kind == kind, ct);
 

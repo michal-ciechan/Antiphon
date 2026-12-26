@@ -1007,9 +1007,13 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         // Incidents ARE the supervisor's alerts (1:1 by default): same severity, deduped per
         // agent+kind so the routing throttle can group repeats. raiseAlert=false is for incidents
         // that record normal operation (e.g. a context compaction) — timeline row, no alert.
-        if (!raiseAlert)
-            return;
+        if (raiseAlert)
+            await RaiseIncidentAlertAsync(agentId, sessionId, kind, severity, message, ct);
+    }
 
+    internal async Task RaiseIncidentAlertAsync(Guid? agentId, Guid? sessionId, AgentIncidentKind kind,
+        AlertSeverity severity, string message, CancellationToken ct)
+    {
         var subject = agentId is Guid id ? id.ToString("D") : sessionId?.ToString("D") ?? "unclaimed";
         await _alerts.RaiseAsync(
             new AlertRaise(
