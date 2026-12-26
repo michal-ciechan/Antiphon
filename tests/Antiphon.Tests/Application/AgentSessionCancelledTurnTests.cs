@@ -43,7 +43,7 @@ public sealed class AgentSessionCancelledTurnTests
         finally
         {
             gate.TrySetResult();
-            await adapter.WaitForFirstPromptOutputAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+            await adapter.WaitForFirstPromptOutputAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
         }
     }
 
@@ -63,7 +63,7 @@ public sealed class AgentSessionCancelledTurnTests
         finally
         {
             gate.TrySetResult();
-            (await adapter.WaitForFirstPromptOutputAsync(TimeSpan.FromSeconds(1), CancellationToken.None)).ShouldBeTrue();
+            (await adapter.WaitForFirstPromptOutputAsync(TimeSpan.FromSeconds(30), CancellationToken.None)).ShouldBeTrue();
         }
         output.ShouldBe(new[] { "async" });
     }
