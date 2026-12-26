@@ -1288,29 +1288,63 @@ public sealed class VolumeRetirementContentTests
         okText.ShouldContain(VolumeRetirementFixture.ReadyMarker);
         fixture.Removed.ShouldBeEmpty();
 
-        foreach (var kind in new[] { "gpgsig", "encoding", "custom" })
-        {
-            var replaced = await SeedTemplate(template, kind);
-            replaced.Exit.ShouldBe(0, "c1609-c13: " + kind + "; " + replaced.Output);
-            var refused = await VolumeRetirementFixture.Preview(fixture);
-            var text = refused.Output + await VolumeRetirementFixture.AuditText(fixture);
-            refused.Exit.ShouldBe(2, "c1609-c13: " + kind + " header refuses; " + VolumeRetirementFixture.Truncate(text));
-            text.ShouldContain("reason=seed-bytes");
-            text.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
-            text.ShouldNotContain("HEADER-SENTINEL-1609");
-            fixture.Removed.ShouldBeEmpty();
-        }
+        // Production retire-temp sets C1609_EXCHANGE, so inventory runs before the
+        // full audit. A fixture repository must be classified there, not by ls-remote.
+        var beforeExchange = InventoryFiles(fixture);
+        var exchanged = await fixture.Run("retire-temp-runner", "export C1609_EXCHANGE=1\n", dryRun: true);
+        var exchangeInventory = NewInventoryText(fixture, beforeExchange);
+        exchangeInventory.ShouldContain("disposable-fixture classifier=v1");
+        exchangeInventory.ShouldNotContain("check=ls-remote status=128");
+        exchanged.Output.ShouldNotContain("check=ls-remote status=128");
+        fixture.Removed.ShouldBeEmpty();
+
+        var otherPath = Path.Combine(outer, ".antiphon", "test-output", "card-2759", "repo");
+        var removedTemplate = await VolumeRetirementFixture.Bash(
+            "rm -rf -- " + VolumeRetirementFixture.Quote(template) + "\n");
+        removedTemplate.Exit.ShouldBe(0, "c1609-c13: remove template; " + removedTemplate.Output);
+        var two = await SeedFixtureRepo(otherPath, "Fixture", "fixture@example.invalid", 2);
+        two.Exit.ShouldBe(0, "c1609-c13: two fixture commits; " + two.Output);
+        var twoRun = await VolumeRetirementFixture.Preview(fixture);
+        var twoText = twoRun.Output + await VolumeRetirementFixture.AuditText(fixture);
+        twoRun.Exit.ShouldBe(0, "c1609-c13: any fixture-authored repo under test-output; " + VolumeRetirementFixture.Truncate(twoText));
+        twoText.ShouldContain("disposable-fixture classifier=v1");
+        twoText.ShouldContain("card-2759/repo");
+        twoText.ShouldContain(VolumeRetirementFixture.ReadyMarker);
+        fixture.Removed.ShouldBeEmpty();
+
+        var someone = await SeedFixtureRepo(otherPath, "Someone", "someone@example.invalid", 1);
+        someone.Exit.ShouldBe(0, "c1609-c13: other author; " + someone.Output);
+        var beforeAuthor = InventoryFiles(fixture);
+        var authorRun = await fixture.Run("retire-temp-runner", "export C1609_EXCHANGE=1\n", dryRun: true);
+        var authorText = authorRun.Output + NewInventoryText(fixture, beforeAuthor);
+        authorRun.Exit.ShouldBe(2, "c1609-c13: other author refuses; " + VolumeRetirementFixture.Truncate(authorText));
+        authorText.ShouldContain("reason=author");
+        authorText.ShouldContain("reason=inventory");
+        authorText.ShouldNotContain("check=ls-remote status=128");
+        authorText.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+        fixture.Removed.ShouldBeEmpty();
+
+        var published = await SeedFixtureRepo(otherPath, "Fixture", "fixture@example.invalid", 1,
+            "https://fixture.invalid/card-2759/not-a-fixture.git");
+        published.Exit.ShouldBe(0, "c1609-c13: remote; " + published.Output);
+        var remoteRun = await VolumeRetirementFixture.Preview(fixture);
+        var remoteText = remoteRun.Output + await VolumeRetirementFixture.AuditText(fixture);
+        remoteRun.Exit.ShouldBe(2, "c1609-c13: a remote under test-output refuses; " + VolumeRetirementFixture.Truncate(remoteText));
+        remoteText.ShouldContain("reason=remote");
+        remoteText.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+        fixture.Removed.ShouldBeEmpty();
 
         var wrongPath = Path.Combine(outer, "cases", "other", "main");
         var moved = await VolumeRetirementFixture.Bash(
-            "rm -rf -- " + VolumeRetirementFixture.Quote(template) + "\n");
-        moved.Exit.ShouldBe(0, "c1609-c13: remove template; " + moved.Output);
+            "rm -rf -- " + VolumeRetirementFixture.Quote(otherPath) + "\n");
+        moved.Exit.ShouldBe(0, "c1609-c13: remove test-output repo; " + moved.Output);
         var offPath = await SeedTemplate(wrongPath, "exact");
         offPath.Exit.ShouldBe(0, "c1609-c13: off-path seed; " + offPath.Output);
         var off = await VolumeRetirementFixture.Preview(fixture);
         var offText = off.Output + await VolumeRetirementFixture.AuditText(fixture);
         off.Exit.ShouldBe(2, "c1609-c13: path is not disposable; " + VolumeRetirementFixture.Truncate(offText));
         offText.ShouldContain("reason=no-remote-unclassified");
+        offText.ShouldNotContain("reason=author");
         offText.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
         fixture.Removed.ShouldBeEmpty();
     }
@@ -1513,6 +1547,49 @@ public sealed class VolumeRetirementContentTests
         again.Exit.ShouldBe(0, "c1609-c14: archive head publishes the original; " + VolumeRetirementFixture.Truncate(againText));
         againText.ShouldContain(VolumeRetirementFixture.ReadyMarker);
         fixture.Removed.ShouldBeEmpty();
+    }
+
+    private static HashSet<string> InventoryFiles(C1008HostFixture fixture)
+    {
+        var dir = Path.Combine(fixture.Root, "server", "retirement", VolumeRetirementFixture.Operation);
+        if (!Directory.Exists(dir)) return new HashSet<string>(StringComparer.Ordinal);
+        return Directory.GetFiles(dir, "inventory-*.out").ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static string NewInventoryText(C1008HostFixture fixture, HashSet<string> prior)
+    {
+        var dir = Path.Combine(fixture.Root, "server", "retirement", VolumeRetirementFixture.Operation);
+        if (!Directory.Exists(dir)) return "";
+        var text = "";
+        foreach (var path in Directory.GetFiles(dir, "inventory-*.out").Order(StringComparer.Ordinal))
+        {
+            if (!prior.Contains(path)) text += File.ReadAllText(path);
+        }
+        return text;
+    }
+
+    private static async Task<(int Exit, string Output)> SeedFixtureRepo(
+        string path, string authorName, string authorEmail, int commits, string remote = "")
+    {
+        var remoteLine = remote.Length == 0
+            ? ""
+            : "git -C " + VolumeRetirementFixture.Quote(path) + " remote add origin " + VolumeRetirementFixture.Quote(remote) + "\n";
+        return await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            rm -rf -- {{VolumeRetirementFixture.Quote(path)}}
+            git init -q -b main {{VolumeRetirementFixture.Quote(path)}}
+            git -C {{VolumeRetirementFixture.Quote(path)}} config user.name {{VolumeRetirementFixture.Quote(authorName)}}
+            git -C {{VolumeRetirementFixture.Quote(path)}} config user.email {{VolumeRetirementFixture.Quote(authorEmail)}}
+            git -C {{VolumeRetirementFixture.Quote(path)}} config commit.gpgsign false
+            i=1
+            while [ "$i" -le {{commits}} ]; do
+                printf 'note %s\n' "$i" > {{VolumeRetirementFixture.Quote(path)}}/note.txt
+                git -C {{VolumeRetirementFixture.Quote(path)}} add note.txt
+                git -C {{VolumeRetirementFixture.Quote(path)}} -c commit.gpgsign=false commit -qm "note $i"
+                i=$((i + 1))
+            done
+            {{remoteLine}}
+            """);
     }
 
     private static async Task<(int Exit, string Output)> SeedTemplate(string path, string kind)
