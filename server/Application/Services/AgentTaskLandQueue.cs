@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 
@@ -25,6 +26,8 @@ public sealed class AgentTaskLandQueue
     // Serializes complete database snapshots, not execution. A failed snapshot never opens
     // the reader or replaces the last complete ready set.
     internal SemaphoreSlim ReconciliationGate { get; } = new(1, 1);
+    // The periodic sweep gets a fresh service scope each tick. Only this process's queue survives it.
+    internal ConcurrentDictionary<Guid, (Guid Carrier, DateTimeOffset RetryAt)> CarrierChecks { get; } = new();
     public void Wake() => _wake.Writer.TryWrite(true);
     internal void RequireReconciliation()
     {

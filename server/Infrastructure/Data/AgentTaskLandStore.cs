@@ -152,15 +152,21 @@ public sealed class AgentTaskLandStore : IAgentTaskLandStore
                 && t.Workspace == WorkspaceMode.Worktree)
             .ToListAsync(ct);
 
+    private IQueryable<AgentTaskLanding> Carriers(AgentTaskLandRequest request) =>
+        from op in db.AgentTaskLandings.AsNoTracking()
+        join carrier in db.AgentTasks on op.TaskId equals carrier.Id
+        where carrier.Id != request.TaskId && carrier.Role == AgentTaskRole.Merge
+            && op.RepositoryPath == request.RepositoryPathSnapshot && op.RemoteName == "origin"
+            && op.DestinationFullRef == request.TargetFullRefSnapshot && op.ConfirmationMethod != null
+            && op.Publication == LandPublicationOutcome.Landed && op.RemoteConfirmedAt >= request.RequestedAt
+        orderby op.RemoteConfirmedAt descending, op.Id descending
+        select op;
+
+    public Task<Guid?> LatestCarrierIdAsync(AgentTaskLandRequest request, CancellationToken ct) =>
+        Carriers(request).Select(op => (Guid?)op.Id).FirstOrDefaultAsync(ct);
+
     public Task<AgentTaskLanding?> FindCarrierAsync(AgentTaskLandRequest request, string tip, CancellationToken ct) =>
-        (from op in db.AgentTaskLandings.AsNoTracking()
-         join carrier in db.AgentTasks on op.TaskId equals carrier.Id
-         where carrier.Id != request.TaskId && carrier.Role == AgentTaskRole.Merge
-             && op.RepositoryPath == request.RepositoryPathSnapshot && op.RemoteName == "origin"
-             && op.DestinationFullRef == request.TargetFullRefSnapshot && op.VerifiedSourceSha == tip
-             && op.Publication == LandPublicationOutcome.Landed && op.RemoteConfirmedAt >= request.RequestedAt
-         orderby op.RemoteConfirmedAt descending
-         select op).FirstOrDefaultAsync(ct);
+        Carriers(request).FirstOrDefaultAsync(op => op.VerifiedSourceSha == tip, ct);
 
     public Task<WorktreeCleanupAttempt> GetCleanupAttemptAsync(Guid id, CancellationToken ct) =>
         db.WorktreeCleanupAttempts.SingleAsync(a => a.Id == id, ct);
