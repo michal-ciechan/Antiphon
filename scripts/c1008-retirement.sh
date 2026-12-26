@@ -533,7 +533,12 @@ c1609_recheck_origin_bindings() {
     out="$directory/live-inventory-$nonce.out"
     requests="$directory/live-origins-$nonce.txt"
     C1008_HOST_PROOF= c1008_audit_readonly inventory > "$out" || return 1
-    LC_ALL=C awk '/^C1008_PRIVATE_ORIGIN / {print}' "$out" | LC_ALL=C sort -u > "$requests" || return 1
+    # Only this invocation's confirmed removal ends tmp's local binding.
+    # Keep renewing the full proof and registry. Work must still match live.
+    LC_ALL=C awk -v removed="${c1609_tmp_removed:-0}" '
+        FILENAME == ARGV[1] { if (removed && /^C1008_PRIVATE_ORIGIN repo=\.\/tmp(\/| )/) print; next }
+        /^C1008_PRIVATE_ORIGIN / { print }
+    ' "$directory/private-origins.txt" "$out" | LC_ALL=C sort > "$requests" || return 1
     cmp -s "$directory/private-origins.txt" "$requests" || return 1
     if [ -s "$requests" ]; then
         trusted="$(c1609_export_trusted_origins "$requests" '' memory)" || return 1
