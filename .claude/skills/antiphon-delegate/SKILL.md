@@ -357,6 +357,13 @@ automatically — see "What the delegate is told" below; don't type them into `-
   refinement arrived, and the task's timeline records what you said. A still-queued task gets the
   message folded into its brief instead; a Blocked one needs `reply`, not this.
 
+  For a correction that cannot wait until the next turn, use
+  `scripts/antiphon delegate refine <taskId> "correction" --now`. This promotes the same
+  marked queue row without Ctrl+C. Claude can read it at the next tool boundary.
+  HTTP 409 can mean delivery was held or the correction was typed but remains unconfirmed.
+  Read `delegate status <taskId>` for the waiting age and check the session queue.
+  Do not send a duplicate or combine `--now` with `--interrupt`.
+
   `--interrupt` on that `refine` asks for one conditional Ctrl+C before the message is typed.
   Ctrl+C stops the current turn or tool. It does not stop the session, and it can leave partial
   tool output or files. `interruptWritten` and `refinementDelivered` are separate: the key can be
