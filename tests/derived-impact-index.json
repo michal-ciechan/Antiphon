@@ -349,6 +349,7 @@
         "ServerGitProcessSpawnLimitTests",
         "ServerImagePushCredentialTests",
         "StartRefAvailabilityTests",
+        "SymbolicRefLoopTests",
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests",
         "WorktreeGuardedCleanupTests",
@@ -358,9 +359,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 193,
+      "classes": 194,
       "reason": "cap",
-      "owed": 168,
+      "owed": 169,
       "first": [
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",
@@ -524,6 +525,7 @@
         "SiblingToolReportBoundaryTests",
         "SlowTestRegistryMergeTests",
         "SourceBundleManifestTests",
+        "SymbolicRefLoopTests",
         "TaskProgressGitTests",
         "TaskProgressPolicyFileArmTests",
         "TerminalTaskResidueTests",
@@ -815,7 +817,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 448,
+      "classes": 449,
       "reason": "allowlist"
     },
     {
@@ -27005,9 +27007,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 162,
+      "classes": 163,
       "reason": "cap",
-      "owed": 137,
+      "owed": 138,
       "first": [
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
@@ -27145,6 +27147,7 @@
         "SourceBundleManifestTests",
         "StartRefAvailabilityTests",
         "StartRefRepairAdoptionTests",
+        "SymbolicRefLoopTests",
         "TaskProgressGitFidelityTests",
         "TaskProgressGitTests",
         "TaskWorktreeRetirementTests",
@@ -27160,24 +27163,25 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
+        "AgentTaskLandPublicationTests",
         "C0824WorkspaceSlotServerTests",
         "C1708ReflogSalvageTests",
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
         "LandingGitBatchingTests",
         "LandingSourceOptionalLockTests",
-        "RepositoryLeaseWindowsBoundaryTests",
-        "ReviewEvidenceRebindingTests"
+        "RepositoryLeaseWindowsBoundaryTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
         "AgentTaskLandBareRepositoryCleanupTests",
         "AgentTaskLandBoundaryTests",
         "AgentTaskLandHoldVisibilityTests",
+        "AgentTaskLandPublicationTests",
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRemoteSourceRetentionDTests",
@@ -53563,6 +53567,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Git/InProcessGitWrites.cs",
+      "classes": [
+        "SymbolicRefLoopTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Git/LandExecutionLease.cs",
       "classes": [
         "LandVerificationWindowNativeTests",
@@ -55536,7 +55546,8 @@
     {
       "path": "src/Antiphon.GitInProcess/InProcessGitInspection.cs",
       "classes": [
-        "LibGit2VsGitInspectionTests"
+        "LibGit2VsGitInspectionTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -55552,7 +55563,8 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
-        "ServerGitProcessTests"
+        "ServerGitProcessTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -55568,7 +55580,8 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
-        "ServerGitProcessTests"
+        "ServerGitProcessTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -55584,7 +55597,8 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
-        "ServerGitProcessTests"
+        "ServerGitProcessTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -55600,7 +55614,8 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
-        "ServerGitProcessTests"
+        "ServerGitProcessTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -55616,7 +55631,8 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
-        "ServerGitProcessTests"
+        "ServerGitProcessTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -55632,7 +55648,25 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
-        "ServerGitProcessTests"
+        "ServerGitProcessTests",
+        "SymbolicRefLoopTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitInProcess/InProcessGitReads.SymbolicRefs.cs",
+      "classes": [
+        "GitInProcessAssemblyTests",
+        "InProcessGitCommandsTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
+        "LibGit2VsGitDifferentialTests",
+        "LibGit2VsGitInspectionTests",
+        "LibGit2VsGitJunctionTests",
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
+        "ServerGitProcessTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -55648,7 +55682,8 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
-        "ServerGitProcessTests"
+        "ServerGitProcessTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -55664,7 +55699,8 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
-        "ServerGitProcessTests"
+        "ServerGitProcessTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -55680,13 +55716,15 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
-        "ServerGitProcessTests"
+        "ServerGitProcessTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
       "path": "src/Antiphon.GitInProcess/InProcessGitStatus.cs",
       "classes": [
-        "LibGit2VsGitWorkingTreeVerdictTests"
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -55699,6 +55737,12 @@
       "path": "src/Antiphon.GitInProcess/TrackedIndexCache.cs",
       "classes": [
         "TrackedIndexReuseTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitInProcess/WorkTreeIdentity.cs",
+      "classes": [
+        "SymbolicRefLoopTests"
       ]
     },
     {
@@ -69328,7 +69372,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
       "classes": [
         "AgentTaskLandHalfResetWindowsTests",
-        "AgentTaskLandPublicationTests",
         "AgentTaskLandSourceFreshnessRealGitTests",
         "AgentTaskLandTargetRaceTests",
         "GitTreeTemplateTests",
@@ -69351,6 +69394,7 @@
         "LibGit2VsGitWorktreeListTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseTests",
+        "SymbolicRefLoopTests",
         "WorktreeRemovalAuthorityTests"
       ]
     },
@@ -70647,11 +70691,8 @@
     {
       "path": "tests/Shared/FixtureHolderProtocol.cs",
       "classes": [
-        "CardListSearchScriptTests",
         "LandingGitTests",
-        "OwnedFixtureProcessTests",
-        "PtyConditionalReadClientTests",
-        "RegisteredCallerScriptTests"
+        "OwnedFixtureProcessTests"
       ]
     },
     {

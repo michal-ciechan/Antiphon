@@ -238,11 +238,62 @@ public sealed class SymbolicRefLoopTests
             if (i <= 4) replies[0].ShouldBe(new Reply(0, fixture.SeedSha + "\n"), name);
             else replies.SkipLast(1).ShouldAllBe(r => r.ExitCode == null, name);
         }
+        // HEAD counts as one of them.
+        string[][] head = [["rev-parse", "HEAD"], ["rev-parse", "--verify", "HEAD^{commit}"], ["rev-parse", "--verify", "--quiet", "HEAD"],
+            ["rev-list", "--count", fixture.SeedSha + "..HEAD"]];
+        for (var i = 1; i <= 5; i++)
+        {
+            Point(git, "HEAD", "refs/heads/chain-" + i);
+            var replies = await SameAsGitOrLeftToGitAsync(fixture.Root, fixture.Repository, head);
+            replies.ShouldAllBe(r => r.ExitCode == (i <= 3 ? 0 : null), "HEAD to chain-" + i);
+        }
+        Point(git, "HEAD", fixture.TargetRef);
         // Names that are not refs are never opened as files.
         foreach (var target in new[] { "../../../outside", "/etc/hosts", "//host/share/x", "refs/heads/a b", "" })
         {
             Point(git, "refs/heads/odd", target);
             await SameAsGitOrLeftToGitAsync(fixture.Root, fixture.Repository, Reads("refs/heads/odd", fixture.SeedSha));
+        }
+    }
+
+    // A loose ref that may not be read has a newer value than the packed one, or may be a loop: never the packed value.
+    [Test]
+    [Timeout(120_000)]
+    public async Task A_loose_ref_that_cannot_be_read_is_left_to_git(CancellationToken cancellationToken)
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        var folder = Path.Combine(fixture.Repository, ".git", "refs", "heads", "shut");
+        string[] names = ["refs/heads/shut/moved", "refs/heads/shut/loop"];
+        foreach (var name in names) await fixture.RequiredAsync(fixture.Repository, "update-ref", name, fixture.SeedSha);
+        await fixture.RequiredAsync(fixture.Repository, "pack-refs", "--all", "--prune");
+        await fixture.RequiredAsync(fixture.Source, "commit", "--allow-empty", "-m", "ahead");
+        var ahead = (await GitAsync(fixture.Source, "rev-parse", "HEAD")).Output.Trim();
+        await fixture.RequiredAsync(fixture.Repository, "update-ref", names[0], ahead);
+        Point(Path.Combine(fixture.Repository, ".git"), names[1], names[1]);
+        // The reads of the name itself (the last one is of origin's refs).
+        var requests = names.SelectMany(n => Reads(n, fixture.SeedSha).SkipLast(1)).Select(r => new Request(fixture.Repository, r)).ToArray();
+        if (OperatingSystem.IsWindows())
+        {
+            await using var moved = new FileStream(Path.Combine(folder, "moved"), FileMode.Open, FileAccess.Read, FileShare.None);
+            await using var loop = new FileStream(Path.Combine(folder, "loop"), FileMode.Open, FileAccess.Read, FileShare.None);
+            (await InChildAsync(fixture.Root, requests)).ShouldAllBe(r => r.ExitCode == null);
+            return;
+        }
+        if (Environment.UserName == "root") return;
+        var mode = File.GetUnixFileMode(folder);
+        try
+        {
+            // The files (File.Exists: yes), then their folder (no).
+            foreach (var name in new[] { "moved", "loop" }) File.SetUnixFileMode(Path.Combine(folder, name), UnixFileMode.None);
+            (await InChildAsync(fixture.Root, requests)).ShouldAllBe(r => r.ExitCode == null);
+            File.SetUnixFileMode(folder, UnixFileMode.None);
+            File.Exists(Path.Combine(folder, "moved")).ShouldBeFalse();
+            (await InChildAsync(fixture.Root, requests)).ShouldAllBe(r => r.ExitCode == null);
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, mode);
         }
     }
 
