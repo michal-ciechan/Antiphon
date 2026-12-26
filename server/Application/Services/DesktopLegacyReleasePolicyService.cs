@@ -41,7 +41,7 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class DesktopLegacyReleasePolicyService
 {
-    public const string Scope = "desktop-legacy-release";
+    public const string Scope = RepositoryLeasePurposes.DesktopLegacyRelease;
     public const string Lane = "DesktopLegacyPolicy";
     /// <summary>CARD-2696: the build-output prune phase writes its own run and rows.</summary>
     public const string PruneScope = "desktop-legacy-prune";
@@ -1079,7 +1079,7 @@ public sealed class DesktopLegacyReleasePolicyService
             if (await live(ct) is { } refused) return refused;
             try
             {
-                await using var lease = await _leases.TryAcquireAsync(repository, ct);
+                await using var lease = await _leases.TryAcquireAsync(repository, new RepositoryLeaseOwnerTag(null, Scope), ct);
                 if (lease is null)
                 {
                     _logger.LogInformation("Desktop legacy release kept the salvage refs in {Repository}: repository lease busy", repository);

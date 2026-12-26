@@ -48,6 +48,8 @@ public static class RepositoryLeasePurposes
     public const string GatedCommit = "gated-commit";
     public const string WorktreeProvision = "worktree-provision";
     public const string WorktreeSettlement = "worktree-settlement";
+    public const string DesktopLegacyRelease = "desktop-legacy-release";
+    public const string WorktreeRetirement = "worktree-retirement";
     public const string StartRefFetch = "start-ref-fetch";
 }
 

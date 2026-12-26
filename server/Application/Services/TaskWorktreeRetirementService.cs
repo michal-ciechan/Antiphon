@@ -412,7 +412,10 @@ public sealed class TaskWorktreeRetirementService
         if (retirement.State == WorktreeRetirementState.Complete)
             return new(true, true, true, null);
 
-        await using var lease = await _leases.TryAcquireAsync(retirement.RepositoryPath, ct);
+        var purpose = retirement.CallerIdentity == SystemCallerIdentity
+            ? RepositoryLeasePurposes.DesktopLegacyRelease : RepositoryLeasePurposes.WorktreeRetirement;
+        await using var lease = await _leases.TryAcquireAsync(retirement.RepositoryPath,
+            new RepositoryLeaseOwnerTag(retirement.TaskId, purpose), ct);
         if (lease is null) return new(false, false, false, "repository_lease_required");
 
         // The sweep passes an untracked snapshot. Re-read under the lease before deciding

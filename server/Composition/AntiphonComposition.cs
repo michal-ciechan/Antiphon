@@ -873,10 +873,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IWorktreeEvidenceRetention, FileSystemEvidenceRetention>();
         builder.Services.AddSingleton<WorktreeIgnoredContentGate>();
         builder.Services.AddSingleton<GuardedWorktreeRemoval>();
-        builder.Services.AddSingleton<IRepositoryMutationLease>(sp => new RepositoryMutationLease(
-            sp.GetRequiredService<ILandingGit>(),
-            sp.GetService<IRepositoryFenceObserver>(),
-            sp.GetRequiredService<RepositoryLeaseWaiters>()));
+        builder.Services.AddSingleton<IRepositoryMutationLease, RepositoryMutationLease>();
         // CARD-0672 D-2: the dispatch-first turnstile shared by the dispatcher and the land service.
         builder.Services.AddSingleton<RepositoryLeaseWaiters>();
         builder.Services.AddScoped<AgentTaskLandingState>();

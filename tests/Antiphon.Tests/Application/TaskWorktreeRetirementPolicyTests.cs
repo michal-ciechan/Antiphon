@@ -150,7 +150,7 @@ public sealed class TaskWorktreeRetirementPolicyTests
             new(Task.ConcurrencyToken, Sha, null, true, "reviewed no further use");
     }
 
-    private sealed class ReleaseStore : ITaskWorktreeRetirementStore
+    internal sealed class ReleaseStore : ITaskWorktreeRetirementStore
     {
         private readonly InMemoryRows<AgentTask> _tasks;
         private readonly InMemoryRows<TaskWorktreeRetirement> _releases;
@@ -195,24 +195,24 @@ public sealed class TaskWorktreeRetirementPolicyTests
 
         public Task<TaskWorktreeRetirement?> ReadActiveAsync(Guid taskId, int attempt, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<TaskWorktreeRetirement> RefreshReleaseAsync(TaskWorktreeRetirement retirement, CancellationToken ct) => throw new NotSupportedException();
+        public Task<TaskWorktreeRetirement> RefreshReleaseAsync(TaskWorktreeRetirement retirement, CancellationToken ct) => Task.FromResult(retirement);
 
         public Task<bool> HasCompletedRemovalAsync(Guid retirementId, Guid durableIntent, Guid durableAttempt, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<WorktreeResidueCandidateCursor?> ReadCursorAsync(string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task<WorktreeResidueCandidateCursor?> ReadCursorAsync(string key, CancellationToken ct) => Task.FromResult<WorktreeResidueCandidateCursor?>(null);
 
         public Task<string?> ReadRunnerIdAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<AgentTask?> RefreshTaskAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<TaskWorktreeRetirementAttempt?> FindLatestAttemptAsync(Guid retirementId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<TaskWorktreeRetirementAttempt?> FindLatestAttemptAsync(Guid retirementId, CancellationToken ct) => Task.FromResult<TaskWorktreeRetirementAttempt?>(null);
 
         public void DetachRelease(TaskWorktreeRetirement row) => throw new NotSupportedException();
 
-        public void AddAttempt(TaskWorktreeRetirementAttempt attempt) => throw new NotSupportedException();
+        public void AddAttempt(TaskWorktreeRetirementAttempt attempt) { }
     }
 
-    private sealed class UnusedWorkspaceContext : ITaskWorkspaceContextReader
+    internal sealed class UnusedWorkspaceContext : ITaskWorkspaceContextReader
     {
         public Task<TaskWorkspaceContext> ResolveAsync(AgentTask task, CancellationToken ct) => throw new NotSupportedException();
 
