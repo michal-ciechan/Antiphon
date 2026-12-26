@@ -94,7 +94,7 @@ internal static partial class InProcessGitReads
     /// </summary>
     private static LandingGitResult? StagedNames(Repository repo)
     {
-        if (repo.Head.Tip is not { } head) return null;
+        if (HeadOf(repo).Tip is not { } head) return null;
         var tree = new Dictionary<string, (Mode Mode, ObjectId Id)>(StringComparer.Ordinal);
         var pending = new Stack<Tree>();
         pending.Push(head.Tree);
@@ -145,7 +145,7 @@ internal static partial class InProcessGitReads
         if (!id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')) return null;
         // A ref the same name resolves to under git's other rules makes git warn of the ambiguity: git's to answer.
         foreach (var other in new[] { "refs/FETCH_HEAD", "refs/tags/FETCH_HEAD", "refs/heads/FETCH_HEAD", "refs/remotes/FETCH_HEAD", "refs/remotes/FETCH_HEAD/HEAD" })
-            if (repo.Refs[other] is not null) return null;
+            if (Ref(repo, other) is not null) return null;
         return repo.ObjectDatabase.Contains(new ObjectId(id)) ? Ok(id + "\n") : null;
     }
 

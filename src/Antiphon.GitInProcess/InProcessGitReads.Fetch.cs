@@ -79,9 +79,8 @@ internal static partial class InProcessGitReads
             var remoteRef = "refs/heads/" + branch;
             var tracking = "refs/remotes/origin/" + branch;
             if (RefFileIsLink(repo, tracking)) return Declined("linked tracking ref");
-            if (RefsIgnoreCase(repo.Info.Path) && repo.Refs.Any(r => r.CanonicalName != tracking
-                    && string.Equals(r.CanonicalName, tracking, StringComparison.OrdinalIgnoreCase))) return Declined("case-folded ref");
-            var old = repo.Refs[tracking];
+            if (MayHaveTwin(repo, tracking)) return Declined("case-folded ref");
+            var old = Ref(repo, tracking);
             if (old is not null and not DirectReference) return Declined("symbolic tracking ref");
             var oldSha = (old as DirectReference)?.TargetIdentifier;
             // The remote is on this disk: read it first, before anything is written here. git's lookup of a bare name
@@ -96,10 +95,10 @@ internal static partial class InProcessGitReads
                         && (e.Key.StartsWith("uploadpack.", StringComparison.OrdinalIgnoreCase)
                             || e.Key.StartsWith("transfer.", StringComparison.OrdinalIgnoreCase))))
                     return Declined("remote upload-pack config");
-                if (!shape.Explicit && (remote.Refs["refs/" + branch] is not null || remote.Refs["refs/tags/" + branch] is not null))
+                if (!shape.Explicit && (Ref(remote, "refs/" + branch) is not null || Ref(remote, "refs/tags/" + branch) is not null))
                     return Declined("another remote ref of that name");
                 // A branch the remote lacks (git fails), or a symbolic one: git answers.
-                if (remote.Refs[remoteRef] is not DirectReference { Target: Commit remoteTip }) return Declined("branch absent on the remote");
+                if (Ref(remote, remoteRef) is not DirectReference { Target: Commit remoteTip }) return Declined("branch absent on the remote");
                 sha = remoteTip.Sha;
                 how = oldSha is null ? "storing head"
                     : remote.Lookup<Commit>(oldSha) is { } before && remote.ObjectDatabase.FindMergeBase(before, remoteTip)?.Sha == oldSha
@@ -127,7 +126,7 @@ internal static partial class InProcessGitReads
             // The remote moved between the read and the fetch: git's answer (it fetches the newer tip).
             if (FetchHeadLines(fetchHead) is not [{ Sha: var fetchedSha, Description: var described }]
                 || fetchedSha != sha || described != "branch '" + branch + "'") return Restore("remote moved during the fetch");
-            if (repo.Refs[tracking] is not DirectReference { TargetIdentifier: var updated } || updated != sha)
+            if (Ref(repo, tracking) is not DirectReference { TargetIdentifier: var updated } || updated != sha)
                 return Restore("tracking ref not updated");
             // The commit point: from here the fetch is the answer, unless its caller has already abandoned it.
             if (abandoned is not null && !abandoned.TryCommit()) return Restore("abandoned by the caller");
@@ -163,7 +162,7 @@ internal static partial class InProcessGitReads
                 {
                     var wrote = FetchHeadLines(fetchHead).Select(h => h.Sha).Append(expectedTip).ToHashSet(StringComparer.Ordinal);
                     using var again = new Repository(repository);
-                    if (again.Refs[rollbackTracking] is DirectReference now && now.TargetIdentifier != rollbackOld
+                    if (Ref(again, rollbackTracking) is DirectReference now && now.TargetIdentifier != rollbackOld
                         && wrote.Contains(now.TargetIdentifier))
                     {
                         if (rollbackOld is null) again.Refs.Remove(now);
