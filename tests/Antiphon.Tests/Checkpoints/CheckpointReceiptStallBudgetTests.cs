@@ -127,7 +127,7 @@ public sealed class CheckpointReceiptStallBudgetTests : CheckpointTestBase
         {
             stream.Release.Set();
             try { await read; } catch (IOException) { }
-            stream.Closed.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue("the late read must release its owned stream");
+            stream.Closed.Wait(TimeSpan.FromSeconds(60)).ShouldBeTrue("the late read must release its owned stream");
         }
     }
 

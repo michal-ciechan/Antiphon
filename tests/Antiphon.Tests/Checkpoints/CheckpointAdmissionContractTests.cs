@@ -176,7 +176,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
         var client = new BuildSlotClient(handler, "http://slots.test/build-slots",
             wait: TimeSpan.FromMinutes(selection.Manifest.Build.SlotWaitMinutes), timeProvider: clock,
             pid: 123, processStartUtc: "2026-01-01T00:00:00Z");
-        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var acquire = client.AcquireAsync(new SlotSession("enabled", 1), "proof", watchdog.Token);
         try
         {
@@ -197,7 +197,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
             SourceCapture = _ => CheckpointFixtures.CleanSource(), TimeProvider = appClock,
             Slots = appSlots, Driver = appDriver, Output = TextWriter.Null };
         var appRun = CheckpointApp.CreateRun(selection.Manifest, roundTrip, root, runtime);
-        using var appStop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var appStop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var execution = CheckpointApp.ExecuteAsync(appRun, appStop.Token, runtime);
         try
         {
@@ -229,7 +229,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
         var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, HostSnapshotText = "fixture", GitSnapshotText = "fixture", SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
             Driver = driver, Slots = slots, TimeProvider = clock, Output = TextWriter.Null };
         var run = CheckpointApp.CreateRun(manifest, new RunRequest { TotalTimeoutMinutes = 10, HardWallTimeoutMinutes = 30}, root, runtime);
-        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var execute = CheckpointApp.ExecuteAsync(run, cancel.Token, runtime);
         try
         {

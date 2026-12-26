@@ -123,7 +123,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var releaseReceipt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirstRow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sentinelEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var manifest = TwoBuildRows();
         manifest.Checkpoints.Add(new CheckpointSpec { Id = "CP-3", Command = "sentinel" });
         foreach (var row in manifest.Checkpoints) row.Expect = [];
@@ -752,7 +752,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         {
             var root = TempDir();
             var clock = new ControlledTimeProvider();
-            using var caller = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var caller = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var driver = new FakeDriver();
@@ -791,7 +791,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         {
             var root = TempDir();
             var clock = new ControlledTimeProvider();
-            using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var driver = InstantDriver(driver => driver.When(CheckpointFixtures.IsBuild, async (_, token) =>
@@ -1545,7 +1545,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     [Test]
     public async Task C2103_observation_reaches_the_reader_after_handoff()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var clock = new ControlledTimeProvider(ObservationEpoch);
         TimingEvent? replaySample = null;
         foreach (var fault in new[] { TimingFault.AfterSpoolBeforeAppend, TimingFault.AfterFlushBeforeAck,

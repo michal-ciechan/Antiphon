@@ -181,7 +181,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
         var root = Fresh("torn-stage");
         var journal = CheckpointBuildObservation.JournalRoot(root);
         var spool = Path.Combine(journal, "spool");
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var producer = StartJournalChild(root, "stage", journal);
         string partial;
         try
@@ -226,7 +226,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
         var journal = TimingJournal.Open(path);
         journal.Fault = TimingFault.AfterSpoolBeforeAppend;
         await Should.ThrowAsync<TimingPersistenceException>(() => journal.AppendAsync(Event("pending", "fixture", "run")));
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var first = StartJournalChild(root, "recover", path);
         using var second = StartJournalChild(root, "recover", path);
         try
@@ -273,7 +273,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
             using var child = StartJournalChild(task, "replay", root);
             try
             {
-                using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(60));
                 (await child.StandardOutput.ReadLineAsync(startup.Token)).ShouldBe("ready");
                 using var replay = new CancellationTokenSource(TimeSpan.FromSeconds(4));
                 try

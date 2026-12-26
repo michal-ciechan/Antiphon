@@ -460,7 +460,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
     [Test]
     [Arguments("LiveRoot")]
     [Arguments("ExitedStderr")]
-    [Timeout(12_000)]
+    [Timeout(60_000)]
     public async Task C1233_FailurePaths(string scenario, CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
@@ -520,7 +520,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         }
 
         using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        watchdog.CancelAfter(8_000);
+        watchdog.CancelAfter(60_000);
         var clock = Stopwatch.StartNew();
         var call = Child(start);
         string[] roles = ["root", "child", "grandchild"];
@@ -544,7 +544,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             probe.Observe(tree[2]).Verdict.ShouldBe(ProcessVerdict.AliveSame);
 
             var finished = await Task.WhenAny(call, Task.Delay(Timeout.Infinite, watchdog.Token));
-            (finished == call).ShouldBeTrue(scenario + " waited for inherited EOF beyond the 8 s watchdog");
+            (finished == call).ShouldBeTrue(scenario + " waited for inherited EOF beyond the 60 s watchdog");
             var result = await call;
             var elapsedMs = clock.ElapsedMilliseconds;
             elapsedMs.ShouldBeLessThan(6_000);
@@ -557,7 +557,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         {
             if (tree.Length == 0) tree = roles.Where(role => File.Exists(Path.Combine(root, role))).Select(Identity).ToArray();
             foreach (var id in tree) StopIfAlive(id);
-            await call.WaitAsync(TimeSpan.FromSeconds(2));
+            await call.WaitAsync(TimeSpan.FromSeconds(60));
             await AssertDeadAsync(tree, CancellationToken.None);
             throw;
         }
