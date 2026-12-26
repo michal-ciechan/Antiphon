@@ -227,7 +227,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 reason = await LiveAuthorizationAsync(request, ct);
                 if (reason is not null) return Finish(reason);
                 var recorded = new WorktreeSetAsideRecord(source.WorktreePath, aside, request.GitDirectory,
-                    clock.GetUtcNow().UtcDateTime, identity, seal, bound.Entries, bound.Evidence);
+                    clock.GetUtcNow().UtcDateTime, identity, seal, bound.Entries, bound.Evidence, retirement?.Command);
                 WorktreeSetAside.Record(request.CommonDirectory, recorded, Renames);
                 try { WorktreeNoFollowDelete.MoveAside(source.WorktreePath, aside, Renames); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -248,8 +248,15 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 if (drifted is null) drifted = await LateUntrackedAsync(aside, final.Snapshot!, ct);
                 if (drifted is null) drifted = await TrackedBytesAsync(aside, request,
                     new Dictionary<string, BoundReading>(StringComparer.Ordinal), ct);
-                if (retirement is not null && await AuthorityAsync(request, ct, refreshRemote: false) is { } lost)
-                    return Finish(lost, "set-aside: " + aside);
+                if (retirement is not null)
+                {
+                    try { reason = await AuthorityAsync(request, ct, refreshRemote: false); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+                    {
+                        reason = "repository_lease_required";
+                    }
+                    if (reason is not null) return Finish(reason, "set-aside: " + aside);
+                }
                 // CARD-1717 D-1: those checks are awaits and the unregister drops Git's entry. A switch turned off
                 // here puts the tree back; nothing awaits between this read and the unregister command.
                 if (drifted is null) drifted = await LiveAuthorizationAsync(request, ct);
@@ -480,7 +487,8 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         {
             if (request.RetirementId is not Guid retirementId) return "retirement_receipt_required";
             var retirement = await evidence.ReadRetirementAsync(retirementId, ct);
-            if (request.Retirement is { } active && retirement is not null && retirement.CommandIntentId != active.IntentId)
+            if (request.Retirement is { } active && retirement is not null
+                && (retirement.CommandIntentId != active.Command?.IntentId || retirement.ConcurrencyToken != active.ReleaseToken))
                 return "repository_lease_required";
             if (retirement?.CallerIdentity == "card-done" && request.CardDoneEndpointId is null)
                 return "card_done_authority_required";

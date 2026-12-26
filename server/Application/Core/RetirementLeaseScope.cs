@@ -2,6 +2,8 @@ using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
+internal sealed record RetirementCommand(Guid AttemptId, Guid IntentId, Guid ReleasedTaskRevision);
+
 /// <summary>One automatic retirement, with a separate contention budget for each mutation.
 /// The workspace claim spans the gaps. Only a live repository lease authorizes a Git change.</summary>
 internal sealed class RetirementLeaseScope(IRepositoryMutationLease leases, string repository,
@@ -14,7 +16,8 @@ internal sealed class RetirementLeaseScope(IRepositoryMutationLease leases, stri
     private RepositoryLease? _held;
 
     public CancellationToken Token => _budget.Token;
-    public Guid? IntentId { get; set; }
+    public RetirementCommand? Command { get; set; }
+    public Guid ReleaseToken { get; set; }
 
     public async Task<RepositoryLease?> AcquireAsync(CancellationToken ct)
     {

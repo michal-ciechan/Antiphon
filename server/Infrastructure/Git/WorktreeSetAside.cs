@@ -2,13 +2,14 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Services;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
 /// <summary>What an earlier guarded removal set aside, recorded before the move.</summary>
 internal sealed record WorktreeSetAsideRecord(string WorktreePath, string SetAsidePath, string GitDirectory, DateTime RecordedAt,
     string? DirectoryIdentity = null, string? ContentSeal = null,
-    string? EntryManifest = null, string? EvidenceManifest = null);
+    string? EntryManifest = null, string? EvidenceManifest = null, RetirementCommand? Retirement = null);
 
 /// <summary>One approved set-aside entry. <see cref="Hash"/> is SHA-256 for a content-bound file and null for a name-only entry.</summary>
 internal sealed record WorktreeApprovedEntry(string Path, string Kind, string? Hash);
@@ -30,6 +31,10 @@ internal static class WorktreeSetAside
         var parent = Path.GetDirectoryName(full) ?? throw new IOException("worktree_root_has_no_parent");
         return Path.Combine(parent, $".{Path.GetFileName(full)}.removing-{Key(full)}");
     }
+
+    // A receipt predating command binding cannot authorize a spent system attempt.
+    public static bool BelongsTo(string commonDirectory, string worktreePath, RetirementCommand command) =>
+        Read(commonDirectory, worktreePath)?.Retirement == command;
 
     // A matching name is enough for inventory only. Removal still requires the original receipt.
     internal static bool IsTaskSetAside(string path)

@@ -475,16 +475,28 @@ public sealed class TaskWorktreeRetirementService
         if (system && attempt.CommandIntentId is not null && attempt.SweepRunId is Guid sweep && sweep != runId
             && await _store.FindRunAsync(sweep, ct) is { FinishedAt: null } running
             && DesktopLegacyReleasePolicyService.ReadSettings(_legacyRelease!, _logger).Settings is { } settings
-            && UtcNow() - (attempt.CommandIntentAt ?? running.StartedAt) < TimeSpan.FromMinutes(settings.MaxTickMinutes))
+            && UtcNow() - (attempt.CommandIntentAt is DateTime start && start > running.StartedAt ? start : running.StartedAt)
+                < TimeSpan.FromMinutes(settings.MaxTickMinutes))
             return new(false, false, false, "repository_lease_required");
 
-        if (system && endpointId is null && attempt.CommandIntentId is not null
-            && (attempt.Residue == Yielded || await NothingRemovedAsync(retirement, attempt, ct)))
-            attempt = await ReopenAttemptAsync(retirement, attempt, runId, ct);
-        if (endpointId is null && attempt.CommandIntentId is Guid spent
-            && attempt.DirectoryRemoved is not true)
-            return new(attempt.DirectoryRemoved == true, attempt.RegistrationRemoved == true,
-                attempt.BranchRemoved == true, "cleanup_command_slot_spent");
+        if (endpointId is null && attempt.CommandIntentId is not null && attempt.DirectoryRemoved is not true)
+        {
+            var retry = system ? await ClassifyRetryAsync(retirement, attempt, ct) : Retry.Refuse;
+            if (retry == Retry.Refuse)
+                return new(false, attempt.RegistrationRemoved == true, attempt.BranchRemoved == true, "cleanup_command_slot_spent");
+            if (retry == Retry.Reopen)
+                attempt = await ReopenAttemptAsync(retirement, attempt, runId, ct);
+            else
+            {
+                // Resume the receipt's command, even across repeated interruptions. Transfer
+                // the active sweep window and fence the old holder during its unlocked reads.
+                attempt.SweepRunId = runId;
+                attempt.FinishedAt = null;
+                attempt.Residue = null;
+                retirement.ConcurrencyToken = Guid.NewGuid();
+                await _unitOfWork.SaveAsync(ct);
+            }
+        }
 
         var claim = await ClaimAsync(retirement, attempt, ct);
         if (!claim) return new(false, false, false, "retirement_claim_refused");
@@ -520,7 +532,9 @@ public sealed class TaskWorktreeRetirementService
         if (afterCommand is not null)
             return new(false, false, false, afterCommand);
 
-        scope.IntentId = retirement.CommandIntentId;
+        if (system && retirement.CommandIntentId is Guid intent)
+            scope.Command = new(attempt.Id, intent, retirement.ReleasedTaskRevision);
+        scope.ReleaseToken = retirement.ConcurrencyToken;
         var request = new WorktreeRemovalRequest(
             WorktreeRemovalPurpose.SettledTask,
             new LandSourceCoordinates(retirement.TaskId, retirement.RepositoryPath, retirement.WorktreePath,
@@ -551,8 +565,7 @@ public sealed class TaskWorktreeRetirementService
         if (system) await scope.ReleaseAsync();
         if (system && removed.Residue == "repository_lease_required")
         {
-            // Leave the claim and any set-aside receipt intact. Only this explicit deferral
-            // can resume past a move. The next tick gets a new intent and fresh authority.
+            // Leave the claim and any set-aside receipt intact for the next tick.
             await _commands.RecordComponentAsync(attempt.Id, null, null, null, Yielded, caller);
             return removed;
         }
@@ -672,36 +685,43 @@ public sealed class TaskWorktreeRetirementService
         return MirrorOwnedByRetention(runnerId, _retention);
     }
 
-    /// <summary>
-    /// CARD-0824 S4a T-D-4. A system release's spent attempt whose command removed nothing: no component stamp,
-    /// the directory and its registration present, no set-aside record, and HEAD still the source.
-    /// </summary>
-    private async Task<bool> NothingRemovedAsync(TaskWorktreeRetirement retirement, TaskWorktreeRetirementAttempt attempt,
+    private enum Retry { Refuse, Resume, Reopen }
+
+    // Only a matching receipt can continue a moved tree. An intact checkout still
+    // requires the CARD-0824 T-D-4 proof before issuing a fresh command.
+    private async Task<Retry> ClassifyRetryAsync(TaskWorktreeRetirement retirement, TaskWorktreeRetirementAttempt attempt,
         CancellationToken ct)
     {
-        if (_gitIo is null) return false;
-        if (attempt.DirectoryRemoved == true || attempt.RegistrationRemoved == true || attempt.BranchRemoved == true)
-            return false;
-        if (retirement.DirectoryRemovedAt is not null || retirement.RegistrationRemovedAt is not null
+        if (attempt.RegistrationRemoved == true || attempt.BranchRemoved == true
+            || retirement.DirectoryRemovedAt is not null || retirement.RegistrationRemovedAt is not null
             || retirement.BranchRemovedAt is not null)
-            return false;
+            return Retry.Refuse;
         try
         {
-            if (!Directory.Exists(retirement.WorktreePath)
-                || File.GetAttributes(retirement.WorktreePath).HasFlag(FileAttributes.ReparsePoint))
-                return false;
-            if (Infrastructure.Git.WorktreeSetAside.Read(retirement.CommonDirectory, retirement.WorktreePath) is not null
-                || Path.Exists(Infrastructure.Git.WorktreeSetAside.SetAsidePath(retirement.WorktreePath)))
-                return false;
+            if (Path.Exists(Infrastructure.Git.WorktreeSetAside.SetAsidePath(retirement.WorktreePath)))
+            {
+                if (Path.Exists(retirement.WorktreePath) || retirement.ClaimAttemptId != attempt.Id
+                    || retirement.CommandIntentId is not Guid intent || intent != attempt.CommandIntentId
+                    || retirement.ReleasedTaskRevision != attempt.ReleasedTaskRevision)
+                    return Retry.Refuse;
+                return Infrastructure.Git.WorktreeSetAside.BelongsTo(retirement.CommonDirectory, retirement.WorktreePath,
+                    new(attempt.Id, intent, attempt.ReleasedTaskRevision)) ? Retry.Resume : Retry.Refuse;
+            }
+            if (attempt.Residue == Yielded) return Retry.Reopen;
+            if (_gitIo is null || !Directory.Exists(retirement.WorktreePath)
+                || File.GetAttributes(retirement.WorktreePath).HasFlag(FileAttributes.ReparsePoint)
+                || Infrastructure.Git.WorktreeSetAside.Read(retirement.CommonDirectory, retirement.WorktreePath) is not null)
+                return Retry.Refuse;
             var registrations = await _gitIo.RegistrationsAsync(retirement.RepositoryPath, ct);
             if (!registrations.Any(r => PathsEqual(r.Path, retirement.WorktreePath)))
-                return false;
+                return Retry.Refuse;
             var head = await _gitIo.Open(retirement.WorktreePath).ResolveCommitAsync("HEAD", ct);
-            return head is not null && string.Equals(head, retirement.SourceSha, StringComparison.Ordinal);
+            return head is not null && string.Equals(head, retirement.SourceSha, StringComparison.Ordinal)
+                ? Retry.Reopen : Retry.Refuse;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return false;
+            return Retry.Refuse;
         }
     }
 
