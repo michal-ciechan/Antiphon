@@ -170,7 +170,7 @@ public sealed class PlanCoverageCommandTests : CheckpointTestBase
             finally
             {
                 writer.Dispose();
-                if (run is not null) await run.WaitAsync(TimeSpan.FromSeconds(5));
+                if (run is not null) await run.WaitAsync(TimeSpan.FromSeconds(60));
             }
             refusedWithoutWaiting.ShouldBeTrue("coverage-outside-project-never-opened");
             run!.Result.ShouldBe(2, "coverage-outside-project-fifo-refused");

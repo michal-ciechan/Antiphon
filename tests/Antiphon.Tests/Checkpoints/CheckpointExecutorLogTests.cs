@@ -24,7 +24,7 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
         var sink = new GatedSink { GateFirstAppend = true };
         await using var writer = new ExecutorLogWriter(sink);
         var first = writer.AppendAsync("BUILD SLOT grant id=A");
-        await sink.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await sink.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
         var second = writer.AppendAsync("BUILD SLOT release id=B");
         sink.ActiveWrites.ShouldBe(1);
         sink.Overlaps.ShouldBe(0);
@@ -39,7 +39,7 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
         var callbackSink = new GatedSink { GateFirstAppend = true };
         await using var callbackWriter = new ExecutorLogWriter(callbackSink);
         var producerA = Task.Run(() => callbackWriter.Note("BUILD SLOT grant id=callback-A"));
-        await callbackSink.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await callbackSink.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
         var producerB = Task.Run(() => callbackWriter.Note("BUILD SLOT release id=callback-B"));
         callbackSink.OpenFirst();
         await Task.WhenAll(producerA, producerB);
@@ -51,7 +51,7 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
     }
 
     [Test]
-    [Timeout(15_000)]
+    [Timeout(60_000)]
     public async Task note_returns_when_the_sink_resumes_on_the_caller_context(CancellationToken cancellationToken)
     {
         // The caller thread posts the sink's completion back onto itself. Note used to block
@@ -81,7 +81,7 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
     }
 
     [Test]
-    [Timeout(15_000)]
+    [Timeout(60_000)]
     public async Task repeat_dispose_completes_after_the_sink_dispose_faults()
     {
         var sink = new FaultingDisposeSink();

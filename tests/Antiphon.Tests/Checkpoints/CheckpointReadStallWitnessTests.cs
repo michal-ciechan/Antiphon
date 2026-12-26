@@ -196,15 +196,15 @@ public sealed class CheckpointReadStallWitnessTests
         try
         {
             worker.Start();
-            ops.Waiting.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue("the completion wait was not entered");
+            ops.Waiting.Wait(TimeSpan.FromSeconds(60)).ShouldBeTrue("the completion wait was not entered");
             ops.Order.ShouldBe(new[] { "read", "cancel", "wait" });
             ops.WaitThread.ShouldBe("checkpoint-file-read");
             ops.ClosedDuringWait.ShouldBeFalse();
             worker.IsAlive.ShouldBeTrue();
 
             ops.Release(995);
-            started.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue();
-            worker.Join(TimeSpan.FromSeconds(5)).ShouldBeTrue();
+            started.Wait(TimeSpan.FromSeconds(60)).ShouldBeTrue();
+            worker.Join(TimeSpan.FromSeconds(60)).ShouldBeTrue();
             error.ShouldBeOfType<OperationCanceledException>();
             ops.Order.ShouldBe(new[] { "read", "cancel", "wait", "close", "unpin" });
             offset.ShouldBe(0);

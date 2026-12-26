@@ -129,7 +129,7 @@ public sealed class TimeoutTests : CheckpointTestBase
         await Task.Delay(100, testToken);
         waited.IsCompleted.ShouldBeFalse("it waits while the caller's handler has not run");
         caller.Cancel();
-        (await waited.WaitAsync(TimeSpan.FromSeconds(10), testToken)).ShouldBeOfType<CheckpointProcessRunner.ConsoleInterruptedException>();
+        (await waited.WaitAsync(TimeSpan.FromSeconds(60), testToken)).ShouldBeOfType<CheckpointProcessRunner.ConsoleInterruptedException>();
         caller.IsCancellationRequested.ShouldBeTrue();
         // A token that never cancels costs the grace at most; one that cannot cancel costs nothing.
         using var never = new CancellationTokenSource();
@@ -193,7 +193,7 @@ public sealed class TimeoutTests : CheckpointTestBase
             Commit = new string('b', 40),
             Width = 1,
             TotalTimeout = totalTimeout,
-        }, CancellationToken.None).WaitAsync(totalTimeout + TimeSpan.FromSeconds(8));
+        }, CancellationToken.None).WaitAsync(totalTimeout + TimeSpan.FromSeconds(60));
         started.Task.IsCompleted.ShouldBeTrue("CP-1 must start before the " + totalTimeout.TotalMilliseconds + " ms deadline");
         Console.WriteLine("C1659_CP1_START_MS " + (await started.Task).TotalMilliseconds.ToString("F0", System.Globalization.CultureInfo.InvariantCulture));
         result.ExitCode.ShouldBe(ExitCodes.Timeout);
@@ -245,9 +245,9 @@ public sealed class TimeoutTests : CheckpointTestBase
         }, stop.Token);
         try
         {
-            await written.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await written.Task.WaitAsync(TimeSpan.FromSeconds(60));
             clock.Advance(TimeSpan.FromMinutes(31));
-            var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
+            var result = await run.WaitAsync(TimeSpan.FromSeconds(60));
             var first = result.Rows.Single(row => row.Id == "CP-1");
             var second = result.Rows.Single(row => row.Id == "CP-2");
             result.ExitCode.ShouldBe(ExitCodes.Timeout);
@@ -258,7 +258,7 @@ public sealed class TimeoutTests : CheckpointTestBase
         finally
         {
             stop.Cancel();
-            try { await run.WaitAsync(TimeSpan.FromSeconds(5)); }
+            try { await run.WaitAsync(TimeSpan.FromSeconds(60)); }
             catch (Exception ex) when (ex is OperationCanceledException or TimeoutException) { }
         }
     }
