@@ -531,6 +531,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.CardFiles\\.Tests/.*$",
+      "sets": [
+        "server.card-files"
+      ],
+      "full": false,
+      "id": "P-SERVER-CARD-FILES"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup",
@@ -5090,6 +5099,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5au selects the card file and private note tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.card-files",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5766,7 +5803,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "4b4698686a37e6b934c57714d8d3c1d7e79431a110d70348058316287647a0ae",
+  "catalogHash": "8a61dbaed3bbd3eb45b46ff6169e14850dac2842fdb256e11fd8b47b47222ce6",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

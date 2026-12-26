@@ -119,7 +119,7 @@
       "id": "0b292fa4-cardfile",
       "run": "0b292fa4",
       "failingClass": "CardFileGitFailureAcceptanceTests",
-      "suiteProject": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+      "suiteProject": "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
       "introducingCommit": "c090828752dc2a0b8d82f0f8dcadff674781f2c4",
       "note": "docs/investigations/2026-11-10-why-missed-g82 CardFileGit cancel hook.md",
       "changedPaths": [
@@ -152,7 +152,7 @@
       ],
       "currentMap": "selected",
       "m1": "selected",
-      "reason": "Server sources are in the Antiphon.Tests ProjectReference closure, and sibling tests under tests/Antiphon.Tests changed. CardFileGitFailureAcceptanceTests.cs is not in this commit. The plan markdown files are not build-graph roots."
+      "reason": "Server sources are in the ProjectReference closure of Antiphon.Server.CardFiles.Tests, where the class lives since step 5au of the project split; in this commit its siblings were still under tests/Antiphon.Tests. CardFileGitFailureAcceptanceTests.cs is not in this commit. The plan markdown files are not build-graph roots."
     },
     {
       "id": "d88de419-turn-end",

@@ -75,13 +75,20 @@ add('PC-26', 'server/Application/Services/CardTaskFilePolicy.cs', 'var gitPendin
 add('PC-28', 'server/Application/Services/CardService.cs', '        catch (Exception)\n        {\n            return dto with { CardFileStatus = new CardFileCardStatusDto', '        catch (Exception) when (false)\n        {\n            return dto with { CardFileStatus = new CardFileCardStatusDto', 'CardPrivateNotesBoundaryTests', 'Failed_policy_probe_after_save_retains_created_card_and_reports_status_unavailable')
 add('PC-39e', 'server/Infrastructure/Git/CardFileRepository.cs', 'if (unmerged.Stdout.Split(\'\\0\').Any(paths.Contains)) return new(null, "conflicted_paths", null);', '', 'CardFilePrivacyGitTests', 'Unmerged_managed_path_has_named_guard_and_preserves_conflict_index')
 
+def project_of(cls):
+    """The test project whose directory holds the class."""
+    found = {path.relative_to(ROOT).parts[1] for path in (ROOT / 'tests').glob(f'Antiphon.*/**/{cls}.cs') if not {'bin', 'obj'} & set(path.parts)}
+    if len(found) != 1:
+        raise SystemExit(f'{cls} is in {sorted(found)}, expected one test project.')
+    return 'tests/' + found.pop()
+
 def run_test(key, phase, cls, method, client):
     if client:
         # The test-client command (unit 32 of the 2026-11-22 plan): scripts\antiphon.cmd on Windows, scripts/antiphon elsewhere.
         launcher = [str(ROOT / 'scripts' / 'antiphon.cmd')] if sys.platform == 'win32' else ['sh', str(ROOT / 'scripts' / 'antiphon')]
         cmd = launcher + ['test-client', cls, '-t', method]
     else:
-        cmd = ['dotnet', 'run', '--project', 'tests/Antiphon.Tests', '--property:OutputPath=bin-c408/', '--', '--treenode-filter', f'/*/*/{cls}/{method}', '--report-trx', '--report-trx-filename', f'{key}-{phase}.trx']
+        cmd = ['dotnet', 'run', '--project', project_of(cls), '--', '--treenode-filter', f'/*/*/{cls}/{method}', '--report-trx', '--report-trx-filename', f'{key}-{phase}.trx']
     log = OUT / f'{key}-{phase}.log'
     with log.open('w', encoding='utf-8') as stream:
         result = subprocess.run(cmd, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)

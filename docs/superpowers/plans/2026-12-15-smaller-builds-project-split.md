@@ -948,3 +948,75 @@ DispatchConcurrencyMigrationTests (3) stays, because its CARD-2082 entry is a sp
 The admission, dispatch and pipeline classes create tasks in a scratch repository or walk siblings, so git can run under them. The pipeline class had the git limiter, the other two get it now, and the hook checks the three. The discovery hook defaults to one test at a time, because those classes run one at a time under the advisory lock key anyway. The project joins the friend lists of the server and Support only, and it does not need the runner.
 
 The checkpoint tool redirects 24 plan rows that name these classes. CP-28 of CARD-0590, CP-7 of CARD-0659, CP-3 of CARD-1289 and CP-10 of CARD-0856 get one companion each. The test-server example in the testing guide names a class that stays in Antiphon.Tests. No class of the Merge fixed subset moves, and the census does not list this project. Verify discovery parity, the guards and one full run.
+
+### After step 5at — Map of what Antiphon.Tests still holds
+
+Counted at f66f275fbb: 1,326 classes with 12,295 methods and about 18,200 cases, of which about 2,700 cases in 76 classes are estimates, because their data sources run code. Seconds are the sum of the last recorded class costs. Only 464 classes have one, and the top 50 of them hold 28% of the time. Changes are commits and changed classes over the last 14 days. Rows are the plan rows that a move would have to edit by hand at most.
+
+| Area | Classes | Methods | Cases | Seconds | Changes | Rows |
+|---|---:|---:|---:|---:|---:|---:|
+| Server2 and Docker scripts | 59 | 1142 | 1621 | 6580 | 21/12 | 247 |
+| Nightly and rc release scripts | 136 | 1301 | 1405 | 4080 | 83/31 | 99 |
+| Desktop stack scripts | 47 | 537 | 776 | 548 | 21/11 | 60 |
+| Operator CLI | 26 | 237 | 311 | 142 | 12/5 | 37 |
+| Delegate CLI | 13 | 122 | 160 | 218 | 2/2 | 15 |
+| Test infrastructure | 73 | 473 | 655 | 787 | 23/12 | 224 |
+| Repository guards | 59 | 282 | 370 | 50 | 39/23 | 431 |
+| Repository mirrors | 3 | 30 | 30 | - | 0/0 | 21 |
+| Dispatcher | 71 | 711 | 1509 | 8859 | 21/8 | 99 |
+| Landing | 67 | 643 | 1334 | 16227 | 22/15 | 88 |
+| Session runtime | 67 | 642 | 910 | 1378 | 27/15 | 85 |
+| Grok, Codex and Claude | 83 | 419 | 779 | 1660 | 23/17 | 96 |
+| Worktree cleanup | 52 | 491 | 709 | 5519 | 13/8 | 120 |
+| Task reply and settlement | 30 | 481 | 702 | 1447 | 25/4 | 56 |
+| Runner and phone home | 63 | 548 | 656 | 2750 | 33/17 | 89 |
+| Land graph and land verification | 17 | 296 | 514 | 3436 | 11/5 | 15 |
+| Channels and distillation | 29 | 301 | 501 | 2879 | 6/2 | 26 |
+| Task create and list | 40 | 393 | 478 | 708 | 11/13 | 47 |
+| Review evidence | 46 | 304 | 427 | 2410 | 37/15 | 55 |
+| Standing sessions and specialists | 39 | 243 | 409 | 738 | 22/9 | 38 |
+| Parking and task ceilings | 26 | 222 | 396 | 4513 | 6/4 | 39 |
+| Platform and hosting | 43 | 328 | 388 | 91 | 21/10 | 59 |
+| Session queue | 34 | 293 | 352 | 746 | 17/11 | 54 |
+| Instructions and bundles | 15 | 241 | 334 | 190 | 13/6 | 48 |
+| Task commit and worktree | 16 | 178 | 321 | 1529 | 8/3 | 22 |
+| Retention and disk | 18 | 197 | 318 | 98 | 13/7 | 47 |
+| Card files | 25 | 159 | 304 | 733 | 3/2 | 16 |
+| Post-land mutation | 12 | 204 | 279 | 5582 | 1/1 | 20 |
+| Desktop legacy release | 5 | 87 | 220 | - | 7/3 | 12 |
+| Workspace slots | 17 | 132 | 193 | - | 66/9 | 19 |
+| Capacity and quota | 14 | 120 | 178 | 284 | 7/2 | 41 |
+| Cards and boards | 23 | 147 | 158 | 217 | 7/3 | 51 |
+| Ref-only cleanup | 18 | 104 | 145 | - | 6/2 | 10 |
+| Task checks | 10 | 115 | 123 | - | 7/5 | 11 |
+| Expectations | 23 | 117 | 120 | 582 | 2/2 | 22 |
+| Boot watch | 7 | 55 | 111 | 296 | 8/3 | 13 |
+
+The next six steps, in this order:
+
+1. Antiphon.Server.CardFiles.Tests (304 cases).
+2. Antiphon.Server.Expectations.Tests (111).
+3. Antiphon.ServerStack.Tests (about 1,220), without a reference to the server. A shared project for the script helpers comes first.
+4. Antiphon.Desktop.Tests (33 classes, 578).
+5. Antiphon.OperatorCli.Tests (32 classes, 329).
+6. Antiphon.Server.PostLandMutation.Tests (245).
+
+Standing sessions (263), parking (315) and the desktop legacy release follow.
+
+Two knots hold large areas together. PostLandMutationWorld is a top-level type inside PostLandMutationCustodyTests.cs, and six areas reach it through PostLandWorldSnapshot, LandingHarnessSnapshot, SettledRemovalHarness, DesktopLegacyWorld and RefOnlyDispatchFixture. RunnerSettlementSyncTests.SyncWorld is a nested type that the settlement, slice return, mirror publication and lease classes share. Each needs its own move into Support before the areas behind it can leave.
+
+These stay for good: ProcessSpawnLimitTests, BuildOutputNestingTests, TestClassificationPolicyTests and the classes that the CARD-2082 roster splits, because they read this assembly. C1729LayeringGuardTests and most of the guards that use server types stay too, while guards that only read files can go to Antiphon.Tests.Invariants. SmokeTests, ProgramStartupConcurrencyTests, ProductionRunnerIsolationTests and the composition tests stay with the whole host. DelegationDispatchRecoveryBoundaryTests, AgentTaskReplyIntegrationTests and AgentTaskServiceIntegrationTests come last, if they move at all. Workspace slots, the nightly and rc scripts and review evidence wait until they change less often.
+
+### Step 5au — card files and private notes
+
+Antiphon.Server.CardFiles.Tests covers the files that the server writes for cards: the export policy, the board lookup and its repair, the privacy boundary, repository ownership, ignore rules, git failures, the sync service and its endpoint, private notes, and the grill API that writes requirements back to a card. The 25 classes have 304 cases: 25 unit and 279 integration. Three commits touched two of them in the last two weeks.
+
+CardFileBootstrapCheckTests and CardGrillCommandTests stay, because they test commands with the script helpers. CardEstimateTests (cards) stays too and uses the web host of the sync endpoint tests, so CardFileSyncEndpointWebAppFactory gets a file of its own in Support.Web. InMemoryCardTaskFileStore moves with the only classes that use it. CardFilePrivacyWorld and CardFileTestRepository were in Support already.
+
+Sixteen classes run git in their own repositories and carry the git limiter. CardFilePrivacyGitTests and CardFilePrivacyPathTests also create junctions through cmd and carry the process limiter. The hook checks all eighteen. The five web classes and CardFileSyncAdmissionTests start no process: their projects have no repository on disk, and the admission class answers git from a probe. The discovery hook defaults to four tests at a time: two runs took 819 and 814 seconds, against 1241 and 1066 at one. Most classes have a database schema of their own, and the web classes, which share one, are NotInParallel. CardFileGitFailureAcceptanceTests moves with its slow-tests-allowlist entry.
+
+The project joins the friend lists of the server, Server.Core, Server.Persistence and three Support projects. The mutation control script finds the test project of each class now, and it builds into the default output.
+
+The checkpoint tool redirects 26 plan rows that name these classes. CP-23 and CP-34 of CARD-0590 and the repeated CP-2 of CARD-1421 get one companion each. The CARD-0700 plan builds this project directly and the tool can import it now. CP-9 of CARD-1729 names CardTaskFilePostgresTests, which held half of its cases since a class was divided, and CP-13 and CP-15 of CARD-1850 use the real count of the class that is left. The Standing wildcard of CARD-0981 also selected supervision and boot classes that left in earlier steps, so its two rows get companions for them. No class of the Merge fixed subset moves, and the census does not list this project. Verify discovery parity, the guards, the junction cases on Windows, CardEstimateTests and one full run.
+
+This project could safely skip a server edit that touches only the pty and session runtime, the runner client, landing or channels. It must run for the card and card file services, projects and boards, GitWorkspaceService and Infrastructure/Git, the grill with its review pages, the inbox and asks, the database model and Program.cs.

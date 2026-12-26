@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "6141beee8fbb21dd06ab415d04d1938ae5410f1565cf34589197051ab9174ed3",
+  "policyHash": "99f3b1f57311d17e612c8cb3b246a1d3fa1d50387de20f8b39c51b0c8587b7a4",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -71,7 +71,8 @@
     "server-runner-capacity",
     "server-host-load",
     "server-supervision",
-    "server-dispatch-concurrency"
+    "server-dispatch-concurrency",
+    "server-card-files"
   ],
   "profiles": {
     "nightly": {
@@ -145,7 +146,8 @@
         "server-runner-capacity",
         "server-host-load",
         "server-supervision",
-        "server-dispatch-concurrency"
+        "server-dispatch-concurrency",
+        "server-card-files"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -224,7 +226,8 @@
         "server-runner-capacity",
         "server-host-load",
         "server-supervision",
-        "server-dispatch-concurrency"
+        "server-dispatch-concurrency",
+        "server-card-files"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2341,7 +2344,8 @@
     "tests/Antiphon.Server.RunnerCapacity.Tests/Antiphon.Server.RunnerCapacity.Tests.csproj",
     "tests/Antiphon.Server.HostLoad.Tests/Antiphon.Server.HostLoad.Tests.csproj",
     "tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj",
-    "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj"
+    "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
+    "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2882,6 +2886,13 @@
       "name": "Antiphon.Server.DispatchConcurrency.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.DispatchConcurrency.Tests",
+      "mode": "unattended"
+    },
+    "server-card-files": {
+      "project": "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
+      "name": "Antiphon.Server.CardFiles.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.CardFiles.Tests",
       "mode": "unattended"
     }
   },
@@ -3454,10 +3465,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
       "reason": "Smaller builds step 5at gives the dispatch concurrency tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
+      "reason": "Smaller builds step 5au gives the card file and private note tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "4b4698686a37e6b934c57714d8d3c1d7e79431a110d70348058316287647a0ae",
+    "hash": "8a61dbaed3bbd3eb45b46ff6169e14850dac2842fdb256e11fd8b47b47222ce6",
     "path": "tests/test-selection-policy.json"
   }
 }

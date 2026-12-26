@@ -27,7 +27,7 @@ public sealed class EntityScalarSnapshotConsumerGuardTests
         // serializer allow-list for the remaining PostgreSQL seat tests.
         ("tests/Antiphon.Server.RunnerCapacity.Tests/Application/TerminalRunnerSeatReleaseTests.cs", 0),
         ("tests/Antiphon.Tests/Application/ReviewEvidenceRecoveryTests.cs", 6),
-        ("tests/Antiphon.Tests/Application/CardFilePrivacySyncAcceptanceTests.cs", 4),
+        ("tests/Antiphon.Server.CardFiles.Tests/Application/CardFilePrivacySyncAcceptanceTests.cs", 4),
         // CARD-1158: one receipts comparison of the episode list. No Allowed token.
         ("tests/Antiphon.Server.RemoteControl.Tests/Application/RemoteControlModalPersistenceTests.cs", 1),
     ];

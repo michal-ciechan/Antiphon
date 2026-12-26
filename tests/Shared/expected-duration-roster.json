@@ -1580,123 +1580,151 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.CardFileBoardLookupTests": {
-      "seconds": 77,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 137.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFileGitFailureAcceptanceTests": {
-      "seconds": 40,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 127.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFileIgnoreAcceptanceTests": {
-      "seconds": 30,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 31.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFileIgnoreTests": {
-      "seconds": 21,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 13.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
+    },
+    "Antiphon.Tests.Application.CardFilePolicyApiTests": {
+      "seconds": 11.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
+    },
+    "Antiphon.Tests.Application.CardFilePolicyTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacyBoundaryAcceptanceTests": {
-      "seconds": 35,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 42.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacyConcurrencyTests": {
-      "seconds": 34,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 76.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacyGitTests": {
-      "seconds": 54,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 82.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacyHostedServiceTests": {
-      "seconds": 8,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 10.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacyOwnershipAcceptanceTests": {
-      "seconds": 44,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 85.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacyOwnershipTests": {
-      "seconds": 28,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 27.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacyPathTests": {
-      "seconds": 9,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 5.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacyPersistenceTests": {
-      "seconds": 2,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 1.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacyRecoveryTests": {
-      "seconds": 36,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 91.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacySyncAcceptanceTests": {
-      "seconds": 111,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 239.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFilePrivacySyncTests": {
-      "seconds": 101,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 261.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
+    },
+    "Antiphon.Tests.Application.CardFileSyncAdmissionTests": {
+      "seconds": 0.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFileSyncDisabledEndpointTests": {
-      "seconds": 2,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 4.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardFileSyncEndpointTests": {
-      "seconds": 3,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 1.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
+    },
+    "Antiphon.Tests.Application.CardGrillApiTests": {
+      "seconds": 8.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardListPaginationApiTests": {
       "seconds": 11,
@@ -1719,12 +1747,19 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.CardPrivateNotesApiTests": {
+      "seconds": 5.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
+    },
     "Antiphon.Tests.Application.CardPrivateNotesBoundaryTests": {
-      "seconds": 7,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 5.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardRelationshipSchemaTests": {
       "seconds": 14,
@@ -1754,12 +1789,19 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.CardTaskFilePostgresTests": {
+      "seconds": 156.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
+    },
     "Antiphon.Tests.Application.CardTaskFileServiceTests": {
-      "seconds": 91,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 83.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-cardfiles"
     },
     "Antiphon.Tests.Application.CardTaskSettlementTests": {
       "seconds": 30,

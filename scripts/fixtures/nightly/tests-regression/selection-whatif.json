@@ -75,7 +75,8 @@
       "server-runner-capacity",
       "server-host-load",
       "server-supervision",
-      "server-dispatch-concurrency"
+      "server-dispatch-concurrency",
+      "server-card-files"
     ]
   },
   "trace": [

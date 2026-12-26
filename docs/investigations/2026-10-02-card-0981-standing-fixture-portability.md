@@ -158,8 +158,12 @@ owner-unverified tasks without a task token. All runs retain literal filter pipe
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-RED | unchanged start | `tests/Antiphon.Tests -> bin-c981-red/` | unchanged-red | `/*/Antiphon.Tests.Application/(Standing*)\|(InstructionBundleTests*)/*` | red baseline, all trace rows | 221 executed; 64 known failures | 221 | 8 |
-| CP-1 | all | `tests/Antiphon.Tests -> bin-c981-final/` | standing-final | `/*/Antiphon.Tests.Application/(Standing*)\|(InstructionBundleTests*)/*` | all trace rows, selection and ownership regression | 221 executed, 0 failed/skipped | 221 | 5 |
+| CP-RED | unchanged start | `tests/Antiphon.Tests -> bin-c981-red/` | unchanged-red | `/*/Antiphon.Tests.Application/(Standing*)\|(InstructionBundleTests*)/*` | red baseline, all trace rows | Combined with CP-RED-supervision, Combined with CP-RED-boot, 221 executed; 64 known failures | 221 | 8 |
+| CP-RED-supervision | unchanged start | `tests/Antiphon.Server.Supervision.Tests -> bin-c981-supervision-cp-red/` | unchanged-red-supervision | `/*/Antiphon.Tests.Application/Standing*/*` | red baseline, all trace rows | Run all selected cases. Apply the combined expectation in CP-RED. | 199 | 8 |
+| CP-RED-boot | unchanged start | `tests/Antiphon.Server.Boot.Tests -> bin-c981-boot-cp-red/` | unchanged-red-boot | `/*/Antiphon.Tests.Application/Standing*/*` | red baseline, all trace rows | Run all selected cases. Apply the combined expectation in CP-RED. | 13 | 8 |
+| CP-1 | all | `tests/Antiphon.Tests -> bin-c981-final/` | standing-final | `/*/Antiphon.Tests.Application/(Standing*)\|(InstructionBundleTests*)/*` | all trace rows, selection and ownership regression | Combined with CP-1-supervision, Combined with CP-1-boot, 221 executed, 0 failed/skipped | 221 | 5 |
+| CP-1-supervision | all | `tests/Antiphon.Server.Supervision.Tests -> bin-c981-supervision-cp-1/` | standing-final-supervision | `/*/Antiphon.Tests.Application/Standing*/*` | all trace rows, selection and ownership regression | Run all selected cases. Apply the combined expectation in CP-1. | 199 | 5 |
+| CP-1-boot | all | `tests/Antiphon.Server.Boot.Tests -> bin-c981-boot-cp-1/` | standing-final-boot | `/*/Antiphon.Tests.Application/Standing*/*` | all trace rows, selection and ownership regression | Run all selected cases. Apply the combined expectation in CP-1. | 13 | 5 |
 | CP-2 | all | CP-1 | harness-owners | `/*/Antiphon.Tests.Application/(AgentControlServiceIntegrationTests*)\|(AgentSupervisionTests*)/*` | shared harnesses, profile executable | all listed, 0 failed/skipped | 40 | 3 |
 | CP-3 | all | CP-1 | unit | `/*/*/*/*[Category=Unit]` | full Unit lane | >= 2000 executed, 0 failed; report every skip | 2000 | 5 |
 

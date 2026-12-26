@@ -45,6 +45,7 @@
     "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
     "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
     "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
+    "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
     "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
     "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
     "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
@@ -23832,6 +23833,30 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.CardFiles.Tests/Application/CardFileSyncAdmissionTests.cs",
+      "classes": 32,
+      "reason": "cap",
+      "owed": 7,
+      "first": [
+        "LandDeliveryFixtureProbeTests",
+        "LandGraphEvaluationTests",
+        "LandNonCodeSkipTests",
+        "ReviewLayerReviewerCountTests",
+        "ReviewPackDispatchApiTests",
+        "TaskParkPublicationTests",
+        "WorkspaceParkPublicationTests"
+      ],
+      "owedClasses": [
+        "LandDeliveryFixtureProbeTests",
+        "LandGraphEvaluationTests",
+        "LandNonCodeSkipTests",
+        "ReviewLayerReviewerCountTests",
+        "ReviewPackDispatchApiTests",
+        "TaskParkPublicationTests",
+        "WorkspaceParkPublicationTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
       "classes": 168,
       "reason": "cap",
@@ -26050,30 +26075,6 @@
         "TaskSupervisionVisibilityTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/CardFileSyncAdmissionTests.cs",
-      "classes": 32,
-      "reason": "cap",
-      "owed": 7,
-      "first": [
-        "LandDeliveryFixtureProbeTests",
-        "LandGraphEvaluationTests",
-        "LandNonCodeSkipTests",
-        "ReviewLayerReviewerCountTests",
-        "ReviewPackDispatchApiTests",
-        "TaskParkPublicationTests",
-        "WorkspaceParkPublicationTests"
-      ],
-      "owedClasses": [
-        "LandDeliveryFixtureProbeTests",
-        "LandGraphEvaluationTests",
-        "LandNonCodeSkipTests",
-        "ReviewLayerReviewerCountTests",
-        "ReviewPackDispatchApiTests",
-        "TaskParkPublicationTests",
-        "WorkspaceParkPublicationTests"
       ]
     },
     {
@@ -61891,6 +61892,63 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.CardFiles.Tests/Antiphon.Server.CardFiles.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.CardFiles.Tests/Application/CardFilePrivacySyncAcceptanceTests.cs",
+      "classes": [
+        "EntityScalarSnapshotConsumerGuardTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.CardFiles.Tests/Application/CardFileSyncAdmissionTests.cs",
+      "classes": [
+        "AgentTaskLandAdoptionTests",
+        "AgentTaskLandSweepTests",
+        "BlockedParkWireTests",
+        "C0824DesktopLegacyReleasePolicyTests",
+        "C0824RefOnlyDeliverableTests",
+        "C0824WindowsSlotAdmissionTests",
+        "C2541QuarantineAutoReleaseTests",
+        "C2546WorkspaceSlotRecoveryTests",
+        "C2682WarmRetentionTests",
+        "C2696BuildOutputPruneTests",
+        "Card2687HotfixCheckTests",
+        "CardFileBoardLookupTests",
+        "DelegateBranchDeliveryTests",
+        "HostedPumpCancellationGuardTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "LibGit2WorktreeAddVsGitTests",
+        "PlanCheckpointClassSelectionGuardTests",
+        "QualificationRestartTests",
+        "RcProjectSelectionTests",
+        "ReleaseImpactEnvelopeTests",
+        "ReleaseImpactEvaluationTests",
+        "RepoCommandExecutorTests",
+        "RunnerSettlementSyncTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.CardFiles.Tests/Application/CardTaskFileServiceTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.CardFiles.Tests/TestHelpers/Ports/InMemoryCardTaskFileStore.cs",
+      "classes": [
+        "CardFileBoardLookupTests",
+        "CardFileSyncAdmissionTests",
+        "CardTaskFileServiceTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -63759,6 +63817,15 @@
         "ProgramStartupConcurrencyTests",
         "RunnerSyncLeaseFairnessTests",
         "TestTimingChokePointTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Web/TestHelpers/CardFileSyncEndpointWebAppFactory.cs",
+      "classes": [
+        "CardEstimateTests",
+        "CardFilePolicyApiTests",
+        "CardFileSyncEndpointTests",
+        "CardPrivateNotesApiTests"
       ]
     },
     {
@@ -65863,60 +65930,9 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/CardFilePrivacySyncAcceptanceTests.cs",
-      "classes": [
-        "EntityScalarSnapshotConsumerGuardTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/CardFileSyncAdmissionTests.cs",
-      "classes": [
-        "AgentTaskLandAdoptionTests",
-        "AgentTaskLandSweepTests",
-        "BlockedParkWireTests",
-        "C0824DesktopLegacyReleasePolicyTests",
-        "C0824RefOnlyDeliverableTests",
-        "C0824WindowsSlotAdmissionTests",
-        "C2541QuarantineAutoReleaseTests",
-        "C2546WorkspaceSlotRecoveryTests",
-        "C2682WarmRetentionTests",
-        "C2696BuildOutputPruneTests",
-        "Card2687HotfixCheckTests",
-        "CardFileBoardLookupTests",
-        "DelegateBranchDeliveryTests",
-        "HostedPumpCancellationGuardTests",
-        "LibGit2FetchVsGitTests",
-        "LibGit2PushVsGitTests",
-        "LibGit2VsGitWorkingTreeVerdictTests",
-        "LibGit2WorktreeAddVsGitTests",
-        "PlanCheckpointClassSelectionGuardTests",
-        "QualificationRestartTests",
-        "RcProjectSelectionTests",
-        "ReleaseImpactEnvelopeTests",
-        "ReleaseImpactEvaluationTests",
-        "RepoCommandExecutorTests",
-        "RunnerSettlementSyncTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/CardFileSyncEndpointTests.cs",
-      "classes": [
-        "CardEstimateTests",
-        "CardFilePolicyApiTests",
-        "CardPrivateNotesApiTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/CardReviewServiceIntegrationTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/CardTaskFileServiceTests.cs",
-      "classes": [
-        "RepositoryAnalyzerTableGuardTests",
-        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
@@ -70273,14 +70289,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryApiErrorRecoveryStore.cs",
       "classes": [
         "ApiErrorRecoveryPolicyTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryCardTaskFileStore.cs",
-      "classes": [
-        "CardFileBoardLookupTests",
-        "CardFileSyncAdmissionTests",
-        "CardTaskFileServiceTests"
       ]
     },
     {
