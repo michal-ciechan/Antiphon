@@ -551,9 +551,12 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
     /// on Windows) is HELD with nothing moved, never set aside, unregistered and then stuck Partial. The limit is
     /// lowered through the seam so Linux runs the real walk; the native case is CP-25's
     /// Long_path_ignored_tree_is_held_not_partial. The control, every path under the limit, retires as before.
+    /// A name Win32 cannot open holds the tree the same way.
     /// </summary>
     [Test]
-    public async Task Path_past_the_delete_limit_holds_the_tree_not_partial()
+    [Arguments("worktree_path_too_long")]
+    [Arguments("worktree_path_unsupported_name")]
+    public async Task Path_past_the_delete_limit_holds_the_tree_not_partial(string reason)
     {
         const int limit = 400;
         await using var w = await DesktopLegacyWorld.CreateAsync(configure: s => s.AddSingleton(new WorktreePathLimit(limit)));
@@ -561,18 +564,23 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         var a = await w.AddTaskAsync();
         // Ignored build output: status sees nothing, so only the length guard stands between it and the delete.
         var deep = Path.Combine(a.Path, "obj");
-        while (deep.Length < limit + 40) deep = Path.Combine(deep, "segment-" + new string('d', 40));
+        var named = reason == "worktree_path_unsupported_name";
+        while (!named && deep.Length < limit + 40) deep = Path.Combine(deep, "segment-" + new string('d', 40));
         Directory.CreateDirectory(deep);
-        await File.WriteAllTextAsync(Path.Combine(deep, "build.out"), "disposable\n");
+        // Only the extended-length form names the file nul on Windows, so the snapshots are taken without the file.
+        var file = (named && OperatingSystem.IsWindows() ? @"\\?\" : "") + Path.Combine(deep, named ? "nul" : "build.out");
         var origin = await w.OriginRefsAsync();
         var before = await w.SnapshotAsync(a.Path);
+        await File.WriteAllTextAsync(file, "disposable\n");
 
         var tick = await w.TickAsync();
 
         await w.AssertRetiredAsync(control, origin);
         var row = await w.RowAsync(tick.RunId, a);
         row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Held));
-        row.ReasonCode.ShouldBe("worktree_path_too_long");
+        row.ReasonCode.ShouldBe(reason);
+        (await File.ReadAllTextAsync(file)).ShouldBe("disposable\n");
+        File.Delete(file);
         (await w.SnapshotAsync(a.Path)).ShouldBe(before, "the tree is byte-intact");
         (await w.RegisteredAsync(a.Path)).ShouldBeTrue("the registration is intact");
         (await w.BranchExistsAsync(a)).ShouldBeTrue("the local branch is kept");
