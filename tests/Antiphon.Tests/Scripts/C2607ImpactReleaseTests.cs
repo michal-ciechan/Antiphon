@@ -1240,9 +1240,16 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             HashSet<string>? dispatched = null;
             if (LiveSelection != null && !old)
             {
-                var prepared = policy.RequiredSuites.Select(s => (object)new PlainObject(("id", s), ("project", policy.Object.Suites[s].Project),
-                    ("chunks", Names(s).Select(n => (object)new PlainObject(("id", Chunk(n)), ("classes", new[] { "Cases." + n + "Tests" }),
-                        ("nodes", (n == "K" ? new[] { n, "K-B" } : new[] { n }).Select(uid => (object)new PlainObject(("Uid", uid))).ToArray()))).ToArray()))).ToArray();
+                object Prepare(string suite)
+                {
+                    object[] Nodes(string name) => (name == "K" ? new[] { name, "K-B" } : new[] { name })
+                        .Select(uid => (object)new PlainObject(("Uid", uid), ("ClassName", "Cases." + name + "Tests"), ("Method", "Run"))).ToArray();
+                    var chunks = Names(suite).Select(n => (object)new PlainObject(("id", Chunk(n)),
+                        ("classes", new[] { "Cases." + n + "Tests" }), ("nodes", Nodes(n)))).ToArray();
+                    return new PlainObject(("id", suite), ("project", policy.Object.Suites[suite].Project),
+                        ("nodes", Names(suite).SelectMany(Nodes).ToArray()), ("chunks", chunks));
+                }
+                var prepared = policy.RequiredSuites.Select(Prepare).ToArray();
                 var schedule = NightlyDispatch.ImpactSchedule(prepared, RcImpactSelection.Plan(new RcImpactSelectionFile(Selection)), [], [],
                     first ? "" : NightlyPaths.FileSha256(Seed), first ? null : StoppedSeedFiles.Read(Seed, ""), "", run, "1", sha, NightTime, _ => { }, out _);
                 NightlyDispatch.WriteSchedule(schedule, log);
