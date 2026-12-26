@@ -1702,9 +1702,9 @@ process, `dotnet exec <published build> <arguments>`, with no msbuild. Arguments
 pass through untouched. Exit 9 with one stderr line (`antiphon-cli: ...`) means the CLI could not be built or started.
 
 - **Cache** (`bin-launcher/antiphon-scripts/`, ignored): `current` names the published build the launchers run. Each
-  `<identity>/` folder (24 hex characters) is one complete build, with its manifest `cli-identity` and its lease
-  `cli-inuse`, and is never written again. `build/` is the shared incremental build, which nothing runs from;
-  `build.record`, `build.lock` and `build.log` sit beside it. A process running a published build holds its lease. So a
+  `<identity>/` folder (24 hex characters) is one complete build, with its manifest `cli-identity`, the hashes of its
+  files `cli-content` and its lease `cli-inuse`, and is never written again. `build/` is the shared incremental build, which nothing runs from;
+  `build.record`, `build.content`, `build.lock` and `build.log` sit beside it. A process running a published build holds its lease. So a
   nightly that holds its dll for hours keeps its folder, and the next build publishes beside it.
 - **Identity**: SHA-256 over the build recipe, the OS and every build input's name and bytes. The inputs are read from
   the disk, tracked, dirty and untracked alike:
@@ -1730,6 +1730,18 @@ pass through untouched. Exit 9 with one stderr line (`antiphon-cli: ...`) means 
   build are built again. The shared build is incremental only when every input whose bytes changed is newer than the
   last build's end and no build file (anything but a `.cs` source) was added or removed. Otherwise `build/` is removed
   first, so a change that keeps an old time never publishes stale code.
+- **Kept between tasks**: on Linux a workspace slot's warm reset keeps `bin-launcher/` (`WorkspaceSlotResetPolicy`), so a
+  task in a used slot starts with the last published CLI and an incremental `build/`. A cold reset removes both. A kept
+  build runs only with the content it was published with:
+  - Before the first run after a reset, `scripts/antiphon` and `antiphon-cli.ps1` compare every file of the published folder
+    with `cli-content`, before any code in it runs. A changed, missing, added or half-written file gives one stderr line and
+    a new build. `.antiphon/launcher/<cache>` records the check. Every reset removes `.antiphon/`, so each task checks once.
+  - The publisher and the `checkpoints` command make the same check, and `build/` is built on only when it matches
+    `build.content` (`CliContent`).
+  - This finds damage and stray edits. It does not stop a task that rewrites the list too: all tasks of a runner have one
+    user, which can also write the kept `bin/` and `obj/` and the shared clone's Git hooks. That is also why there is no
+    cache shared by the slots: a changed build there would reach every slot at once.
+  - A Windows reset removes `bin-launcher/`, because `antiphon.cmd` and `antiphon.exe` make no such check.
 - **Pruning**: after a publish, the current build and the two newest others stay, plus any build in use (its lease is
   held). Leftover `tmp-*` and `trash-*` go, `boot-*` folders after an hour, and the old launcher's `run-*` copies and
   in-place `bin`/`obj` after 7 days.
@@ -1777,7 +1789,7 @@ pass through untouched. Exit 9 with one stderr line (`antiphon-cli: ...`) means 
     is renamed to `trash-<guid>.exe` first (Windows renames a running program) and deleted once nothing runs it. A refresh
     never waits for another one (`install.lock`) and never fails the command: a failure is one stderr line and waits for
     the next CLI publish.
-  - **Before it exists**: in a new or cleaned checkout (`git clean -fdx`, a workspace slot's warm reset) PowerShell runs the
+  - **Before it exists**: in a new or cleaned checkout (`git clean -fdx`, a workspace slot's reset) PowerShell runs the
     `.cmd` until the first CLI call has made the exe, so that first call should carry no `|`.
   - **Rejected**: a tracked `scripts/antiphon.ps1`. PowerShell binds a script's arguments itself, which drops `--` and the
     `-x:` of an unquoted `-m:2`, and piped input never reaches the CLI. A patched apphost whose DLL lives in

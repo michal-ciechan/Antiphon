@@ -525,7 +525,9 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
 
 - A lease always yields exactly the requested SHA on the task's own branch with a clean tracked and
   untracked tree. Only native build output (`**/bin/`, `**/obj/`, `**/node_modules/`, `client/dist/`)
-  survives a warm reset; an untracked file planted inside a kept `bin/` survives too (Q-3, accepted).
+  and, on Linux, the CLI's build cache (`bin-launcher/`) survive a warm reset; an untracked file planted
+  inside a kept `bin/` survives too (Q-3, accepted). A kept CLI build runs only with the content it was
+  published with ([The CLI entry](testing-and-build.md), "Kept between tasks").
   The slot's previous state is never a base: the server resolves the SHA as before.
 - CARD-2682. On ordinary settled Linux phone-home release the runner can select a
   `trim` reset after custody and evidence retention. It adds only real, outermost

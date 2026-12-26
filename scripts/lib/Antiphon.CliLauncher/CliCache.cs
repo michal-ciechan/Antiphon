@@ -1,10 +1,12 @@
 // N0 (unit 57): the CLI cache of one checkout, <checkout>/bin-launcher/antiphon-scripts/ (ignored; outside scripts/ so
 // fixtures that copy scripts/lib never carry it):
 //   current        the published build the launchers run: its folder name (24 hex characters), replaced atomically
-//   <identity>/    one published build per identity (CliIdentity): the CLI's output, cli-identity (its manifest) and
-//                  cli-inuse (the lease); never written again once it has its name
+//   <identity>/    one published build per identity (CliIdentity): the CLI's output, cli-identity (its manifest),
+//                  cli-content (its files' hashes, CliContent) and cli-inuse (the lease); never written again once it has
+//                  its name
 //   build/         the shared incremental build (dotnet build --artifacts-path); never run from
 //   build.record   the manifest of the inputs build/ was last built from, with the build's end time
+//   build.content  the hashes of build/'s files after that build (CliContent)
 //   build.lock     one build at a time (FileShare.None; MSBuild-free callers never take it)
 //   build.log      the last build's output
 //   tmp-<guid>/    a build being published, renamed to <identity> when complete
@@ -16,6 +18,8 @@
 // bin-launcher/<its cache name>/ (the checkpoint tool's antiphon-checkpoints/, whose runs the checkpoints command leases
 // while its child runs: OpenLease); only the CLI's pruning sweeps the old launcher's folders. A 24-hex folder without a
 // manifest (the checkpoint tool's builds before unit 59, named by a source hash) is kept until it is untouched for 7 days.
+// Outside the cache, <checkout>/.antiphon/launcher/<its cache name> names the build whose content was last checked: every
+// workspace slot reset removes .antiphon/, a warm one keeps bin-launcher/, so each task checks a kept build once.
 // ASCII only.
 #nullable disable
 using System;
@@ -38,6 +42,9 @@ namespace Antiphon.CliLauncher
 
         /// <summary>A published folder's lease: open (shared) while a process runs from the folder.</summary>
         public const string LeaseName = "cli-inuse";
+
+        /// <summary>A published folder's file hashes (CliContent).</summary>
+        public const string ContentName = "cli-content";
 
         /// <summary>The pointer to the published build the launchers run.</summary>
         public const string PointerName = "current";
@@ -92,6 +99,12 @@ namespace Antiphon.CliLauncher
 
         /// <summary>The manifest of the inputs the shared build was last built from.</summary>
         public string RecordPath => Path.Combine(Root, "build.record");
+
+        /// <summary>The hashes of the shared build's files after the build the record names.</summary>
+        public string BuildContentPath => Path.Combine(Root, "build.content");
+
+        /// <summary>Names the published build whose content was last checked; outside the cache, so a slot's warm reset removes it.</summary>
+        public string CheckedPath => Path.Combine(Checkout, ".antiphon", "launcher", Product.CacheName);
 
         /// <summary>The folder of a published build.</summary>
         public string FolderOf(string name) => Path.Combine(Root, name);
@@ -148,6 +161,36 @@ namespace Antiphon.CliLauncher
         {
             var stamp = Stamp(folder);
             return stamp != null && string.Equals(stamp.Identity, identity, StringComparison.Ordinal) && File.Exists(Path.Combine(folder, dllName));
+        }
+
+        /// <summary>Records a complete folder's content, before it is published.</summary>
+        public static void WriteContent(string folder) => CliContent.Write(folder, Path.Combine(folder, ContentName), ContentName, LeaseName);
+
+        /// <summary>Whether a published folder still holds exactly what was published.</summary>
+        public static bool IsIntact(string folder) => CliContent.Matches(folder, Path.Combine(folder, ContentName), ContentName, LeaseName);
+
+        /// <summary>
+        /// Whether a published build may run here: its content was checked since the checkout's last reset, or is as it was
+        /// published now (which is then recorded).
+        /// </summary>
+        public bool Verified(string name)
+        {
+            try { if (string.Equals(File.ReadAllText(CheckedPath).Trim(), name, StringComparison.Ordinal)) return true; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            if (!IsIntact(FolderOf(name))) return false;
+            MarkVerified(name);
+            return true;
+        }
+
+        /// <summary>Records that a build's content was checked. Best effort: without it the next call checks again.</summary>
+        public void MarkVerified(string name)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(CheckedPath));
+                File.WriteAllText(CheckedPath, name, Encoding.ASCII);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
         }
 
         /// <summary>

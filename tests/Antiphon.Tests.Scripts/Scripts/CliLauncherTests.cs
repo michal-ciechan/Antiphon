@@ -324,6 +324,84 @@ public sealed class CliLauncherTests
         error.ToString().ShouldBeEmpty();
     }
 
+    // A workspace slot's warm reset keeps the cache for the next task, so a kept build is used only as it was published.
+    [Test]
+    [Arguments("a changed file of the same size and time")]
+    [Arguments("an added file")]
+    [Arguments("a missing file")]
+    [Arguments("a build without a content list")]
+    public void A_kept_build_that_is_not_as_published_is_built_again(string change)
+    {
+        using var fixture = Checkout();
+        var builds = new Builds();
+        var error = new StringWriter();
+        var cache = new CliCache(fixture.Root);
+        var dll = CliPublisher.Ensure(fixture.Root, Options(builds, error))!;
+        var folder = Folder(fixture, dll);
+        var native = Path.Combine(folder, "runtimes", "native.bin");
+        switch (change)
+        {
+            case "a changed file of the same size and time":
+                var time = File.GetLastWriteTimeUtc(native);
+                File.WriteAllText(native, "NATIVE");
+                File.SetLastWriteTimeUtc(native, time);
+                break;
+            case "an added file": File.WriteAllText(Path.Combine(folder, "Antiphon.Scripts.runtimeconfig.dev.json"), "{}"); break;
+            case "a missing file": File.Delete(native); break;
+            default: File.Delete(Path.Combine(folder, CliCache.ContentName)); break;
+        }
+
+        CliPublisher.Ensure(fixture.Root, Options(builds, error)).ShouldBe(dll);
+
+        builds.Count.ShouldBe(2, change);
+        builds.Incremental.ShouldBe([false, true], "the shared build is as its last build left it");
+        File.ReadAllText(dll).ShouldBe("built 2");
+        File.ReadAllText(native).ShouldBe("native");
+        CliCache.IsIntact(folder).ShouldBeTrue();
+        Directory.GetFiles(folder, "*.dev.json").ShouldBeEmpty();
+        CliPublisher.Ensure(fixture.Root, Options(builds, error)).ShouldBe(dll);
+        builds.Count.ShouldBe(2);
+        error.ToString().ShouldBeEmpty();
+    }
+
+    [Test]
+    public void A_shared_build_that_is_not_as_its_build_left_it_is_never_built_on()
+    {
+        using var fixture = Checkout();
+        var builds = new Builds();
+        var error = new StringWriter();
+        var cache = new CliCache(fixture.Root);
+        CliPublisher.Ensure(fixture.Root, Options(builds, error)).ShouldNotBeNull();
+        File.WriteAllText(Path.Combine(cache.BuildOutput, "runtimes", "native.bin"), "NATIVE");
+        Write(fixture.Root, Scripts + "Program.cs", "class Edited { }");
+        File.SetLastWriteTimeUtc(fixture.PathOf("scripts", "lib", "Antiphon.Scripts", "Program.cs"), DateTime.UtcNow.AddMinutes(1));
+
+        CliPublisher.Ensure(fixture.Root, Options(builds, error)).ShouldNotBeNull();
+
+        builds.Incremental.ShouldBe([false, false], "an incremental build would publish the changed file under a new list");
+    }
+
+    // The mark lies outside the cache: a slot reset removes .antiphon/, so the next task checks the bytes once.
+    [Test]
+    public void The_content_is_checked_once_after_each_reset()
+    {
+        using var fixture = Checkout();
+        var cache = new CliCache(fixture.Root);
+        var dll = CliPublisher.Ensure(fixture.Root, Options(new Builds(), new StringWriter()))!;
+        var name = cache.ReadPointer()!;
+        cache.CheckedPath.ShouldBe(fixture.PathOf(".antiphon", "launcher", "antiphon-scripts"));
+        File.ReadAllText(cache.CheckedPath).ShouldBe(name, "a publish records it, with no line ending");
+
+        Directory.Delete(fixture.PathOf(".antiphon"), true);
+        cache.Verified(name).ShouldBeTrue();
+        File.ReadAllText(cache.CheckedPath).ShouldBe(name);
+        File.WriteAllText(dll, "altered");
+        cache.Verified(name).ShouldBeTrue("already checked since the reset");
+        Directory.Delete(fixture.PathOf(".antiphon"), true);
+        cache.Verified(name).ShouldBeFalse();
+        File.Exists(cache.CheckedPath).ShouldBeFalse();
+    }
+
     [Test]
     public void A_failed_build_publishes_nothing_and_says_so_in_one_line()
     {
@@ -655,6 +733,7 @@ public sealed class CliLauncherTests
         var parts = lines[7].Split(' ', 4);
         lines[7] = new string('0', 64) + " " + parts[1] + " 0 " + parts[3];
         File.WriteAllLines(stamp, lines);
+        CliCache.WriteContent(published);
         var gate = new Gate();
 
         CliGate.Enter(Argv, gate.Context(fixture.Root, published, builds, error)).ShouldBeNull();
