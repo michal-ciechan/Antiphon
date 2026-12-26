@@ -1212,3 +1212,17 @@ The live-lane fingerprint names four of these files as fixture strings outside i
 Only Support.Core names the project as a friend. No plan row names these classes. Verify discovery parity on both systems, the guards, LiveLaneFingerprintTests, RepositoryAnalyzerWiringGuardTests, and one full run on Linux and on Windows.
 
 This project could safely skip every edit outside src/Antiphon.Analyzers, tests/Antiphon.Tests/Layering, Support.Core and tests/Shared.
+
+### Step 5bf — checks on running tasks
+
+Antiphon.Server.TaskChecks.Tests covers the check that the server makes on a running task: the schedule with its backoff, rounding and elapsed times, the sweep, the interpreter seat and its remap, the note to the caller, the liveness rules and the escalation of a stalled task. The 10 classes have 126 cases: 24 unit and 102 integration. In the two weeks before batch 4 the classes themselves had two wide refactors and the correction receipts of CARD-0682 in the sweep.
+
+A helper commit comes first. It takes the three CheckSchedule classes and BootWedgeContractTests out of DelegationUnitTests.cs into files of their own, and moves the three assertions of the boot-stall tests into BootStallAssertions for the next step. EscalateClockHistoricalFixture stays in Antiphon.Tests, because two retained classes use it, and this project compiles the file.
+
+CheckNoteDeliveryHandoffTests stays, because it belongs to the session queue. The check bundles and the diagnosis specialists already have projects of their own.
+
+The tasks work in temporary folders that are no repositories, and no class starts a process, so the project has no process limiter. The interpreter, remap, schedule and sweep classes are NotInParallel, because they read every open task of their database. The project runs one test at a time. No class has a platform gate.
+
+The server and two of the support projects name the project as a friend. The checkpoint tool redirects 21 plan rows that name these classes. CP-23 and CP-28 of CARD-0590 get a companion each, and CP-2 of CARD-0856 builds this project. No class of the Merge fixed subset moves, and the census does not list this project. Verify discovery parity on both systems, the guards, and one full run on Linux and on Windows.
+
+This project could safely skip a server edit that touches only review, channels, trackers, projects, orchestrators or notifications. It must run for the check and escalation services, the task services and the dispatcher, the specialist seats, the session queue and its delivery, transcripts, the database model and Program.cs.

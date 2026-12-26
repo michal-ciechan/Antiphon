@@ -781,6 +781,41 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.AgentTaskCheckInterpreterTests": {
+      "seconds": 31.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks"
+    },
+    "Antiphon.Tests.Application.AgentTaskCheckRemapTests": {
+      "seconds": 0.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks"
+    },
+    "Antiphon.Tests.Application.AgentTaskCheckScheduleTests": {
+      "seconds": 1.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks"
+    },
+    "Antiphon.Tests.Application.AgentTaskCheckServiceUnitTests": {
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks"
+    },
+    "Antiphon.Tests.Application.AgentTaskCheckSweepTests": {
+      "seconds": 54.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks"
+    },
     "Antiphon.Tests.Application.AgentTaskCommitEndpointTests": {
       "seconds": 97,
       "basis": "measured",
@@ -1264,6 +1299,13 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.AgentTaskLivenessTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks"
+    },
     "Antiphon.Tests.Application.AgentTaskLocalMergeSafetyTests": {
       "seconds": 202,
       "basis": "measured",
@@ -1340,6 +1382,13 @@
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.Application.AgentTaskStallEscalationTests": {
+      "seconds": 31.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks"
     },
     "Antiphon.Tests.Application.AgentTaskStandingAgentDispatchTests": {
       "seconds": 34.8,
@@ -2222,6 +2271,27 @@
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.Application.CheckScheduleBackoffTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks"
+    },
+    "Antiphon.Tests.Application.CheckScheduleElapsedTimesTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks"
+    },
+    "Antiphon.Tests.Application.CheckScheduleRoundingTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-taskchecks"
     },
     "Antiphon.Tests.Application.CheckpointSourceApprovalTests": {
       "seconds": 491,
