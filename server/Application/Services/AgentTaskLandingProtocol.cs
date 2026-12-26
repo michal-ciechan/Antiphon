@@ -273,7 +273,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 var input = InputSha(op);
                 var direct = AgentTaskLandingState.CanPrepareDirectly(op) && await IsPublicationMergeAsync(op, input, ct);
                 var land = await PrepareLandWorktreeAsync(op, input, ct);
-                string? preparedHead = input;
+                var preparedHead = input;
                 if (!direct)
                 {
                     op.RebaseStartedAt = Now();
@@ -283,7 +283,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                     var replay = await ReplayAsync(op, land, ct);
                     if (replay.Refusal is not null)
                         return replay.Refusal;
-                    preparedHead = replay.Head;
+                    preparedHead = replay.Head!; // ReplayAsync supplies a head on every non-refusal.
                     if (replay.ResolvedIndex || await IndexMayBeStaleAsync(op, land, ct))
                     {
                         // FT-5 requires regeneration after an index conflict. Only a clean rebase
@@ -1431,7 +1431,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
             : $"Integrate it through a Merge-role task dispatched with --start-ref {op.TargetBeforeSha} that runs git merge {source} "
                 + $"and pushes HEAD:refs/heads/{target} (docs/release-gates.md, Merge role).";
         string Text(string list) =>
-            $"{op.SourceFullRef} carries merge commits; a plain land rebases and flattens them, and that rebase conflicted in "
+            $"{op.SourceFullRef} carries merge commits. A plain landing rebases and flattens them, and that rebase conflicted in "
             + $"{list}. {path} A rebased linear successor is a new SHA and needs a new Review before land.";
         // CARD-2448 D-1: the spawn sentence is outside the cut, so it survives an over-budget ref or SHA.
         var budget = Math.Min(ConflictListMaxLength, MergeRoleDetailMaxLength - MergeRoleSpawnTail.Length - Text("").Length);
