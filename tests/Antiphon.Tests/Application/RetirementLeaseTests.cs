@@ -19,6 +19,41 @@ namespace Antiphon.Tests.Application;
 public sealed class RetirementLeaseTests
 {
     [Test]
+    public async Task Progress_pin_names_its_task_and_acquisition_in_the_hold_and_warning()
+    {
+        using var w = new World();
+        var owner = Guid.NewGuid();
+        var start = w.Clock.GetUtcNow();
+        RepositoryLeaseOwner? observed = null;
+        var git = new ControlledTaskProgressGit(w.Leases)
+        {
+            BeforeCommand = async (_, args) =>
+            {
+                if (args[0] == "update-ref")
+                {
+                    w.Clock.Advance(TimeSpan.FromSeconds(301));
+                    observed = await w.Leases.FindOwnerAsync(w.Git.Repository, default);
+                }
+                return new LandingGitResult(0, "", "");
+            },
+        };
+        await git.PinBaselineAsync(w.Git.Repository, owner, "primary", new string('b', 40), default);
+
+        observed.ShouldNotBeNull();
+        observed.State.ShouldBe(RepositoryLeaseOwnerState.Known);
+        var held = DispatchHoldDetails.LeaseHeldByOwner(observed.TaskId, observed.Purpose, observed.AcquiredAt);
+        var aged = DispatchHoldDetails.Escalation(DispatchHoldDetails.WarningPrefix, 301,
+            start.UtcDateTime, start.UtcDateTime, held, 1, 2, []);
+        foreach (var text in new[] { held, aged })
+        {
+            text.ShouldContain(owner.ToString("N"));
+            text.ShouldContain("purpose=progress-pin");
+            text.ShouldContain($"acquired={start:O}");
+        }
+        w.Log.Entries.ShouldHaveSingleItem().Message.ShouldContain($"{start:O}");
+    }
+
+    [Test]
     [Arguments(RepositoryLeasePurposes.Dispatch)]
     [Arguments(RepositoryLeasePurposes.WorktreeSettlement)]
     [Arguments(RepositoryLeasePurposes.Land)]
