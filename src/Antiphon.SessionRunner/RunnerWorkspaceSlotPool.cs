@@ -1168,7 +1168,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return null;
         if (task.ValueKind == JsonValueKind.Null)
             return generation == 0 ? new(null, 0) : null;
-        return generation > 0 && task.ValueKind == JsonValueKind.String && task.TryGetGuid(out var id) ? new(id, generation) : null;
+        return generation > 0 && task.ValueKind == JsonValueKind.String && task.TryGetGuid(out var id) && id != Guid.Empty
+            ? new(id, generation) : null;
     }
 
     /// <summary>
