@@ -1177,3 +1177,24 @@ All eight native cases need Windows and skip on Linux. Status_that_cannot_read_a
 The server, Antiphon.Server.GitOperations and three of the support projects name the project as a friend. The checkpoint tool redirects 19 plan rows that name these classes. Three CARD-1718 and CARD-0824 plans selected the classes with one wildcard, so they name the four classes now. No class of the Merge fixed subset moves, and the census does not list this project. Verify discovery parity on both systems, the guards, the Linux policy witnesses, RcCoverageAdmissionTests, and one full run on Linux and on Windows. The Windows run is the one that covers the native cases.
 
 This project could safely skip a server edit that touches only review, channels, trackers, projects, orchestrators, routing, notifications or agent instructions. It must run for worktree cleanup and retention, landing and its evidence, the workspace settings, git operations, the phone-home runner clients, the database model and Program.cs.
+
+### Step 5bd — the tests of the test kit, without the server
+
+Antiphon.TestHarness.Tests covers the kit that the other test projects are built with: owned fixture processes and the descendant leak scope, load timeouts, progress-aware waits and the scaled clock, directory links, the loopback listener, the timing recorder with its supervisor, twin and trace summary, the build stamp of outer rows, the Linux roster validator and the operating system witness check. The 15 moved classes have 92 cases. With four isolation cases the project has 96. Three commits touched them in the two weeks before batch 4, one of which raised a few signal timeouts.
+
+The project references no server project. The kit is in Antiphon.Tests.Support.Core and Antiphon.Tests.Support.Scripts, and Antiphon.TestTiming.Probe runs from its own output folder. A helper commit comes first. It moves ServerFreeProjectRules into Support.Core and lets it name the project that its walk must reach.
+
+These classes stay in Antiphon.Tests:
+
+- ScriptHarnessLinuxOwnershipTests and FileUseCaptureTests, because their Linux-only cases have rc exclusions and frozen keys in the Linux policy witness. The rest of the ScriptHarness family and PosixHarnessToolTests stay with the first, and FileUseWindowsTests with the second.
+- TestPhaseSummaryTests, TestDurationTripwireTests, SlowTestTripwireTests, TestAppHostPathTests and TestTimingOperationLabelTests, because the CARD-2082 roster defers methods of theirs in this assembly.
+- The PlatformTaxonomy classes, because the derived impact index and a recorded selection case name them in this assembly, and PtyBackendEnvGuardTests, which reads this assembly's own hook.
+- DirectoryLinkFixtureWindowsTests, because its junction case fails on Linux instead of skipping, and every other case of this project runs on both systems.
+- The secrets case of TestTimingRecorderTests, as TestTimingRecorderRedactionTests, because it checks the journal with the redactor of the server, which only Antiphon.Tests installs.
+- PairedOverheadStatisticsTests, TestTimingChokePointTests, ClassTeardownTrackerTests, GitTreeTemplateTests and EvidenceGitFixtureTests, which need the server, a database or the evidence fixture.
+
+Seven classes start or own child processes and carry a limiter: six the process limiter and OsWitnessCheckTests the git limiter. TestHarnessIsolationTests walks every test method for a process start without a limiter and lists the three uses of a production type of Antiphon.Nightly with their reasons. The project runs one test at a time. No class has a platform gate.
+
+Support.Core, Support.Scripts and Antiphon.SessionRunner.Contracts name the project as a friend. The checkpoint tool redirects 16 plan rows that name these classes. Five plans needed edits by hand: CARD-0590, the flaky test plan, CARD-1061 and the two timing plans of CARD-1514, whose class lists get one pair of parentheses per class. No class of the Merge fixed subset moves, and the census does not list this project. Verify discovery parity on both systems, the guards, and one full run on Linux and on Windows.
+
+This project could safely skip every server and runner edit except Antiphon.SessionRunner.Contracts. It must run for the kit itself, tests/Shared, Antiphon.Nightly, the checkpoint tool and scripts/lib/nightly-class-costs.json.
