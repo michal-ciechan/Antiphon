@@ -313,8 +313,8 @@ public sealed class C2682WarmRetentionTests
     }
 
     // CARD-2688. One inode has three names in two candidates (client/node_modules/ and src/P/obj/), and a
-    // fourth candidate name is linked to a file outside the slot. Holder scans run after the inventory and
-    // before each candidate's delete, so the probe changes a file there exactly once.
+    // fourth candidate name is linked to a file outside the slot. BeforeCandidate runs after the inventory and
+    // before each candidate's delete, so the test changes a file there exactly once.
     [Test]
     [Arguments("clean")]
     [Arguments("write")]
@@ -337,13 +337,13 @@ public sealed class C2682WarmRetentionTests
         NativeHardLink.Create(path + "/" + kept, outside + "/keep");
         NativeHardLink.Observe(path + "/" + First).Links.ShouldBe(3u);
         var changed = false;
-        w.Scratch.Processes.Holders = _ =>
+        w.Pool.BeforeCandidate = _ =>
         {
             var due = change == "before"
                 ? !Exists(path, "client/dist/bin/kept") && Exists(path, First)
                 : !Exists(path, First);
             if (change == "clean" || changed || !due)
-                return [];
+                return;
             changed = true;
             var target = path + "/" + (change == "before" ? Second : later);
             switch (change)
@@ -354,7 +354,6 @@ public sealed class C2682WarmRetentionTests
                 case "link": NativeHardLink.Create(outside + "/extra", target); break;
                 case "outside": File.AppendAllText(outside + "/keep", "y"); break;
             }
-            return [];
         };
 
         var result = (await w.Pool.ColdResetAsync(Cold(), ct)).Slots.Single().Outcome;

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "255699466c2d884aaf50033a2a13693b3fc5ee31e545caadee3f97a4c55e8e30",
+  "policyHash": "d0f900ac22eb52bfde76647015c7a39c81a87fb8e694318e039a2c186832a267",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1412,6 +1412,13 @@
           "platform": "windows",
           "reason": "Linux-only by construction: phone-home slot trimming uses no-follow statx and native unlink. The class remains required on Linux.",
           "owner": "CARD-2682"
+        },
+        {
+          "suite": "session-runner",
+          "class": "SlotResetHolderScanTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the holder scans around a slot clean exist only in the no-follow Linux clean; Windows runs git clean. The class remains required on Linux.",
+          "owner": "CARD-2744"
         },
         {
           "suite": "session-runner",
