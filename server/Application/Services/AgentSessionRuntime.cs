@@ -2361,10 +2361,14 @@ public sealed partial class AgentSessionRuntime
         if (submitted && trackManualTurn) TryStartManualTurnTracking(sessionId, observation!.OutputSequence);
     }
 
-    internal Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct) =>
+    internal async Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct) =>
+        (await ObserveDialogScreenAsync(sessionId, ct)).Dialog;
+
+    internal Task<(ProviderDialogObservation? Dialog, string? Screen)> ObserveDialogScreenAsync(
+        Guid sessionId, CancellationToken ct) =>
         _testAdapters.TryGetValue(sessionId, out var adapter)
-            ? ProviderDialogObservationService.ReadBoundedAsync(token => adapter.ObserveDialogAsync(sessionId, token), ct)
-            : _dialogs.ReadAsync(sessionId, ct);
+            ? ProviderDialogObservationService.ReadBoundedAsync(token => adapter.ObserveDialogScreenAsync(sessionId, token), ct)
+            : _dialogs.ReadScreenAsync(sessionId, ct);
 
     /// <summary>The explicit authenticated terminal-input route; never inferred from turn tracking.</summary>
     public async Task SendInteractiveInputAsync(

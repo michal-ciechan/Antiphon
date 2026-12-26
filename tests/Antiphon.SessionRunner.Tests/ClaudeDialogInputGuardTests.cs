@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Agents.Pty.Tests.C2742OverflowedComposerFixtures;
 
 namespace Antiphon.SessionRunner.Tests;
 
@@ -10,6 +11,19 @@ public class ClaudeDialogInputGuardTests
 {
     private const string Clear = "────────────────────\n❯ \n────────────────────\n? for shortcuts";
     private const string Modal = "Do you want to proceed?\n❯ 1. Yes\n2. No\nEnter to confirm · Esc to cancel";
+
+    [Test]
+    public async Task C2742_Overflowed_composer_admits_only_a_single_enter()
+    {
+        await using var f = new Fixture();
+        f.Session.RenderDialogScreenForTest(FinalFrame);
+        foreach (var input in new[] { "body", "body\r", "\r\r", "\r\n", "\n", "\x1b" })
+            (await f.SendAsync(input)).Outcome.ShouldBe(ConditionalInputOutcomes.ObservationUnknown);
+        f.Child.Inputs.ShouldBeEmpty();
+
+        (await f.SendAsync("\r")).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        f.Child.Inputs.ShouldBe(["\r"]);
+    }
 
     [Test]
     public async Task C680_EveryWriteRechecksTheCurrentDialog()

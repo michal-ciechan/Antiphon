@@ -189,6 +189,8 @@ public sealed partial class SessionRunnerRuntime
             }
             return observation.State switch
             {
+                ProviderDialogState.Clear when _dialogObservation!.RefusesOverflowInput(request.Input)
+                    => ConditionalInputOutcomes.ObservationUnknown,
                 ProviderDialogState.Clear => null,
                 ProviderDialogState.Blocked => ConditionalInputOutcomes.ModalBlocked,
                 _ => ConditionalInputOutcomes.ObservationUnknown

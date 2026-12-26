@@ -7,7 +7,7 @@ namespace Antiphon.Server.Application.Services;
 /// <see cref="ChargeAttempt"/> records a durable withhold. It does not grant a write and it does not
 /// increment <c>DeliveryAttempts</c>.
 /// </summary>
-internal readonly record struct DialogWithhold(string Text, string Code, bool ChargeAttempt);
+internal readonly record struct DialogWithhold(string Text, string Code, bool ChargeAttempt, bool NewBodyOnly = false);
 
 /// <summary>
 /// Names a Claude withhold for the queue. The allow set is

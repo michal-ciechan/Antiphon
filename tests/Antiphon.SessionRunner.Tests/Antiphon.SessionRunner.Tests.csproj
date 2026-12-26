@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\Antiphon.FakeLlmApi\Antiphon.FakeLlmApi.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\Antiphon.Agents.Pty.Tests\C2742OverflowedComposerFixtures.cs" Link="TestSupport\C2742OverflowedComposerFixtures.cs" />
     <Compile Include="..\Shared\NativeLinuxOnlyAttribute.cs" Link="TestSupport\NativeLinuxOnlyAttribute.cs" />
     <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />
     <Compile Include="..\Shared\NativeLinuxPolicyWitness.cs" Link="TestSupport\NativeLinuxPolicyWitness.cs" />

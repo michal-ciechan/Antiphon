@@ -179,7 +179,7 @@ public class ClaudeDialogObservationTests
             "    /launch-remote                         Launch a new Claude Code remote-control session");
     }
 
-    private static IEnumerable<(string Label, string Screen)> DialogFixtures()
+    internal static IEnumerable<(string Label, string Screen)> DialogFixtures()
     {
         yield return ("trust 2.1.258", """
             Quick safety check: Is this a project you created or one you trust?

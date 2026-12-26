@@ -50,6 +50,9 @@ public interface IAgentProtocolAdapter : IAsyncDisposable
     Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct) =>
         Task.FromResult<ProviderDialogObservation?>(null);
 
+    async Task<(ProviderDialogObservation? Dialog, string? Screen)> ObserveDialogScreenAsync(
+        Guid sessionId, CancellationToken ct) => (await ObserveDialogAsync(sessionId, ct), null);
+
     // A finite RC maintenance action, separate from intentional interactive input.
     Task DismissRemoteControlAsync(CancellationToken ct) =>
         Task.FromException(new NotSupportedException("Guarded RC input is unsupported by this adapter."));

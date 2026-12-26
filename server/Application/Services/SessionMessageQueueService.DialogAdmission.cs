@@ -1,3 +1,4 @@
+using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -16,7 +17,7 @@ public sealed partial class SessionMessageQueueService
     public const int WithholdReasonMaxLength = 200;
 
     private async Task<DialogWithhold?> ReadDialogWithholdAsync(
-        ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct)
+        ISessionMessageQueueStore store, Guid sessionId, bool includeOverflow, CancellationToken ct)
     {
         var session = await store.FindSessionUntrackedAsync(sessionId, ct);
         if (session is null) return null;
@@ -24,8 +25,15 @@ public sealed partial class SessionMessageQueueService
         if (await store.ModalEpisodeOpenAsync(sessionId, generation, ct))
             return new DialogWithhold("Remote Control menu blocks input", ConditionalInputOutcomes.ModalBlocked, false);
         if (session.AgentKind != AgentKind.ClaudeCode) return null;
-        var observation = await _runtime.ObserveDialogAsync(sessionId, ct);
-        return DialogDeliveryAdmission.Describe(observation, sessionId, generation);
+        var (observation, screen) = await _runtime.ObserveDialogScreenAsync(sessionId, ct);
+        if (DialogDeliveryAdmission.Describe(observation, sessionId, generation) is { } hold)
+            return hold;
+        // CARD-2742: Clear permits recovery by Enter. The overflow marker is local to the
+        // runner, so read the tail from the very same snapshot before admitting a new body.
+        if (includeOverflow && screen is not null && ClaudeScreen.TryReadOverflowedComposer(screen, out _))
+            return new DialogWithhold(DialogDeliveryAdmission.ScreenUnknown,
+                ConditionalInputOutcomes.ObservationUnknown, true, NewBodyOnly: true);
+        return null;
     }
 
     /// <summary>
@@ -62,7 +70,7 @@ public sealed partial class SessionMessageQueueService
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         if (!await store.SessionExistsUntrackedAsync(sessionId, ct))
             throw new NotFoundException(nameof(AgentSession), sessionId);
-        var reason = await ModalBlockReasonAsync(store, sessionId, ct);
+        var reason = (await ReadDialogWithholdAsync(store, sessionId, includeOverflow: true, ct))?.Text;
         var rows = await store.ListPendingNotePageAsync(sessionId, since, limit, reason, ct);
         var page = new List<PendingNoteDto>(rows.Count);
         var bytes = 0;

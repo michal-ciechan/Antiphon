@@ -422,14 +422,29 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
     /// </summary>
     public Func<int, Exception?>? ObserveDialogFailure { get; set; }
 
-    public Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct)
+    /// <summary>
+    /// CARD-2742 S1. The runner's screen reader, for both the dialog read and the conditional-input
+    /// guard. Null is this build's <see cref="ClaudeDialogObservation.Observe"/>; a test sets an
+    /// older runner's reader to prove a mixed server and runner rollout.
+    /// </summary>
+    public Func<string, ClaudeDialogObservation>? RunnerDialogObserver { get; set; }
+
+    private ClaudeDialogObservation ObserveRunnerDialog(string screen) =>
+        RunnerDialogObserver?.Invoke(screen) ?? ClaudeDialogObservation.Observe(screen);
+
+    public async Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct) =>
+        (await ObserveDialogScreenAsync(sessionId, ct)).Dialog;
+
+    public Task<(ProviderDialogObservation? Dialog, string? Screen)> ObserveDialogScreenAsync(
+        Guid sessionId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         ObserveDialogCalls++;
         if (ObserveDialogFailure?.Invoke(ObserveDialogCalls) is { } failure)
-            return Task.FromException<ProviderDialogObservation?>(failure);
-        if (!DialogGuardEnabled) return Task.FromResult<ProviderDialogObservation?>(null);
-        var observed = ClaudeDialogObservation.Observe(SnapshotRenderedScreen());
+            return Task.FromException<(ProviderDialogObservation?, string?)>(failure);
+        if (!DialogGuardEnabled) return Task.FromResult<(ProviderDialogObservation?, string?)>(default);
+        var screen = SnapshotRenderedScreen();
+        var observed = ObserveRunnerDialog(screen);
         var classified = observed.State switch
         {
             ClaudeDialogState.Clear => ProviderDialogState.Clear,
@@ -438,9 +453,10 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
         };
         var known = !DialogAdopted && !DialogInputUncertain;
         var state = known ? classified : ProviderDialogState.Unknown;
-        return Task.FromResult<ProviderDialogObservation?>(new(sessionId, _dialogEpoch, AcceptedStartedAt,
+        var dialog = new ProviderDialogObservation(sessionId, _dialogEpoch, AcceptedStartedAt,
             SnapshotSequence, _dialogInputRevision, state, observed.Kind.ToString(), observed.CanCancel,
-            known, null, DialogAdopted, DialogInputUncertain, classified));
+            known, null, DialogAdopted, DialogInputUncertain, classified);
+        return Task.FromResult<(ProviderDialogObservation?, string?)>((dialog, screen));
     }
     public long SnapshotSequence { get; set; }
     public List<string> ConditionalInputs { get; } = [];
@@ -492,15 +508,17 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
             if (request.ExpectedInputRevision != _dialogInputRevision || request.ExpectedRuntimeEpoch != _dialogEpoch)
                 return new(Guid.Empty, ConditionalInputOutcomes.StaleObservation);
             var screen = SnapshotRenderedScreen();
-            var state = ClaudeDialogObservation.Observe(screen).State;
+            var observation = ObserveRunnerDialog(screen);
+            if (request.DialogIntent == ClaudeDialogInputIntent.None && observation.RefusesOverflowInput(request.Input))
+                return new(Guid.Empty, ConditionalInputOutcomes.ObservationUnknown);
             var allowed = request.DialogIntent switch
             {
-                ClaudeDialogInputIntent.None => state == ClaudeDialogState.Clear,
+                ClaudeDialogInputIntent.None => observation.State == ClaudeDialogState.Clear,
                 ClaudeDialogInputIntent.UnsafeDeleteNo => request.Input == "2" && ClaudeDialogActions.IsUnsafeDeleteApproval(screen),
                 ClaudeDialogInputIntent.RemoteControlDismiss => request.Input == "\u001b" && ClaudeRemoteControlMenu.AllowsDismiss(screen),
                 _ => false
             };
-            if (!allowed) return new(Guid.Empty, state == ClaudeDialogState.Unknown
+            if (!allowed) return new(Guid.Empty, observation.State == ClaudeDialogState.Unknown
                 ? ConditionalInputOutcomes.ObservationUnknown : ConditionalInputOutcomes.ModalBlocked);
         }
 
