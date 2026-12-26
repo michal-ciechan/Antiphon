@@ -351,7 +351,7 @@ public sealed class AgentTaskLandActiveSourceClaimTests
     {
         var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var arg in new[] { "/c", "mklink", "/J", alias, target }) start.ArgumentList.Add(arg);
+        foreach (var arg in new[] { "/c", "mklink", "/J", Path.GetFullPath(alias), Path.GetFullPath(target) }) start.ArgumentList.Add(arg);
         using var child = Process.Start(start)!;
         var output = child.StandardOutput.ReadToEndAsync();
         var error = child.StandardError.ReadToEndAsync();

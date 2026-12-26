@@ -307,7 +307,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
     private static void Junction(string link, string target)
     {
         var start = new ProcessStartInfo("cmd.exe");
-        foreach (var arg in new[] { "/d", "/c", "mklink", "/J", link, target })
+        foreach (var arg in new[] { "/d", "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(target) })
             start.ArgumentList.Add(arg);
         var result = CheckpointFixtureProcess.Run(start, 30_000);
         result.Exit.ShouldBe(0, result.Stdout + result.Stderr);

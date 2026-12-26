@@ -103,7 +103,7 @@ public sealed class RepositoryLeaseWindowsBoundaryTests
         await using var fixture = new LandingGitFixture();
         await fixture.InitializeAsync();
         var alias = Path.Combine(fixture.Root, "alias");
-        await RunChildAsync("cmd.exe", ["/c", "mklink", "/J", alias, fixture.Source], expectedExit: 0);
+        await RunChildAsync("cmd.exe", ["/c", "mklink", "/J", Path.GetFullPath(alias), Path.GetFullPath(fixture.Source)], expectedExit: 0);
         try
         {
             (File.GetAttributes(alias) & FileAttributes.ReparsePoint).ShouldBe(FileAttributes.ReparsePoint);

@@ -359,8 +359,8 @@ public sealed class LibGit2VsGitWorkingTreeVerdictTests
             if (OperatingSystem.IsWindows())
             {
                 var user = Environment.UserDomainName + "\\" + Environment.UserName;
-                await Repo.RunToolAsync("icacls", r.Full("locked"), "/deny", user + ":(OI)(CI)(RD)");
-                r.OnDispose(() => Repo.RunToolAsync("icacls", r.Full("locked"), "/remove:d", user));
+                await Repo.RunToolAsync("icacls", Path.GetFullPath(r.Full("locked")), "/deny", user + ":(OI)(CI)(RD)");
+                r.OnDispose(() => Repo.RunToolAsync("icacls", Path.GetFullPath(r.Full("locked")), "/remove:d", user));
             }
             else File.SetUnixFileMode(r.Full("locked"), UnixFileMode.None);
             // An elevated Windows administrator lists the directory through the deny entry from .NET and libgit2

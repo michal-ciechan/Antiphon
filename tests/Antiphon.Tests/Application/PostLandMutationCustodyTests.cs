@@ -81,7 +81,7 @@ public sealed class PostLandMutationCustodyTests
             using var command = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
             {
                 UseShellExecute = false, CreateNoWindow = true,
-                ArgumentList = { "/d", "/c", "mklink", "/J", link, world.Host.Fixture.Observer },
+                ArgumentList = { "/d", "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(world.Host.Fixture.Observer) },
             })!;
             await command.WaitForExitAsync(); command.ExitCode.ShouldBe(0);
         }

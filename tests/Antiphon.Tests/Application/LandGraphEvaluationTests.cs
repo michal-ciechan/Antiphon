@@ -668,7 +668,7 @@ public sealed partial class LandGraphEvaluationTests
             {
                 // No symlink privilege: a junction (absolute target) is the same link class to the audit.
                 var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-                foreach (var arg in new[] { "/c", "mklink", "/J", path, Path.GetFullPath(Path.Combine(parent, target)) })
+                foreach (var arg in new[] { "/c", "mklink", "/J", Path.GetFullPath(path), Path.GetFullPath(Path.Combine(parent, target)) })
                     psi.ArgumentList.Add(arg);
                 using var process = Process.Start(psi)!;
                 await process.WaitForExitAsync();

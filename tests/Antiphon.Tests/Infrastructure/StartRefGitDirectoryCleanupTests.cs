@@ -136,7 +136,7 @@ public sealed class StartRefGitDirectoryCleanupTests
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        foreach (var argument in new[] { "/d", "/c", "mklink", "/J", link, fixture.Outside })
+        foreach (var argument in new[] { "/d", "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(fixture.Outside) })
             start.ArgumentList.Add(argument);
 
         using var process = Process.Start(start)
