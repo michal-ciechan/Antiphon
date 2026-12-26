@@ -240,49 +240,66 @@ public class TranscriptPromptSpanTests
     [Test]
     public async Task C1969s2c_concurrent_loads_never_return_a_torn_or_stale_list()
     {
+        // Two readers share one pool and one cache. Each append is committed only once both
+        // LoadAsync calls are already inside their first command, so the overlap is forced
+        // instead of opening sixteen connections that time out under an eight-wide run.
         const int seededCount = 200;
         const int appendCount = 40;
+        const int readers = 2;
         var seeded = await SeedPromptsAsync(seededCount);
         var firstAppended = seededCount + Assistants + 1L;
         var cache = NewCache();
-        var committed = 0;
+        var overlap = new LoadOverlap(readers);
+        await using var left = CreateContext(overlap);
+        await using var right = CreateContext(overlap);
+        var contexts = new[] { left, right };
 
-        var writer = Task.Run(async () =>
+        await LoadBothAsync(0);
+
+        for (var i = 0; i < appendCount; i++)
         {
-            for (var i = 0; i < appendCount; i++)
+            overlap.BeginWave();
+            var inflight = Task.WhenAll(contexts.Select(db => LoadOneAsync(db, i)));
+            try
             {
+                await overlap.WaitUntilEnteredAsync();
                 var sequence = firstAppended + i;
                 await AppendPromptAsync(
                     seeded.SessionId, PromptText(sequence, 0), seeded.DispatchedAt.AddMinutes(5), sequence);
-                Volatile.Write(ref committed, i + 1);
             }
-        });
-
-        var readers = Enumerable.Range(0, 16).Select(_ => Task.Run(async () =>
-        {
-            await using var db = CreateContext();
-            for (var load = 0; load < 20; load++)
+            catch (Exception ex)
             {
-                var k = Volatile.Read(ref committed);
-                var span = await LoadAsync(db, seeded, cache);
-                ShouldBeStrictlyIncreasing(span.RawPrompts);
-                var sequences = span.RawPrompts.Select(r => r.Sequence).ToHashSet();
-                for (var s = 1L; s <= seededCount; s++)
-                    sequences.ShouldContain(s);
-                for (var i = 0; i < k; i++)
-                    sequences.ShouldContain(firstAppended + i);
-                foreach (var row in span.RawPrompts)
-                    row.Text.ShouldBe(PromptText(row.Sequence, 0));
+                overlap.Fail(ex);
+                try { await inflight; } catch { /* report the wave failure, not the unwind */ }
+                throw;
             }
-        })).ToList();
 
-        await Task.WhenAll(readers.Append(writer));
-        Volatile.Read(ref committed).ShouldBe(appendCount);
+            overlap.Release();
+            await inflight;
+            await LoadBothAsync(i + 1);
+        }
 
         await using var final = CreateContext();
         var last = await LoadAsync(final, seeded, cache);
+        ShouldBeCommittedPrefix(last, seededCount, firstAppended, appendCount);
         last.RawPrompts.Count.ShouldBe(seededCount + appendCount);
-        ShouldBeStrictlyIncreasing(last.RawPrompts);
+
+        async Task LoadBothAsync(int committedAppends) =>
+            await Task.WhenAll(contexts.Select(db => LoadOneAsync(db, committedAppends)));
+
+        async Task LoadOneAsync(AppDbContext db, int committedAppends)
+        {
+            try
+            {
+                var span = await LoadAsync(db, seeded, cache);
+                ShouldBeCommittedPrefix(span, seededCount, firstAppended, committedAppends);
+            }
+            catch (Exception ex)
+            {
+                overlap.Fail(ex);
+                throw;
+            }
+        }
     }
 
     [Test]
@@ -431,6 +448,29 @@ public class TranscriptPromptSpanTests
             rows[i].Sequence.ShouldBeGreaterThan(rows[i - 1].Sequence);
     }
 
+    /// <summary>
+    /// Seeds are all present, appended sequences are a gap-free prefix of at least
+    /// <paramref name="committedAppends"/>, and every stored text matches its sequence.
+    /// </summary>
+    private static void ShouldBeCommittedPrefix(
+        TranscriptPromptSpan.Result span,
+        int seededCount,
+        long firstAppended,
+        int committedAppends)
+    {
+        ShouldBeStrictlyIncreasing(span.RawPrompts);
+        var sequences = span.RawPrompts.Select(r => r.Sequence).ToArray();
+        for (var s = 1L; s <= seededCount; s++)
+            sequences.ShouldContain(s);
+        var appends = sequences.Where(s => s >= firstAppended).ToArray();
+        appends.Length.ShouldBeGreaterThanOrEqualTo(committedAppends);
+        for (var i = 0; i < appends.Length; i++)
+            appends[i].ShouldBe(firstAppended + i);
+        sequences.Length.ShouldBe(seededCount + appends.Length);
+        foreach (var row in span.RawPrompts)
+            row.Text.ShouldBe(PromptText(row.Sequence, 0));
+    }
+
     private static bool IsPromptTextRead(string sql) =>
         sql.Contains("TranscriptEntries", StringComparison.Ordinal)
         && sql.Contains("\"Text\"", StringComparison.Ordinal)
@@ -550,6 +590,94 @@ public class TranscriptPromptSpanTests
             Timestamp = timestamp,
             CreatedAt = timestamp ?? DateTime.UtcNow,
         };
+
+    /// <summary>
+    /// One armed wave: the first command of each reader waits until every reader is inside
+    /// <c>LoadAsync</c> and the writer has committed. Later commands in that load do not wait.
+    /// </summary>
+    private sealed class LoadOverlap(int expected) : DbCommandInterceptor
+    {
+        private readonly object _gate = new();
+        private readonly HashSet<DbContext> _seen = new();
+        private int _active;
+        private int _entered;
+        private TaskCompletionSource<bool> _allEntered = NewSignal();
+        private TaskCompletionSource<bool> _released = NewSignal();
+
+        public void BeginWave()
+        {
+            lock (_gate)
+            {
+                _seen.Clear();
+                _entered = 0;
+                _allEntered = NewSignal();
+                _released = NewSignal();
+                _active = 1;
+            }
+        }
+
+        public async Task WaitUntilEnteredAsync()
+        {
+            Task wait;
+            lock (_gate) wait = _allEntered.Task;
+            await wait.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        public void Release() => Complete(static signal => signal.TrySetResult(true));
+
+        public void Fail(Exception ex) => Complete(signal => signal.TrySetException(ex));
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default) =>
+            PauseThen(eventData, () => base.ReaderExecutingAsync(command, eventData, result, cancellationToken), cancellationToken);
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
+            CancellationToken cancellationToken = default) =>
+            PauseThen(eventData, () => base.ScalarExecutingAsync(command, eventData, result, cancellationToken), cancellationToken);
+
+        private async ValueTask<T> PauseThen<T>(
+            CommandEventData eventData, Func<ValueTask<T>> next, CancellationToken cancellationToken)
+        {
+            Task? wait = null;
+            if (eventData.Context is DbContext context)
+            {
+                lock (_gate)
+                {
+                    if (_active == 1 && _seen.Add(context))
+                    {
+                        _entered++;
+                        if (_entered == expected)
+                            _allEntered.TrySetResult(true);
+                        wait = _released.Task;
+                    }
+                }
+            }
+
+            if (wait is not null)
+                await wait.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            return await next();
+        }
+
+        private void Complete(Action<TaskCompletionSource<bool>> complete)
+        {
+            TaskCompletionSource<bool> entered;
+            TaskCompletionSource<bool> released;
+            lock (_gate)
+            {
+                _active = 0;
+                entered = _allEntered;
+                released = _released;
+            }
+
+            complete(entered);
+            complete(released);
+        }
+
+        private static TaskCompletionSource<bool> NewSignal() =>
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 
