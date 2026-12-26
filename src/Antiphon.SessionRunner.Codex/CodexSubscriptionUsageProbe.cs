@@ -361,6 +361,12 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
             }
             _ = child.Exit?.Exception;
         }
+        catch (OperationCanceledException) when (HasExited(child.Process))
+        {
+            // CARD-2737: JoinBudget stays two seconds. Only a canceled wait whose process has already
+            // exited is a confirmed exit (the continuation was late). Any other failure keeps the child.
+            _logger.LogWarning("Standing Codex quota child had already exited when the join was canceled");
+        }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or OperationCanceledException
             or NotSupportedException or AggregateException)
         {
@@ -376,6 +382,12 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         catch (ObjectDisposedException) { }
         finally { child.Process.Dispose(); }
         return true;
+    }
+
+    private static bool HasExited(Process process)
+    {
+        try { return process.HasExited; }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException) { return false; }
     }
 
     internal static ProcessStartInfo CreateStartInfo(ICodexPhoneHomeSettings settings, CodexQuotaProbeBinding binding,

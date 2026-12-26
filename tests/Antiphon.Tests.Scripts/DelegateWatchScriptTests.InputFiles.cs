@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Abstractions;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -203,12 +204,11 @@ public sealed partial class DelegateWatchScriptTests
         var run = Task.Run(() => watch.RunWithLockOpen(StallOpen, _ => Detail(First, "Succeeded"), First, "--timeout-minutes", "1"));
         try
         {
-            await opening.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForSignalAsync(opening.Task, "opening");
             watch.Advance(TimeSpan.FromMinutes(1));
 
-            var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(5)));
-            finished.ShouldBeSameAs(run, "the watch must return while the lock open is still stalled");
-            (await run).ShouldBe(4);
+            await WaitForSignalAsync(run, "watch returned");
+            (await run).ShouldBe(4, "the watch must return while the lock open is still stalled");
             watch.Requests.ShouldBeEmpty();
             File.Exists(watch.StatePath).ShouldBeFalse();
             watch.Lines.ShouldBe(["ERROR watch timeout expired pollErrors=0"]);
@@ -238,10 +238,10 @@ public sealed partial class DelegateWatchScriptTests
         var run = Task.Run(() => watch.RunWithLockOpen(CompleteLateOpen, _ => Detail(First, "Succeeded"), First, "--timeout-minutes", "1"));
         try
         {
-            await opening.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForSignalAsync(opening.Task, "opening");
             watch.Advance(TimeSpan.FromMinutes(1));
 
-            (await run.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(4);
+            (await WaitForSignalAsync(run, "watch returned")).ShouldBe(4);
             disposed.Task.IsCompleted.ShouldBeFalse();
             watch.Requests.ShouldBeEmpty();
             File.Exists(watch.StatePath).ShouldBeFalse();
@@ -252,7 +252,7 @@ public sealed partial class DelegateWatchScriptTests
             release.SetResult();
             await run;
             if (opening.Task.IsCompletedSuccessfully)
-                await disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await WaitForSignalAsync(disposed.Task, "lock disposed");
         }
 
         File.Exists(watch.StatePath + ".lock").ShouldBeTrue();
@@ -296,7 +296,7 @@ public sealed partial class DelegateWatchScriptTests
         var run = Task.Run(() => watch.RunWithRead(Stall, _ => Detail(First, "Succeeded"), args));
         try
         {
-            var readOrExit = await Task.WhenAny(reading.Task, run).WaitAsync(TimeSpan.FromSeconds(5));
+            var readOrExit = await WaitForSignalAsync(Task.WhenAny(reading.Task, run), "stalled read or watch exit");
             readOrExit.ShouldBeSameAs(reading.Task, watch.Error + string.Join("\n", watch.Lines));
             var token = await reading.Task;
             token.CanBeCanceled.ShouldBeTrue("a finite 100-day watch must pass cancellation to the read");
@@ -304,8 +304,8 @@ public sealed partial class DelegateWatchScriptTests
             token.IsCancellationRequested.ShouldBeFalse("the watch still has 50 days left");
             watch.Advance(TimeSpan.FromDays(50));
 
-            (await run.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(4);
-            await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            (await WaitForSignalAsync(run, "watch returned")).ShouldBe(4);
+            await WaitForSignalAsync(canceled.Task, "read canceled");
             watch.Requests.ShouldBeEmpty();
             watch.Lines.ShouldBe(["ERROR watch timeout expired pollErrors=0"]);
         }
@@ -314,7 +314,7 @@ public sealed partial class DelegateWatchScriptTests
             release.Cancel();
             await run;
             if (reading.Task.IsCompletedSuccessfully)
-                await finishedReading.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await WaitForSignalAsync(finishedReading.Task, "stalled read finished");
         }
     }
 
@@ -384,6 +384,38 @@ public sealed partial class DelegateWatchScriptTests
             writer.Dispose();
             await run;
         }
+    }
+
+    // CARD-2737: the product deadline stays on the fake clock. These waits are for in-process signals.
+    // The 5 s bound expired on Windows (four cases in the same second) because the class starved the thread
+    // pool: each synchronous case blocks a pool thread in DelegateWatch.RunFileOperation while its file read
+    // and these signals need another worker. With the pool fixed at 16 workers the class finished nothing in
+    // 300 s. NotInParallel on the class removes the starvation, so the 5 s hang bound stays; the time is printed.
+    private static readonly TimeSpan WatchScheduleBound = TimeSpan.FromSeconds(5);
+
+    private static async Task WaitForSignalAsync(Task signal, string name) =>
+        await WaitForSignalAsync(Signal(signal), name);
+
+    private static async Task<T> WaitForSignalAsync<T>(Task<T> signal, string name)
+    {
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            var result = await signal.WaitAsync(WatchScheduleBound);
+            Console.WriteLine($"C2737 {name} ms={watch.ElapsedMilliseconds}");
+            return result;
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException(
+                $"C2737 {name} did not complete within {WatchScheduleBound.TotalSeconds:0} s (ms={watch.ElapsedMilliseconds})");
+        }
+    }
+
+    private static async Task<int> Signal(Task signal)
+    {
+        await signal;
+        return 0;
     }
 
     [DllImport("libc", EntryPoint = "mkfifo")]

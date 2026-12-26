@@ -6,6 +6,10 @@ using TUnit.Core;
 namespace Antiphon.Tests.Scripts;
 
 [Category("Integration")]
+// CARD-2737: one case at a time. Each case blocks its pool thread in DelegateWatch.RunFileOperation (sync over
+// async, as the one-watch-per-process CLI does on its main thread) while the read and its signals need another
+// worker; 40 such cases at once starved the pool (see WatchScheduleBound).
+[NotInParallel(nameof(DelegateWatchScriptTests))]
 public sealed partial class DelegateWatchScriptTests
 {
     private const string First = "da123456-1111-2222-3333-444444444444";

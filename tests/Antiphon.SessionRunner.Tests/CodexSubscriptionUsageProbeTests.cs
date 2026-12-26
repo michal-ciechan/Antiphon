@@ -99,8 +99,10 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         var next = await fixture.DispatchAsync(fixture.Request, ct);
 
         killAttempts.ShouldBe(2, "the next probe must retry termination with the retained process handle");
-        firstChild.HasExited.ShouldBeTrue();
-        next.Status.ShouldBe(CodexQuotaReadStatus.Observed);
+        firstChild.HasExited.ShouldBeTrue(
+            $"C2737 retained child after the next probe killAttempts={killAttempts} logs={ProbeTail(fixture)}");
+        next.Status.ShouldBe(CodexQuotaReadStatus.Observed,
+            $"C2737 next probe status={next.Status} killAttempts={killAttempts} firstExited={firstChild.HasExited} logs={ProbeTail(fixture)}");
         fixture.Child.ShouldNotBeSameAs(firstChild);
     }
 
@@ -127,10 +129,38 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             fixture.Scenario = "verified";
             var next = await fixture.DispatchAsync(request, ct);
 
-            retained.HasExited.ShouldBeTrue("a request for the new generation must reap the previous child");
-            next.Status.ShouldBe(CodexQuotaReadStatus.Observed);
+            retained.HasExited.ShouldBeTrue(
+                $"C2737 generation {generation} retained child killAttempts={killAttempts} logs={ProbeTail(fixture)}");
+            next.Status.ShouldBe(CodexQuotaReadStatus.Observed,
+                $"C2737 generation {generation} status={next.Status} killAttempts={killAttempts} retainedExited={retained.HasExited} logs={ProbeTail(fixture)}");
             killAttempts.ShouldBe(2 * generation);
         }
+    }
+
+    // CARD-2737 D-3: only a canceled join may count a child that has already exited as stopped. Any other
+    // failure (a kill that threw for a surviving descendant) keeps the child retained, so the read is Unavailable.
+    [Test]
+    [Arguments(true, CodexQuotaReadStatus.TimedOut)]
+    [Arguments(false, CodexQuotaReadStatus.Unavailable)]
+    public async Task C2737_Only_a_canceled_join_releases_an_exited_child(bool canceled, CodexQuotaReadStatus expected,
+        CancellationToken ct)
+    {
+        var killAttempts = 0;
+        await using var fixture = new Replay("timeout", child =>
+        {
+            ++killAttempts;
+            child.Kill(entireProcessTree: true);
+            child.WaitForExit();
+            throw canceled
+                ? new OperationCanceledException("synthetic late join")
+                : new AggregateException(new System.ComponentModel.Win32Exception("synthetic descendant survived"));
+        });
+
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        killAttempts.ShouldBe(1);
+        fixture.Child.ShouldNotBeNull().HasExited.ShouldBeTrue();
+        answer.Status.ShouldBe(expected, $"C2737 canceled={canceled} logs={ProbeTail(fixture)}");
     }
 
     [Test]
@@ -607,6 +637,12 @@ public sealed partial class CodexSubscriptionUsageProbeTests
                 retired.TrySetResult();
             }
         }
+    }
+
+    private static string ProbeTail(Replay fixture)
+    {
+        var logs = string.Join(" | ", fixture.Logs);
+        return logs.Length <= 400 ? logs : logs[^400..];
     }
 
     private sealed class Replay : IAsyncDisposable
