@@ -523,6 +523,21 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     }
 
     [Test]
+    public void C2760_Restart_carries_the_original_skip_only_group()
+    {
+        using var w = new World(history, elsewhere: true, skipOnly: true);
+        var origin = Path.Combine(w.OldLog, "antiphon-H.trx");
+        File.ReadAllText(origin).ShouldContain("outcome=\"Failed\"><Counters total=\"1\" executed=\"0\"");
+        var carried = Doc(w.Carry)["chunks"]!.AsArray().Single(c => c!["chunk"]!.ToString() == "H")!;
+        carried["passedSha"]!.ToString().ShouldBe(history.B);
+        carried["cases"]!.ToString().ShouldBe(RcImpactSelection.CaseDigest(["H"]));
+        w.StageGreen("carry exit-8");
+        Doc(w.Schedule)["entries"]!.AsArray().Select(e => e!["chunk"]!.ToString()).ShouldNotContain("H");
+        w.Publish(true).ExitCode.ShouldBe(0);
+        Replace(origin, "Linux only.", "Linux only. extra", () => w.Refuse("impact-origin-verdict", "carried reason"));
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public void C1963_Impact_accepts_only_listed_skips_on_first_cut_and_restart(bool firstCut)
@@ -1082,9 +1097,11 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
 
         internal World(ImpactHistory h, bool impactSource = false, bool direct = false, bool whole = false,
             bool badCold = false, bool wrongRange = false, bool packs = true, bool stopped = false,
-            bool windowsExclusions = false, bool? earlierFailure = null, bool substituteBeforeExport = false, bool elsewhere = false, bool text = false, bool live = false)
+            bool windowsExclusions = false, bool? earlierFailure = null, bool substituteBeforeExport = false, bool elsewhere = false, bool text = false, bool live = false,
+            bool skipOnly = false)
         {
             _history = h;
+            SkipOnly = skipOnly;
             _inputs = h.Files;
             if (live)
             {

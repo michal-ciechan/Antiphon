@@ -26,6 +26,80 @@ namespace Antiphon.Tests.Scripts;
 public sealed class ReleaseGateAuthorityContractTests
 {
     [Test]
+    public void C2760_Full_publishes_only_the_listed_skip_in_a_passing_class()
+    {
+        const string chunk = "antiphon-001";
+        const string roster = """
+            {"schema":1,"entries":[
+              {"platform":"windows","test":"antiphonAlphaTests.Two","reasonPrefix":"Linux only."},
+              {"platform":"windows","test":"antiphonAlphaTests.Other","reasonPrefix":"Linux only."},
+              {"platform":"linux","test":"antiphonAlphaTests.Two","reasonPrefix":"Windows only."}]}
+            """;
+        using var fx = ReleaseGateFixture.Create(ReleaseGateFixture.BasePolicyBytes(), skipRoster: roster);
+        File.WriteAllText(Path.Combine(fx.Checkout, "tests", "expected-platform-skips.json"), roster.Replace("Linux only.", "New reason."));
+        fx.RealGit("-c", "user.name=c2760", "-c", "user.email=c2760@example.invalid", "commit", "-qam", "later roster");
+        var pinned = ReleaseAuthority.Pinned(fx.CandidateRoot, fx.Checkout, fx.Head, fx.CandidateId, fx.CandidateRef, fx.Repository, ReleaseGateFixture.ScriptsRoot);
+        pinned.Ok.ShouldBeTrue(string.Join(", ", pinned.Reasons));
+        var green = ReleaseGateHost.ReadDocument(fx.GreenPath);
+        var path = fx.TrxPath(chunk);
+        const string mixed = """
+            <TestRun><ResultSummary outcome="Completed"><Counters total="2" executed="1" passed="1" failed="0" notExecuted="1"/></ResultSummary>
+            <TestDefinitions>
+              <UnitTest id="antiphon-u1"><TestMethod className="antiphonAlphaTests" name="One"/></UnitTest>
+              <UnitTest id="antiphon-u2"><TestMethod className="antiphonAlphaTests" name="Two"/></UnitTest>
+            </TestDefinitions><Results>
+              <UnitTestResult testId="antiphon-u1" outcome="Passed"/>
+              <UnitTestResult testId="antiphon-u2" outcome="NotExecuted"><Output><DebugTrace>Skipped: Linux only.</DebugTrace></Output></UnitTestResult>
+            </Results></TestRun>
+            """;
+        void Evidence(string xml, int skipped = 1)
+        {
+            File.WriteAllText(path, xml);
+            fx.UpdateChunkRow(chunk, row =>
+            {
+                row["executed"] = 1;
+                row["passed"] = 1;
+                row["skipped"] = skipped;
+                row["trxSha256"] = ReleaseAuthority.FileSha256(path);
+            });
+        }
+        void Refuses(string reason)
+        {
+            var result = ReleaseAuthority.Ledger(fx.CandidateRoot, pinned, green, ReleaseGateFixture.Now, fx.CardApi.Url);
+            result.Ok.ShouldBeFalse(reason);
+            result.Reasons.ShouldContain(reason);
+        }
+
+        Evidence(mixed.Replace("testId=\"antiphon-u1\"", "testId=\"temp\"").Replace("testId=\"antiphon-u2\"", "testId=\"antiphon-u1\"").Replace("temp", "antiphon-u2"));
+        Refuses("uid-not-passed:antiphon-u1");
+        foreach (var xml in new[]
+        {
+            mixed.Replace("Linux only.", "Linux only. extra"), mixed.Replace("Linux only.", "New reason."),
+            mixed.Replace("Linux only.", "Windows only."), mixed.Replace("Two", "Other"),
+            mixed.Replace("antiphon-u2", "antiphon-U2"), mixed.Replace("NotExecuted", "Skipped"),
+            mixed.Replace("Completed", "Failed"), mixed.Replace("total=\"2\"", "total=\"3\""),
+            mixed.Replace("executed=\"1\"", "executed=\"2\""), mixed.Replace("passed=\"1\"", "passed=\"0\""),
+            mixed.Replace("failed=\"0\"", "failed=\"1\""), mixed.Replace("notExecuted=\"1\"", "notExecuted=\"0\"")
+        })
+        {
+            Evidence(xml);
+            Refuses("uid-not-passed:antiphon-u2");
+        }
+        Evidence(mixed, skipped: 0);
+        Refuses("chunk-count-skipped:" + chunk);
+        Evidence(mixed);
+        fx.UpdateTrx("antiphon-002", rows => [.. rows, new("antiphon-u2", "antiphonAlphaTests", "Two", "Failed")]);
+        Refuses("uid-wrong-chunk:antiphon-u2");
+        fx.UpdateTrx("antiphon-002", rows => rows.Where(r => r.Id != "antiphon-u2"));
+
+        var published = fx.Publish().Result;
+        published.Published.ShouldBeTrue(published.Refusal);
+        var notes = File.ReadLines(fx.NotesPath).Single(line => line.StartsWith("- antiphon:", StringComparison.Ordinal));
+        notes.ShouldContain("required 4, executed 3, passed 3,");
+        notes.ShouldContain(", skipped 1,");
+    }
+
+    [Test]
     public void C1963_Full_requires_every_discovered_skip_at_the_pin()
     {
         const string chunk = "antiphon-001";
@@ -95,6 +169,7 @@ public sealed class ReleaseGateAuthorityContractTests
         Evidence(trx);
         fx.UpdateChunkRow(chunk, row => row["executed"] = 2);
         Refuses("chunk-count-executed:" + chunk);
+        suite["skipped"].ShouldBe(2);
     }
 
     [Test]
