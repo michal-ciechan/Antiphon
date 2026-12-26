@@ -244,10 +244,123 @@ public sealed class LibGit2VsGitDifferentialTests
             await File.WriteAllTextAsync(Path.Combine(common, "refs", "antiphon", "case", "Foo"),
                 (await fixture.RequiredAsync(fixture.Repository, "rev-parse", fixture.TargetRef)).Trim() + "\n");
             await CompareAsync(fixture.Repository, Expect.Fallback, "for-each-ref", "--format=%(refname) %(objectname)", "refs/antiphon/case/");
-            await CompareAsync(fixture.Repository, Expect.Fallback, "for-each-ref", "--format=%(refname)", "refs/heads/");
+            await CompareAsync(fixture.Repository, Expect.Fallback, "for-each-ref", "--format=%(refname) %(objectname)", "refs/antiphon/case/foo");
+            await CompareAsync(fixture.Repository, Expect.Fallback, "for-each-ref", "--format=%(refname)");
+            // The pair cannot reach a listing of other names.
+            await CompareAsync(fixture.Repository, Expect.Answered, "for-each-ref", "--format=%(refname)", "refs/heads/");
             await CompareAsync(fixture.Repository, Expect.Answered, "show-ref", "--verify", "--hash", "refs/antiphon/case/foo");
             await CompareAsync(fixture.Repository, Expect.Answered, "rev-parse", "--verify", "refs/antiphon/case/foo");
         }
+    }
+
+    // A listing by name or prefix reads only the loose folders its patterns reach and packed-refs once.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task For_each_ref_by_prefix_matches_git_over_loose_and_packed_refs(bool linkedWorktree)
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        var repo = fixture.Repository;
+        var cwd = linkedWorktree ? fixture.Source : repo;
+        await fixture.RequiredAsync(fixture.Source, "commit", "--allow-empty", "-m", "ahead");
+        var ahead = (await GitAsync(fixture.Source, "rev-parse", "HEAD")).Output.Trim();
+        var common = (await fixture.RequiredAsync(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")).Trim();
+        string[] names = ["feat/a", "feat/a-b", "feat/a.b", "feat/aa", "feat/b/c", "feat/b/d/e", "feat/packed", "feat/moved", "feat/gone",
+            "feat/gone-loose", "feature", "Upper/X", "zz"];
+        foreach (var name in names) await fixture.RequiredAsync(repo, "update-ref", "refs/heads/" + name, fixture.SeedSha);
+        await fixture.RequiredAsync(repo, "update-ref", "refs/remotes/origin/feat/a", ahead);
+        await fixture.RequiredAsync(repo, "tag", "-a", "feat/a", "-m", "annotated", fixture.SeedSha);
+
+        await CompareListingsAsync("loose, no packed-refs");
+        await fixture.RequiredAsync(repo, "pack-refs", "--all", "--prune");
+        File.Exists(Path.Combine(common, "refs", "heads", "feat", "packed")).ShouldBeFalse("packed only");
+        await CompareListingsAsync("packed only");
+        // A folder left where a packed name is, a lock and a file git skips, loose over packed, one deleted from each.
+        Directory.CreateDirectory(Path.Combine(common, "refs", "heads", "feat", "packed"));
+        await fixture.RequiredAsync(repo, "update-ref", "refs/heads/feat/moved", ahead);
+        await fixture.RequiredAsync(repo, "update-ref", "refs/heads/feat/new", ahead);
+        await fixture.RequiredAsync(repo, "update-ref", "-d", "refs/heads/feat/gone");
+        await fixture.RequiredAsync(repo, "update-ref", "refs/heads/feat/gone-loose", ahead);
+        await fixture.RequiredAsync(repo, "update-ref", "-d", "refs/heads/feat/gone-loose");
+        await File.WriteAllTextAsync(Path.Combine(common, "refs", "heads", "feat", "held.lock"), "");
+        await File.WriteAllTextAsync(Path.Combine(common, "refs", "heads", "feat", ".hidden"), "x");
+        await CompareListingsAsync("loose over packed");
+        await fixture.RequiredAsync(repo, "symbolic-ref", "refs/heads/feat/sym", "refs/heads/feat/moved");
+        await fixture.RequiredAsync(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feat/a");
+        await CompareListingsAsync("symbolic refs, in a listing with their target and without it");
+
+        async Task CompareListingsAsync(string layout)
+        {
+            string[][] patterns =
+            [
+                ["refs/heads/feat/a"], ["refs/heads/feat/a/"], ["refs/heads/feat"], ["refs/heads/feat/"], ["refs/heads/feat/b"],
+                ["refs/heads/feat/b/d/e"], ["refs/heads/feat/packed"], ["refs/heads/feat/moved"], ["refs/heads/feat/gone"],
+                ["refs/heads/feat/gone-loose"], ["refs/heads/feat/held"], ["refs/heads/feat/held.lock"], ["refs/heads/feat/none"],
+                ["refs/heads/feat/sym"], ["refs/heads/FEAT/A"], ["refs/heads/upper/x"], ["refs/heads/Upper/"], ["refs/heads"],
+                ["refs/tags/"], ["refs/remotes/origin/"], ["refs/none/"],
+                ["refs/heads/feat/a", "refs/heads/feat/a-b", "refs/heads/feat/moved", "refs/heads/feat/none", "refs/heads/zz"],
+                ["refs/heads/feat/b/", "refs/heads/feat", "refs/heads/feat/a", "refs/heads/feat/a", "refs/tags/feat/a"],
+            ];
+            foreach (var pattern in patterns)
+            {
+                await CompareAsync(cwd, Expect.Answered, ["for-each-ref", "--format=%(objectname) %(refname)", .. pattern]);
+                await CompareAsync(cwd, Expect.Answered, ["for-each-ref", "--format=%(refname) %(objectname) %(symref)", .. pattern]);
+                await CompareAsync(cwd, Expect.Answered,
+                    ["for-each-ref", "--format=%(objectname) %(refname)", "--merged=" + fixture.SeedSha, .. pattern]);
+            }
+            await CompareAsync(cwd, Expect.Answered, "for-each-ref", "--count=1", "--contains", ahead, "--format=%(refname)", "refs/remotes/origin/");
+            await CompareAsync(cwd, Expect.Answered, "for-each-ref", "--format=%(refname) %(objectname)");
+        }
+    }
+
+    // A ref file git cannot read is git's (it warns) in a listing that holds it, and leaves any other one answered.
+    [Test]
+    public async Task For_each_ref_by_prefix_leaves_an_unreadable_ref_to_git()
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        var common = (await fixture.RequiredAsync(fixture.Repository, "rev-parse", "--path-format=absolute", "--git-common-dir")).Trim();
+        await fixture.RequiredAsync(fixture.Repository, "update-ref", "refs/antiphon/mine/a", fixture.SeedSha);
+        Directory.CreateDirectory(Path.Combine(common, "refs", "antiphon", "other"));
+        await File.WriteAllTextAsync(Path.Combine(common, "refs", "antiphon", "other", "broken"), "not a ref\n");
+        string[] listing = ["for-each-ref", "--format=%(refname) %(objectname)"];
+        await CompareAsync(fixture.Repository, Expect.Answered, [.. listing, "refs/antiphon/mine/"]);
+        await CompareAsync(fixture.Repository, Expect.Answered, [.. listing, "refs/heads/", "refs/antiphon/mine/a"]);
+        await CompareAsync(fixture.Repository, Expect.Fallback, [.. listing, "refs/antiphon/"]);
+        // A packed-refs this does not read as git wrote it is not guessed at.
+        File.Delete(Path.Combine(common, "refs", "antiphon", "other", "broken"));
+        await fixture.RequiredAsync(fixture.Repository, "pack-refs", "--all");
+        var packed = Path.Combine(common, "packed-refs");
+        await File.WriteAllTextAsync(packed, (await File.ReadAllTextAsync(packed)).TrimEnd('\n'));
+        await CompareAsync(fixture.Repository, Expect.Either, [.. listing, "refs/antiphon/mine/"]);
+    }
+
+    // Names that differ only in case, spelled apart in a folder: two refs where the file system tells them apart, else
+    // libgit2 reads the packed one through the other's loose file, so git answers.
+    [Test]
+    public async Task For_each_ref_by_prefix_sees_a_twin_in_another_case_outside_the_prefix()
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        await fixture.RequiredAsync(fixture.Source, "commit", "--allow-empty", "-m", "ahead");
+        var ahead = (await GitAsync(fixture.Source, "rev-parse", "HEAD")).Output.Trim();
+        var common = (await fixture.RequiredAsync(fixture.Repository, "rev-parse", "--path-format=absolute", "--git-common-dir")).Trim();
+        await fixture.RequiredAsync(fixture.Repository, "update-ref", "refs/antiphon/low/a", fixture.SeedSha);
+        await fixture.RequiredAsync(fixture.Repository, "update-ref", "refs/antiphon/low/b", fixture.SeedSha);
+        await fixture.RequiredAsync(fixture.Repository, "pack-refs", "--all", "--prune");
+        Directory.CreateDirectory(Path.Combine(common, "refs", "antiphon", "Low"));
+        await File.WriteAllTextAsync(Path.Combine(common, "refs", "antiphon", "Low", "a"), ahead + "\n");
+        var twins = Directory.Exists(Path.Combine(common, "REFS")) ? Expect.Fallback : Expect.Answered;
+        string[] listing = ["for-each-ref", "--format=%(refname) %(objectname)"];
+        await CompareAsync(fixture.Repository, twins, [.. listing, "refs/antiphon/low/"]);
+        await CompareAsync(fixture.Repository, twins, [.. listing, "refs/antiphon/low/a"]);
+        await CompareAsync(fixture.Repository, twins, [.. listing, "refs/antiphon/Low/a"]);
+        // No twin of its own.
+        await CompareAsync(fixture.Repository, Expect.Answered, [.. listing, "refs/antiphon/low/b"]);
+        // A symbolic ref to a name with a twin.
+        await fixture.RequiredAsync(fixture.Repository, "symbolic-ref", "refs/antiphon/sym/s", "refs/antiphon/low/a");
+        await CompareAsync(fixture.Repository, twins, [.. listing, "refs/antiphon/sym/"]);
     }
 
     [Test]

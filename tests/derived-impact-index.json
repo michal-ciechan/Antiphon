@@ -2938,9 +2938,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -3053,6 +3053,7 @@
         "SessionMessageQueueDeliveredSpillRecoveryTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionQueueReceiptPlumbingTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionRunnerEventPumpTests",
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionLogVolumeTests",
@@ -11662,9 +11663,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 363,
+      "classes": 364,
       "reason": "cap",
-      "owed": 338,
+      "owed": 339,
       "first": [
         "SessionRuntimeActionRoutingTests",
         "SpecialistExecutionIdentityTests",
@@ -11967,6 +11968,7 @@
         "SessionMessageQueueServiceTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionReconciliationServiceTests",
         "SessionRunnerEventPumpTests",
         "SessionRuntimeActionRoutingTests",
@@ -14707,9 +14709,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 976,
+      "classes": 977,
       "reason": "cap",
-      "owed": 951,
+      "owed": 952,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15587,6 +15589,7 @@
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionReconciliationServiceTests",
         "SessionRuntimeActionTests",
         "SessionStateCommitTests",
@@ -15768,9 +15771,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 974,
+      "classes": 975,
       "reason": "cap",
-      "owed": 949,
+      "owed": 950,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -16646,6 +16649,7 @@
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionReconciliationServiceTests",
         "SessionRuntimeActionTests",
         "SessionStateCommitTests",
@@ -17225,9 +17229,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 974,
+      "classes": 975,
       "reason": "cap",
-      "owed": 949,
+      "owed": 950,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18103,6 +18107,7 @@
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionReconciliationServiceTests",
         "SessionRuntimeActionTests",
         "SessionStateCommitTests",
@@ -18237,9 +18242,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 975,
+      "classes": 976,
       "reason": "cap",
-      "owed": 950,
+      "owed": 951,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -19116,6 +19121,7 @@
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionReconciliationServiceTests",
         "SessionRuntimeActionTests",
         "SessionStateCommitTests",
@@ -19205,9 +19211,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 974,
+      "classes": 975,
       "reason": "cap",
-      "owed": 949,
+      "owed": 950,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20083,6 +20089,7 @@
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionReconciliationServiceTests",
         "SessionRuntimeActionTests",
         "SessionStateCommitTests",
@@ -20502,9 +20509,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 974,
+      "classes": 975,
       "reason": "cap",
-      "owed": 949,
+      "owed": 950,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -21380,6 +21387,7 @@
         "SessionMessageQueueWedgedHeadTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionReconciliationServiceTests",
         "SessionRuntimeActionTests",
         "SessionStateCommitTests",
@@ -22454,6 +22462,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionRunnerAbsenceEvidenceClientTests",
         "SessionRunnerCapabilityCacheTests",
         "SessionRunnerEventPumpTests",
@@ -25381,9 +25390,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/MockEventBus.cs",
-      "classes": 275,
+      "classes": 276,
       "reason": "cap",
-      "owed": 250,
+      "owed": 251,
       "first": [
         "SessionGenerationExitTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -25619,6 +25628,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionQueueReceiptPlumbingTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionReconciliationPolicyTests",
         "SessionRuntimeActionTests",
         "SessionStateWarmupTests",
@@ -27197,9 +27207,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 846,
+      "classes": 847,
       "reason": "cap",
-      "owed": 821,
+      "owed": 822,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
@@ -27959,6 +27969,7 @@
         "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionQueueReceiptPlumbingTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionReconciliationServiceTests",
         "SessionRunnerEventPumpTests",
         "SessionRuntimeActionDeferralTests",
@@ -43654,7 +43665,8 @@
       "path": "server/Application/Services/SessionExitEvidence.cs",
       "classes": [
         "Card1619ExitPersistenceTests",
-        "Card1619StopAttributionTests"
+        "Card1619StopAttributionTests",
+        "SessionReconciliationExitEvidenceTests"
       ]
     },
     {
@@ -44063,6 +44075,7 @@
         "DispatcherSiblingInspectionSchedulingTests",
         "GitHubReviewPickupAdmissionTests",
         "PhoneHomeReconciliationTests",
+        "SessionReconciliationExitEvidenceTests",
         "SessionReconciliationPolicyTests",
         "SessionReconciliationServiceTests",
         "WorktreeRetirementRaceTests"
@@ -57828,7 +57841,8 @@
         "Card1619LinuxStopIntentTests",
         "Card1619StopAttributionTests",
         "Card1619StopIntentTests",
-        "Card2687HotfixCheckTests"
+        "Card2687HotfixCheckTests",
+        "SessionReconciliationExitEvidenceTests"
       ]
     },
     {
@@ -66147,7 +66161,8 @@
         "HerdrSupervisionBackoffTests",
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeRestartResumeTests",
-        "SessionGenerationExitTests"
+        "SessionGenerationExitTests",
+        "SessionReconciliationExitEvidenceTests"
       ]
     },
     {

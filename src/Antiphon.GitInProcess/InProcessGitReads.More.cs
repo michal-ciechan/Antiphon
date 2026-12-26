@@ -252,7 +252,7 @@ internal static partial class InProcessGitReads
         ? (ById(repo, end) as LibGit2Sharp.Commit)?.Sha
         : Commit(repo, end, peel: true) is { ExitCode: 0, Output: var sha } ? sha.Trim() : null;
 
-    private static LandingGitResult? ForEachRef(Repository repo, IReadOnlyList<string> a)
+    private static LandingGitResult? ForEachRef(Repository repo, IReadOnlyList<string> a, bool everyRef = false)
     {
         if (a.Count < 2) return null;
         var format = a[1] switch
@@ -278,11 +278,15 @@ internal static partial class InProcessGitReads
         if (patterns.Any(p => p.Length == 0 || p.StartsWith('-') || p.IndexOfAny(GlobCharacters) >= 0)) return null;
         var lines = new List<(string Name, string Sha, string Symref)>();
         // Two names that differ only in case (a loose Foo beside a packed foo): where the file system ignores case,
-        // libgit2 reads one through the other's loose file while git's iterator keeps both values apart. Anywhere
-        // in the repository, as a loose name outside the pattern still shadows a packed one inside it.
-        var seen = RefsIgnoreCase(repo.Info.Path) ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
-        foreach (var reference in repo.Refs)
+        // libgit2 reads one through the other's loose file while git's iterator keeps both values apart. A loose name
+        // outside the pattern (Feat/a for feat/) still shadows a packed one inside it, so both listings look past case.
+        var ignoreCase = RefsIgnoreCase(repo.Info.Path);
+        var seen = ignoreCase ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
+        var names = everyRef ? null : RefNamesUnder(repo, patterns, ignoreCase);
+        foreach (var reference in names?.Select(n => repo.Refs[n]) ?? repo.Refs)
         {
+            // Listed a moment ago and gone now: git's.
+            if (reference is null) return null;
             var name = reference.CanonicalName;
             if (seen is not null && !seen.Add(name)) return null;
             if (!name.StartsWith("refs/", StringComparison.Ordinal)) continue;
@@ -300,6 +304,10 @@ internal static partial class InProcessGitReads
             var symref = "";
             if (reference is SymbolicReference symbolic)
             {
+                // A target outside the names checked here (or a chain, which can leave them) can have a twin of its own.
+                if (names is not null && ignoreCase && !(names.Contains(symbolic.TargetIdentifier)
+                        && repo.Refs[symbolic.TargetIdentifier] is DirectReference))
+                    return ForEachRef(repo, a, everyRef: true);
                 if (shape == RefFormat.NameShaSymref && (!IsPlainRef(symbolic.TargetIdentifier)
                         || repo.Refs[symbolic.TargetIdentifier] is not DirectReference))
                     return null;
