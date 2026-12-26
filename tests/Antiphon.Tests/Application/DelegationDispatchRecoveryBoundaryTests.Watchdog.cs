@@ -479,8 +479,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             var tick = await world.TickAsync();
             tick.SweepFailures.ShouldBe(0, world.Warnings());
             tick.Dispatched.ShouldBe(0, shape);
-            BootStallWorkingTickCharacterizationTests.AssertNothingDestructive(world);
-            await BootStallWorkingTickCharacterizationTests.AssertSameAttemptAsync(world, before);
+            BootStallAssertions.AssertNothingDestructive(world);
+            await BootStallAssertions.AssertSameAttemptAsync(world, before);
             var warnings = await world.BootWarningsAsync();
             warnings.Count.ShouldBe(1, shape);
             warnings[0].StartsWith(BootStallPolicy.DetectedToken + " ", StringComparison.Ordinal)

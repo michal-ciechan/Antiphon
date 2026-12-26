@@ -124,9 +124,9 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 brief.LastDeliveryGeneration.ShouldBe(generation, shape);
             }
 
-            BootStallWorkingTickCharacterizationTests.AssertNothingDestructive(world);
-            await BootStallWorkingTickCharacterizationTests.AssertSameAttemptAsync(world, before);
-            await BootStallWorkingTickCharacterizationTests.AssertNoFailureTraceAsync(world);
+            BootStallAssertions.AssertNothingDestructive(world);
+            await BootStallAssertions.AssertSameAttemptAsync(world, before);
+            await BootStallAssertions.AssertNoFailureTraceAsync(world);
             (await world.PromptCountAsync()).ShouldBe(1, "nothing was sent to the delegate");
         }
         finally
