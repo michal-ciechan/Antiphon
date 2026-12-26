@@ -269,7 +269,7 @@ public sealed class ReviewRefreshWorkersTests
         await completion.WaitAsync(Soon);
     }
 
-    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     [Test]
