@@ -37,7 +37,9 @@ write access. Keep the buffered per-process writer and its per-line sink lock.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-8 | Windows-repair | `tests/Antiphon.Tests -> bin-c1514t-win-bounded/` | windows-minimum-preflight | `/*/*/(TestTimingRecorderTests*\|TestTimingLifecycleTests*\|TestTimingChokePointTests*\|TestPhaseSupervisorTests*\|TestPhaseSummaryTests*\|TestPhaseCustodyTests*)/C1514T_*` | V-1..V-13, R-1..R-5 | all 28 executed, 0 failed/skipped; real Windows + PS5.1 | 28 | 12 | true |
+| CP-8 | Windows-repair | `tests/Antiphon.Tests -> bin-c1514t-win-bounded/` | windows-minimum-preflight | `/*/*/(TestTimingChokePointTests*)\|(TestPhaseSummaryTests*)/C1514T_*` | V-1..V-13, R-1..R-5 | Combined with CP-8-testharness, Combined with CP-8-checkpoints, all 28 executed, 0 failed/skipped; real Windows + PS5.1 | 12 | 12 | true |
+| CP-8-testharness | Windows-repair | `tests/Antiphon.TestHarness.Tests -> bin-c1514-testharness-cp-8/` | windows-minimum-preflight-testharness | `/*/*/(TestTimingRecorderTests*)\|(TestTimingLifecycleTests*)\|(TestPhaseSupervisorTests*)/C1514T_*` | V-1..V-13, R-1..R-5 | Run all selected cases. Apply the combined expectation in CP-8. | 21 | 12 | true |
+| CP-8-checkpoints | Windows-repair | `tests/Antiphon.Tests.Checkpoints -> bin-c1514-checkpoints-cp-8/` | windows-minimum-preflight-checkpoints | `/*/*/TestPhaseCustodyTests*/C1514T_*` | V-1..V-13, R-1..R-5 | Run all selected cases. Apply the combined expectation in CP-8. | 1 | 12 | true |
 
 Separate authorized manual work: compile the exact repair picks on a detached
 scratch checkout of origin/rc/2026-10-20; do not publish rc or tags. Run the evidence

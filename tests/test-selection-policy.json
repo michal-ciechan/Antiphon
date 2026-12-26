@@ -576,6 +576,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.TestHarness\\.Tests/.*$",
+      "sets": [
+        "tests.harness"
+      ],
+      "full": false,
+      "id": "P-TEST-HARNESS"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.DesktopLegacyRelease\\.Tests/.*$",
       "sets": [
         "server.desktop-legacy-release",
@@ -5311,6 +5320,34 @@
         "nativePty": false,
         "postgres": true,
         "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.TestHarness.Tests/Antiphon.TestHarness.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5bd selects the tests of the test kit on edits of their project. Edits of the kit itself stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "tests.harness",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
         "broker": false
       }
     },
