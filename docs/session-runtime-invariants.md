@@ -656,20 +656,29 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   or clean refusals naming no PID, including resets under a new lessee (CARD-2624), cold-reset
   clean refusals and interrupted leases with an incomplete scan naming no PID. For an unsettled
   row it proves the abandoned directory and HEAD history independently of any new lease.
+  A settled release keeps its lease generation in the row also when a process held up the reset. The named process
+  decides only when a removal may be tried; the removal then proves the owner stamp and the task branch. Older runners
+  left the generation out of such a row. Before a recheck or an operator release the runner restores it from the
+  directory's owner stamp when the stamp names the row's task. Pinned by
+  `SlotResetHolderScanTests.A_holder_during_the_reset_never_drops_the_branch_check`.
   `AutoReleaseVerifiedQuarantines` defaults to true. Dirty and unpublished rows stay in custody.
 - A legacy removal never touches a slot: the runner refuses `slot_managed` for any `ws-*` path and the
   server treats that as removed. Ownership ambiguity compares (runner, slot, generation), never the reused
   path. A Claude `--continue` is refused in a slot cwd (`continue_in_shared_workspace`): it would resume
   the previous lessee's conversation; `--resume <id>` is unaffected.
 - A cold reset (native output too) runs only for the slot of one task (`scripts/antiphon delegate create --cold-workspace`)
-  or for slots an operator names (`scripts\antiphon.cmd workspace-slots cold-reset --runner <id> --slot <ws-NN>`), and
+  or for the one slot an operator names (`scripts\antiphon.cmd workspace-slots cold-reset --runner <id> --slot <ws-NN>`), and
   never on a leased slot: there it is recorded as pending and runs inside that slot's release.
-  All slots at once is not possible (operator, 2026-12-26): the command, the server route and the runner each refuse a
-  request that names no slot or asks for all (`workspace_slot_cold_reset_slots_required`). The runner refuses too, so
-  an older server cannot do it on a phone-home runner. On `desktop` an older server turns `all` into named slots
-  before it calls the runner, so there only the newer server refuses.
-  There is no scheduled cold reset. A weekly mark that an older runner left in the ledger (`requestId` starting with
-  `schedule:`) is dropped when the ledger is read and never wipes a slot. Pinned by `NamedSlotColdResetTests`.
+  One request names exactly one slot (operator, 2026-12-26). The command, the server route and the runner each refuse
+  all slots, no slot, a list of slots and one slot named twice (`workspace_slot_cold_reset_one_slot`). The runner
+  refuses more than one direct target too, so an older server cannot reset the pool on any runner, `desktop` included.
+  There is no scheduled cold reset, and a request of an older runner for more than one slot does not survive the
+  upgrade. When the ledger is read, a pending reset is dropped and logged once if its id starts with `schedule:`, if
+  another slot names the same id as its pending or last reset, or if its direct receipt has more than one target. This
+  also finds the last slot of a request that already reset the others. One case stays unknown on a phone-home runner:
+  the other slots were quarantined, removed or reset again since, so nothing else names the id. That one slot is then
+  reset once, as if it had been named. A `lease:` request and a request for one slot stay.
+  Pinned by `NamedSlotColdResetTests`.
 - At the bound (`MaxOverflowSlots` above capacity plus headroom, or the disk budget) the lease refuses
   `workspace_slot_unavailable:<bound>`; the task stays Queued with a Held event and never gets a per-task
   mirror. Resets, re-homes and overflow creation take no build slot.

@@ -1870,8 +1870,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             Branch = slot.SettledRelease ? slot.Branch ?? branch : branch ?? slot.Branch,
             Head = head,
             TaskId = slot.TaskId,
+            // Recorded also while the error names a live process. The process decides when a removal may be tried;
+            // the lease decides what that removal must prove.
             SettledLeaseGeneration = slot.SettledRelease
-                && ((cls == "custody" && reason == "lingering") || IsRecheckableReset(cls, reason, storedError))
+                && ((cls == "custody" && reason == "lingering") || IsRecheckableReset(cls, reason, storedError, gone: true))
                 ? slot.LeaseGeneration : null,
             Bytes = bytes,
             Locked = locked.ExitCode == 0,
@@ -2008,6 +2010,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
             RequireQuarantineOwner(entry);
         }
+        entry = await RestoreLeaseGenerationAsync(entry);
         switch (request.Disposition)
         {
             case "Pushed" or "Removed" when entry.AutoRemovalStarted:
@@ -2153,6 +2156,31 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             && (entry.SettledLeaseGeneration.HasValue || !entry.Error.StartsWith("residue:", StringComparison.Ordinal));
     }
 
+    // Older runners left the generation out when a settled release was refused for a named process, so the row looks
+    // unsettled and its branch unchecked. The directory's owner stamp still names that lease. A row from a new lessee's
+    // reset names the new task, the stamp the one before it, so that row stays unsettled.
+    private async Task<QuarantinedDirectoryRecord> RestoreLeaseGenerationAsync(QuarantinedDirectoryRecord entry)
+    {
+        if (entry.SettledLeaseGeneration is not null || entry.AutoRemovalStarted || entry.TaskId is not { } task
+            || !entry.Error.Contains("pid=", StringComparison.Ordinal)
+            || !IsRecheckableReset(entry.Class, entry.Reason, entry.Error, gone: true)
+            || ProveOwnership(QuarantineLease(entry)).Owned is not { } owned
+            || StampedGeneration(owned, task) is not { } generation)
+            return entry;
+        await MutateAsync(state =>
+            state.QuarantinedDirectories.First(item => item.DirId == entry.DirId).SettledLeaseGeneration = generation);
+        return _ledger.Read().QuarantinedDirectories.First(item => item.DirId == entry.DirId);
+    }
+
+    private static int? StampedGeneration(Owned owned, Guid task)
+    {
+        using var json = JsonDocument.Parse(File.ReadAllText(RunnerWorkspaceBindingStore.OwnerStampPath(owned.AdminDir)));
+        return json.RootElement.TryGetProperty("taskId", out var stamped) && stamped.ValueKind == JsonValueKind.String
+            && stamped.TryGetGuid(out var id) && id == task
+            && json.RootElement.TryGetProperty("leaseGeneration", out var lease) && lease.TryGetInt32(out var generation) && generation > 0
+            ? generation : null;
+    }
+
     // A Free slot's recorded branch may since be another slot's live branch, so an unsettled row checks no branch.
     private static string? QuarantineBranch(QuarantinedDirectoryRecord entry) =>
         entry.SettledLeaseGeneration is null ? null : entry.Branch;
@@ -2253,6 +2281,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (entry.AutoRemovalStarted)
             return await FinishInterruptedQuarantineAsync(entry, ct);
 
+        entry = await RestoreLeaseGenerationAsync(entry);
         var settled = entry.SettledLeaseGeneration is not null;
         var lease = QuarantineLease(entry);
         if (ProveOwnership(lease, requireLease: settled).Owned is not { } owned)
