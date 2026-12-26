@@ -630,7 +630,10 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                     services.AddScoped<IAgentSessionStore, AgentSessionStore>();
                     services.AddScoped<AgentSessionService>();
                     services.AddSingleton<RemoteSpillCourier>();
-                    services.AddSingleton<IDelegateSessionStopper>(this);
+                    if (Runner.StopGeneration is null)
+                        services.AddSingleton<IDelegateSessionStopper>(this);
+                    else
+                        services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
                     services.AddSingleton<IAgentTaskLaunchSink>(this);
                     services.Configure<AgentRegistrySettings>(s => s.Definitions["claude"] = new AgentDefinition
                     {
