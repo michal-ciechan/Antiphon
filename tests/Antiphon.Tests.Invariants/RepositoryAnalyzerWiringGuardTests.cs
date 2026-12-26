@@ -30,6 +30,7 @@ public sealed class RepositoryAnalyzerWiringGuardTests
     internal static readonly string[] AnalyzedProjects =
     [
         "server/Antiphon.Server.csproj",
+        "Antiphon.AppHost/Antiphon.AppHost.csproj",
         "src/Antiphon.Server.Codex/Antiphon.Server.Codex.csproj",
         "src/Antiphon.Server.Core/Antiphon.Server.Core.csproj",
         "src/Antiphon.Server.GitOperations/Antiphon.Server.GitOperations.csproj",
@@ -40,6 +41,9 @@ public sealed class RepositoryAnalyzerWiringGuardTests
         "src/Antiphon.Server.Review/Antiphon.Server.Review.csproj",
         "src/Antiphon.Server.Runners/Antiphon.Server.Runners.csproj",
         "src/Antiphon.Review.Artifacts.Postgres/Antiphon.Review.Artifacts.Postgres.csproj",
+        "src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj",
+        "src/Antiphon.SessionRunner.Codex/Antiphon.SessionRunner.Codex.csproj",
+        "src/Antiphon.SessionRunner.Herdr/Antiphon.SessionRunner.Herdr.csproj",
     ];
 
     /// <summary>Where a suppression may be spelled out: the analyzers, their tests, the docs and this guard.</summary>

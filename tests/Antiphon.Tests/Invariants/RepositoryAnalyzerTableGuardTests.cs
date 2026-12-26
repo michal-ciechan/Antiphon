@@ -37,6 +37,8 @@ public sealed class RepositoryAnalyzerTableGuardTests
             yield return () => ("PostgresConnectionPolicyAnalyzer.AllowedBuilders", site.Path);
         foreach (var site in PostgresConnectionPolicyAnalyzer.AllowedRegistrations)
             yield return () => ("PostgresConnectionPolicyAnalyzer.AllowedRegistrations", site.Path);
+        foreach (var path in HostedPumpCancellationAnalyzer.KnownSafeCatches.Select(row => row.Key.Path).Distinct(StringComparer.Ordinal))
+            yield return () => ("HostedPumpCancellationAnalyzer.KnownSafeCatches", path);
     }
 
     [Test]

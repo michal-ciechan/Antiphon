@@ -19,7 +19,7 @@ internal static class RepositoryPath
     }
 
     /// <summary>
-    /// The path from the last of its server/, src/, scripts/, tools/ or tests/ segments (src/Antiphon.Postgres/...), else
+    /// The path from the last of its server/, src/, scripts/, tools/, tests/ or Antiphon.AppHost/ segments (src/Antiphon.Postgres/...), else
     /// the whole path: the repository-relative spelling of a file in one of those trees.
     /// </summary>
     public static string Relative(string file)
@@ -34,7 +34,7 @@ internal static class RepositoryPath
         return at >= 0 ? normal.Substring(at + 1) : normal;
     }
 
-    private static readonly string[] Roots = ["/server/", "/src/", "/scripts/", "/tools/", "/tests/"];
+    private static readonly string[] Roots = ["/server/", "/src/", "/scripts/", "/tools/", "/tests/", "/Antiphon.AppHost/"];
 
     /// <summary>The path from its last tests/ segment (tests/Antiphon.Tests/...), or null for a file outside tests/.</summary>
     public static string? UnderTests(string file)

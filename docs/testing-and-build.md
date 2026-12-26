@@ -692,12 +692,13 @@ them. Each rule is an error with an `ANT` id:
 | ANT1016, ANT1017 | `TestFixtureCleanupAnalyzer` | a tests/ file that sets up Git removes its trees with `ReadOnlyDirectory.Delete`, not a raw recursive delete, beyond the counted rows in `TestFixtureCleanupAnalyzer.Allowed` | the source scan of `TestFixtureCleanupGuardTests` |
 | ANT1018, ANT1019 | `BuildSlotClientClockAnalyzer` | a test `BuildSlotClient` with a fake clock or delay and a finite wait also injects the `timeProvider` (CARD-2072) | `BuildSlotClientClockGuardTests` |
 | ANT1020 | `PostgresConnectionPolicyAnalyzer` | outside tests/, PostgreSQL connections, data sources and provider registrations go through `PostgresConnection`, except the sites tied to their argument in `AllowedBuilders` and `AllowedRegistrations` | the Roslyn compile of `PostgresConnectionPolicyGuardTests` |
+| ANT1021, ANT1022 | `HostedPumpCancellationAnalyzer` | a hosted pump or channel adapter `ReceiveAsync` leaves its loop on a cancellation catch only when the owning token is cancelled, beyond the reviewed `KnownSafeCatches` (CARD-0277) | the syntax scan of `HostedPumpCancellationGuardTests` |
 
 The server rules check server compilations only (`Antiphon.Server` and the `Antiphon.Server.*` projects that are
 not test projects, `RepositoryScope`): test projects see the server's types and are not held to its boundaries.
 Every test project runs the analyzers; ANT1004 holds in the lane projects (`TestLaneCategoryAnalyzer.LaneAssemblies`), and
 ANT1016-ANT1019 in tests/ files. Names are bound, so a comment, a string or a local that shares a guarded name
-does not count. ANT1008, ANT1010, ANT1013 and ANT1017 report an allow-list row that no longer matches, so the lists only
+does not count. ANT1008, ANT1010, ANT1013, ANT1017 and ANT1022 report an allow-list row that no longer matches, so the lists only
 shrink.
 The first full build with the analyzers found three things the scans had missed. When CARD-1546 moved `GitIndexLock` and
 `ServerGitProcess` into `src/Antiphon.Server.GitOperations`, six Application crossings went unseen, because the census
@@ -713,11 +714,13 @@ the analyzers and `TestLaneCategoryGuardTests` that each lane project does under
 names (and the latter its two method names), because the merge qualification preflight selects them.
 A project runs the rules through a `ProjectReference` to the analyzer project with `OutputItemType="Analyzer"
 ReferenceOutputAssembly="false"`. The server, every project that links `server/` sources, every project under tests/
-and Antiphon.Review.Artifacts.Postgres, which calls the PostgreSQL provider, do. A project that cannot take the
-reference is covered by its guard, which runs the same analyzer over that project's sources:
-`PostgresConnectionPolicyGuardTests` does so for Antiphon.Nightly, which is in the CLI launcher's input closure (the
-launcher must not rebuild for an analyzer or the layering files it embeds from tests/). Antiphon.Tests and
-Antiphon.Tests.Invariants also reference the assembly as a library, for the analyzer unit tests and those guards.
+and Antiphon.Review.Artifacts.Postgres, which calls the PostgreSQL provider, and the hosts with hosted services
+(Antiphon.AppHost and the three SessionRunner projects) do. A project that cannot take the reference is covered by its
+guard, which runs the same analyzer over that project's sources: `PostgresConnectionPolicyGuardTests` does so for
+Antiphon.Nightly, which is in the CLI launcher's input closure (the launcher must not rebuild for an analyzer or the
+layering files it embeds from tests/), and `HostedPumpCancellationGuardTests` for the published Antiphon.Messaging*
+packages and the service image built from their directories alone. Antiphon.Tests and Antiphon.Tests.Invariants also
+reference the assembly as a library, for the analyzer unit tests and those guards.
 Cost, measured 2026-12-26 on the laptop (one file touched, one project rebuilt, three runs, `-p:ReportAnalyzer=true`;
 "without" drops the analyzer items before CoreCompile). The analyzers run beside the compiler's other analyzers, so their
 CPU barely shows in the wall time:
