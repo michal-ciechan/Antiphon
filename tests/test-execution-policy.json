@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "637b22d5c31fc415663fb7a82703b220e48c298dbae9a1d8bc35ee6d72651003",
+  "policyHash": "255699466c2d884aaf50033a2a13693b3fc5ee31e545caadee3f97a4c55e8e30",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -2233,7 +2233,8 @@
             "A_lease_goes_when_its_process_is_terminated",
             "C1981_dotnet_child_tmpdir_is_removed_with_the_lease",
             "C1981_lease_dispose_does_not_follow_a_replaced_symlink",
-            "Stopping_an_executor_removes_its_leases_and_no_others"
+            "Stopping_an_executor_removes_its_leases_and_no_others",
+            "Termination_cancels_a_checkpoint_command_as_an_interrupt_does"
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: a checkpoint-tool dotnet child must see /tmp/aslot-<8 hex> as TMPDIR, the lease removes that directory and the six-character SDK scratch, and dispose must not follow a symlink that replaced the lease directory. A lease also goes when SIGTERM ends its process or stop kills it. Windows %TEMP% stays unchanged. The cases remain required on Linux.",
