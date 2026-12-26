@@ -26,6 +26,8 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public class AgentTaskLandSweepTests
 {
+    private readonly MockEventBus _events = new();
+
     [Test]
     [Arguments("first-parent")]
     [Arguments("merge")]
@@ -167,7 +169,7 @@ public class AgentTaskLandSweepTests
         if (scenario == "edited")
         {
             await new AgentTaskLandMonitorService(new AgentTaskLandMonitorStore(db), new EfUnitOfWork(db),
-                new EfRowLocks(db), clock, Options.Create(new DelegationSettings()), new MockEventBus()).SweepAsync(default);
+                new EfRowLocks(db), clock, Options.Create(new DelegationSettings()), _events).SweepAsync(default);
         }
         var stored = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.Id);
         if (scenario is "first-parent" or "merge" or "all-picked" or "new-carrier")
@@ -491,7 +493,7 @@ public class AgentTaskLandSweepTests
         return task;
     }
 
-    private static AgentTaskLandService CreateLand(
+    private AgentTaskLandService CreateLand(
         AppDbContext db,
         AgentTaskLandQueue queue,
         TimeProvider? clock = null,
@@ -517,7 +519,7 @@ public class AgentTaskLandSweepTests
             new AgentTaskStore(db),
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings { MaxTasksPerRoot = 40, MaxDepth = 5 }),
-            new MockEventBus(),
+            _events,
             new RecordingSessionStopper(),
             clock,
             NullLogger<AgentTaskService>.Instance);
@@ -527,7 +529,7 @@ public class AgentTaskLandSweepTests
             tasks,
             queue,
             null!,
-            new MockEventBus(),
+            _events,
             clock,
             Options.Create(settings ?? new DelegationSettings()),
             NullLogger<AgentTaskLandService>.Instance,
