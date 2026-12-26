@@ -2,7 +2,7 @@
 // docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md); the CLI runs it as `antiphon-scripts workspace-slots <verb>`.
 //
 //   workspace-slots cold-reset --runner server2 [--slot ws-03,ws-01] --reason "why"
-//   workspace-slots cold-reset --all-runners --reason "rc qualification rc/<date> <sha12>"
+//   workspace-slots cold-reset --all-runners --reason "why"
 //   workspace-slots release --runner server2 --dir-id <12hex> --disposition Pushed --reason "why"
 //
 // cold-reset calls POST /api/session-runners/{runnerId}/workspace-slots/cold-reset with the operator token from the owner-only

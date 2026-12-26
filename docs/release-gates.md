@@ -1414,16 +1414,31 @@ acceptance run.
 
 ### Workspace slots before an rc run (CARD-0824 S1)
 
-Before a whole rc qualification run, the orchestrator runs
-`scripts\antiphon.cmd workspace-slots cold-reset --all-runners --reason "rc qualification <rc branch> <sha12>"`
-and records the request ids so Linux repair tasks start from fresh native build output.
-The command targets runners advertising `workspaceSlotV1` and skips catalogue rows marked
-`unavailableReason: "retired"`. A drain alone still permits a reset. An explicit `--runner`
-request goes directly to the named runner and reports any failure. The Windows Full run uses its own candidate directory.
+One slot is cold per rc run, not the whole pool (operator, 2026-12-26). The first Linux qualification task of the run is
+created with `scripts/antiphon delegate create --cold-workspace`: its lease removes the native build output of the slot it
+gets, so the candidate restores, builds and passes there from empty output. It must be the first one, before any other Linux
+task of the run builds. Its brief makes this the first command, before the first `scripts/antiphon` call or build:
 
-The command then prints one `runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]` line per runner that answered
-(CARD-2503), read from `GET /api/session-runners` `workspaceSlotPool` after the resets; `open=unknown` means the row
-carries no observation yet and does not change the exit. A non-zero exit with `quarantined` above 0 or `degraded` is a
+```bash
+git status --porcelain --ignored | grep -cE '(^!! |/)(bin|obj|node_modules|dist)/$'
+```
+
+The task reports the number. `0` proves that the slot was cold; any other number means that it was not, and the proof is
+missing for this run. This can happen without an error: while the runner's qualification lock file exists, a cold lease
+stays warm and the reset waits. Record the task's id and the number with the run. The other slots keep their output. The run therefore no longer proves that results from them owe nothing to an old `bin/`, `obj/` or
+`node_modules/`. When such residue is suspected, reset the named slots with
+`scripts\antiphon.cmd workspace-slots cold-reset --runner <id> --slot <ws-nn> --reason "<why>"`.
+Resetting every slot (`--all-runners`) held the runner's workspace lock for 1 to 13 minutes per request in December 2026
+and made the next build in every slot cold. The Windows Full run uses its own candidate directory.
+
+`cold-reset --all-runners` targets runners advertising `workspaceSlotV1` and skips catalogue rows marked
+`unavailableReason: "retired"`. A drain alone still permits a reset. An explicit `--runner`
+request goes directly to the named runner and reports any failure.
+
+Before the run, read `workspaceSlotPool` in `GET /api/session-runners`. `cold-reset` also prints it: one
+`runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]` line per runner that answered
+(CARD-2503), after the resets; `open=unknown` means the row
+carries no observation yet and does not change the exit. `quarantined` above 0 or `degraded` is a
 stop: do not start the run, record the lines and triage. Once the slots that printed `pending` have released, re-read
 `workspaceSlotPool` in `GET /api/session-runners` and the `WorkspaceSlotPoolDegraded` attention item (until the server
 carries the observation, watch lease refusals that report `workspace_slot_pool_degraded`). Custody stays unchanged: let the

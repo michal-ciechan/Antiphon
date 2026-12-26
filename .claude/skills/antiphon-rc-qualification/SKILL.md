@@ -371,15 +371,15 @@ stay pending. A Linux green does not discharge them.
 
 ### Pre-run workspace slot cold reset (CARD-0824 S1)
 
-Before starting a whole rc qualification run, run
-`scripts\antiphon.cmd workspace-slots cold-reset --all-runners --reason "rc qualification <rc branch> <sha12>"`
-and record the printed request ids with the run identity. It does not wait for leased slots (they
-cold-reset at their release) and is a no-op until a runner enables workspace slots.
+Create the first Linux qualification task of the run with `scripts/antiphon delegate create --cold-workspace`
+before any other Linux task of the run. Its first command counts the build output folders in its slot; `0` proves
+that the slot was cold. Record the task id and that number with the run identity. Only that slot is reset; do not
+reset the whole pool (operator, 2026-12-26). The command, what this still proves, and when to reset more slots:
+[Workspace slots before an rc run](../../../docs/release-gates.md#workspace-slots-before-an-rc-run-card-0824-s1).
 
-It ends with one `runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]` line per answering runner
-(CARD-2503; `open=unknown` when no observation is published, which never changes the exit). A non-zero exit
-with `quarantined` above 0 or `degraded` is a stop: do not start the run, record the lines and triage. After
-the `pending` slots release, re-read `workspaceSlotPool` in `GET /api/session-runners` and the
+Before the run, read `workspaceSlotPool` in `GET /api/session-runners`. `quarantined` above 0 or `degraded`
+is a stop: do not start the run, record the values and triage. `open=unknown` in the output of
+`workspace-slots cold-reset` means that no observation is published (CARD-2503). See also the
 `WorkspaceSlotPoolDegraded` attention item. Custody is unchanged: let the automatic recheck release what it
 can, use `release --disposition Pushed` only for published residue, and never `AcceptLoss` or `Removed`
 for uncertain work.
