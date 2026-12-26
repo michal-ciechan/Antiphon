@@ -324,7 +324,7 @@ namespace Antiphon.Nightly
             SetTiming("censusCompileMs", 0);
             var walkClock = Stopwatch.StartNew();
             _census = ImpactedClassesCensus.Scan(_repo, ImpactedClassesCensus.Declaration, derive,
-                _options.MergeSubset || _options.RepositoryInvariants, _options.PinnedInputs, releaseDeclarations: projects != null);
+                _options.MergeSubset || _options.RepositoryInvariants, _options.PinnedInputs, releaseLinks: projects == null ? null : _links.Keys);
             SetTiming("censusWalkMs", walkClock.Elapsed.TotalMilliseconds);
             SetTiming("censusReadMs", _census.ReadMilliseconds);
             SetTiming("censusDeclarationsMs", _census.DeclarationMilliseconds);
