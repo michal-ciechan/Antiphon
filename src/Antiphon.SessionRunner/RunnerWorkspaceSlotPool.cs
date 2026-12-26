@@ -89,6 +89,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// <summary>Test seam: named phase cuts (enter, picked, leasing, leased, releasing, before-clean, free, ...).</summary>
     internal Action<string>? PhaseCut { get; set; }
     internal Action<string>? BeforeTrimEntry { get; set; }
+    /// <summary>Test seam: the owner stamp of this slot directory is read next.</summary>
+    internal Action<string>? ReadingOwnerStamp { get; set; }
     /// <summary>Test seam: a clean's candidate passed its checks and is deleted next.</summary>
     internal Action<string>? BeforeCandidate { get; set; }
 
@@ -1153,7 +1155,21 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     private sealed record Failure(string Class, string Reason, string Detail);
 
-    private sealed record Owned(string Path, string AdminDir, bool NeedsStamp = false);
+    private sealed record Owned(string Path, string AdminDir, bool NeedsStamp = false, StampedLease? Lease = null);
+
+    /// <summary>The lease that an owner stamp names. No task and generation 0: the directory was never leased.</summary>
+    private sealed record StampedLease(Guid? Task, int Generation);
+
+    // Null when the stamp names neither a lease nor a directory that was never leased: its owner is unknown.
+    private static StampedLease? ReadStampedLease(JsonElement stamp)
+    {
+        if (!stamp.TryGetProperty("leaseGeneration", out var lease) || lease.ValueKind != JsonValueKind.Number
+            || !lease.TryGetInt32(out var generation) || !stamp.TryGetProperty("taskId", out var task))
+            return null;
+        if (task.ValueKind == JsonValueKind.Null)
+            return generation == 0 ? new(null, 0) : null;
+        return generation > 0 && task.ValueKind == JsonValueKind.String && task.TryGetGuid(out var id) ? new(id, generation) : null;
+    }
 
     /// <summary>
     /// D-1 (review 3a354688). Read-only proof, required before any checkout, clean, update-ref or file delete,
@@ -1215,6 +1231,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return (new Owned(path, Normalize(realAdmin), NeedsStamp: true), null);
             if (!File.Exists(stamp) || IsLink(stamp))
                 return Broken("registration " + admin + " has no owner stamp");
+            ReadingOwnerStamp?.Invoke(slot.Path);
             using var json = JsonDocument.Parse(File.ReadAllText(stamp));
             var root = json.RootElement;
             if (root.ValueKind != JsonValueKind.Object
@@ -1231,7 +1248,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 || property.ValueKind != JsonValueKind.String || !property.TryGetGuid(out var stampedPreparation)
                 || stampedPreparation != preparation))
                 return Broken("owner stamp does not name the lease preparation");
-            return (new Owned(path, Normalize(realAdmin)), null);
+            return (new Owned(path, Normalize(realAdmin), Lease: ReadStampedLease(root)), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
         {
@@ -2013,7 +2030,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
             RequireQuarantineOwner(entry);
         }
-        entry = await RestoreLeaseGenerationAsync(entry);
+        if (request.Disposition is "Pushed" or "Removed")
+        {
+            if (await RestoreLeaseGenerationAsync(entry) is not { } known)
+                return new(entry.DirId, "refused", "identity");
+            entry = known;
+        }
+
         switch (request.Disposition)
         {
             case "Pushed" or "Removed" when entry.AutoRemovalStarted:
@@ -2160,28 +2183,22 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     // Older runners left the generation out when a settled release was refused for a named process, so the row looks
-    // unsettled and its branch unchecked. The directory's owner stamp still names that lease. A row from a new lessee's
-    // reset names the new task, the stamp the one before it, so that row stays unsettled.
-    private async Task<QuarantinedDirectoryRecord> RestoreLeaseGenerationAsync(QuarantinedDirectoryRecord entry)
+    // unsettled and its branch unchecked. The directory's owner stamp still names that lease. Only a stamp that names
+    // another task, or none, proves the row unsettled: a new lessee's reset failed before the slot was stamped for it.
+    // Null: the owner could not be read, so this attempt must not remove anything.
+    private async Task<QuarantinedDirectoryRecord?> RestoreLeaseGenerationAsync(QuarantinedDirectoryRecord entry)
     {
         if (entry.SettledLeaseGeneration is not null || entry.AutoRemovalStarted || entry.TaskId is not { } task
             || !entry.Error.Contains("pid=", StringComparison.Ordinal)
-            || !IsRecheckableReset(entry.Class, entry.Reason, entry.Error, gone: true)
-            || ProveOwnership(QuarantineLease(entry)).Owned is not { } owned
-            || StampedGeneration(owned, task) is not { } generation)
+            || !IsRecheckableReset(entry.Class, entry.Reason, entry.Error, gone: true))
+            return entry;
+        if (ProveOwnership(QuarantineLease(entry)).Owned?.Lease is not { } lease)
+            return null;
+        if (lease.Task != task)
             return entry;
         await MutateAsync(state =>
-            state.QuarantinedDirectories.First(item => item.DirId == entry.DirId).SettledLeaseGeneration = generation);
+            state.QuarantinedDirectories.First(item => item.DirId == entry.DirId).SettledLeaseGeneration = lease.Generation);
         return _ledger.Read().QuarantinedDirectories.First(item => item.DirId == entry.DirId);
-    }
-
-    private static int? StampedGeneration(Owned owned, Guid task)
-    {
-        using var json = JsonDocument.Parse(File.ReadAllText(RunnerWorkspaceBindingStore.OwnerStampPath(owned.AdminDir)));
-        return json.RootElement.TryGetProperty("taskId", out var stamped) && stamped.ValueKind == JsonValueKind.String
-            && stamped.TryGetGuid(out var id) && id == task
-            && json.RootElement.TryGetProperty("leaseGeneration", out var lease) && lease.TryGetInt32(out var generation) && generation > 0
-            ? generation : null;
     }
 
     // A Free slot's recorded branch may since be another slot's live branch, so an unsettled row checks no branch.
@@ -2284,7 +2301,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (entry.AutoRemovalStarted)
             return await FinishInterruptedQuarantineAsync(entry, ct);
 
-        entry = await RestoreLeaseGenerationAsync(entry);
+        if (await RestoreLeaseGenerationAsync(entry) is not { } known)
+            return "identity";
+        entry = known;
         var settled = entry.SettledLeaseGeneration is not null;
         var lease = QuarantineLease(entry);
         if (ProveOwnership(lease, requireLease: settled).Owned is not { } owned)

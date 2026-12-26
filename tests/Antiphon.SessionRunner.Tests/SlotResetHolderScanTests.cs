@@ -201,6 +201,71 @@ public sealed class SlotResetHolderScanTests
         Directory.Exists(slot.Path).ShouldBe(!published);
     }
 
+    // The owner stamp of an older runner's row decides whether the task branch is checked. A read that fails for a
+    // moment proves nothing, so that attempt removes nothing and the next one decides.
+    [Test]
+    [MatrixDataSource]
+    public async Task An_older_runners_row_waits_when_its_owner_cannot_be_read(
+        [Matrix("automatic", "Pushed", "Removed")] string release, [Matrix(true, false)] bool published, CancellationToken ct)
+    {
+        using var slot = await Slot.CreateOlderRunnersRowAsync(published, ct);
+        var failures = 0;
+        slot.Pool.ReadingOwnerStamp = path =>
+        {
+            if (path == slot.Path && failures++ == 0)
+                throw new IOException("one failed read");
+        };
+
+        (await slot.ReleaseQuarantineAsync(release, ct)).ShouldEndWith(": identity");
+
+        failures.ShouldBe(1, "the attempt ends with the failed read");
+        slot.Quarantine().IsOpen.ShouldBeTrue();
+        slot.Quarantine().SettledLeaseGeneration.ShouldBeNull();
+        Directory.Exists(slot.Path).ShouldBeTrue();
+
+        var second = await slot.ReleaseQuarantineAsync(release, ct);
+        if (published)
+            second.ShouldStartWith("removed");
+        else
+        {
+            second.ShouldNotStartWith("removed");
+            second.ShouldNotEndWith(": identity");
+        }
+        slot.Quarantine().IsOpen.ShouldBe(!published);
+        Directory.Exists(slot.Path).ShouldBe(!published);
+    }
+
+    // A stamp that names no complete lease leaves the owner unknown. Only a stamp for another task, or the one of a
+    // directory that was never leased, proves that the row's task had no lease here: then HEAD alone is checked.
+    [Test]
+    [Arguments("not JSON", """{"slotId":""", false)]
+    [Arguments("no generation", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"TASK"}""", false)]
+    [Arguments("generation as text", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"TASK","leaseGeneration":"1"}""", false)]
+    [Arguments("generation 0", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"TASK","leaseGeneration":0}""", false)]
+    [Arguments("no task", """{"slotId":"ID","directoryGeneration":DIR,"leaseGeneration":1}""", false)]
+    [Arguments("task null", """{"slotId":"ID","directoryGeneration":DIR,"taskId":null,"leaseGeneration":1}""", false)]
+    [Arguments("other task, no generation", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"OTHER"}""", false)]
+    [Arguments("other task", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"OTHER","leaseGeneration":1}""", true)]
+    [Arguments("never leased", """{"slotId":"ID","directoryGeneration":DIR,"taskId":null,"leaseGeneration":0}""", true)]
+    public async Task Only_a_proven_other_owner_makes_an_older_runners_row_unsettled(string shape, string stamp, bool unsettled,
+        CancellationToken ct)
+    {
+        _ = shape;
+        using var slot = await Slot.CreateOlderRunnersRowAsync(published: false, ct);
+        var admin = File.ReadAllText(slot.Path + "/.git").Trim()["gitdir: ".Length..];
+        File.WriteAllText(RunnerWorkspaceBindingStore.OwnerStampPath(admin), stamp.Replace("ID", slot.Lease.SlotId, StringComparison.Ordinal)
+            .Replace("DIR", slot.Quarantine().DirectoryGeneration.ToString(), StringComparison.Ordinal)
+            .Replace("TASK", TaskA.ToString("D"), StringComparison.Ordinal)
+            .Replace("OTHER", TaskB.ToString("D"), StringComparison.Ordinal));
+
+        var answer = await slot.ReleaseQuarantineAsync("automatic", ct);
+
+        answer.ShouldBe(unsettled ? "removed: automatic settled-task recheck" : "automatic: identity");
+        Directory.Exists(slot.Path).ShouldBe(!unsettled);
+        if (!unsettled)
+            (await slot.ReleaseQuarantineAsync("Pushed", ct)).ShouldBe("refused: identity");
+    }
+
     // The fence between the two scans is the slot's state: a lease takes only a Free slot.
     [Test]
     [Arguments("waits")]
@@ -296,6 +361,37 @@ public sealed class SlotResetHolderScanTests
             slot.Remaining().ShouldBe(folders);
             slot.Probe.Count = slot.Remaining;
             return slot;
+        }
+
+        /// <summary>A settled release that met a process, now gone, in the row an older runner wrote for it.</summary>
+        internal static async Task<Slot> CreateOlderRunnersRowAsync(bool published, CancellationToken ct)
+        {
+            var slot = await CreateAsync(2, ct, leased: true);
+            (await slot.ColdResetAsync(ct)).ShouldBe("pending");
+            using var holder = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("true") { UseShellExecute = false })!;
+            await holder.WaitForExitAsync(ct);
+            slot.Probe.Script(Clear, Clear, Clear, new(true, [new WorkspaceSlotHolder(holder.Id, "fixture", "cwd")]));
+            (await slot.Pool.ReleaseAsync(new(slot.Lease.SlotId, slot.Lease.Generation, TaskA, TaskSettled: true), ct))
+                .Outcome.ShouldBe("quarantined");
+            slot.ForgetLeaseGeneration();
+            if (!published)
+                ScratchGit.SetRef(slot.Scratch.Clone, "refs/heads/" + BranchA,
+                    ScratchGit.CommitOnTreeOf(slot.Scratch.Clone, slot.Scratch.ShaA, "only copy", "slot-scan"));
+            return slot;
+        }
+
+        internal QuarantinedDirectoryRecord Quarantine() => Pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+
+        internal async Task<string> ReleaseQuarantineAsync(string release, CancellationToken ct)
+        {
+            if (release != "automatic")
+            {
+                var answer = await Pool.ReleaseQuarantineAsync(new(Quarantine().DirId, release, "fixture"), ct);
+                return answer.Outcome + ": " + answer.Detail;
+            }
+            Scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            await Pool.MaintainAsync(ct);
+            return Quarantine().Outcome ?? "";
         }
 
         internal RunnerWorkspaceSlotPool Restart()
