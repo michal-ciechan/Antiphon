@@ -1428,7 +1428,8 @@ public sealed partial class AgentSessionRuntime
     /// <summary>The synthetic append shares serialization, persistence and publication with runner ingestion.</summary>
     internal async Task<bool> WriteRestartBoundaryIfInterruptedAsync(Guid sessionId, CancellationToken ct)
     {
-        using var lease = await (_states ?? throw new InvalidOperationException("Transcript ingestion requires SessionStateStore.")).BeginWriteAsync(sessionId, ct);
+        // The relaunch asks once. Losing the boundary to an earlier failed load would leave the session Working.
+        using var lease = await (_states ?? throw new InvalidOperationException("Transcript ingestion requires SessionStateStore.")).BeginWriteAsync(sessionId, ct, ignoreThrottle: true);
         bool working;
         if (lease is not null) working = lease.Snapshot.Working;
         else

@@ -100,7 +100,9 @@ public class SessionStatePinQueryTests(SessionStateScaleFixture scale)
             var dispatch = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = owner.Id };
             db.AgentTaskEvents.AddRange(ev, dispatch);
             db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification { Id = Guid.NewGuid(), TaskId = owner.Id,
-                SourceEventId = ev.Id, // ReconcileAsync returns at once for these three, and nothing moves a note out of them.
+                SourceEventId = ev.Id, // ReconcileAsync returns at once for these three. Two writers can still move a note out: its
+                // failure path, when another writer settled the note during the pass (it then pins again), and the
+                // compaction receipt, which confirms it. Neither reads warm state.
                 ParentSessionId = Session(!completed && state is not (LandNotificationState.NotRequired
                     or LandNotificationState.Canceled or LandNotificationState.LegacyUnverified)),
                 State = state, ConfirmedAt = completed ? DateTime.UtcNow : null });

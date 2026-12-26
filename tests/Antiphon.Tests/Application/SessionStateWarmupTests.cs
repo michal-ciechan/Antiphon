@@ -175,6 +175,130 @@ public class SessionStateWarmupTests
     }
 
     [Test]
+    public async Task Warmup_stops_after_three_failed_sessions_and_the_next_pass_loads_the_rest()
+    {
+        var clock = new AdvancingClock();
+        FleetLoader? loader = null;
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: clock, decorate: inner => loader = new(inner));
+        var fleet = await AddRunningSessionsAsync(f, 18); // 20 with the fixture's own two
+        _ = f.Store;
+        loader!.Fail = true;
+        await f.Store.WarmAsync(default).WaitAsync(TimeSpan.FromSeconds(20));
+        // Three failures end the pass; loads that were already under way may still finish.
+        loader.Loaded.Count.ShouldBeInRange(3, 6);
+        var attempted = loader.Loaded.ToHashSet();
+
+        loader.Fail = false;
+        loader.Loaded.Clear();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await f.Store.WarmAsync(default);
+        loader.Loaded.Order().ShouldBe(fleet.Except(attempted).Order(), "sessions that were never asked for owe no back-off");
+        loader.Loaded.Clear();
+        clock.Advance(TimeSpan.FromMinutes(1.5));
+        await f.Store.WarmAsync(default);
+        loader.Loaded.Order().ShouldBe(attempted.Order());
+        (await f.Store.ReadBatchAsync(fleet, default)).Values.ShouldAllBe(s => s.Readiness == SessionStateReadiness.Ready);
+    }
+
+    [Test]
+    public async Task Warmup_runs_at_most_four_loads_at_once()
+    {
+        FleetLoader? loader = null;
+        await using var f = await SessionStateTestFixture.CreateAsync(decorate: inner => loader = new(inner));
+        var fleet = await AddRunningSessionsAsync(f, 18);
+        _ = f.Store;
+        loader!.Hold = TimeSpan.FromMilliseconds(100);
+        await f.Store.WarmAsync(default);
+        loader.Loaded.Count.ShouldBe(fleet.Length);
+        loader.MaxActive.ShouldBe(4);
+    }
+
+    [Test]
+    public async Task Warmup_back_off_grows_to_thirty_minutes_and_no_further()
+    {
+        var clock = new AdvancingClock();
+        OneBadSessionLoader? loader = null;
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: clock, decorate: inner => loader = new(inner));
+        _ = f.Store;
+        loader!.Bad = f.OtherId;
+        loader.Release.TrySetResult();
+        await f.Store.WarmAsync(default);
+        var calls = 1;
+        loader.BadCalls.ShouldBe(calls);
+        foreach (var minutes in new[] { 2, 4, 8, 16, 30, 30, 30 })
+        {
+            clock.Advance(TimeSpan.FromMinutes(minutes - 0.5));
+            await f.Store.WarmAsync(default);
+            loader.BadCalls.ShouldBe(calls, $"still inside the {minutes}-minute wait");
+            clock.Advance(TimeSpan.FromMinutes(0.6));
+            await f.Store.WarmAsync(default);
+            loader.BadCalls.ShouldBe(++calls, $"the {minutes}-minute wait is over");
+        }
+    }
+
+    [Test]
+    public async Task Warmup_does_not_count_a_failure_another_reader_already_had()
+    {
+        var clock = new AdvancingClock();
+        FleetLoader? loader = null;
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: clock, decorate: inner => loader = new(inner));
+        var fleet = await AddRunningSessionsAsync(f, 18);
+        _ = f.Store;
+        loader!.Fail = true;
+        var failed = fleet.Take(5).ToHashSet();
+        foreach (var id in failed) await Should.ThrowAsync<TimeoutException>(() => f.Store.ReadAsync(id, default));
+        loader.Fail = false;
+        loader.Loaded.Clear();
+        // Inside the readers' throttle: no query runs for those five, so they neither stop the pass nor back off.
+        await f.Store.WarmAsync(default);
+        loader.Loaded.Order().ShouldBe(fleet.Except(failed).Order());
+        loader.Loaded.Clear();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await f.Store.WarmAsync(default);
+        loader.Loaded.Order().ShouldBe(failed.Order());
+    }
+
+    [Test]
+    public async Task An_unread_session_keeps_the_idle_grace_after_its_pin_ends()
+    {
+        var clock = new AdvancingClock();
+        await using var f = await SessionStateTestFixture.CreateAsync(clock: clock);
+        await f.Store.WarmAsync(default);
+        for (var minute = 0; minute < 20; minute++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await f.Store.WarmAsync(default);
+        }
+        await using var db = f.Db();
+        await db.AgentSessions.Where(s => s.Id == f.OtherId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Stopped));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await f.Store.WarmAsync(default);
+        f.Store.CachedCount.ShouldBe(2, "the pass that ends the pin must not also evict the session");
+        clock.Advance(TimeSpan.FromMinutes(16));
+        await f.Store.WarmAsync(default);
+        f.Store.CachedCount.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task A_relaunch_writes_its_restart_boundary_right_after_a_failed_seed()
+    {
+        OneBadSessionLoader? loader = null;
+        await using var f = await SessionStateTestFixture.CreateAsync(decorate: inner => loader = new(inner));
+        await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(1)]);
+        // A restarted server whose first seed of this session failed.
+        await using var restarted = f.NewContainer();
+        var store = restarted.GetRequiredService<SessionStateStore>();
+        loader!.Bad = f.SessionId;
+        loader.Release.TrySetResult();
+        await store.WarmAsync(default);
+        loader.Bad = null;
+        await Should.ThrowAsync<TimeoutException>(() => store.ReadAsync(f.SessionId, default));
+        (await restarted.GetRequiredService<AgentSessionRuntime>().WriteRestartBoundaryIfInterruptedAsync(f.SessionId, default))
+            .ShouldBeTrue("nothing asks again later, so the readers' throttle must not cost the boundary");
+        (await store.ReadAsync(f.SessionId, default)).Working.ShouldBeFalse();
+    }
+
+    [Test]
     public async Task Retention_and_session_delete_reseed_before_returning()
     {
         await using var f = await SessionStateTestFixture.CreateAsync();
@@ -544,6 +668,43 @@ public class SessionStateWarmupTests
             if (Pause) { Reached.TrySetResult(); await Release.Task.WaitAsync(TimeSpan.FromSeconds(20), ct); }
             if (Fail) throw new InvalidOperationException("planned seed failure");
             return result;
+        }
+        public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
+    }
+
+    private static async Task<Guid[]> AddRunningSessionsAsync(SessionStateTestFixture f, int count)
+    {
+        await using var db = f.Db();
+        var ids = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToArray();
+        db.AgentSessions.AddRange(ids.Select(id => new AgentSession
+        {
+            Id = id, DefinitionName = "seed", Status = SessionStatus.Running, Cwd = "/synthetic",
+            CreatedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow
+        }));
+        await db.SaveChangesAsync();
+        return [.. ids, f.SessionId, f.OtherId];
+    }
+
+    /// <summary>Records every session asked for and how many statements overlap; can fail them all.</summary>
+    private sealed class FleetLoader(ISessionStateLoader inner) : ISessionStateLoader
+    {
+        public bool Fail;
+        public TimeSpan Hold;
+        public System.Collections.Concurrent.ConcurrentQueue<Guid> Loaded { get; } = new();
+        public int MaxActive;
+        private int _active;
+        public async Task<IReadOnlyDictionary<Guid, SessionStateSnapshot>> LoadAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+        {
+            foreach (var id in ids) Loaded.Enqueue(id);
+            var active = Interlocked.Increment(ref _active);
+            for (var max = MaxActive; active > max; max = MaxActive) Interlocked.CompareExchange(ref MaxActive, active, max);
+            try
+            {
+                if (Hold > TimeSpan.Zero) await Task.Delay(Hold, ct);
+                if (Fail) throw new TimeoutException("planned seed timeout");
+                return await inner.LoadAsync(ids, ct);
+            }
+            finally { Interlocked.Decrement(ref _active); }
         }
         public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
     }

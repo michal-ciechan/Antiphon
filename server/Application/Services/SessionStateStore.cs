@@ -130,13 +130,14 @@ public sealed class SessionStateStore : IDisposable
     }
 
     // Ingestion owns the lease through its transaction commit AND snapshot publication.
-    internal async Task<Lease> BeginWriteAsync(Guid id, CancellationToken ct)
+    /// <param name="ignoreThrottle">For a caller that will not ask again: query now, even right after a failed load.</param>
+    internal async Task<Lease> BeginWriteAsync(Guid id, CancellationToken ct, bool ignoreThrottle = false)
     {
         var lease = await AcquireAsync(id, ct);
         try
         {
             if (lease._entry.State?.Readiness == SessionStateReadiness.Missing) lease._entry.State = null;
-            await EnsureLoadedAsync(lease._entry, ct);
+            await EnsureLoadedAsync(lease._entry, ct, ignoreThrottle);
             return lease;
         }
         catch { lease.Dispose(); throw; }
@@ -240,10 +241,12 @@ public sealed class SessionStateStore : IDisposable
     private static bool NeedsLoad(Entry entry, DateTimeOffset now) => entry.State is null || entry.Fault is not null
         || (entry.State.Readiness == SessionStateReadiness.Missing && now >= entry.RetryAt);
 
-    private async Task EnsureLoadedAsync(Entry entry, CancellationToken ct)
+    private static bool Throttled(Entry entry, DateTimeOffset now) => entry.Fault is not null && now < entry.RetryAt;
+
+    private async Task EnsureLoadedAsync(Entry entry, CancellationToken ct, bool ignoreThrottle = false)
     {
         var now = _clock.GetUtcNow();
-        if (entry.Fault is not null && now < entry.RetryAt) entry.Fault.Throw();
+        if (!ignoreThrottle && Throttled(entry, now)) entry.Fault!.Throw();
         if (NeedsLoad(entry, now)) await LoadAsync([entry], reset: false, ct);
         else { _hits.Add(1); Interlocked.Increment(ref _hitCount); }
     }
@@ -300,9 +303,11 @@ public sealed class SessionStateStore : IDisposable
         Guid[] due;
         lock (_directoryGate)
         {
-            foreach (var entry in _entries.Values) entry.Pinned = pinned.Contains(entry.Id);
-            EvictIdleLocked();
             var now = _clock.GetUtcNow();
+            // A pinned session counts as used on every pass, so the idle grace starts when its pin ends.
+            foreach (var entry in _entries.Values)
+                if (entry.Pinned = pinned.Contains(entry.Id)) entry.LastUse = now;
+            EvictIdleLocked();
             bool Cold(Guid id) => !_entries.TryGetValue(id, out var entry) || NeedsLoad(entry, now);
             foreach (var id in _warmRetries.Keys.Where(id => !pinned.Contains(id) || !Cold(id)).ToArray()) _warmRetries.Remove(id);
             due = pinned.Where(id => Cold(id) && !(_warmRetries.TryGetValue(id, out var retry) && now < retry.RetryAt)).ToArray();
@@ -311,7 +316,7 @@ public sealed class SessionStateStore : IDisposable
         await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = WarmConcurrency, CancellationToken = ct }, async (id, token) =>
         {
             if (Volatile.Read(ref failures) >= FailuresPerPass) return;
-            try { await ReadAsync(id, token); }
+            try { await WarmOneAsync(id).WaitAsync(token); }
             catch (Exception ex) when (!token.IsCancellationRequested && !_shutdown.IsCancellationRequested)
             {
                 Interlocked.Increment(ref failures);
@@ -320,6 +325,13 @@ public sealed class SessionStateStore : IDisposable
         });
         if (failures >= FailuresPerPass)
             _logger?.LogWarning("Session state warmup stopped after {Failures} failed sessions; the rest load on first use or in the next pass", failures);
+    }
+
+    private async Task WarmOneAsync(Guid id)
+    {
+        using var lease = await AcquireAsync(id, _shutdown.Token);
+        // A reader's recent failure is not one of ours: no query runs, and the next pass asks again.
+        if (!Throttled(lease._entry, _clock.GetUtcNow())) await EnsureLoadedAsync(lease._entry, _shutdown.Token);
     }
 
     private void RecordWarmFailure(Guid id, Exception ex)

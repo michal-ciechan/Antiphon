@@ -1074,11 +1074,19 @@ isolates each item and reports errors after processing the remaining batch.
   The scanned session is the keyed row's AgentSessionId when ReceiptScanTarget.FollowsQueueDestination is
   true and that session row exists; otherwise it is the note's ParentSessionId (CARD-1157).
 
-  Startup warms active sessions and sessions referenced by open tasks, queues or notes in batches
-  of at most 512 statement snapshots before hosted consumers start. A canceled reader cancels its
+  Startup warms active sessions and sessions referenced by open tasks, queues or notes before
+  hosted consumers start. A land note in `NotRequired`, `Canceled` or `LegacyUnverified` pins
+  nothing. Warmup loads each cold session with its own statement under only its own gate, at most
+  four at once, and never touches a ready session. A session that cannot be loaded stays
+  unavailable (never Ready, never idle), is logged by id, does not stop the server from starting
+  and is left out of the following passes for 2, 4, 8, 16, then 30 minutes. Three failed loads end a
+  pass; sessions it did not reach load on first use or in the next pass. A multi-session read
+  issues one statement for its cold sessions (at most 512); if that fails it asks one session at a
+  time, so only the culprit is faulted. A canceled reader cancels its
   wait, not the shared seed. Missing/fault retries are throttled for five seconds after completion.
+  A relaunch's restart boundary ignores that throttle, because nothing asks for it again.
   Defaults: 4,096 admitted sessions, terminal idle eviction after 15 minutes. Active entries and
-  held/awaited gates cannot be evicted. Over-capacity sessions use serialized uncached SQL loads;
+  held/awaited gates cannot be evicted. The idle time of a pinned session starts when its pin ends. Over-capacity sessions use serialized uncached SQL loads;
   pressure is measured. A minute pin-maintenance pass reads session/ownership metadata and warms
   newly discovered IDs; it does not reload ready transcript summaries. Settings use `SessionState`.
 
