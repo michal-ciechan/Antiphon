@@ -224,6 +224,18 @@ public sealed class C1960QuarantineReleaseRouteTests
 
         world.Pool.Ledger().QuarantinedDirectories.Single(item => item.DirId == entry.DirId).IsOpen.ShouldBeTrue("a refusal closes nothing");
         Directory.Exists(entry.Path).ShouldBeTrue();
+        // A renamed directory still holds the work. Neither the registration nor the row may be released.
+        var moved = entry.Path + "-moved";
+        Directory.Move(entry.Path, moved);
+        using (var missing = await world.Rig.Host.PostOperatorAsync(route,
+                   new { disposition = "Pushed", reason = "published", requester = "orchestrator" }, token).WaitAsync(Bound))
+        {
+            missing.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var answer = (await missing.Content.ReadFromJsonAsync<PhoneHomeWorkspaceSlotQuarantineReleaseResponse>(PhoneHomeFraming.Json))!;
+            (answer.Outcome, answer.Detail).ShouldBe(("refused", "identity"));
+            world.Pool.Ledger().QuarantinedDirectories.Single(item => item.DirId == entry.DirId).IsOpen.ShouldBeTrue();
+        }
+        Directory.Move(moved, entry.Path);
         using (var accepted = await world.Rig.Host.PostOperatorAsync(route,
                    new { disposition = "AcceptLoss", reason = "diff retained", requester = "orchestrator" }, token).WaitAsync(Bound))
         {
@@ -238,7 +250,7 @@ public sealed class C1960QuarantineReleaseRouteTests
         closed.Outcome.ShouldBe("removed: diff retained (by orchestrator)");
         Directory.Exists(entry.Path).ShouldBeFalse();
         File.ReadAllText(world.Pool.RetainedRoot + "/quarantine/" + entry.DirId + "/untracked/work.txt").ShouldBe(planted);
-        world.Rig.Peer.RequestCount(PhoneHomeOperation.WorkspaceSlotQuarantineRelease).ShouldBe(2);
+        world.Rig.Peer.RequestCount(PhoneHomeOperation.WorkspaceSlotQuarantineRelease).ShouldBe(3);
     }
 
     private static async Task<PhoneHomeFrame> WaitForAsync(PhoneHomeScriptedPeer peer, PhoneHomeOperation operation, int count, Task<HttpResponseMessage> post)

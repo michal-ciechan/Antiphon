@@ -489,6 +489,215 @@ public sealed class C2541QuarantineAutoReleaseTests
         return services.GetRequiredService<IOptions<PhoneHomeSettings>>().Value.WorkspaceSlots;
     }
 
+    [Test]
+    [Arguments("published")]
+    [Arguments("branch tip")]
+    [Arguments("branch reflog")]
+    [Arguments("HEAD reflog")]
+    [Arguments("index")]
+    [Arguments("modules")]
+    [Arguments("owner stamp")]
+    [Arguments("lock")]
+    public async Task C2744_Recover_only_the_proved_registration_after_reflog_rewrite(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.GitTrace = scratch.Root + "/git-events";
+        var scans = new ResetScan();
+        using RunnerWorkspaceSlotPool pool = scratch.Pool(processes: scans);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(a, pool, scans, ct);
+        var registration = GitDir(a.Path);
+        var log = Path.Combine(registration, "logs", "HEAD");
+        var headLock = Path.Combine(registration, "HEAD.lock");
+        pool.PhaseCut = phase =>
+        {
+            if (phase != "after-quarantine-worktree-unlink")
+                return;
+            // As git reflog expire does, lock HEAD, replace logs/HEAD, unlock.
+            File.WriteAllText(headLock, "");
+            File.Copy(log, log + ".lock");
+            File.Move(log + ".lock", log, overwrite: true);
+            File.Delete(headLock);
+        };
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        if (!OperatingSystem.IsLinux())
+        {
+            AssertUnsupported(row);
+            return;
+        }
+        row.Outcome.ShouldBe("automatic: changed_since_inventory");
+        row.AutoRemovalStarted.ShouldBeTrue();
+        Directory.Exists(a.Path).ShouldBeFalse();
+        File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+
+        var expected = "registration_changed";
+        switch (shape)
+        {
+            case "branch tip":
+            case "branch reflog":
+            case "HEAD reflog":
+                var commit = ScratchGit.CommitOnTreeOf(scratch.Clone, scratch.ShaA, "only copy", "c2744");
+                if (shape == "branch tip")
+                    ScratchGit.SetRef(scratch.Clone, "refs/heads/" + BranchA, commit);
+                else
+                {
+                    var file = shape == "HEAD reflog" ? log : Path.Combine(scratch.Clone, ".git", "logs", "refs", "heads", BranchA);
+                    File.AppendAllText(file, commit + " " + scratch.ShaA + " c2744 <c2744@localhost> 1700000000 +0000\treset\n");
+                    ScratchGit.RefSha(scratch.Clone, "refs/heads/" + BranchA).ShouldBe(scratch.ShaA);
+                }
+                expected = "commit " + commit + " is not on origin";
+                break;
+            case "index":
+                Plant(scratch.Clone, "staged", "only copy");
+                using (var repo = new Repository(scratch.Clone))
+                    Commands.Stage(repo, "staged");
+                File.Copy(Path.Combine(scratch.Clone, ".git", "index"), Path.Combine(registration, "index"), true);
+                File.Delete(Path.Combine(scratch.Clone, "staged"));
+                break;
+            case "modules":
+                Repository.Init(Path.Combine(registration, "modules", "private"), isBare: true);
+                expected = "protected_repository";
+                break;
+            case "owner stamp":
+                File.WriteAllText(RunnerWorkspaceBindingStore.OwnerStampPath(registration), "{}");
+                break;
+            case "lock":
+                File.WriteAllText(headLock, "");
+                break;
+        }
+
+        using var restarted = scratch.Pool();
+        await restarted.StartAsync(ct);
+        row = restarted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        Console.WriteLine("C2744 " + shape + " Git starts including helpers=" +
+            File.ReadLines(scratch.GitTrace).Count(line => line.Contains("\"event\":\"version\"")));
+        if (shape != "published")
+        {
+            row.IsOpen.ShouldBeTrue();
+            row.Outcome.ShouldBe("automatic: " + expected);
+            File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+            if (shape == "index")
+                File.ReadAllBytes(Path.Combine(registration, "index")).ShouldBe(File.ReadAllBytes(Path.Combine(scratch.Clone, ".git", "index")));
+            if (shape == "modules")
+                File.Exists(Path.Combine(registration, "modules", "private", "HEAD")).ShouldBeTrue();
+            if (shape != "lock")
+                return;
+            File.Delete(headLock);
+            await restarted.MaintainAsync(ct);
+        }
+        Directory.Exists(registration).ShouldBeFalse("no locked registration may survive successful recovery");
+        AssertClosedOnce(restarted, row.DirId);
+        var again = await restarted.LeaseAsync(scratch.RequestA(), ct);
+        ScratchGit.HeadRef(again.Path).ShouldBe("refs/heads/" + BranchA);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2744_Legacy_intent_never_authorizes_a_missing_directory(bool manual, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(a, pool, scans, ct);
+        var registration = GitDir(a.Path);
+        Directory.Move(a.Path, a.Path + "-moved");
+        using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
+        var state = ledger.Read();
+        var row = state.QuarantinedDirectories.Single();
+        row.AutoRemovalStarted = true;
+        ledger.Write(state);
+
+        if (manual)
+            (await pool.ReleaseQuarantineAsync(new(row.DirId, "Removed", "checked"), ct)).Outcome.ShouldBe("refused");
+        else
+        {
+            await pool.MaintainAsync(ct);
+            ledger.Read().QuarantinedDirectories.Single().Outcome.ShouldBe(OperatingSystem.IsLinux()
+                ? "automatic: worktree_removal_unconfirmed" : "automatic: protected_removal_unsupported");
+        }
+        ledger.Read().QuarantinedDirectories.Single().IsOpen.ShouldBeTrue();
+        File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+    }
+
+    [Test]
+    [Arguments("no intent")]
+    [Arguments("after-quarantine-intent")]
+    [Arguments("before-quarantine-unlink-receipt")]
+    [Arguments("after-quarantine-worktree-unlink")]
+    [Arguments("during-quarantine-registration-removal")]
+    [Arguments("after-quarantine-registration-removal")]
+    public async Task C2744_Restart_requires_a_completed_runner_unlink(string cut, CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.GitTrace = scratch.Root + "/git-events";
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(a, pool, scans, ct);
+        var registration = GitDir(a.Path);
+        var id = pool.Ledger().QuarantinedDirectories.Single().DirId;
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+        if (cut == "no intent")
+            Directory.Move(a.Path, a.Path + "-moved");
+        else
+        {
+            pool.PhaseCut = phase =>
+            {
+                if (phase != cut)
+                    return;
+                if (cut == "during-quarantine-registration-removal")
+                {
+                    // Leave just the kind of partial inventory that a cut between unlinks produces.
+                    File.Delete(Path.Combine(registration, "gitdir"));
+                    File.Delete(Path.Combine(registration, "HEAD"));
+                    File.Delete(Path.Combine(registration, "logs", "HEAD"));
+                }
+                throw new InvalidOperationException(cut);
+            };
+            (await Should.ThrowAsync<InvalidOperationException>(() => pool.MaintainAsync(ct))).Message.ShouldBe(cut);
+            pool.Ledger().QuarantinedDirectories.Single().AutoRemovalStarted.ShouldBeTrue();
+            Directory.Exists(a.Path).ShouldBe(cut == "after-quarantine-intent");
+            Directory.Exists(registration).ShouldBe(cut != "after-quarantine-registration-removal");
+        }
+
+        using var restarted = scratch.Pool();
+        await restarted.StartAsync(ct);
+        await restarted.MaintainAsync(ct);
+        var row = restarted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        Console.WriteLine("C2744 " + cut + " Git starts including helpers=" +
+            File.ReadLines(scratch.GitTrace).Count(line => line.Contains("\"event\":\"version\"")));
+        if (cut is "no intent" or "after-quarantine-intent" or "before-quarantine-unlink-receipt")
+        {
+            row.IsOpen.ShouldBeTrue();
+            row.Outcome.ShouldBe(cut == "no intent" ? "automatic: identity" : "automatic: worktree_removal_unconfirmed");
+            File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+            (await restarted.ReleaseQuarantineAsync(new(id, "Pushed", "checked"), ct)).Outcome.ShouldBe("refused");
+            return;
+        }
+        Directory.Exists(registration).ShouldBeFalse();
+        AssertClosedOnce(restarted, id);
+    }
+
+    private static void AssertClosedOnce(RunnerWorkspaceSlotPool pool, string id)
+    {
+        var state = pool.Ledger();
+        var row = state.QuarantinedDirectories.ShouldHaveSingleItem();
+        row.IsOpen.ShouldBeFalse(row.Outcome);
+        row.Outcome.ShouldBe("removed: automatic settled-task recheck");
+        row.Disposition.ShouldBe("Pushed");
+        state.Attention.Where(item => item.Key == WorkspaceSlotCodes.QuarantineAutoReleased)
+            .ShouldHaveSingleItem().Detail.ShouldBe(id);
+    }
+
     private static async Task QuarantineOnCleanAsync(C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, CancellationToken ct)
     {
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);

@@ -28096,20 +28096,21 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 60,
+      "classes": 61,
       "reason": "cap",
-      "owed": 35,
+      "owed": 36,
       "first": [
+        "AppHostWorktreeGuardTests",
         "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
         "CheckpointShapeConflictTests",
         "CheckpointTaskScriptTests",
-        "CheckpointWindowsAnchoredDeleteTests",
-        "ContractSnapshotTests"
+        "CheckpointWindowsAnchoredDeleteTests"
       ],
       "owedClasses": [
+        "AppHostWorktreeGuardTests",
         "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
         "CardCliE2ETests",
@@ -59295,6 +59296,7 @@
       "classes": [
         "C0824WorkspaceSlotCustodyTests",
         "C0824WorkspaceSlotResetTests",
+        "C2541QuarantineAutoReleaseTests",
         "C2549TerminalLeaseReleaseTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
@@ -70868,7 +70870,7 @@
         "AgentTaskLandBareRepositoryCleanupTests",
         "AgentTaskLandStageOutcomeTests",
         "AgentTaskWorktreeContinuityTests",
-        "AppHostWorktreeGuardTests",
+        "C0824WorkspaceSlotCustodyTests",
         "C0824WorkspaceSlotResetTests",
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
