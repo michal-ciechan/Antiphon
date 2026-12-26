@@ -182,7 +182,7 @@ public sealed class ReleasePublishTests
     }
 
     /// <summary>Get-C599NotesCredentialFindings: metadata only (pattern and line), never the note text.</summary>
-    private static List<(string Pattern, int Line)> CredentialFindings(string notes)
+    internal static List<(string Pattern, int Line)> CredentialFindings(string notes)
     {
         // The fixture deliberately checks even bare labels, beyond the publisher's value checks.
         // Only this complete, reviewed /proc explanation uses "token" as a noun. A changed

@@ -815,7 +815,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 448,
+      "classes": 449,
       "reason": "allowlist"
     },
     {
@@ -26376,9 +26376,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 97,
+      "classes": 98,
       "reason": "cap",
-      "owed": 72,
+      "owed": 73,
       "first": [
         "AdditiveMigrationRuleWitnessTests",
         "CodexGpt62LadderTests",
@@ -26439,6 +26439,7 @@
         "RegisterPostgresSnapshotInvariantTests",
         "RegisterPostgresSnapshotTests",
         "ReleaseBranchModelDocumentationTests",
+        "ReleaseNotesExclusionInvariantTests",
         "RepositoryChildRecoveryCommandInvariantTests",
         "RepositoryInvariantRosterTests",
         "ReviewEvalCaseFormatTests",
@@ -68067,6 +68068,12 @@
       "classes": [
         "RcProjectSelectionTests",
         "ReleaseImpactRelationTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Scripts/ReleasePublishTests.cs",
+      "classes": [
+        "ReleaseNotesExclusionInvariantTests"
       ]
     },
     {
