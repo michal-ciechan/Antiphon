@@ -184,6 +184,42 @@ public class SessionStatePinQueryTests(SessionStateScaleFixture scale)
     }
 
     [Test]
+    public async Task Seed_counts_a_huge_session_only_up_to_its_limit()
+    {
+        var capture = new SessionStateSeedCapture();
+        await using var f = await SessionStateTestFixture.CreateAsync(fault: capture);
+        await using var db = f.Db();
+        await db.Database.OpenConnectionAsync();
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        await using (var insert = new NpgsqlCommand("""
+            SET jit = off;
+            INSERT INTO "TranscriptEntries" ("Id", "AgentSessionId", "Sequence", "Kind", "Timestamp", "CreatedAt")
+            SELECT gen_random_uuid(), @id, n, 'TurnEnd', TIMESTAMPTZ '2026-01-01' + n * INTERVAL '1 second', TIMESTAMPTZ '2026-01-02'
+            FROM generate_series(1, 130000) n;
+            """, connection) { CommandTimeout = 120 })
+        {
+            insert.Parameters.AddWithValue("id", f.SessionId);
+            await insert.ExecuteNonQueryAsync();
+        }
+        await using (var analyze = new NpgsqlCommand("ANALYZE \"TranscriptEntries\"", connection)) await analyze.ExecuteNonQueryAsync();
+        capture.Commands.Clear();
+        var state = (await f.Services.GetRequiredService<ISessionStateLoader>().LoadAsync([f.SessionId], default))[f.SessionId];
+        state.Count.ShouldBe(100000); state.LastSequence.ShouldBe(130000);
+        var plan = await ExplainAsync(connection, capture.Commands.Single());
+        TranscriptPlanAssertions.Nodes(plan)
+            .Where(n => TranscriptPlanAssertions.Property(n, "Relation Name") == "TranscriptEntries")
+            .Sum(n => (long)n.GetProperty("Actual Rows").GetDouble())
+            .ShouldBeLessThan(100100, "no part of the seed may read a whole huge session");
+
+        // Everything that depends on the count still works past the limit.
+        (await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(130001, seconds: 200000)])).LastStoredSeq.ShouldBe(130001);
+        var next = await f.Store.ReadAsync(f.SessionId, default);
+        next.Count.ShouldBe(100001); next.LastSequence.ShouldBe(130001); next.Working.ShouldBeTrue();
+        LandReceiptScanCache.StateStamp.TryCreate(new LandReceiptScanCache.Observation(next, null), next.AcceptedGeneration, out _, out var refusal)
+            .ShouldBeTrue(refusal);
+    }
+
+    [Test]
     public async Task Scale_plans_enumerate_open_tasks_once()
     {
         var (f, ids) = await scale.GetAsync();

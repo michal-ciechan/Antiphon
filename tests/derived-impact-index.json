@@ -42324,7 +42324,8 @@
       "classes": [
         "AgentTaskLandReceiptWatermarkTests",
         "LandReceiptScanCacheTests",
-        "ReceiptScanDestinationTests"
+        "ReceiptScanDestinationTests",
+        "SessionStatePinQueryTests"
       ]
     },
     {

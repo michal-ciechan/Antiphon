@@ -292,14 +292,15 @@ public sealed class SessionStateStore : IDisposable
     }
 
     /// <summary>
-    /// Refreshes the pins and loads every pinned session that is not loaded yet, each with its own
+    /// Refreshes the pins and loads every pinned session that is not loaded yet, live ones first, each with its own
     /// statement and only its own gate. A session that cannot be loaded stays unavailable, is logged by
     /// id and is left out of the following passes for 2, 4, 8, 16, then 30 minutes; a reader who needs it
     /// still retries it after the ordinary throttle. Throws only when the pins cannot be read.
     /// </summary>
     public async Task WarmAsync(CancellationToken ct)
     {
-        var pinned = await _loader.LoadPinnedIdsAsync(ct);
+        var pins = await _loader.LoadPinnedIdsAsync(ct);
+        var pinned = pins.ToHashSet();
         Guid[] due;
         lock (_directoryGate)
         {
@@ -310,7 +311,7 @@ public sealed class SessionStateStore : IDisposable
             EvictIdleLocked();
             bool Cold(Guid id) => !_entries.TryGetValue(id, out var entry) || NeedsLoad(entry, now);
             foreach (var id in _warmRetries.Keys.Where(id => !pinned.Contains(id) || !Cold(id)).ToArray()) _warmRetries.Remove(id);
-            due = pinned.Where(id => Cold(id) && !(_warmRetries.TryGetValue(id, out var retry) && now < retry.RetryAt)).ToArray();
+            due = pins.Where(id => Cold(id) && !(_warmRetries.TryGetValue(id, out var retry) && now < retry.RetryAt)).ToArray();
         }
         var failures = 0;
         await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = WarmConcurrency, CancellationToken = ct }, async (id, token) =>

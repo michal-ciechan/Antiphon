@@ -214,6 +214,25 @@ public class SessionStateWarmupTests
     }
 
     [Test]
+    public async Task Warmup_loads_live_sessions_before_ended_ones()
+    {
+        FleetLoader? loader = null;
+        await using var f = await SessionStateTestFixture.CreateAsync(decorate: inner => loader = new(inner));
+        var ended = (await AddRunningSessionsAsync(f, 20)).Except([f.SessionId, f.OtherId]).ToArray();
+        await using var db = f.Db();
+        await db.AgentSessions.Where(s => ended.Contains(s.Id)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Failed));
+        db.SessionQueuedMessages.AddRange(ended.Select(id => new SessionQueuedMessage
+            { Id = Guid.NewGuid(), AgentSessionId = id, Sequence = 1, Body = "owed", CreatedAt = DateTime.UtcNow }));
+        await db.SaveChangesAsync();
+        var live = (await AddRunningSessionsAsync(f, 6)).ToHashSet();
+        _ = f.Store;
+        await f.Store.WarmAsync(default);
+        loader!.Loaded.Count.ShouldBe(ended.Length + live.Count);
+        // Four loads overlap, so up to three ended sessions can be recorded among the last live ones.
+        loader.Loaded.Select((id, i) => (id, i)).Where(x => live.Contains(x.id)).Max(x => x.i).ShouldBeLessThan(live.Count + 3);
+    }
+
+    [Test]
     public async Task Warmup_back_off_grows_to_thirty_minutes_and_no_further()
     {
         var clock = new AdvancingClock();
@@ -669,7 +688,7 @@ public class SessionStateWarmupTests
             if (Fail) throw new InvalidOperationException("planned seed failure");
             return result;
         }
-        public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
+        public Task<IReadOnlyList<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
     }
 
     private static async Task<Guid[]> AddRunningSessionsAsync(SessionStateTestFixture f, int count)
@@ -706,7 +725,7 @@ public class SessionStateWarmupTests
             }
             finally { Interlocked.Decrement(ref _active); }
         }
-        public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
+        public Task<IReadOnlyList<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
     }
 
     /// <summary>Any statement that includes the bad session waits for the release and then times out.</summary>
@@ -725,7 +744,7 @@ public class SessionStateWarmupTests
             await Release.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
             throw new TimeoutException("planned seed timeout");
         }
-        public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
+        public Task<IReadOnlyList<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
     }
 
     private sealed class AdvancingClock : TimeProvider
