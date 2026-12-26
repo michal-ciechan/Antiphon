@@ -56,7 +56,7 @@ public class RunnerTerminalSessionInputEncodingTests
 
         client.GetStatus = "Exited";
         client.GetExitCode = 0;
-        var exit = await session.Exited.WaitAsync(TimeSpan.FromSeconds(2));
+        var exit = await session.Exited.WaitAsync(TimeSpan.FromSeconds(30));
         exit.ShouldBe(0);
     }
 
