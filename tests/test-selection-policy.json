@@ -576,6 +576,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.TaskChecks\\.Tests/.*$",
+      "sets": [
+        "server.task-checks"
+      ],
+      "full": false,
+      "id": "P-SERVER-TASK-CHECKS"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Analyzers\\.Tests/.*$",
       "sets": [
         "tests.analyzers"
@@ -5317,6 +5326,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.TaskChecks.Tests/Antiphon.Server.TaskChecks.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5bf selects the task check tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.task-checks",
       "platforms": [
         "any"
       ],
