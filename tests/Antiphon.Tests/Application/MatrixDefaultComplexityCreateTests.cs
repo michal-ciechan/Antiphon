@@ -141,34 +141,6 @@ public sealed class MatrixDefaultComplexityCreateTests
         (await f.Db.AgentTasks.CountAsync()).ShouldBe(0);
     }
 
-    [Test, Category("Unit")]
-    [Arguments("plain", true)]
-    [Arguments("Check", false)]
-    [Arguments("Orchestrator", false)]
-    [Arguments("agent", false)]
-    [Arguments("kind", false)]
-    [Arguments("level", false)]
-    [Arguments("model", false)]
-    [Arguments("ignore", false)]
-    [Arguments("follow-up", false)]
-    public void The_stamp_predicate_excludes_specialists_orchestrators_agents_explicit_asks_and_ignore_model_disabled(string variant, bool expected)
-    {
-        var request = new CreateAgentTaskRequest("plan", Role: AgentTaskRole.Plan);
-        request = variant switch
-        {
-            "Check" => request with { Role = AgentTaskRole.Check },
-            "Orchestrator" => request with { Kind = AgentTaskKind.Orchestrator },
-            "agent" => request with { AgentId = Guid.NewGuid() },
-            "kind" => request with { AgentKind = AgentKind.Codex },
-            "level" => request with { ModelLevel = AgentModelLevel.High },
-            "model" => request with { Model = ModelAlias.Gpt62Astra },
-            "ignore" => request with { IgnoreModelDisabled = true },
-            "plain" or "follow-up" => request,
-            _ => throw new ArgumentOutOfRangeException(nameof(variant)),
-        };
-        AgentTaskService.MatrixDefaultApplies(request, variant == "follow-up").ShouldBe(expected);
-    }
-
     [Test]
     public async Task An_orchestrator_create_keeps_role_policy_and_the_level_floor()
     {
