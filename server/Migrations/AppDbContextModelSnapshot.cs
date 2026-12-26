@@ -17310,6 +17310,20 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("WorktreeResidueRunCandidates", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.DatabaseReleaseStamp", b =>
+                {
+                    b.Property<bool>("Id")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Release")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DatabaseReleaseStamps");
+                });
+
             modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewConfigObservation", b =>
                 {
                     b.Property<string>("PartitionKey")

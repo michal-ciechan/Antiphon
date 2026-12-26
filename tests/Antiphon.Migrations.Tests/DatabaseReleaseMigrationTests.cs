@@ -5,6 +5,7 @@ using TUnit.Core;
 namespace Antiphon.Migrations.Tests;
 
 [Category("Integration")]
+[MigrationTarget("20261226111427_AddDatabaseReleaseStamp")]
 public sealed class DatabaseReleaseMigrationTests
 {
     [Test]

@@ -23,7 +23,6 @@ public sealed class DatabaseReleaseBootTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = Open(schema);
-        await PrepareAsync(db, ct);
 
         await StartAsync(schema, DatabaseRelease.FromBuild(Previous), ct);
         (await StampAsync(db, ct)).ShouldBe(Previous);
@@ -42,18 +41,20 @@ public sealed class DatabaseReleaseBootTests
         await using var db = Open(schema);
         if (stamped)
         {
-            await PrepareAsync(db, ct);
             await db.Database.ExecuteSqlRawAsync("""
                 INSERT INTO "DatabaseReleaseStamps" VALUES (TRUE, 'v1.20270310.1')
                 """, ct);
         }
         else
         {
+            // Model an existing installation still waiting for the first stamp migration.
             await db.Database.ExecuteSqlRawAsync("""
-                DROP TABLE IF EXISTS "DatabaseReleaseStamps";
-                DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_AddDatabaseReleaseStamp'
+                DROP TABLE "DatabaseReleaseStamps";
+                DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261226111427_AddDatabaseReleaseStamp'
                 """, ct);
         }
+        if (!stamped)
+            (await db.Database.GetPendingMigrationsAsync(ct)).ShouldContain("20261226111427_AddDatabaseReleaseStamp");
         var before = (await db.Database.GetAppliedMigrationsAsync(ct)).ToArray();
         (await db.TemplateGroups.AnyAsync(g => g.Id == DatabaseSeeder.BmadGroupId, ct)).ShouldBeFalse();
 
@@ -73,7 +74,6 @@ public sealed class DatabaseReleaseBootTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = Open(schema);
-        await PrepareAsync(db, ct);
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO "DatabaseReleaseStamps" VALUES (TRUE, 'v1.20261202.0')
             """, ct);
@@ -86,7 +86,6 @@ public sealed class DatabaseReleaseBootTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = Open(schema);
-        await PrepareAsync(db, ct);
         await db.Database.ExecuteSqlRawAsync("""
             ALTER TABLE "DatabaseReleaseStamps" ADD CONSTRAINT reject_stamp CHECK (FALSE)
             """, ct);
@@ -101,11 +100,6 @@ public sealed class DatabaseReleaseBootTests
 
     private static AppDbContext Open(IsolatedTestSchema schema) =>
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-
-    private static Task PrepareAsync(AppDbContext db, CancellationToken ct) =>
-        db.Database.ExecuteSqlRawAsync("""
-            CREATE TABLE IF NOT EXISTS "DatabaseReleaseStamps" ("Id" boolean PRIMARY KEY, "Release" text NOT NULL)
-            """, ct);
 
     private static Task<string?> StampAsync(AppDbContext db, CancellationToken ct) =>
         db.Database.SqlQueryRaw<string>("""SELECT "Release" AS "Value" FROM "DatabaseReleaseStamps" """)
