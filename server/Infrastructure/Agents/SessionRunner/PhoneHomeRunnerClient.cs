@@ -760,7 +760,7 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
             new("The runner's release outcome is unknown.", "workspace_slot_release_unavailable");
     }
 
-    /// <summary>CARD-0824 S1. Cold-resets named slots; a leased slot only records it as pending.</summary>
+    /// <summary>CARD-0824 S1. Cold-resets one named slot; a leased slot only records it as pending.</summary>
     public async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetWorkspaceSlotsAsync(
         PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct)
     {

@@ -600,9 +600,9 @@ public sealed class C0824WorkspaceSlotServerTests
     [ParallelLimiter<Antiphon.Tests.TestHelpers.WorkspaceRigConcurrencyLimit>]
     public async Task C0824_OperatorColdResetRouteRecordsAndForwards()
     {
-        // V-37b. The operator route needs the token and forwards the slot list (order and set), with the requester and
-        // reason, to the runner's cold-reset operation. A request for every slot, as an older command sends it, or for
-        // no slot is refused and reaches no runner.
+        // V-37b. The operator route needs the token and forwards the one named slot, with the requester and reason,
+        // to the runner's cold-reset operation. A request for every slot, as an older command sends it, for no slot or
+        // for a list is refused and reaches no runner.
         await using var host = await PhoneHomeTestHost.StartAsync(configureServices: services =>
             services.AddSingleton<ISessionRunnerDirectory>(provider => provider.GetRequiredService<PhoneHomeRunnerDirectory>()));
         await using var peer = await host.ConnectPeerAsync(capabilities: SlotRunner());
@@ -616,38 +616,40 @@ public sealed class C0824WorkspaceSlotServerTests
         foreach (var body in new WorkspaceSlotColdResetRouteRequest[]
                  {
                      new(null, true, "rc qualification"), new(["ws-01"], true, "rc qualification"),
-                     new(null, false, "rc qualification"), new([], false, "rc qualification"), new(["ws-01", " "], false, "rc qualification"),
+                     new(null, false, "rc qualification"), new([], false, "rc qualification"), new([" "], false, "rc qualification"),
+                     new(["ws-01", "ws-02"], false, "rc qualification"), new(["ws-01", "ws-01"], false, "rc qualification"),
                  })
         {
             using var refused = await host.PostOperatorAsync(route, body, token);
             refused.StatusCode.ShouldBe(System.Net.HttpStatusCode.BadRequest);
             var detail = await refused.Content.ReadAsStringAsync();
-            detail.ShouldContain(WorkspaceSlotCodes.ColdResetNeedsSlots);
+            detail.ShouldContain(WorkspaceSlotCodes.ColdResetNeedsOneSlot);
             detail.ShouldContain("delegate create --cold-workspace");
         }
         peer.RequestCount(PhoneHomeOperation.WorkspaceSlotColdReset).ShouldBe(0);
-        var cases = new (WorkspaceSlotColdResetRouteRequest Body, IReadOnlyList<string> Slots)[]
+        var cases = new (WorkspaceSlotColdResetRouteRequest Body, string Slot)[]
         {
-            (new(["ws-03", "ws-01"], false, "stale dlls", "operator-x"), ["ws-03", "ws-01"]),
-            (new(["ws-02"], false, "stale output", "orchestrator"), ["ws-02"]),
+            (new(["ws-03"], false, "stale dlls", "operator-x"), "ws-03"),
+            (new(["ws-02"], false, "stale output", "orchestrator"), "ws-02"),
         };
         for (var i = 0; i < cases.Length; i++)
         {
             var post = host.PostOperatorAsync(route, cases[i].Body, token);
             var frame = await WaitForAsync(peer, PhoneHomeOperation.WorkspaceSlotColdReset, i + 1);
             var sent = frame.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotColdResetRequest>(PhoneHomeFraming.Json)!;
-            sent.Slots.ShouldBe(cases[i].Slots, "order and set unchanged");
+            sent.Slots.ShouldBe([cases[i].Slot]);
             sent.All.ShouldBeFalse();
             sent.Requester.ShouldBe(cases[i].Body.Requester);
             sent.Reason.ShouldBe(cases[i].Body.Reason);
             sent.RequestId.ShouldNotBe(Guid.Empty);
             await peer.EmitAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
                 JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceSlotColdResetResponse(sent.RequestId,
-                    [new PhoneHomeWorkspaceSlotColdResetOutcome("ws-01", "pending")]), PhoneHomeFraming.Json)));
+                    [new PhoneHomeWorkspaceSlotColdResetOutcome(cases[i].Slot, "pending")]), PhoneHomeFraming.Json)));
             using var response = await post.WaitAsync(Bound);
             response.EnsureSuccessStatusCode();
             var body = (await response.Content.ReadFromJsonAsync<PhoneHomeWorkspaceSlotColdResetResponse>(PhoneHomeFraming.Json))!;
             body.RequestId.ShouldBe(sent.RequestId);
+            body.Slots.ShouldBe([new(cases[i].Slot, "pending")]);
         }
     }
 

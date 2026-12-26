@@ -374,7 +374,8 @@ stay pending. A Linux green does not discharge them.
 Create the first Linux qualification task of the run with `scripts/antiphon delegate create --cold-workspace`
 before any other Linux task of the run. Its first command counts the build output folders in its slot; `0` proves
 that the slot was cold. Record the task id and that number with the run identity. Only that slot is reset; do not
-reset the whole pool (operator, 2026-12-26). The command, what this still proves, and when to reset more slots:
+reset the whole pool (operator, 2026-12-26): one `cold-reset` request takes exactly one slot. The command, what this
+still proves, and when to reset another slot:
 [Workspace slots before an rc run](../../../docs/release-gates.md#workspace-slots-before-an-rc-run-card-0824-s1).
 
 Before the run, read `workspaceSlotPool` in `GET /api/session-runners`. `quarantined` above 0 or `degraded`

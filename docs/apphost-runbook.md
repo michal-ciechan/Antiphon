@@ -296,7 +296,7 @@ Keep `C:\Antiphon\slots` (clone, ledger, quarantines) for evidence.
   the warning, then `scripts\antiphon.cmd workspace-slots release --runner desktop --dir-id <12hex> --disposition Pushed --reason "why"`.
   `AcceptLoss` keeps the diff under the retained folder; `Removed` is only for a fixed blocker.
 - A slot to rebuild from scratch: `scripts\antiphon.cmd workspace-slots cold-reset --runner desktop --slot ws-01 --reason "why"`
-  (a leased slot only records it; it runs inside that slot's release). `--slot` is required; all slots at once is refused.
+  (a leased slot only records it; it runs inside that slot's release). `--slot` takes exactly one slot.
 - `workspace_slot_runner_operator_mismatch`: the runner's `operatorTokenPath` names a different token than the server's;
   drop the key (both then use the default file) and restart the runner.
 

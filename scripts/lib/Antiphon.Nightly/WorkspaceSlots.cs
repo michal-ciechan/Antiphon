@@ -1,19 +1,20 @@
 // CARD-0824 S1, CARD-1960: runner workspace slots. It replaced scripts/workspace-slots.ps1 (deleted 2026-11-23, unit 21 of
 // docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md); the CLI runs it as `antiphon-scripts workspace-slots <verb>`.
 //
-//   workspace-slots cold-reset --runner server2 --slot ws-03[,ws-01] --reason "why"
+//   workspace-slots cold-reset --runner server2 --slot ws-03 --reason "why"
 //   workspace-slots release --runner server2 --dir-id <12hex> --disposition Pushed --reason "why"
 //
 // cold-reset calls POST /api/session-runners/{runnerId}/workspace-slots/cold-reset with the operator token from the owner-only
 // file the server creates at startup (the CLI passes ANTIPHON_OPERATOR_TOKEN_FILE, else the server's default path); the token
-// is never printed. A cold reset deletes a slot's build output, so it names one runner and at least one slot: --all-runners and
-// a missing --slot are refused (exit 2), and so is a request for all slots by the route and the runner. For one task use
+// is never printed. A cold reset deletes a slot's build output, so it names one runner and exactly one slot: --all-runners,
+// a missing --slot and a list of slots are refused (exit 2); the route and the runner refuse the same. For one task use
 // `delegate create --cold-workspace`. A Free slot is cold-reset at once; a leased slot only records the request as pending and
-// runs it inside its release, so the call never waits for leased slots. The request id and each slot's outcome are printed.
+// runs it inside its release, so the call never waits for a leased slot. The request id and the slot's outcome are printed.
 // After the reset (CARD-2503) one GET /api/session-runners reads the runner's heartbeat workspaceSlotPool and prints
 // runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]; open=unknown when the row, its pool or the GET is unavailable (a
-// failed GET is also reported on stderr) and never changes the exit. Exit 0 when the runner answered with no quarantined slot
-// and no degraded pool; 1 when the call failed, a slot outcome is quarantined or the observed pool is degraded. The gate only
+// failed GET is also reported on stderr) and never changes the exit. Exit 0 when the slot was
+// reset, is pending or had the request before, and no degraded pool is seen; 1 when the call failed, the slot has another
+// outcome (unknown, quarantined) or none, or the observed pool is degraded. The gate only
 // reports: it never releases, disposes of or deletes a quarantine.
 //
 // release (CARD-1960) calls POST /api/session-runners/{runnerId}/workspace-slots/quarantine/{dirId}/release with the same
@@ -51,15 +52,14 @@ namespace Antiphon.Nightly
     public sealed class WorkspaceSlotsOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "workspace-slots <list|inspect|cold-reset|release|release-terminal|record> --runner <id> [--slot <ws-01,ws-02>] [--dir-id <12hex>]"
+        public const string Usage = "workspace-slots <list|inspect|cold-reset|release|release-terminal|record> --runner <id> [--slot <ws-01>] [--dir-id <12hex>]"
             + " [--disposition Pushed|AcceptLoss|Removed] [--task-id <guid> --generation <n> --revision <guid>] --reason <why> [--requester <who>]";
 
         /// <summary>The requester when none is given and no task id is set: the label the deleted script sent.</summary>
         public const string DefaultRequester = "workspace-slots.ps1";
 
-        // Both old forms that reached every slot answer with this one line.
-        private const string NameTheSlots = "workspace_slots_target: cold-reset deletes build output, so it names one runner and its slots:"
-            + " --runner <id> --slot <ws-NN>[,<ws-NN>]. All slots at once is not possible. For one task use `delegate create --cold-workspace`.";
+        private const string NameOneSlot = "workspace_slots_target: cold-reset deletes build output, so it names one runner and exactly one slot:"
+            + " --runner <id> --slot <ws-NN>. For one task use `delegate create --cold-workspace`.";
 
         private static readonly string[] Dispositions = { "Pushed", "AcceptLoss", "Removed" };
 
@@ -75,7 +75,7 @@ namespace Antiphon.Nightly
         /// <summary>The runner.</summary>
         public string Runner { get; init; } = "";
 
-        /// <summary>cold-reset: the slots, at least one.</summary>
+        /// <summary>cold-reset: exactly one slot.</summary>
         public IReadOnlyList<string> Slots { get; init; } = Array.Empty<string>();
 
         /// <summary>release: the quarantined directory's dirId.</summary>
@@ -148,9 +148,9 @@ namespace Antiphon.Nightly
             }
             else if (!string.IsNullOrWhiteSpace(dirId) || !string.IsNullOrWhiteSpace(disposition))
                 throw new NightlyUsageException("workspace_slots_target: --dir-id and --disposition belong to release.");
-            if (verb == "cold-reset" && (all || slots.Count == 0 || !slots.All(TerminalSlotRelease.IsSlotId)
+            if (verb == "cold-reset" && (all || slots.Count != 1 || !TerminalSlotRelease.IsSlotId(slots[0])
                 || string.IsNullOrWhiteSpace(runner) || runner.IndexOfAny(new[] { '*', '?', ',', '/', '\\' }) >= 0))
-                throw new NightlyUsageException(NameTheSlots);
+                throw new NightlyUsageException(NameOneSlot);
             if (string.IsNullOrWhiteSpace(runner)) throw new NightlyUsageException("workspace_slots_target: give --runner <name>.");
             var requester = flags.Value("--requester", "");
             if (string.IsNullOrWhiteSpace(requester)) requester = string.IsNullOrWhiteSpace(taskId) ? DefaultRequester : "task " + taskId;
@@ -271,6 +271,7 @@ namespace Antiphon.Nightly
                 ["requester"] = options.Requester,
             };
             var quarantined = 0;
+            var done = false;
             try
             {
                 var answer = Post(http, options.Api + "/api/session-runners/" + Uri.EscapeDataString(options.Runner) + "/workspace-slots/cold-reset", headers, request);
@@ -280,6 +281,7 @@ namespace Antiphon.Nightly
                 {
                     var name = Text(Field(outcome, "outcome"));
                     if (string.Equals(name, "quarantined", StringComparison.Ordinal)) quarantined++;
+                    done |= name is "cold_reset" or "pending" or "duplicate" && Text(Field(outcome, "slotId")) == options.Slots[0];
                     host.Out.WriteLine("  " + Text(Field(outcome, "slotId")) + " " + name);
                 }
             }
@@ -289,9 +291,9 @@ namespace Antiphon.Nightly
                 return 1;
             }
 
-            // The post-reset observation: the heartbeat may lag the reset by one interval; the per-slot outcomes above are
-            // authoritative for this call's own quarantines.
-            var stop = quarantined > 0;
+            // The post-reset observation: the heartbeat may lag the reset by one interval; the outcome above is
+            // authoritative for this call's own quarantine.
+            var stop = !done || quarantined > 0;
             var summary = "runner=" + options.Runner + " quarantined=" + quarantined;
             if (PoolsAfterReset(options, headers, http, host).TryGetValue(options.Runner, out var pool) && pool is JsonObject)
             {

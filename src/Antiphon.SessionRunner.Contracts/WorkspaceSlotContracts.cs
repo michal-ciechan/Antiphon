@@ -22,8 +22,8 @@ public static class WorkspaceSlotCodes
     public const string BranchCheckedOut = "branch_checked_out";
     public const string Disabled = "workspace_slots_disabled";
 
-    /// <summary>A cold reset that names no slot, or asks for all of them.</summary>
-    public const string ColdResetNeedsSlots = "workspace_slot_cold_reset_slots_required";
+    /// <summary>A cold reset that does not name exactly one slot.</summary>
+    public const string ColdResetNeedsOneSlot = "workspace_slot_cold_reset_one_slot";
 
     public const string Overflow = "workspace_slot_overflow";
     public const string Quarantined = "workspace_slot_quarantined";
@@ -135,8 +135,8 @@ public sealed record WorkspaceSlotTransition(
     string SlotId, int Generation, string State, DateTimeOffset SinceUtc, long AgeSeconds);
 
 /// <summary>
-/// CARD-0824 S1 D-C. Slots is a list of slot ids. A runner refuses <c>All</c>; it stays on the wire so that a request
-/// from an older server for every slot is recognised and refused.
+/// CARD-0824 S1 D-C. Slots holds exactly one slot id, and Targets at most one; a runner refuses anything else.
+/// <c>All</c> stays on the wire so that a request from an older server for every slot is recognised and refused.
 /// </summary>
 public sealed record PhoneHomeWorkspaceSlotColdResetRequest(
     Guid RequestId, IReadOnlyList<string>? Slots, bool All, string Requester, string Reason,

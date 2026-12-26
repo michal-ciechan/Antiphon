@@ -72,6 +72,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         _logger = logger;
         _fence = fence ?? new WorkspaceSlotFenceFile(settings.RcFencePath);
         _ledger = ledger ?? RunnerWorkspaceSlotLedger.ForWorkspace(service.AllowedRoot);
+        _ledger.ColdResetDropped = (request, slots) => _logger?.LogWarning(
+            "Dropped the pending cold reset {RequestId} of slots {Slots}: an older version asked for more than one slot",
+            request, string.Join(",", slots));
     }
 
     public PhoneHomeWorkspaceSlotSettings Settings { get; }
@@ -2584,9 +2587,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     public async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetAsync(
         PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct)
     {
-        // An older server can still ask for every slot. Refuse it before anything is recorded.
-        if (request.All || request.Slots is not { Count: > 0 } targets || targets.Any(string.IsNullOrWhiteSpace))
-            throw Refuse(WorkspaceSlotCodes.ColdResetNeedsSlots + ": a cold reset names its slots; all slots at once is not possible.");
+        // An older server can still ask for more. Refuse it before anything is recorded.
+        if (request.All || request.Slots is not { Count: 1 } targets || string.IsNullOrWhiteSpace(targets[0]))
+            throw Refuse(WorkspaceSlotCodes.ColdResetNeedsOneSlot + ": a cold reset names exactly one slot.");
         var outcomes = new List<PhoneHomeWorkspaceSlotColdResetOutcome>();
         var run = new List<WorkspaceSlotRecord>();
         // D-10: a held or unreadable qualification lock records pending and does not consume the request.
@@ -2678,7 +2681,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private DirectColdResetReceipt? ReadDirectColdReset(
         WorkspaceSlotLedgerState state, PhoneHomeWorkspaceSlotColdResetRequest request)
     {
-        if (request.RequestId == Guid.Empty || request.All || request.Targets is not { Count: > 0 } targets
+        // An older server names every slot when it is asked for all of them.
+        if (request.All || request.Targets is { Count: > 1 } || request.Slots is { Count: > 1 })
+            throw Refuse(WorkspaceSlotCodes.ColdResetNeedsOneSlot + ": a cold reset names exactly one slot.");
+        if (request.RequestId == Guid.Empty || request.Targets is not { Count: > 0 } targets
             || targets.Any(target => target is null || string.IsNullOrWhiteSpace(target.SlotId) || target.Generation <= 0 || target.PreparationId == Guid.Empty))
             throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
         var ids = targets.Select(target => target.SlotId).ToHashSet(StringComparer.Ordinal);

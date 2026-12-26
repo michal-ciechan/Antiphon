@@ -1263,9 +1263,15 @@ drain (CARD-0831).
 
 Idle overflow retirement defaults to dry-run behavior. Set `PhoneHome__WorkspaceSlots__ScheduledExecute=true`
 in the owning runner's stack environment and recreate that runner to allow it. The flag no longer controls cold
-resets: there is no schedule for them, and a cold reset names its slots
+resets: there is no schedule for them, and a cold reset names exactly one slot
 ([rule](session-runtime-invariants.md)). The former keys `ColdResetSchedule`, `ColdResetDayOfWeek` and
 `ColdResetHourUtc` are ignored.
+
+A rollback to an older runner image brings its weekly cold reset of every slot back: `ColdResetSchedule` defaults to
+`Weekly` there, and `ScheduledExecute=true` lets the marks delete. Set `ScheduledExecute=false` before the rollback and
+keep it until you have checked the ledger for a `coldResetPending` that starts with `schedule:` and the older runner
+runs with `PhoneHome__WorkspaceSlots__ColdResetSchedule=Off`. The compose file does not forward that key. The older
+image also accepts a cold reset of all slots again.
 
 Automatic quarantine release on Linux uses `PhoneHome:WorkspaceSlots:AutoReleaseVerifiedQuarantines`
 (default true) independently of `ScheduledExecute`. The new runner image supplies both this default

@@ -1427,18 +1427,19 @@ The task reports the number. `0` proves that the slot was cold; any other number
 missing for this run. This can happen without an error: while the runner's qualification lock file exists, a cold lease
 stays warm and the reset waits. Record the task's id and the number with the run. The other slots keep their output. The
 run therefore no longer proves that results from them owe nothing to an old `bin/`, `obj/` or `node_modules/`. When such
-residue is suspected, reset the named slots with
+residue is suspected in a slot, reset that slot with
 `scripts\antiphon.cmd workspace-slots cold-reset --runner <id> --slot <ws-nn> --reason "<why>"`.
-There is no command that resets every slot. Doing so before each run held the runner's workspace lock for 1 to 13 minutes in
-December 2026 and made the next build in every slot cold. The Windows Full run uses its own candidate directory.
+One request resets exactly one slot; a list of slots or all of them is refused. Resetting every slot before each run
+held the runner's workspace lock for 1 to 13 minutes in December 2026 and made the next build in every slot cold. The
+Windows Full run uses its own candidate directory.
 
 A drain alone still permits a reset. The request goes directly to the named runner and reports any failure.
 
 Before the run, read `workspaceSlotPool` in `GET /api/session-runners`. `cold-reset` also prints it: one
-`runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]` line per runner that answered
-(CARD-2503), after the resets; `open=unknown` means the row
+`runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]` line for its runner
+(CARD-2503), after the reset; `open=unknown` means the row
 carries no observation yet and does not change the exit. `quarantined` above 0 or `degraded` is a
-stop: do not start the run, record the lines and triage. Once the slots that printed `pending` have released, re-read
+stop: do not start the run, record the lines and triage. Once a slot that printed `pending` has released, re-read
 `workspaceSlotPool` in `GET /api/session-runners` and the `WorkspaceSlotPoolDegraded` attention item (until the server
 carries the observation, watch lease refusals that report `workspace_slot_pool_degraded`). Custody stays unchanged: let the
 automatic recheck release what it can, use `workspace-slots release --disposition Pushed` only for published residue, and
