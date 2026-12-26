@@ -364,6 +364,11 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.C1981LeaseTempDriverTests.Termination_cancels_a_checkpoint_command_as_an_interrupt_does",
+      "reasonPrefix": "CARD-1981 the SDK temp leak was observed on Linux only"
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.A_kept_build_runs_only_for_the_inputs_and_content_it_was_published_with",
       "reasonPrefix": "a Windows reset removes the CLI cache, so the Windows launchers check nothing"
     },

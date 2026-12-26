@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -11,8 +12,9 @@ namespace Antiphon.Build
     // CARD-1981. A Linux build lease gets a private TMPDIR so the SDK's empty
     // six-character directory is created there and removed with the lease.
     // Windows keeps its own TEMP. The leak was observed on Linux only.
-    // A lease goes when its handle is disposed, when its process exits (SIGTERM included, where no finally runs), or,
-    // for a process killed outright, when its killer calls RemoveOwnedBy: the marker names the owner's pid.
+    // A lease goes when its handle is disposed, when its process exits without that (.NET 9 exits so on SIGTERM; an owner
+    // that also wants SIGINT registers for it), or, for a process killed outright, when its killer calls RemoveOwnedBy: the
+    // marker names the owner's pid. At process exit the children that still use the lease are killed first.
     public static class LeaseTempDirectory
     {
         public static readonly AsyncLocal<string> Ambient = new AsyncLocal<string>();
@@ -23,7 +25,11 @@ namespace Antiphon.Build
         {
             AppDomain.CurrentDomain.ProcessExit += (sender, e) =>
             {
-                foreach (var handle in Live.Keys) handle.Dispose();
+                foreach (var handle in Live.Keys)
+                {
+                    KillUsers(handle.DirectoryPath);
+                    handle.Dispose();
+                }
             };
         }
 
@@ -90,6 +96,37 @@ namespace Antiphon.Build
             }
             catch (Exception)
             {
+            }
+        }
+
+        // Kills every process started with this TMPDIR. A few passes: a child may start another while the first one runs.
+        private static void KillUsers(string path)
+        {
+            var variable = "TMPDIR=" + path;
+            var found = true;
+            for (var pass = 0; found && pass < 5; pass++)
+            {
+                found = false;
+                foreach (var entry in Directory.EnumerateDirectories("/proc"))
+                {
+                    int pid;
+                    if (!int.TryParse(Path.GetFileName(entry), out pid) || pid == Environment.ProcessId)
+                        continue;
+                    try
+                    {
+                        if (Array.IndexOf(File.ReadAllText(entry + "/environ").Split('\0'), variable) < 0)
+                            continue;
+                        found = true;
+                        using (var user = Process.GetProcessById(pid))
+                        {
+                            user.Kill();
+                            user.WaitForExit(2000);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
             }
         }
 

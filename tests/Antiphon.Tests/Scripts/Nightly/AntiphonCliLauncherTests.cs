@@ -338,35 +338,55 @@ public sealed class AntiphonCliLauncherTests
         asked.Stderr.Trim().ShouldBe("antiphon-cli: " + fixture.Root.TrimEnd('\\', '/') + " has no scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj");
     }
 
-    // The driver's dotnet builds left an empty folder each in /tmp: the command gives them its own TMPDIR.
+    // The driver's dotnet builds left an empty folder each in /tmp: the command gives them its own TMPDIR. An interrupted or
+    // terminated command stops its build before it removes that.
     [Test]
-    public async Task The_index_command_builds_with_its_own_temp_folder_and_removes_it()
+    [Arguments("", 1)]
+    [Arguments("-INT", 130)]
+    [Arguments("-TERM", 143)]
+    public async Task The_index_command_builds_with_its_own_temp_folder_and_removes_it(string signal, int exit)
     {
         if (!OperatingSystem.IsLinux()) Skip.Test("CARD-1981 the SDK temp leak was observed on Linux only");
         using var fixture = Checkout();
-        // The CLI builds the driver of the checkout it lies in: this one, whose driver only records its TMPDIR and fails.
+        // The CLI builds the driver of the checkout it lies in: this one, whose driver records its TMPDIR, waits and fails.
         foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(StagedCli)!)) File.Copy(file, Path.Combine(Directory.CreateDirectory(fixture.PathOf("cli")).FullName, Path.GetFileName(file)));
         Directory.CreateDirectory(fixture.PathOf("scripts", "lib", "Antiphon.Nightly"));
         File.WriteAllText(fixture.PathOf("scripts", "lib", "Antiphon.Nightly", "Antiphon.Nightly.csproj"), "<Project />");
         Directory.CreateDirectory(fixture.PathOf("scripts", "regenerate-derived-impact-index"));
+        var record = fixture.PathOf("tmpdir");
         File.WriteAllText(fixture.PathOf("scripts", "regenerate-derived-impact-index", "Antiphon.DerivedImpactIndex.csproj"),
-            "<Project DefaultTargets=\"Build\"><Target Name=\"Restore\" /><Target Name=\"Build\"><WriteLinesToFile File=\"" + fixture.PathOf("tmpdir") + "\" Lines=\"$(TMPDIR)\" /><Error Text=\"recorded\" /></Target></Project>");
+            "<Project DefaultTargets=\"Build\"><Target Name=\"Restore\" /><Target Name=\"Build\"><Exec Command=\"echo $TMPDIR $$ &gt;'" + record + ".new' &amp;&amp; mv '" + record + ".new' '" + record + "'"
+            + (signal.Length > 0 ? " &amp;&amp; exec sleep 50" : "") + "\" /><Error Text=\"recorded\" /></Target></Project>");
 
-        var run = await Exec(fixture.PathOf("cli", Path.GetFileName(StagedCli)), ["regenerate-derived-impact-index", "--repo", fixture.Root], null);
+        using var process = StartExec(fixture.PathOf("cli", Path.GetFileName(StagedCli)), ["regenerate-derived-impact-index", "--repo", fixture.Root], null);
+        var finished = Finish(process);
+        if (signal.Length > 0)
+        {
+            while (!File.Exists(record) && !finished.IsCompleted) await Task.Delay(20);
+            using var kill = Process.Start("kill", [signal, process.Id.ToString()]);
+            await kill.WaitForExitAsync();
+        }
+        await process.WaitForExitAsync();
+        var recorded = File.ReadAllText(record).Trim().Split(' ');
+        var stat = "/proc/" + recorded[1] + "/stat";
+        // At once: the output ends only when the build does.
+        (File.Exists(stat) && !File.ReadAllText(stat).Contains(") Z ", StringComparison.Ordinal)).ShouldBeFalse("the build step runs on without its TMPDIR");
+        var run = await finished;
 
-        run.Exit.ShouldBe(1, run.Stderr);
-        var temporary = File.ReadAllText(fixture.PathOf("tmpdir")).Trim();
-        temporary.ShouldMatch("^/tmp/aslot-[0-9a-f]{8}$");
-        Directory.Exists(temporary).ShouldBeFalse();
+        run.Exit.ShouldBe(exit, run.Stderr);
+        recorded[0].ShouldMatch("^/tmp/aslot-[0-9a-f]{8}$");
+        Directory.Exists(recorded[0]).ShouldBeFalse();
     }
 
-    private static Task<LauncherRun> Exec(string dll, string[] arguments, string? check)
+    private static Task<LauncherRun> Exec(string dll, string[] arguments, string? check) => Finish(StartExec(dll, arguments, check));
+
+    private static Process StartExec(string dll, string[] arguments, string? check)
     {
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var argument in new[] { "exec", dll }.Concat(arguments)) start.ArgumentList.Add(argument);
         if (check == null) start.Environment.Remove("ANTIPHON_CLI_CHECK");
         else start.Environment["ANTIPHON_CLI_CHECK"] = check;
-        return Finish(Process.Start(start) ?? throw new InvalidOperationException("dotnet did not start"));
+        return Process.Start(start) ?? throw new InvalidOperationException("dotnet did not start");
     }
 
     // ---- W2-nightly S05: scripts/nightly-health.ps1, the launcher Windmill's readiness job runs ----

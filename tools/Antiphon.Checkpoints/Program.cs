@@ -28,6 +28,14 @@ public static class Program
             cancellation.Cancel();
         };
         using var subscription = work ? (subscribe ?? ConsoleCancellation.Subscribe)(handler) : null;
+        // SIGTERM (timeout, a tool limit) stops the running row as Ctrl+C does: its children are killed and their temp folders go.
+        using var terminate = work && subscribe is null && !OperatingSystem.IsWindows()
+            ? System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, signal =>
+            {
+                signal.Cancel = true;
+                cancellation.Cancel();
+            })
+            : null;
         try
         {
             var token = work ? cancellation.Token : CancellationToken.None;
