@@ -197,6 +197,10 @@ public partial interface ISessionMessageQueueStore
 
     Task<AgentTask?> FindLatestDispatchedTaskAsync(Guid sessionId, CancellationToken ct);
 
+    Task<bool> AgentExistsAsync(Guid agentId, CancellationToken ct);
+
+    Task<List<AuditRecord>> ListPendingDeliveryFailuresAsync(CancellationToken ct);
+
     Task<bool> HasIncidentKindAsync(Guid sessionId, AgentIncidentKind kind, CancellationToken ct);
 
     Task<DateTime?> LatestIncidentCreatedAtAsync(Guid sessionId, AgentIncidentKind kind, CancellationToken ct);

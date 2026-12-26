@@ -2076,6 +2076,7 @@ public sealed partial class SessionMessageQueueService
     /// </summary>
     public async Task<int> FlushStrandedQueuesAsync(CancellationToken ct)
     {
+        await RecoverDeliveryIncidentsAsync(ct);
         var flushed = await FlushStrandedQueuesCoreAsync(ct);
         await PageLostDeliveriesAsync(null, ct);
         return flushed;
@@ -5504,39 +5505,9 @@ public sealed partial class SessionMessageQueueService
 
             var sentLen = PromptSubmissionMatch.Normalize(body).Length;
             var recordedLen = PromptSubmissionMatch.Normalize(recordText ?? string.Empty).Length;
-
-            if (agent is not null)
-            {
-                var keys = messageIds is { Count: > 0 }
-                    ? messageIds.Select(id => id.ToString("D")).ToList()
-                    : [$"now:{sessionId:D}"];
-                var failureReason = string.Join(",", keys.OrderBy(k => k, StringComparer.Ordinal));
-                var already = await store.ListIncidentFailureReasonsAsync(
-                    agent.Id, AgentIncidentKind.TruncatedTerminalDelivery, ct);
-                var covered = keys.All(key =>
-                    already.Any(reason => reason.Contains(key, StringComparison.Ordinal)));
-
-                if (!covered)
-                {
-                    var channelBound = await store.AgentHasChatChannelAsync(agent.Id, ct);
-                    var severity = channelBound ? AlertSeverity.Critical : AlertSeverity.Warning;
-                    var detail =
-                        $"A {sentLen:N0}-character message reached this terminal as {recordedLen:N0} "
-                        + "characters in the UserPrompt record (normalized). The submit happened — the "
-                        + "body is a splice. The message is PARKED; it will not be re-typed (that would "
-                        + "send a second copy). The session was not restarted."
-                        + (channelBound
-                            ? " This agent is channel-bound: someone is waiting on a reply."
-                            : string.Empty);
-
-                    var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-                    await supervisor.RecordIncidentAsync(
-                        agent.Id, sessionId, AgentIncidentKind.TruncatedTerminalDelivery, severity,
-                        detail, failureReason: failureReason, ct: ct);
-                }
-            }
-
-            await store.SaveAsync(ct);
+            await SaveAndReportFailureAsync(store, new FailedDelivery(sessionId, agent?.Id,
+                DeliveryVerdict.Truncated, messageIds, AgentIncidentKind.TruncatedTerminalDelivery,
+                SentLength: sentLen, RecordedLength: recordedLen), ct);
 
             if (agent is not null)
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
@@ -5596,35 +5567,9 @@ public sealed partial class SessionMessageQueueService
                 ? "this body is forbidden for this agent kind"
                 : reason;
 
-            if (agent is not null)
-            {
-                var keys = messageIds is { Count: > 0 }
-                    ? messageIds.Select(id => id.ToString("D")).ToList()
-                    : [$"now:{sessionId:D}"];
-                var failureReason = string.Join(",", keys.OrderBy(k => k, StringComparer.Ordinal));
-                var already = await store.ListIncidentFailureReasonsAsync(
-                    agent.Id, AgentIncidentKind.ForbiddenTerminalBody, ct);
-                var covered = keys.All(key =>
-                    already.Any(existing => existing.Contains(key, StringComparison.Ordinal)));
-
-                if (!covered)
-                {
-                    var parked = messageIds is { Count: > 0 };
-                    var detail =
-                        $"Refused to type '{token}' into this terminal: {detailReason}. "
-                        + "Nothing was written. The session was not restarted."
-                        + (parked
-                            ? " The message is PARKED; retrying a body we refuse to type is pointless."
-                            : string.Empty);
-
-                    var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-                    await supervisor.RecordIncidentAsync(
-                        agent.Id, sessionId, AgentIncidentKind.ForbiddenTerminalBody, AlertSeverity.Error,
-                        detail, failureReason: failureReason, ct: ct);
-                }
-            }
-
-            await store.SaveAsync(ct);
+            await SaveAndReportFailureAsync(store, new FailedDelivery(sessionId, agent?.Id,
+                DeliveryVerdict.ForbiddenBody, messageIds, AgentIncidentKind.ForbiddenTerminalBody,
+                ForbiddenToken: token, ForbiddenReason: detailReason), ct);
 
             if (agent is not null)
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
@@ -5944,97 +5889,13 @@ public sealed partial class SessionMessageQueueService
                     or DeliveryVerdict.BackendUnreachable
                     or DeliveryVerdict.ModalBlocked);
 
-            if (allSupervision && canceledSupervision > 0)
-            {
-                var compactMessage = capReachedCompact
-                    ? $"Idle auto-compact delivery could not be verified ({Describe(verdict)}) after "
-                      + $"{MaxAttempts} attempt(s) and was canceled rather than parked."
-                    : $"Idle auto-compact delivery could not be verified ({Describe(verdict)}) "
-                      + "and was canceled because the session had ended.";
-                var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-                await supervisor.RecordIncidentAsync(
-                    agent?.Id, sessionId, AgentIncidentKind.AutoCompactFailed, AlertSeverity.Warning,
-                    compactMessage, failureReason: "DeliveryFailed", raiseAlert: false, ct: ct);
-                if (agent is null)
-                {
-                    _logger.LogWarning(
-                        "AUTO-COMPACT FAILED on unclaimed session {SessionId}: {Message}",
-                        sessionId, compactMessage);
-                }
-            }
-            else if (persistBlind && persistFailure is not null && (agent is not null || messages.Count > 0))
-            {
-                var since = refundOldestCreatedAt ?? UtcNow();
-                var alreadyReported = await store.HasIncidentKindSinceAsync(
-                    sessionId, AgentIncidentKind.DeliveryVerificationFailed, since, ct);
-                if (!alreadyReported)
-                {
-                    var channelBound = agent is not null && await store.AgentHasChatChannelAsync(agent.Id, ct);
-                    var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-                    await supervisor.RecordIncidentAsync(
-                        agent?.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed,
-                        channelBound ? AlertSeverity.Error : AlertSeverity.Warning,
-                        $"Message delivery could not be verified: {Describe(verdict)}. Transcript "
-                        + $"persistence for this session failed {persistFailure.Failures} time(s), last at "
-                        + $"{persistFailure.LastFailedAtUtc:u} ({persistFailure.Detail}); the matcher was blind, "
-                        + "so the session was NOT restarted and the attempt was refunded.",
-                        raiseAlert: false, ct: ct);
-                }
-            }
-            else if (preFirstTurn && (agent is not null || messages.Count > 0))
-            {
-                // One Warning, not one Error per attempt. Today's signature was six sessions x 3
-                // attempts of Error spam describing a race none of them caused; the fault is real
-                // but it is ONE fault per message, and it self-heals on the next sweep.
-                var since = refundOldestCreatedAt ?? UtcNow();
-                var alreadyReported = await store.HasIncidentKindSinceAsync(
-                    sessionId, AgentIncidentKind.DeliveryVerificationFailed, since, ct);
-                if (!alreadyReported)
-                {
-                    var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-                    await supervisor.RecordIncidentAsync(
-                        agent?.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed,
-                        AlertSeverity.Warning,
-                        $"Message delivery could not be verified: {Describe(verdict)}. The session has "
-                        + "produced no transcript activity at all, so it is still becoming "
-                        + "input-responsive rather than wedged (CARD-0103): the attempt was refunded "
-                        + "instead of charged, the session was NOT restarted, and the stranded-queue "
-                        + $"watchdog retries within ~{Math.Max(1, _verification.StrandedAgeSeconds)}s. "
-                        + $"Past {Math.Max(0, _verification.PreFirstTurnNoEvidenceGraceMinutes)} minutes "
-                        + "from enqueue, attempts charge normally and the message parks.",
-                        raiseAlert: false, ct: ct);
-                }
-            }
-            else if (agent is not null || messages.Count > 0)
-            {
-                var channelBound = agent is not null && await store.AgentHasChatChannelAsync(agent.Id, ct);
-                var severity = parked > 0 && channelBound ? AlertSeverity.Critical : AlertSeverity.Error;
-                var fate = parked > 0
-                    ? $" It has now failed {MaxAttempts} delivery attempts and is PARKED in the queue"
-                      + " for a human — nothing will retry it automatically."
-                      + (channelBound ? " This agent is channel-bound: someone is waiting on a reply." : string.Empty)
-                    : working
-                        ? " The session is mid-turn, so the submit may have succeeded unseen. The message"
-                          + " stays queued and is re-checked against the transcript before any redelivery."
-                        : " The message has been returned to the queue.";
-                var restart = kill
-                    ? " Restarting the session; a fresh composer is what makes redelivery safe."
-                    : agent is { AlwaysOn: true } && working
-                        ? " The session was NOT restarted — killing it would abort a live turn."
-                        : string.Empty;
-                var detail = (enterOnlyRecovery
-                    ? " This was after an Enter-only recovery: the composer showed the body's head but no prompt was recorded."
-                    : string.Empty) + fate + restart;
-
-                var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-                await supervisor.RecordIncidentAsync(
-                    agent?.Id, sessionId, AgentIncidentKind.DeliveryVerificationFailed, severity,
-                    $"Message delivery could not be verified: {Describe(verdict)}." + detail,
-                    // A row-less Now send keeps its page; a queued row pages from PageLostDeliveriesAsync.
-                    raiseAlert: messages.Count == 0, ct: ct);
-            }
-
-            await store.SaveAsync(ct);
+            var kind = allSupervision && canceledSupervision > 0
+                ? AgentIncidentKind.AutoCompactFailed : AgentIncidentKind.DeliveryVerificationFailed;
+            await SaveAndReportFailureAsync(store, new FailedDelivery(sessionId, agent?.Id, verdict,
+                messages.Select(m => m.Id).ToArray(), kind, Parked: parked > 0, CompactAtCap: capReachedCompact,
+                RefundedSince: preFirstTurn || persistBlind ? refundOldestCreatedAt : null,
+                Blind: persistFailure, EnterOnly: enterOnlyRecovery, Working: working,
+                AlwaysOn: agent?.AlwaysOn == true, Restart: kill), ct);
 
             if (agent is not null)
             {
@@ -6147,23 +6008,9 @@ public sealed partial class SessionMessageQueueService
                 message.CanceledAt = now;
             }
 
-            var screen = await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snap ? snap.RenderedScreen : "";
-            // The kind's own clause (Codex: a visible MCP boot line; docs/agent-kinds.md "Codex boundary").
-            var bootHint = DeliveryEvidenceFor(session.AgentKind).BootWedgeHint(screen);
-            var already = await store.HasIncidentKindAsync(sessionId, AgentIncidentKind.BootWedged, ct);
-            if (agent is not null && !already)
-            {
-                var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-                var detail = "No submission was confirmed within the submit window"
-                    + (scopedPointer ? " after complete pointer consumption" : "; brief still in composer")
-                    + (bootHint is not null ? "; " + bootHint : "")
-                    + ".";
-                await supervisor.RecordIncidentAsync(
-                    agent.Id, sessionId, AgentIncidentKind.BootWedged, AlertSeverity.Warning,
-                    detail, ct: ct);
-            }
-
-            await store.SaveAsync(ct);
+            await SaveAndReportFailureAsync(store, new FailedDelivery(sessionId, agent?.Id,
+                DeliveryVerdict.NoSubmitOutput, messages.Select(m => m.Id).ToArray(), AgentIncidentKind.BootWedged,
+                ConsumedPointer: scopedPointer), ct, session.AgentKind);
 
             var sessions = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
             try
