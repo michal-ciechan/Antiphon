@@ -117,6 +117,7 @@ internal static class WindowsUnitSkipRoster
     internal static readonly Entry[] NativeSourceOnly =
     [
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Test_output_preserves_local_work_and_routes_origins", 16, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Checkpoint_build_output_lock_is_idle_only_when_empty_and_unheld", 6, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementWrapperTests", "Unresolved_command_matches_resume_with_absent_targets", 5, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementWrapperTests", "Retire_temp_real_wrapper_renews_each_effect", 1, "CARD-1901: the real wrapper renewal witness requires native Linux Bash and POSIX mounts."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementReceiptTests", "Manual_attestation_public_entry_preserves_all_guards", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
