@@ -11,14 +11,15 @@ internal sealed class RetirementLeaseScope(IRepositoryMutationLease leases, stri
     private readonly CancellationTokenSource _budget = CancellationTokenSource.CreateLinkedTokenSource(caller);
     private ITimer? _timer;
     private string? _common;
-    public CancellationToken Token => _budget.Token;
     private RepositoryLease? _held;
+
+    public CancellationToken Token => _budget.Token;
     public Guid? IntentId { get; set; }
 
     public async Task<RepositoryLease?> AcquireAsync(CancellationToken ct)
     {
         if (_held is not null) return _held;
-        if (_common is not null && waiters?.Any(_common) == true) return null;
+        if (_common is not null && waiters?.Snapshot(_common).Count > 0) return null;
         _held = await leases.TryAcquireAsync(repository, owner, ct);
         if (_held is { } lease && waiters is not null)
         {
@@ -26,7 +27,7 @@ internal sealed class RetirementLeaseScope(IRepositoryMutationLease leases, stri
             // A waiter can arrive after the first 30 seconds, including during a network operation.
             _timer = clock.CreateTimer(_ =>
             {
-                if (waiters.Any(lease.CommonDirectory)) _budget.Cancel();
+                if (waiters.Snapshot(lease.CommonDirectory).Count > 0) _budget.Cancel();
             }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1));
         }
         return _held;
