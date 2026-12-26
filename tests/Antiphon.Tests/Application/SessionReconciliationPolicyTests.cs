@@ -153,6 +153,8 @@ public sealed class SessionReconciliationPolicyTests
             return Task.FromResult(_trackedSessions);
         }
 
+        public Task<List<StoredExitEvidence>> ListTerminalEvidenceAsync(Guid[] exitedIds, string? ownerRunnerId, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<List<AgentSession>> ListTerminalAsync(Guid[] exitedIds, string? ownerRunnerId, CancellationToken ct) => throw new NotSupportedException();
 
         public Task ReloadAsync(AgentSession row, CancellationToken ct) => Task.CompletedTask;

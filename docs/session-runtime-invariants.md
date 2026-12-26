@@ -79,6 +79,10 @@ structured observation, never that compatibility value. PtyAgentRunner.Exited
 retains the actual integer. Unknown replay cannot erase complete evidence, and
 generation/time/first-source guards remain mandatory.
 
+The reconciler compares an ended session's stored evidence with the runner's snapshot before it locks the row, and
+skips the lock only when the evidence rule would change and refuse nothing. Every other row is decided again on the
+locked, reloaded row. A row that changes after the comparison is compared afresh by the next pass.
+
 Dispatcher, attention, supervisor, attempts and diagnostics describe the signal,
 a known normal code, or unknown evidence. ProcessExit is an observation source,
 not proof of a voluntary exit. A stored server stop request proves a request only.

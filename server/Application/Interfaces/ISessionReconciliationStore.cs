@@ -11,6 +11,9 @@ public interface ISessionReconciliationStore
 
     Task<List<AgentSession>> ListLiveAsync(SessionStatus[] liveStatuses, string? ownerRunnerId, CancellationToken ct);
 
+    /// <summary>The stored exit evidence of the ended sessions among the ids: an untracked read, so never an earlier copy.</summary>
+    Task<List<StoredExitEvidence>> ListTerminalEvidenceAsync(Guid[] exitedIds, string? ownerRunnerId, CancellationToken ct);
+
     Task<List<AgentSession>> ListTerminalAsync(Guid[] exitedIds, string? ownerRunnerId, CancellationToken ct);
 
     Task ReloadAsync(AgentSession row, CancellationToken ct);
@@ -53,3 +56,6 @@ public interface ISessionReconciliationStore
 /// the candidate select so only a Check session pays for the CARD-2400 settled-subject lookup.
 /// </summary>
 public sealed record InterruptedLaunchCandidate(AgentSession Session, bool HasDispatchedCheck);
+
+/// <summary>What <see cref="Services.SessionExitEvidence.Apply"/> reads and writes of an ended session.</summary>
+public sealed record StoredExitEvidence(Guid Id, DateTime StartedAt, int? ExitCode, int? ExitSignal, string? ExitStopIntentJson);

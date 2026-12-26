@@ -234,7 +234,15 @@ public sealed class SessionReconciliationService
         var exitedById = runnerSessions.Where(s => s.Status == "Exited").ToDictionary(s => s.SessionId);
         var exitedIds = exitedById.Keys.ToArray();
         // No Exited snapshot means nothing can match: skip the round trip (CARD-1149/1150 budgets).
-        var terminal = exitedIds.Length == 0 ? [] : await _store.ListTerminalAsync(exitedIds, ownerRunnerId, ct);
+        var evidence = exitedIds.Length == 0 ? [] : await _store.ListTerminalEvidenceAsync(exitedIds, ownerRunnerId, ct);
+        // The runner keeps listing an ended session long after its evidence is stored. Only a row this snapshot would
+        // change or contradict is locked, and what happens to it is decided below on the locked, reloaded row. A row
+        // that changes after this read is compared again by the next pass, which reads it afresh.
+        var changedIds = evidence.Where(e => exitedById.TryGetValue(e.Id, out var s)
+                && SessionGeneration.Equal(s.AcceptedStartedAt, e.StartedAt)
+                && SessionExitEvidence.NeedsApply(e, s.ExitCode, s.ExitSignal, s.ExitStopIntent))
+            .Select(e => e.Id).ToArray();
+        var terminal = changedIds.Length == 0 ? [] : await _store.ListTerminalAsync(changedIds, ownerRunnerId, ct);
         foreach (var row in terminal)
         {
             var snapshot = exitedById.GetValueOrDefault(row.Id);

@@ -41,14 +41,22 @@ public sealed class SessionReconciliationStore(AppDbContext db) : ISessionReconc
         return liveSessionsQuery.ToListAsync(ct);
     }
 
-    public Task<List<AgentSession>> ListTerminalAsync(Guid[] exitedIds, string? ownerRunnerId, CancellationToken ct)
+    public Task<List<StoredExitEvidence>> ListTerminalEvidenceAsync(Guid[] exitedIds, string? ownerRunnerId, CancellationToken ct) =>
+        Terminal(exitedIds, ownerRunnerId).AsNoTracking()
+            .Select(s => new StoredExitEvidence(s.Id, s.StartedAt, s.ExitCode, s.ExitSignal, s.ExitStopIntentJson))
+            .TagWith("rt.reconcile.exit-evidence")
+            .ToListAsync(ct);
+
+    public Task<List<AgentSession>> ListTerminalAsync(Guid[] exitedIds, string? ownerRunnerId, CancellationToken ct) =>
+        Terminal(exitedIds, ownerRunnerId).ToListAsync(ct);
+
+    private IQueryable<AgentSession> Terminal(Guid[] exitedIds, string? ownerRunnerId)
     {
         var terminalQuery = db.AgentSessions.Where(s => exitedIds.Contains(s.Id)
             && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed));
-        terminalQuery = ownerRunnerId is null
+        return ownerRunnerId is null
             ? terminalQuery.Where(s => s.RunnerId == null)
             : terminalQuery.Where(s => s.RunnerId == ownerRunnerId);
-        return terminalQuery.ToListAsync(ct);
     }
 
     public Task ReloadAsync(AgentSession row, CancellationToken ct) =>

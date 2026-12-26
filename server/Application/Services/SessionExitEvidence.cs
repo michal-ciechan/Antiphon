@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.SessionRunner.Contracts;
 
@@ -41,6 +42,21 @@ public static class SessionExitEvidence
             if (stronger) session.ExitStopIntentJson = JsonSerializer.Serialize(bounded, Json);
         }
         return true;
+    }
+
+    /// <summary>
+    /// Whether <see cref="Apply"/> would write to this row or refuse the observation: the rule itself, run on a copy.
+    /// It only chooses which rows to lock. The row's own decision is a new <see cref="Apply"/> under that lock.
+    /// </summary>
+    public static bool NeedsApply(StoredExitEvidence stored, int? code, int? signal, ProcessStopIntentDto? intent)
+    {
+        var copy = new AgentSession
+        {
+            Id = stored.Id, StartedAt = stored.StartedAt, ExitCode = stored.ExitCode, ExitSignal = stored.ExitSignal,
+            ExitStopIntentJson = stored.ExitStopIntentJson,
+        };
+        return !Apply(copy, code, signal, intent) || copy.ExitCode != stored.ExitCode || copy.ExitSignal != stored.ExitSignal
+            || copy.ExitStopIntentJson != stored.ExitStopIntentJson;
     }
 
     public static ProcessStopIntentDto? Bound(ProcessStopIntentDto? intent, Guid sessionId, DateTime generation) =>
