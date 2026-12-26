@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
+using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Scripts;
@@ -24,6 +25,78 @@ namespace Antiphon.Tests.Scripts;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class ReleaseGateAuthorityContractTests
 {
+    [Test]
+    public void C1963_Full_requires_every_discovered_skip_at_the_pin()
+    {
+        const string chunk = "antiphon-001";
+        const string roster = """
+            {"schema":1,"entries":[
+              {"platform":"windows","test":"antiphonAlphaTests.One","reasonPrefix":"Linux only."},
+              {"platform":"windows","test":"antiphonAlphaTests.Two","reasonPrefix":"Needs procfs."},
+              {"platform":"linux","test":"antiphonAlphaTests.Two","reasonPrefix":"Windows only."}]}
+            """;
+        using var fx = ReleaseGateFixture.Create(ReleaseGateFixture.BasePolicyBytes(), skipRoster: roster);
+        File.WriteAllText(Path.Combine(fx.Checkout, "tests", "expected-platform-skips.json"), roster.Replace("Needs procfs.", "Edited."));
+        var path = fx.TrxPath(chunk);
+        const string trx = """
+            <TestRun><ResultSummary outcome="Failed"><Counters total="2" executed="0" passed="0" failed="0" notExecuted="2"/></ResultSummary>
+            <TestDefinitions>
+              <UnitTest id="antiphon-u1"><TestMethod className="antiphonAlphaTests" name="One"/></UnitTest>
+              <UnitTest id="antiphon-u2"><TestMethod className="antiphonAlphaTests" name="Two"/></UnitTest>
+            </TestDefinitions><Results>
+              <UnitTestResult testId="antiphon-u1" outcome="NotExecuted"><Output><DebugTrace>Skipped: Linux only.</DebugTrace></Output></UnitTestResult>
+              <UnitTestResult testId="antiphon-u2" outcome="NotExecuted"><Output><DebugTrace>Skipped: Needs procfs.</DebugTrace></Output></UnitTestResult>
+            </Results></TestRun>
+            """;
+        void Evidence(string xml, int exit = 8)
+        {
+            File.WriteAllText(path, xml);
+            fx.UpdateChunkRow(chunk, row =>
+            {
+                row["exitCode"] = exit;
+                row["executed"] = 0;
+                row["passed"] = 0;
+                row["skipped"] = NightlyTrx.ReadIdentities(path).Length;
+                row["trxSha256"] = ReleaseAuthority.FileSha256(path);
+            });
+        }
+
+        var pinned = ReleaseAuthority.Pinned(fx.CandidateRoot, fx.Checkout, fx.Head, fx.CandidateId, fx.CandidateRef, fx.Repository, ReleaseGateFixture.ScriptsRoot);
+        var green = ReleaseGateHost.ReadDocument(fx.GreenPath);
+        void Refuses(string reason)
+        {
+            var result = ReleaseAuthority.Ledger(fx.CandidateRoot, pinned, green, ReleaseGateFixture.Now, fx.CardApi.Url);
+            result.Ok.ShouldBeFalse(reason);
+            result.Reasons.ShouldContain(reason);
+        }
+        Evidence("<TestRun/>");
+        Refuses("chunk-zero-executed:" + chunk);
+        Evidence(trx);
+        var gate = fx.Gate();
+        gate.Ok.ShouldBeTrue(string.Join(", ", gate.Reasons));
+        var suite = gate.Suites.Single(s => (string)s["id"]! == "antiphon");
+        suite["executed"].ShouldBe(2);
+        suite["passed"].ShouldBe(2);
+        Evidence(trx, 1);
+        Refuses("chunk-exit:" + chunk);
+        Evidence(trx, 0);
+        Refuses("uid-not-passed:antiphon-u2");
+        foreach (var trace in new[] { "Needs procfs. extra", "Windows only.", "Edited." })
+        {
+            Evidence(trx.Replace("Needs procfs.", trace));
+            Refuses("uid-not-passed:antiphon-u2");
+        }
+        Evidence(trx.Replace("Two", "Unlisted"));
+        Refuses("uid-not-passed:antiphon-u2");
+        Evidence(trx.Replace("Two", "One").Replace("Needs procfs.", "Linux only."));
+        Refuses("uid-not-passed:antiphon-u2");
+        Evidence(trx.Replace("executed=\"0\"", "executed=\"1\""));
+        Refuses("chunk-exit:" + chunk);
+        Evidence(trx);
+        fx.UpdateChunkRow(chunk, row => row["executed"] = 2);
+        Refuses("chunk-count-executed:" + chunk);
+    }
+
     [Test]
     public void C599B_MissingDiscovery()
     {

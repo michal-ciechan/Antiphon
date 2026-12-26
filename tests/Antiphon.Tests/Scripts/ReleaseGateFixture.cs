@@ -147,7 +147,7 @@ public sealed class ReleaseGateFixture : IDisposable
     /// rc-2026-10-15-&lt;sha12&gt; instead of the legacy stamp.
     /// </summary>
     public static ReleaseGateFixture Create(byte[]? policyBytes = null, bool noAuthority = false, bool longLived = false, string repository = DefaultRepository,
-        string? versionFile = DefaultVersionFile)
+        string? versionFile = DefaultVersionFile, string? skipRoster = null)
     {
         var fx = new ReleaseGateFixture(NightlyFixture.Create("c599-gate"), repository);
         try
@@ -157,7 +157,8 @@ public sealed class ReleaseGateFixture : IDisposable
             fx.RealGit("init", "-q");
             fx.RealGit("config", "core.autocrlf", "false");
             fx.RealGit("remote", "add", "origin", "https://github.com/" + repository);
-            fx.RealGit("add", "--", "tests/test-execution-policy.json");
+            if (skipRoster != null) File.WriteAllText(Path.Combine(fx.Checkout, "tests", "expected-platform-skips.json"), skipRoster);
+            fx.RealGit("add", "--", "tests");
             if (versionFile != null)
             {
                 File.WriteAllText(Path.Combine(fx.Checkout, ReleaseGateTags.VersionFilePath), versionFile);
