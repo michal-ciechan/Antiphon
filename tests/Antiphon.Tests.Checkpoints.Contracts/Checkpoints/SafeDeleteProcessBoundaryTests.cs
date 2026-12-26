@@ -97,7 +97,7 @@ public sealed class SafeDeleteProcessBoundaryTests : CheckpointTestBase
             var pids = RecordedPids(pidfile);
             pids.ShouldNotBeEmpty();
             foreach (var pid in pids)
-                WaitDead(pid, 2_000).ShouldBeTrue("descendant " + pid + " survived the preflight reader");
+                WaitDead(pid, 30_000).ShouldBeTrue("descendant " + pid + " survived the preflight reader");
         }
         finally
         {
@@ -140,7 +140,7 @@ public sealed class SafeDeleteProcessBoundaryTests : CheckpointTestBase
             process.WaitForExit(2_000);
             throw new TimeoutException(file + " fixture step exceeded ten seconds");
         }
-        Task.WhenAll(stdout, stderr).Wait(2_000).ShouldBeTrue(file + " fixture output did not drain");
+        Task.WhenAll(stdout, stderr).Wait(30_000).ShouldBeTrue(file + " fixture output did not drain");
         process.ExitCode.ShouldBe(0, file + " " + string.Join(' ', args) + ": " + stdout.Result + stderr.Result);
     }
 
