@@ -927,7 +927,9 @@ public sealed class C0824WorkspaceSlotServerTests
             dirId = quarantine.DirId;
             quarantine.TaskId.ShouldBe(taskId);
             quarantine.SettledLeaseGeneration.ShouldBe(leased.LeaseGeneration);
-            quarantine.Error.ShouldContain($"pid={holder.Id} argv0=sleep kind=cwd");
+            // CARD-2688 records field 22 of /proc/<pid>/stat so PID reuse cannot hold a quarantine.
+            var startTicks = File.ReadAllText($"/proc/{holder.Id}/stat").Split(' ')[21];
+            quarantine.Error.ShouldContain($"pid={holder.Id} start={startTicks} argv0=sleep kind=cwd");
             world.Pool.Ledger().Slot(leased.Id)!.Path.ShouldNotBe(leased.Path);
 
             await RestartAndReplayAsync();
