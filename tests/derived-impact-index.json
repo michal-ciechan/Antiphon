@@ -25492,7 +25492,7 @@
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandQueueAgingTests",
         "AgentTaskLandRequestTests",
-        "AgentTaskLandSweepTests"
+        "BoardProjectArchiveTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
