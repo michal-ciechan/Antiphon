@@ -811,6 +811,15 @@ that queue response. Terminal-task briefs with an empty composer are canceled by
 `WhenIdle`, which holds until the agent finishes its turn). That queue owns the delivery contract —
 LF, bracketed paste, and a separate Enter — and the delivery verification that goes with it.
 
+To correct a working delegate, use `scripts/antiphon delegate refine <taskId> "correction" --now`
+or POST `{"message":"correction","now":true}` to `/api/agent-tasks/{id}/refine`.
+This promotes the same marked queue row. A complete Claude `QueuedUserPrompt` at a tool
+boundary counts as a receipt. A queue enqueue event alone does not. A draft, dialog or
+working Grok session can hold delivery. HTTP 409 can also mean the text was typed and
+confirmation is still pending. Read `delegate status <taskId>` and the session queue.
+Do not send a second correction. For a parked Pending row, POST
+`/api/sessions/{id}/messages/{messageId}/send-now` to reconcile and retry that row.
+
 For a phone-home session, Mode `Now` and
 `POST /api/sessions/{id}/messages/{messageId}/send-now` return retryable HTTP 503 with code
 `phone_home_unavailable` while the runner cannot dispatch (before first List, reconnecting,

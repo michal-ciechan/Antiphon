@@ -505,6 +505,9 @@ POST   /api/sessions/{id}/messages           enqueue (Now / WhenIdle)
 DELETE /api/sessions/{id}/messages/{messageId}
 POST   /api/sessions/{id}/messages/{messageId}/abandon  { "reason": "..." }; X-Antiphon-Operator-Token required
 POST   /api/sessions/{id}/messages/{messageId}/send-now
+                                             Promote this pending row. 200 includes lastDelivery
+                                             when this call confirms delivery or recovers a receipt.
+                                             409 when held, unconfirmed or no longer pending.
 POST   /api/sessions/{id}/expectation-hold/release  { "reason": "..." } (required); audited release of an expectation-watchdog composer hold (CARD-0650). Needs X-Antiphon-Operator-Token (403 operator_token_required otherwise); the audit names the authenticated operator. Types nothing; 422 without a reason, 404 unknown session, 200 with the released nudge ids (empty when nothing held).
 GET    /api/expectation-watchdog?boardId=<guid>&skip=0&take=20  read-only CARD-0650 status: directive/config faults, scan freshness, lane counts, paged episodes and nudge receipt/answer/operator evidence. boardId is required; task and capability tokens are constrained to their board/project. No channel address, transcript body or send/ACK route is returned.
 POST   /api/sessions/{id}/resize  |  /resume  |  /kill
@@ -665,6 +668,14 @@ POST   /api/agent-tasks/{id}/continue        replay the standing authority given
                                              Returns `AgentTaskSummaryDto` like
                                              `/reply`.
 POST   /api/agent-tasks/{id}/refine          steer a running delegate without cancelling it
+                                             Body `{ message, now?: boolean }`. The default waits
+                                             for idle or folds the text into a queued task's brief.
+                                             `now: true` (CLI `delegate refine --now`) promotes the
+                                             same marked row without interrupting the active turn.
+                                             200 with refinementDelivered="delivered" on confirmation.
+                                             409 if the task cannot take input or delivery is held or
+                                             unconfirmed. Check status before any further action.
+                                             Do not combine now with interruptCurrentTurn.
 POST   /api/agent-tasks/{id}/distillation/feedback
                                              CARD-0330: flag a distillation.
                                              Body `{ verdict: "Good"|"Lost"|"Noisy", note? }`.
