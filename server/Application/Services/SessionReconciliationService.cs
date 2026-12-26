@@ -118,7 +118,9 @@ public sealed class SessionReconciliationService
         if (_directory is null)
         {
             var runnerSessions = await TryListRunnerSessionsAsync(ct);
-            if (runnerSessions is not null)
+            if (runnerSessions is null)
+                _admission?.RunnerUnavailable(null);
+            else
             {
                 corrections += await ReconcileSessionsAsync(runnerSessions, now, ct, ownerRunnerId: null);
                 await ResumeInterruptedLaunchesAsync(runnerSessions, now, ct, owner: null);
@@ -131,13 +133,13 @@ public sealed class SessionReconciliationService
         {
             foreach (var runnerId in _directory.KnownRunnerIds)
             {
-                var inventory = await _directory.GetInventoryAsync(
-                    runnerId == PhoneHomeProtocol.LocalRunnerId ? null : runnerId, ct);
-                if (inventory is RunnerInventory.Unavailable)
-                    continue;
-                if (inventory is not RunnerInventory.Available available)
-                    continue;
                 var owner = runnerId == PhoneHomeProtocol.LocalRunnerId ? null : runnerId;
+                var inventory = await _directory.GetInventoryAsync(owner, ct);
+                if (inventory is not RunnerInventory.Available available)
+                {
+                    _admission?.RunnerUnavailable(owner);
+                    continue;
+                }
                 if (owner is not null)
                     corrections += await RetryDirectResumeCancellationsAsync(owner, now, ct);
                 corrections += await ReconcileSessionsAsync(available.Sessions, now, ct, owner);

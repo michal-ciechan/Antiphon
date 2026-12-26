@@ -1466,7 +1466,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     session.Id);
                 if (ex is AgentNotReadyException)
                 {
-                    _briefRecovery?.SetTried(session.Id, task.Id, dispatchedAt, true);
+                    _briefRecovery?.SetTried(session.Id, task.Id, dispatchedAt, true, session.RunnerId);
                     LogReadinessFullnessSkipped(session.Id, resumedGeneration, "brief recovery leaves the session running");
                 }
                 return;
@@ -1500,7 +1500,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             if (ensured.InputDelivered || ensured.Kind == DispatchBriefKind.Received)
                 _briefRecovery?.RecordDelivered(session.Id, task.Id, dispatchedAt);
             else if (ensured.Kind is DispatchBriefKind.Absent or DispatchBriefKind.Reuse)
-                _briefRecovery?.SetTried(session.Id, task.Id, dispatchedAt, true);
+                _briefRecovery?.SetTried(session.Id, task.Id, dispatchedAt, true, session.RunnerId);
         }
         finally
         {

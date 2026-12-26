@@ -5,7 +5,7 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed partial class AgentTaskDispatcher
 {
-    private enum MissingBriefResult { Declined, Unclear, Relaunched, Failed }
+    private enum MissingBriefResult { Declined, InFlight, Unclear, Relaunched, Failed }
 
     // A fresh dispatch writes the same instant to DispatchedAt and StartedAt. Reuse and
     // resume cannot establish that identity. A launch owner still doing readiness wins.
@@ -40,6 +40,8 @@ public sealed partial class AgentTaskDispatcher
                 return MissingBriefResult.Unclear;
 
             var listing = await ReadDispatchRecoveryListingAsync(sessionId, session.RunnerId, generation, null, ct);
+            if (listing == DispatchRecoveryListing.InFlight)
+                return MissingBriefResult.InFlight;
             if (session.AgentKind == AgentKind.Grok
                 || listing is not (DispatchRecoveryListing.Eligible or DispatchRecoveryListing.AwaitingInput)
                 || !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct,
@@ -55,9 +57,10 @@ public sealed partial class AgentTaskDispatcher
 
             var current = await _store.ReadAdmissionRevisionAsync(task.Id, task.ConcurrencyToken, AgentTaskStatus.Dispatched, ct);
             if (current is null || current.Attempt != task.Attempt || current.AgentSessionId != sessionId
-                || current.DispatchedAt != generation || current.AgentId != agent.Id
-                || !_launchQueue.TryRegister(sessionId, generation))
+                || current.DispatchedAt != generation || current.AgentId != agent.Id)
                 return MissingBriefResult.Declined;
+            if (!_launchQueue.TryRegister(sessionId, generation))
+                return MissingBriefResult.InFlight;
 
             _bootWedgePending?.Mark(task.Id);
             try

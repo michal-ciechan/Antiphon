@@ -2552,7 +2552,7 @@ public sealed partial class AgentTaskDispatcher
             {
                 recoveryResult = await RecoverMissingBriefAsync(task, agent, sessionId, generation, ct);
                 if (recoveryResult == MissingBriefResult.Failed) failed++;
-                if (recoveryResult is MissingBriefResult.Relaunched or MissingBriefResult.Failed) continue;
+                if (recoveryResult is MissingBriefResult.InFlight or MissingBriefResult.Relaunched or MissingBriefResult.Failed) continue;
             }
             if (clock >= cutoff)
                 continue;
