@@ -34,6 +34,9 @@
     "scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj": [
       "qualification"
     ],
+    "scripts/windows-suite-filter/WindowsSuiteFilter.csproj": [
+      "tooling"
+    ],
     "server/Antiphon.Server.csproj": [
       "claude-runner",
       "codex-runner",

@@ -34,6 +34,7 @@
     <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
     <ProjectReference Include="../../src/Antiphon.NightlyWatchdog/Antiphon.NightlyWatchdog.csproj" />
     <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
+    <ProjectReference Include="../../scripts/windows-suite-filter/WindowsSuiteFilter.csproj" />
   </ItemGroup>
   <!-- Helper programs, run from their own output folders (see ../Shared/TestHelpers.targets). -->
   <ItemGroup>

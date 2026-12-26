@@ -8,7 +8,7 @@ namespace Antiphon.PtyHost.Tests;
 public partial class ShadowCopyStoreTests
 {
     [Test]
-    public async Task Windows_publication_survives_a_transient_payload_handle()
+    public void Windows_publication_survives_a_transient_payload_handle()
     {
         RequireWindows();
         var (root, source, store) = CreateFixture();
@@ -26,11 +26,15 @@ public partial class ShadowCopyStoreTests
 
                 var denied = Should.Throw<IOException>(() => Directory.Move(staging, final));
                 denied.HResult.ShouldBe(unchecked((int)0x80070005));
-                var release = Task.Run(async () =>
+                // The publisher blocks this thread for its retry budget. A pool delay on a
+                // busy host holds the payload past that budget, so the release is its own thread.
+                var release = new Thread(() =>
                 {
-                    await Task.Delay(150);
+                    Thread.Sleep(150);
                     held.Dispose();
-                });
+                })
+                { IsBackground = true };
+                release.Start();
                 try
                 {
                     ShadowCopyStore.PublishStagingDirectory(staging, final);
@@ -39,7 +43,7 @@ public partial class ShadowCopyStoreTests
                 }
                 finally
                 {
-                    await release;
+                    release.Join();
                 }
             }
         }

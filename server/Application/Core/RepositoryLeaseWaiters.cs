@@ -56,6 +56,7 @@ public sealed class RepositoryLeaseWaiters(IOptions<DelegationSettings>? setting
     private readonly Dictionary<string, Dictionary<Guid, RepositoryLeaseWaiter>> _byCommon = new(KeyComparer);
     private readonly Dictionary<Guid, YieldBudget> _yields = new();
     private TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int YieldSeconds => settings?.Value.LandYieldToDispatchMaxSeconds ?? 90;
 
     public void SignalReady(bool force = false)
     {
@@ -85,7 +86,7 @@ public sealed class RepositoryLeaseWaiters(IOptions<DelegationSettings>? setting
 
     public bool AllowsPreflightTurn(string common, Guid identity)
     {
-        var cap = settings?.Value.LandYieldToDispatchMaxSeconds ?? 90;
+        var cap = YieldSeconds;
         if (cap <= 0) return true;
         var now = (clock ?? TimeProvider.System).GetUtcNow();
         var first = Snapshot(common).FirstOrDefault(w => w.VerificationCompatible
@@ -99,7 +100,8 @@ public sealed class RepositoryLeaseWaiters(IOptions<DelegationSettings>? setting
 
     /// <summary>
     /// Records that <paramref name="taskId"/> waits for the lease on <paramref name="commonDirectory"/>.
-    /// A repeat registration with the same purpose keeps its original <see cref="RepositoryLeaseWaiter.Since"/>.
+    /// Repeated dispatch and sync refusals keep their original age. A land refreshes its presence
+    /// on each failed sweep so a canceled request can age out even if it never tries again.
     /// </summary>
     public void Register(string commonDirectory, Guid taskId, string purpose, DateTimeOffset now,
         bool verificationCompatible = false)
@@ -116,7 +118,8 @@ public sealed class RepositoryLeaseWaiters(IOptions<DelegationSettings>? setting
             RemoveEmpty();
             if (!_byCommon.TryGetValue(key, out var entries))
                 _byCommon[key] = entries = new Dictionary<Guid, RepositoryLeaseWaiter>();
-            if (entries.TryGetValue(taskId, out var existing) && existing.Purpose == purpose)
+            if (purpose != RepositoryLeasePurposes.Land
+                && entries.TryGetValue(taskId, out var existing) && existing.Purpose == purpose)
             {
                 entries[taskId] = existing with { VerificationCompatible = verificationCompatible };
                 return;
@@ -173,9 +176,13 @@ public sealed class RepositoryLeaseWaiters(IOptions<DelegationSettings>? setting
         var key = KeyFor(commonDirectory);
         lock (_gate)
         {
-            return _byCommon.TryGetValue(key, out var waiters)
-                ? waiters.Values.OrderBy(w => w.Since).ThenBy(w => w.TaskId).ToList()
-                : [];
+            if (!_byCommon.TryGetValue(key, out var waiters)) return [];
+            var cutoff = (clock ?? TimeProvider.System).GetUtcNow().AddSeconds(-YieldSeconds);
+            foreach (var waiter in waiters.Values)
+                if (waiter.Purpose == RepositoryLeasePurposes.Land && waiter.Since <= cutoff)
+                    waiters.Remove(waiter.TaskId);
+            if (waiters.Count == 0) _byCommon.Remove(key);
+            return waiters.Values.OrderBy(w => w.Since).ThenBy(w => w.TaskId).ToList();
         }
     }
 
@@ -208,6 +215,31 @@ public sealed class RepositoryLeaseWaiters(IOptions<DelegationSettings>? setting
     /// <see cref="EndYield"/> (admission or a terminal return) ends it.
     /// </summary>
     public LandYieldDecision DecideYield(string commonDirectory, Guid requestId, DateTimeOffset now, int maxSeconds)
+        => DecideYield(commonDirectory, requestId, now, maxSeconds, null);
+
+    // A retirement has no sweep re-pick between candidates. Wait outside the lock, including
+    // the interval after a waiter clears on acquisition and before it releases the lease.
+    public async Task WaitForRetirementTurnAsync(string common, Func<bool> hasPriorityOwner, CancellationToken ct)
+    {
+        var time = clock ?? TimeProvider.System;
+        var id = Guid.NewGuid();
+        try
+        {
+            var cap = YieldSeconds;
+            while (true)
+            {
+                var now = time.GetUtcNow();
+                var decision = DecideYield(common, id, now, cap, hasPriorityOwner);
+                if (decision.Outcome != LandYieldOutcome.Yield) return;
+                var left = decision.FirstYield.AddSeconds(cap) - now;
+                await Task.Delay(TimeSpan.FromSeconds(Math.Min(1, left.TotalSeconds)), time, ct);
+            }
+        }
+        finally { EndYield(id); }
+    }
+
+    private LandYieldDecision DecideYield(string commonDirectory, Guid requestId, DateTimeOffset now, int maxSeconds,
+        Func<bool>? hasPriorityOwner)
     {
         if (maxSeconds <= 0)
         {
@@ -216,7 +248,9 @@ public sealed class RepositoryLeaseWaiters(IOptions<DelegationSettings>? setting
         }
 
         var waiters = Snapshot(commonDirectory);
-        if (waiters.Count == 0)
+        if (hasPriorityOwner is null)
+            waiters = waiters.Where(w => w.Purpose != RepositoryLeasePurposes.Land).ToList();
+        if (waiters.Count == 0 && hasPriorityOwner?.Invoke() != true)
         {
             EndYield(requestId);
             return new LandYieldDecision(LandYieldOutcome.Proceed, waiters, now, false);
