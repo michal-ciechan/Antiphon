@@ -648,36 +648,16 @@ public class SessionMessageQueueGrokPtyIntegrationTests
         var sessionLogPath = Path.Combine(Path.GetTempPath(), $"antiphon-fake-grok-pty-{Guid.NewGuid():N}");
         var client = new DirectSessionRunnerClient(sessionLogPath, ptyBackend: PinnedBackend);
 
-        var services = new ServiceCollection();
-        services.AddDbContext<AppDbContext>(options =>
-            options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
-            {
-                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
-                npgsql.SetPostgresVersion(16, 0);
-            }));
-        var eventBus = new MockEventBus();
-        services.AddSingleton(eventBus);
-        services.AddSingleton<IEventBus>(eventBus);
-        services.AddSingleton(TimeProvider.System);
-        services.AddSingleton<IOptions<AgentSessionSettings>>(Options.Create(new AgentSessionSettings()));
-        services.AddSingleton<IOptions<SupervisionSettings>>(Options.Create(new SupervisionSettings
-        {
-            DeliveryVerification = new DeliveryVerificationSettings
+        await using var harness = SessionMessageQueuePtyIntegrationTests.BuildVerificationHarness(
+            sessionLogPath, client, new DeliveryVerificationSettings
             {
                 PollIntervalMs = 200,
                 TranscriptConfirmTimeoutSeconds = 8,
                 ReEnterIntervalSeconds = 2,
                 PostFailureConfirmGraceSeconds = 1,
                 StrandedAgeSeconds = 0,
-            },
-        }));
-        services.AddSingleton<ISessionRunnerClient>(client);
-        services.AddSingleton<AgentSessionRuntime>();
-        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
-        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
-        services.AddSingleton<SessionMessageQueueService>();
-        services.AddLogging();
-        await using var provider = services.BuildServiceProvider();
+            });
+        var provider = harness.Provider;
 
         var sessionId = Guid.NewGuid();
         var cwd = Path.Combine(Path.GetTempPath(), $"antiphon-fake-grok-cwd-{sessionId:N}");
