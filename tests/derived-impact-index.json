@@ -360,9 +360,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 194,
+      "classes": 195,
       "reason": "cap",
-      "owed": 169,
+      "owed": 170,
       "first": [
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",

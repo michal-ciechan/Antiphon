@@ -1425,15 +1425,14 @@ git status --porcelain --ignored | grep -cE '(^!! |/)(bin|obj|node_modules|dist)
 
 The task reports the number. `0` proves that the slot was cold; any other number means that it was not, and the proof is
 missing for this run. This can happen without an error: while the runner's qualification lock file exists, a cold lease
-stays warm and the reset waits. Record the task's id and the number with the run. The other slots keep their output. The run therefore no longer proves that results from them owe nothing to an old `bin/`, `obj/` or
-`node_modules/`. When such residue is suspected, reset the named slots with
+stays warm and the reset waits. Record the task's id and the number with the run. The other slots keep their output. The
+run therefore no longer proves that results from them owe nothing to an old `bin/`, `obj/` or `node_modules/`. When such
+residue is suspected, reset the named slots with
 `scripts\antiphon.cmd workspace-slots cold-reset --runner <id> --slot <ws-nn> --reason "<why>"`.
-Resetting every slot (`--all-runners`) held the runner's workspace lock for 1 to 13 minutes per request in December 2026
-and made the next build in every slot cold. The Windows Full run uses its own candidate directory.
+There is no command that resets every slot. Doing so before each run held the runner's workspace lock for 1 to 13 minutes in
+December 2026 and made the next build in every slot cold. The Windows Full run uses its own candidate directory.
 
-`cold-reset --all-runners` targets runners advertising `workspaceSlotV1` and skips catalogue rows marked
-`unavailableReason: "retired"`. A drain alone still permits a reset. An explicit `--runner`
-request goes directly to the named runner and reports any failure.
+A drain alone still permits a reset. The request goes directly to the named runner and reports any failure.
 
 Before the run, read `workspaceSlotPool` in `GET /api/session-runners`. `cold-reset` also prints it: one
 `runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]` line per runner that answered
