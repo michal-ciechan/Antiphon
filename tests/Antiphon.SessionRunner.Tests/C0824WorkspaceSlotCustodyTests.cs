@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.AccessControl;
@@ -1233,6 +1234,37 @@ public sealed class C0824WorkspaceSlotCustodyTests
         Tree(entry.Path).ShouldBe(before);
         File.ReadAllBytes(log).ShouldBe(history);
         pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+    }
+
+    [Test]
+    [Arguments("published")]
+    [Arguments("unpublished reflog")]
+    [Arguments("no registration")]
+    public async Task C2744_PushedRefusesMissingDirectory(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var (entry, log) = await CleanQuarantine(scratch, pool, ct);
+        var registration = GitDir(entry.Path);
+        string? unpublished = null;
+        if (shape == "unpublished reflog")
+        {
+            unpublished = ScratchGit.CommitOnTreeOf(entry.Path, scratch.ShaA, "only copy", "c2744");
+            File.AppendAllText(log, scratch.ShaA + " " + unpublished + " c2744 <c2744@localhost> 1700000000 +0000\tcommit\n");
+        }
+        ReadOnlyDirectory.Delete(entry.Path);
+        if (shape == "no registration")
+            ReadOnlyDirectory.Delete(registration);
+
+        var result = await pool.ReleaseQuarantineAsync(new(entry.DirId, "Pushed", "operator checked"), ct);
+        var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        result.Outcome.ShouldBe("refused");
+        result.Detail.ShouldBe("identity");
+        if (shape != "no registration")
+            File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+        row.IsOpen.ShouldBeTrue();
+        if (unpublished is not null)
+            File.ReadAllText(log).ShouldContain(unpublished);
     }
 
     // CARD-2689 D-2 (review 394cfc2a). Pushed proves the quarantine is still this slot's own directory

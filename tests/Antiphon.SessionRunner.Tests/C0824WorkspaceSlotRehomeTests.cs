@@ -445,6 +445,8 @@ public sealed class C0824WorkspaceSlotRehomeTests
             quarantine.IsOpen.ShouldBeTrue();
             File.ReadAllText(Path.Combine(registration, "only-copy")).ShouldBe("replacement registration");
             quarantine.Outcome.ShouldBe("automatic: registration_changed");
+            (await restarted.ReleaseQuarantineAsync(new(quarantine.DirId, "Pushed", "checked"), ct)).Outcome.ShouldBe("refused");
+            File.ReadAllText(Path.Combine(registration, "only-copy")).ShouldBe("replacement registration");
         }
         else
         {
