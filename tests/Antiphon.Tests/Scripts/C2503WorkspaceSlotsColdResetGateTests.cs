@@ -21,7 +21,7 @@ public sealed class C2503WorkspaceSlotsColdResetGateTests
     public async Task C2503_quarantined_outcome_exits_1_and_prints_the_summary()
     {
         // V-1, G-1, G-2, G-6, G-8.
-        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01,ws-02", "--reason", "stale output"],
+        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01", "--reason", "stale output"],
             """{"requestId":"r-1","slots":[{"slotId":"ws-01","outcome":"cold_reset"},{"slotId":"ws-02","outcome":"quarantined"}]}""",
             _ => new(200, """[{"runnerId":"server2","features":["workspaceSlotV1"],"workspaceSlotPool":{"openQuarantines":3,"maxQuarantinedDirectories":4,"degraded":false}}]"""));
 
@@ -41,15 +41,14 @@ public sealed class C2503WorkspaceSlotsColdResetGateTests
     public async Task C2503_clean_reset_exits_0_with_the_post_reset_open_count()
     {
         // V-2, G-4: the open count is read once, after the reset.
-        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01,ws-02", "--reason", "stale output"],
-            """{"requestId":"r-2","slots":[{"slotId":"ws-01","outcome":"cold_reset"},{"slotId":"ws-02","outcome":"pending"}]}""",
+        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01", "--reason", "stale output"],
+            """{"requestId":"r-2","slots":[{"slotId":"ws-01","outcome":"cold_reset"}]}""",
             _ => new(200, """[{"runnerId":"server2","features":["workspaceSlotV1"],"workspaceSlotPool":{"openQuarantines":2,"maxQuarantinedDirectories":4,"degraded":false}}]"""));
 
         run.Exit.ShouldBe(0, run.Out + run.Err);
         run.Out.ShouldBe("""
             runner=server2 request=r-2
               ws-01 cold_reset
-              ws-02 pending
             runner=server2 quarantined=0 open=2/4
 
             """.Replace("\r\n", "\n"));
@@ -61,7 +60,7 @@ public sealed class C2503WorkspaceSlotsColdResetGateTests
     public async Task C2503_degraded_pool_exits_1_without_a_quarantine()
     {
         // V-3, G-3.
-        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01,ws-02", "--reason", "stale output"],
+        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01", "--reason", "stale output"],
             """{"requestId":"r-3","slots":[{"slotId":"ws-01","outcome":"cold_reset"}]}""",
             _ => new(200, """[{"runnerId":"server2","features":["workspaceSlotV1"],"workspaceSlotPool":{"openQuarantines":5,"maxQuarantinedDirectories":4,"degraded":true}}]"""));
 
@@ -78,7 +77,7 @@ public sealed class C2503WorkspaceSlotsColdResetGateTests
     public async Task C2503_unavailable_pool_prints_unknown_and_keeps_the_exit(string shape)
     {
         // V-4, G-5: an old server or runner omits the pool, or the GET fails; the exit stays 0.
-        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01,ws-02", "--reason", "stale output"],
+        var run = Run(["cold-reset", "--runner", "server2", "--slot", "ws-01", "--reason", "stale output"],
             """{"requestId":"r-4","slots":[{"slotId":"ws-01","outcome":"cold_reset"}]}""",
             _ => shape switch
             {

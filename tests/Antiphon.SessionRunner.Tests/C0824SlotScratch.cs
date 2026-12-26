@@ -235,10 +235,11 @@ internal sealed class C0824SlotScratch : IDisposable
     }
 
     public RunnerWorkspaceSlotPool Pool(PhoneHomeWorkspaceSlotSettings? settings = null, int capacity = 2,
-        RunnerWorkspaceService? service = null, IWorkspaceSlotProcessProbe? processes = null)
+        RunnerWorkspaceService? service = null, IWorkspaceSlotProcessProbe? processes = null,
+        Microsoft.Extensions.Logging.ILogger? logger = null)
     {
         var owner = service ?? Service();
-        var pool = new RunnerWorkspaceSlotPool(owner, settings ?? Settings(), capacity, Clock, FileSystem, processes ?? Processes, Disk);
+        var pool = new RunnerWorkspaceSlotPool(owner, settings ?? Settings(), capacity, Clock, FileSystem, processes ?? Processes, Disk, logger: logger);
         owner.SlotPool = pool;
         return pool;
     }

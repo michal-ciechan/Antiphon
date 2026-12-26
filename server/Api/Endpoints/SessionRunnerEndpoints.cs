@@ -208,9 +208,9 @@ public static class SessionRunnerEndpoints
             return Results.Ok(await DirectWorkspaceSlotOperations.ReadAsync(http.RequestServices.GetService<IDirectWorkspaceSlotClient>(), ct));
         }).WithTags("SessionRunners");
 
-        // CARD-0824 S1 D-C. Operator cold reset of named workspace slots of one runner. All slots at once is refused
-        // here and by the runner. The slot list is forwarded unchanged; the runner runs it at once on a Free slot and
-        // only records it as pending on a leased one (it then runs inside that slot's release).
+        // CARD-0824 S1 D-C. Operator cold reset of one named workspace slot of one runner. Anything else is refused
+        // here and by the runner. The runner runs it at once on a Free slot and only records it as pending on a leased
+        // one (it then runs inside that slot's release).
         app.MapPost("/api/session-runners/{runnerId}/workspace-slots/cold-reset", async (
             HttpContext http,
             string runnerId,
@@ -220,20 +220,20 @@ public static class SessionRunnerEndpoints
             CancellationToken ct) =>
         {
             OperatorCredential.Require(http, settings.Value, "A workspace slot cold reset requires the operator token.");
-            if (body.All || body.Slots is not { Count: > 0 } slots || slots.Any(string.IsNullOrWhiteSpace))
-                return Results.BadRequest(new { error = WorkspaceSlotCodes.ColdResetNeedsSlots, detail = "A cold reset names its slots (slots: [\"ws-01\"], or --slot ws-01); all slots at once is not possible. For one task use delegate create --cold-workspace." });
+            if (body.All || body.Slots is not { Count: 1 } slots || string.IsNullOrWhiteSpace(slots[0]))
+                return Results.BadRequest(new { error = WorkspaceSlotCodes.ColdResetNeedsOneSlot, detail = "A cold reset names exactly one slot (slots: [\"ws-01\"], or --slot ws-01). For one task use delegate create --cold-workspace." });
             if (string.IsNullOrWhiteSpace(body.Reason))
                 return Results.BadRequest(new { error = "workspace_slot_cold_reset_invalid", detail = "Give a reason." });
             var requester = string.IsNullOrWhiteSpace(body.Requester) ? "operator" : body.Requester.Trim();
             var request = new PhoneHomeWorkspaceSlotColdResetRequest(
                 Guid.NewGuid(), slots, false, requester, body.Reason.Trim());
             loggers.CreateLogger("WorkspaceSlotColdReset").LogInformation(
-                "Workspace slot cold reset {RequestId} on runner {RunnerId} by {Requester}: {Slots} ({Reason})",
-                request.RequestId, runnerId, requester, string.Join(",", slots), request.Reason);
+                "Workspace slot cold reset {RequestId} on runner {RunnerId} by {Requester}: {Slot} ({Reason})",
+                request.RequestId, runnerId, requester, slots[0], request.Reason);
             // CARD-2140 S3b-2: runner desktop is the direct runner; its targets come from one ledger read.
             if (runnerId == RunnerPlatformWire.DesktopId)
                 return Results.Ok(await DirectWorkspaceSlotOperations.ColdResetAsync(http.RequestServices.GetService<IDirectWorkspaceSlotClient>(),
-                    slots, requester, request.Reason, http.Request.Headers[OperatorTokenFile.Header].ToString(), ct));
+                    slots[0], requester, request.Reason, http.Request.Headers[OperatorTokenFile.Header].ToString(), ct));
             var directory = http.RequestServices.GetRequiredService<ISessionRunnerDirectory>();
             if (directory.Resolve(runnerId) is not PhoneHomeRunnerClient runner)
                 return Results.Conflict(new { error = "workspace_slot_runner_not_phone_home", detail = "Workspace slots are a phone-home runner feature." });

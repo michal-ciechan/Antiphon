@@ -178,6 +178,7 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private int? _observedLimit;
     private volatile WorkspaceSlotPoolSummary? _lastCommitted;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _reportedDrops = new(StringComparer.Ordinal);
 
     internal static RunnerWorkspaceSlotLedger ForWorkspace(string allowedCwd) =>
         new(allowedCwd.Replace('\\', '/').TrimEnd('/') + "/workspace-slots");
@@ -286,12 +287,36 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
         var text = File.ReadAllText(LedgerPath);
         var state = JsonSerializer.Deserialize<WorkspaceSlotLedgerState>(text, Json)
                     ?? throw new InvalidDataException("Workspace slot ledger is unreadable.");
-        // Older runners marked every slot for a weekly cold reset. Only a named slot is reset now, so a mark that is
-        // still in the ledger is dropped here, before any reader can act on it. The next write removes it.
-        foreach (var slot in state.Slots ?? [])
-            if (slot?.ColdResetPending?.RequestId?.StartsWith("schedule:", StringComparison.Ordinal) == true)
-                slot.ColdResetPending = null;
+        DropWholePoolColdResets(state);
         return state;
+    }
+
+    /// <summary>Told once per request that a pending cold reset of more than one slot was dropped.</summary>
+    internal Action<string, IReadOnlyList<string>>? ColdResetDropped { get; set; }
+
+    // One request resets one slot. Older runners marked every slot weekly ("schedule:") and took one request for the
+    // whole pool, which left its id on each slot. Drop those marks here, before any reader can act on them; the next
+    // write removes them. A slot such a request has already reset still names it as its last reset, and a direct request
+    // keeps its targets, so the last pending slot is recognised too. A cold lease ("lease:") belongs to one task.
+    private void DropWholePoolColdResets(WorkspaceSlotLedgerState state)
+    {
+        var slots = (state.Slots ?? []).Where(slot => slot is not null).ToList();
+        if (slots.All(slot => slot.ColdResetPending is null))
+            return;
+        var named = slots.SelectMany(slot => new[] { slot.ColdResetPending?.RequestId, slot.LastColdReset?.RequestId }
+            .OfType<string>().Distinct(StringComparer.Ordinal)).ToLookup(id => id, StringComparer.Ordinal);
+        var dropped = slots.Where(slot => slot.ColdResetPending?.RequestId is { } id
+            && !id.StartsWith("lease:", StringComparison.Ordinal)
+            && (id.StartsWith("schedule:", StringComparison.Ordinal) || named[id].Skip(1).Any()
+                || Guid.TryParse(id, out var request) && state.DirectColdResetReceipts?.GetValueOrDefault(request)?.Targets.Count > 1))
+            .GroupBy(slot => slot.ColdResetPending!.RequestId, StringComparer.Ordinal).ToList();
+        foreach (var request in dropped)
+        {
+            foreach (var slot in request.ToList())
+                slot.ColdResetPending = null;
+            if (ColdResetDropped is { } report && _reportedDrops.TryAdd(request.Key, true))
+                report(request.Key, request.Select(slot => slot.Id).ToList());
+        }
     }
 
     public void Write(WorkspaceSlotLedgerState state)

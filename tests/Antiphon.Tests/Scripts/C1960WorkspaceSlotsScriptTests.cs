@@ -117,7 +117,7 @@ public sealed class C1960WorkspaceSlotsScriptTests
         firstNonAscii.ShouldBe(-1, $"WorkspaceSlots.cs has a non-ASCII byte at offset {firstNonAscii}");
     }
 
-    // Every form that reached more than the named slots, and a name that is not a slot, is refused before a token is read.
+    // Every form that names not exactly one slot of one runner is refused before a token is read.
     [Test]
     [Arguments("--all-runners")]
     [Arguments("--all-runners --slot ws-01")]
@@ -128,19 +128,20 @@ public sealed class C1960WorkspaceSlotsScriptTests
     [Arguments("--slot ws-01")]
     [Arguments("--runner server2 --slot all")]
     [Arguments("--runner server2 --slot *")]
-    [Arguments("--runner server2 --slot ws-01,ws-*")]
-    public void Cold_reset_without_one_runner_and_named_slots_is_refused(string target)
+    [Arguments("--runner server2 --slot ws-01,ws-02")]
+    [Arguments("--runner server2 --slot ws-01,ws-01")]
+    public void Cold_reset_without_one_runner_and_one_slot_is_refused(string target)
     {
         var refusal = Should.Throw<NightlyUsageException>(() => WorkspaceSlotsOptions.Parse(
             ["cold-reset", .. target.Split(' '), "--reason", "rc qualification"], null, null, "unused", null));
 
         refusal.Message.ShouldContain("workspace_slots_target:");
-        refusal.Message.ShouldContain("--slot <ws-NN>");
+        refusal.Message.ShouldContain("exactly one slot: --runner <id> --slot <ws-NN>");
         refusal.Message.ShouldContain("delegate create --cold-workspace");
     }
 
     [Test]
-    public void Cold_reset_sends_the_named_slots_and_prints_each_outcome()
+    public void Cold_reset_sends_the_named_slot_and_prints_its_outcome()
     {
         var run = RunColdReset("server2", "4242");
 
@@ -148,7 +149,6 @@ public sealed class C1960WorkspaceSlotsScriptTests
         run.Output.ShouldBe("""
             runner=server2 request=r-1
               ws-03 cold_reset
-              ws-01 pending
             runner=server2 quarantined=0 open=unknown
 
             """.Replace("\r\n", "\n"));
@@ -158,8 +158,23 @@ public sealed class C1960WorkspaceSlotsScriptTests
         run.Http.Calls.ShouldAllBe(call => call.Headers["X-Antiphon-Operator-Token"] == run.Token);
         using var body = JsonDocument.Parse(run.Http.Calls[0].Body!);
         body.RootElement.GetProperty("all").GetBoolean().ShouldBeFalse();
-        body.RootElement.GetProperty("slots").EnumerateArray().Select(slot => slot.GetString()).ShouldBe(["ws-03", "ws-01"]);
+        body.RootElement.GetProperty("slots").EnumerateArray().Select(slot => slot.GetString()).ShouldBe(["ws-03"]);
         body.RootElement.GetProperty("requester").GetString().ShouldBe("task 4242");
+    }
+
+    // The command answers for the slot it was given: an unknown slot, no answer or an answer for another slot is a failure.
+    [Test]
+    [Arguments("""{"slotId":"ws-03","outcome":"pending"}""", 0)]
+    [Arguments("""{"slotId":"ws-03","outcome":"duplicate"}""", 0)]
+    [Arguments("""{"slotId":"ws-03","outcome":"unknown"}""", 1)]
+    [Arguments("""{"slotId":"ws-03","outcome":"quarantined"}""", 1)]
+    [Arguments("""{"slotId":"ws-01","outcome":"cold_reset"}""", 1)]
+    [Arguments("", 1)]
+    public void Cold_reset_exits_0_only_when_the_named_slot_was_accepted(string answer, int exit)
+    {
+        var run = RunColdReset("server2", null, answer);
+
+        run.Exit.ShouldBe(exit, run.Output);
     }
 
     [Test]
@@ -175,16 +190,17 @@ public sealed class C1960WorkspaceSlotsScriptTests
         body.RootElement.GetProperty("requester").GetString().ShouldBe("workspace-slots.ps1", "the default requester is the script's label");
     }
 
-    private static (int Exit, string Output, RecordingOperatorHttp Http, string Token) RunColdReset(string runner, string? taskId)
+    private static (int Exit, string Output, RecordingOperatorHttp Http, string Token) RunColdReset(string runner, string? taskId,
+        string answer = """{"slotId":"ws-03","outcome":"cold_reset"}""")
     {
         using var token = new TokenFile();
         var http = new RecordingOperatorHttp(call => call.Method == "GET"
             ? new(200, """[{"runnerId":"server2","features":["workspaceSlotV1"]}]""")
             : call.Path.Contains("/former/", StringComparison.Ordinal)
                 ? new(503, """{"code":"phone_home_unavailable"}""")
-                : new(200, """{"requestId":"r-1","slots":[{"slotId":"ws-03","outcome":"cold_reset"},{"slotId":"ws-01","outcome":"pending"}]}"""));
+                : new(200, """{"requestId":"r-1","slots":[""" + answer + "]}"));
         var output = new StringWriter();
-        var options = WorkspaceSlotsOptions.Parse(["cold-reset", "--runner", runner, "--slot", "ws-03,ws-01", "--reason", "stale output"], null, null, token.Path, taskId);
+        var options = WorkspaceSlotsOptions.Parse(["cold-reset", "--runner", runner, "--slot", "ws-03", "--reason", "stale output"], null, null, token.Path, taskId);
         var exit = WorkspaceSlots.Run(options, NightlyHost.Production(output, output), new System.IO.Abstractions.FileSystem(), http.Transport);
         return (exit, output.ToString().Replace("\r\n", "\n"), http, token.Value);
     }
