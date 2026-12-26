@@ -336,7 +336,7 @@ internal static partial class InProcessGitReads
             // branch no ref holds, packed or loose, is the silent 1. Never with another ref read as HEAD (git goes
             // on to read it after an unborn HEAD, and warns of a broken or dangling one even under --quiet).
             case "rev-parse" when a is [_, "--verify", "--quiet", "HEAD"]:
-                if (HeadReadOtherwise(repo)) return null;
+                if (!ChainEnds(repo, "HEAD", 0) || HeadReadOtherwise(repo)) return null;
                 if (repo.Lookup("HEAD") is Commit headCommit) return Ok(headCommit.Sha + "\n");
                 return Ref(repo, "HEAD") is SymbolicReference { TargetIdentifier: var branch } && IsPlainRef(branch)
                     && Ref(repo, branch) is null && !HasLooseRef(repo, branch) ? Exit(1) : null;
@@ -589,7 +589,7 @@ internal static partial class InProcessGitReads
             return peel && ShortName(repo, revision) is { } full ? Commit(repo, full, peel) : null;
         // HEAD read another way too: git warns on stderr, of ambiguity unless --quiet, of a broken or dangling ref
         // even under --quiet.
-        if (revision == "HEAD" && HeadReadOtherwise(repo)) return null;
+        if (revision == "HEAD" && (!ChainEnds(repo, "HEAD", 0) || HeadReadOtherwise(repo))) return null;
         // A full ref only as its name's only reading: another one makes git warn of ambiguity on stderr.
         if (revision != "HEAD" && IsPlainRef(revision) && (Ref(repo, revision) is null || !OnlyReading(repo, revision)))
             return null;
@@ -689,7 +689,7 @@ internal static partial class InProcessGitReads
     private static bool HasLooseRef(Repository repo, string name)
     {
         var gitDir = repo.Info.Path;
-        var common = CommonDirectory(gitDir);
+        var common = CommonOf(repo);
         return common is null || File.Exists(Path.Combine(gitDir, name)) || File.Exists(Path.Combine(common, name));
     }
 
@@ -724,7 +724,7 @@ internal static partial class InProcessGitReads
     private static bool RefFileIsLink(Repository repo, string name)
     {
         var gitDir = repo.Info.Path;
-        var common = CommonDirectory(gitDir);
+        var common = CommonOf(repo);
         if (common is null) return true;
         // The cached ReparsePoint attribute first, then LinkTarget (which opens the file): cloud placeholders and
         // deduplicated files are reparse points but plain refs.

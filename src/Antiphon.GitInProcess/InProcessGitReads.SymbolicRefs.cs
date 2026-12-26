@@ -31,7 +31,7 @@ internal static partial class InProcessGitReads
         var shared = name.StartsWith("refs/", StringComparison.Ordinal);
         if (!shared || PerWorktreeRef(name))
             if (!Ends(gitDir)) return false;
-        return !shared || CommonDirectory(gitDir) is { } common && Ends(common);
+        return !shared || CommonOf(repo) is { } common && Ends(common);
 
         bool Ends(string directory) => ReadLoose(Path.Combine(directory, name)) switch
         {
@@ -41,6 +41,11 @@ internal static partial class InProcessGitReads
         };
     }
 
+    /// <summary><see cref="CommonDirectory"/> read once for an open repository: one answer asks for it per ref name.</summary>
+    private static string? CommonOf(Repository repo) => Commons.GetValue(repo, r => new(CommonDirectory(r.Info.Path))).Value;
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Repository, System.Runtime.CompilerServices.StrongBox<string?>> Commons = new();
+
     /// <summary>A loose ref file: the id it holds exactly as git writes it, or the name it points to, or neither (no
     /// such file, or other content, which is for libgit2 or git to judge).</summary>
     private readonly record struct LooseRef(string? Sha, string? Target);
@@ -48,6 +53,9 @@ internal static partial class InProcessGitReads
     /// <summary>Null when the file cannot be read, or is longer than a symbolic ref can be.</summary>
     private static LooseRef? ReadLoose(string path)
     {
+        // Most names asked for have no loose file, and an exception for each is slow. No is also the answer for a folder
+        // and for a file this process may not look at: there libgit2 looks for itself, and its error is git's to answer.
+        if (!File.Exists(path)) return default(LooseRef);
         Span<byte> buffer = stackalloc byte[4096];
         int length;
         try
@@ -61,8 +69,7 @@ internal static partial class InProcessGitReads
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A folder of that name, or a ref where the path needs a folder: no such ref.
-            return Directory.Exists(path) || BelowAFile(path) ? default(LooseRef) : null;
+            return null;
         }
         var content = buffer[..length];
         if (content.StartsWith("ref:"u8))
@@ -72,14 +79,6 @@ internal static partial class InProcessGitReads
     }
 
     private static bool IsLowerHexId(ReadOnlySpan<byte> id) => id.Length == 40 && !id.ContainsAnyExcept("0123456789abcdef"u8);
-
-    private static bool BelowAFile(string path)
-    {
-        for (var parent = Path.GetDirectoryName(path); parent is not null; parent = Path.GetDirectoryName(parent))
-            if (File.Exists(parent)) return true;
-            else if (Directory.Exists(parent)) return false;
-        return false;
-    }
 
     /// <summary>What a ref <see cref="RefNamesUnder"/> listed holds: the id in the end, and the name it points to if it is
     /// symbolic. Null (git answers) when it is gone since, or broken.</summary>
