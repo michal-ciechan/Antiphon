@@ -187,6 +187,7 @@ public sealed class C0824DesktopLegacyReleaseSwitchTests
         var origin = await w.OriginRefsAsync();
         var aside = WorktreeSetAside.SetAsidePath(a.Path);
         await InterruptAtLeaseAsync(w, () => !Path.Exists(a.Path) && !Path.Exists(aside));
+        await w.Host.RestartServicesAsync();
 
         WorktreeSetAside.Read(w.Harness.CommonDirectory, a.Path).ShouldBeNull();
         (await w.RegisteredAsync(a.Path)).ShouldBeFalse();

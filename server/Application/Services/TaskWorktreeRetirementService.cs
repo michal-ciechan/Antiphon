@@ -488,7 +488,7 @@ public sealed class TaskWorktreeRetirementService
                 attempt = await ReopenAttemptAsync(retirement, attempt, runId, ct);
             else
             {
-                // Resume the receipt's command, even across repeated interruptions. Transfer
+                // Resume the claimed command, even across repeated interruptions. Transfer
                 // the active sweep window and fence the old holder during its unlocked reads.
                 attempt.SweepRunId = runId;
                 attempt.FinishedAt = null;
@@ -698,23 +698,32 @@ public sealed class TaskWorktreeRetirementService
             return Retry.Refuse;
         try
         {
-            if (Path.Exists(Infrastructure.Git.WorktreeSetAside.SetAsidePath(retirement.WorktreePath)))
+            var tree = RepositoryDirectoryShape.Attributes(retirement.WorktreePath);
+            var aside = Infrastructure.Git.WorktreeSetAside.SetAsidePath(retirement.WorktreePath);
+            var moved = RepositoryDirectoryShape.Attributes(aside) is not null;
+            if (tree is null)
             {
-                if (Path.Exists(retirement.WorktreePath) || retirement.ClaimAttemptId != attempt.Id
+                if (retirement.ClaimAttemptId != attempt.Id
                     || retirement.CommandIntentId is not Guid intent || intent != attempt.CommandIntentId
                     || retirement.ReleasedTaskRevision != attempt.ReleasedTaskRevision)
                     return Retry.Refuse;
-                return Infrastructure.Git.WorktreeSetAside.BelongsTo(retirement.CommonDirectory, retirement.WorktreePath,
-                    new(attempt.Id, intent, attempt.ReleasedTaskRevision)) ? Retry.Resume : Retry.Refuse;
+                if (moved)
+                    return Infrastructure.Git.WorktreeSetAside.BelongsTo(retirement.CommonDirectory, retirement.WorktreePath,
+                        new(attempt.Id, intent, attempt.ReleasedTaskRevision)) ? Retry.Resume : Retry.Refuse;
             }
+            else if (moved) return Retry.Refuse;
             if (attempt.Residue == Yielded) return Retry.Reopen;
-            if (_gitIo is null || !Directory.Exists(retirement.WorktreePath)
-                || File.GetAttributes(retirement.WorktreePath).HasFlag(FileAttributes.ReparsePoint)
+            if (tree is { } attributes && (!attributes.HasFlag(FileAttributes.Directory) || attributes.HasFlag(FileAttributes.ReparsePoint)))
+                return Retry.Refuse;
+            if (_gitIo is null
                 || Infrastructure.Git.WorktreeSetAside.Read(retirement.CommonDirectory, retirement.WorktreePath) is not null)
                 return Retry.Refuse;
             var registrations = await _gitIo.RegistrationsAsync(retirement.RepositoryPath, ct);
-            if (!registrations.Any(r => PathsEqual(r.Path, retirement.WorktreePath)))
-                return Retry.Refuse;
+            var registered = registrations.Any(r => PathsEqual(r.Path, retirement.WorktreePath));
+            // Deletion clears the receipt before the guarded branch step journals its outcome.
+            if (tree is null)
+                return !registered && attempt.FinishedAt is null ? Retry.Resume : Retry.Refuse;
+            if (!registered) return Retry.Refuse;
             var head = await _gitIo.Open(retirement.WorktreePath).ResolveCommitAsync("HEAD", ct);
             return head is not null && string.Equals(head, retirement.SourceSha, StringComparison.Ordinal)
                 ? Retry.Reopen : Retry.Refuse;
