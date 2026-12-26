@@ -55,10 +55,25 @@ public sealed class DetachedLauncherTests : CheckpointTestBase
         RegisterCheckpointChild(executor);
         sys_kill(-starter.Id, 15);
         sys_kill(executorPid, 0).ShouldBe(0);
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!File.Exists(marker) && DateTime.UtcNow < deadline)
+        // CARD-2737: the marker follows the executor's own 1 s pause. 10 s expired once on a busy
+        // server2 (release cut attempt 18). No product deadline waits on the marker. The bound only
+        // stops a hung test; the printed time is the measurement.
+        var markerWatch = Stopwatch.StartNew();
+        while (!File.Exists(marker) && markerWatch.Elapsed < MarkerHangBound)
+        {
+            try
+            {
+                if (executor.HasExited)
+                    break;
+            }
+            catch (InvalidOperationException)
+            {
+                break;
+            }
             await Task.Delay(50);
-        File.Exists(marker).ShouldBeTrue("the executor died with the starter process group");
+        }
+        Console.WriteLine($"C2737 detach marker ms={markerWatch.ElapsedMilliseconds}");
+        File.Exists(marker).ShouldBeTrue(MarkerMiss(executor, executorPid, markerWatch.ElapsedMilliseconds));
         try { sys_kill(-starter.Id, 9); } catch { /* group already gone */ }
         }
         finally
@@ -79,6 +94,24 @@ public sealed class DetachedLauncherTests : CheckpointTestBase
                 await starter.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException) { }
+        }
+    }
+
+    // One sample at 10 s, so the hang bound matches the killed-probe join from the same card.
+    private static readonly TimeSpan MarkerHangBound = TimeSpan.FromSeconds(60);
+
+    private static string MarkerMiss(Process executor, int executorPid, long elapsedMs)
+    {
+        try
+        {
+            // The executor is not this process's child, so Linux cannot observe its exit code (ExitCode throws).
+            return executor.HasExited
+                ? $"C2737 executor {executorPid} exited (exit code not observable) after {elapsedMs} ms without the marker"
+                : $"C2737 executor {executorPid} still alive after {elapsedMs} ms without the marker";
+        }
+        catch (InvalidOperationException ex)
+        {
+            return $"C2737 executor {executorPid} could not be queried ({ex.GetType().Name}) after {elapsedMs} ms";
         }
     }
 
