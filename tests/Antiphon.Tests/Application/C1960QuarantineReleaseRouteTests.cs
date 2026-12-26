@@ -130,7 +130,7 @@ public sealed class C1960QuarantineReleaseRouteTests
             body.ShouldBe(cases[i].Answer);
         }
 
-        peer.RequestCount(PhoneHomeOperation.WorkspaceSlotQuarantineRelease).ShouldBe(3);
+        peer.RequestCount(PhoneHomeOperation.WorkspaceSlotQuarantineRelease).ShouldBe(2);
         var logged = host.Logs.Entries.Where(entry => entry.Category == "WorkspaceSlotQuarantineRelease").ToList();
         logged.Count.ShouldBe(2);
         logged.ShouldAllBe(entry => entry.Level == LogLevel.Warning);
@@ -250,7 +250,7 @@ public sealed class C1960QuarantineReleaseRouteTests
         closed.Outcome.ShouldBe("removed: diff retained (by orchestrator)");
         Directory.Exists(entry.Path).ShouldBeFalse();
         File.ReadAllText(world.Pool.RetainedRoot + "/quarantine/" + entry.DirId + "/untracked/work.txt").ShouldBe(planted);
-        world.Rig.Peer.RequestCount(PhoneHomeOperation.WorkspaceSlotQuarantineRelease).ShouldBe(2);
+        world.Rig.Peer.RequestCount(PhoneHomeOperation.WorkspaceSlotQuarantineRelease).ShouldBe(3);
     }
 
     private static async Task<PhoneHomeFrame> WaitForAsync(PhoneHomeScriptedPeer peer, PhoneHomeOperation operation, int count, Task<HttpResponseMessage> post)
