@@ -1,0 +1,117 @@
+using Antiphon.Server.Infrastructure.Git;
+using Antiphon.Tests.TestHelpers;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Infrastructure;
+
+/// <summary>Guarded removal's tree walks take each entry's kind from its directory's listing, not from a read per path.</summary>
+[Category("Integration")]
+public sealed class WorktreeTreeListingTests
+{
+    [Test]
+    public void The_census_reads_one_path_per_directory_and_still_finds_every_repository()
+    {
+        using var tree = new Tree();
+        tree.Write(".git", "gitdir: elsewhere");
+        for (var i = 0; i < 40; i++) tree.Write($"bin/out/f{i}.dll", "built");
+        tree.Write("a/linked/.git", "gitdir: private");
+        tree.Write("a/clone/.git/config", "private");
+        tree.Write("b/damaged/head", "ref: refs/heads/x");
+        tree.Write("b/bare/HEAD", "ref: refs/heads/x");
+        tree.Directory("b/bare/objects");
+        tree.Directory("b/bare/refs");
+
+        var tally = Tallied(() =>
+        {
+            WorktreeNestedRepositories.Find(tree.Root, bareOnly: false, out var linked)
+                .ShouldBe(["a/clone/", "a/linked/", "b/bare/", "b/damaged/"]);
+            linked.ShouldBeFalse();
+        });
+
+        // The root, bin, bin/out, a, b and the four repositories.
+        tally.PathReads.ShouldBe(9);
+        WorktreeNestedRepositories.Find(tree.Root, bareOnly: true).ShouldBe(["b/bare/"]);
+    }
+
+    [Test]
+    public void The_census_reports_a_link_and_never_enters_it()
+    {
+        using var outside = new Tree();
+        outside.Write("private/HEAD", "ref: refs/heads/x");
+        using var tree = new Tree();
+        tree.Write("obj/a.txt", "built");
+        WorktreeNestedRepositories.Find(tree.Root, bareOnly: false, out var before).ShouldBeEmpty();
+        before.ShouldBeFalse();
+
+        using var link = DirectoryLink.TryCreate(Path.Combine(tree.Root, "obj", "out"), outside.Root);
+        if (link is null) { Skip.Test("This host cannot create a directory junction or symbolic link."); return; }
+        WorktreeNestedRepositories.Find(tree.Root, bareOnly: false, out var after).ShouldBeEmpty();
+        after.ShouldBeTrue();
+    }
+
+    [Test]
+    public void The_listing_gives_the_kinds_and_lengths_a_read_per_path_gives()
+    {
+        using var outside = new Tree();
+        outside.Write("private.txt", "outside");
+        using var tree = new Tree();
+        tree.Write(".git", "gitdir: elsewhere");
+        tree.Write("keep.txt", "seven b");
+        tree.Write("sub/.git", "gitdir: private");
+        tree.Write("sub/deep/empty.txt", "");
+        tree.Directory("sub/none");
+        File.SetAttributes(tree.Write("sub/readonly.txt", "locked"), FileAttributes.ReadOnly);
+        using var link = DirectoryLink.TryCreate(Path.Combine(tree.Root, "sub", "out"), outside.Root);
+
+        var walked = Walk(tree.Root, listing: true);
+
+        walked.Select(e => $"{e.Kind} {e.Relative} {e.Length}").ShouldBe([
+            "dir sub 0", "dir sub/deep 0", "dir sub/none 0", "file keep.txt 7", "file sub/.git 15",
+            "file sub/deep/empty.txt 0", .. link is null ? Array.Empty<string>() : ["link sub/out 0"], "file sub/readonly.txt 6",
+        ], ignoreOrder: true);
+        Tallied(() => Walk(tree.Root, listing: true)).PathReads.ShouldBe(0);
+        // Guarded removal does not run on macOS, whose stamp knows only files.
+        if (OperatingSystem.IsMacOS()) return;
+        foreach (var entry in walked)
+        {
+            var stamp = WorktreeNoFollowDelete.TryStamp(entry.Path).ShouldNotBeNull();
+            stamp.Kind.ShouldBe(entry.Kind);
+            stamp.Length.ShouldBe(entry.Length);
+        }
+        Walk(tree.Root, listing: false).ShouldBe(walked);
+    }
+
+    private static List<WorktreeNoFollowDelete.ListedEntry> Walk(string root, bool listing)
+    {
+        WorktreeNoFollowDelete.KindsFromListing.Value = listing;
+        try { return [.. WorktreeNoFollowDelete.Walk(root).OrderBy(e => e.Relative, StringComparer.Ordinal)]; }
+        finally { WorktreeNoFollowDelete.KindsFromListing.Value = null; }
+    }
+
+    private static WorktreeNoFollowDelete.ReadTally Tallied(Action read)
+    {
+        var tally = WorktreeNoFollowDelete.Tally.Value = new();
+        try { read(); }
+        finally { WorktreeNoFollowDelete.Tally.Value = null; }
+        return tally;
+    }
+
+    private sealed class Tree : IDisposable
+    {
+        public string Root { get; } = System.IO.Directory.CreateTempSubdirectory("antiphon-tree-listing-").FullName;
+
+        public string Write(string relative, string text)
+        {
+            var path = Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar));
+            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+            return path;
+        }
+
+        public void Directory(string relative) =>
+            System.IO.Directory.CreateDirectory(Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar)));
+
+        public void Dispose() => ReadOnlyDirectory.Delete(Root);
+    }
+}

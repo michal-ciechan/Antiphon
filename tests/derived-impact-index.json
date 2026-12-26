@@ -28182,13 +28182,15 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/DirectoryLink.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "TempRootSweepAnchoredDeleteTests",
         "WorktreeResidueSweepTests"
       ],
       "owedClasses": [
+        "TempRootSweepAnchoredDeleteTests",
         "WorktreeResidueSweepTests"
       ]
     },
@@ -29370,7 +29372,8 @@
         "ShellFixtureLineEndingContractTests",
         "SolutionImpactTests",
         "SourceRevisionStampContractTests",
-        "VolumeRetirementContentTests"
+        "VolumeRetirementContentTests",
+        "WorktreeTreeListingTests"
       ]
     },
     {
@@ -55299,7 +55302,8 @@
     {
       "path": "server/Infrastructure/Git/WorktreeNestedRepositories.cs",
       "classes": [
-        "GitWorkspaceRepositoryProbeTests"
+        "GitWorkspaceRepositoryProbeTests",
+        "WorktreeTreeListingTests"
       ]
     },
     {
@@ -55308,7 +55312,8 @@
         "CompletedCardWorktreeRemovalTests",
         "LandingRemovalPolicyControlTests",
         "WorktreeGuardedCleanupTests",
-        "WorktreeNoFollowDeleteTests"
+        "WorktreeNoFollowDeleteTests",
+        "WorktreeTreeListingTests"
       ]
     },
     {
@@ -64708,13 +64713,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.SessionRunner.Tests/SessionRunnerCpuTests.cs",
-      "classes": [
-        "C2549TerminalLeaseReleaseTests",
-        "ReleaseImpactEnvelopeTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.SessionRunner.Tests/TestHelpers/PhoneHomeTestWebSocket.cs",
       "classes": [
         "C1514HostLoadHistoryTests",
@@ -70951,8 +70949,8 @@
         "OutputCleanupTests",
         "RepoToplevelFidelityTests",
         "RunnerChildIsolationTests",
-        "TempRootSweepAnchoredDeleteTests",
-        "WorktreeGuardedCleanupTests"
+        "WorktreeGuardedCleanupTests",
+        "WorktreeTreeListingTests"
       ]
     },
     {
