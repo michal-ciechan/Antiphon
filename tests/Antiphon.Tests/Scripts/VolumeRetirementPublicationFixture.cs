@@ -246,7 +246,7 @@ internal sealed class VolumeRetirementPublicationFixture : IDisposable
             {
                 ControlRequests++;
                 if (beforeControl is not null) await beforeControl();
-                if (!await checkLive(previous!.File)) return "C1609_REFUSED";
+                if (previous is null || !await checkLive(previous.File)) return "C1609_REFUSED";
                 await File.AppendAllTextAsync(Path.Combine(Root, "coordinator.log"), line + "\n");
                 return line.Replace("C1609_CONTROL_REQUEST ", "C1609_CONTROL_RESPONSE ", StringComparison.Ordinal);
             }
