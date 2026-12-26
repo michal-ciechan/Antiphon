@@ -217,6 +217,7 @@ namespace Antiphon.Nightly
         public string Reason { get; set; } = "";
         public string Digest { get; set; } = "";
         public string Path { get; set; } = "";
+        internal OrderedDictionary PendingInputs { get; init; }
     }
 
     public sealed class CardReadback
@@ -1282,7 +1283,8 @@ namespace Antiphon.Nightly
             if (existing != null && AuthorityValue.Str(AuthorityValue.Get(existing, "digest")) != digest)
                 return new PublicationAuthority { Ok = false, Reason = "publication-authority-changed", Digest = digest, Path = path };
             if (existing == null && !noWrite) WritePublication(path, digest, doc);
-            return new PublicationAuthority { Ok = true, Reason = "", Digest = digest, Path = path };
+            return new PublicationAuthority { Ok = true, Reason = "", Digest = digest, Path = path,
+                PendingInputs = existing == null && noWrite ? doc : null };
         }
 
         /// <summary>
