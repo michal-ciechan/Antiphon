@@ -99,7 +99,12 @@ namespace Antiphon.Nightly
         public static object[] SkipRoster(string path)
         {
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) throw Refuse("expected-skip roster missing " + path);
-            var doc = NightlyJson.ParseText(File.ReadAllText(path), 64, true);
+            return ParseSkipRoster(File.ReadAllText(path), path);
+        }
+
+        internal static object[] ParseSkipRoster(string text, string path)
+        {
+            var doc = NightlyJson.ParseText(text, 64, true);
             if (doc == null) throw Refuse("expected-skip roster unreadable " + path);
             var entries = PsValue.Prop(doc, "entries");
             if (entries == null) throw Refuse("expected-skip roster has no entries");
