@@ -12055,9 +12055,9 @@
       "reason": "cap",
       "owed": 561,
       "first": [
+        "TaskWorktreeRetirementPolicyTests",
         "AgentTaskDeliveryWatchdogTests",
         "BlockedTaskParkDeliveryTests",
-        "C2531HeldSyncDebtTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "LaunchEnvLayersIntegrationTests",
@@ -12202,7 +12202,6 @@
         "C1729LayeringGuardTests",
         "C1767ReflessOverlapTests",
         "C2441UnboundReviewAttentionTests",
-        "C2531HeldSyncDebtTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
         "C2639DesktopDiskFloorTests",
@@ -12598,6 +12597,7 @@
         "TaskSupervisionNoticeWriterUnitTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
+        "TaskWorktreeRetirementPolicyTests",
         "TaskWorktreeRetirementTests",
         "TerminalRunnerSeatReleaseTests",
         "TerminalRunnerSeatReservationPolicyTests",
@@ -14712,9 +14712,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 977,
+      "classes": 978,
       "reason": "cap",
-      "owed": 952,
+      "owed": 953,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -14904,6 +14904,7 @@
         "C2440WorkspacePoolVisibilityTests",
         "C2441UnboundReviewAttentionTests",
         "C2531CheckoutDebtEpisodeTests",
+        "C2531HeldSyncDebtTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
         "C2639DesktopDiskFloorTests",
@@ -15774,9 +15775,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 975,
+      "classes": 976,
       "reason": "cap",
-      "owed": 950,
+      "owed": 951,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15966,6 +15967,7 @@
         "C2440WorkspacePoolVisibilityTests",
         "C2441UnboundReviewAttentionTests",
         "C2531CheckoutDebtEpisodeTests",
+        "C2531HeldSyncDebtTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
         "C2639DesktopDiskFloorTests",
@@ -17232,9 +17234,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 975,
+      "classes": 976,
       "reason": "cap",
-      "owed": 950,
+      "owed": 951,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -17424,6 +17426,7 @@
         "C2440WorkspacePoolVisibilityTests",
         "C2441UnboundReviewAttentionTests",
         "C2531CheckoutDebtEpisodeTests",
+        "C2531HeldSyncDebtTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
         "C2639DesktopDiskFloorTests",
@@ -18245,9 +18248,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 976,
+      "classes": 977,
       "reason": "cap",
-      "owed": 951,
+      "owed": 952,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18437,6 +18440,7 @@
         "C2440WorkspacePoolVisibilityTests",
         "C2441UnboundReviewAttentionTests",
         "C2531CheckoutDebtEpisodeTests",
+        "C2531HeldSyncDebtTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
         "C2639DesktopDiskFloorTests",
@@ -19214,9 +19218,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 975,
+      "classes": 976,
       "reason": "cap",
-      "owed": 950,
+      "owed": 951,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -19406,6 +19410,7 @@
         "C2440WorkspacePoolVisibilityTests",
         "C2441UnboundReviewAttentionTests",
         "C2531CheckoutDebtEpisodeTests",
+        "C2531HeldSyncDebtTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
         "C2639DesktopDiskFloorTests",
@@ -20512,9 +20517,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 975,
+      "classes": 976,
       "reason": "cap",
-      "owed": 950,
+      "owed": 951,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20704,6 +20709,7 @@
         "C2440WorkspacePoolVisibilityTests",
         "C2441UnboundReviewAttentionTests",
         "C2531CheckoutDebtEpisodeTests",
+        "C2531HeldSyncDebtTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
         "C2639DesktopDiskFloorTests",
@@ -47065,6 +47071,7 @@
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
         "C2526ReviewSubjectTests",
+        "C2531HeldSyncDebtTests",
         "C2682PendingSlotReleaseTests",
         "CapacityAdmissionLifecycleTests",
         "CheckNoteDeliveryHandoffTests",
@@ -47077,7 +47084,6 @@
         "RemoteWorkspacePreparationUnitTests",
         "RemoteWorkspaceReadinessUnitTests",
         "RunnerSettlementSyncTests",
-        "TaskWorktreeRetirementPolicyTests",
         "WorkspaceSlotReleaseEligibilityTests"
       ]
     },
@@ -53897,6 +53903,12 @@
       "classes": [
         "C1744G2HostLoadKeyTests",
         "C1744G2SessionRunnerLoadTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/HostLoad/HostLoadTaskWindowObserver.cs",
+      "classes": [
+        "C2531HeldSyncDebtTests"
       ]
     },
     {
