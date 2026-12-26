@@ -262,22 +262,23 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 103,
+      "classes": 105,
       "reason": "cap",
-      "owed": 78,
+      "owed": 80,
       "first": [
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorktreeListTests",
         "AdvisoryChangePolicyTests",
         "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskLandBuildWorktreeTests",
         "AgentTaskLandCheckpointMatrixTests",
         "AgentTaskLandCheckpointWorkerTests",
-        "AgentTaskLandRecoveryTests",
-        "AgentTaskLandRegistrationSafetyTests"
+        "AgentTaskLandRecoveryTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
         "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskLandBuildWorktreeTests",
         "AgentTaskLandCheckpointMatrixTests",
         "AgentTaskLandCheckpointWorkerTests",
         "AgentTaskLandRecoveryTests",
@@ -1069,7 +1070,7 @@
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 22,
+      "classes": 23,
       "reason": "allowlist"
     },
     {
@@ -21575,9 +21576,9 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 88,
+      "classes": 89,
       "reason": "cap",
-      "owed": 63,
+      "owed": 64,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
@@ -21592,6 +21593,7 @@
         "AgentControlServiceIntegrationTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandActiveSourceClaimTests",
+        "AgentTaskLandBuildWorktreeTests",
         "AgentTaskLandCheckpointMatrixTests",
         "AgentTaskLandCheckpointWorkerTests",
         "AgentTaskLandRecoveryTests",
@@ -21802,9 +21804,9 @@
     },
     {
       "path": "src/Antiphon.GitApi/LandingGitResult.cs",
-      "classes": 85,
+      "classes": 86,
       "reason": "cap",
-      "owed": 60,
+      "owed": 61,
       "first": [
         "PostLandMutationCleanupTests",
         "RepairSourceDispatchTests",
@@ -21820,6 +21822,7 @@
         "AgentTaskLandApprovalRecoveryTests",
         "AgentTaskLandBoundaryControlledTests",
         "AgentTaskLandBoundaryTests",
+        "AgentTaskLandBuildWorktreeTests",
         "AgentTaskLandCleanupSafetyTests",
         "AgentTaskLandHoldVisibilityTests",
         "AgentTaskLandIdentityMatrixTests",
@@ -25387,9 +25390,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandingSafetyHarness.cs",
-      "classes": 61,
+      "classes": 62,
       "reason": "cap",
-      "owed": 36,
+      "owed": 37,
       "first": [
         "AgentTaskLandConcurrencyTests",
         "PostLandMutationDeliveryTests",
@@ -25403,6 +25406,7 @@
       "owedClasses": [
         "AgentTaskLandAdmissionTests",
         "AgentTaskLandBareRepositoryCleanupTests",
+        "AgentTaskLandBuildWorktreeTests",
         "AgentTaskLandCheckpointWorkerTests",
         "AgentTaskLandConcurrencyTests",
         "AgentTaskLandDispatchYieldTests",
@@ -57176,6 +57180,7 @@
     {
       "path": "src/Antiphon.Server.GitOperations/GitIndexLock.cs",
       "classes": [
+        "AgentTaskLandBuildWorktreeTests",
         "AgentTaskLandCleanupSafetyTests",
         "AgentTaskLandIndexLockTests",
         "GitIndexLockPathTests",
