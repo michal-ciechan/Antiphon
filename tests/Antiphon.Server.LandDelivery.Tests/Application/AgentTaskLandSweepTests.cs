@@ -37,11 +37,12 @@ public class AgentTaskLandSweepTests
     [Arguments("wrong-target")]
     [Arguments("invalid-receipt")]
     [Arguments("replacement")]
+    [Arguments("another-attempt")]
     public async Task Carrier_publication_closes_only_the_proven_pending_recovery(string scenario)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        var clock = new FakeTimeProvider();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero));
         var now = clock.GetUtcNow().UtcDateTime;
         var owner = await SeedPendingAsync(db, startedAt: now, attempt: 1);
         owner.LandRequestedAt = now.AddDays(-2);
@@ -81,13 +82,20 @@ public class AgentTaskLandSweepTests
         var git = new CarrierGit(scenario, owner.WorktreeBranch!, async () =>
         {
             db.Database.CurrentTransaction.ShouldBeNull();
-            if (scenario != "replacement") return;
+            if (scenario is not ("replacement" or "another-attempt")) return;
             await using var other = CreateContext(schema);
             var previous = await other.AgentTaskLandRequests.SingleAsync();
+            var current = await other.AgentTasks.SingleAsync(t => t.Id == owner.Id);
+            if (scenario == "another-attempt")
+            {
+                previous.Attempt++;
+                current.LandAttempt++;
+                await other.SaveChangesAsync();
+                return;
+            }
             previous.IsPending = false;
             previous.State = LandRequestState.Superseded;
             await other.SaveChangesAsync();
-            var current = await other.AgentTasks.SingleAsync(t => t.Id == owner.Id);
             current.CurrentLandRequestId = replacementId;
             current.LandRequestedAt = now;
             other.AgentTaskLandRequests.Add(new AgentTaskLandRequest
@@ -137,6 +145,7 @@ public class AgentTaskLandSweepTests
         {
             stored.State.ShouldBe(LandRequestState.NeedsResolution);
             stored.IsPending.ShouldBeTrue();
+            if (scenario == "another-attempt") stored.Attempt.ShouldBe(2);
         }
         stored.TerminalEventId.ShouldBeNull();
         (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
@@ -161,7 +170,7 @@ public class AgentTaskLandSweepTests
                         return new(0, scenario == "different-owner-tip" ? _other : Published, "");
                     return new(0, _target, "");
                 case "merge-base":
-                    return new(scenario == "not-ancestor" || args[^2] != Published || args[^1] != _target ? 1 : 0, "", "");
+                    return new(scenario == "not-ancestor" || args[^1] != _target ? 1 : 0, "", "");
                 case "rev-list":
                     await duringWalk();
                     return scenario switch
@@ -169,7 +178,7 @@ public class AgentTaskLandSweepTests
                         "unreadable" => new(128, "", "git_exit_128"),
                         "merge" => new(0, $"{_target} {_other} {Published}\n", ""),
                         "indirect-ancestor" => new(0, $"{_target} {_other}\n", ""),
-                        _ => new(0, $"{_target} {Published}\n{Published} {_other}\n", ""),
+                        _ => new(0, $"{_target} {Published}\n{Published} {_other}\n{_other}\n", ""),
                     };
                 default: throw new InvalidOperationException(args[0]);
             }
