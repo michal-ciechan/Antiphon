@@ -51,6 +51,7 @@ public sealed class ReleasePublishTests
         preview.Result.ExitCode.ShouldBe(0, preview.Result.Refusal);
         File.Exists(fx.NotesPath).ShouldBeFalse();
         File.Exists(fx.PublicationsPath).ShouldBeFalse();
+        File.Exists(fx.PublicationAuthorityPath).ShouldBeFalse();
         var published = fx.Publish().Result;
         published.Published.ShouldBeTrue(published.Refusal);
         var notes = File.ReadAllText(fx.NotesPath);
@@ -93,6 +94,7 @@ public sealed class ReleasePublishTests
             (result.ExitCode, result.Refusal).ShouldBe((3, "release-notes-too-long"));
             File.Exists(fx.PublicationsPath).ShouldBeFalse();
             File.Exists(fx.PublishJournalPath).ShouldBeFalse();
+            File.Exists(fx.PublicationAuthorityPath).ShouldBeFalse();
             File.Exists(fx.NotesPath).ShouldBeFalse();
             fx.NoRemoteWrite().ShouldBeTrue();
         }
@@ -125,9 +127,8 @@ public sealed class ReleasePublishTests
         result.Published.ShouldBeTrue(result.Refusal);
         var notes = File.ReadAllText(fx.NotesPath);
         notes.ShouldContain("Previous release: " + prior.Tag);
-        notes.ShouldContain("and 2 more commits");
-        notes.ShouldContain(prior.Tag + ".." + fx.Head);
-        notes.ShouldNotContain("older");
+        notes.Split(Environment.NewLine + "Commits" + Environment.NewLine).Last()
+            .ShouldBe($"- and 2 more commits ({prior.Tag}..{fx.Head})" + Environment.NewLine);
     }
 
     [Test]
