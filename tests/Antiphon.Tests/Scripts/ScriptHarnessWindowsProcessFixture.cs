@@ -216,7 +216,7 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
         internal SafeFileHandle Handle { get; }
         internal ObservedProcess Sentinel { get; }
 
-        internal OuterJob()
+        internal OuterJob(bool suspendSentinel = false)
         {
             Handle = CreateJobObjectW(IntPtr.Zero, null);
             if (Handle.IsInvalid) { Handle.Dispose(); throw NativeError("Create outer job"); }
@@ -230,12 +230,12 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
                     if (!SetInformationJobObject(Handle, 9, buffer, 144)) throw NativeError("Set outer job limits");
                 }
                 finally { Marshal.FreeHGlobal(buffer); }
-                Sentinel = StartAssigned($"dotnet \"{ScriptHarnessProcessFixture.HelperPath}\" windows-sentinel");
+                Sentinel = StartAssigned($"dotnet \"{ScriptHarnessProcessFixture.HelperPath}\" windows-sentinel", suspendSentinel);
             }
             catch { Handle.Dispose(); throw; }
         }
 
-        internal ObservedProcess StartAssigned(string commandLine)
+        internal ObservedProcess StartAssigned(string commandLine, bool suspended = false)
         {
             SafeFileHandle? process = null, thread = null;
             ObservedProcess? observed = null;
@@ -250,17 +250,17 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
                 thread = new SafeFileHandle(information.Thread, true);
                 Assign(process);
                 observed = ObservedProcess.Retain(process);
-                if (ResumeThread(thread) != 1) throw NativeError("Resume assigned process");
+                if (!suspended && ResumeThread(thread) != 1) throw NativeError("Resume assigned process");
                 return observed;
             }
             catch
             {
+                observed?.Dispose();
                 if (process is not null)
                 {
                     TerminateProcess(process, 99);
                     if (WaitForSingleObject(process, 2000) != 0) throw new TimeoutException("Sentinel setup unwind deadline.");
                 }
-                observed?.Dispose();
                 throw;
             }
             finally { thread?.Dispose(); process?.Dispose(); }

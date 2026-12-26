@@ -85,7 +85,7 @@ public sealed class QualificationJobTests
         File.ReadAllText(launch.FileInTask("supervisor.log")).ShouldContain("REFUSED job=" + job);
         var identity = launch.Read("supervisor-identity.json");
         identity["job"]!.GetValue<string>().ShouldBe(job);
-        identity["jobLimitFlags"]?.GetValue<int>().ShouldBe(flags < 0 ? null : flags);
+        (identity["jobLimitFlags"]?.GetValue<int>()).ShouldBe(flags < 0 ? (int?)null : flags);
         QualificationObserve.Run(new QualificationObserveOptions { TaskRoot = launch.Options.TaskRoot, StateRoot = launch.Options.StateRoot }, world.Host(), world.Files);
         world.LastJson()["supervisorJob"]!.GetValue<string>().ShouldBe(job);
     }
@@ -157,10 +157,11 @@ public sealed class QualificationJobTests
     }
 
     [Test]
-    [Arguments((string?)null)]
-    [Arguments("")]
-    [Arguments("clean")]
-    public void Launch_environment_excludes_agent_state(string? mode)
+    [Arguments(null, "clean")]
+    [Arguments("", "clean")]
+    [Arguments("clean", "clean")]
+    [Arguments("selected", "selected")]
+    public void Launch_environment_excludes_agent_state(string? mode, string expected)
     {
         using var launch = new Launch();
         var world = launch.World;
@@ -182,7 +183,7 @@ public sealed class QualificationJobTests
         environment["PATH"].ShouldBe("tools");
         environment["ANTIPHON_BUILD_SLOTS_URL"].ShouldBe("slot-url");
         environment[QualificationSupervise.RunIdVariable].ShouldBe(Run);
-        environment[RcPrerequisiteBuild.Variable].ShouldBe("clean");
+        environment[RcPrerequisiteBuild.Variable].ShouldBe(expected);
         (world.Out + world.Error + File.ReadAllText(launch.FileInTask("supervisor.log")) + string.Join(" ", child.Arguments)).ShouldNotContain("sentinel-value");
     }
 
@@ -192,7 +193,7 @@ public sealed class QualificationJobTests
     {
         WindowsUnitSkipRoster.SkipOnLinux(nameof(QualificationJobTests), nameof(Windows_refuses_inside_a_kill_on_close_job));
         using var launch = new Launch();
-        using var job = new ScriptHarnessWindowsProcessFixture.OuterJob();
+        using var job = new ScriptHarnessWindowsProcessFixture.OuterJob(suspendSentinel: true);
         using var supervisor = job.StartAssigned(launch.SupervisorCommand());
         try
         {
@@ -208,7 +209,7 @@ public sealed class QualificationJobTests
             job.Sentinel.Executing().ShouldBeTrue();
             job.Handle.Dispose();
             job.Sentinel.Join(TimeSpan.FromSeconds(5));
-            job.Sentinel.ReadProbeExit()!.Value.ExitCode.ShouldNotBe(0, "natural sentinel completion is not a job kill");
+            job.Sentinel.Executing().ShouldBeFalse("the suspended control cannot exit on its own");
         }
         finally
         {
