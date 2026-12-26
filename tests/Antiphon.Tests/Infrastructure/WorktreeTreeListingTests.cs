@@ -151,6 +151,58 @@ public sealed class WorktreeTreeListingTests
         Should.NotThrow(() => WorktreeNestedRepositories.ThrowIfMarkerAppeared(directory, null));
     }
 
+    // The same through the real delete: the marker appears while the first file is hashed, and the second one stays.
+    [Test]
+    [Arguments(".git")]
+    [Arguments("HEAD")]
+    public void The_delete_asks_for_a_marker_before_each_file(string marker)
+    {
+        using var tree = new Tree();
+        foreach (var file in new[] { "a.txt", "b.txt" }) tree.Write("obj/" + file, "built");
+        var sha = WorktreeNoFollowDelete.RegularFileHash(Path.Combine(tree.Root, "obj", "a.txt"))!;
+        RemovalApproval.Current.Value = new RemovalApproval.Listing
+        {
+            Names = ["obj", "obj/a.txt", "obj/b.txt"],
+            Kinds = new() { ["obj"] = "dir", ["obj/a.txt"] = "file", ["obj/b.txt"] = "file" },
+            Hashes = new() { ["obj/a.txt"] = sha, ["obj/b.txt"] = sha },
+        };
+        try
+        {
+            // Both files are hashed once before the walk starts, so the third hash is the walk's first.
+            Should.Throw<NestedRepositoryPreservedException>(() => Tallied(
+                    () => WorktreeNoFollowDelete.Delete(tree.Root, preserveNestedRepositories: true),
+                    _ => { if (WorktreeNoFollowDelete.Tally.Value!.FileHashes == 3) tree.Write("obj/" + marker, "ref: refs/heads/x"); }))
+                .Paths.ShouldBe(["obj/"]);
+        }
+        finally { RemovalApproval.Current.Value = null; }
+
+        System.IO.Directory.GetFiles(Path.Combine(tree.Root, "obj"), "*.txt").Length.ShouldBe(1);
+        File.Exists(Path.Combine(tree.Root, "obj", marker)).ShouldBeTrue();
+    }
+
+    [Test]
+    public void A_write_during_the_hash_makes_the_next_walk_read_the_file_again()
+    {
+        using var tree = new Tree();
+        var path = tree.Write("a.txt", "bytes");
+        File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var sha = WorktreeNoFollowDelete.RegularFileHash(path)!;
+        var entry = new WorktreeNoFollowDelete.ListedEntry(path, "a.txt", "file", 5);
+        var hashed = new Dictionary<string, WorktreeNoFollowDelete.EntryStamp>();
+        bool Matches() => WorktreeNoFollowDelete.HasBytes(entry, sha, hashed);
+
+        var reads = 0;
+        Tallied(() => Matches().ShouldBeTrue(), _ =>
+        {
+            // The stamp is the first read of the path and the hash the second.
+            if (++reads == 2) File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+        });
+        reads.ShouldBe(2);
+
+        Tallied(() => Matches().ShouldBeTrue()).FileHashes.ShouldBe(1);
+        Tallied(() => Matches().ShouldBeTrue()).FileHashes.ShouldBe(0);
+    }
+
     [Test]
     [Arguments("nul", true)]
     [Arguments("NUL", true)]
