@@ -7275,9 +7275,9 @@
     },
     {
       "path": "server/Application/Services/DelegationReportFormatter.cs",
-      "classes": 191,
+      "classes": 192,
       "reason": "cap",
-      "owed": 166,
+      "owed": 167,
       "first": [
         "RunnerTaskSettlementTests",
         "AgentTaskSettlementRaceTests",
@@ -7326,6 +7326,7 @@
         "ApiErrorRecoveryServiceTests",
         "BlockedTaskParkDeliveryTests",
         "BootPromptDeliveryHistoryUnitTests",
+        "C0682CorrectionTests",
         "C0824RefOnlyPreparationTests",
         "C0824RefOnlyProducerLifecycleTests",
         "C0824RefOnlyReadTests",
@@ -12053,9 +12054,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 587,
+      "classes": 588,
       "reason": "cap",
-      "owed": 562,
+      "owed": 563,
       "first": [
         "AgentTaskDeliveryWatchdogTests",
         "BlockedTaskParkDeliveryTests",
@@ -12183,6 +12184,7 @@
         "BootStallDetectionTests",
         "BootStallWorkingTickCharacterizationTests",
         "BootWedgeRelaunchParityTests",
+        "C0682CorrectionTests",
         "C0747QueueRowExpiryTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824PublishedBranchDeletionTests",
@@ -22517,9 +22519,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 552,
+      "classes": 553,
       "reason": "cap",
-      "owed": 527,
+      "owed": 528,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -22589,6 +22591,7 @@
         "BootReplyWatchdogTests",
         "BootStallAttentionTests",
         "BootStallDetectionTests",
+        "C0682CorrectionTests",
         "C0747LandReceiptReplayTests",
         "C0747QueueRowExpiryTests",
         "C0824RefOnlyLandingTests",
@@ -24429,9 +24432,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/ClaudeDialogFixture.cs",
-      "classes": 104,
+      "classes": 105,
       "reason": "cap",
-      "owed": 79,
+      "owed": 80,
       "first": [
         "ChannelPromptCorrelationTests",
         "CompactionRecoveryTests",
@@ -24459,6 +24462,7 @@
         "AgentTaskReplyOverlayTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "BootLivenessProbeScopeTests",
+        "C0682CorrectionTests",
         "C0747QueueRowExpiryTests",
         "C0824RefOnlyLandingTests",
         "C2719CallerNoteCollectTests",
@@ -39271,10 +39275,12 @@
     {
       "path": "server/Application/Services/AgentTaskInputService.cs",
       "classes": [
+        "AgentTaskCheckSweepTests",
         "AgentTaskInputFallbackTests",
         "AgentTaskInputServiceUnitTests",
         "AgentTaskInputSpillTests",
         "AgentTaskReplyIntegrationTests",
+        "C0682CorrectionTests",
         "C0824RefOnlyContinuationTests",
         "C1081BlockedCeilingTests",
         "ParkedMessageSweepServiceTests",
@@ -61806,6 +61812,7 @@
     {
       "path": "tests/Antiphon.Server.PhoneHome.Tests/TestHelpers/PhoneHomeOutageHarness.cs",
       "classes": [
+        "C0682CorrectionTests",
         "PhoneHomeImmediateSendTests",
         "PhoneHomeOutageMentionTests",
         "PhoneHomePendingInventoryTests",
