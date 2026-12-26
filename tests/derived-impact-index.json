@@ -71841,7 +71841,8 @@
       "classes": [
         "C2607ImpactReleaseTests",
         "ExpectedPlatformSkipClosureTests",
-        "QualificationRestartTests"
+        "QualificationRestartTests",
+        "ReleaseSelectionAttemptTests"
       ]
     },
     {
