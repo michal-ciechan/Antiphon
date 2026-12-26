@@ -11669,10 +11669,10 @@
       "reason": "cap",
       "owed": 340,
       "first": [
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionRuntimeActionRoutingTests",
         "SpecialistExecutionIdentityTests",
         "StandingRestartAccountingTests",
-        "AgentSessionRuntimeTests",
         "AgentTaskDecisionQuestionApiTests",
         "C2693DeafSessionTests",
         "CapacityObsoleteQueueTests",
@@ -11690,7 +11690,6 @@
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentSessionLaunchQueueUnitTests",
         "AgentSessionRuntimeBoundedReadTests",
-        "AgentSessionRuntimeTests",
         "AgentSupervisionTests",
         "AgentTaskAssignmentEndpointTests",
         "AgentTaskCallerResolutionTests",
@@ -11967,6 +11966,7 @@
         "SessionHealthServiceUnitTests",
         "SessionHealthTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionQueueAbandonTests",
         "SessionQueueReceiptPlumbingTests",
@@ -39601,6 +39601,7 @@
       "path": "server/Application/Services/AlertService.cs",
       "classes": [
         "AgentAttachHerdrTests",
+        "AgentSessionRuntimeTests",
         "AgentSupervisionTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCheckInterpreterTests",
@@ -47000,6 +47001,7 @@
       "path": "server/Domain/Entities/AgentSession.cs",
       "classes": [
         "AgentChannelServiceUnitTests",
+        "AgentSessionRuntimeTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskPoolTests",
@@ -47019,7 +47021,6 @@
         "RunnerRetireServiceUnitTests",
         "ServerOutageRecoveryUnitTests",
         "SessionDeliveryProfileUnitTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SessionReconciliationPolicyTests",
         "StandingRestartEscalationTests",
         "VerificationExecutionUnitTests",
@@ -50188,6 +50189,7 @@
       "path": "server/Infrastructure/Data/AlertStore.cs",
       "classes": [
         "AgentAttachHerdrTests",
+        "AgentSessionRuntimeTests",
         "AgentSupervisionTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCheckInterpreterTests",
@@ -54474,6 +54476,7 @@
     {
       "path": "server/Infrastructure/Supervision/AlertDigestFlushHostedService.cs",
       "classes": [
+        "AgentSessionRuntimeTests",
         "C2683StandingRecoveryTests",
         "C2693DeafSessionTests",
         "LogRetentionTests",
@@ -57331,6 +57334,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Abstractions/TranscriptNormalizer.cs",
       "classes": [
+        "AgentSessionRuntimeTests",
         "Card1277PtyHostFixtureTests",
         "ChannelPromptCorrelationUnitTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -58702,6 +58706,7 @@
     {
       "path": "src/Antiphon.SessionRunner/GrokTranscriptNormalizer.cs",
       "classes": [
+        "AgentSessionRuntimeTests",
         "Card1277PtyHostFixtureTests",
         "ChannelPromptCorrelationTests",
         "ChannelReplyDurabilityTests",
@@ -70093,6 +70098,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/SessionStateTestFixture.cs",
       "classes": [
+        "AgentSessionRuntimeTests",
         "CapacityRecoveryTranscriptTests",
         "PostgresJitPolicyTests",
         "SessionContextUsagePersistenceTests",

@@ -27,6 +27,7 @@ public sealed partial class AgentSessionRuntime
     private static readonly TimeSpan ManualTurnPollInterval = TimeSpan.FromMilliseconds(100);
 
     private readonly ConcurrentDictionary<Guid, long> _lastSequences = new();
+    private readonly ConcurrentDictionary<Guid, TranscriptNullUuidIdentityHash.Anchor> _liveTranscriptAnchors = new();
     private readonly ConcurrentDictionary<Guid, TranscriptPersistFailure> _persistFailures = new();
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource> _firstDeltas = new();
     private readonly ConcurrentDictionary<Guid, PendingTerminalInput> _pendingInputs = new();
@@ -432,7 +433,7 @@ public sealed partial class AgentSessionRuntime
     /// <summary>Commits the ordered transcript and its effects without awaiting delivery.</summary>
     public async Task ObserveTranscriptAsync(SessionRunnerTranscriptEvent entry, CancellationToken ct)
     {
-        await PersistTranscriptAsync(entry.SessionId, [entry], ct);
+        await PersistBatchAsync(entry.SessionId, [entry], live: true, ct);
     }
 
     internal async Task ExecuteActionPhaseAsync(SessionRuntimeAction action, TranscriptEntry? row, CancellationToken ct)
@@ -1370,6 +1371,7 @@ public sealed partial class AgentSessionRuntime
         public bool NeedsReload { get; init; }
         public bool HasUnverifiedRows { get; init; }
         public DateTime? AcceptedGeneration { get; init; }
+        public TranscriptNullUuidIdentityHash.Anchor? LastSource { get; init; }
         public string? RecoveryFenceRejection { get; init; }
     }
 
@@ -1389,14 +1391,24 @@ public sealed partial class AgentSessionRuntime
             (_, existing) => existing with { LastFailedAtUtc = now, Failures = existing.Failures + 1, Detail = detail });
     }
 
-    internal async Task<PersistResult> PersistTranscriptAsync(Guid sessionId, IReadOnlyList<SessionRunnerTranscriptEvent> entries, CancellationToken ct = default)
+    internal Task<PersistResult> PersistTranscriptAsync(Guid sessionId, IReadOnlyList<SessionRunnerTranscriptEvent> entries, CancellationToken ct = default) =>
+        PersistBatchAsync(sessionId, entries, live: false, ct);
+
+    private async Task<PersistResult> PersistBatchAsync(Guid sessionId, IReadOnlyList<SessionRunnerTranscriptEvent> entries,
+        bool live, CancellationToken ct)
     {
         if (entries.Count == 0) return PersistResult.Empty;
         try
         {
             using var lease = await (_states ?? throw new InvalidOperationException("Transcript ingestion requires SessionStateStore.")).BeginWriteAsync(sessionId, ct);
             PersistResult result;
-            try { result = await PersistTranscriptCoreAsync(sessionId, entries, lease, ct: ct); }
+            try
+            {
+                var previous = live && _liveTranscriptAnchors.TryGetValue(sessionId, out var anchor)
+                    ? anchor : (TranscriptNullUuidIdentityHash.Anchor?)null;
+                result = await PersistTranscriptCoreAsync(sessionId, entries, lease, previous: previous, ct: ct);
+                if (live && result.LastSource is { } last) _liveTranscriptAnchors[sessionId] = last;
+            }
             catch (OperationCanceledException)
             {
                 // Cancellation after a database commit can obscure its outcome. Reload under
@@ -1448,7 +1460,8 @@ public sealed partial class AgentSessionRuntime
     }
 
     private async Task<PersistResult> PersistTranscriptCoreAsync(Guid sessionId, IReadOnlyList<SessionRunnerTranscriptEvent> entries,
-        SessionStateStore.Lease? lease, RecoveryObservation? expectedRecovery = null, ReceiptLaunchStamp? expectedReceipt = null, CancellationToken ct = default)
+        SessionStateStore.Lease? lease, RecoveryObservation? expectedRecovery = null, ReceiptLaunchStamp? expectedReceipt = null,
+        TranscriptNullUuidIdentityHash.Anchor? previous = null, CancellationToken ct = default)
     {
         using var observation = new RuntimePhase(_logger, _timeProvider, sessionId, "transcript.persist");
         if (entries.Count == 0)
@@ -1470,25 +1483,23 @@ public sealed partial class AgentSessionRuntime
             // with last generation's rows — sequence-dedup silently dropped every new entry, which
             // killed reply routing after a relaunch (2026-07-23). Uuids come from the transcript
             // lines themselves, so they survive re-numbering, and history re-emitted on adoption
-            // dedups cleanly. Entries without a uuid keep the old sequence-dedup.
+            // dedups cleanly. Entries without a uuid use the source identities below.
             // CARD-1888: a snapshot replay is the previous snapshot plus a new tail. When the batch's
             // leading entries digest to the session's prefix memo, only the tail UUIDs are probed.
-            // Null-UUID entries keep the sequence probe (D-6). Batches under MinEntries never digest.
+            // Null-UUID entries always probe their identities, even in a verified UUID prefix.
             var memo = entries.Count >= TranscriptIngestPrefix.MinEntries ? lease?.IngestPrefix : null;
             var digests = lease is not null && entries.Count >= TranscriptIngestPrefix.MinEntries
                 ? TranscriptIngestPrefix.Compute(entries, memo?.Count ?? -1) : null;
             var prefixCount = memo is not null && digests is not null && memo.Covers(digests) ? memo.Count : 0;
             var recordCandidate = digests is not null && (memo is null || entries.Count >= memo.Count);
             var incomingUuids = entries.Skip(prefixCount).Where(e => e.Uuid is not null).Select(e => e.Uuid!).ToHashSet();
-            var incomingSeqs = entries.Where(e => e.Uuid is null).Select(e => e.Sequence).ToHashSet();
+            var nullUuidKeys = TranscriptNullUuidIdentityHash.ForBatch(entries, previous, out var lastSource);
             // A catch-up snapshot can contain the whole history. Bound each index probe without
             // changing the (UUID, kind) identity or event order; one context is used serially.
             // Chunk emits no batches for an empty set, so null-UUID-only input needs no UUID read.
             var uuidBatches = incomingUuids.Chunk(512).ToArray();
-            // CARD-2395. Only null-uuid queue kinds leave the sequence probe. The first 512 hashes
-            // ride in the prelude; further chunks follow the UUID chunk loop.
-            var identityBatches = entries.Where(IsNullUuidQueue)
-                .Select(TranscriptNullUuidIdentityHash.Compute)
+            // The first 512 null-UUID hashes ride in the prelude. Reuse them for the insert.
+            var identityBatches = nullUuidKeys.Values
                 .Distinct(StringComparer.Ordinal)
                 .Chunk(512)
                 .ToArray();
@@ -1497,7 +1508,7 @@ public sealed partial class AgentSessionRuntime
             // DB actually knows about, which skips test/transient ids), the first UUID chunk, the
             // null-UUID sequences and the stored max. Each further UUID chunk is its own command.
             var prelude = await work.ReadIngestPreludeAsync(
-                sessionId, uuidBatches.FirstOrDefault() ?? [], incomingSeqs,
+                sessionId, uuidBatches.FirstOrDefault() ?? [], nullUuidKeys.Keys,
                 recordCandidate, prefixCount > 0 ? memo!.PrefixStoredMaxSequence : null,
                 identityBatches.FirstOrDefault() ?? [], ct);
             if (prelude.StartedAt is not DateTime startedAt)
@@ -1540,35 +1551,24 @@ public sealed partial class AgentSessionRuntime
 
             var now = SessionGeneration.Normalize(_timeProvider.GetUtcNow().UtcDateTime);
             var pending = new List<(TranscriptEntry Row, SessionRunnerTranscriptEvent Source)>();
-            var queueIdentities = new Dictionary<TranscriptEntry, TranscriptNullUuidIdentity>();
+            var nullUuidIdentities = new Dictionary<TranscriptEntry, TranscriptNullUuidIdentity>();
             for (var sourceIndex = 0; sourceIndex < entries.Count; sourceIndex++)
             {
                 var e = entries[sourceIndex];
-                TranscriptNullUuidIdentity? queueIdentity = null;
+                TranscriptNullUuidIdentity? nullUuidIdentity = null;
                 if (e.Uuid is not null)
                 {
                     if (!seenUuids.Add((e.Uuid, e.Kind)))
                         continue; // already persisted, or a duplicate within this batch
                 }
-                else if (IsNullUuidQueue(e))
+                else
                 {
-                    // Identity first, then today's sequence drop. A sequence hit does not record an
-                    // identity: a queue row already stored at its runner sequence stays one row.
-                    var identity = TranscriptNullUuidIdentityHash.Compute(e);
-                    if (seenNullUuid.Contains(identity))
-                        continue;
-                    if (!seenSeqs.Add(e.Sequence))
+                    // Keep the sequence guard for historical rows stored before their keys existed.
+                    var identity = nullUuidKeys[e.Sequence];
+                    if (seenNullUuid.Contains(identity) || !seenSeqs.Add(e.Sequence))
                         continue;
                     seenNullUuid.Add(identity);
-                    queueIdentity = new TranscriptNullUuidIdentity
-                    {
-                        AgentSessionId = sessionId,
-                        Identity = identity,
-                    };
-                }
-                else if (!seenSeqs.Add(e.Sequence))
-                {
-                    continue;
+                    nullUuidIdentity = new TranscriptNullUuidIdentity { AgentSessionId = sessionId, Identity = identity };
                 }
 
                 var storedSeq = e.Sequence > maxSeq ? e.Sequence : maxSeq + 1;
@@ -1604,10 +1604,10 @@ public sealed partial class AgentSessionRuntime
                     CreatedAt = now,
                 };
                 work.AddTranscript(row);
-                if (queueIdentity is not null)
+                if (nullUuidIdentity is not null)
                 {
-                    queueIdentities.Add(row, queueIdentity);
-                    work.AddNullUuidIdentity(queueIdentity);
+                    nullUuidIdentities.Add(row, nullUuidIdentity);
+                    work.AddNullUuidIdentity(nullUuidIdentity);
                 }
                 pending.Add((row, originalEntries[sourceIndex]));
             }
@@ -1642,7 +1642,7 @@ public sealed partial class AgentSessionRuntime
             if (pending.Count == 0)
             {
                 RecordIngestPrefix(lease, recordCandidate, entries.Count, digests, prelude, pending, ct);
-                return PersistResult.Empty with { AcceptedGeneration = startedAt };
+                return PersistResult.Empty with { AcceptedGeneration = startedAt, LastSource = lastSource };
             }
 
             // Closure rows only. Ordinary batches do not take the session row lock.
@@ -1659,16 +1659,16 @@ public sealed partial class AgentSessionRuntime
             {
                 work.Discard();
                 var fallback = await PersistRowsIndividuallyAsync(
-                    work, sessionId, pending, queueIdentities, startedAt, ct);
+                    work, sessionId, pending, nullUuidIdentities, startedAt, ct);
                 if (recoveryTransaction is not null) await recoveryTransaction.CommitAsync(ct);
-                return fallback with { AcceptedGeneration = startedAt };
+                return fallback with { AcceptedGeneration = startedAt, LastSource = lastSource };
             }
 
             if (recoveryTransaction is not null) await recoveryTransaction.CommitAsync(ct);
             _persistFailures.TryRemove(sessionId, out _);
             RecordIngestPrefix(lease, recordCandidate, entries.Count, digests, prelude, pending, ct);
             return ResultFrom(pending.Select(p => p.Source), pending.Max(p => p.Row.Sequence))
-                with { CommittedRows = pending.Select(p => p.Row).ToArray(), AcceptedGeneration = startedAt };
+                with { CommittedRows = pending.Select(p => p.Row).ToArray(), AcceptedGeneration = startedAt, LastSource = lastSource };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1716,14 +1716,11 @@ public sealed partial class AgentSessionRuntime
         }
     }
 
-    private static bool IsNullUuidQueue(SessionRunnerTranscriptEvent e) =>
-        e.Uuid is null && e.Kind is TranscriptKinds.QueueEnqueue or TranscriptKinds.QueueDequeue or TranscriptKinds.QueueRemove;
-
     private async Task<PersistResult> PersistRowsIndividuallyAsync(
         IAgentSessionRuntimeStore work,
         Guid sessionId,
         List<(TranscriptEntry Row, SessionRunnerTranscriptEvent Source)> rows,
-        Dictionary<TranscriptEntry, TranscriptNullUuidIdentity> queueIdentities,
+        Dictionary<TranscriptEntry, TranscriptNullUuidIdentity> nullUuidIdentities,
         DateTime generation, CancellationToken ct)
     {
         var landed = new List<SessionRunnerTranscriptEvent>();
@@ -1734,7 +1731,7 @@ public sealed partial class AgentSessionRuntime
         foreach (var (row, source) in rows)
         {
             work.AddTranscript(row);
-            if (queueIdentities.TryGetValue(row, out var identity))
+            if (nullUuidIdentities.TryGetValue(row, out var identity))
                 work.AddNullUuidIdentity(identity);
             await AdmitActionsAsync(work, sessionId, [(row, source)], generation, ct);
             try
@@ -1772,7 +1769,7 @@ public sealed partial class AgentSessionRuntime
                 var detail = PersistFailureDetail(rowFailure);
                 ApplyPersistStub(row, detail);
                 work.AddTranscript(row);
-                if (queueIdentities.TryGetValue(row, out var stubIdentity))
+                if (nullUuidIdentities.TryGetValue(row, out var stubIdentity))
                     work.AddNullUuidIdentity(stubIdentity);
                 await AdmitActionsAsync(work, sessionId, [(row, source)], generation, ct);
                 try
@@ -2554,6 +2551,7 @@ public sealed partial class AgentSessionRuntime
         _pendingInputs.TryRemove(sessionId, out _);
         _manualTurns.TryRemove(sessionId, out _);
         _lastSequences.TryRemove(sessionId, out _);
+        _liveTranscriptAnchors.TryRemove(sessionId, out _);
         _persistFailures.TryRemove(sessionId, out _);
         _failedReceiptReads.TryRemove(sessionId, out _);
         _receiptReadRefusals.TryRemove(sessionId, out _);
