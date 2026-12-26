@@ -1236,13 +1236,11 @@ public sealed class C0824WorkspaceSlotCustodyTests
         pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
     }
 
-    // CARD-2744. A quarantine whose directory is already gone closes on Pushed only when what the store still
-    // holds is on origin: the recorded head and the registration's HEAD, refs and reflogs. Any doubt refuses.
     [Test]
     [Arguments("published")]
     [Arguments("unpublished reflog")]
     [Arguments("no registration")]
-    public async Task C2744_PushedClosesAGoneDirectoryOnlyOnPublishedHistory(string shape, CancellationToken ct)
+    public async Task C2744_PushedRefusesMissingDirectory(string shape, CancellationToken ct)
     {
         using var scratch = Create();
         using var pool = scratch.Pool();
@@ -1260,16 +1258,10 @@ public sealed class C0824WorkspaceSlotCustodyTests
 
         var result = await pool.ReleaseQuarantineAsync(new(entry.DirId, "Pushed", "operator checked"), ct);
         var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
-        if (shape == "published")
-        {
-            result.Outcome.ShouldBe("removed", result.Detail);
-            row.IsOpen.ShouldBeFalse();
-            row.Disposition.ShouldBe("Pushed");
-            Directory.Exists(registration).ShouldBeFalse();
-            return;
-        }
         result.Outcome.ShouldBe("refused");
-        result.Detail.ShouldNotBeNull().ShouldContain(unpublished ?? "registration");
+        result.Detail.ShouldBe("identity");
+        if (shape != "no registration")
+            File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
         row.IsOpen.ShouldBeTrue();
         if (unpublished is not null)
             File.ReadAllText(log).ShouldContain(unpublished);

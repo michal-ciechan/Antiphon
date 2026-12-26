@@ -130,7 +130,7 @@ public sealed class C1960QuarantineReleaseRouteTests
             body.ShouldBe(cases[i].Answer);
         }
 
-        peer.RequestCount(PhoneHomeOperation.WorkspaceSlotQuarantineRelease).ShouldBe(2);
+        peer.RequestCount(PhoneHomeOperation.WorkspaceSlotQuarantineRelease).ShouldBe(3);
         var logged = host.Logs.Entries.Where(entry => entry.Category == "WorkspaceSlotQuarantineRelease").ToList();
         logged.Count.ShouldBe(2);
         logged.ShouldAllBe(entry => entry.Level == LogLevel.Warning);
@@ -224,6 +224,18 @@ public sealed class C1960QuarantineReleaseRouteTests
 
         world.Pool.Ledger().QuarantinedDirectories.Single(item => item.DirId == entry.DirId).IsOpen.ShouldBeTrue("a refusal closes nothing");
         Directory.Exists(entry.Path).ShouldBeTrue();
+        // A renamed directory still holds the work. Neither the registration nor the row may be released.
+        var moved = entry.Path + "-moved";
+        Directory.Move(entry.Path, moved);
+        using (var missing = await world.Rig.Host.PostOperatorAsync(route,
+                   new { disposition = "Pushed", reason = "published", requester = "orchestrator" }, token).WaitAsync(Bound))
+        {
+            missing.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var answer = (await missing.Content.ReadFromJsonAsync<PhoneHomeWorkspaceSlotQuarantineReleaseResponse>(PhoneHomeFraming.Json))!;
+            (answer.Outcome, answer.Detail).ShouldBe(("refused", "identity"));
+            world.Pool.Ledger().QuarantinedDirectories.Single(item => item.DirId == entry.DirId).IsOpen.ShouldBeTrue();
+        }
+        Directory.Move(moved, entry.Path);
         using (var accepted = await world.Rig.Host.PostOperatorAsync(route,
                    new { disposition = "AcceptLoss", reason = "diff retained", requester = "orchestrator" }, token).WaitAsync(Bound))
         {

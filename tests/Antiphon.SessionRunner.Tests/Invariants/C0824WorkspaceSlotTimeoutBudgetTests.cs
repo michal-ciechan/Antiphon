@@ -114,11 +114,11 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_AcceptLossRefusesUnsavedAutostash), "unreadable", 0.201, 0.230)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_AcceptLossRefusesUnsavedAutostash), "show fails", 0.518, 0.794)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_AcceptLossRefusesUnsavedAutostash), "log fails", 0.792, 1.376)]
-    // CARD-2744 at 5a22d9fc9ea2d475a716821d62f5648e749d0c0b, one provisional Linux class-run sample per case on
+    // CARD-2744 at 5a22d9fc9ea2d475a716821d62f5648e749d0c0b, prior path, one provisional Linux class sample per case on
     // loaded server2, rounded up to milliseconds. Keep the 60s Git floor.
-    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2744_PushedClosesAGoneDirectoryOnlyOnPublishedHistory), "published", 0.407, 0.407)]
-    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2744_PushedClosesAGoneDirectoryOnlyOnPublishedHistory), "unpublished reflog", 0.522, 0.522)]
-    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2744_PushedClosesAGoneDirectoryOnlyOnPublishedHistory), "no registration", 0.289, 0.289)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2744_PushedRefusesMissingDirectory), "published", 0.407, 0.407)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2744_PushedRefusesMissingDirectory), "unpublished reflog", 0.522, 0.522)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2744_PushedRefusesMissingDirectory), "no registration", 0.289, 0.289)]
     public void C0824_BudgetCoversMeasuredCase(string methodName, string caseName,
         double medianSeconds, double p95Seconds)
     {
