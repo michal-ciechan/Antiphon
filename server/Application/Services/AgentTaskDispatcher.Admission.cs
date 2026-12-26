@@ -241,7 +241,7 @@ public sealed partial class AgentTaskDispatcher
         catch (Exception ex) when (ex is ServiceUnavailableException or ConflictException) { return false; }
 
         var capacity = _hostLimits.GetValueOrDefault(runnerId)?.Effective ?? _runners.DeclaredCapacity(runnerId);
-        return capacity is int seats && await CountRunnerOccupancyAsync(runnerId, taskId, ct) < seats;
+        return capacity is int seats && (await ReadRunnerOccupancyAsync(runnerId, taskId, ct)).Occupied < seats;
     }
 
     internal async Task<bool> RaiseAdmissionAlertAsync(
