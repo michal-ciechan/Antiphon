@@ -53819,8 +53819,10 @@
       "path": "server/Infrastructure/Git/WorktreePathLimit.cs",
       "classes": [
         "C0824DesktopLegacyReleasePolicyTests",
+        "LandingRemovalPolicyControlTests",
         "SettledWorktreeRemovalTests",
-        "WorktreeNoFollowDeleteTests"
+        "WorktreeNoFollowDeleteTests",
+        "WorktreeTreeListingTests"
       ]
     },
     {

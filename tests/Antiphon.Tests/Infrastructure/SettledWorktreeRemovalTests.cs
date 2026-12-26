@@ -760,6 +760,46 @@ public sealed class SettledWorktreeRemovalTests
         await AssertNothingMovedAsync(h, result, before);
     }
 
+    /// <summary>
+    /// Names a plain Win32 path cannot open, made for real (through the extended-length form on Windows, as Git Bash's
+    /// <c>2&gt;nul</c> does). Each refuses before the move and is named; the tree goes once they are gone.
+    /// </summary>
+    [Test]
+    public async Task A_name_Win32_cannot_open_refuses_before_the_move()
+    {
+        await using var h = await SettledRemovalHarness.CreateAsync(
+            configure: s => s.AddSingleton(new WorktreePathLimit(WorktreePathLimit.WindowsMaxPath)));
+        var source = h.Host.Fixture.Source;
+        // Ignored build output: git status sees nothing.
+        var folder = Path.Combine(source, "obj");
+        Directory.CreateDirectory(folder);
+        var before = Snapshot(source);
+        foreach (var name in new[] { "nul", "con", "aux", "com1", "nul.txt", "foo.", "foo " })
+        {
+            var shown = folder + Path.DirectorySeparatorChar + name;
+            var real = (OperatingSystem.IsWindows() ? @"\\?\" : "") + shown;
+            await File.WriteAllTextAsync(real, "disposable\n");
+            Directory.EnumerateFiles(folder).Select(Path.GetFileName).ShouldContain(name, "the file has that very name");
+            WorktreeRemoval result;
+            try
+            {
+                result = await h.RemoveAsync();
+                File.Exists(real).ShouldBeTrue("the file was not touched");
+            }
+            finally
+            {
+                File.Delete(real);
+            }
+            Console.WriteLine($"name='{name}'; full-path='{Path.GetFullPath(shown)}'; residue={result.Residue}; detail={result.Detail}");
+            result.Residue.ShouldBe("worktree_path_unsupported_name", name);
+            result.Detail.ShouldBe("path: " + shown);
+            await AssertNothingMovedAsync(h, result, before);
+        }
+
+        var gone = await h.RemoveAsync();
+        gone.IsClean.ShouldBeTrue($"{gone.Residue}; {gone.Detail}");
+    }
+
     private static string PathOfLength(string root, int length)
     {
         var path = Path.Combine(root, "obj");
