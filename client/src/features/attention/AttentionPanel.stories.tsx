@@ -1,9 +1,12 @@
+import { Box, MantineProvider } from '@mantine/core'
 import type { Meta, StoryObj } from '@storybook/react'
+import type { ReactNode } from 'react'
 import { screen, userEvent, within } from 'storybook/test'
 import { NEVER, status } from '../../stories/support/stubApi'
+import { theme } from '../../theme'
 import { inApp, storyApi } from '../agents/agentsSeed'
 import { AttentionPanel } from './AttentionPanel'
-import { BLOCKED_ROW, LEAKED_ROW, attentionOf, attentionRoutes } from './attentionSeed'
+import { BLOCKED_ROW, LEAKED_ROW, MASTER_CI_ROW, attentionOf, attentionRoutes } from './attentionSeed'
 
 /** The attention list itself (see Pages/Attention for the page): everything that is stuck, worst first. */
 const meta: Meta<typeof AttentionPanel> = {
@@ -48,3 +51,45 @@ export const LoadError: Story = {
 
 /** Phone. */
 export const OnPhone: Story = { globals: { viewport: { value: 'iphone12' } } }
+
+/**
+ * CARD-2736. One question, the red-tests line, and one leaked session. Suggestions / Attention
+ * shows this list before and after, on a phone and a desktop, in the dark theme and the light one.
+ */
+const redTests = () => storyApi(attentionRoutes(attentionOf([BLOCKED_ROW, MASTER_CI_ROW, LEAKED_ROW])))
+
+function Light({ children }: { children: ReactNode }) {
+  return (
+    <MantineProvider theme={theme} forceColorScheme="light">
+      <Box bg="var(--mantine-color-body)" mih="100vh">{children}</Box>
+    </MantineProvider>
+  )
+}
+
+const phoneList = () => (
+  <Box maw={390} mx="auto">
+    <AttentionPanel />
+  </Box>
+)
+
+export const RedTestsOnPhone: Story = {
+  beforeEach: redTests,
+  render: () => phoneList(),
+  globals: { viewport: { value: 'iphone12' } },
+}
+
+export const RedTestsDesktop: Story = {
+  beforeEach: redTests,
+  render: () => <AttentionPanel />,
+}
+
+export const RedTestsOnPhoneLight: Story = {
+  beforeEach: redTests,
+  render: () => <Light>{phoneList()}</Light>,
+  globals: { viewport: { value: 'iphone12' } },
+}
+
+export const RedTestsDesktopLight: Story = {
+  beforeEach: redTests,
+  render: () => <Light><AttentionPanel /></Light>,
+}
