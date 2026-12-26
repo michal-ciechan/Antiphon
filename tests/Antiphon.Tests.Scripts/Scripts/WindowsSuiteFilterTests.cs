@@ -11,7 +11,9 @@ namespace Antiphon.Tests.Scripts;
 
 /// <summary>
 /// The Windows session-runner CI job prints one treenode filter from the rc profile.
-/// The filter's rows are the nightly reader's rows, and the grammar is the one MTP 2.2.2 matches.
+/// The rows match the nightly reader. Each exclusion segment is (*&amp;(!Name)): MTP 2.2.2
+/// excludes those names, and the star is what TUnit 1.44 discovers. A segment with no star
+/// is one literal name and lists nothing.
 /// </summary>
 [Category("Unit")]
 public sealed class WindowsSuiteFilterTests
@@ -117,7 +119,8 @@ public sealed class WindowsSuiteFilterTests
             "A|",
             "Partial|m,B",
         });
-        WindowsSuiteFilter.TreeNode(Json, "session-runner", "windows").ShouldBe("/*/*/(!(A|WinWhole|b))/(!(B*|Shared*|m*))");
+        WindowsSuiteFilter.TreeNode(Json, "session-runner", "windows").ShouldBe(
+            "/*/*/(*&(!A)&(!WinWhole)&(!b))/(*&(!B*)&(!Shared*)&(!m*))");
 
         const string Blank = """
             {"profiles":{"rc":{"requiredSuites":["x"],"exclusions":[
@@ -151,7 +154,8 @@ public sealed class WindowsSuiteFilterTests
     {
         var yaml = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, ".github", "workflows", "ci.yml"));
         yaml.ShouldContain("scripts/windows-suite-filter");
-        yaml.ShouldContain("--treenode-filter");
+        yaml.ShouldContain("--treenode-filter \"$filterText\"");
+        yaml.ShouldNotContain("--treenode-filter $filter[0]");
         yaml.ShouldContain("session-runner windows rc");
         yaml.ShouldNotContain("UnixPtyArgvAdmissionTests");
         yaml.ShouldNotContain("AgentPinPublicationTests");
