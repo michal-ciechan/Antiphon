@@ -28127,9 +28127,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 61,
+      "classes": 62,
       "reason": "cap",
-      "owed": 36,
+      "owed": 37,
       "first": [
         "AppHostWorktreeGuardTests",
         "C1818GcOwnerRobustnessTests",
