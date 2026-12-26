@@ -148,12 +148,11 @@ internal sealed class RcImpactCredit
         }
         catch (NightlyRefusal refused)
         {
-            throw new NightlyRefusal(RefusalLines.WithUnknown(refused.Message));
+            throw new NightlyRefusal(RefusalLines.WithUnknown([refused.Message]));
         }
         var sha = S(_facts, "sha");
         _line = Line(S(_facts, "ref"));
-        // These reads do not depend on each other. A failure here stops before the file walk, so every one of them is
-        // named, then the reasons the run already recorded, then that anything later is unknown.
+        // A failure here stops before the file walk. Report independent failures first, then recorded reasons.
         var early = CollectEarly(candidate, run, _repository, journal, _facts);
         if (early != null) throw new NightlyRefusal(early);
         var start = ReleaseGateCredit.Utc(S(_facts, "startedAt"));
@@ -177,15 +176,14 @@ internal sealed class RcImpactCredit
 
     /// <summary>
     /// Independent checks that used to stop at the first refusal. Null when all of them pass, so admission continues
-    /// unchanged. Otherwise today's reasons, in the same order, then any reason the run already recorded, then that
-    /// anything past this point was not read.
+    /// unchanged. Otherwise show a bounded list in check order and mark later reasons unknown.
     /// </summary>
     internal static string CollectEarly(string candidate, string run, string repository, JsonObject journal, JsonObject facts)
     {
         var found = new List<string>();
         void Note(bool ok, string reason)
         {
-            if (!ok && !found.Contains(reason)) found.Add(reason);
+            if (!ok) found.Add(reason);
         }
         var sha = S(facts, "sha");
         var line = Line(S(facts, "ref"));
@@ -203,11 +201,7 @@ internal sealed class RcImpactCredit
             Note(Is(facts, key, true), "impact-flag:" + key);
         foreach (var key in new[] { "testExit", "reportExit", "exitCode" })
             Note(Number(facts, key) == 0, "impact-exit:" + key);
-        if (found.Count == 0) return null;
-        foreach (var reason in RefusalLines.From(facts))
-            if (!found.Contains(reason)) found.Add(reason);
-        if (!found.Contains(RefusalLines.UnknownLater)) found.Add(RefusalLines.UnknownLater);
-        return string.Join("; ", found);
+        return found.Count == 0 ? null : RefusalLines.WithUnknown(found, facts);
     }
 
     private readonly record struct Key(string Suite, string Chunk);

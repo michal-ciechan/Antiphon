@@ -294,8 +294,8 @@ namespace Antiphon.Nightly
                         + Show(fix, "state") + " branch=" + Show(fix, "branch") + " publication=" + Show(fix, "landingPublication")
                         + " ref=" + Show(fix, "landingRef")))));
             }
-            foreach (var reason in RefusalLines.From(Field(rc, "lastRun")))
-                output.WriteLine(RefusalLines.Prefix + reason);
+            foreach (var line in RefusalLines.Lines(Field(rc, "lastRun")))
+                output.WriteLine(line);
 
             var counts = snapshot["counts"];
             output.WriteLine("PROJECT TASKS inFlight=" + Show(counts, "inFlight") + " queued=" + Show(counts, "queued")

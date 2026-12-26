@@ -431,7 +431,7 @@ namespace Antiphon.Nightly
                 "| Step | Result | Detail |",
                 "| --- | --- | --- |",
             };
-            lines.InsertRange(1, RefusalLines.From(summary).Select(reason => RefusalLines.Prefix + reason));
+            lines.InsertRange(1, RefusalLines.Lines(summary));
             foreach (var build in J.Items(J.Field(summary, "builds")))
             {
                 var result = J.Str(J.Field(build, "result"));
