@@ -157,7 +157,7 @@ namespace Antiphon.Nightly
         }
 
         // The warm path, without the lock: the folder the pointer names, when its manifest still matches the inputs (the
-        // recorded size and time, else the bytes). Anything unreadable falls through to the locked publish.
+        // recorded size and time, else the bytes) and its content was checked since the last reset (CliCache.Verified). Anything unreadable falls through to the locked publish.
         internal static bool ValidatePack(string checkout, IReadOnlyList<string> arguments)
         {
             var dll = Published(checkout);
@@ -179,7 +179,8 @@ namespace Antiphon.Nightly
                 var folder = cache.FolderOf(name);
                 var dll = Path.Combine(folder, DllName);
                 var stamp = CliCache.Stamp(folder);
-                return stamp != null && File.Exists(dll) && CliIdentity.Matches(Inputs(checkout), stamp, Product.Recipe) ? dll : null;
+                return stamp != null && File.Exists(dll) && CliIdentity.Matches(Inputs(checkout), stamp, Product.Recipe)
+                    && cache.Verified(name) ? dll : null;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is CliInputException) { return null; }
         }

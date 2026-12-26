@@ -180,12 +180,20 @@ public sealed record DirectWorkspaceSlotPublish(
 
 /// <summary>
 /// CARD-0824 S1 §3.4. The pure reset decision table shared by every host. A warm reset keeps exactly
-/// the native build output; a cold reset keeps nothing. Paths are slash-separated, relative to the slot.
+/// the native build output and, except on Windows, the CLI's build cache; a cold reset keeps nothing. Paths are slash-separated, relative to the slot.
 /// </summary>
 public static class WorkspaceSlotResetPolicy
 {
     /// <summary>The <c>git clean -e</c> exclusions of a warm reset (H-3, D-14).</summary>
-    public static readonly IReadOnlyList<string> KeepList = ["**/obj/", "**/bin/", "**/node_modules/", "/client/dist/"];
+    public static IReadOnlyList<string> KeepList { get; } = KeepListFor(OperatingSystem.IsWindows());
+
+    /// <summary>
+    /// The keep-list by host. Where the host runs <c>scripts/antiphon</c> the CLI's build cache stays too: that launcher
+    /// checks a kept build's content before it runs it. The Windows launchers do not, so there each reset removes it.
+    /// </summary>
+    public static IReadOnlyList<string> KeepListFor(bool windows) => windows
+        ? ["**/obj/", "**/bin/", "**/node_modules/", "/client/dist/"]
+        : ["**/obj/", "**/bin/", "**/node_modules/", "/client/dist/", "/bin-launcher/"];
 
     /// <summary>Sequencer state a free slot must never carry, relative to the worktree git dir.</summary>
     public static readonly IReadOnlyList<string> SequencerMarkers =
@@ -212,6 +220,8 @@ public static class WorkspaceSlotResetPolicy
     {
         var path = relativePath.Replace('\\', '/').TrimStart('/');
         if (path.StartsWith("client/dist/", StringComparison.Ordinal) || path == "client/dist")
+            return true;
+        if (!OperatingSystem.IsWindows() && (path == "bin-launcher" || path.StartsWith("bin-launcher/", StringComparison.Ordinal)))
             return true;
         foreach (var segment in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {

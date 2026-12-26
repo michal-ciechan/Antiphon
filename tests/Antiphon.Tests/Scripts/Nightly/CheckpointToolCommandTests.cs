@@ -182,6 +182,28 @@ public sealed class CheckpointToolCommandTests
         CliCache.InUse(Path.GetDirectoryName(changed.Launches[1].Arguments[1])!).ShouldBeFalse("the lease ends with the tool");
     }
 
+    // A workspace slot's warm reset keeps the tool's cache and removes .antiphon/: the first call after it checks the bytes.
+    [Test]
+    public void A_kept_tool_that_changed_is_built_again_after_a_reset()
+    {
+        using var fixture = NightlyFixture.Create("checkpoint-tool-kept");
+        WriteTool(fixture.Root);
+        var builds = new Builds();
+        var dll = Run(fixture.Root, builds, ["row"]).Launches[1].Arguments[1];
+        var published = File.ReadAllText(dll);
+        Directory.Delete(Path.Combine(fixture.Root, ".antiphon"), true);
+        Run(fixture.Root, builds, ["row"]).Launches.Count.ShouldBe(1, "kept as published: reused");
+
+        File.WriteAllText(dll, "altered");
+        Directory.Delete(Path.Combine(fixture.Root, ".antiphon"), true);
+        var run = Run(fixture.Root, builds, ["row"]);
+
+        run.Launches.Select(launch => launch.Arguments[0]).ShouldBe(["build", "exec"]);
+        builds.Count.ShouldBe(2);
+        File.ReadAllText(dll).ShouldNotBe("altered");
+        published.ShouldNotBe("altered");
+    }
+
     // The builds before unit 59 (a source-hash folder without a manifest) are not reused, and stay for a week.
     [Test]
     public void An_older_source_hash_build_is_neither_reused_nor_removed_at_once()

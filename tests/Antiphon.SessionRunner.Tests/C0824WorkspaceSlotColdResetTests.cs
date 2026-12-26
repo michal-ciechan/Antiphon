@@ -75,10 +75,13 @@ public sealed class C0824WorkspaceSlotColdResetTests
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         PlantNative(a.Path);
+        Plant(a.Path, "bin-launcher/antiphon-scripts/current", "the CLI cache a warm reset keeps");
         await Release(pool, a, TaskA);
+        File.Exists(Path.Combine(a.Path, "bin-launcher/antiphon-scripts/current")).ShouldBeTrue("kept by the warm release");
         var b = await pool.LeaseAsync(scratch.RequestB(cold: true), ct);
         b.Path.ShouldBe(a.Path);
         NativeAbsent(b.Path);
+        Path.Exists(Path.Combine(b.Path, "bin-launcher")).ShouldBeFalse("bin-launcher absent");
         pool.Ledger().Slot("ws-01")!.LastResetKind.ShouldBe("cold");
     }
 
