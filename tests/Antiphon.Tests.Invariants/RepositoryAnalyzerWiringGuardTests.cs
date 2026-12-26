@@ -30,7 +30,6 @@ public sealed class RepositoryAnalyzerWiringGuardTests
     internal static readonly string[] AnalyzedProjects =
     [
         "server/Antiphon.Server.csproj",
-        "scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj",
         "src/Antiphon.Server.Codex/Antiphon.Server.Codex.csproj",
         "src/Antiphon.Server.Core/Antiphon.Server.Core.csproj",
         "src/Antiphon.Server.GitOperations/Antiphon.Server.GitOperations.csproj",

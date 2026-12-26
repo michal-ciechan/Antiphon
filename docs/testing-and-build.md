@@ -713,9 +713,11 @@ the analyzers and `TestLaneCategoryGuardTests` that each lane project does under
 names (and the latter its two method names), because the merge qualification preflight selects them.
 A project runs the rules through a `ProjectReference` to the analyzer project with `OutputItemType="Analyzer"
 ReferenceOutputAssembly="false"`. The server, every project that links `server/` sources, every project under tests/
-and the two other projects that call the PostgreSQL provider (Antiphon.Nightly and Antiphon.Review.Artifacts.Postgres)
-do. `PostgresConnectionPolicyGuardTests` checks that any project outside tests/ whose source names a provider API is one
-of them. Antiphon.Tests also references the assembly, for the analyzer unit tests.
+and Antiphon.Review.Artifacts.Postgres, which calls the PostgreSQL provider, do. A project that cannot take the
+reference is covered by its guard, which runs the same analyzer over that project's sources:
+`PostgresConnectionPolicyGuardTests` does so for Antiphon.Nightly, which is in the CLI launcher's input closure (the
+launcher must not rebuild for an analyzer or the layering files it embeds from tests/). Antiphon.Tests and
+Antiphon.Tests.Invariants also reference the assembly as a library, for the analyzer unit tests and those guards.
 Cost, measured 2026-12-26 on the laptop (one file touched, one project rebuilt, three runs, `-p:ReportAnalyzer=true`;
 "without" drops the analyzer items before CoreCompile). The analyzers run beside the compiler's other analyzers, so their
 CPU barely shows in the wall time:
