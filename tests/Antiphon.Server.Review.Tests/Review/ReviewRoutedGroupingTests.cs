@@ -132,7 +132,7 @@ public class ReviewRoutedGroupingTests
         var agents = new ReviewAgentSettings { Transport = ReviewAgentTransports.Cli };
         var prices = new Dictionary<string, ReviewProviderPriceSettings>(StringComparer.OrdinalIgnoreCase)
         {
-            ["claude-cli"] = new() { Prices = { ["haiku"] = new() { Input = 1m, Output = 5m }, ["sonnet"] = new() { Input = 3m, Output = 15m } } },
+            ["claude-cli"] = new() { Prices = { [ReviewAgentCliSettings.PinnedModels.Cheap] = new() { Input = 1m, Output = 5m }, [ReviewAgentCliSettings.PinnedModels.Standard] = new() { Input = 3m, Output = 15m } } },
         };
         var request = new ReviewGroupPlanRequest(PrefixTokens: 1_000, OutputTokens: 100);
         var tokens = ReviewGrouping.Tokens(checks[0]);
@@ -146,16 +146,16 @@ public class ReviewRoutedGroupingTests
         split.Effective.ShouldBeTrue();
         split.Groups.Select(g => (g.Key, g.Model, g.EstimatedCostUsd)).ShouldBe(
         [
-            ("csharp", "sonnet", ((1_000 + 2 * tokens) * 3m + 100 * 15m) / 1_000_000m),
-            ("tests@cheap", "haiku", ((1_000 + tokens) * 1m + 100 * 5m) / 1_000_000m),
+            ("csharp", ReviewAgentCliSettings.PinnedModels.Standard, ((1_000 + 2 * tokens) * 3m + 100 * 15m) / 1_000_000m),
+            ("tests@cheap", ReviewAgentCliSettings.PinnedModels.Cheap, ((1_000 + tokens) * 1m + 100 * 5m) / 1_000_000m),
         ]);
         split.Groups[1].ShouldSatisfyAllConditions(
-            g => g.PriceSource.ShouldBe("price table claude-cli:haiku"), g => g.RoutedFrom.ShouldBe(["tests"]), g => g.Route.ShouldBe("tier cheap from category"));
+            g => g.PriceSource.ShouldBe("price table claude-cli:" + ReviewAgentCliSettings.PinnedModels.Cheap), g => g.RoutedFrom.ShouldBe(["tests"]), g => g.Route.ShouldBe("tier cheap from category"));
         split.EstimatedCostUsd.ShouldBe(split.Groups.Sum(g => g.EstimatedCostUsd!.Value));
 
         var absorb = plan.Plans.Single(p => p.Grouping == "absorb");
         absorb.Reviewers.ShouldBe(1, "absorb keeps the routed check in the existing reviewer");
-        absorb.Groups[0].ShouldSatisfyAllConditions(g => g.Key.ShouldBe("csharp+tests"), g => g.Model.ShouldBe("sonnet"));
+        absorb.Groups[0].ShouldSatisfyAllConditions(g => g.Key.ShouldBe("csharp+tests"), g => g.Model.ShouldBe(ReviewAgentCliSettings.PinnedModels.Standard));
         absorb.EstimatedCostUsd.ShouldBe(((1_000 + 3 * tokens) * 3m + 100 * 15m) / 1_000_000m);
 
         var delegation = ReviewGroupPlanner.Plan(checks, request, new ReviewPolicySettings { RoutedGrouping = "merge" }, reviewers, new ReviewAgentSettings(),

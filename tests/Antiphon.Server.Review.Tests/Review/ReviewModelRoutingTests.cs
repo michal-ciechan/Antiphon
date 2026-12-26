@@ -203,8 +203,8 @@ public class ReviewModelRoutingTests
         settings.LevelFor("cheap").ShouldBe(AgentModelLevel.Low);
         settings.LevelFor("standard").ShouldBe(AgentModelLevel.Medium);
         settings.LevelFor("deep").ShouldBe(AgentModelLevel.High);
-        settings.Cli.ModelFor(ReviewCliProfiles.ClaudeCode, "cheap").ShouldBe("haiku");
-        settings.CliModelFor(ReviewCliProfiles.ClaudeCode, "cheap").ShouldBe(new ReviewTierResolution<string>("haiku", "cheap", "cheap"));
+        settings.Cli.ModelFor(ReviewCliProfiles.ClaudeCode, "cheap").ShouldBe(ReviewAgentCliSettings.PinnedModels.Cheap);
+        settings.CliModelFor(ReviewCliProfiles.ClaudeCode, "cheap").ShouldBe(new ReviewTierResolution<string>(ReviewAgentCliSettings.PinnedModels.Cheap, "cheap", "cheap"));
 
         settings.Cli.Profiles["codex"] = new ReviewCliProfileSettings { Models = { ["standard"] = "gpt-5.6", ["deep"] = "gpt-5.6-pro" } };
         var codex = settings.CliModelFor(ReviewCliProfiles.Codex, "cheap");
@@ -221,7 +221,7 @@ public class ReviewModelRoutingTests
         (level.Value, level.Tier, level.FallbackNote).ShouldBe((AgentModelLevel.Medium, "standard", "mini -> standard"));
         settings.ResolveLevel("frontier").ShouldBe(new ReviewTierResolution<AgentModelLevel>(AgentModelLevel.Medium, null, "frontier"),
             "no row at or above the tier: the default level");
-        settings.CliModelFor(ReviewCliProfiles.ClaudeCode, "frontier").Value.ShouldBe("sonnet", "the default model");
+        settings.CliModelFor(ReviewCliProfiles.ClaudeCode, "frontier").Value.ShouldBe(ReviewAgentCliSettings.PinnedModels.Standard, "the default model");
         settings.TierLadder("unlisted").ShouldBe(["unlisted"]);
         settings.TierLadder(null).ShouldBeEmpty();
     }
@@ -242,7 +242,7 @@ public class ReviewModelRoutingTests
 
         agents.EffectiveTiers.ShouldBe(["cheap", "deep"], "a configured list replaces the default");
         agents.Cli.ModelFor("cheap").ShouldBe("claude-haiku-5-5");
-        agents.Cli.ModelFor("deep").ShouldBe("opus", "the defaults stay");
+        agents.Cli.ModelFor("deep").ShouldBe(ReviewAgentCliSettings.PinnedModels.Deep, "the defaults stay");
         reviewers.Categories["style"].Tier.ShouldBe("cheap");
         reviewers.Paths["imported/**"].Chain.ShouldBe("completions-cheap");
         new ReviewReviewerSettingsValidator(Options.Create(agents)).Validate(null, reviewers).Succeeded.ShouldBeTrue();
