@@ -40,6 +40,7 @@ namespace Antiphon.Nightly
     /// <summary>A validated impact selection: its rows already batched under the filter limit.</summary>
     public sealed class RcImpactPlan
     {
+        internal bool DeclaredOwners { get; set; }
         public string[] Classes { get; set; } = Array.Empty<string>();
         public IReadOnlyList<RcImpactRow> Rows { get; set; } = Array.Empty<RcImpactRow>();
         public IReadOnlyList<RcImpactRow> WindowsRows { get; set; } = Array.Empty<RcImpactRow>();
@@ -149,6 +150,7 @@ namespace Antiphon.Nightly
                 .Where(entry => entry.Class.Length > 0).ToArray();
             return new RcImpactPlan
             {
+                DeclaredOwners = Text(document["ownership"]) == "declarations",
                 Restart = document["restart"] is JsonObject restart
                     ? new RcRestartSet { Run = RestartRows(restart["run"]), Skip = RestartRows(restart["skip"]) }
                     : document["restart"] == null ? null : throw new NightlyRefusal(SelectionInvalid),
@@ -218,19 +220,18 @@ namespace Antiphon.Nightly
             chunks = chunks ?? Array.Empty<object>();
             if (plan == null) throw new NightlyRefusal(SelectionRequired);
             if (suiteId is "client" or "scripts") return chunks;
-            if (plan.Restart != null) return RestartChunks(plan.Restart, suiteId ?? "", chunks, priorChunkIds, suite);
             if (plan.Whole) return chunks;
             var project = ProjectDirectory(suiteProject);
-            var names = new HashSet<string>(plan.Entries
-                .Where(e => project.Length > 0 && (e.Project.Length == 0 || string.Equals(ProjectDirectory(e.Project), project, StringComparison.OrdinalIgnoreCase)))
-                .Select(e => SimpleName(e.Class)), StringComparer.Ordinal);
+            var names = RcImpactSelectedClass.Required(plan, project);
+            var restart = plan.Restart == null ? null : RestartChunks(plan.Restart, suiteId ?? "", chunks, priorChunkIds, suite).ToHashSet();
             return chunks.Where(chunk =>
             {
+                if (restart != null && restart.Contains(chunk)) return true;
                 if (priorChunkIds != null && priorChunkIds.Contains(PsValue.Str(PsValue.Prop(chunk, "id")))) return true;
                 if (names.Count == 0) return false;
                 var held = PsValue.Prop(chunk, "classes");
                 var classes = (held == null ? Array.Empty<object>() : PsValue.AsArray(held)).Select(PsValue.Str).Where(c => c.Length > 0).ToArray();
-                return classes.Length == 0 || classes.Any(c => names.Contains(SimpleName(c)));
+                return classes.Length == 0 || RcImpactSelectedClass.Holds(names, classes);
             }).ToArray();
         }
 

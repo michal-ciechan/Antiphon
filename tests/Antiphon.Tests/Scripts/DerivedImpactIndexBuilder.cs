@@ -137,6 +137,8 @@ internal static class DerivedImpactIndexBuilder
             schema = 1,
             cap = Cap,
             byteLimit = ByteLimit,
+            testProjects = tracked.Where(p => p.StartsWith("tests/", StringComparison.Ordinal) && p.EndsWith(".csproj", StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal).ToArray(),
             allowlist = Allowlist,
             windowsOnly = windowsOnly.ToArray(),
             linuxOnly = linuxOnly.ToArray(),
@@ -1022,6 +1024,7 @@ internal static class DerivedImpactIndexBuilder
         public int schema { get; set; }
         public int cap { get; set; }
         public int byteLimit { get; set; }
+        public string[] testProjects { get; set; } = [];
         public string[] allowlist { get; set; } = [];
         public string[] windowsOnly { get; set; } = [];
         public string[] linuxOnly { get; set; } = [];

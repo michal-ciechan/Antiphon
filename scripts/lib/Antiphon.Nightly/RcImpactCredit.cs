@@ -443,7 +443,7 @@ internal sealed class RcImpactCredit
                     methods.Add(cls + "." + Value(node, "Method"));
                 }
                 Require(ids.Length > 0 && (classes.Length == 0 || found.SetEquals(classes)), "impact-plan-members");
-                if (selected.Count > 0 && found.Any(cls => selected.Contains(RcImpactSelection.SimpleName(cls))))
+                if (RcImpactSelectedClass.Holds(selected, found))
                     r.Selected.Add(key);
                 var invariant = key.Chunk.StartsWith("invariant-", StringComparison.Ordinal);
                 Require(found.All(c => NightlyTestsPlan.IsInvariantClass(c) == invariant)
@@ -527,9 +527,7 @@ internal sealed class RcImpactCredit
     {
         if (r.Range == null) return new HashSet<string>(StringComparer.Ordinal);
         var project = RcImpactSelection.ProjectDirectory(r.Policy.Object.Suites[suite].Project);
-        var selected = r.Range.Entries.Where(e => e.Project.Length == 0 ||
-            string.Equals(project, RcImpactSelection.ProjectDirectory(e.Project), StringComparison.OrdinalIgnoreCase))
-            .Select(e => RcImpactSelection.SimpleName(e.Class)).ToHashSet(StringComparer.Ordinal);
+        var selected = RcImpactSelectedClass.Required(r.Range, project);
         foreach (var name in selected.Except(r.Discovered[suite]).ToArray())
         {
             r.Missing.Add(name);
@@ -546,6 +544,11 @@ internal sealed class RcImpactCredit
     // through only when no suite discovered it.
     private void Elsewhere(Run r, bool current)
     {
+        // With real project ownership, a child can be booked directly. Still require the pinned disposition.
+        if (r.Range.DeclaredOwners)
+            foreach (var entry in r.Range.Entries.Where(e => !r.Discovered.Keys.Any(s => string.Equals(
+                RcImpactSelection.ProjectDirectory(r.Policy.Object.Suites[s].Project), e.Project, StringComparison.OrdinalIgnoreCase))))
+                r.Elsewhere.Add((entry.Project, entry.Class));
         if (r.Prior != null) r.Elsewhere.UnionWith(r.Prior.Elsewhere);
         foreach (var name in r.Missing)
             foreach (var suite in r.Discovered.Keys.Where(s => r.Discovered[s].Contains(name)))

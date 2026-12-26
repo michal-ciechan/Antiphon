@@ -228,6 +228,7 @@ namespace Antiphon.Nightly
         private ImpactedClassesCensus _census;
         private HashSet<string> _censusNames;
         private List<string> _projectDirs;
+        private readonly Dictionary<string, List<string>> _links = new(StringComparer.Ordinal);
         private ImpactedDerivedIndex _index;
         private List<string> _tracked;
         private string _addedText;
@@ -311,6 +312,8 @@ namespace Antiphon.Nightly
             }
 
             _projectDirs = ProjectDirectories();
+            var projects = _options.ReleaseUncapped ? Index().TestProjects : null;
+            if (projects != null) ReadReleaseProjects(projects);
             SetTiming("tableMs", tableClock.Elapsed.TotalMilliseconds);
             var censusClock = Stopwatch.StartNew();
             // One walk: class declarations and downgrade-pattern files. A file is a derive hit when any pattern matches,
@@ -320,7 +323,8 @@ namespace Antiphon.Nightly
                 derive.Add(new Regex(string.Join("|", parsed.DerivePatterns.Select(pattern => "(?:" + pattern + ")")), RegexOptions.CultureInvariant | RegexOptions.Compiled));
             SetTiming("censusCompileMs", 0);
             var walkClock = Stopwatch.StartNew();
-            _census = ImpactedClassesCensus.Scan(_repo, ImpactedClassesCensus.Declaration, derive, _options.MergeSubset || _options.RepositoryInvariants, _options.PinnedInputs);
+            _census = ImpactedClassesCensus.Scan(_repo, ImpactedClassesCensus.Declaration, derive,
+                _options.MergeSubset || _options.RepositoryInvariants, _options.PinnedInputs, releaseDeclarations: projects != null);
             SetTiming("censusWalkMs", walkClock.Elapsed.TotalMilliseconds);
             SetTiming("censusReadMs", _census.ReadMilliseconds);
             SetTiming("censusDeclarationsMs", _census.DeclarationMilliseconds);
@@ -600,6 +604,7 @@ namespace Antiphon.Nightly
                 .Add("owed", derived.Owed.Select(row => new ImpactedRecord().Add("path", row.Path).Add("count", row.Count)
                     .Add("listed", row.Classes != null).Add("classes", row.Classes ?? Empty)).ToList())
                 .Add("filters", Rows(rows, false)).Add("windowsFilters", Rows(windowsRows, false));
+            if (index.TestProjects != null) payload.Add("ownership", "declarations");
             if (solution != null)
                 payload.Add("solution", new ImpactedRecord().Add("path", SolutionImpact.SolutionPath).Add("whole", solution.Whole).Add("rule", solution.Rule)
                     .Add("added", solution.Added.Select(p => new ImpactedRecord().Add("name", p.Name).Add("path", p.Path.Replace('\\', '/'))).ToList()));
@@ -1043,11 +1048,40 @@ namespace Antiphon.Nightly
             }
         }
 
+        // The remainder catalog is not a list of release projects. Include explicit linked sources
+        // (including tests/Shared), in addition to the directory and Checkpoints wildcard owners.
+        private void ReadReleaseProjects(List<string> projects)
+        {
+            foreach (var file in projects)
+            {
+                var project = RcImpactSelection.ProjectDirectory(file);
+                _projectDirs.Add(project);
+                var xml = _options.PinnedInputs == null ? XDocument.Load(Path.Combine(_repo, file)) : XDocument.Parse(_options.PinnedInputs[file]);
+                foreach (var item in xml.Descendants("Compile"))
+                {
+                    var include = ((string)item.Attribute("Include") ?? "").Replace('\\', '/');
+                    if (!include.StartsWith("../", StringComparison.Ordinal) || !include.EndsWith(".cs", StringComparison.Ordinal)) continue;
+                    var path = Path.GetRelativePath(_repo, Path.Combine(_repo, project, include)).Replace('\\', '/');
+                    if (!_links.TryGetValue(path, out var owners)) _links[path] = owners = new();
+                    owners.Add(project);
+                }
+            }
+        }
+
         // CARD-1843. A class name declared in several projects (ProcessSpawnLimitTests) runs in each of them.
         private List<string> ClassProjects(string className)
         {
+            IEnumerable<string> Owners(string file)
+            {
+                if (_census.TestSources.Contains(file) && _links.TryGetValue(file, out var linked))
+                {
+                    foreach (var owner in linked) yield return owner;
+                    if (file.StartsWith("tests/Shared/", StringComparison.Ordinal)) yield break;
+                }
+                yield return ImpactedProjects.Of(_projectDirs, file);
+            }
             var projects = _census.FilesByClass.TryGetValue(className, out var files)
-                ? Sorted(files.Select(relative => ImpactedProjects.Of(_projectDirs, relative)))
+                ? Sorted(files.SelectMany(Owners))
                 : new List<string>();
             if (projects.Count == 0) projects.Add(ImpactedProjects.Default);
             return projects;
