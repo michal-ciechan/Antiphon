@@ -42,13 +42,15 @@ namespace Antiphon.Scripts
 
         /// <summary>
         /// A private TMPDIR for this process and the dotnet children it starts itself, on Linux, until disposed: for a command
-        /// that builds without a build slot of its own. Each dotnet build leaves an empty folder in its TMPDIR.
+        /// that builds without a build slot of its own. Each dotnet build leaves an empty folder in its TMPDIR. Until then
+        /// SIGINT and SIGTERM exit this process, which kills those children and removes the folder (LeaseTempDirectory).
         /// </summary>
         internal static IDisposable OwnTemp()
         {
             var handle = LeaseTempDirectory.TryCreate();
-            if (handle != null) Environment.SetEnvironmentVariable("TMPDIR", handle.DirectoryPath);
-            return handle;
+            if (handle == null) return null;
+            Environment.SetEnvironmentVariable("TMPDIR", handle.DirectoryPath);
+            return new OwnedTemp(handle, ExitOn(PosixSignal.SIGINT, 130), ExitOn(PosixSignal.SIGTERM, 143));
         }
 
         /// <summary>The build slot for an in-process caller: this process's console unless it captures.</summary>
@@ -103,6 +105,29 @@ namespace Antiphon.Scripts
             catch (PlatformNotSupportedException)
             {
                 return null;
+            }
+        }
+
+        private static volatile bool _exiting;
+
+        private static IDisposable ExitOn(PosixSignal signal, int code) => PosixSignalRegistration.Create(signal, context =>
+        {
+            context.Cancel = true;
+            _exiting = true;
+            Environment.Exit(code);
+        });
+
+        private sealed class OwnedTemp : IDisposable
+        {
+            private readonly IDisposable[] _parts;
+
+            internal OwnedTemp(params IDisposable[] parts) => _parts = parts;
+
+            public void Dispose()
+            {
+                // The exit killed the child this command waited for: its exit code, not the command's own.
+                if (_exiting) Thread.Sleep(Timeout.Infinite);
+                foreach (var part in _parts) part.Dispose();
             }
         }
 
