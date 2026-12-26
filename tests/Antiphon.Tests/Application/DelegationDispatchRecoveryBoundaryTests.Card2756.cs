@@ -247,6 +247,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             OpenSweep(connection, Runner, new RecordingSessionStopper(), clock, new DeadSessionFirstSeenState(),
                 directory: this, admission: new(), configure: services =>
                 {
+                    services.AddSingleton<RemoteSpillCourier>();
                     services.AddSingleton<IDelegateSessionStopper>(this);
                     services.AddSingleton<IAgentTaskLaunchSink>(this);
                     services.Configure<AgentRegistrySettings>(s => s.Definitions["claude"] = new AgentDefinition
