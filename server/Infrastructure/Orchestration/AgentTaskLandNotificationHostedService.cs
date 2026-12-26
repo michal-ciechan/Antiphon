@@ -310,28 +310,32 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
     }
 
     /// <summary>
-    /// One round trip for the session row and one for the newest receipt prompt. Parameters are
+    /// One round trip for the session rows with their newest receipt prompt. Parameters are
     /// session ids. A note id in that list would look like a note load to the rescan witness.
     /// </summary>
-    private static async Task<Dictionary<Guid, SessionRescanStamp>> LoadStampsAsync(
+    internal static async Task<Dictionary<Guid, SessionRescanStamp>> LoadStampsAsync(
         AppDbContext db, Guid[] sessionIds, CancellationToken ct)
     {
         if (sessionIds.Length == 0)
             return new();
+        // One maximum per kind: each is the last entry of its (session, kind) index range. A maximum over both kinds
+        // together, grouped by session, reads every prompt the session ever got.
         var sessions = await db.AgentSessions.AsNoTracking()
             .Where(s => sessionIds.Contains(s.Id))
-            .Select(s => new { s.Id, s.Status, s.StartedAt })
+            .Select(s => new
+            {
+                s.Id,
+                s.Status,
+                s.StartedAt,
+                User = db.TranscriptEntries.Where(t => t.AgentSessionId == s.Id && t.Kind == TranscriptKinds.UserPrompt)
+                    .Max(t => (long?)t.Sequence),
+                Queued = db.TranscriptEntries.Where(t => t.AgentSessionId == s.Id && t.Kind == TranscriptKinds.QueuedUserPrompt)
+                    .Max(t => (long?)t.Sequence),
+            })
             .ToListAsync(ct);
-        var prompts = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => sessionIds.Contains(t.AgentSessionId)
-                && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt))
-            .GroupBy(t => t.AgentSessionId)
-            .Select(g => new { SessionId = g.Key, Sequence = g.Max(t => t.Sequence) })
-            .ToListAsync(ct);
-        var sequences = prompts.ToDictionary(row => row.SessionId, row => row.Sequence);
         return sessions.ToDictionary(
             row => row.Id,
-            row => new SessionRescanStamp(row.Status, row.StartedAt, sequences.GetValueOrDefault(row.Id)));
+            row => new SessionRescanStamp(row.Status, row.StartedAt, Math.Max(row.User ?? 0, row.Queued ?? 0)));
     }
 
     /// <summary>
@@ -358,7 +362,7 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
             row => new QueueRescanStamp(row.Status, row.DeliveryAttempts, row.DeliveryVerdict, row.CanceledAt));
     }
 
-    private readonly record struct SessionRescanStamp(SessionStatus Status, DateTime StartedAt, long PromptSequence);
+    internal readonly record struct SessionRescanStamp(SessionStatus Status, DateTime StartedAt, long PromptSequence);
 
     private readonly record struct QueueRescanStamp(
         QueuedMessageStatus Status, int DeliveryAttempts, DeliveryVerdict? Verdict, DateTime? CanceledAt);
