@@ -113,21 +113,57 @@ public sealed class C1981LeaseTempDriverTests : CheckpointTestBase
         // timeout and an agent's tool limit end a run with SIGTERM: the runtime exits without running any finally.
         using var owner = Process.Start(new ProcessStartInfo("pwsh", ["-NoProfile", "-NonInteractive", "-Command",
             "Add-Type -Path '" + typeof(ProcessDriver).Assembly.Location + "'; "
-            + "[Console]::Out.WriteLine([Antiphon.Build.LeaseTempDirectory]::TryCreate().DirectoryPath); Start-Sleep 50"])
+            + "$env:TMPDIR = [Antiphon.Build.LeaseTempDirectory]::TryCreate().DirectoryPath; [Console]::Out.WriteLine($env:TMPDIR); "
+            + "[Console]::Out.WriteLine((Start-Process sleep 50 -PassThru).Id); Start-Sleep 50"])
         { RedirectStandardOutput = true, UseShellExecute = false })!;
         try
         {
             var path = (await owner.StandardOutput.ReadLineAsync(cancellationToken))!;
             path.ShouldMatch(LeasePath.ToString());
             Directory.Exists(path).ShouldBeTrue();
+            var child = int.Parse((await owner.StandardOutput.ReadLineAsync(cancellationToken))!);
+            Directory.Exists("/proc/" + child).ShouldBeTrue();
             Directory.CreateDirectory(Path.Combine(path, "aB3dE9"));
 
             using (var kill = Process.Start("kill", ["-TERM", owner.Id.ToString()])) await kill.WaitForExitAsync(cancellationToken);
             await owner.WaitForExitAsync(cancellationToken);
 
             Directory.Exists(path).ShouldBeFalse();
+            RunsStill(child).ShouldBeFalse("no child goes on with its TMPDIR gone");
         }
         finally { if (!owner.HasExited) owner.Kill(true); }
+    }
+
+    // A zombie waits only for its reaper: a container's first process may take a while.
+    private static bool RunsStill(int pid)
+    {
+        try { return !File.ReadAllText("/proc/" + pid + "/stat").Contains(") Z ", StringComparison.Ordinal); }
+        catch (IOException) { return false; }
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-1981 the SDK temp leak was observed on Linux only")]
+    [Timeout(60_000)]
+    public async Task Termination_cancels_a_checkpoint_command_as_an_interrupt_does(CancellationToken cancellationToken)
+    {
+        // The cancelled command stops its child and then removes the child's lease (ProcessDriver).
+        using var tool = Process.Start(new ProcessStartInfo("pwsh", ["-NoProfile", "-NonInteractive", "-Command",
+            "Add-Type -Path '" + typeof(ProcessDriver).Assembly.Location + "'; "
+            + "$working = { param($token) [Console]::Out.WriteLine('working'); while (-not $token.IsCancellationRequested) { Start-Sleep -Milliseconds 20 }; "
+            + "$runtime = [Antiphon.Checkpoints.CheckpointApp+Runtime]::new(); $runtime.CancellationToken = $token; $runtime }; "
+            + "exit [Antiphon.Checkpoints.Program]::MainAsync([string[]]@('status'), $null, $working).Result"])
+        { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
+        try
+        {
+            (await tool.StandardOutput.ReadLineAsync(cancellationToken)).ShouldBe("working");
+            using (var kill = Process.Start("kill", ["-TERM", tool.Id.ToString()])) await kill.WaitForExitAsync(cancellationToken);
+            var error = await tool.StandardError.ReadToEndAsync(cancellationToken);
+            await tool.WaitForExitAsync(cancellationToken);
+
+            tool.ExitCode.ShouldBe(ExitCodes.Canceled, error);
+            error.ShouldContain("canceled: caller-requested");
+        }
+        finally { if (!tool.HasExited) tool.Kill(true); }
     }
 
     [Test]
