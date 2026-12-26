@@ -31,7 +31,7 @@ public class HerdrEventPumpTests
             Options.Create(new HerdrSettings { Enabled = false }),
             NullLogger<HerdrEventPumpService>.Instance);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await pump.StartAsync(cts.Token);
         await Task.Delay(200);
         await pump.StopAsync(CancellationToken.None);

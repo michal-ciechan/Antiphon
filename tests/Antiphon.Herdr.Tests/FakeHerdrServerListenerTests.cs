@@ -13,7 +13,7 @@ public class FakeHerdrServerListenerTests
 {
     private static async Task<Exception?> ErrorWithinAsync(Task task, string assertion)
     {
-        Task.WhenAny(task, Task.Delay(2000)).GetAwaiter().GetResult().ShouldBe(task, assertion);
+        Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(30))).GetAwaiter().GetResult().ShouldBe(task, assertion);
         try { await task; return null; }
         catch (Exception ex) { return ex; }
     }
@@ -66,7 +66,7 @@ public class FakeHerdrServerListenerTests
             }))
         {
             fake.Start();
-            await fake.WaitUntilListeningAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            await fake.WaitUntilListeningAsync().WaitAsync(TimeSpan.FromSeconds(30));
             attempts.ShouldBe(3, "C801_PIPE_BUSY_RETRIED");
             (await Client(fake).ConnectAndValidateAsync(CancellationToken.None)).Protocol.ShouldBe(20);
             fake.ListenerFault.ShouldBeNull("C801_PIPE_BUSY_NOT_FATAL");

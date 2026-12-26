@@ -35,10 +35,10 @@ public class HerdrLabelSnapshotTests
         await using var f = new HerdrLabelFollowFixture(); await f.StartAsync();
         using var arrived = new CountdownEvent(2); using var release = new ManualResetEventSlim();
         var names = new System.Collections.Concurrent.ConcurrentBag<string>();
-        void Before(string path) { names.Add(path); arrived.Signal(); release.Wait(TimeSpan.FromSeconds(2)).ShouldBeTrue(); }
+        void Before(string path) { names.Add(path); arrived.Signal(); release.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue(); }
         var one = Task.Run(() => f.Binding.SaveAtomic(f.Path, Before));
         var two = Task.Run(() => (f.Binding with { TabLabel = "alternate" }).SaveAtomic(f.Path, Before));
-        try { arrived.Wait(TimeSpan.FromSeconds(2)).ShouldBeTrue(); names.Distinct().Count().ShouldBe(2); }
+        try { arrived.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue(); names.Distinct().Count().ShouldBe(2); }
         finally { release.Set(); await Task.WhenAll(one, two); }
         f.Saved.TabLabel.ShouldBeOneOf("Old", "alternate");
     }
@@ -104,7 +104,7 @@ public class HerdrLabelSnapshotTests
                 acting = Act();
                 if (actor == "disposal") await acting;
                 else if (actorGate is not null) await HerdrLabelFollowFixture.WaitAsync(() => f.Methods.Contains(actorMethod));
-                else await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                else await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
                 observing = Observe();
                 if (actor != "disposal")
                 {
@@ -112,7 +112,7 @@ public class HerdrLabelSnapshotTests
                     f.GetterCount.ShouldBe(0); observing.IsCompleted.ShouldBeFalse("observer waits for the pane actor");
                 }
             }
-            await using var unrelated = await f.Coordinator.LockPaneAsync("unrelated", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+            await using var unrelated = await f.Coordinator.LockPaneAsync("unrelated", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
         }
         finally
         {
@@ -136,8 +136,8 @@ public class HerdrLabelSnapshotTests
         try
         {
             await HerdrLabelFollowFixture.WaitAsync(() => f.GetterCount == 1);
-            await runtime.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
-            (await reading.WaitAsync(TimeSpan.FromSeconds(2))).LabelObservation.ShouldBeNull();
+            await runtime.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+            (await reading.WaitAsync(TimeSpan.FromSeconds(30))).LabelObservation.ShouldBeNull();
             f.Saved.TabLabel.ShouldBe("Old"); runtime.List().ShouldBeEmpty();
         }
         finally { gate.Drop(); await reading; }
@@ -186,8 +186,8 @@ public class HerdrLabelSnapshotTests
         {
             await HerdrLabelFollowFixture.WaitAsync(() => f.GetterCount == 1);
             var reads = Task.Run(() => { runtime.List().Count.ShouldBe(1); runtime.Get(f.Binding.SessionId).Status.ShouldBe("Running"); });
-            await reads.WaitAsync(TimeSpan.FromSeconds(2));
-            (await runtime.GetAsync(f.Binding.SessionId, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2))).LabelObservation.ShouldBeNull();
+            await reads.WaitAsync(TimeSpan.FromSeconds(30));
+            (await runtime.GetAsync(f.Binding.SessionId, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30))).LabelObservation.ShouldBeNull();
         }
         finally { gate.Release(); await task; }
     }

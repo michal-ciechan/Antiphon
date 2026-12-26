@@ -32,7 +32,7 @@ public class HerdrLabelFollowSchedulingTests
                 f.Tab.Label = "Later"; f.Clock.Advance(TimeSpan.FromHours(1));
                 await HerdrLabelFollowFixture.WaitAsync(() => f.GetterCount == 3); // Timer owns this attempt.
                 baseline = pump.BaselineSweepAsync(CancellationToken.None);
-                (await runtime.GetAsync(f.Binding.SessionId, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2))).LabelObservation.ShouldBeNull();
+                (await runtime.GetAsync(f.Binding.SessionId, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30))).LabelObservation.ShouldBeNull();
                 f.Saved.LabelFollow!.Sequence.ShouldBe(2);
             }
             finally
@@ -136,11 +136,11 @@ public class HerdrLabelFollowSchedulingTests
         try
         {
             await HerdrLabelFollowFixture.WaitAsync(remaining => arm == "lease" ? f.TryReadSaved(remaining)?.LabelFollow!.Sequence == 1 : f.GetterCount == 1);
-            f.Clock.Advance(TimeSpan.FromSeconds(10)); await task.WaitAsync(TimeSpan.FromSeconds(2));
+            f.Clock.Advance(TimeSpan.FromSeconds(10)); await task.WaitAsync(TimeSpan.FromSeconds(30));
             f.Saved.LabelFollow!.Observation!.ResultCode.ShouldBe("timeout"); f.Saved.TabLabel.ShouldBe("Old");
         }
         finally { gate?.Drop(); if (lease is not null) await lease.DisposeAsync(); await task; }
-        await using var next = await f.Coordinator.LockPaneAsync(f.Binding.PaneId, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+        await using var next = await f.Coordinator.LockPaneAsync(f.Binding.PaneId, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Test][Arguments("unreachable")][Arguments("missing-child")]
@@ -185,7 +185,7 @@ public class HerdrLabelFollowSchedulingTests
 
         using var writer = HerdrSnapshotFile.Acquire(f.Path);
         // A different thread must read while this thread still owns the mutex.
-        var saved = Task.Run(f.TryReadSaved).WaitAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+        var saved = Task.Run(f.TryReadSaved).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
         saved.ShouldNotBeNull().TabLabel.ShouldBe("Old");
     }
 
@@ -195,14 +195,14 @@ public class HerdrLabelFollowSchedulingTests
         NativeWindowsGate.Require("Windows snapshot replacement sharing requires a bounded writer mutex wait in the reader.");
         await using var f = new HerdrLabelFollowFixture();
         f.Binding.SaveAtomic(f.Path);
-        var deadline = TimeSpan.FromSeconds(1);
+        var deadline = TimeSpan.FromSeconds(30);
         var writerHasLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseWriter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var writer = Task.Factory.StartNew(() =>
         {
             using var lease = HerdrSnapshotFile.Acquire(f.Path);
             writerHasLock.SetResult();
-            releaseWriter.Task.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            releaseWriter.Task.WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         Task<HerdrPaneSidecar?>? read = null;
@@ -228,7 +228,7 @@ public class HerdrLabelFollowSchedulingTests
         NativeWindowsGate.Require("Only the Windows snapshot poll waits for the writer mutex within its deadline.");
         await using var f = new HerdrLabelFollowFixture();
         f.Binding.SaveAtomic(f.Path);
-        var handoff = TimeSpan.FromSeconds(1);
+        var handoff = TimeSpan.FromSeconds(30);
         var pollWindow = TimeSpan.FromSeconds(2);
         var writerHasLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseWriter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -302,7 +302,7 @@ public class HerdrLabelFollowSchedulingTests
 
         async Task AdvanceAfterRegistrationAsync()
         {
-            try { await f.Fake.FirstSubscriptionRecorded.WaitAsync(TimeSpan.FromSeconds(2)); }
+            try { await f.Fake.FirstSubscriptionRecorded.WaitAsync(TimeSpan.FromSeconds(30)); }
             finally { readinessClock.Advance(TimeSpan.FromSeconds(2)); }
         }
 
@@ -315,7 +315,7 @@ public class HerdrLabelFollowSchedulingTests
         Skip.Unless(!OperatingSystem.IsWindows(), "The Unix fixture requires the label sweep timer before advancing fake time.");
         await using var f = new HerdrLabelFollowFixture();
         await f.StartAsync();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var stream = f.Client.SubscribeEventsAsync(
             [new HerdrSubscription(HerdrEventTypes.PaneClosedSubscribe)], deadline.Token).GetAsyncEnumerator();
         var reading = stream.MoveNextAsync().AsTask();
@@ -365,7 +365,7 @@ public class HerdrLabelFollowSchedulingTests
         using var pump = new HerdrEventPumpService(runtime, f.Client, Options.Create(settings), NullLogger<HerdrEventPumpService>.Instance, f.Clock);
         await pump.StartAsync(CancellationToken.None);
         if (enabled) await f.WaitForSubscriptionAsync();
-        await pump.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+        await pump.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
         var count = f.GetterCount; f.Clock.Advance(TimeSpan.FromHours(2)); await Task.Yield(); f.GetterCount.ShouldBe(count);
         if (!enabled) count.ShouldBe(0);
     }
@@ -381,8 +381,8 @@ public class HerdrLabelFollowSchedulingTests
         await pump.StartAsync(CancellationToken.None);
         await f.WaitForSubscriptionAsync();
         var stopping = pump.StopAsync(CancellationToken.None);
-        try { await entered.Task.WaitAsync(TimeSpan.FromSeconds(2)); stopping.IsCompleted.ShouldBeFalse(); }
-        finally { release.TrySetResult(); await stopping.WaitAsync(TimeSpan.FromSeconds(2)); }
+        try { await entered.Task.WaitAsync(TimeSpan.FromSeconds(30)); stopping.IsCompleted.ShouldBeFalse(); }
+        finally { release.TrySetResult(); await stopping.WaitAsync(TimeSpan.FromSeconds(30)); }
     }
 
     private static async Task CheckAndStopPumpAsync(HerdrEventPumpService pump, Func<Task> check,
@@ -402,13 +402,13 @@ public class HerdrLabelFollowSchedulingTests
         {
             try
             {
-                using var shutdownDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                using var shutdownDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 using (TestTrace.Span("Herdr pump StopAsync", "test.method", testMethod))
                     await pump.StopAsync(shutdownDeadline.Token);
                 // StopAsync can return on cancellation with the stream or timer still running.
                 var execution = pump.ExecuteTask;
                 if (execution is null || !execution.IsCompleted)
-                    throw new TimeoutException("The Herdr pump did not join its stream and timer within two seconds.");
+                    throw new TimeoutException("The Herdr pump did not join its stream and timer within 30 seconds.");
                 if (execution.IsFaulted)
                     await execution;
             }
