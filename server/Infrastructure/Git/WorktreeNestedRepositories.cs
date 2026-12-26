@@ -1,12 +1,17 @@
 using System.Collections.Immutable;
+using System.IO.Enumeration;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
 /// <summary>Filesystem-only census; stops at recognized repository boundaries without running private Git.</summary>
 internal static class WorktreeNestedRepositories
 {
-    public static ImmutableArray<string> Find(string root, bool bareOnly = false)
+    public static ImmutableArray<string> Find(string root, bool bareOnly = false) => Find(root, bareOnly, out _);
+
+    /// <param name="linked">Whether any listed entry is a link. Nothing below a nested repository is listed.</param>
+    public static ImmutableArray<string> Find(string root, bool bareOnly, out bool linked)
     {
+        linked = false;
         var repositories = new SortedSet<string>(StringComparer.Ordinal);
         var pending = new Stack<string>();
         pending.Push(root);
@@ -15,33 +20,45 @@ internal static class WorktreeNestedRepositories
             // Never follow a directory link, including one swapped in since its parent was listed.
             var attributes = Attributes(directory);
             if (attributes is null || attributes.Value.HasFlag(FileAttributes.ReparsePoint)) continue;
-            if (!LandingGit.PathsEqual(directory, root))
+            // One listing answers both questions: which markers are here, and which directories are below.
+            var entries = List(directory);
+            var outer = LandingGit.PathsEqual(directory, root);
+            if (!outer)
             {
                 // A .git entry is the existing nested-worktree boundary. Its private
                 // worktree may contain HEAD (V-9), or another bare repository (V-10).
-                if (HasGitMarker(directory))
+                if (entries.Exists(e => e.Name.Equals(".git", GitMarkerCase)))
                 {
                     if (!bareOnly) repositories.Add(Relative(root, directory));
                     continue;
                 }
-                if (bareOnly ? HasStrictBareMarker(directory) : HasHeadPreservationMarker(directory))
+                if (bareOnly ? IsStrictBare(entries) : entries.Exists(IsHead))
                 {
                     repositories.Add(Relative(root, directory));
                     continue;
                 }
             }
-            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+            foreach (var entry in entries)
             {
                 // The outer checkout's administrative entry is not a nested repository.
-                if (LandingGit.PathsEqual(directory, root)
-                    && Path.GetFileName(entry).Equals(".git", StringComparison.OrdinalIgnoreCase)) continue;
-                var child = Attributes(entry);
-                if (child is not null && child.Value.HasFlag(FileAttributes.Directory)
-                    && !child.Value.HasFlag(FileAttributes.ReparsePoint)) pending.Push(entry);
+                if (outer && entry.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)) continue;
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) linked = true;
+                else if ((entry.Attributes & FileAttributes.Directory) != 0) pending.Push(Path.Combine(directory, entry.Name));
             }
         }
         return [.. repositories];
     }
+
+    // A Windows or macOS volume answers .git for any case; a Linux one only for the exact name.
+    private static readonly StringComparison GitMarkerCase =
+        OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+    private readonly record struct Entry(string Name, FileAttributes Attributes);
+
+    // The listing carries each entry's own attributes (a link's, never its target's) on every system. A directory that
+    // cannot be listed throws, as an unreadable attribute does.
+    private static List<Entry> List(string directory) => [.. new FileSystemEnumerable<Entry>(directory,
+        (ref FileSystemEntry entry) => new(entry.FileName.ToString(), entry.Attributes), WorktreeNoFollowDelete.ListOnly)];
 
     // Any marker is preservation evidence, including a gitdir file or a reparse entry.
     // Unknown/access errors propagate; File.Exists would turn them into false absence.
@@ -58,27 +75,15 @@ internal static class WorktreeNestedRepositories
         Directory.EnumerateFileSystemEntries(directory)
             .Any(entry => Path.GetFileName(entry).Equals("HEAD", StringComparison.OrdinalIgnoreCase));
 
+    private static bool IsHead(Entry entry) => entry.Name.Equals("HEAD", StringComparison.OrdinalIgnoreCase);
+
     // Proof uses the complete exposed layout, separately from cleanup's conservative
     // HEAD-only evidence (V-7 / V-11). Inspect entry kinds without following links.
-    private static bool HasStrictBareMarker(string directory)
+    private static bool IsStrictBare(List<Entry> entries)
     {
-        var head = false;
-        var objects = false;
-        var refs = false;
-        foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
-        {
-            var name = Path.GetFileName(entry);
-            if (!name.Equals("HEAD", StringComparison.OrdinalIgnoreCase)
-                && !name.Equals("objects", StringComparison.OrdinalIgnoreCase)
-                && !name.Equals("refs", StringComparison.OrdinalIgnoreCase)) continue;
-            var attributes = Attributes(entry);
-            if (attributes is null) continue;
-            var isDirectory = attributes.Value.HasFlag(FileAttributes.Directory);
-            if (name.Equals("HEAD", StringComparison.OrdinalIgnoreCase) && !isDirectory) head = true;
-            if (name.Equals("objects", StringComparison.OrdinalIgnoreCase) && isDirectory) objects = true;
-            if (name.Equals("refs", StringComparison.OrdinalIgnoreCase) && isDirectory) refs = true;
-        }
-        return head && objects && refs;
+        bool Has(string name, bool directory) => entries.Exists(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+            && ((e.Attributes & FileAttributes.Directory) != 0) == directory);
+        return Has("HEAD", directory: false) && Has("objects", directory: true) && Has("refs", directory: true);
     }
 
     public static void ThrowIfRepository(string directory, string? root)
