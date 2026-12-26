@@ -72,11 +72,11 @@ public sealed partial class SessionMessageQueueService
             var session = await store.FindSessionUntrackedAsync(request.SessionId, ct);
             var marker = DelegationReportFormatter.TaskMarker(task.Id);
             var correlation = "task-input:" + task.Id.ToString("D") + ":";
-            var related = await store.ListBriefRelatedAsync(task.Id, correlation, marker, ct);
+            var related = await store.ListBriefRelatedAsync(request.SessionId, task.Id, correlation, marker, ct);
             var relatedIds = related.Select(m => m.Id).ToArray();
             if (relatedIds.Length > 0)
             {
-                var custody = await store.ListBriefCustodyAsync(relatedIds, ct);
+                var custody = await store.ListBriefCustodyAsync(request.SessionId, relatedIds, ct);
                 foreach (var row in custody)
                 {
                     if (related.All(existing => existing.Id != row.Id))
@@ -84,7 +84,7 @@ public sealed partial class SessionMessageQueueService
                 }
             }
 
-            var prompts = (await store.ListBriefPromptsAsync(marker, ct))
+            var prompts = (await store.ListBriefPromptsAsync(request.SessionId, marker, ct))
                 .Select(t => new DispatchBriefPromptEvidence(t.AgentSessionId, t.Kind, t.Text, t.Timestamp, t.Sequence))
                 .ToList();
 

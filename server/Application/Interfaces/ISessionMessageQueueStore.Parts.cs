@@ -87,11 +87,19 @@ public partial interface ISessionMessageQueueStore
 
     Task<bool> PointerIncidentExistsAsync(Guid sessionId, string key, CancellationToken ct);
 
-    Task<List<SessionQueuedMessage>> ListBriefRelatedAsync(Guid taskId, string correlationPrefix, string marker, CancellationToken ct);
+    /// <summary>
+    /// The three brief reads cover the ensure's own session only: DispatchBriefEvidence counts no row
+    /// and no prompt of another session. They have no time or session-state bound, because a prompt can
+    /// be ingested after its session ended; the evidence applies the dispatch window itself.
+    /// </summary>
+    Task<List<SessionQueuedMessage>> ListBriefRelatedAsync(
+        Guid sessionId, Guid taskId, string correlationPrefix, string marker, CancellationToken ct);
 
-    Task<List<SessionQueuedMessage>> ListBriefCustodyAsync(IReadOnlyCollection<Guid> relatedIds, CancellationToken ct);
+    /// <summary>Rows a related row covers. Rules coverage is only written within one session.</summary>
+    Task<List<SessionQueuedMessage>> ListBriefCustodyAsync(
+        Guid sessionId, IReadOnlyCollection<Guid> relatedIds, CancellationToken ct);
 
-    Task<List<DispatchBriefPromptRow>> ListBriefPromptsAsync(string marker, CancellationToken ct);
+    Task<List<DispatchBriefPromptRow>> ListBriefPromptsAsync(Guid sessionId, string marker, CancellationToken ct);
 
     Task<string?> FindAgentPersistentSessionIdAsync(Guid agentId, CancellationToken ct);
 

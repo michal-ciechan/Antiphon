@@ -164,23 +164,27 @@ public sealed partial class SessionMessageQueueStore
             && i.Kind == AgentIncidentKind.DeliveryVerificationFailed && i.Message.Contains(key), ct);
 
     public Task<List<SessionQueuedMessage>> ListBriefRelatedAsync(
-        Guid taskId, string correlationPrefix, string marker, CancellationToken ct) =>
+        Guid sessionId, Guid taskId, string correlationPrefix, string marker, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.ExecutionTaskId == taskId
-                || m.SourceTaskId == taskId
-                || (m.ConversationKey != null && m.ConversationKey.StartsWith(correlationPrefix))
-                || m.Body.Contains(marker)
-                || (m.RemoteSpillBody != null && m.RemoteSpillBody.Contains(marker)))
+            .Where(m => m.AgentSessionId == sessionId
+                && (m.ExecutionTaskId == taskId
+                    || m.SourceTaskId == taskId
+                    || (m.ConversationKey != null && m.ConversationKey.StartsWith(correlationPrefix))
+                    || m.Body.Contains(marker)
+                    || (m.RemoteSpillBody != null && m.RemoteSpillBody.Contains(marker))))
             .ToListAsync(ct);
 
-    public Task<List<SessionQueuedMessage>> ListBriefCustodyAsync(IReadOnlyCollection<Guid> relatedIds, CancellationToken ct) =>
+    public Task<List<SessionQueuedMessage>> ListBriefCustodyAsync(
+        Guid sessionId, IReadOnlyCollection<Guid> relatedIds, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.RulesCoveredByMessageId != null && relatedIds.Contains(m.RulesCoveredByMessageId.Value))
+            .Where(m => m.AgentSessionId == sessionId
+                && m.RulesCoveredByMessageId != null && relatedIds.Contains(m.RulesCoveredByMessageId.Value))
             .ToListAsync(ct);
 
-    public Task<List<DispatchBriefPromptRow>> ListBriefPromptsAsync(string marker, CancellationToken ct) =>
+    public Task<List<DispatchBriefPromptRow>> ListBriefPromptsAsync(Guid sessionId, string marker, CancellationToken ct) =>
         db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.Text != null
+            .Where(t => t.AgentSessionId == sessionId
+                && t.Text != null
                 && t.Text.Contains(marker)
                 && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt))
             .Select(t => new DispatchBriefPromptRow(t.AgentSessionId, t.Kind, t.Text, t.Timestamp, t.Sequence))

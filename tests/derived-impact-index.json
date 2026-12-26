@@ -65381,6 +65381,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/DelegationDispatchRecoveryBoundaryTests.BriefSearch.cs",
+      "classes": [
+        "BootStallDocumentationTests",
+        "SessionRunnerAbsenceEvidenceDocumentationTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/DelegationDispatchRecoveryBoundaryTests.BriefSpill.cs",
       "classes": [
         "BootStallDocumentationTests",
@@ -70366,6 +70373,7 @@
       "classes": [
         "AgentSessionRuntimeTests",
         "C2622OutputWriterTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "PostgresJitPolicyTests",
         "SessionStatePinQueryTests",
         "TranscriptHotPathQueryTests",

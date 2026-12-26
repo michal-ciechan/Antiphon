@@ -255,6 +255,7 @@ internal sealed record CapturedTranscriptCommand(string Sql, NpgsqlParameter[] P
 internal sealed class TranscriptCommandCapture : DbCommandInterceptor
 {
     private readonly ConcurrentQueue<CapturedTranscriptCommand> _commands = new();
+    public IReadOnlyCollection<CapturedTranscriptCommand> Commands => _commands;
     public IEnumerable<CapturedTranscriptCommand> Reads => _commands.Where(c =>
         c.Sql.Contains("\"TranscriptEntries\"", StringComparison.Ordinal) &&
         Regex.IsMatch(c.Sql, @"(?m)^\s*SELECT\b"));
