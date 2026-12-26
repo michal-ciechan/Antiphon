@@ -199,7 +199,7 @@ public partial interface ISessionMessageQueueStore
 
     Task<bool> AgentExistsAsync(Guid agentId, CancellationToken ct);
 
-    Task<List<AuditRecord>> ListPendingDeliveryFailuresAsync(CancellationToken ct);
+    Task<List<AuditRecord>> ListPendingDeliveryReportsAsync(CancellationToken ct);
 
     Task<bool> HasIncidentKindAsync(Guid sessionId, AgentIncidentKind kind, CancellationToken ct);
 

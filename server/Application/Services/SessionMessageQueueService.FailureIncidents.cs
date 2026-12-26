@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -9,36 +10,41 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed partial class SessionMessageQueueService
 {
-    // One verdict per failed run, even for a coalesced batch. The mutable queue row alone cannot
+    // One verdict per reported run, even for a coalesced batch. The mutable queue row alone cannot
     // identify this attempt once a late receipt, another attempt or cancellation replaces it.
     // Keep only classification facts, never the prompt, transcript or screen.
-    private sealed record FailedDelivery(
+    private sealed record ReportableDelivery(
         Guid SessionId, Guid? AgentId, DeliveryVerdict Verdict, IReadOnlyList<Guid>? MessageIds, AgentIncidentKind Kind,
         bool Parked = false, bool CompactAtCap = false, DateTime? RefundedSince = null,
         AgentSessionRuntime.TranscriptPersistFailure? Blind = null, bool EnterOnly = false,
-        bool Working = false, bool AlwaysOn = false, bool Restart = false, bool ConsumedPointer = false,
-        int SentLength = 0, int RecordedLength = 0, string? ForbiddenToken = null, string? ForbiddenReason = null);
+        bool AlwaysOn = false, bool ConsumedPointer = false,
+        int SentLength = 0, int RecordedLength = 0, string? ForbiddenToken = null, string? ForbiddenReason = null, int? ScreenEnters = null);
 
-    private async Task SaveAndReportFailureAsync(ISessionMessageQueueStore store, FailedDelivery failure,
+    private async Task SaveAndReportAsync(ISessionMessageQueueStore store, ReportableDelivery failure,
         CancellationToken ct, AgentKind? bootKind = null)
     {
-        Guid? auditId = null;
+        var auditId = await SaveVerdictAsync(store, failure, ct);
+        await TryReportAsync(auditId, failure, ct, bootKind);
+    }
+
+    private async Task<Guid?> SaveVerdictAsync(ISessionMessageQueueStore store, ReportableDelivery failure,
+        CancellationToken ct)
+    {
         if (failure.MessageIds is { Count: > 0 } ids)
         {
             // CARD-2758. This is the verdict commit. Nothing here resolves the supervisor,
             // reads incident or alert state, or depends on notification delivery.
             var audit = new AuditRecord
             {
-                Id = Guid.NewGuid(), CreatedAt = UtcNow(), EventType = AuditEventType.DeliveryFailurePending,
+                Id = Guid.NewGuid(), CreatedAt = UtcNow(), EventType = AuditEventType.QueueDeliveryPendingReport,
                 Summary = $"Queue {ids[0]:D} ({ids.Count} messages) on session {failure.SessionId:D}: {failure.Verdict}",
                 FullContent = JsonSerializer.Serialize(failure),
             };
             store.Add(audit);
             await store.SaveAsync(ct);
-            auditId = audit.Id;
+            return audit.Id;
         }
-
-        await TryReportFailureAsync(auditId, failure, ct, bootKind);
+        return null;
     }
 
     private async Task RecoverDeliveryIncidentsAsync(CancellationToken ct)
@@ -47,12 +53,12 @@ public sealed partial class SessionMessageQueueService
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-            foreach (var audit in await store.ListPendingDeliveryFailuresAsync(ct))
+            foreach (var audit in await store.ListPendingDeliveryReportsAsync(ct))
             {
-                var failure = JsonSerializer.Deserialize<FailedDelivery>(audit.FullContent!)!;
+                var failure = JsonSerializer.Deserialize<ReportableDelivery>(audit.FullContent!)!;
                 if (failure.AgentId is { } owner && !await store.AgentExistsAsync(owner, ct))
                     failure = failure with { AgentId = null };
-                await TryReportFailureAsync(audit.Id, failure, ct);
+                await TryReportAsync(audit.Id, failure, ct);
             }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -61,26 +67,31 @@ public sealed partial class SessionMessageQueueService
         }
     }
 
-    private async Task TryReportFailureAsync(Guid? auditId, FailedDelivery failure, CancellationToken ct,
-        AgentKind? bootKind = null)
+    private async Task TryReportAsync(Guid? auditId, ReportableDelivery failure, CancellationToken ct,
+        AgentKind? bootKind = null, bool working = false, bool restart = false)
     {
         try
         {
             // An incident save failure must not poison the context that continues recovery.
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            if (failure.Kind == AgentIncidentKind.DeliveryUnverified)
+                failure = failure with { AgentId = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, failure.SessionId, ct) };
             var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
+            // Only the original handler can observe the wedged process.
+            var hint = bootKind is { } kind && await _runtime.TryGetLiveSnapshotAsync(failure.SessionId, ct) is { } snapshot
+                ? DeliveryEvidenceFor(kind).BootWedgeHint(snapshot.RenderedScreen) : null;
             FailureIncident? incident;
             await using (var tx = await store.BeginAsync(ct))
             {
-                // Competing sweeps and the original writer compete for the same verdict.
+                // The conditional update admits one reporter across concurrent sweeps and the original writer.
                 // Rollback leaves the pending event discoverable by the indexed sweep.
                 if (auditId is Guid id && await store.SetBased.UpdateAsync<AuditRecord>(
-                    a => a.Id == id && a.EventType == AuditEventType.DeliveryFailurePending,
-                    [ColumnValue<AuditRecord>.Of(a => a.EventType, AuditEventType.DeliveryFailure)], ct) == 0)
+                    a => a.Id == id && a.EventType == AuditEventType.QueueDeliveryPendingReport,
+                    [ColumnValue<AuditRecord>.Of(a => a.EventType, AuditEventType.QueueDelivery)], ct) == 0)
                     return;
 
-                incident = await DescribeFailureAsync(store, failure, bootKind, ct);
+                incident = await DescribeFailureAsync(store, failure, hint, working, restart, ct);
                 if (incident is not null)
                 {
                     await supervisor.RecordIncidentAsync(failure.AgentId, failure.SessionId, failure.Kind,
@@ -93,6 +104,8 @@ public sealed partial class SessionMessageQueueService
             if (incident is { Alert: true })
                 await supervisor.RaiseIncidentAlertAsync(failure.AgentId, failure.SessionId, failure.Kind,
                     incident.Severity, incident.Message, ct);
+            if (incident is not null && failure.Kind == AgentIncidentKind.DeliveryUnverified && failure.AgentId is Guid agentId)
+                await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -103,9 +116,26 @@ public sealed partial class SessionMessageQueueService
     private sealed record FailureIncident(AlertSeverity Severity, string Message, string? Reason = null, bool Alert = false);
 
     private async Task<FailureIncident?> DescribeFailureAsync(ISessionMessageQueueStore store,
-        FailedDelivery f, AgentKind? bootKind, CancellationToken ct)
+        ReportableDelivery f, string? hint, bool working, bool kill, CancellationToken ct)
     {
         var queued = f.MessageIds is { Count: > 0 };
+        if (f.Kind == AgentIncidentKind.DeliveryUnverified)
+        {
+            if (f.AgentId is not Guid owner) return null;
+            var last = await store.LatestIncidentCreatedAtAsync(f.SessionId, f.Kind, ct);
+            if (last is DateTime at && UtcNow() - at < TimeSpan.FromMinutes(DeliveryUnverifiedDedupMinutes))
+                return null;
+            var channel = await store.AgentHasChatChannelAsync(owner, ct);
+            return new(channel ? AlertSeverity.Critical : AlertSeverity.Warning,
+                $"A message was typed and {f.ScreenEnters} Enter(s) sent, but no matching complete UserPrompt "
+                + "transcript record arrived within the "
+                + $"{_verification.TranscriptConfirmTimeoutSeconds}s verification window (the session had "
+                + "no transcript rows when the attempt began). Delivery is unverified as of this attempt, "
+                + "not disproved: a later matching UserPrompt in the transcript proves it. The screen "
+                + "showed a submit signal, but a redraw alone does not prove the text was submitted.",
+                Alert: true);
+        }
+
         if (f.Kind == AgentIncidentKind.AutoCompactFailed)
         {
             var message = f.CompactAtCap
@@ -119,9 +149,6 @@ public sealed partial class SessionMessageQueueService
         if (f.Kind == AgentIncidentKind.BootWedged)
         {
             if (f.AgentId is null || await store.HasIncidentKindAsync(f.SessionId, f.Kind, ct)) return null;
-            // Only the original handler can observe the wedged process.
-            var hint = bootKind is { } kind && await _runtime.TryGetLiveSnapshotAsync(f.SessionId, ct) is { } snapshot
-                ? DeliveryEvidenceFor(kind).BootWedgeHint(snapshot.RenderedScreen) : null;
             return new(AlertSeverity.Warning, "No submission was confirmed within the submit window"
                 + (f.ConsumedPointer ? " after complete pointer consumption" : "; brief still in composer")
                 + (hint is not null ? "; " + hint : "") + ".", Alert: true);
@@ -175,13 +202,13 @@ public sealed partial class SessionMessageQueueService
             ? $" It has now failed {MaxAttempts} delivery attempts and is PARKED in the queue"
               + " for a human — nothing will retry it automatically."
               + (channelBound ? " This agent is channel-bound: someone is waiting on a reply." : string.Empty)
-            : f.Working
+            : working
                 ? " The session is mid-turn, so the submit may have succeeded unseen. The message"
                   + " stays queued and is re-checked against the transcript before any redelivery."
                 : " The message has been returned to the queue.";
-        var restart = f.Restart
+        var restart = kill
             ? " Restarting the session; a fresh composer is what makes redelivery safe."
-            : f.AlwaysOn && f.Working
+            : f.AlwaysOn && working
                 ? " The session was NOT restarted — killing it would abort a live turn."
                 : string.Empty;
         return new(channelBound ? AlertSeverity.Critical : AlertSeverity.Error, prefix + (f.EnterOnly

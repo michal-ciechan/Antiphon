@@ -532,7 +532,7 @@ public class DeliveryFailurePageTests
         await h.Queue.FlushStrandedQueuesAsync(default);
         (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(1);
         await audit.ArchiveFullContentBatchAsync(cutoff, 100, default);
-        var archived = await db.AuditRecords.AsNoTracking().SingleAsync(a => a.EventType == AuditEventType.DeliveryFailure);
+        var archived = await db.AuditRecords.AsNoTracking().SingleAsync(a => a.EventType == AuditEventType.QueueDelivery);
         archived.FullContent.ShouldBeNull();
     }
 

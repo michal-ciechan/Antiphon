@@ -84,7 +84,8 @@ public sealed class AuditStore(AppDbContext db) : IAuditStore
 
     public Task<int> ArchiveFullContentBatchAsync(DateTime cutoff, int batchSize, CancellationToken cancellationToken) =>
         db.AuditRecords
-            .Where(r => r.CreatedAt < cutoff && r.FullContent != null)
+            .Where(r => r.CreatedAt < cutoff && r.FullContent != null
+                && r.EventType != AuditEventType.QueueDeliveryPendingReport)
             .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).Take(batchSize)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.FullContent, (string?)null), cancellationToken);
 
