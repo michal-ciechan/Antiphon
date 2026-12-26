@@ -262,9 +262,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 103,
+      "classes": 104,
       "reason": "cap",
-      "owed": 78,
+      "owed": 79,
       "first": [
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorktreeListTests",
@@ -283,6 +283,7 @@
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemovalMatrixTests",
+        "AgentTaskLandSweepTests",
         "AgentTaskLandTargetRaceTests",
         "AgentTaskLandVerifierTests",
         "AgentTaskServiceIntegrationTests",
@@ -3742,23 +3743,24 @@
     },
     {
       "path": "server/Application/Interfaces/IRepositoryMutationLease.cs",
-      "classes": 39,
+      "classes": 40,
       "reason": "cap",
-      "owed": 14,
+      "owed": 15,
       "first": [
+        "CompletedCardWorktreeRemovalTests",
         "DelegationWorktreeTests",
         "LandVerificationWindowNativeTests",
         "RemoteWorkspacePreparerTests",
         "RunnerSettlementSyncTests",
         "SettledWorktreeRemovalTests",
         "AgentTaskLandBoundaryControlledTests",
-        "AgentTaskLandRemovalMatrixTests",
-        "AgentTaskReplyIntegrationTests"
+        "AgentTaskLandRemovalMatrixTests"
       ],
       "owedClasses": [
         "AgentTaskLandBoundaryControlledTests",
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskReplyIntegrationTests",
+        "CompletedCardWorktreeRemovalTests",
         "DelegationWorktreeTests",
         "DesktopLaunchMemoryAdmissionTests",
         "LandRefRetentionTests",
@@ -12701,24 +12703,25 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandRequest.cs",
-      "classes": 74,
+      "classes": 75,
       "reason": "cap",
-      "owed": 49,
+      "owed": 50,
       "first": [
+        "AgentTaskLandNotificationParkFollowUpTests",
         "AgentTaskLandNotificationRescanTests",
         "AgentTaskLandQueueAgingTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskPipelineStatusTests",
         "AgentTaskWorktreeBaseSyncDebtTests",
         "C0824DesktopLegacyReleasePolicyTests",
-        "C2696BuildOutputPruneTests",
-        "CardDoneWorktreeCleanupTests"
+        "C2696BuildOutputPruneTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
         "AgentTaskLandAdoptionConcurrencyTests",
         "AgentTaskLandDispatchYieldTests",
         "AgentTaskLandHeldNotificationTests",
+        "AgentTaskLandNotificationParkFollowUpTests",
         "AgentTaskLandNotificationRescanTests",
         "AgentTaskLandQueueAgingTests",
         "AgentTaskLandRefusedRetryTests",
@@ -12768,18 +12771,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLanding.cs",
-      "classes": 73,
+      "classes": 74,
       "reason": "cap",
-      "owed": 48,
+      "owed": 49,
       "first": [
+        "AgentTaskPoolTests",
         "AgentTaskReplyIntegrationTests",
         "AttentionServiceTests",
         "BootWedgeRelaunchParityTests",
         "C0824RefOnlyCleanupTests",
         "C0824RefOnlyIdentityTests",
         "C2531CheckoutDebtEpisodeTests",
-        "CardWorktreeCleanupRecoveryTests",
-        "DefaultRunnerPinTests"
+        "CardWorktreeCleanupRecoveryTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -12789,6 +12792,7 @@
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandSourceResolverUnitTests",
         "AgentTaskLandTargetRaceTests",
+        "AgentTaskPoolTests",
         "AgentTaskReplyIntegrationTests",
         "AppDbContextModelTests",
         "AttentionServiceTests",
@@ -14612,14 +14616,14 @@
       "reason": "cap",
       "owed": 123,
       "first": [
+        "WorktreeDefaultCallerTests",
         "AdvisoryChangePolicyTests",
         "AgentNamePinTests",
         "AgentTaskAgentKindTests",
         "AgentTaskCallerResolutionTests",
         "AgentTaskCancelReasonTests",
         "AgentTaskCardBindingTests",
-        "AgentTaskConcurrencyLimitTests",
-        "AgentTaskDetailBlockedContextTests"
+        "AgentTaskConcurrencyLimitTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -14647,7 +14651,6 @@
         "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskLandRequestTests",
         "AgentTaskLandStageOutcomeTests",
-        "AgentTaskLandSweepTests",
         "AgentTaskListStatusFilterTests",
         "AgentTaskMidTurnRefineTests",
         "AgentTaskPoolTests",
@@ -14744,6 +14747,7 @@
         "TaskLaunchTokenBoundaryTests",
         "TaskProgressStallSweepTests",
         "TaskSupervisionVisibilityTests",
+        "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
     },
@@ -21594,9 +21598,9 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 88,
+      "classes": 89,
       "reason": "cap",
-      "owed": 63,
+      "owed": 64,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
@@ -21616,6 +21620,7 @@
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemovalMatrixTests",
+        "AgentTaskLandSweepTests",
         "AgentTaskLandTargetRaceTests",
         "AgentTaskLandVerifierTests",
         "AgentTaskReplyIntegrationTests",
@@ -21827,9 +21832,9 @@
     },
     {
       "path": "src/Antiphon.GitApi/LandingGitResult.cs",
-      "classes": 85,
+      "classes": 86,
       "reason": "cap",
-      "owed": 60,
+      "owed": 61,
       "first": [
         "PostLandMutationCleanupTests",
         "RepairSourceDispatchTests",
@@ -21856,6 +21861,7 @@
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionCTests",
         "AgentTaskLandRemoteSourceRetentionDTests",
+        "AgentTaskLandSweepTests",
         "AgentTaskLandTargetRaceFakeTests",
         "AgentTaskLandTargetRaceTests",
         "AgentTaskWorktreeBaseCreateTests",
@@ -34243,9 +34249,9 @@
         "AgentTaskLandBoundaryTests",
         "AgentTaskLandDispatchYieldTests",
         "AgentTaskLandHeldNotificationTests",
+        "AgentTaskLandSweepTests",
         "C0824PublishedBranchDeletionTests",
         "C0824WindowsSlotCheckoutTests",
-        "CompletedCardWorktreeRemovalTests",
         "DispatchBaseNotificationTests",
         "DispatchHoldVisibilityTests",
         "LandRequestWriteDiagnosticTests",
@@ -47399,9 +47405,9 @@
         "AgentTaskLandContractEndpointTests",
         "AgentTaskLandFailureDiagnosticTests",
         "AgentTaskLandMonitoringTests",
-        "AgentTaskLandNotificationParkFollowUpTests",
         "AgentTaskLandNotificationPersistenceTests",
         "AgentTaskLandSourceResolverUnitTests",
+        "AgentTaskLandSweepTests",
         "AgentTaskReplyIntegrationTests",
         "AgentTaskWorktreeBaseResolverTests",
         "C0824PublishedBranchDeletionTests",
@@ -47429,10 +47435,10 @@
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRequestTests",
         "AgentTaskLandSourcePersistenceTests",
+        "AgentTaskLandSweepTests",
         "AgentTaskLandingPersistenceTests",
         "AgentTaskLandingStateTests",
         "AgentTaskPipelineStatusTests",
-        "AgentTaskPoolTests",
         "C0824PublishedBranchDeletionTests",
         "C2667ReviewPublicationTests",
         "CardCompletionAcceptanceUnitTests",
@@ -50246,6 +50252,7 @@
     {
       "path": "server/Infrastructure/Data/AgentTaskLandMonitorStore.cs",
       "classes": [
+        "AgentTaskLandSweepTests",
         "Phase9RunnerDefaultsAndLandMonitorStoreTests"
       ]
     },
@@ -50350,6 +50357,7 @@
       "classes": [
         "AgentTaskCheckScheduleTests",
         "AgentTaskInternalDecisionLifecycleTests",
+        "AgentTaskLandSweepTests",
         "AgentTaskReplyIntegrationTests",
         "CardWorkTransitionServiceTests",
         "ChannelOutboundDeadlineTests",
@@ -50371,8 +50379,7 @@
         "PostLandMutationWorktreeTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingPinCandidateDispatchTests",
-        "TaskPlatformDispatchTests",
-        "WorktreeDefaultCallerTests"
+        "TaskPlatformDispatchTests"
       ]
     },
     {
