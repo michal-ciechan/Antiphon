@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -507,6 +508,70 @@ public class DeliveryFailurePageTests
         await h.Queue.FlushStrandedQueuesAsync(default);
         (await IncidentCountAsync(h, AgentIncidentKind.BootWedged)).ShouldBe(1);
         (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId)).BootWedgeRelaunchCount.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2758_Reporting_pending_verdict_survives_audit_archival()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var fault = new IncidentFault();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        {
+            ConnectionString = schema.ConnectionString, AlwaysOn = false,
+            ConfigureDbContext = options => options.AddInterceptors(fault),
+        });
+        var id = await SeedAsync(h, attempts: 1, origin: QueuedMessageOrigin.Ui);
+        await h.Queue.HandleDeliveryFailureAsync(h.SessionId, [id], DeliveryVerdict.NoSubmitOutput, default);
+        fault.Hits.ShouldBe(1);
+        await using var db = h.CreateObserverContext();
+        var audit = new AuditStore(db);
+        var cutoff = h.Now.AddDays(1);
+        await audit.ArchiveFullContentBatchAsync(cutoff, 100, default);
+
+        fault.Refuse = false;
+        await h.Queue.FlushStrandedQueuesAsync(default);
+        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(1);
+        await audit.ArchiveFullContentBatchAsync(cutoff, 100, default);
+        var archived = await db.AuditRecords.AsNoTracking().SingleAsync(a => a.EventType == AuditEventType.DeliveryFailure);
+        archived.FullContent.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task C2758_Reporting_screen_warning_follows_the_expectation_outcome()
+    {
+        await using var f = await ExpectationDeliveryFixture.CreateAsync(observable: false);
+        f.Harness.Adapter.SwallowSubmits = 99;
+        f.Harness.Adapter.SubmitAck = "\nclaude submit redraw";
+        var nudge = await f.NudgeAsync();
+        int? atOutcome = null;
+        var result = await f.Sender.SendAsync(f.SessionId, await f.GenerationAsync(), f.Harness.AgentId, nudge.Body,
+            (_, _) => Task.FromResult(true), default, async (_, _) =>
+            {
+                atOutcome = await IncidentCountAsync(f.Harness, AgentIncidentKind.DeliveryUnverified);
+            });
+
+        result.Reason.ShouldBe("screen_only_submit");
+        atOutcome.ShouldBe(0);
+        (await IncidentCountAsync(f.Harness, AgentIncidentKind.DeliveryUnverified)).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2758_Reporting_screen_warning_is_retried_without_repeating_the_submit()
+    {
+        var fault = new IncidentFault();
+        await using var h = await WithFaultAsync(fault);
+        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        const string body = "submitted on an unobservable transcript";
+        var id = await h.SeedPendingMessageAsync(body);
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        fault.Hits.ShouldBeGreaterThan(0);
+        (await RowAsync(h, id)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryUnverified)).ShouldBe(0);
+
+        fault.Refuse = false;
+        await h.Queue.FlushStrandedQueuesAsync(default);
+        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryUnverified)).ShouldBe(1);
+        h.Adapter.SubmittedBodies.ShouldBe([body]);
     }
 
     private sealed class IncidentFault : SaveChangesInterceptor
