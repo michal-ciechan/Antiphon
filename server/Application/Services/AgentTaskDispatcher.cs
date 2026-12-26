@@ -5861,9 +5861,11 @@ public sealed partial class AgentTaskDispatcher
             {
                 try
                 {
+                    // The journal commits this row on its own. A claim that is then held or fails leaves it to
+                    // the still-queued task, and the next claim replaces it, so retries never add up.
                     await _workspaceUse.RequireConsumerAsync(new WorkspaceReservationCommand(
                         WorkspaceReservationKey.ForTask(claimed.WorktreePath, claimed.WorkingDirectory, claimed.WorktreeBranch, claimed.RepoPath),
-                        WorkspaceReservationKind.Launch, claimed.Id), ct);
+                        WorkspaceReservationKind.Launch, claimed.Id, ReplacesTaskLaunches: true), ct);
                 }
                 catch (WorkspaceAdmissionBusyException)
                 {

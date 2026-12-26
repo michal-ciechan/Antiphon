@@ -85,6 +85,18 @@ public sealed class WorkspaceReservationJournal(
         };
         db.WorkspaceUseReservations.Add(row);
         await db.SaveChangesAsync(ct);
+        if (command is { ReplacesTaskLaunches: true, Kind: WorkspaceReservationKind.Launch, TaskId: { } taskId, SessionId: null })
+        {
+            // A held task is claimed again every few seconds. The new row protects the same key for the same
+            // owner, so the earlier ones add nothing. Session rows and other keys are other consumers.
+            await db.WorkspaceUseReservations
+                .Where(r => r.Active && r.Kind == WorkspaceReservationKind.Launch
+                    && r.CanonicalPath == key.CanonicalPath && r.SourceFullRef == key.SourceFullRef
+                    && r.CommonDirectory == key.CommonDirectory
+                    && r.TaskId == taskId && r.SessionId == null && r.Id != row.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(r => r.Active, false).SetProperty(r => r.ReleasedAt, now), ct);
+        }
+
         await tx.CommitAsync(ct);
         return new(true, ToSnapshot(row), null);
     }

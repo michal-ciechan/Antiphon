@@ -174,12 +174,17 @@ public sealed record WorkspaceReservationSnapshot(
     Guid? RetirementId,
     bool Active);
 
+/// <param name="ReplacesTaskLaunches">
+/// The admitted row takes the place of the task's earlier active <c>Launch</c> rows at the same key. Only for a caller
+/// that keeps the new row until the task ends: a caller that releases its own row by id would leave the task unprotected.
+/// </param>
 public sealed record WorkspaceReservationCommand(
     WorkspaceReservationKey Key,
     WorkspaceReservationKind Kind,
     Guid? TaskId = null,
     Guid? SessionId = null,
     Guid? RetirementId = null,
-    int? ExpectedGeneration = null);
+    int? ExpectedGeneration = null,
+    bool ReplacesTaskLaunches = false);
 
 public sealed record WorkspaceReservationCommitResult(bool Accepted, WorkspaceReservationSnapshot? Snapshot, string? Reason);
