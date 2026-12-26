@@ -34,6 +34,69 @@ namespace Antiphon.Tests.Application;
 [Timeout(180_000)]
 public sealed class C0824DesktopLegacyReleaseSwitchTests
 {
+    [Test]
+    public async Task Dispatch_can_acquire_while_retirement_reads_the_index()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var a = await w.AddTaskAsync();
+        var origin = await w.OriginRefsAsync();
+        var leases = w.Host.Services.GetRequiredService<IRepositoryMutationLease>();
+        var admitted = false;
+        var previous = w.Fixture.Git.AfterCommand;
+        w.Fixture.Git.AfterCommand = async (directory, args, result) =>
+        {
+            if (previous is not null) await previous(directory, args, result);
+            if (!IsStageListing(args) || !LandingGit.PathsEqual(directory, a.Path)) return;
+            await using var dispatch = await leases.TryAcquireAsync(w.Fixture.Repository,
+                new RepositoryLeaseOwnerTag(Guid.NewGuid(), RepositoryLeasePurposes.Dispatch), default);
+            admitted = dispatch is not null;
+        };
+
+        await w.TickAsync();
+        admitted.ShouldBeTrue("dispatch must be able to start during content binding");
+        await w.AssertRetiredAsync(a, origin);
+    }
+
+    [Test]
+    public async Task Contended_retirement_yields_before_moving_and_retries_on_the_next_tick()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var a = await w.AddTaskAsync();
+        var origin = await w.OriginRefsAsync();
+        var before = await w.SnapshotAsync(a.Path);
+        var leases = w.Host.Services.GetRequiredService<IRepositoryMutationLease>();
+        var waiters = w.Host.Services.GetRequiredService<RepositoryLeaseWaiters>();
+        var dispatch = new RepositoryLeaseOwnerTag(Guid.NewGuid(), RepositoryLeasePurposes.Dispatch);
+        var fired = false;
+        var previous = w.Fixture.Git.AfterCommand;
+        w.Fixture.Git.AfterCommand = async (directory, args, result) =>
+        {
+            if (previous is not null) await previous(directory, args, result);
+            if (fired || !args.Any(arg => arg.EndsWith("/cleanup-observed", StringComparison.Ordinal))) return;
+            fired = true;
+            (await leases.TryAcquireAsync(w.Fixture.Repository, dispatch, default)).ShouldBeNull();
+            waiters.Register(w.Harness.CommonDirectory, dispatch.TaskId!.Value, dispatch.Purpose, w.Clock.GetUtcNow());
+            w.Clock.Advance(TimeSpan.FromSeconds(31));
+        };
+
+        var tick = await w.TickAsync();
+        fired.ShouldBeTrue();
+        var row = await w.RowAsync(tick.RunId, a);
+        row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Deferred));
+        row.ReasonCode.ShouldBe("repository_lease_required");
+        (await w.SnapshotAsync(a.Path)).ShouldBe(before);
+        (await w.RegisteredAsync(a.Path)).ShouldBeTrue();
+        (await w.RetryCursorAsync(a)).ShouldBeNull("yielding does not consume a refusal");
+        await using (var started = await leases.TryAcquireAsync(w.Fixture.Repository, dispatch, default))
+        {
+            started.ShouldNotBeNull();
+            waiters.Clear(dispatch.TaskId!.Value);
+        }
+        w.Fixture.Git.AfterCommand = previous;
+        await w.TickAsync();
+        await w.AssertRetiredAsync(a, origin);
+    }
+
     /// <summary>
     /// (a) The pre-check status has already returned. Turning the switch off still files and deletes on
     /// the unfixed executor because the tick captured Execute before the git call.
