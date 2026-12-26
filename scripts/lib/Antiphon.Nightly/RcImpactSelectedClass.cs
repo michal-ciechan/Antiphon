@@ -30,6 +30,15 @@ internal static class RcImpactSelectedClass
     internal static bool Holds(HashSet<string> required, IEnumerable<string> classes) =>
         required.Count > 0 && classes.Any(c => required.Contains(RcImpactSelection.SimpleName(c)));
 
+    // A project with a suite is governed by the profile (including manual suites such as Herdr).
+    // A directly booked project with no suite still needs the same child disposition as an indirect owner.
+    internal static IEnumerable<RcImpactClass> WithoutSuite(ExecutionPolicy policy, RcImpactPlan plan)
+    {
+        var projects = policy.Suites.Values.Select(s => RcImpactSelection.ProjectDirectory(s.Project))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return plan.Entries.Where(e => !projects.Contains(e.Project));
+    }
+
     /// <summary>
     /// The other project directories that really declare the class; none when it exists only in text (a string or a comment).
     /// Refuses a declaration in the project itself, one compiled into it through a link, and one under no known project.
