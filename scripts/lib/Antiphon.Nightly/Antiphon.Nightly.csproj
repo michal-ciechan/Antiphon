@@ -37,4 +37,8 @@
          selector's own bytes to the source checkout's committed blobs. -->
     <EmbeddedResource Include="ImpactedClasses.cs;ImpactedClassesInputs.cs;ReleaseImpactEvidence.cs" LogicalName="impacted/%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks (src/Antiphon.Analyzers), such as the PostgreSQL connection policy. -->
+    <ProjectReference Include="../../../src/Antiphon.Analyzers/Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

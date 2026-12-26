@@ -32,6 +32,11 @@ public sealed class RepositoryAnalyzerTableGuardTests
             yield return () => ("WorkspaceAdmissionPolicyAnalyzer.EntryPointFiles", path);
         foreach (var path in TestFixtureCleanupAnalyzer.Allowed.Select(row => row.Path).Distinct(StringComparer.Ordinal))
             yield return () => ("TestFixtureCleanupAnalyzer.Allowed", path);
+        yield return () => ("PostgresConnectionPolicyAnalyzer.PolicyFile", PostgresConnectionPolicyAnalyzer.PolicyFile);
+        foreach (var site in PostgresConnectionPolicyAnalyzer.AllowedBuilders)
+            yield return () => ("PostgresConnectionPolicyAnalyzer.AllowedBuilders", site.Path);
+        foreach (var site in PostgresConnectionPolicyAnalyzer.AllowedRegistrations)
+            yield return () => ("PostgresConnectionPolicyAnalyzer.AllowedRegistrations", site.Path);
     }
 
     [Test]

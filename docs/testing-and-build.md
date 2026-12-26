@@ -691,6 +691,7 @@ them. Each rule is an error with an `ANT` id:
 | ANT1012-ANT1015 | `LayeringAnalyzer` | CARD-1729 layer edges, against `tests/Antiphon.Tests/Layering/layers.txt` and `allowlist.txt` (embedded in the analyzer; RcBoundary reads the same map) | the syntax census of `C1729LayeringGuardTests` |
 | ANT1016, ANT1017 | `TestFixtureCleanupAnalyzer` | a tests/ file that sets up Git removes its trees with `ReadOnlyDirectory.Delete`, not a raw recursive delete, beyond the counted rows in `TestFixtureCleanupAnalyzer.Allowed` | the source scan of `TestFixtureCleanupGuardTests` |
 | ANT1018, ANT1019 | `BuildSlotClientClockAnalyzer` | a test `BuildSlotClient` with a fake clock or delay and a finite wait also injects the `timeProvider` (CARD-2072) | `BuildSlotClientClockGuardTests` |
+| ANT1020 | `PostgresConnectionPolicyAnalyzer` | outside tests/, PostgreSQL connections, data sources and provider registrations go through `PostgresConnection`, except the sites tied to their argument in `AllowedBuilders` and `AllowedRegistrations` | the Roslyn compile of `PostgresConnectionPolicyGuardTests` |
 
 The server rules check server compilations only (`Antiphon.Server` and the `Antiphon.Server.*` projects that are
 not test projects, `RepositoryScope`): test projects see the server's types and are not held to its boundaries.
@@ -711,8 +712,10 @@ dead and every row names tracked files. `TestFixtureCleanupGuardTests` checks th
 the analyzers and `TestLaneCategoryGuardTests` that each lane project does under its own assembly name. Both keep their
 names (and the latter its two method names), because the merge qualification preflight selects them.
 A project runs the rules through a `ProjectReference` to the analyzer project with `OutputItemType="Analyzer"
-ReferenceOutputAssembly="false"`. The server, every project that links `server/` sources and every project under tests/
-do. Antiphon.Tests also references the assembly, for the analyzer unit tests.
+ReferenceOutputAssembly="false"`. The server, every project that links `server/` sources, every project under tests/
+and the two other projects that call the PostgreSQL provider (Antiphon.Nightly and Antiphon.Review.Artifacts.Postgres)
+do. `PostgresConnectionPolicyGuardTests` checks that any project outside tests/ whose source names a provider API is one
+of them. Antiphon.Tests also references the assembly, for the analyzer unit tests.
 Cost, measured 2026-12-26 on the laptop (one file touched, one project rebuilt, three runs, `-p:ReportAnalyzer=true`;
 "without" drops the analyzer items before CoreCompile). The analyzers run beside the compiler's other analyzers, so their
 CPU barely shows in the wall time:
