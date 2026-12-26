@@ -15,7 +15,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
-[Timeout(120_000)] // Hang guard above the 30s signal waits. Those waits are the deadline.
+[Timeout(15_000)] // Pinned 15s budget for the git-free methods. Recent_use sets its own 60s floor.
 public sealed class C1677RetentionDispatchTests
 {
     [Test]
