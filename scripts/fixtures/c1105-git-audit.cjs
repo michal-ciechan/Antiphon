@@ -338,6 +338,29 @@ function evidenceEntry(rel) {
 function mirrorStamp(text) {
     put(linked() + 'antiphon-mirror-owner.json', text ?? '{"taskId":"d3c62283-34af-4c7a-b79a-16e068fde52e","creationGeneration":"695a5dab-0e8d-4efb-89ae-d4deb96d8045","preparationId":"148c04fe-58ac-4f89-b082-652dd77c4eca"}\n');
 }
+// Holds antiphon-build-output.lock the way FileShare.None does: exclusive flock.
+// Returns a release function. The audit's own probe must fail while this lives.
+function holdCheckpointLock(rel) {
+    const file = gd(rel);
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    fs.writeFileSync(file, '');
+    const child = cp.spawn('perl', ['-MFcntl=:flock', '-e',
+        'use Fcntl qw(:flock); open my $h, "+<", shift or die $!; flock($h, LOCK_EX|LOCK_NB) or die $!; sleep 120 while 1;',
+        file],
+        {stdio: ['ignore', 'ignore', 'pipe']});
+    let err = '';
+    child.stderr.on('data', chunk => { err += chunk; });
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+        const probe = cp.spawnSync('flock', ['-n', '-x', '--', file, 'true']);
+        if (probe.status === 1) return () => { try { child.kill('SIGTERM'); } catch { /* already gone */ } };
+        if (child.exitCode !== null) break;
+        cp.spawnSync('sleep', ['0.05']);
+    }
+    try { child.kill('SIGTERM'); } catch { /* already gone */ }
+    throw new Error('checkpoint lock was not held: ' + err);
+}
+let releaseCheckpointLock = () => {};
 // CARD-1594. The tree a delegate wrote under the common git directory: logs, TRX,
 // HTML and timing JSONL. One file is executable. review-evidence/ does not forbid that.
 function evidenceTree() {
@@ -668,6 +691,14 @@ const hidden = {
     'mirror-owner-hardlink': [K, () => { mirrorStamp(); fs.linkSync(gd('worktrees/linked/antiphon-mirror-owner.json'), path.join(work, 'stamp-alias')); }, linkedAdmin],
     'mirror-owner-other-uid': [K, () => { mirrorStamp(); otherAuditUid(); }, linkedAdmin],
     'mirror-owner-common': [K, () => put('antiphon-mirror-owner.json', '{}'), commonAdmin],
+    // CARD-2759. The checkpoint build lock is idle only as a regular empty file
+    // that nobody holds. The accepting case mounts the volume read-only, as retire-temp does.
+    'build-output-lock': [P, () => { linked(); put('worktrees/linked/antiphon-build-output.lock', ''); readOnly = true; }],
+    'build-output-lock-common': [P, () => put('antiphon-build-output.lock', '')],
+    'build-output-lock-link': [K, () => { linked(); fs.symlinkSync('HEAD', gd('worktrees/linked/antiphon-build-output.lock')); }, 'check=lock-antiphon-build-output.lock'],
+    'build-output-lock-bytes': [K, () => { linked(); put('worktrees/linked/antiphon-build-output.lock', 'x'); }, 'check=lock-antiphon-build-output.lock'],
+    'build-output-lock-held': [K, () => { releaseCheckpointLock = holdCheckpointLock(linked() + 'antiphon-build-output.lock'); }, 'check=lock-antiphon-build-output.lock', () => releaseCheckpointLock()],
+    'build-output-lock-other': [K, () => { linked(); put('worktrees/linked/index.lock', ''); }, 'check=lock-index.lock'],
     // CARD-1594. Outside the hidden-location table: not an object store. The pass
     // tree is agent files. Each refusal starts from that tree and adds one defect.
     'antiphon-evidence': [P, evidenceTree],

@@ -5,6 +5,7 @@ using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.TestHelpers.RemoteScriptContractSupport;
 
 namespace Antiphon.Tests.Scripts;
 
@@ -2075,6 +2076,25 @@ public sealed class VolumeRetirementContentTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    // An idle checkpoint build lock is a regular empty file nobody holds. A link,
+    // bytes, a hold, and every other lock name still refuse.
+    [Test]
+    [Arguments("build-output-lock")]
+    [Arguments("build-output-lock-common")]
+    [Arguments("build-output-lock-link")]
+    [Arguments("build-output-lock-bytes")]
+    [Arguments("build-output-lock-held")]
+    [Arguments("build-output-lock-other")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void Checkpoint_build_output_lock_is_idle_only_when_empty_and_unheld(string variant)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        var output = LinuxShell(
+            "node \"$repo/scripts/fixtures/c1105-git-audit.cjs\" " + variant
+            + " \"$repo/scripts/c590-remote.sh\"\n", "repo");
+        output.ShouldContain("PASS " + variant);
     }
 
     private static string ExchangeOperationRoot(string root) =>
