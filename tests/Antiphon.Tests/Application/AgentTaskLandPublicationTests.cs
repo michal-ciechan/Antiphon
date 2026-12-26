@@ -45,12 +45,15 @@ public sealed partial class AgentTaskLandPublicationTests
         (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
 
         var op = (await h.OperationAsync()).ShouldNotBeNull();
-        op.Publication.ShouldBe(LandPublicationOutcome.Landed);
+        op.Publication.ShouldBe(hasNewCommit ? LandPublicationOutcome.Landed : LandPublicationOutcome.AlreadyPresent);
         (await f.RequiredAsync(f.Remote, "show", "master:stack.txt")).ShouldBe("second\n");
         if (hasNewCommit)
             (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).ShouldBe("valuable feature\n");
         else
+        {
+            op.PushStartedAt.ShouldBeNull();
             (await f.RequiredAsync(f.Remote, "rev-parse", "master")).Trim().ShouldBe(op.TargetBeforeSha);
+        }
     }
 
     [Test]

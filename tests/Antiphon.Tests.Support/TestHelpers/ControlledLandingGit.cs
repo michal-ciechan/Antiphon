@@ -550,6 +550,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["update-ref", var name, var sha, var expected] => IsFullRef(name) && LooksOid(sha) && LooksOid(expected),
             ["update-ref", "--no-deref", "-d", var name, var expected] => IsFullRef(name) && LooksOid(expected),
             ["rebase", "--abort"] => true,
+            ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", var sha] => LooksOid(sha),
             ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", "--reapply-cherry-picks", var sha] => LooksOid(sha),
             ["-c", "merge.autoStash=false", "merge", "--ff-only", var sha] => LooksOid(sha),
             ["diff", "--name-only", "--diff-filter=U", "-z"] => true,
@@ -671,10 +672,13 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args[0] == "-c" && args[2] == "hash-object") return HashObjects(repository, args.Skip(4));
         if (args[0] == "merge-tree")
         {
-            // The model's rebase copies the full source tree. Leave nontrivial merges to real Git.
-            var tree = TreeId(args[^2]);
-            if (tree != TreeId(args[^1])) throw Unsupported(args);
-            return new(0, tree + "\0", "");
+            // Target races in this model advance the tip without editing the seed.
+            // Leave nontrivial merges to real Git.
+            var target = _objects[args[^2]];
+            var source = _objects[args[^1]];
+            if (target.Tree != _objects[SeedSha].Tree && target.Tree != source.Tree && !IsAncestor(target.Sha, source.Sha))
+                throw Unsupported(args);
+            return new(0, TreeId(source.Sha) + "\0", "");
         }
         if (IsLand(repository)) return DispatchLand(args);
         if (args[0] == "rev-parse") return RevParse(repository, args);
