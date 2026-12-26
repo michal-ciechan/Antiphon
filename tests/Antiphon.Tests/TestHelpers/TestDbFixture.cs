@@ -153,6 +153,8 @@ public sealed class IsolatedTestSchema : IAsyncDisposable
 
 	public string ConnectionString { get; }
 
+	public AppDbContext CreateDbContext() => new(TestDbFixture.CreateDbContextOptions(ConnectionString));
+
 	public async ValueTask DisposeAsync()
 	{
 		await _lifecycle.DropClonedDatabaseAsync(_databaseName);

@@ -22,7 +22,7 @@ public sealed class DatabaseReleaseBootTests
     public async Task Last_previous_release_upgrades_and_rollback_restamps_the_same_row(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = Open(schema);
+        await using var db = schema.CreateDbContext();
 
         await StartAsync(schema, DatabaseRelease.FromBuild(Previous), ct);
         (await StampAsync(db, ct)).ShouldBe(Previous);
@@ -38,7 +38,7 @@ public sealed class DatabaseReleaseBootTests
     public async Task Too_old_or_pre_stamp_installation_stops_before_migration_and_seed(bool stamped, CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = Open(schema);
+        await using var db = schema.CreateDbContext();
         if (stamped)
         {
             await db.Database.ExecuteSqlRawAsync("""
@@ -72,7 +72,7 @@ public sealed class DatabaseReleaseBootTests
     public async Task Default_checkout_boot_leaves_the_release_alone(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = Open(schema);
+        await using var db = schema.CreateDbContext();
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO "DatabaseReleaseStamps" VALUES (TRUE, 'v1.20261202.0')
             """, ct);
@@ -84,7 +84,7 @@ public sealed class DatabaseReleaseBootTests
     public async Task Rejected_stamp_warns_but_server_still_serves(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = Open(schema);
+        await using var db = schema.CreateDbContext();
         await db.Database.ExecuteSqlRawAsync("""
             ALTER TABLE "DatabaseReleaseStamps" ADD CONSTRAINT reject_stamp CHECK (FALSE)
             """, ct);
@@ -97,10 +97,7 @@ public sealed class DatabaseReleaseBootTests
         (await StampAsync(db, ct)).ShouldBeNull();
     }
 
-    private static AppDbContext Open(IsolatedTestSchema schema) =>
-        new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-
-    private static Task<string?> StampAsync(AppDbContext db, CancellationToken ct) =>
+    private static Task<string?> StampAsync(DbContext db, CancellationToken ct) =>
         db.Database.SqlQueryRaw<string>("""SELECT "Release" AS "Value" FROM "DatabaseReleaseStamps" """)
             .SingleOrDefaultAsync(ct);
 
