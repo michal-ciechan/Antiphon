@@ -53,11 +53,13 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         var fault = new OnceQueuedInsertFault(DroppedConnection());
         var clock = new FakeTimeProvider(seed.DispatchedAt);
         await using var world = await OpenRecoveryAsync(schema.ConnectionString, adapter, runner, fault, admission);
+        world.Harness.Runtime.SetTestAcceptedStartedAt(seed.SessionId, seed.StartedAt);
         for (var i = 0; i < 3; i++)
         {
             fault.Armed = true;
             await world.DiscoverAsync(seed, clock);
-            fault.Armed.ShouldBeFalse();
+            adapter.ReadyWaits.ShouldBe(i + 1);
+            fault.Armed.ShouldBeFalse($"insert {i + 1}");
             clock.Advance(TimeSpan.FromMinutes(1));
         }
         await world.DiscoverAsync(seed, clock);
@@ -575,7 +577,6 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 { TranscriptBound = false, TranscriptUnboundReason = "awaiting-input" });
             Runner.ReadTranscript = sid => Task.FromResult(UnboundTranscript(sid, startedAt));
         }
-
 
         public void Enqueue(Guid sessionId, Guid agentId, DateTime generation, AgentLaunchSpec spec) =>
             Launches.Add((sessionId, agentId, spec));

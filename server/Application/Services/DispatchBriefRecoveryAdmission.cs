@@ -70,11 +70,22 @@ public sealed class DispatchBriefRecoveryAdmission
         }
     }
 
-    internal void SetTried(Guid sessionId, Guid taskId, DateTime dispatch, bool tried)
+    internal void SetTried(Guid sessionId, Guid taskId, DateTime dispatch, bool tried, string? runnerId = null)
     {
         lock (_gate)
             if (_entries.TryGetValue(sessionId, out var entry) && entry.TaskId == taskId && entry.DispatchedAt == dispatch)
+            {
                 entry.Tried = tried;
+                entry.RunnerId = runnerId;
+            }
+    }
+
+    internal void RunnerUnavailable(string? runnerId)
+    {
+        lock (_gate)
+            foreach (var entry in _entries.Values)
+                if (entry.RunnerId == runnerId)
+                    entry.Tried = false;
     }
 
     internal bool HasTried(Guid sessionId, Guid taskId, DateTime dispatch)
@@ -98,6 +109,7 @@ public sealed class DispatchBriefRecoveryAdmission
         public readonly DateTime DispatchedAt = dispatchedAt;
         public int Admits;
         public bool Tried;
+        public string? RunnerId;
         public int DelaySeconds = 15;
         public DateTime LastAdmit;
         public DateTime NextRead;
