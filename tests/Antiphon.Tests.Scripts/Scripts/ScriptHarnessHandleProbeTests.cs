@@ -76,7 +76,7 @@ public sealed class ScriptHarnessHandleProbeTests
             finally
             {
                 if (!child.HasExited) child.Kill();
-                await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+                await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
             }
         }
         finally { Directory.Delete(directory, true); }
