@@ -12067,9 +12067,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 586,
+      "classes": 587,
       "reason": "cap",
-      "owed": 561,
+      "owed": 562,
       "first": [
         "TaskWorktreeRetirementPolicyTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -12517,6 +12517,7 @@
         "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
+        "RequestedModelAliasAgentIndexTests",
         "RetentionEvidenceOwnerQueryTests",
         "ReviewEndToEndApiTests",
         "ReviewEvidenceRebindingTests",
@@ -14742,9 +14743,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 981,
+      "classes": 982,
       "reason": "cap",
-      "owed": 956,
+      "owed": 957,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15488,6 +15489,7 @@
         "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
+        "RequestedModelAliasAgentIndexTests",
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
@@ -15808,9 +15810,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 979,
+      "classes": 980,
       "reason": "cap",
-      "owed": 954,
+      "owed": 955,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -16552,6 +16554,7 @@
         "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
+        "RequestedModelAliasAgentIndexTests",
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
@@ -17270,9 +17273,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 979,
+      "classes": 980,
       "reason": "cap",
-      "owed": 954,
+      "owed": 955,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18014,6 +18017,7 @@
         "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
+        "RequestedModelAliasAgentIndexTests",
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
@@ -18287,9 +18291,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 980,
+      "classes": 981,
       "reason": "cap",
-      "owed": 955,
+      "owed": 956,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -19032,6 +19036,7 @@
         "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
+        "RequestedModelAliasAgentIndexTests",
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
@@ -19260,9 +19265,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 979,
+      "classes": 980,
       "reason": "cap",
-      "owed": 954,
+      "owed": 955,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20004,6 +20009,7 @@
         "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
+        "RequestedModelAliasAgentIndexTests",
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
@@ -20564,9 +20570,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 979,
+      "classes": 980,
       "reason": "cap",
-      "owed": 954,
+      "owed": 955,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -21308,6 +21314,7 @@
         "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
+        "RequestedModelAliasAgentIndexTests",
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "ResilienceCircuitTests",
@@ -23791,9 +23798,9 @@
     },
     {
       "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
-      "classes": 167,
+      "classes": 168,
       "reason": "cap",
-      "owed": 142,
+      "owed": 143,
       "first": [
         "Phase9ExpectationWatchdogStatusStoreTests",
         "Phase9LateFailedReportStoreTests",
@@ -23941,6 +23948,7 @@
         "Phase9WorktreeRemovalEvidenceStoreTests",
         "ProviderSignInIncidentStoreTests",
         "RefProtectionReaderTests",
+        "RequestedModelAliasAgentIndexTests",
         "RetentionEvidenceOwnerQueryTests",
         "ReviewRoundReaderTests",
         "ReviewStoreTests",
@@ -27283,9 +27291,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 849,
+      "classes": 850,
       "reason": "cap",
-      "owed": 824,
+      "owed": 825,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
@@ -27942,6 +27950,7 @@
         "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
+        "RequestedModelAliasAgentIndexTests",
         "RequestedModelAliasSchemaTests",
         "RequiredSingleCandidateRefusalTests",
         "RetentionEvidenceOwnerQueryTests",
@@ -51998,7 +52007,8 @@
       "path": "server/Infrastructure/Data/PoolDelegateReleaseStore.cs",
       "classes": [
         "BlockedTaskParkReleaseTests",
-        "Phase9PoolDelegateReleaseStoreTests"
+        "Phase9PoolDelegateReleaseStoreTests",
+        "RequestedModelAliasAgentIndexTests"
       ]
     },
     {
