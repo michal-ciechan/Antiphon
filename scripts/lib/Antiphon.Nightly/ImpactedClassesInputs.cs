@@ -290,7 +290,7 @@ namespace Antiphon.Nightly
         public static string WithoutCommentLines(string text) => CommentLine.Replace(text, "");
 
         public static ImpactedClassesCensus Scan(string repo, Regex declaration, IReadOnlyList<Regex> derive, bool includeInvariants = false,
-            IReadOnlyDictionary<string, string> pinned = null, bool releaseDeclarations = false)
+            IReadOnlyDictionary<string, string> pinned = null, ICollection<string> releaseLinks = null)
         {
             var result = new ImpactedClassesCensus();
             var root = Path.Combine(repo, "tests");
@@ -319,7 +319,7 @@ namespace Antiphon.Nightly
                     var text = pinned?[file] ?? File.ReadAllText(file);
                     readTicks += Stopwatch.GetTimestamp() - phase;
                     phase = Stopwatch.GetTimestamp();
-                    if (releaseDeclarations)
+                    if (releaseLinks != null)
                     {
                         if (text.Contains("Tests", StringComparison.Ordinal)) sources.Add((relative, text));
                     }
@@ -339,10 +339,10 @@ namespace Antiphon.Nightly
                     deriveTicks += Stopwatch.GetTimestamp() - phase;
                 }
             }
-            if (releaseDeclarations)
+            if (releaseLinks != null)
             {
                 var start = Stopwatch.GetTimestamp();
-                result.ReadReleaseDeclarations(sources);
+                result.ReadReleaseDeclarations(sources, releaseLinks);
                 declarationTicks += Stopwatch.GetTimestamp() - start;
             }
             foreach (var files in result.FilesByClass.Values)
@@ -367,12 +367,14 @@ namespace Antiphon.Nightly
 
         // Parse independently, then reduce in source order. A contract's file selects the inheritors,
         // but only the files declaring those inheritors determine which projects compile them.
-        private void ReadReleaseDeclarations(List<(string File, string Text)> sources)
+        private void ReadReleaseDeclarations(List<(string File, string Text)> sources, ICollection<string> links)
         {
             var bases = new List<(string File, string Name)>();
             var children = new List<(string Parent, string Name)>();
             var declared = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var file in sources.AsParallel().AsOrdered().Select(ParseReleaseFile))
+            var parsed = sources.AsParallel().AsOrdered().WithDegreeOfParallelism(Math.Min(Environment.ProcessorCount, 6))
+                .Select(s => ParseReleaseFile(s, links.Contains(s.File)));
+            foreach (var file in parsed)
             {
                 declared.UnionWith(file.Declared);
                 FixtureNames.UnionWith(file.Examples);
@@ -399,12 +401,38 @@ namespace Antiphon.Nightly
             internal bool Tests;
         }
 
-        private static readonly Regex Example = new(@"\bclass\s+(\w+Tests)\b", RegexOptions.CultureInvariant);
+        private static readonly CSharpParseOptions ReleaseOptions = new(LanguageVersion.Preview, Microsoft.CodeAnalysis.DocumentationMode.None);
+        private static readonly Regex Candidate = new(@"\b(?:class|record)\b\s*(\w*Tests\b|[/@#\\])", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-        private static ReleaseFile ParseReleaseFile((string File, string Text) source)
+        private static ReleaseFile ParseReleaseFile((string File, string Text) source, bool linked)
         {
             var file = new ReleaseFile(source.File);
-            var root = CSharpSyntaxTree.ParseText(source.Text, new CSharpParseOptions(LanguageVersion.Preview, Microsoft.CodeAnalysis.DocumentationMode.None)).GetRoot();
+            var candidates = Candidate.Matches(source.Text);
+            // For a single ordinary unlinked class, no method can affect ownership. Require a
+            // complete, top-level Roslyn header. Parse the full file for links, contracts,
+            // nested classes, examples, directives, escaped names and ambiguous declarations.
+            var escaped = source.Text.Contains(@"\u") || source.Text.Contains(@"\U");
+            if (!escaped && candidates.Count == 0) return file;
+            if (!linked && !escaped && candidates.Count == 1 && candidates[0].Groups[1].Length > 1)
+            {
+                var candidate = candidates[0];
+                var brace = source.Text.IndexOf('{', candidate.Index + candidate.Length);
+                if (brace >= 0)
+                {
+                    var header = CSharpSyntaxTree.ParseText(source.Text[..(brace + 1)] + "}", ReleaseOptions).GetRoot();
+                    if (!header.ContainsDiagnostics && header.FindToken(candidate.Index).Parent is ClassDeclarationSyntax type &&
+                        type.Keyword.SpanStart == candidate.Index &&
+                        type.Parent is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax &&
+                        !type.Modifiers.Any(m => m.Kind() is SyntaxKind.AbstractKeyword or SyntaxKind.StaticKeyword) &&
+                        !source.Text.Contains("InheritsTests", StringComparison.Ordinal))
+                    {
+                        file.Declared.Add(type.Identifier.ValueText);
+                        file.Classes.Add(type.Identifier.ValueText);
+                        return file;
+                    }
+                }
+            }
+            var root = CSharpSyntaxTree.ParseText(source.Text, ReleaseOptions).GetRoot();
             foreach (var type in root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax).OfType<TypeDeclarationSyntax>())
             {
                 var name = type.Identifier.ValueText;
@@ -426,8 +454,9 @@ namespace Antiphon.Nightly
                 if (tests || type.Parent is not TypeDeclarationSyntax) file.Classes.Add(name);
             }
             // Only a declaration inside literal text or a comment excuses an absent index name.
-            foreach (Match match in Example.Matches(source.Text))
+            foreach (Match match in candidates)
             {
+                if (match.Groups[1].Length == 1) continue;
                 var token = root.FindToken(match.Index);
                 if (token.Span.Contains(match.Index)
                     ? token.Kind() is SyntaxKind.StringLiteralToken or SyntaxKind.SingleLineRawStringLiteralToken
