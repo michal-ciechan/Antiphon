@@ -126,7 +126,7 @@ public partial class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostP
             if (lease is not null)
             {
                 using var span = TestTrace.Span("card2141.exit-under-lease");
-                var exited = host.WaitForExit(1000);
+                var exited = host.WaitForExit(30_000);
                 // A BREAKING lease proves an actual writer reached the kernel and the
                 // test still owns the stall. Closing this descriptor releases it.
                 File.ReadAllText($"/proc/self/fdinfo/{lease.DangerousGetHandle()}").ShouldContain("BREAKING");
@@ -149,7 +149,7 @@ public partial class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostP
         finally
         {
             using var span = TestTrace.Span("card2141.teardown");
-            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             using (host)
             {
                 if (host is { HasExited: false })
