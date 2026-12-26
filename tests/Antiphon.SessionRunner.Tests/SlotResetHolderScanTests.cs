@@ -1,0 +1,306 @@
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
+using Shouldly;
+using TUnit.Core;
+using static Antiphon.SessionRunner.Tests.C0824SlotScratch;
+
+namespace Antiphon.SessionRunner.Tests;
+
+/// <summary>
+/// A phone-home slot clean scans the host's processes twice, whatever the number of output folders: before the first
+/// deletion and after the last. A direct runner keeps one scan before every candidate, because its session launches
+/// take no slot lock.
+/// </summary>
+[Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
+[Timeout(60_000)] // CARD-1722 Git floor, as for C2627AbandonedSlotScanTests.
+[NativeLinuxOnly("Linux slot cleaning uses no-follow statx and native unlink; off Linux the clean is git clean")]
+public sealed class SlotResetHolderScanTests
+{
+    private const int Many = 40;
+    private static readonly HolderScan Clear = new(true, []);
+    private static readonly HolderScan Held = new(true, [new WorkspaceSlotHolder(4242, "fixture", "cwd")]);
+    private static readonly HolderScan Incomplete = new(false, []);
+
+    // Each number is how many folders the slot still had when the probe ran. The clean's own two scans are the last
+    // full one and the first empty one; the others are the callers' checks, which run before and after the clean.
+    [Test]
+    [Arguments("cold reset", 1, 1)]
+    [Arguments("cold lease", 1, 1)]
+    [Arguments("release", 2, 2)]
+    [Arguments("trim", 1, 1)]
+    public async Task Scan_count_does_not_depend_on_the_number_of_folders(string route, int before, int after, CancellationToken ct)
+    {
+        foreach (var folders in new[] { 1, Many })
+        {
+            using var slot = await Slot.CreateAsync(folders, ct, leased: route == "release");
+            slot.Probe.Seen.Clear();
+            var cleaning = new List<int>();
+            slot.Pool.BeforeCandidate = _ => cleaning.Add(slot.Probe.Seen.Count);
+
+            await slot.RunAsync(route, ct);
+
+            slot.Remaining().ShouldBe(0, route);
+            slot.Probe.Seen.ShouldBe(
+                [.. Enumerable.Repeat(folders, before + 1), .. Enumerable.Repeat(0, after + 1)], route + " with " + folders);
+            cleaning.ShouldBe(Enumerable.Repeat(before + 1, folders), "no scan between two folders");
+        }
+    }
+
+    [Test]
+    public async Task Nothing_to_delete_keeps_the_callers_scans(CancellationToken ct)
+    {
+        using var slot = await Slot.CreateAsync(0, ct);
+        slot.Probe.Seen.Clear();
+        (await slot.ColdResetAsync(ct)).ShouldBe("cold_reset");
+        slot.Probe.Seen.Count.ShouldBe(2, "the preflight and the free check");
+    }
+
+    [Test]
+    public async Task A_holder_at_the_first_scan_deletes_nothing(CancellationToken ct)
+    {
+        using var slot = await Slot.CreateAsync(Many, ct);
+        var tree = Tree(slot.Path);
+        slot.Probe.Script(Clear, Held);
+
+        (await slot.ColdResetAsync(ct)).ShouldBe("quarantined");
+
+        Tree(slot.Path).ShouldBe(tree);
+        slot.ShouldBeQuarantined("clean: lingering: pid=4242");
+        await slot.ShouldNeverBeLeasedAsync(ct);
+    }
+
+    // Only the clean's last scan sees this process. It is gone before the free check that follows a good clean.
+    [Test]
+    public async Task A_holder_at_the_last_scan_quarantines_the_slot(CancellationToken ct)
+    {
+        using var slot = await Slot.CreateAsync(Many, ct);
+        slot.Probe.Script(Clear, Clear, Held);
+
+        (await slot.ColdResetAsync(ct)).ShouldBe("quarantined");
+
+        slot.Remaining().ShouldBe(0, "every folder was deleted before the last scan");
+        slot.ShouldBeQuarantined("clean: lingering: pid=4242");
+        await slot.ShouldNeverBeLeasedAsync(ct);
+    }
+
+    // A cold reset has no retry. The first scan leaves every folder, the last one finds none.
+    [Test]
+    [Arguments("first", Many)]
+    [Arguments("last", 0)]
+    public async Task An_incomplete_scan_quarantines_a_cold_reset(string point, int remaining, CancellationToken ct)
+    {
+        using var slot = await Slot.CreateAsync(Many, ct);
+        if (point == "first") slot.Probe.Script(Clear, Incomplete);
+        else slot.Probe.Script(Clear, Clear, Incomplete);
+
+        (await slot.ColdResetAsync(ct)).ShouldBe("quarantined");
+
+        slot.Remaining().ShouldBe(remaining);
+        slot.ShouldBeQuarantined("clean: lingering: scan incomplete");
+        await slot.ShouldNeverBeLeasedAsync(ct);
+    }
+
+    // CARD-2403. A release shares two retries over all its scans; the third incomplete one quarantines.
+    [Test]
+    [Arguments("first", 2, "released")]
+    [Arguments("last", 2, "released")]
+    [Arguments("first", 3, "quarantined")]
+    [Arguments("last", 3, "quarantined")]
+    public async Task A_release_retries_an_incomplete_scan_twice(string point, int misses, string outcome, CancellationToken ct)
+    {
+        using var slot = await Slot.CreateAsync(Many, ct, leased: true);
+        (await slot.ColdResetAsync(ct)).ShouldBe("pending");
+        slot.Probe.Script([.. Enumerable.Repeat(Clear, point == "first" ? 2 : 3), .. Enumerable.Repeat(Incomplete, misses)]);
+
+        (await Release(slot.Pool, slot.Lease, TaskA)).Outcome.ShouldBe(outcome);
+
+        if (outcome == "released")
+        {
+            slot.Remaining().ShouldBe(0);
+            slot.Row().State.ShouldBe(WorkspaceSlotStates.Free);
+            slot.Row().Path.ShouldBe(slot.Path);
+            return;
+        }
+        slot.Remaining().ShouldBe(point == "first" ? Many : 0);
+        slot.ShouldBeQuarantined("clean: lingering: scan incomplete");
+        await slot.ShouldNeverBeLeasedAsync(ct);
+    }
+
+    // The fence between the two scans is the slot's state: a lease takes only a Free slot.
+    [Test]
+    [Arguments("waits")]
+    [Arguments("elsewhere")]
+    public async Task A_lease_during_the_clean_does_not_get_the_slot(string result, CancellationToken ct)
+    {
+        using var slot = await Slot.CreateAsync(Many, ct);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        slot.Pool.WaitingForRelease = () => waiting.TrySetResult();
+        Task<WorkspaceSlotLease>? lease = null;
+        var scansAtLease = 0;
+        slot.Pool.BeforeCandidate = _ =>
+        {
+            if (lease is not null) return;
+            scansAtLease = slot.Probe.Seen.Count;
+            lease = Task.Run(() => slot.Pool.LeaseAsync(slot.Scratch.RequestB(), ct), ct);
+            waiting.Task.Wait(ct);
+            slot.Row().State.ShouldBe(WorkspaceSlotStates.ColdResetting);
+            if (result == "elsewhere")
+            {
+                slot.Scratch.Clock.Advance(TimeSpan.FromSeconds(slot.Pool.Settings.OverflowWaitSeconds));
+                lease.Wait(ct);
+                lease.Result.Path.ShouldNotBe(slot.Path);
+            }
+            lease.IsCompleted.ShouldBe(result == "elsewhere");
+        };
+        slot.Probe.Seen.Clear();
+
+        (await slot.ColdResetAsync(ct)).ShouldBe("cold_reset");
+
+        scansAtLease.ShouldBe(2, "the lease came after the first scan of the clean");
+        var taken = await lease!;
+        slot.Remaining().ShouldBe(0);
+        if (result == "waits") taken.Path.ShouldBe(slot.Path);
+        else slot.Row().State.ShouldBe(WorkspaceSlotStates.Free);
+        slot.Pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+    }
+
+    // Do not remove these scans: POST /sessions on a direct runner checks neither the slot state nor its lock.
+    [Test]
+    public async Task A_direct_runner_scans_before_every_folder(CancellationToken ct)
+    {
+        const int folders = 6;
+        using var slot = await Slot.CreateAsync(folders, ct, direct: true);
+        slot.Probe.Seen.Clear();
+        (await slot.DirectColdResetAsync(ct)).ShouldBe("cold_reset");
+        slot.Probe.Seen.ShouldBe([folders, 6, 5, 4, 3, 2, 1, 0]);
+
+        using var held = await Slot.CreateAsync(folders, ct, direct: true);
+        held.Probe.Script(Clear, Clear, Clear, Held);
+        (await held.DirectColdResetAsync(ct)).ShouldBe("quarantined");
+        held.Remaining().ShouldBe(folders - 2, "a holder stops the clean at the next folder");
+        held.ShouldBeQuarantined("clean: lingering: pid=4242");
+    }
+
+    private sealed class Slot : IDisposable
+    {
+        private readonly Guid _store = Guid.NewGuid();
+        private readonly RunnerWorkspaceService _service;
+        private WorkspaceSlotLeaseRequest _request = null!;
+        internal readonly C0824SlotScratch Scratch = Create();
+        internal readonly Probe Probe = new();
+        internal readonly RunnerWorkspaceSlotPool Pool;
+        internal WorkspaceSlotLease Lease = null!;
+        internal string Path => Lease.Path;
+
+        private Slot()
+        {
+            _service = Scratch.Service();
+            Pool = Scratch.Pool(Settings(settings =>
+            {
+                settings.PoolDiskBudgetGiB = 200;
+                settings.ColdResetSchedule = "Off";
+            }), service: _service, processes: Probe);
+        }
+
+        internal static async Task<Slot> CreateAsync(int folders, CancellationToken ct, bool leased = false, bool direct = false)
+        {
+            var slot = new Slot();
+            slot._request = slot.Scratch.RequestA();
+            if (direct)
+            {
+                slot.Pool.OpenDirect(() => slot._store);
+                slot._service.BindRecipient("desktop", slot._store);
+                slot._request = slot._request with { BoundAttempt = 1 };
+            }
+            slot.Lease = await slot.Pool.LeaseAsync(slot._request, ct);
+            for (var i = 0; i < folders; i++)
+                Plant(slot.Path, "src/P" + i + "/bin/Debug/a.dll", "output");
+            if (!leased)
+                (await Release(slot.Pool, slot.Lease, TaskA)).Outcome.ShouldBe("released");
+            slot.Remaining().ShouldBe(folders);
+            slot.Probe.Count = slot.Remaining;
+            return slot;
+        }
+
+        internal int Remaining() => Directory.Exists(Path + "/src")
+            ? Directory.GetDirectories(Path + "/src").Count(project => File.Exists(project + "/bin/Debug/a.dll")) : 0;
+
+        internal WorkspaceSlotRecord Row() => Pool.Ledger().Slot(Lease.SlotId)!;
+
+        internal async Task RunAsync(string route, CancellationToken ct)
+        {
+            switch (route)
+            {
+                case "cold reset":
+                    (await ColdResetAsync(ct)).ShouldBe("cold_reset");
+                    break;
+                case "cold lease":
+                    (await Pool.LeaseAsync(Scratch.RequestB(cold: true), ct)).Path.ShouldBe(Path);
+                    break;
+                case "release":
+                    (await ColdResetAsync(ct)).ShouldBe("pending");
+                    (await Release(Pool, Lease, TaskA)).Outcome.ShouldBe("released");
+                    break;
+                case "trim":
+                    Scratch.Disk.Physical = new PhysicalWorkspaceSlotDiskProbe();
+                    Scratch.Disk.Bytes[Path] = 150 * FakeDisk.GiB;
+                    await Pool.MaintainAsync(ct);
+                    Row().LastResetKind.ShouldBe("trim");
+                    break;
+            }
+        }
+
+        internal async Task<string> ColdResetAsync(CancellationToken ct) => (await Pool.ColdResetAsync(
+            new(Guid.NewGuid(), [Lease.SlotId], false, "operator", "fixture"), ct)).Slots.ShouldHaveSingleItem().Outcome;
+
+        internal async Task<string> DirectColdResetAsync(CancellationToken ct) => (await Pool.ColdResetDirectAsync(
+            new(Guid.NewGuid(), null, false, "operator", "fixture", [new(Lease.SlotId, Lease.Generation, _request.PreparationId)]), ct))
+            .Slots.ShouldHaveSingleItem().Outcome;
+
+        internal void ShouldBeQuarantined(string error)
+        {
+            var entry = Pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+            entry.IsOpen.ShouldBeTrue();
+            entry.Path.ShouldBe(Path);
+            (entry.Error ?? "").ShouldStartWith(error);
+            Directory.Exists(Path).ShouldBeTrue();
+            Row().Path.ShouldNotBe(Path, "the slot moved to another directory");
+        }
+
+        internal async Task ShouldNeverBeLeasedAsync(CancellationToken ct)
+        {
+            foreach (var lease in await Scratch.LeaseExtras(Pool, 2))
+                lease.Path.ShouldNotBe(Path);
+            ct.ThrowIfCancellationRequested();
+        }
+
+        public void Dispose()
+        {
+            Pool.Dispose();
+            Scratch.Dispose();
+        }
+    }
+
+    /// <summary>Records how many folders are left at each scan, and answers from a script before it answers clear.</summary>
+    private sealed class Probe : IWorkspaceSlotProcessProbe, IWorkspaceHolderScan
+    {
+        private readonly Queue<HolderScan> _script = new();
+        internal List<int> Seen { get; } = [];
+        internal Func<int> Count { get; set; } = () => 0;
+
+        internal void Script(params HolderScan[] scans)
+        {
+            foreach (var scan in scans)
+                _script.Enqueue(scan);
+        }
+
+        public HolderScan Scan(string path)
+        {
+            Seen.Add(Count());
+            return _script.TryDequeue(out var scan) ? scan : Clear;
+        }
+
+        public IReadOnlyList<WorkspaceSlotHolder> Holders(string path) => throw new InvalidOperationException("holders-only fallback");
+    }
+}

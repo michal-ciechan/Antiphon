@@ -86,6 +86,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// <summary>Test seam: named phase cuts (enter, picked, leasing, leased, releasing, before-clean, free, ...).</summary>
     internal Action<string>? PhaseCut { get; set; }
     internal Action<string>? BeforeTrimEntry { get; set; }
+    /// <summary>Test seam: a clean's candidate passed its checks and is deleted next.</summary>
+    internal Action<string>? BeforeCandidate { get; set; }
 
     /// <summary>Test seam: invoked when a lease starts waiting for a Releasing slot (after its timer exists).</summary>
     internal Action? WaitingForRelease { get; set; }
@@ -1440,6 +1442,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     throw new IOException("lingering: " + HolderDetail(scan));
             }
 
+            // A scan reads every process on the host, so a phone-home slot pays for two and not for one per candidate:
+            // before the first deletion and after the last. Between them the pool state keeps leases out and the
+            // dispatcher's MutationLock keeps phone-home launches out. A direct runner starts sessions over
+            // POST /sessions, which takes no slot lock, so it keeps the scan before every candidate.
+            var scanEachCandidate = _ledger.IsDirect;
+            var scanAround = !scanEachCandidate && inventory.Count > 0;
+            if (scanAround)
+                RequireNoHolder();
+
             // CARD-2688: one record of this clean's own unlinks, so the other names of an inode it removed may
             // show the new ctime and link count, across candidates too. A single-file candidate keeps the strict check.
             var links = new RunnerWorkspaceNoFollowDelete.LinkRemovals();
@@ -1452,17 +1463,24 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                         beforeDisposition: _ =>
                         {
                             RequireCustodiedAncestors(candidate.Path);
-                            RequireNoHolder();
+                            if (scanEachCandidate)
+                                RequireNoHolder();
+                            BeforeCandidate?.Invoke(candidate.Path);
                             return Task.CompletedTask;
                         }, expectedLeaf: candidate.Leaf, protectRepositoriesUnder: path, detachBuildOutput: candidate.Trim,
                         links: links);
                 else
                 {
-                    RequireNoHolder();
+                    if (scanEachCandidate)
+                        RequireNoHolder();
+                    BeforeCandidate?.Invoke(candidate.Path);
                     RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(candidate.Path, candidate.Leaf,
                         confirmBeforeUnlink: () => RequireCustodiedAncestors(candidate.Path));
                 }
             }
+
+            if (scanAround)
+                RequireNoHolder();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
         {
