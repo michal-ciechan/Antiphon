@@ -61,5 +61,9 @@
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks (src/Antiphon.Analyzers): here, each test class in exactly one lane (TestLaneCategoryAnalyzer). -->
+    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
   <Import Project="../Shared/TestHelpers.targets" />
 </Project>

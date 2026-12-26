@@ -830,36 +830,40 @@ the Claude and Grok launch and projection arms (not Codex), and the allow-listed
 an EF Core query: the kinds with their own composer reader must stay constants in the translated
 SQL.
 
-The guard is `tests/Antiphon.Tests.Invariants/CodexBoundaryGuardTests.cs`, a syntax scan of
-`server/**/*.cs` for two kinds of reference:
+The check is `CodexBoundaryAnalyzer` (`src/Antiphon.Analyzers`, ANT1009-ANT1011; it replaced
+`CodexBoundaryGuardTests` and its allow-list file on 2026-12-26). It fails the server build on two
+kinds of reference in a server file, with names bound so a local that only shares a name does not
+count:
 
 - Codex-specific types and statics (launch args, account bootstrap, CLI observation and probe
   descriptor, the adapters, submit confirmation and options, startup capture and readiness, the
   screen detectors and pointer composer evidence, `CodexDeliveryEvidence`, `CodexUsagePanel`,
   `CodexModelLadder`, and since slice 13b the integrations `CodexAgentKindIntegration`,
   `CodexRunnerAgentKindIntegration` and `CodexAgentKindRegistration`, which only `server/Composition/` names),
-  keyed `path | Type`.
+  keyed `Type`.
 - Branches on the enum: `AgentKind.Codex` as an `==`/`!=`/`is` operand, a constant pattern (`is`,
   `or`, `not`, a switch-expression arm, a property pattern) or a `case` label, keyed
-  `path | AgentKind.Codex@Member` by the enclosing member. Naming the value as data (a kind list,
+  `AgentKind.Codex@Member` by the enclosing member. Naming the value as data (a kind list,
   an argument, an assignment) is not a branch.
 
 Exempt for both: files named `Codex*` or `RunnerCodex*`, `IAgentKindIntegration.cs`, the registry
 `AgentKindIntegrations.cs`, `server/Composition/**` and the runner wire boundary. Exempt for
-branches only (`BranchExemptFiles`, each with its reason in the test): `ProviderContractCatalog.cs`
+branches only (`BranchExemptFiles`, each with its reason in the analyzer): `ProviderContractCatalog.cs`
 (catalog data), `OrchestratorWorkspaceLayout.cs` and `HerdrAgentKindMap.cs` (kind-to-enum maps),
 `AgentTuiMetrics.cs` and `ProviderCapacityNotice.cs` (display), and `ReviewTraceProviders.cs` (the
 kind-to-GenAI-provider name map for review traces). Every other reference needs a row in
-`codex-boundary-allowlist.txt`, tagged with its group and an operation name; a stale row fails, so
-the list only shrinks. No Codex type reference remains outside the exempt files. Slice 10 left 26
+`CodexBoundaryAnalyzer.Allowed`, tagged with its group and an operation name; a stale row fails
+(ANT1010), so the list only shrinks. No Codex type reference remains outside the exempt files. Slice 10 left 26
 branch rows; slice 11 moved C model ladder (7), D admission and capability policy (9) and L
 specialist seats and routing (5) behind the interface, leaving 5; slice 12 moved E sign-in
 preflight and credential custody (2), G Herdr transcript format (1) and I runner CLI-version line
 parsing (1), leaving 1: F the SQL composerless-recovery filter. J Codex settings and K workspace
 (`.codex/config.toml`) have no branch rows on the enum. Slice 13b added no rows: the moved files left
-`server/`, and `Core_and_runners_hold_no_codex_integration_code_and_reference_no_codex_project` keeps
-them out (no `Codex*.cs` in the Core or Runners directories other than the linked `CodexAdapter.cs`, and
-no Codex project reference from Server.Core or Server.Runners).
+`server/`, and ANT1011 keeps them out: Server.Core and Server.Runners compile no `Codex*.cs` or
+`RunnerCodex*.cs` file and reference neither Server.Codex nor Agents.Pty.Codex. Later work added four
+rows: GitHub #157's two credential-overlay seats, and the GitHub review pickup's kind admission and
+review-API endpoint. An analyzer sees only the files its project compiles, so
+`RepositoryAnalyzerTableGuardTests` checks that every file the tables name exists.
 
 #### Codex boundary in the session runner (slice 14)
 

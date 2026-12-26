@@ -702,21 +702,58 @@ that was compiled without analyzers is compiled again with them. Guard: `WarmBui
 
 **Repository analyzers (2026-12-26).** `src/Antiphon.Analyzers` holds repository rules that the
 compiler checks while it builds, so a test run no longer parses or compiles the checkout a second time to check
-them. Each rule is an error with an `ANT` id. The rules so far: ANT1001 and ANT1002 (`GitProbeBoundaryAnalyzer`)
-keep the cached git probe at the discovery sites. They replace
-`GitRepositoryProbeBoundaryTests`, which compiled the server inside the invariant row (30-40 CPU-s each run).
+them. Each rule is an error with an `ANT` id:
+
+| Ids | Analyzer | Rule | Replaces |
+|---|---|---|---|
+| ANT1001, ANT1002 | `GitProbeBoundaryAnalyzer` | the cached git probe stays at the discovery sites | `GitRepositoryProbeBoundaryTests` (compiled the server in the invariant row, 30-40 CPU-s a run) |
+| ANT1003 | `EfQueryLiteralCallAnalyzer` | no clock read or argument-less call inside an EF query expression (it becomes a SQL literal, so each call compiles a new query) | the source scan of `EfLambdaClockGuardTests` |
+| ANT1004 | `TestLaneCategoryAnalyzer` | each test class is in exactly one fast lane, `[Category("Unit")]` or `[Category("Integration")]` | the source census of `TestLaneCategoryGuardTests` |
+| ANT1005, ANT1006 | `WorkspaceAdmissionPolicyAnalyzer` | only HTTP handlers select `WorkspaceAdmissionWaitPolicy.Interactive`; the admission entry points default to `Background` | `WorkspaceAdmissionPolicyGuardTests` |
+| ANT1007, ANT1008 | `HerdrBoundaryAnalyzer` | non-Herdr server code reaches Herdr through `IHerdrLane` ([herdr-sessions.md](herdr-sessions.md)) | `HerdrBoundaryGuardTests`, `herdr-boundary-allowlist.txt` |
+| ANT1009-ANT1011 | `CodexBoundaryAnalyzer` | Codex types and `AgentKind.Codex` branches stay in Codex files; Server.Core and Server.Runners hold no Codex code ([agent-kinds.md](agent-kinds.md)) | `CodexBoundaryGuardTests`, `codex-boundary-allowlist.txt` |
+| ANT1012-ANT1015 | `LayeringAnalyzer` | CARD-1729 layer edges, against `tests/Antiphon.Tests/Layering/layers.txt` and `allowlist.txt` (embedded in the analyzer; RcBoundary reads the same map) | the syntax census of `C1729LayeringGuardTests` |
+
+The server rules check server compilations only (`Antiphon.Server` and the `Antiphon.Server.*` projects that are
+not test projects, `RepositoryScope`): test projects see the server's types and are not held to its boundaries.
+ANT1004 runs in every lane project. Names are bound, so a comment, a string or a local that shares a guarded name
+does not count. ANT1008, ANT1010 and ANT1013 report an allow-list row that no longer matches, so the lists only
+shrink.
+The first full build with the analyzers found three things the scans had missed. When CARD-1546 moved `GitIndexLock` and
+`ServerGitProcess` into `src/Antiphon.Server.GitOperations`, six Application crossings went unseen, because the census
+read `server/` only; their rows are back in `allowlist.txt` (slice `CARD-1546-moved`). The lane census skipped `partial`
+classes and `[Test, Category(...)]` attribute lists. A method inherits its class's category, so three Integration
+methods of the Unit class `QualificationTimingTests` ran in both lanes (now `QualificationTimingCaptureTests`), and so
+did a Unit method of the Integration class `MatrixDefaultComplexityCreateTests` (now `MatrixDefaultAppliesTests`).
+An analyzer sees only the files its project compiles and cannot read the checkout, so the checks that need the
+whole tree stay as tests and read paths, not source. `RepositoryAnalyzerTableGuardTests` checks that every file
+an analyzer table names exists and that every assembly `LayeringAnalyzer` maps is a project's, and `C1729LayeringGuardTests` that every tracked server file is mapped, no rule is
+dead and every row names tracked files. `TestLaneCategoryGuardTests` checks that each lane project references the
+analyzers. It keeps its name and its two method names, because the merge qualification preflight selects them.
 A project runs the rules through a `ProjectReference` to the analyzer project with `OutputItemType="Analyzer"
-ReferenceOutputAssembly="false"`. The server and every project that links `server/` sources do. The analyzer costs
-0.7 s of compiler CPU in the server, 0.3 s in Antiphon.Server.Migrations and 0.06 s in Antiphon.Server.Git. The
-server's Csc step is 14.7 s either way, because analyzers run beside the compile.
+ReferenceOutputAssembly="false"`. The server and every project that links `server/` sources do, and so do the
+lane projects. Antiphon.Tests also references the assembly, for the analyzer unit tests.
+Cost, measured 2026-12-26 on the laptop (one file touched, one project rebuilt, three runs, `-p:ReportAnalyzer=true`;
+"without" drops the analyzer items before CoreCompile). The analyzers run beside the compiler's other analyzers, so their
+CPU barely shows in the wall time:
+
+| Compile | Csc with (median) | Csc without (median) | ANT analyzers' CPU |
+|---|---|---|---|
+| Antiphon.Server | 15.2 s | 14.8 s | 3.1-3.3 s: LayeringAnalyzer 0.9, Codex, GitProbe and Herdr 0.7 each, the others under 0.1 |
+| Antiphon.Server.Core | 6.40 s | 6.24 s | 0.85-1.2 s |
+| Antiphon.Tests | 60-63 s | 60-63 s | under 0.1 s (TestLaneCategoryAnalyzer) |
+
+The tests they replace parsed or compiled the checkout on every run: the git probe test alone compiled the server
+(30-40 CPU-s).
 `RepositoryAnalyzerWiringGuardTests` (Antiphon.Tests.Invariants) checks four things. Each analysed project
 references the analyzers unconditionally, and no build file sets `RunAnalyzers`. No `#pragma`, `SuppressMessage`,
 `NoWarn` or `dotnet_diagnostic` line names an `ANT` id. No build or analyzer configuration file mentions one.
 The rules hold where analyzers run: plain builds, the Merge solution compile and the rc-cut rows. Inner-loop
 checkpoint rows build with `RunAnalyzers=false` (above) and do not check them. To add a rule:
-1. Write an analyzer class and add its ids to the rule list above.
+1. Write an analyzer class and add its ids to the table above.
 2. Write unit tests on small compilations in `tests/Antiphon.Tests/Analyzers`.
-3. Name each project that must run it in `RepositoryAnalyzerWiringGuardTests.AnalyzedProjects`.
+3. Name each project that must run it in `RepositoryAnalyzerWiringGuardTests.AnalyzedProjects`; add any file
+   table to `RepositoryAnalyzerTableGuardTests`.
 
 **Evidence Git policy (CARD-1015).** Keep generated TRX, JSON receipts, logs,
 archives and checkpoint output ignored; the generic slice-commit requirement does

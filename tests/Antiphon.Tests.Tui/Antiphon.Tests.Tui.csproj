@@ -144,4 +144,8 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/TestOwnedPtyHost.cs" Link="TestHelpers/TestOwnedPtyHost.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/WorktreeLockChild.cs" Link="TestHelpers/WorktreeLockChild.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks (src/Antiphon.Analyzers): here, each test class in exactly one lane (TestLaneCategoryAnalyzer). -->
+    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

@@ -46,7 +46,7 @@ public sealed class GitProbeBoundaryAnalyzer : DiagnosticAnalyzer
     /// Files (from the repository root; a file matches by path suffix, so linked files count wherever they compile) allowed
     /// to name a protected symbol, with the methods allowed to in each. A null method list allows the whole file.
     /// </summary>
-    internal static readonly IReadOnlyDictionary<string, string[]?> DiscoverySites = new Dictionary<string, string[]?>(StringComparer.Ordinal)
+    public static readonly IReadOnlyDictionary<string, string[]?> DiscoverySites = new Dictionary<string, string[]?>(StringComparer.Ordinal)
     {
         ["server/Application/Interfaces/IGitWorkspace.cs"] = null,
         ["server/Application/Interfaces/IWorktreeManager.cs"] = null,
@@ -97,6 +97,7 @@ public sealed class GitProbeBoundaryAnalyzer : DiagnosticAnalyzer
     private static void Start(CompilationStartAnalysisContext context)
     {
         var compilation = context.Compilation;
+        if (!RepositoryScope.IsServer(compilation)) return;
         var anchor = string.Equals(compilation.AssemblyName, AnchorAssembly, StringComparison.Ordinal);
         var missing = new List<string>();
         INamedTypeSymbol? Find(string name)
@@ -149,17 +150,9 @@ public sealed class GitProbeBoundaryAnalyzer : DiagnosticAnalyzer
         }
         if (symbols.Count == 0) return;
 
-        var names = new HashSet<string>(symbols.Select(symbol => symbol.Name), StringComparer.Ordinal);
         // An alias may give a protected type a new spelling anywhere in the project (global using).
-        foreach (var tree in compilation.SyntaxTrees)
-        {
-            var root = tree.GetRoot(context.CancellationToken);
-            foreach (var directive in root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
-                         .OfType<UsingDirectiveSyntax>())
-            {
-                if (directive.Alias is { } alias) names.Add(alias.Name.Identifier.ValueText);
-            }
-        }
+        var names = AliasNames.Collect(compilation, context.CancellationToken);
+        names.UnionWith(symbols.Select(symbol => symbol.Name));
 
         context.RegisterSemanticModelAction(model => Scan(model, names, symbols));
     }
@@ -175,7 +168,7 @@ public sealed class GitProbeBoundaryAnalyzer : DiagnosticAnalyzer
             if (symbol is IAliasSymbol alias) symbol = alias.Target;
             if (symbol is null || !symbols.Contains(symbol.OriginalDefinition)) continue;
 
-            path ??= DisplayPath(name.SyntaxTree.FilePath);
+            path ??= RepositoryPath.Display(name.SyntaxTree.FilePath);
             var method = name.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText;
             if (IsDiscoverySite(path, method)) continue;
             context.ReportDiagnostic(Diagnostic.Create(ProbeOutsideDiscovery, name.GetLocation(), symbol.Name, path, method ?? "(no method)"));
@@ -184,12 +177,4 @@ public sealed class GitProbeBoundaryAnalyzer : DiagnosticAnalyzer
 
     internal static bool IsDiscoverySite(string path, string? method) =>
         DiscoverySites.TryGetValue(path, out var methods) && (methods is null || methods.Contains(method ?? NoMethod, StringComparer.Ordinal));
-
-    /// <summary>The path from the last <c>server/</c> folder on (a discovery-site key), or the whole path.</summary>
-    internal static string DisplayPath(string file)
-    {
-        var normal = file.Replace('\\', '/');
-        var at = normal.LastIndexOf("/server/", StringComparison.Ordinal);
-        return at >= 0 ? normal.Substring(at + 1) : normal;
-    }
 }

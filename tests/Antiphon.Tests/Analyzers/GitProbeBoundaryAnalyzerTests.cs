@@ -139,6 +139,26 @@ public sealed class GitProbeBoundaryAnalyzerTests
     }
 
     [Test]
+    public async Task A_test_project_is_not_checked()
+    {
+        // The analyzer assembly is wired into test projects too (ANT1004), and they see the server's types.
+        var diagnostics = await Analyze(Compile("Antiphon.Server.Git.Tests", [("tests/Antiphon.Server.Git.Tests/ProbeTests.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Antiphon.Server.Application.Services;
+
+            namespace Antiphon.Server.Git.Tests;
+
+            internal static class ProbeTests
+            {
+                internal static Task<bool> Probe(GitWorkspaceService git, string path, CancellationToken ct) =>
+                    git.DiscoverGitRepositoryAsync(path, ct);
+            }
+            """)], Compile(GitProbeBoundaryAnalyzer.AnchorAssembly, Boundary).ToMetadataReference()));
+        diagnostics.ShouldBeEmpty(Messages(diagnostics));
+    }
+
+    [Test]
     public async Task A_generated_migration_naming_a_probe_is_reported()
     {
         var diagnostics = await Analyze(("server/Migrations/20990101000000_ProbeWitness.cs", """

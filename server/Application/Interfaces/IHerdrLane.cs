@@ -11,7 +11,7 @@ namespace Antiphon.Server.Application.Interfaces;
 /// kind/backend pairing, the supervision hold, failure evidence, launch options, placement, the
 /// reconciliation pending-alert clock, the status overlay, pane attach/inspect and the delivery
 /// unreachable classification.
-/// <c>HerdrBoundaryGuardTests</c> rejects new direct references. Owner: docs/herdr-sessions.md.
+/// <c>HerdrBoundaryAnalyzer</c> (src/Antiphon.Analyzers) fails the build on new direct references. Owner: docs/herdr-sessions.md.
 /// </summary>
 public interface IHerdrLane
 {

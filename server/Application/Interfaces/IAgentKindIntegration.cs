@@ -30,8 +30,8 @@ namespace Antiphon.Server.Application.Interfaces;
 /// <see cref="RunnerSignInRequired"/>, <see cref="RunnerRefusedCredentialEnvNames"/>,
 /// <see cref="RunnerHome"/>); G, the transcript format of an attached Herdr pane
 /// (<see cref="TranscriptFormat"/>).
-/// <c>CodexBoundaryGuardTests</c> rejects new direct references to Codex types and new branches on
-/// <c>AgentKind.Codex</c>. Owner: docs/agent-kinds.md "Codex boundary".</para>
+/// <c>CodexBoundaryAnalyzer</c> (src/Antiphon.Analyzers) fails the build on new direct references to Codex types and new
+/// branches on <c>AgentKind.Codex</c>. Owner: docs/agent-kinds.md "Codex boundary".</para>
 /// </summary>
 public interface IAgentKindIntegration
 {

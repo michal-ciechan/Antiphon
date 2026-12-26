@@ -43,4 +43,8 @@
     <Compile Include="../Antiphon.Tests/Review/ReviewEndToEndFakes.cs" Link="Review/ReviewEndToEndFakes.cs" />
     <Compile Include="../Antiphon.Tests/Review/ReviewTestLog.cs" Link="Review/ReviewTestLog.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks (src/Antiphon.Analyzers): here, each test class in exactly one lane (TestLaneCategoryAnalyzer). -->
+    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

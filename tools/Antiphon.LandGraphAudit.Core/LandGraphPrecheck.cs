@@ -342,6 +342,9 @@ internal sealed class PrecheckAudit : IDisposable
     [
         "server/Application/Services/LandVerificationBuildGraph.manifest.txt",
         "server/Migrations/legacy-chain.txt",
+        // The CARD-1729 layer map and allow list, embedded in Antiphon.Analyzers (LayeringAnalyzer); RcBoundary reads the same map.
+        "tests/Antiphon.Tests/Layering/layers.txt",
+        "tests/Antiphon.Tests/Layering/allowlist.txt",
     ];
 
     // A property function that reads the file system; its first argument must be rooted at an output root.

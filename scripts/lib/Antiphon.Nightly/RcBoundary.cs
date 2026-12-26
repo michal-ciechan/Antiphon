@@ -1,5 +1,5 @@
 // CARD-1836 S2 (moved from rc-boundary.ps1): pure boundary metadata and identities. No launch or selection caller.
-// The rule order and glob grammar stay aligned with LayeringGuardEngine.ParseMap. A chunk id is the canonical
+// The rule order and glob grammar stay aligned with LayerMap.Parse (src/Antiphon.Analyzers). A chunk id is the canonical
 // SHA-256 of length-delimited UTF-8 membership; a 16-hex prefix shared by two different full digests is rebuilt as
 // unassigned, keyed by the full digest, and stays dirty. Plain C#: no PowerShell types.
 #nullable disable

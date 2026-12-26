@@ -46,4 +46,8 @@
     <Compile Include="..\Antiphon.Tests\TestHelpers\LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers\LibGit2ConfigIsolationAssemblyHook.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\ProcessSpawnLimit.cs" Link="TestHelpers\ProcessSpawnLimit.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks (src/Antiphon.Analyzers): here, each test class in exactly one lane (TestLaneCategoryAnalyzer). -->
+    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

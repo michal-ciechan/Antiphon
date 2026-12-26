@@ -127,8 +127,9 @@
     <ProjectReference Include="..\..\src\Antiphon.IO.WriteBehind\Antiphon.IO.WriteBehind.csproj" />
     <Compile Include="..\Antiphon.IO.WriteBehind.Tests\WriteBehindFileSystemTests.cs" Link="IO\WriteBehindFileSystemTests.cs" />
     <ProjectReference Include="..\..\src\Antiphon.IO.ReadThrough\Antiphon.IO.ReadThrough.csproj" />
-    <!-- The repository analyzers as a library, for their unit tests (tests/Antiphon.Tests/Analyzers). -->
-    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" />
+    <!-- The repository analyzers: the compiler runs them here (TestLaneCategoryAnalyzer: each test class in one lane), and they are
+         referenced as a library for their unit tests (tests/Antiphon.Tests/Analyzers, Invariants/TestLaneCategoryGuardTests). -->
+    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" />
     <Compile Include="..\Antiphon.IO.ReadThrough.Tests\ReadThroughFileSystemTests.cs" Link="IO\ReadThroughFileSystemTests.cs" />
     <ProjectReference Include="..\Antiphon.Checkpoints.LifecycleHost\Antiphon.Checkpoints.LifecycleHost.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Antiphon.Checkpoints.FilterHost\Antiphon.Checkpoints.FilterHost.csproj" ReferenceOutputAssembly="false" />
