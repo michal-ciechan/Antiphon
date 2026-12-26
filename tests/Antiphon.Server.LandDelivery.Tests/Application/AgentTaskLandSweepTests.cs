@@ -1,3 +1,5 @@
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -23,6 +25,166 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public class AgentTaskLandSweepTests
 {
+    [Test]
+    [Arguments("first-parent")]
+    [Arguments("merge")]
+    [Arguments("different-owner-tip")]
+    [Arguments("not-ancestor")]
+    [Arguments("indirect-ancestor")]
+    [Arguments("missing-patch")]
+    [Arguments("unknown-patches")]
+    [Arguments("unreadable")]
+    [Arguments("wrong-target")]
+    [Arguments("invalid-receipt")]
+    [Arguments("replacement")]
+    public async Task Carrier_publication_closes_only_the_proven_pending_recovery(string scenario)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = CreateContext(schema);
+        var clock = new FakeTimeProvider();
+        var now = clock.GetUtcNow().UtcDateTime;
+        var owner = await SeedPendingAsync(db, startedAt: now, attempt: 1);
+        owner.LandRequestedAt = now.AddDays(-2);
+        var request = new AgentTaskLandRequest
+        {
+            Id = Guid.NewGuid(), TaskId = owner.Id, RequestedAt = owner.LandRequestedAt.Value,
+            State = LandRequestState.NeedsResolution, Attempt = 1, SchemaVersion = 2,
+            ExpectedSourceSha = new string('a', 40), RecoveryMode = LandRecoveryMode.AdoptReviewedSource,
+            RecoveryPatchesContained = scenario switch { "missing-patch" => false, "unknown-patches" => null, _ => true },
+            RecoveryUncontainedPatches = scenario == "missing-patch" ? new string('b', 40) : "",
+            RepositoryPathSnapshot = owner.RepoPath, SourceFullRefSnapshot = "refs/heads/" + owner.WorktreeBranch,
+            TargetFullRefSnapshot = "refs/heads/master", ReplyTo = AgentTaskReplyTo.None,
+        };
+        owner.CurrentLandRequestId = request.Id;
+        db.AgentTaskLandRequests.Add(request);
+        var carrier = await SeedPendingAsync(db);
+        carrier.Role = AgentTaskRole.Merge;
+        carrier.LandRequestedAt = null;
+        var op = new AgentTaskLanding
+        {
+            Id = Guid.NewGuid(), TaskId = carrier.Id, RepositoryPath = carrier.RepoPath!,
+            CommonDirectory = "common", WorktreePath = carrier.WorktreePath!, GitDirectory = "git",
+            SourceFullRef = "refs/heads/" + carrier.WorktreeBranch, OriginalSourceSha = Published,
+            TargetFullRef = scenario == "wrong-target" ? "refs/heads/other" : "refs/heads/master",
+            TargetBeforeSha = new string('b', 40), VerifiedSourceSha = Published,
+            RemoteFingerprint = new string('c', 64), RemoteConfirmedAt = now, VerifiedAt = now,
+            SourcePinned = true, TargetPinned = true, VerificationPassed = true,
+            ObservedRemoteTargetSha = Published, ConfirmationMethod = "push-endpoint-read-fetch-ancestry",
+            Phase = LandPhase.Complete, Publication = LandPublicationOutcome.Landed,
+        };
+        op.DestinationFullRef = op.TargetFullRef;
+        op.RecoveryRefPrefix = $"refs/antiphon/land/{carrier.Id:N}/{op.Id:N}";
+        if (scenario == "invalid-receipt") op.ConfirmationMethod = null;
+        db.AgentTaskLandings.Add(op);
+        await db.SaveChangesAsync();
+        var replacementId = Guid.NewGuid();
+        var git = new CarrierGit(scenario, owner.WorktreeBranch!, async () =>
+        {
+            db.Database.CurrentTransaction.ShouldBeNull();
+            if (scenario != "replacement") return;
+            await using var other = CreateContext(schema);
+            var previous = await other.AgentTaskLandRequests.SingleAsync();
+            previous.IsPending = false;
+            previous.State = LandRequestState.Superseded;
+            await other.SaveChangesAsync();
+            var current = await other.AgentTasks.SingleAsync(t => t.Id == owner.Id);
+            current.CurrentLandRequestId = replacementId;
+            current.LandRequestedAt = now;
+            other.AgentTaskLandRequests.Add(new AgentTaskLandRequest
+            {
+                Id = replacementId, TaskId = owner.Id, RequestedAt = now, State = LandRequestState.Queued,
+            });
+            await other.SaveChangesAsync();
+        });
+        var queue = new AgentTaskLandQueue();
+        var land = CreateLand(db, queue, clock, git: git);
+        var census = new AgentTaskStore(db);
+        (await census.LoadListCandidatesAsync(null, null, false, null, true, default)).Single().Id.ShouldBe(owner.Id);
+
+        await land.SweepAsync(default);
+
+        queue.PendingCount.ShouldBe(0);
+        var pending = await census.LoadListCandidatesAsync(null, null, false, null, true, default);
+        var stored = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.Id);
+        if (scenario is "first-parent" or "merge")
+        {
+            stored.State.ShouldBe(LandRequestState.Superseded);
+            stored.IsPending.ShouldBeFalse();
+            pending.ShouldBeEmpty();
+            (await new AgentTaskLandMonitorStore(db).ListPendingRequestIdsAsync(default)).ShouldBeEmpty();
+            var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == owner.Id);
+            task.Status.ShouldBe(AgentTaskStatus.Succeeded);
+            task.LandVerifyFilter.ShouldBeNull();
+            await land.SweepAsync(default);
+            var terminal = await db.AgentTaskEvents.AsNoTracking().SingleAsync();
+            terminal.Id.ShouldBe(stored.TerminalEventId!.Value);
+            terminal.Type.ShouldBe(AgentTaskEventType.LandSuperseded);
+            terminal.IsLandTerminal.ShouldBeTrue();
+            terminal.AgentTaskId.ShouldBe(owner.Id);
+            terminal.LandRequestId.ShouldBe(request.Id);
+            terminal.Detail.ShouldContain(Published);
+            terminal.Detail.ShouldContain(carrier.Id.ToString("N"));
+            var note = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync();
+            note.SourceEventId.ShouldBe(terminal.Id);
+            note.Kind.ShouldBe(LandNotificationKind.Outcome);
+            note.State.ShouldBe(LandNotificationState.NotRequired);
+            return;
+        }
+        pending.Single().CurrentLandRequestId.ShouldBe(scenario == "replacement" ? replacementId : request.Id);
+        if (scenario == "replacement")
+            (await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == replacementId)).State.ShouldBe(LandRequestState.Queued);
+        else
+        {
+            stored.State.ShouldBe(LandRequestState.NeedsResolution);
+            stored.IsPending.ShouldBeTrue();
+        }
+        stored.TerminalEventId.ShouldBeNull();
+        (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
+        (await db.AgentTaskLandNotifications.AnyAsync()).ShouldBeFalse();
+    }
+
+    private static readonly string Published = new('d', 40);
+
+    private sealed class CarrierGit(string scenario, string branch, Func<Task> duringWalk) : LandingGit, IRepositoryMutationLease
+    {
+        private readonly string _target = new('e', 40);
+        private readonly string _other = new('f', 40);
+
+        public override async Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> args, CancellationToken ct)
+        {
+            switch (args[0])
+            {
+                case "fetch":
+                    return new(0, "", "");
+                case "rev-parse":
+                    if (args[^1].Contains(branch, StringComparison.Ordinal))
+                        return new(0, scenario == "different-owner-tip" ? _other : Published, "");
+                    return new(0, _target, "");
+                case "merge-base":
+                    return new(scenario == "not-ancestor" || args[^2] != Published || args[^1] != _target ? 1 : 0, "", "");
+                case "rev-list":
+                    await duringWalk();
+                    return scenario switch
+                    {
+                        "unreadable" => new(128, "", "git_exit_128"),
+                        "merge" => new(0, $"{_target} {_other} {Published}\n", ""),
+                        "indirect-ancestor" => new(0, $"{_target} {_other}\n", ""),
+                        _ => new(0, $"{_target} {Published}\n{Published} {_other}\n", ""),
+                    };
+                default: throw new InvalidOperationException(args[0]);
+            }
+        }
+
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
+            Task.FromResult<RepositoryLease?>(new Lease(repository));
+        public bool Owns(RepositoryLease lease, string commonDirectory) => lease.CommonDirectory == commonDirectory;
+        private sealed class Lease(string repository) : RepositoryLease
+        {
+            public override string CommonDirectory => repository;
+            public override ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
     [Test]
     public async Task a_pending_row_that_is_not_active_is_enqueued_with_no_event()
     {
@@ -205,7 +367,8 @@ public class AgentTaskLandSweepTests
         AppDbContext db,
         AgentTaskLandQueue queue,
         TimeProvider? clock = null,
-        DelegationSettings? settings = null)
+        DelegationSettings? settings = null,
+        CarrierGit? git = null)
     {
         clock ??= TimeProvider.System;
         var manager = new WorktreeManager(
@@ -240,7 +403,7 @@ public class AgentTaskLandSweepTests
             clock,
             Options.Create(settings ?? new DelegationSettings()),
             NullLogger<AgentTaskLandService>.Instance,
-            gitSettings: Options.Create(new GitSettings()));
+            leases: git, landingGit: git, gitSettings: Options.Create(new GitSettings()));
     }
 
     private static AppDbContext CreateContext(IsolatedTestSchema schema) =>

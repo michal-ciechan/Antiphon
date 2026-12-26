@@ -323,6 +323,34 @@ public sealed class OperatorStatusTests
         world.Snapshot().ShouldAllBe(request => request.StartsWith("GET ", StringComparison.Ordinal));
     }
 
+    [Test]
+    [Arguments(86400, false)]
+    [Arguments(86401, true)]
+    public void Pending_land_older_than_a_day_names_request_owner_reason_and_help(int seconds, bool aged)
+    {
+        using var world = new Fixture();
+        const string requestId = "ae1ecdbe-1234-4321-abcd-000000000000";
+        world.Override = path => path == "/api/agent-tasks/" + Code ? new(200, $$$"""
+            {"summary":{"id":"{{{Code}}}","role":"Code","status":"Succeeded"},
+             "landRequest":{"id":"{{{requestId}}}","state":"NeedsResolution","requestedAt":"{{{Now.AddSeconds(-seconds):O}}}"},
+             "landing":{"reason":"rebase_conflict"}}
+            """) : null;
+        var (_, report) = world.Run(includeRc: false);
+        using var text = new StringWriter();
+        OperatorFleetStatus.Print(report, text, []);
+        var lines = text.ToString().Split('\n').Where(line => line.Contains("delegate status")).ToArray();
+        if (!aged)
+        {
+            lines.ShouldBeEmpty();
+            return;
+        }
+        var warning = lines.Single();
+        warning.ShouldContain(requestId);
+        warning.ShouldContain("rebase_conflict");
+        warning.ShouldContain("scripts/antiphon delegate status " + Code);
+        ((string)report["landQueue"]![0]!["requestId"]!).ShouldBe(requestId);
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly string _root;
