@@ -68369,7 +68369,8 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckoutWarmup.cs",
       "classes": [
-        "CheckoutWarmupTests"
+        "CheckoutWarmupTests",
+        "ExpectedDurationSyncTests"
       ]
     },
     {
@@ -70120,12 +70121,6 @@
         "TestDbFixtureLazyInitializationTests",
         "TestDbFixtureLifecycleTests",
         "WorktreeResidueRecoveryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/TrackedCheckout.cs",
-      "classes": [
-        "ExpectedDurationSyncTests"
       ]
     },
     {
