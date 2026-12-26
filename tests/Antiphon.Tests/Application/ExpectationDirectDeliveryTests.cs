@@ -304,8 +304,16 @@ public sealed class ExpectationDirectDeliveryTests
         var adapter = f.Harness.Adapter;
         adapter.SwallowSubmits = 99;
         adapter.SubmitAck = "\nclaude submit redraw";
+        // CARD-2742 treats a readable draft as NoSubmitOutput. Only the redraw hides the box.
+        adapter.ConditionalInputWritten = request =>
+        {
+            if (request.Input == "\r")
+                adapter.RenderedScreenOverride = "a Claude redraw with no composer box on screen";
+        };
         var unbased = await f.NudgeAsync();
         var sent = await f.DeliverAsync(unbased.Id);
+        adapter.ConditionalInputWritten = null;
+        adapter.RenderedScreenOverride = null;
         sent.Outcome.ShouldBe(ExpectationSendOutcome.Unconfirmed);
         sent.Reason.ShouldBe("screen_only_submit", "a redraw is the screen-only verdict, which is not submit evidence without a record");
         var stored = await f.ReloadAsync(unbased.Id);
@@ -313,6 +321,8 @@ public sealed class ExpectationDirectDeliveryTests
         stored.AttemptState.ShouldBe(ExpectationAttemptState.Unconfirmed, "no positive submit evidence");
         stored.OperatorOutboxState.ShouldBe(ExpectationOperatorOutboxState.Due, "the unconfirmed hold pages the operator");
         adapter.SubmittedBodies.ShouldBeEmpty("sanity: the body never left the composer");
+        Antiphon.Agents.Pty.ClaudeScreen.TryReadComposer(adapter.SnapshotRenderedScreen(), out var composer).ShouldBeTrue();
+        composer.ShouldContain("Expectation nudge", Case.Sensitive);
         var writes = adapter.Inputs.Count;
 
         await f.Harness.Queue.EnqueueAsync(f.SessionId, "land note for CARD-0641", MessageSendMode.WhenIdle, CancellationToken.None);
