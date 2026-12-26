@@ -1361,7 +1361,8 @@ public sealed partial class AgentTaskReplyService
         if (task.CompletionProgressEvidenceJson is not null
             && TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson) is { } progressEvidence
             && (TaskCompletionProgressService.ProgressWarning(progressEvidence)
-                ?? (task.Role != AgentTaskRole.Code && task.Workspace == WorkspaceMode.Worktree
+                ?? (task.Workspace == WorkspaceMode.Worktree
+                    && TaskCompletionProgressService.MissingCommitIsAWarning(task.Role, task.Goal)
                     ? TaskCompletionProgressService.NoPushedProgressWarning(progressEvidence,
                         task.WorktreeBranch is null ? null : task.WorktreeBranch.StartsWith("refs/", StringComparison.Ordinal)
                             ? task.WorktreeBranch : "refs/heads/" + task.WorktreeBranch)
@@ -4077,8 +4078,8 @@ public sealed partial class AgentTaskReplyService
                 && prepared is null && task.DispatchedAt is not null
                 && !string.IsNullOrWhiteSpace(task.WorktreePath))
             {
-                // A local Plan/Review worktree also needs a persisted observation. Without it,
-                // an unchanged checkout has no fact for the caller-visible progress warning.
+                // A local non-Code worktree also needs a persisted observation. Without it,
+                // an unchanged checkout has no fact when a missing commit is a warning.
                 try
                 {
                     var probe = services.GetService<TaskCompletionProgressService>();

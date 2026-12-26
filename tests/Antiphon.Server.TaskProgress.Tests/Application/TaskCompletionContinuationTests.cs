@@ -71,6 +71,25 @@ public class TaskCompletionContinuationTests
         }
     }
 
+    [Test]
+    [Arguments(AgentTaskRole.Plan, "Write the plan.", true)]
+    [Arguments(AgentTaskRole.Docs, "Write the notes.", true)]
+    [Arguments(AgentTaskRole.Commit, "Commit the leftovers.", true)]
+    [Arguments(AgentTaskRole.Code, "Commit and push the fix.", false)]
+    [Arguments(AgentTaskRole.Review, "Review the diff.", false)]
+    [Arguments(AgentTaskRole.Investigate, "Find the cause.", false)]
+    [Arguments(AgentTaskRole.Check, "Read the check.", false)]
+    [Arguments(AgentTaskRole.Debug, "Why did it fail?", false)]
+    [Arguments(AgentTaskRole.TestDesign, "Append the table.", false)]
+    [Arguments(AgentTaskRole.Custom, "Do the thing.", false)]
+    [Arguments(AgentTaskRole.Review, "Review the diff, then commit and push the notes.", true)]
+    [Arguments(AgentTaskRole.Investigate, "Do not commit. Report the cause.", false)]
+    [Arguments(AgentTaskRole.Plan, "Do not commit. Leave the plan in the tree.", false)]
+    public void C923_MissingCommitWarnsOnlyWhenACommitWasExpected(AgentTaskRole role, string goal, bool warns)
+    {
+        TaskCompletionProgressService.MissingCommitIsAWarning(role, goal).ShouldBe(warns);
+    }
+
     // ---- V-4 -------------------------------------------------------------------------------
 
     [Test]
