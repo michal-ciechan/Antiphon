@@ -65,7 +65,7 @@ public sealed class RepositoryAnalyzerWiringGuardTests
             var path = Path.Combine(root, project);
             var references = XDocument.Load(path).Descendants("ProjectReference")
                 .Where(item => Normal(Path.GetRelativePath(root, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!,
-                    item.Attribute("Include")?.Value ?? "")))) == AnalyzerProject)
+                    Normal(item.Attribute("Include")?.Value ?? ""))))) == AnalyzerProject)
                 .ToArray();
             var reference = references.ShouldHaveSingleItem(project + " references " + AnalyzerProject + " once");
             reference.Attribute("OutputItemType")?.Value.ShouldBe("Analyzer", project);
@@ -130,7 +130,7 @@ public sealed class RepositoryAnalyzerWiringGuardTests
             UseShellExecute = false,
         };
         foreach (var argument in new[] { "-c", "core.fsmonitor=false", "-c", "grep.lineNumber=false", "-c", "grep.column=false",
-                     "-c", "color.grep=never", "grep", "-z", "-n", "-I", "-E", @"\bANT[0-9]{4}\b" })
+                     "-c", "color.grep=never", "grep", "-z", "-n", "-I", "-w", "-E", "ANT[0-9]{4}" })
             start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start git grep.");
         var output = process.StandardOutput.ReadToEndAsync();
