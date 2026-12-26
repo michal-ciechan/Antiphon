@@ -674,13 +674,12 @@ public class SessionMessageQueuePtyIntegrationTests
 
         // ReEnterIntervalSeconds is 7 in production so a slow-but-successful submit's record usually
         // lands before any re-press; here the re-press IS the mechanism under test, so it is short.
-        var provider = BuildProviderWithVerification(client, new DeliveryVerificationSettings
+        await using var harness = BuildVerificationHarness(sessionLogPath, client, new DeliveryVerificationSettings
         {
             PollIntervalMs = 200,
             ReEnterIntervalSeconds = 3,
             TranscriptConfirmTimeoutSeconds = 25,
         });
-        await using var _ = provider;
 
         var sessionId = Guid.NewGuid();
         var cwd = Path.Combine(Path.GetTempPath(), $"antiphon-fake-cwd-{sessionId:N}");
@@ -694,7 +693,7 @@ public class SessionMessageQueuePtyIntegrationTests
             await SeedIdleClaudeSessionAsync(client, sessionId, cwd);
             pumping = PumpTranscriptAsync(transcriptPath, sessionId, pump.Token);
 
-            var queue = provider.GetRequiredService<SessionMessageQueueService>();
+            var queue = harness.Provider.GetRequiredService<SessionMessageQueueService>();
             await queue.EnqueueAsync(sessionId, body, MessageSendMode.WhenIdle, CancellationToken.None);
 
             // The swallow really happened — otherwise this test passes for the boring reason.
@@ -754,13 +753,12 @@ public class SessionMessageQueuePtyIntegrationTests
         var sessionLogPath = Path.Combine(Path.GetTempPath(), $"antiphon-fake-pty-{Guid.NewGuid():N}");
         var client = new DirectSessionRunnerClient(sessionLogPath, ptyBackend: PinnedBackend);
 
-        var provider = BuildProviderWithVerification(client, new DeliveryVerificationSettings
+        await using var harness = BuildVerificationHarness(sessionLogPath, client, new DeliveryVerificationSettings
         {
             PollIntervalMs = 200,
             ReEnterIntervalSeconds = 2,
             TranscriptConfirmTimeoutSeconds = 8, // 3 Enters at 0/2/4s, then give up
         });
-        await using var _ = provider;
 
         var sessionId = Guid.NewGuid();
         var cwd = Path.Combine(Path.GetTempPath(), $"antiphon-fake-cwd-{sessionId:N}");
@@ -775,7 +773,7 @@ public class SessionMessageQueuePtyIntegrationTests
             await SeedIdleClaudeSessionAsync(client, sessionId, cwd);
             pumping = PumpTranscriptAsync(transcriptPath, sessionId, pump.Token);
 
-            var queue = provider.GetRequiredService<SessionMessageQueueService>();
+            var queue = harness.Provider.GetRequiredService<SessionMessageQueueService>();
             await queue.EnqueueAsync(sessionId, body, MessageSendMode.WhenIdle, CancellationToken.None);
 
             pump.Cancel();
@@ -819,31 +817,13 @@ public class SessionMessageQueuePtyIntegrationTests
         }
     }
 
-    private static ServiceProvider BuildProviderWithVerification(
-        DirectSessionRunnerClient client, DeliveryVerificationSettings verification)
-    {
-        var services = new ServiceCollection();
-        services.AddDbContext<AppDbContext>(options =>
-            options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
-            {
-                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
-                npgsql.SetPostgresVersion(16, 0);
-            }));
-        var eventBus = new MockEventBus();
-        services.AddSingleton(eventBus);
-        services.AddSingleton<IEventBus>(eventBus);
-        services.AddSingleton(TimeProvider.System);
-        services.AddSingleton<IOptions<AgentSessionSettings>>(Options.Create(new AgentSessionSettings()));
-        services.AddSingleton<IOptions<SupervisionSettings>>(
-            Options.Create(new SupervisionSettings { DeliveryVerification = verification }));
-        services.AddSingleton<ISessionRunnerClient>(client);
-        services.AddSingleton<AgentSessionRuntime>();
-        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
-        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
-        services.AddSingleton<SessionMessageQueueService>();
-        services.AddLogging();
-        return services.BuildServiceProvider();
-    }
+    // CARD-2746 records the failure through the supervisor before saving Pending, even for
+    // an unowned session. Keep the real runner and wall clock for the native Enter loop.
+    internal static AgentSupervisionTests.Harness BuildVerificationHarness(
+        string sessionLogPath, DirectSessionRunnerClient client, DeliveryVerificationSettings verification) =>
+        AgentSupervisionTests.BuildHarness(sessionLogPath, [],
+            new SupervisionSettings { DeliveryVerification = verification }, client,
+            configure: services => services.AddSingleton(TimeProvider.System));
 
     private static async Task StartSwallowingFakeAsync(
         DirectSessionRunnerClient client, Guid sessionId, string cwd, string transcriptPath, int swallowEnters)
