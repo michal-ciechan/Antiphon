@@ -394,3 +394,6 @@ Antiphon.Tests.Application.C2441ReviewRebindAfterLeaseBusyTests
 
 # CARD-2463: PostLandMutationWorld with real Git and isolated PostgreSQL; SourceLanding dispatcher ticks over limiter-refused custody reads.
 Antiphon.Tests.Application.SourceLandingCapabilityDeferTests
+
+# CARD-2206: each start exercises the real entry point against an isolated PostgreSQL clone, including sequential upgrade and rollback.
+Antiphon.Tests.Infrastructure.DatabaseReleaseBootTests

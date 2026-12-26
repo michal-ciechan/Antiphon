@@ -65,9 +65,9 @@ public sealed class LiveLaneProjectIsolationTests
 
     /// <summary>
     /// Unit 60: the lane's live tests are one dedicated project, tests/Antiphon.LiveClaude.Tests, which the fingerprint's
-    /// repositoryClosure covers (the contract stays the runner above). Every core row names it; it references only the product
-    /// projects the tests exercise and compiles nothing from scripts/ or tools/, so neither the nightly core nor the CLI
-    /// enters its closure.
+    /// repositoryClosure covers (the contract stays the runner above). Every core row names it. Beyond the build-only
+    /// analyzer it references only the product projects under test and compiles nothing from scripts/ or tools/,
+    /// so neither the nightly core nor the CLI enters its closure.
     /// </summary>
     [Test]
     public void Live_tests_are_one_project_without_tooling()
@@ -76,10 +76,16 @@ public sealed class LiveLaneProjectIsolationTests
         var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(Repo, "tests/live-lanes.json")))!;
         manifest["core"]!.AsArray().Select(row => row!["project"]!.GetValue<string>()).Distinct().ShouldBe(["Antiphon.LiveClaude.Tests"]);
         var project = XDocument.Load(Path.Combine(Repo, live));
+        const string analyzerPath = "../../src/Antiphon.Analyzers/Antiphon.Analyzers.csproj";
+        var analyzer = project.Descendants("ProjectReference").Single(r =>
+            r.Attribute("Include")?.Value.Replace('\\', '/') == analyzerPath);
+        analyzer.Attribute("OutputItemType")?.Value.ShouldBe("Analyzer");
+        analyzer.Attribute("ReferenceOutputAssembly")?.Value.ShouldBe("false");
         Items(project, "ProjectReference").Select(r => r.Replace('\\', '/')).Order(StringComparer.Ordinal).ShouldBe(
         [
             "../../server/Antiphon.Server.csproj",
             "../../src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj",
+            analyzerPath,
             "../../src/Antiphon.Messaging.Client.Testing/Antiphon.Messaging.Client.Testing.csproj",
             "../../src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj",
             "../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj",

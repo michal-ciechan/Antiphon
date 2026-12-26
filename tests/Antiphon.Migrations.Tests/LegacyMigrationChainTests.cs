@@ -204,6 +204,31 @@ public sealed class LegacyMigrationChainTests
     }
 
     [Test]
+    public async Task Interrupted_first_install_can_resume_before_and_after_migrations(CancellationToken ct)
+    {
+        await using var schema = await MigrationDatabase.CreateEmptyAsync(ct);
+        var release = new DatabaseRelease("v2.20270311.0", "v1.20270310.2");
+        await using (var first = MigrationDatabase.Open(schema.ConnectionString))
+            LegacyMigrationChain.EnsureBaselineRecorded(first, NullLogger.Instance, release);
+
+        // Simulate process loss on both sides of Migrate, before any startup conversion or final stamp.
+        await using (var retry = MigrationDatabase.Open(schema.ConnectionString))
+        {
+            (await retry.Database.GetAppliedMigrationsAsync(ct)).ShouldBeEmpty();
+            DatabaseRelease.ReadStamp(retry).ShouldBe("installing v2.20270311.0");
+            LegacyMigrationChain.EnsureBaselineRecorded(retry, NullLogger.Instance, release);
+            await retry.Database.MigrateAsync(ct);
+        }
+
+        await using var next = MigrationDatabase.Open(schema.ConnectionString);
+        (await next.Database.GetPendingMigrationsAsync(ct)).ShouldBeEmpty();
+        LegacyMigrationChain.EnsureBaselineRecorded(next, NullLogger.Instance, release);
+        next.DatabaseReleaseStamps.Single().Release.ShouldBe("installing v2.20270311.0");
+        release.TryRecord(next, NullLogger.Instance);
+        DatabaseRelease.ReadStamp(next).ShouldBe("v2.20270311.0");
+    }
+
+    [Test]
     public async Task Fresh_database_records_the_baseline_and_all_later_migrations(CancellationToken ct)
     {
         await using var schema = await MigrationDatabase.CreateEmptyAsync(ct);
