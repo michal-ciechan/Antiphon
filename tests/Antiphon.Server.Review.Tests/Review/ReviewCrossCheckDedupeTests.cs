@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -308,4 +309,23 @@ public class ReviewCrossCheckDedupeTests
         string group = "group", string? hunk = null, string cid = "") =>
         new(cid, group, check, severity, confidence, "src/Sync.cs", line, null, true, $"anchor {line}", title, $"Body from {check}.", null,
             flags ?? [], hunk);
+
+    [Test]
+    public void C391_collate_takes_the_reviewer_outputs_in_the_plans_group_order_not_the_order_the_groups_finished()
+    {
+        static ReviewerOutput Out(string check) => new([new AbfFinding("F1", check, "minor", 1, "src/a.cs", "anchor", "Body.", "Title", [],
+            new AbfLineRange(3, 3), null, 0)], [], null, []);
+        ReviewGroup[] groups = [new("seed", ["SEED-0001"], false, "standard", 0), new("simplicity", ["SIMP-0001"], false, "standard", 0)];
+
+        // Both reviewers hit the cache (the same answers); only the order they finished in differs between the run and its re-run.
+        var run = ReviewReviewSteps.InPlanOrder([("simplicity", Out("SIMP-0001")), ("seed", Out("SEED-0001"))], groups);
+        var rerun = ReviewReviewSteps.InPlanOrder([("seed", Out("SEED-0001")), ("simplicity", Out("SIMP-0001"))], groups);
+        run.Select(o => o.Group).ShouldBe(["seed", "simplicity"]);
+        ReviewWalk.ToJson(rerun.Select(o => o.Output).ToList()).ShouldBe(ReviewWalk.ToJson(run.Select(o => o.Output).ToList()),
+            "collate's request, and so its cache key and the candidate numbers, are the same");
+
+        // A group the plan does not name comes after, by key; two outputs of one group keep their order.
+        ReviewReviewSteps.InPlanOrder([("zeta", Out("Z")), ("alpha", Out("A")), ("seed", Out("S2")), ("seed", Out("S3"))], groups)
+            .Select(o => (o.Group, o.Output!.Findings[0].Check)).ShouldBe([("seed", "S2"), ("seed", "S3"), ("alpha", "A"), ("zeta", "Z")]);
+    }
 }

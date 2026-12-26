@@ -973,6 +973,21 @@ public static class ReviewReviewSteps
     }
 
     /// <summary>
+    /// GitHub #391: the reviewer groups' outputs in the plan's group order (<paramref name="groups"/>, the GroupChecks output), then by
+    /// group key, not in the order the groups finished. Collate's request (and so its cache key), the candidate numbers and verify's input
+    /// follow this order, so an unchanged re-run whose reviewers all hit the cache hits collate and verify too, and keeps its finding keys.
+    /// Two outputs of one group keep their order.
+    /// </summary>
+    public static List<(string Group, ReviewerOutput? Output)> InPlanOrder(IEnumerable<(string Group, ReviewerOutput? Output)> outputs,
+        IReadOnlyList<ReviewGroup> groups)
+    {
+        var order = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var group in groups)
+            order.TryAdd(group.Key, order.Count);
+        return outputs.OrderBy(o => order.GetValueOrDefault(o.Group, int.MaxValue)).ThenBy(o => o.Group, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
     /// Collate (design 4.8): every reviewer's findings, duplicates collapsed (same file, anchor and
     /// check, keeping the most severe), duplicates of open findings dropped, and each anchor resolved
     /// at the reviewed head (the diff, then the file); a finding whose anchor is not found is dropped.
@@ -991,11 +1006,10 @@ public static class ReviewReviewSteps
             grouping.Groups,
             ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks)),
             walk.Run.Nodes.Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null).ToList(), captured);
-        var outputs = walk.Run.Nodes
+        var outputs = InPlanOrder(walk.Run.Nodes
             .Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null && n.Status == ReviewNodeStatus.Succeeded)
             .Select(n => (Group: n.ItemKey!, Output: ReviewWalk.Output<ReviewerOutput>(n)))
-            .Where(o => o.Output is not null)
-            .ToList();
+            .Where(o => o.Output is not null), grouping.Groups);
         // GitHub #210: the shadow reviewers' outputs are kept apart: none of their findings, check rows or outstanding rows reach the
         // candidates, the unverified checks or the fix check, so nothing a shadow check says is verified, posted or counted.
         var shadowKeys = grouping.ShadowKeys();
