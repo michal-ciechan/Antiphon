@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -12,6 +13,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.HostLoad;
 using Antiphon.Server.Infrastructure.Orchestration;
 using Antiphon.Server.Infrastructure.Realtime;
 using Antiphon.Server.Infrastructure.Security;
@@ -37,7 +39,22 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
 {
     private static CancellationToken Ct => TestContext.Current!.Execution.CancellationToken;
     private static DateTime Cutoff => new(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
-    private static string Json(object? value) => JsonSerializer.Serialize(value);
+    // Host-load stamps are written by the observer that runs in this host. A refused request
+    // is unchanged only once those columns are left out of the image.
+    private static readonly JsonSerializerOptions SnapshotJson = new(JsonSerializerOptions.Default)
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { OmitLoadObservation } },
+    };
+
+    private static void OmitLoadObservation(JsonTypeInfo info)
+    {
+        if (info.Type != typeof(AgentTaskEvent)) return;
+        foreach (var property in info.Properties)
+            if (property.Name.StartsWith("Load", StringComparison.Ordinal))
+                property.ShouldSerialize = static (_, _) => false;
+    }
+
+    private static string Json(object? value) => JsonSerializer.Serialize(value, SnapshotJson);
 
     [Test, NotInParallel("c2531-due")]
     public async Task ReleasedSucceeded()
@@ -301,6 +318,45 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
             await UnchangedAsync(s, before, label);
             await UnchangedAsync(target == orphan ? orphan : foreign, target == orphan ? orphanBefore : foreignBefore, label);
         }
+    }
+
+    [Test]
+    public async Task ObservedSettlementStillRefuses()
+    {
+        using var s = await SeedAsync();
+        Image before;
+        await using (var hold = factory.Db())
+        {
+            await using var tx = await hold.Database.BeginTransactionAsync(Ct);
+            await hold.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtext({"host-load:events"}))", Ct);
+            var ids = await hold.AgentTaskEvents.Where(e => e.AgentTaskId == s.Task.Id).Select(e => e.Id).ToListAsync(Ct);
+            ids.ShouldNotBeEmpty("settlement event");
+            await hold.HostLoadObservedEvents.Where(o => ids.Contains(o.EventId)).ExecuteDeleteAsync(Ct);
+            (await hold.AgentTaskEvents.Where(e => ids.Contains(e.Id))
+                .ExecuteUpdateAsync(u => u.SetProperty(e => e.LoadObservationPending, true), Ct))
+                .ShouldBe(ids.Count, "reopened");
+            before = await ReadImageAsync(hold, s);
+            before.Events.ShouldAllBe(e => e.LoadAttempt != null && e.LoadObservationPending, "held the flag");
+            await tx.CommitAsync(Ct);
+        }
+
+        using (var response = await PostAsync(s, Ct, body: new { expectedAttempt = s.Debt.Attempt, expectedSourceSha = s.Debt.SourceSha }))
+            await ErrorAsync(response, HttpStatusCode.UnprocessableEntity, "validation_failed", "observed", "reason");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var observer = scope.ServiceProvider.GetRequiredService<HostLoadTaskWindowObserver>();
+        for (var pass = 0; pass < 6; pass++)
+        {
+            await observer.ReconcileAsync(Ct);
+            await using var seen = factory.Db();
+            if (await seen.AgentTaskEvents.Where(e => e.AgentTaskId == s.Task.Id).AllAsync(e => !e.LoadObservationPending, Ct))
+                break;
+        }
+        await using (var db = factory.Db())
+            (await db.AgentTaskEvents.Where(e => e.AgentTaskId == s.Task.Id).Select(e => e.LoadObservationPending).ToListAsync(Ct))
+                .ShouldAllBe(p => !p, "observer cleared the flag");
+        await UnchangedAsync(s, before, "observed");
     }
 
     [Test]
@@ -632,6 +688,11 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
     {
         using var span = TestTiming.BeginPhase(TestPhaseKind.DbSnapshot, "span");
         await using var db = factory.Db();
+        return await ReadImageAsync(db, s);
+    }
+
+    private async Task<Image> ReadImageAsync(AppDbContext db, C2531Subject s)
+    {
         var id = s.Task.Id;
         var debts = await db.AgentTaskSyncDebts.Where(d => d.TaskId == id).ToListAsync(Ct);
         var events = await db.AgentTaskEvents.Where(e => e.AgentTaskId == id).OrderBy(e => e.Id).ToArrayAsync(Ct);
