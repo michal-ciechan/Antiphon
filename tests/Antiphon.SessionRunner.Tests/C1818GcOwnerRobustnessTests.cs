@@ -46,7 +46,7 @@ public sealed class C1818GcOwnerRobustnessTests
     }
 
     [Test]
-    [Timeout(15_000)]
+    [Timeout(70_000)] // Hang guard above the 60s wait for Last.
     public async Task C1818_maintenance_owner_retries_on_the_next_tick()
     {
         var root = Temp("owner");
@@ -57,8 +57,6 @@ public sealed class C1818GcOwnerRobustnessTests
         {
             if (Interlocked.Increment(ref calls) == 1)
                 throw new InvalidOperationException("owner-fault");
-            // Red proof only: hold the second pass open after the call count moves and before Last is assigned.
-            Thread.Sleep(TimeSpan.FromSeconds(5));
         };
         var service = new RunnerRepositoryMaintenanceService(
             maintenance,
@@ -71,8 +69,10 @@ public sealed class C1818GcOwnerRobustnessTests
         try
         {
             await service.StartAsync(CancellationToken.None);
-            var deadline = DateTime.UtcNow.AddSeconds(3);
-            while (Volatile.Read(ref calls) < 2 && DateTime.UtcNow < deadline)
+            // BeforePass counts a pass that has started. Last is assigned only when that pass returns.
+            // The service timer is PeriodicTimer, not the maintenance clock, so this wait is wall time.
+            var deadline = DateTime.UtcNow.AddSeconds(60);
+            while (maintenance.Last is null && DateTime.UtcNow < deadline)
                 await Task.Delay(20);
             Volatile.Read(ref calls).ShouldBeGreaterThanOrEqualTo(2);
             maintenance.Last.ShouldNotBeNull();
