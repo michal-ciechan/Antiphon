@@ -1679,6 +1679,8 @@ pass through untouched. Exit 9 with one stderr line (`antiphon-cli: ...`) means 
     `antiphon-cli.ps1` off Windows asks `scripts/antiphon` for the CLI (`ANTIPHON_CLI_RESOLVE`).
   - The publisher and the `checkpoints` command make the same content check, and `build/` is built on only when it matches
     `build.content` (`CliContent`).
+  - A known limit: a task that breaks the publisher's own input check, builds, and then restores the files with their old
+    times can leave its CLI or checkpoint tool for the next task in the slot. A later change of those files, or a cold reset, ends that.
   - This finds damage and stray edits. It does not stop a task that rewrites the list too: all tasks of a runner have one
     user, which can also write the kept `bin/` and `obj/` and the shared clone's Git hooks. That is also why there is no
     cache shared by the slots: a changed build there would reach every slot at once.

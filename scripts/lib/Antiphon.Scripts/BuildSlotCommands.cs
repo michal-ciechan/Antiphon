@@ -94,6 +94,7 @@ namespace Antiphon.Scripts
         // review-live-github (ReviewEngineCommands) registers the same two around its in-process slot.
         internal static IDisposable Register(PosixSignal signal, CancellationTokenSource cancellation)
         {
+            Antiphon.Build.LeaseTempDirectory.Watch();
             try
             {
                 return PosixSignalRegistration.Create(signal, context =>

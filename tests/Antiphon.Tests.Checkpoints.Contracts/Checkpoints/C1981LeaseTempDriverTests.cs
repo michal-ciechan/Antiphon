@@ -146,10 +146,13 @@ public sealed class C1981LeaseTempDriverTests : CheckpointTestBase
     [Timeout(60_000)]
     public async Task Termination_cancels_a_checkpoint_command_as_an_interrupt_does(CancellationToken cancellationToken)
     {
-        // The cancelled command stops its child and then removes the child's lease (ProcessDriver).
+        // The cancelled command stops its child and then removes the child's lease (ProcessDriver). So the child still runs
+        // when the command sees the cancellation; the lease's own SIGTERM watch must not come first.
         using var tool = Process.Start(new ProcessStartInfo("pwsh", ["-NoProfile", "-NonInteractive", "-Command",
             "Add-Type -Path '" + typeof(ProcessDriver).Assembly.Location + "'; "
-            + "$working = { param($token) [Console]::Out.WriteLine('working'); while (-not $token.IsCancellationRequested) { Start-Sleep -Milliseconds 20 }; "
+            + "$working = { param($token) $env:TMPDIR = [Antiphon.Build.LeaseTempDirectory]::TryCreate().DirectoryPath; $child = Start-Process sleep 50 -PassThru; "
+            + "[Console]::Out.WriteLine('working'); while (-not $token.IsCancellationRequested) { Start-Sleep -Milliseconds 20 }; "
+            + "[Console]::Out.WriteLine($child.HasExited ? 'child gone' : 'child runs'); "
             + "$runtime = [Antiphon.Checkpoints.CheckpointApp+Runtime]::new(); $runtime.CancellationToken = $token; $runtime }; "
             + "exit [Antiphon.Checkpoints.Program]::MainAsync([string[]]@('status'), $null, $working).Result"])
         { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
@@ -162,6 +165,7 @@ public sealed class C1981LeaseTempDriverTests : CheckpointTestBase
 
             tool.ExitCode.ShouldBe(ExitCodes.Canceled, error);
             error.ShouldContain("canceled: caller-requested");
+            (await tool.StandardOutput.ReadLineAsync(cancellationToken)).ShouldBe("child runs");
         }
         finally { if (!tool.HasExited) tool.Kill(true); }
     }
