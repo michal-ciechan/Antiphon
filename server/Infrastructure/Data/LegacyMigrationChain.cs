@@ -42,14 +42,23 @@ internal static class LegacyMigrationChain
             : new HashSet<string>(StringComparer.Ordinal);
         if (applied.Count == 0)
         {
-            if (db.Database.SqlQueryRaw<bool>("""
+            if (db.Database.SqlQuery<bool>($"""
                 SELECT EXISTS (
                     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                     WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p', 'f')
                         AND c.relname <> '__EFMigrationsHistory'
+                        AND NOT ({hasHistory} AND c.relname = 'DatabaseReleaseStamps')
                 ) AS "Value"
                 """).Single())
                 throw Incomplete("application tables exist without migration history", LegacyIds);
+
+            if (!hasHistory && release?.Running is not null)
+            {
+                // Publish history and its restart marker together, before EF can commit any migration.
+                db.Database.ExecuteSqlRaw(history.GetCreateScript());
+                release.BeginInstallation(db);
+                transaction.Commit();
+            }
             return;
         }
 
