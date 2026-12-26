@@ -51,6 +51,41 @@ public sealed class WorktreeTreeListingTests
     }
 
     [Test]
+    public void A_folder_swapped_for_a_link_after_it_was_listed_is_reported()
+    {
+        using var outside = new Tree();
+        outside.Write("private/HEAD", "ref: refs/heads/x");
+        using var tree = new Tree();
+        tree.Directory("obj");
+        var obj = Path.Combine(tree.Root, "obj");
+        DirectoryLink? link = null;
+        try
+        {
+            var linked = false;
+            Tallied(() => WorktreeNestedRepositories.Find(tree.Root, bareOnly: false, out linked).ShouldBeEmpty(), path =>
+            {
+                // The census asks for obj itself only once its parent has been listed.
+                if (path != obj || link is not null) return;
+                System.IO.Directory.Delete(obj);
+                link = DirectoryLink.TryCreate(obj, outside.Root);
+            });
+            if (link is null) { Skip.Test("This host cannot create a directory junction or symbolic link."); return; }
+            linked.ShouldBeTrue();
+        }
+        finally { link?.Dispose(); }
+    }
+
+    [Test]
+    public void Another_case_of_the_git_entry_marks_a_repository_where_the_volume_answers_it()
+    {
+        using var tree = new Tree();
+        tree.Write("a/.GIT", "gitdir: private");
+
+        WorktreeNestedRepositories.Find(tree.Root, bareOnly: false)
+            .ShouldBe(File.Exists(Path.Combine(tree.Root, "a", ".git")) ? ["a/"] : []);
+    }
+
+    [Test]
     public void The_listing_gives_the_kinds_and_lengths_a_read_per_path_gives()
     {
         using var outside = new Tree();
@@ -169,9 +204,9 @@ public sealed class WorktreeTreeListingTests
         finally { WorktreeNoFollowDelete.KindsFromListing.Value = null; }
     }
 
-    private static WorktreeNoFollowDelete.ReadTally Tallied(Action read)
+    private static WorktreeNoFollowDelete.ReadTally Tallied(Action read, Action<string>? reading = null)
     {
-        var tally = WorktreeNoFollowDelete.Tally.Value = new();
+        var tally = WorktreeNoFollowDelete.Tally.Value = new() { Reading = reading ?? (_ => { }) };
         try { read(); }
         finally { WorktreeNoFollowDelete.Tally.Value = null; }
         return tally;

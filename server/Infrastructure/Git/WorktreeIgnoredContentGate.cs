@@ -68,7 +68,7 @@ public sealed class WorktreeIgnoredContentGate(WorktreeIgnoredContentClassifier 
     private static bool IsReparsePoint(string path)
     {
         // Attributes of the entry itself: a link is reported, not followed.
-        WorktreeNoFollowDelete.CountPathRead();
+        WorktreeNoFollowDelete.CountPathRead(path);
         try { return File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint); }
         catch (FileNotFoundException) { return false; }
         catch (DirectoryNotFoundException) { return false; }

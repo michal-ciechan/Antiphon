@@ -19,7 +19,8 @@ internal static class WorktreeNestedRepositories
         {
             // Never follow a directory link, including one swapped in since its parent was listed.
             var attributes = Attributes(directory);
-            if (attributes is null || attributes.Value.HasFlag(FileAttributes.ReparsePoint)) continue;
+            if (attributes is null) continue;
+            if (attributes.Value.HasFlag(FileAttributes.ReparsePoint)) { linked = true; continue; }
             // One listing answers both questions: which markers are here, and which directories are below.
             var entries = List(directory);
             var outer = LandingGit.PathsEqual(directory, root);
@@ -27,7 +28,8 @@ internal static class WorktreeNestedRepositories
             {
                 // A .git entry is the existing nested-worktree boundary. Its private
                 // worktree may contain HEAD (V-9), or another bare repository (V-10).
-                if (entries.Exists(e => e.Name.Equals(".git", GitMarkerCase)))
+                // Another case of the name is one only where the volume answers .git with it.
+                if (entries.Exists(e => e.Name == ".git" || IsGit(e) && HasGitMarker(directory)))
                 {
                     if (!bareOnly) repositories.Add(Relative(root, directory));
                     continue;
@@ -41,17 +43,13 @@ internal static class WorktreeNestedRepositories
             foreach (var entry in entries)
             {
                 // The outer checkout's administrative entry is not a nested repository.
-                if (outer && entry.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)) continue;
+                if (outer && IsGit(entry)) continue;
                 if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) linked = true;
                 else if ((entry.Attributes & FileAttributes.Directory) != 0) pending.Push(Path.Combine(directory, entry.Name));
             }
         }
         return [.. repositories];
     }
-
-    // A Windows or macOS volume answers .git for any case; a Linux one only for the exact name.
-    private static readonly StringComparison GitMarkerCase =
-        OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
     private readonly record struct Entry(string Name, FileAttributes Attributes);
 
@@ -74,6 +72,8 @@ internal static class WorktreeNestedRepositories
     private static bool HasHeadPreservationMarker(string directory) =>
         WorktreeNoFollowDelete.Names(directory)
             .Any(entry => Path.GetFileName(entry).Equals("HEAD", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsGit(Entry entry) => entry.Name.Equals(".git", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsHead(Entry entry) => entry.Name.Equals("HEAD", StringComparison.OrdinalIgnoreCase);
 
