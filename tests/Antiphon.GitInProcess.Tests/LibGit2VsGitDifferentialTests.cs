@@ -336,6 +336,81 @@ public sealed class LibGit2VsGitDifferentialTests
         await CompareAsync(fixture.Repository, Expect.Either, [.. listing, "refs/antiphon/mine/"]);
     }
 
+    // packed-refs that this process cannot take for git's own writing, or cannot open, never reads as "no packed refs".
+    [Test]
+    public async Task For_each_ref_leaves_a_packed_refs_it_cannot_read_to_git()
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        var common = (await fixture.RequiredAsync(fixture.Repository, "rev-parse", "--path-format=absolute", "--git-common-dir")).Trim();
+        await fixture.RequiredAsync(fixture.Repository, "update-ref", "refs/antiphon/mine/a", fixture.SeedSha);
+        await fixture.RequiredAsync(fixture.Repository, "pack-refs", "--all", "--prune");
+        await fixture.RequiredAsync(fixture.Repository, "update-ref", "refs/antiphon/mine/b", fixture.SeedSha);
+        string[] listing = ["for-each-ref", "--format=%(refname) %(objectname)", "refs/antiphon/mine/"];
+        await CompareAsync(fixture.Repository, Expect.Answered, listing);
+        var packed = Path.Combine(common, "packed-refs");
+        var text = await File.ReadAllTextAsync(packed);
+        await File.WriteAllTextAsync(packed, text.Replace("\n", "\r\n"));
+        await CompareAsync(fixture.Repository, Expect.Fallback, listing);
+        await CompareAsync(fixture.Repository, Expect.Fallback, "ls-remote", "--refs", fixture.Repository, "refs/antiphon/mine/a");
+        // There, but not a file: File.Exists says no, as it does for one it may not look at.
+        File.Delete(packed);
+        Directory.CreateDirectory(packed);
+        File.Exists(packed).ShouldBeFalse();
+        await CompareAsync(fixture.Repository, Expect.Fallback, listing);
+        Directory.Delete(packed);
+        await File.WriteAllTextAsync(packed, text);
+        await CompareAsync(fixture.Repository, Expect.Answered, listing);
+        if (OperatingSystem.IsWindows())
+        {
+            // Held open by a process that shares it with nobody.
+            await using var held = new FileStream(packed, FileMode.Open, FileAccess.Read, FileShare.None);
+            await CompareAsync(fixture.Repository, Expect.Fallback, listing);
+            return;
+        }
+        File.SetUnixFileMode(packed, UnixFileMode.None);
+        if (Environment.UserName != "root") await CompareAsync(fixture.Repository, Expect.Fallback, listing);
+        File.SetUnixFileMode(packed, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    // pack-refs moves every loose ref to packed-refs after the loose folders were read: none is lost, none is listed twice.
+    [Test]
+    public async Task For_each_ref_loses_no_ref_to_a_pack_refs_between_its_two_reads()
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        await fixture.RequiredAsync(fixture.Source, "commit", "--allow-empty", "-m", "ahead");
+        var ahead = (await GitAsync(fixture.Source, "rev-parse", "HEAD")).Output.Trim();
+        var common = (await fixture.RequiredAsync(fixture.Repository, "rev-parse", "--path-format=absolute", "--git-common-dir")).Trim();
+        foreach (var name in new[] { "packed", "moved" })
+            await fixture.RequiredAsync(fixture.Repository, "update-ref", "refs/antiphon/mine/" + name, fixture.SeedSha);
+        await fixture.RequiredAsync(fixture.Repository, "pack-refs", "--all", "--prune");
+        foreach (var name in new[] { "moved", "loose" })
+            await fixture.RequiredAsync(fixture.Repository, "update-ref", "refs/antiphon/mine/" + name, ahead);
+        string[] listing = ["for-each-ref", "--format=%(refname) %(objectname)", "refs/antiphon/mine/"];
+        var before = (await GitAsync(fixture.Repository, listing)).Output;
+        var packs = 0;
+        InProcessGitReads.BetweenLooseAndPacked.Value = () =>
+        {
+            packs++;
+            using var git = Process.Start(new ProcessStartInfo("git") { WorkingDirectory = fixture.Repository, UseShellExecute = false,
+                ArgumentList = { "pack-refs", "--all", "--prune" } })!;
+            git.WaitForExit();
+            git.ExitCode.ShouldBe(0);
+        };
+        try
+        {
+            InProcessGitReads.TryAnswer(fixture.Repository, listing).ShouldNotBeNull().Output.ShouldBe(before);
+        }
+        finally
+        {
+            InProcessGitReads.BetweenLooseAndPacked.Value = null;
+        }
+        packs.ShouldBe(1);
+        File.Exists(Path.Combine(common, "refs", "antiphon", "mine", "loose")).ShouldBeFalse("packed meanwhile");
+        await CompareAsync(fixture.Repository, Expect.Answered, listing);
+    }
+
     // Names that differ only in case, spelled apart in a folder: two refs where the file system tells them apart, else
     // libgit2 reads the packed one through the other's loose file, so git answers.
     [Test]

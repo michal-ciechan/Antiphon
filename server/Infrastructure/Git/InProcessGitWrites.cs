@@ -58,7 +58,7 @@ internal static class InProcessGitWrites
             using var repo = new Repository(repository);
             if (InProcessGitReads.Unusual(repo) || HasReferenceTransactionHook(repo, childEnvironment)) return null;
             var id = new ObjectId(sha);
-            if (!repo.ObjectDatabase.Contains(id) || repo.Refs[name] is not null) return null;
+            if (!repo.ObjectDatabase.Contains(id) || InProcessGitReads.Ref(repo, name) is not null) return null;
             repo.Refs.Add(name, id, message, allowOverwrite: false);
             // git fsyncs a ref it writes (core.fsync includes references); libgit2 does not by default. Crash
             // recovery reads these pins, so the new loose ref is flushed to disk before success is reported.

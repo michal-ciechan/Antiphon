@@ -79,14 +79,13 @@ internal static partial class InProcessGitReads
             var tracking = "refs/remotes/origin/" + shape.DestinationRef["refs/heads/".Length..];
             if (shape.Url is null)
             {
-                if (repo.Refs[tracking] is { } t && t is not DirectReference) return Declined("symbolic tracking ref");
+                if (Ref(repo, tracking) is { } t && t is not DirectReference) return Declined("symbolic tracking ref");
                 if (RefFileIsLink(repo, tracking)) return Declined("linked tracking ref");
-                if (RefsIgnoreCase(repo.Info.Path) && repo.Refs.Any(r => r.CanonicalName != tracking
-                        && string.Equals(r.CanonicalName, tracking, StringComparison.OrdinalIgnoreCase))) return Declined("case-folded ref");
+                if (MayHaveTwin(repo, tracking)) return Declined("case-folded ref");
             }
             // The source: a sha (the park push) or the local branch (the slot publication).
             var source = shape.Source.StartsWith("refs/heads/", StringComparison.Ordinal)
-                ? (repo.Refs[shape.Source] as DirectReference)?.Target as Commit
+                ? (Ref(repo, shape.Source) as DirectReference)?.Target as Commit
                 : repo.Lookup<Commit>(shape.Source);
             if (source is null) return Declined("source");
             var remotePath = LocalRemotePath(url);
@@ -105,11 +104,10 @@ internal static partial class InProcessGitReads
                         && GitRemoteConfigView.GitBool(e.Value ?? "true") != false)
                     || File.Exists(Path.Combine(remoteCommon, "logs", shape.DestinationRef.Replace('/', Path.DirectorySeparatorChar)))
                     // HEAD naming the pushed branch: receive-pack appends to HEAD's reflog as well.
-                    || File.Exists(Path.Combine(remoteCommon, "logs", "HEAD")) && remote.Refs.Head is SymbolicReference { TargetIdentifier: var headTarget }
+                    || File.Exists(Path.Combine(remoteCommon, "logs", "HEAD")) && Ref(remote, "HEAD") is SymbolicReference { TargetIdentifier: var headTarget }
                         && headTarget == shape.DestinationRef)
                     return Declined("remote reflog");
-                if (RefsIgnoreCase(remote.Info.Path) && remote.Refs.Any(r => r.CanonicalName != shape.DestinationRef
-                        && string.Equals(r.CanonicalName, shape.DestinationRef, StringComparison.OrdinalIgnoreCase))) return Declined("case-folded remote ref");
+                if (MayHaveTwin(remote, shape.DestinationRef)) return Declined("case-folded remote ref");
                 // receive-pack's own config, at any level it reads (the repository's, and this process's global and
                 // system files the remote child would inherit; a child's own files are judged above).
                 if (remote.Config.Any(e => e.Key.StartsWith("receive.", StringComparison.OrdinalIgnoreCase)
@@ -117,7 +115,7 @@ internal static partial class InProcessGitReads
                         || e.Key.Equals("core.hooksPath", StringComparison.OrdinalIgnoreCase)
                         || e.Key.Equals("core.sharedRepository", StringComparison.OrdinalIgnoreCase))) return Declined("remote config");
                 if (RefFileIsLink(remote, shape.DestinationRef)) return Declined("linked remote ref");
-                var target = remote.Refs[shape.DestinationRef];
+                var target = Ref(remote, shape.DestinationRef);
                 if (target is not null and not DirectReference) return Declined("symbolic remote ref");
                 remoteOld = (target as DirectReference)?.TargetIdentifier;
             }
@@ -168,7 +166,7 @@ internal static partial class InProcessGitReads
             {
                 try
                 {
-                    if ((repo.Refs[tracking] as DirectReference)?.TargetIdentifier != source.Sha)
+                    if ((Ref(repo, tracking) as DirectReference)?.TargetIdentifier != source.Sha)
                         repo.Refs.Add(tracking, source.Id, "update by push", allowOverwrite: true);
                 }
                 catch (LibGit2SharpException) { /* git warns and still exits 0 */ }
@@ -306,7 +304,7 @@ internal static partial class InProcessGitReads
         try
         {
             using var remote = new Repository(remotePath);
-            if (remote.Refs[scratch] is { } r) remote.Refs.Remove(r);
+            if (Ref(remote, scratch) is { } r) remote.Refs.Remove(r);
         }
         catch (Exception ex) when (ex is LibGit2SharpException or IOException or UnauthorizedAccessException) { }
     }

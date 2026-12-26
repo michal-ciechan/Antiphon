@@ -34,13 +34,12 @@ internal static partial class InProcessGitReads
                 if (view.Owned) view.Config.Dispose();
             }
             if (RefFileIsLink(repo, name)) return null;
-            if (RefsIgnoreCase(repo.Info.Path) && repo.Refs.Any(r => r.CanonicalName != name
-                    && string.Equals(r.CanonicalName, name, StringComparison.OrdinalIgnoreCase))) return null;
-            var found = repo.Refs[name];
+            if (MayHaveTwin(repo, name)) return null;
+            var found = Ref(repo, name);
             if (found is null) return HasLooseRef(repo, name) ? null : (0, "");
             if (found is not DirectReference) return null;
             repo.Refs.Remove(found);
-            return repo.Refs[name] is null && !HasLooseRef(repo, name) ? (0, "") : null;
+            return Ref(repo, name) is null && !HasLooseRef(repo, name) ? (0, "") : null;
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException or OperationCanceledException))
         {
