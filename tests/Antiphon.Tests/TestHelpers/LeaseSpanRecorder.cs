@@ -78,9 +78,6 @@ internal sealed class RecordingRepositoryLease(IRepositoryMutationLease inner, L
         IAsyncDisposable executionLease, RepositoryVerificationIdentity identity, CancellationToken ct) =>
         inner.OpenVerificationWindowAsync(Unwrap(lease), executionLease, identity, ct);
 
-    public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
-        WrapAsync("untagged", inner.TryAcquireAsync(repository, ct));
-
     public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) =>
         WrapAsync(owner.Purpose, inner.TryAcquireAsync(repository, owner, ct));
 

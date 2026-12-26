@@ -121,7 +121,8 @@ public sealed class VerificationCleanupService(IVerificationCleanupStore store, 
             return new(removal.Unregistered, removal.DirectoryGone, removal.BranchDeleted, removal.Residue);
         }
 
-        await using var lease = await leases.TryAcquireAsync(seal.Creation.RepositoryPath, ct);
+        await using var lease = await leases.TryAcquireAsync(seal.Creation.RepositoryPath,
+            new RepositoryLeaseOwnerTag(taskId, RepositoryLeasePurposes.VerificationCleanup), ct);
         if (lease is null) return await ResidueAsync(task, "repository_busy_or_child_recovery_required", ct);
         var source = new LandSourceCoordinates(taskId, seal.Creation.RepositoryPath, seal.Creation.WorktreePath,
             "refs/heads/" + seal.Creation.Branch, "");

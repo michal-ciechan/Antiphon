@@ -131,11 +131,9 @@ public sealed class AgentTaskLandMonitorService(IAgentTaskLandMonitorStore store
         if (observed?.State == RepositoryLeaseOwnerState.Known)
         {
             var id = observed.TaskId is Guid taskId ? taskId.ToString("N") : "none";
-            return who + $"; repository lease owner={id} purpose={observed.Purpose}";
+            return who + $"; repository lease owner={id} purpose={observed.Purpose} acquired={observed.AcquiredAt:O}";
         }
 
-        if (observed?.State == RepositoryLeaseOwnerState.Untagged)
-            return who + "; repository lease owner=untagged in-process";
         if (observed?.State == RepositoryLeaseOwnerState.Unknown
             && request.HoldReasonCode == "repository_mutation_lease_busy"
             && request.HoldingTaskId is Guid previous)

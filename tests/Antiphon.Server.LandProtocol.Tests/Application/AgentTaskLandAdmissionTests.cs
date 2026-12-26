@@ -177,10 +177,10 @@ public sealed class AgentTaskLandAdmissionTests
     private sealed class InterceptedLease(IRepositoryMutationLease inner) : IRepositoryMutationLease
     {
         public Func<Task>? BeforeAcquire { get; set; }
-        public async Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct)
+        public async Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
         {
             if (BeforeAcquire is not null) await BeforeAcquire();
-            return await inner.TryAcquireAsync(repository, ct);
+            return await inner.TryAcquireAsync(repository, owner, ct);
         }
         public bool Owns(RepositoryLease lease, string commonDirectory) => inner.Owns(lease, commonDirectory);
     }

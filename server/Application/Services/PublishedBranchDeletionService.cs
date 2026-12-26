@@ -92,7 +92,8 @@ public sealed class PublishedBranchDeletionService(IPublishedBranchDeletionStore
     private async Task<PublishedBranchDeletionRow> DeleteOneAsync(AgentTaskLanding op, IReadOnlyList<string> runnerIds,
         bool dryRun, CancellationToken ct)
     {
-        await using var lease = await leases.TryAcquireAsync(op.RepositoryPath, ct);
+        await using var lease = await leases.TryAcquireAsync(op.RepositoryPath,
+            new RepositoryLeaseOwnerTag(op.TaskId, RepositoryLeasePurposes.BranchDeletion), ct);
         if (lease is null)
             return await SettleAsync(op, LandBranchDeletionState.Deferred, "repository_busy", null, dryRun, ct);
 

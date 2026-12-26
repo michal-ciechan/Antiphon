@@ -212,8 +212,8 @@ public sealed class AgentTaskLandBoundaryTests
         : Antiphon.Server.Application.Interfaces.IRepositoryMutationLease
     {
         public int Acquisitions { get; private set; }
-        public Task<Antiphon.Server.Application.Interfaces.RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct)
-        { Acquisitions++; return inner.TryAcquireAsync(repository, ct); }
+        public Task<Antiphon.Server.Application.Interfaces.RepositoryLease?> TryAcquireAsync(string repository, Antiphon.Server.Application.Interfaces.RepositoryLeaseOwnerTag owner, CancellationToken ct)
+        { Acquisitions++; return inner.TryAcquireAsync(repository, owner, ct); }
         public bool Owns(Antiphon.Server.Application.Interfaces.RepositoryLease lease, string commonDirectory)
             => inner.Owns(lease, commonDirectory);
     }

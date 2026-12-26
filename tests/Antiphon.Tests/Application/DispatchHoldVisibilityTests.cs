@@ -20,6 +20,35 @@ namespace Antiphon.Tests.Application;
 public sealed partial class DispatchHoldVisibilityTests
 {
     [Test]
+    public async Task Aged_dispatch_uses_the_same_owner_and_acquisition_as_the_hold()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var t0 = UtcMs();
+        var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
+        var since = clock.GetUtcNow().AddSeconds(-17);
+        var lease = new FakeLease
+        {
+            Held = true,
+            Owner = new(RepositoryLeaseOwnerState.Known, null, "verification-create", Guid.NewGuid(), since),
+        };
+        await using var world = CreateWorld(schema.ConnectionString, clock, lease);
+        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(schema.ConnectionString, workspace.Path);
+        var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, repoPath: workspace.Path);
+        await world.Dispatcher.TickAsync(default);
+        clock.Advance(TimeSpan.FromSeconds(301));
+        await world.Dispatcher.TickAsync(default);
+
+        await using var verify = CreateContext(schema);
+        var held = (await HeldAsync(verify, queued.Id)).ShouldHaveSingleItem().Detail;
+        held.ShouldContain("purpose=verification-create");
+        held.ShouldContain($"acquired={since:O}");
+        var warning = await verify.AgentTaskEvents.SingleAsync(e =>
+            e.AgentTaskId == queued.Id && e.Type == AgentTaskEventType.HeldAged);
+        DispatchHoldDetails.Reason(warning.Detail).ShouldBe(held);
+    }
+
+    [Test]
     public async Task lease_hold_traces_once_per_holder_and_names_the_running_land()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -899,8 +928,12 @@ public sealed partial class DispatchHoldVisibilityTests
     {
         public bool Held { get; set; }
         public string? UnavailableReason { get; set; }
+        public RepositoryLeaseOwner? Owner { get; init; }
 
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
+        public Task<RepositoryLeaseOwner?> FindOwnerAsync(string repository, CancellationToken ct) =>
+            Task.FromResult(Owner);
+
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) =>
             Task.FromResult(Held ? null : (RepositoryLease?)new TrivialLease());
 
         public bool Owns(RepositoryLease lease, string commonDirectory) => false;

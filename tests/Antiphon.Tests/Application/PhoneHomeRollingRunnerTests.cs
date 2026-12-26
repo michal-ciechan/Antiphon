@@ -694,7 +694,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         /// <summary>A lease that always grants, so the dispatch claim does not touch a real repository lock.</summary>
         private sealed class OpenLease : IRepositoryMutationLease
         {
-            public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
+            public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) =>
                 Task.FromResult<RepositoryLease?>(new TrivialLease(repository));
 
             public bool Owns(RepositoryLease lease, string commonDirectory) => lease is TrivialLease;

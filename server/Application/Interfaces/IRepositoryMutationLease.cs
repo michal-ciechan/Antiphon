@@ -11,14 +11,11 @@ public interface IRepositoryMutationLease
         IAsyncDisposable executionLease, RepositoryVerificationIdentity identity, CancellationToken ct)
         => Task.FromResult<RepositoryVerificationWindow?>(null);
 
-    Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct);
-
     /// <summary>
     /// CARD-0641: record <paramref name="owner"/> only after the OS lock and child-journal
-    /// checks succeed. The default keeps existing callers and fakes on the untagged acquire.
+    /// checks succeed.
     /// </summary>
-    Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) =>
-        TryAcquireAsync(repository, ct);
+    Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct);
 
     bool Owns(RepositoryLease lease, string commonDirectory);
 
@@ -50,13 +47,19 @@ public static class RepositoryLeasePurposes
     public const string WorktreeSettlement = "worktree-settlement";
     public const string DesktopLegacyRelease = "desktop-legacy-release";
     public const string WorktreeRetirement = "worktree-retirement";
+    public const string SalvagePrune = "salvage-prune";
+    public const string CardPullRequest = "card-pull-request";
+    public const string BranchDeletion = "published-branch-deletion";
+    public const string VerificationCreate = "verification-create";
+    public const string VerificationCleanup = "verification-cleanup";
+    public const string ProgressFetch = "progress-fetch";
+    public const string ProgressPin = "progress-pin";
     public const string StartRefFetch = "start-ref-fetch";
 }
 
 public enum RepositoryLeaseOwnerState
 {
     Known = 0,
-    Untagged = 1,
     Unknown = 2,
 }
 

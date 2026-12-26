@@ -245,7 +245,7 @@ public sealed class C0824WindowsSlotCheckoutTests
 
     private sealed class OpenLease : IRepositoryMutationLease
     {
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) =>
             Task.FromResult<RepositoryLease?>(new Held());
         public bool Owns(RepositoryLease lease, string commonDirectory) => true;
 

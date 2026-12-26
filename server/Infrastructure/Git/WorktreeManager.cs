@@ -59,7 +59,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
     {
         var repository = ResolveExistingDirectory(repoPath, nameof(repoPath));
         await EnsureGitRepositoryAsync(repository, ct);
-        await using var lease = await _creationLeases.TryAcquireAsync(repository, ct);
+        await using var lease = await _creationLeases.TryAcquireAsync(repository,
+            new RepositoryLeaseOwnerTag(null, RepositoryLeasePurposes.WorktreeProvision), ct);
         if (lease is null) throw new ConflictException("repository_busy_or_child_recovery_required");
         return await CreateAsync(repository, cardId, baseRef, lease, null, ct);
     }
@@ -70,7 +71,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
     public async Task<WorktreeInfo> CreateAsync(string repoPath, string cardId, string baseRef, string? branch, CancellationToken ct)
     {
         var repository = ResolveExistingDirectory(repoPath, nameof(repoPath));
-        await using var lease = await _creationLeases.TryAcquireAsync(repository, ct);
+        await using var lease = await _creationLeases.TryAcquireAsync(repository,
+            new RepositoryLeaseOwnerTag(null, RepositoryLeasePurposes.WorktreeProvision), ct);
         if (lease is null) throw new ConflictException("repository_busy_or_child_recovery_required");
         return await CreateAsync(repository, cardId, baseRef, lease, branch, ct);
     }

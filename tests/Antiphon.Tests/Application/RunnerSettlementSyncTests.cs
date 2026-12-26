@@ -1864,7 +1864,7 @@ public sealed class RunnerSettlementSyncTests
 
     private sealed class NoLease : IRepositoryMutationLease
     {
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) =>
             throw new InvalidOperationException("an excluded task must not take the repository lease");
         public bool Owns(RepositoryLease lease, string commonDirectory) => false;
     }

@@ -1757,8 +1757,6 @@ public sealed partial class AgentTaskDispatcher
             var observed = await _repositoryLeases.FindOwnerAsync(task.RepoPath, ct);
             if (observed?.State == RepositoryLeaseOwnerState.Known)
                 return DispatchHoldDetails.LeaseHeldByOwner(observed.TaskId, observed.Purpose, observed.AcquiredAt);
-            if (observed?.State == RepositoryLeaseOwnerState.Untagged)
-                return DispatchHoldDetails.LeaseHeldUntagged;
             if (observed?.State == RepositoryLeaseOwnerState.Unknown)
             {
                 var reason = await _repositoryLeases.DescribeUnavailableAsync(task.RepoPath, ct);

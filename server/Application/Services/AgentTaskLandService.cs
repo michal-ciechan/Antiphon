@@ -1836,15 +1836,8 @@ public sealed class AgentTaskLandService
             var status = owner?.Status.ToString() ?? "unknown";
             // The tagged id decides note ownership even when its task row is missing.
             await HoldAsync(task, request, "repository_mutation_lease_busy", owner,
-                $"Repository mutation lease is occupied by task {who} ({observed.Purpose}); status={status}.", ct,
+                $"Repository mutation lease is occupied by task {who} ({observed.Purpose}); acquired={observed.AcquiredAt:O}; status={status}.", ct,
                 observed.TaskId);
-            return;
-        }
-
-        if (observed?.State == RepositoryLeaseOwnerState.Untagged)
-        {
-            await HoldAsync(task, request, "repository_mutation_lease_busy", null,
-                "Repository mutation lease is occupied; owner untagged in-process.", ct);
             return;
         }
 

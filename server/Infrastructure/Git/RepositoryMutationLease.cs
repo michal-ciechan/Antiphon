@@ -38,15 +38,13 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
         && (owned.Preflight is null || owned.Preflight.WorktreePath is { } expected
             && LandingGit.PathsEqual(expected, path) && owned.Preflight.Branch == branch);
 
-    public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
-        AcquireAsync(repository, null, ct);
-
     public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) =>
         AcquireAsync(repository, owner, ct);
 
-    private async Task<RepositoryLease?> AcquireAsync(string repository, RepositoryLeaseOwnerTag? tag, CancellationToken ct,
+    private async Task<RepositoryLease?> AcquireAsync(string repository, RepositoryLeaseOwnerTag tag, CancellationToken ct,
         RepositoryPreflight? preflight = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tag.Purpose);
         var common = await git.CommonDirectoryAsync(repository, ct);
         if (leaseWaiters is not null && tag is { TaskId: not null,
                 Purpose: RepositoryLeasePurposes.DesktopLegacyRelease or RepositoryLeasePurposes.WorktreeRetirement })
@@ -106,7 +104,7 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
     {
         lock (_ownersGate)
             return _owners.TryGetValue(PathKey(common), out var slot)
-                && slot.Tag?.Purpose is RepositoryLeasePurposes.Dispatch or RepositoryLeasePurposes.Land
+                && slot.Tag.Purpose is RepositoryLeasePurposes.Dispatch or RepositoryLeasePurposes.Land
                     or RepositoryLeasePurposes.WorktreeSettlement;
     }
 
@@ -159,16 +157,14 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
     {
         var held = _clock.GetElapsedTime(slot.Started);
         if (held > TimeSpan.FromSeconds(30))
-            logger?.LogWarning("Repository mutation lease held for {Seconds:F3}s by {Purpose} task={TaskId} acquisition={AcquisitionId}",
-                held.TotalSeconds, slot.Tag?.Purpose ?? "untagged", slot.Tag?.TaskId, slot.AcquisitionId);
+            logger?.LogWarning("Repository mutation lease held for {Seconds:F3}s by {Purpose} task={TaskId} acquisition={AcquisitionId} acquired={AcquiredAt:O}",
+                held.TotalSeconds, slot.Tag.Purpose, slot.Tag.TaskId, slot.AcquisitionId, slot.AcquiredAt);
     }
 
-    private sealed record OwnerSlot(Guid AcquisitionId, RepositoryLeaseOwnerTag? Tag, DateTimeOffset AcquiredAt, long Started)
+    private sealed record OwnerSlot(Guid AcquisitionId, RepositoryLeaseOwnerTag Tag, DateTimeOffset AcquiredAt, long Started)
     {
-        public RepositoryLeaseOwner ToOwner() => Tag is null
-            ? new RepositoryLeaseOwner(RepositoryLeaseOwnerState.Untagged, null, null, AcquisitionId, AcquiredAt)
-            : new RepositoryLeaseOwner(
-                RepositoryLeaseOwnerState.Known, Tag.TaskId, Tag.Purpose, AcquisitionId, AcquiredAt);
+        public RepositoryLeaseOwner ToOwner() => new(
+            RepositoryLeaseOwnerState.Known, Tag.TaskId, Tag.Purpose, AcquisitionId, AcquiredAt);
     }
 
     private sealed class OwnedLease(RepositoryMutationLease provider, string common, FileStream stream, OwnerSlot slot,

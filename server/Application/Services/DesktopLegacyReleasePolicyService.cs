@@ -1079,7 +1079,8 @@ public sealed class DesktopLegacyReleasePolicyService
             if (await live(ct) is { } refused) return refused;
             try
             {
-                await using var lease = await _leases.TryAcquireAsync(repository, new RepositoryLeaseOwnerTag(null, Scope), ct);
+                await using var lease = await _leases.TryAcquireAsync(repository,
+                    new RepositoryLeaseOwnerTag(null, RepositoryLeasePurposes.SalvagePrune), ct);
                 if (lease is null)
                 {
                     _logger.LogInformation("Desktop legacy release kept the salvage refs in {Repository}: repository lease busy", repository);

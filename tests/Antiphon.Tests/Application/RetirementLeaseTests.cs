@@ -125,7 +125,7 @@ public sealed class RetirementLeaseTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
-    public async Task Only_holds_over_thirty_seconds_log_once_on_release(bool tagged)
+    public async Task Only_holds_over_thirty_seconds_log_once_on_release(bool taskBound)
     {
         using var w = new World();
         var tag = new RepositoryLeaseOwnerTag(Guid.NewGuid(), RepositoryLeasePurposes.Dispatch);
@@ -135,14 +135,15 @@ public sealed class RetirementLeaseTests
             w.Clock.Advance(TimeSpan.FromSeconds(30));
         }
         w.Log.Entries.ShouldBeEmpty();
-        var held = (await (tagged ? w.AcquireAsync(tag) : w.Leases.TryAcquireAsync(w.Git.Repository, default))).ShouldNotBeNull();
+        if (!taskBound) tag = new(null, RepositoryLeasePurposes.StartRefFetch);
+        var held = (await w.AcquireAsync(tag)).ShouldNotBeNull();
         w.Clock.Advance(TimeSpan.FromSeconds(31));
         await held.DisposeAsync();
         await held.DisposeAsync();
         var message = w.Log.Entries.ShouldHaveSingleItem().Message;
         message.ShouldContain("31.000s");
-        message.ShouldContain(tagged ? tag.Purpose : "untagged");
-        if (tagged) message.ShouldContain(tag.TaskId!.Value.ToString());
+        message.ShouldContain(tag.Purpose);
+        if (taskBound) message.ShouldContain(tag.TaskId!.Value.ToString());
     }
 
     [Test]

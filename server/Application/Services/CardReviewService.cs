@@ -125,7 +125,8 @@ public sealed class CardReviewService
             .FirstOrDefault();
         var body = BuildPullRequestBody(card, lastAttempt);
         await using var repositoryLease = _repositoryLeases is null ? null
-            : await _repositoryLeases.TryAcquireAsync(worktree.Path, ct);
+            : await _repositoryLeases.TryAcquireAsync(worktree.Path,
+            new RepositoryLeaseOwnerTag(null, RepositoryLeasePurposes.CardPullRequest), ct);
         if (repositoryLease is null)
             throw new ConflictException("Repository is busy or mutation exclusion is unavailable; retry the pull request.");
 

@@ -394,7 +394,7 @@ internal static class RemoteWorkspacePreparerFixture
         public Guid HolderTaskId { get; } = Guid.NewGuid();
         public DateTimeOffset AcquiredAt { get; } = DateTimeOffset.FromUnixTimeSeconds(1_790_000_000);
 
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct) =>
             Task.FromResult(Held ? null : (RepositoryLease?)new TrivialLease(repository));
 
         public bool Owns(RepositoryLease lease, string commonDirectory) => lease is TrivialLease;
