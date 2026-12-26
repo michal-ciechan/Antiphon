@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 // Unit 20 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md: the checkpoint tool's own readers, probed in a
 // process of their own because each probe changes what is process-wide (PATH, the in-process git switch) or is supervised
@@ -12,13 +13,52 @@ internal static class CheckpointProbes
 
     public static bool Matches(string[] args) =>
         args.Length == 7 && args[0] == "checkpoint-bounded-reader"
+        || args.Length == 3 && args[0] == "checkpoint-detach"
         || args.Length == 4 && args[0] == "checkpoint-timing-journal";
 
     public static int Run(string[] args) => args[0] switch
     {
         "checkpoint-bounded-reader" => BoundedReader(Load(args[1]), args[2], args[3], args[4] == "held", int.Parse(args[5]), args[6]),
+        "checkpoint-detach" => Reported(() => ObserveDetached(args[1], args[2])),
         _ => Reported(() => TimingJournalChild(Load(args[1]), args[2], args[3])),
     };
+
+    // Only this isolated probe adopts the executor when the test kills the starter group.
+    // The test bounds the whole tree, drains inherited stderr and checks the marker.
+    private static int ObserveDetached(string tool, string marker)
+    {
+        const int PrSetChildSubreaper = 36;
+        if (!OperatingSystem.IsLinux() || prctl(PrSetChildSubreaper, 1, 0, 0, 0) != 0)
+            throw new InvalidOperationException("cannot adopt detached executor");
+
+        using var starter = Process.Start(new ProcessStartInfo("setsid")
+        {
+            ArgumentList = { "dotnet", tool, "smoke-detach", marker },
+            RedirectStandardOutput = true,
+        })!;
+        var line = starter.StandardOutput.ReadLine();
+        Console.WriteLine($"starter={starter.Id} {line}");
+        starter.WaitForExit();
+        Console.Error.WriteLine($"starter {starter.Id} exit={starter.ExitCode}");
+        if (line?.StartsWith("executor=", StringComparison.Ordinal) != true)
+            return 1;
+        var pid = int.Parse(line["executor=".Length..]);
+        int result, status;
+        do { result = waitpid(pid, out status, 0); }
+        while (result < 0 && Marshal.GetLastPInvokeError() == 4); // EINTR
+        if (result != pid)
+            throw new InvalidOperationException($"waitpid({pid}) failed errno={Marshal.GetLastPInvokeError()}");
+
+        Console.Error.WriteLine($"executor {pid} " + ((status & 127) == 0
+            ? $"exit={status >> 8}" : $"signal={status & 127}"));
+        return status == 0 ? 0 : 1;
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int prctl(int option, nuint arg2, nuint arg3, nuint arg4, nuint arg5);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int waitpid(int pid, out int status, int options);
 
     private static Assembly Load(string toolDll)
     {
