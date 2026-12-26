@@ -522,6 +522,24 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         finally { File.Move(held, path); }
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void C1963_Impact_accepts_only_listed_skips_on_first_cut_and_restart(bool firstCut)
+    {
+        using var w = new World(history, direct: firstCut, whole: firstCut) { SkipOnly = true };
+        w.StageGreen("exit-8");
+        var trx = Path.Combine(w.Log, "antiphon-H.trx");
+        File.ReadAllText(trx).ShouldContain("outcome=\"Failed\"><Counters total=\"1\" executed=\"0\"");
+        w.Publish(true).ExitCode.ShouldBe(0);
+        Replace(trx, "Linux only.", "Linux only. extra", () => w.Refuse("impact-native-verdict:exit-8", "wrong reason"));
+        Replace(trx, "name=\"Linux\"", "name=\"Unlisted\"", () => w.Refuse("impact-native-verdict:exit-8", "unlisted"));
+        w.Reject(w.Summary, d => d["suites"]!.AsArray().Single(s => s!["chunk"]!.ToString() == "H")!["exitCode"] = 1,
+            "impact-native-verdict:exit-1", "crash");
+        w.Reject(w.Plan, d => d["groups"]!.AsArray().Single(g => g!["chunk"]!.ToString() == "H")!["plannedTestIds"] = new JsonArray(),
+            "impact-plan-members", "empty group");
+    }
+
     // de5b80e9ff731394c948eeeda396e0285486cf7e..ee1243de4de533f9b85e835eddd2cfd1ba561cd1
     // HostLoadModel's capped remainder selected LiveStartupIntegrationTests. The catalog omitted its project.
     [Test]
@@ -1026,7 +1044,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal readonly Dictionary<string, byte[]> Assets = [];
         internal string Notes = "", Status = "", Origin = NightlyRunOptions.DefaultRemoteUrl;
         internal bool InvalidPack, NonAncestor, StillDraft, RecordFailure, DropUpload;
-        internal bool Decorated, OmitSelected, Invariant;
+        internal bool Decorated, OmitSelected, Invariant, SkipOnly;
         internal string? ViewTag, ViewId, Peel;
         internal string? HeadAnswer;
         internal string Root => Night.Releases;
@@ -1237,7 +1255,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, $"""
                 <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Times start="{Now}" finish="{Now}" />
-                <ResultSummary outcome="Completed"><Counters total="{passed+failed+skipped}" executed="{passed+failed}" passed="{passed}" failed="{failed}" notExecuted="{skipped}" /></ResultSummary>
+                <ResultSummary outcome="{(passed + failed == 0 ? "Failed" : "Completed")}"><Counters total="{passed+failed+skipped}" executed="{passed+failed}" passed="{passed}" failed="{failed}" notExecuted="{skipped}" /></ResultSummary>
                 <TestDefinitions>{definitions}</TestDefinitions><Results>{results}</Results></TestRun>
                 """);
             File.SetLastWriteTimeUtc(path, NightTime);
@@ -1291,12 +1309,13 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     var parameter = name == "K";
                     var chunk = Chunk(name);
                     if (invariant) chunk = "invariant-K";
-                    var skip = name == "H" && !first && !_elsewhere && LiveSelection == null || name == "K" && _badCold;
+                    var only = name == "H" && SkipOnly;
+                    var skip = name == "H" && !only && !first && !_elsewhere && LiveSelection == null || name == "K" && _badCold;
                     if (!process)
                     {
                         void Node(string uid, string method) => nodes.Add(new { uid, @namespace = ns, type, method, assembly = suite,
                             categories = invariant ? new[] { "RepositoryInvariant" } : Array.Empty<string>() });
-                        Node(name, "Run");
+                        Node(name, only ? "Linux" : "Run");
                         var ids = new List<string> { name };
                         if (parameter) { Node("K-B", "Run"); ids.Add("K-B"); }
                         if (skip) { Node(name + "L", "Linux"); ids.Add(name + "L"); }
@@ -1312,7 +1331,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     var text = stem + "-tests.log";
                     File.WriteAllText(text, run + "\n");
                     File.SetLastWriteTimeUtc(text, NightTime);
-                    rows.Add(new { id = suite, chunk, log = text, coverageComplete = true, observedInvariantUids = invariant ? new[] { "K", "K-B" } : null, timedOut = false, skipped = false, result = fail ? "fail" : "pass", exitCode = fail ? 1 : 0 });
+                    rows.Add(new { id = suite, chunk, log = text, coverageComplete = true, observedInvariantUids = invariant ? new[] { "K", "K-B" } : null, timedOut = false, skipped = false, result = fail ? "fail" : "pass", exitCode = fail ? 1 : only ? 8 : 0 });
                     if (suite == "client")
                     {
                         Write(stem + ".json", new { success = true, numFailedTests = 0, numPassedTests = 1 });
@@ -1322,7 +1341,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     var terminal = new List<object>();
                     void Terminal(string uid, string method, string state) => terminal.Add(new { uid, method, state, @namespace = ns, type,
                         displayName = parameter && method == "Run" ? uid == "K" ? RawA : "Run(B)" : method });
-                    Terminal(name, "Run", fail ? "Failed" : "Passed");
+                    if (only) Terminal(name, "Linux", "Skipped");
+                    else Terminal(name, "Run", fail ? "Failed" : "Passed");
                     if (parameter) Terminal("K-B", "Run", "Passed");
                     if (skip) Terminal(name + "L", "Linux", "Skipped");
                     var diag = Path.Combine(stem + "-execution", "run.diag");
@@ -1334,6 +1354,11 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                         File.WriteAllText(diag, NightlyDiagnosticCases.StateText(Record("K-B", "Run(B)"), Record("K", RawA)));
                     }
                     File.SetLastWriteTimeUtc(diag, NightTime);
+                    if (only)
+                    {
+                        Trx(stem + ".trx", Definition(name, cls, "Linux"), TrxRow(name, "Linux", "NotExecuted"), 0, skipped: 1);
+                        continue;
+                    }
                     Trx(stem + ".trx", Definition(name, cls, "Run") + (parameter ? Definition("second", cls, "Run") : "") + (skip ? Definition(name + "L", cls, "Linux") : ""),
                         TrxRow(name, parameter ? TrxA : "Run", fail ? "Failed" : "Passed") +
                         (parameter ? TrxRow("second", substituteBeforeExport ? "Run(A)" : "Run(B)", "Passed") : "") +
