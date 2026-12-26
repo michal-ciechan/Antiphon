@@ -72,7 +72,7 @@ internal static class WorktreeNestedRepositories
     // HEAD alone is ambiguous, so preserve even damaged layouts and case twins. Do not
     // read private config, follow an administrative link, or execute private Git.
     private static bool HasHeadPreservationMarker(string directory) =>
-        Directory.EnumerateFileSystemEntries(directory)
+        WorktreeNoFollowDelete.Names(directory)
             .Any(entry => Path.GetFileName(entry).Equals("HEAD", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsHead(Entry entry) => entry.Name.Equals("HEAD", StringComparison.OrdinalIgnoreCase);
@@ -89,6 +89,19 @@ internal static class WorktreeNestedRepositories
     public static void ThrowIfRepository(string directory, string? root)
     {
         if (root is not null && !LandingGit.PathsEqual(directory, root) && HasMarker(directory))
+            throw new NestedRepositoryPreservedException([Relative(root, directory)]);
+    }
+
+    /// <summary>
+    /// The question the delete repeats before each child of a directory whose listing had no marker: has one appeared
+    /// since? It asks for the two names instead of listing the directory again, so a folder of n files is not listed n
+    /// times. A marker in another letter case on a case-sensitive volume is left to <see cref="ThrowIfRepository"/> after
+    /// the children: nothing the listing did not name is ever unlinked, so it is still there to be found.
+    /// </summary>
+    public static void ThrowIfMarkerAppeared(string directory, string? root)
+    {
+        if (root is not null && !LandingGit.PathsEqual(directory, root)
+            && (HasGitMarker(directory) || Attributes(Path.Combine(directory, "HEAD")) is not null))
             throw new NestedRepositoryPreservedException([Relative(root, directory)]);
     }
 
