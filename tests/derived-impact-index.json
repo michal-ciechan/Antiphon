@@ -1156,7 +1156,7 @@
     },
     {
       "path": "Directory.Build.props",
-      "classes": 41,
+      "classes": 42,
       "reason": "allowlist"
     },
     {
@@ -17387,9 +17387,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 981,
+      "classes": 982,
       "reason": "cap",
-      "owed": 956,
+      "owed": 957,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18123,6 +18123,7 @@
         "QuotaEvidenceWireTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RefProtectionReaderTests",
+        "ReleasePublishTests",
         "RemoteCompletionSpillTests",
         "RemoteControlModalPersistenceTests",
         "RemoteExecutableLaunchTests",
@@ -61780,13 +61781,15 @@
         "C2607ImpactReleaseTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "RcInputOwnersMapTests",
+        "ReleasePublishTests",
         "TestSelectionCatalogTests"
       ]
     },
     {
       "path": "tests/Antiphon.Observability.Tests/LiveStartupIntegrationTests.cs",
       "classes": [
-        "C2607ImpactReleaseTests"
+        "C2607ImpactReleaseTests",
+        "ReleasePublishTests"
       ]
     },
     {
@@ -63462,7 +63465,8 @@
     {
       "path": "tests/Antiphon.TestTiming.Probe/TimingProbeTests.cs",
       "classes": [
-        "C2607ImpactReleaseTests"
+        "C2607ImpactReleaseTests",
+        "ReleasePublishTests"
       ]
     },
     {
@@ -68062,6 +68066,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Scripts/C2607ImpactReleaseTests.cs",
+      "classes": [
+        "ReleasePublishTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Scripts/C590BridgeWorld.cs",
       "classes": [
         "C590BridgeCaptureTests",
@@ -71885,6 +71895,7 @@
         "RcProjectSelectionTests",
         "RebaseOntoTests",
         "ReleaseImpactEnvelopeTests",
+        "ReleasePublishTests",
         "SiblingToolReportBoundaryTests",
         "SolutionImpactTests"
       ]
@@ -71895,6 +71906,7 @@
         "C2607ImpactReleaseTests",
         "ExpectedPlatformSkipClosureTests",
         "QualificationRestartTests",
+        "ReleasePublishTests",
         "ReleaseSelectionAttemptTests"
       ]
     },
@@ -71954,6 +71966,7 @@
         "RcInputManifestTests",
         "RcInputOwnersMapTests",
         "RcProjectSelectionTests",
+        "ReleasePublishTests",
         "SolutionImpactTests"
       ]
     },
@@ -72057,6 +72070,7 @@
         "ReleaseGatePlatformTests",
         "ReleaseGatePolicyTests",
         "ReleaseGateRunTests",
+        "ReleasePublishTests",
         "ReleaseSelectionHopSeedTests",
         "TestSelectionCatalogTests",
         "TestSelectionDependencyTests",
@@ -72140,7 +72154,8 @@
         "DiagnosticsBundleServiceTests",
         "DiagnosticsBundleServiceUnitTests",
         "ReleaseBranchModelDocumentationTests",
-        "ReleaseGateLibraryTests"
+        "ReleaseGateLibraryTests",
+        "ReleasePublishTests"
       ]
     }
   ]
