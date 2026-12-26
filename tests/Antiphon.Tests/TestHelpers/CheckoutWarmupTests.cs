@@ -39,11 +39,11 @@ public sealed class CheckoutWarmupTests
     {
         var listing = new TrackedCheckout.Listing();
         var reads = 0;
-        string[] Read() => ++reads == 1 ? throw new TimeoutException("slow listing") : ["server/Program.cs"];
+        string[] Read() => ++reads == 1 ? throw new TimeoutException("slow listing") : ["sample.cs"];
 
         Should.Throw<TimeoutException>(() => listing.Get(Read));
-        listing.Get(Read).ShouldBe(new[] { "server/Program.cs" });
-        listing.Get(Read).ShouldBe(new[] { "server/Program.cs" });
+        listing.Get(Read).ShouldBe(new[] { "sample.cs" });
+        listing.Get(Read).ShouldBe(new[] { "sample.cs" });
         reads.ShouldBe(2);
     }
 
