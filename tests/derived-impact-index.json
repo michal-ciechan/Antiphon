@@ -9648,20 +9648,21 @@
     },
     {
       "path": "server/Application/Services/SessionRuntimeActionCoordinator.cs",
-      "classes": 39,
+      "classes": 40,
       "reason": "cap",
-      "owed": 14,
+      "owed": 15,
       "first": [
+        "CapacityRecoveryTranscriptTests",
         "ChannelBridgeTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundRetentionTests",
         "ChannelPromptCorrelationTests",
         "ChannelReplyDispatcherUnitTests",
         "CodexBootPointerCanaryTests",
-        "CodexCliObservationGapTests",
-        "CompactionRecoveryTests"
+        "CodexCliObservationGapTests"
       ],
       "owedClasses": [
+        "CapacityRecoveryTranscriptTests",
         "ChannelBridgeTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundRetentionTests",
@@ -24440,14 +24441,14 @@
       "reason": "cap",
       "owed": 80,
       "first": [
+        "C2742RefundedTypingTests",
         "ChannelPromptCorrelationTests",
         "CompactionRecoveryTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "PendingSettlementDeliveryTests",
         "RepairSourceSettlementTests",
         "SessionGenerationDeliveryOverlapTests",
-        "SessionMessageQueueSupervisionTests",
-        "SessionRunnerEventPumpTests"
+        "SessionMessageQueueSupervisionTests"
       ],
       "owedClasses": [
         "AgentSessionInterruptedLaunchResumeTests",
@@ -24466,10 +24467,10 @@
         "AgentTaskReplyOverlayTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "BootLivenessProbeScopeTests",
-        "C0682CorrectionTests",
         "C0747QueueRowExpiryTests",
         "C0824RefOnlyLandingTests",
         "C2719CallerNoteCollectTests",
+        "C2742RefundedTypingTests",
         "C2742SwallowedEnterTests",
         "C2742UnconfirmedTypingAlarmTests",
         "CapacityObsoleteQueueTests",
@@ -44180,7 +44181,7 @@
         "AgentTaskMidTurnRefineTests",
         "AgentTaskReplyIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
-        "CapacityRecoveryTranscriptTests",
+        "C0682CorrectionTests",
         "ChannelOutboundRecoveryTests",
         "ChannelReplyDurabilityTests",
         "ChannelReplyLateConfirmDispatchTests",
@@ -63432,8 +63433,8 @@
         "AgentTaskLandReceiptTests",
         "AgentTaskReplyIntegrationTests",
         "ApiErrorRecoveryServiceTests",
+        "C0682CorrectionTests",
         "C2742OverflowRecoveryTests",
-        "C2742RefundedTypingTests",
         "CapacityRecoveryQueueTests",
         "ChannelReplyDurabilityTests",
         "ChannelReplyLateConfirmDispatchTests",
