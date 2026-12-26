@@ -3139,10 +3139,11 @@
     },
     {
       "path": "server/Application/Dtos/WorktreeRetirementDtos.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "C0824RefOnlyCleanupTests",
         "C0824RefOnlyLandingTests",
         "TaskWorktreeRetirementPolicyTests",
         "TerminalRunnerSeatReleaseTests",
@@ -3150,6 +3151,7 @@
         "WorktreeResidueSweepTests"
       ],
       "owedClasses": [
+        "C0824RefOnlyCleanupTests",
         "C0824RefOnlyLandingTests",
         "TaskWorktreeRetirementPolicyTests",
         "TerminalRunnerSeatReleaseTests",
@@ -32801,11 +32803,11 @@
       "classes": [
         "AgentAttachHerdrTests",
         "AgentSessionLaunchFailureTests",
+        "AgentTaskServiceIntegrationTests",
         "AgentTaskSettlementRaceTests",
         "BlockedTaskParkResumeTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSwitchTests",
-        "C0824RefOnlyCleanupTests",
         "C0824RefOnlyConsumerTests",
         "C0824RefOnlyIdentityTests",
         "C0824RefOnlyNativeTests",
