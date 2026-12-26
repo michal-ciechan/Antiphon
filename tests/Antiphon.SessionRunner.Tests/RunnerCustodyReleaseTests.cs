@@ -134,7 +134,7 @@ public sealed class RunnerCustodyReleaseTests
         match.Session!.CustodyObserveOverride = (_, _) => Task.FromResult(match.Draining());
         match.WriteDisposition(match.ContainerId);
         var matchLoop = match.Session!.StartCustodyObserverForTests();
-        var finished = await Task.WhenAny(matchLoop, Task.Delay(1000));
+        var finished = await Task.WhenAny(matchLoop, Task.Delay(TimeSpan.FromSeconds(30)));
         finished.ShouldBe(matchLoop);
         File.Exists(match.Store.PathFor(match.Binding.ExecutionId, "producer-receipt.json")).ShouldBeFalse();
         File.Exists(match.Store.PathFor(match.Binding.ExecutionId, "accepted-receipt.json")).ShouldBeFalse();

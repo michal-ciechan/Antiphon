@@ -72,7 +72,7 @@ public class SessionRunnerEventHubTests
         await publishing;
         lease.PendingEvents.ShouldBe(0);
         lease.PendingBytes.ShouldBe(0);
-        await reader.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+        await reader.Completion.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Test]

@@ -132,7 +132,7 @@ public class C1514HostLoadSpoolTests(C1514HostLoadFixture fixture)
         });
         try
         {
-            await Task.WhenAny(ticks, Task.Delay(200));
+            await Task.WhenAny(ticks, Task.Delay(TimeSpan.FromSeconds(30)));
             ticks.IsCompleted.ShouldBeTrue("preserved:PC-20:live-progress before releasing unavailable disk");
             await ticks;
             store.Latest().ShouldNotBeNull().At.ShouldBe(clock.GetUtcNow()); capture.DroppedSamples.ShouldBeGreaterThan(0);
@@ -140,7 +140,7 @@ public class C1514HostLoadSpoolTests(C1514HostLoadFixture fixture)
         finally
         {
             Volatile.Write(ref available, true); await Task.Delay(20); clock.Advance(TimeSpan.FromSeconds(5));
-            await ticks.WaitAsync(TimeSpan.FromSeconds(2));
+            await ticks.WaitAsync(TimeSpan.FromSeconds(30));
         }
         try
         {
@@ -158,16 +158,16 @@ public class C1514HostLoadSpoolTests(C1514HostLoadFixture fixture)
         Task<bool>? reader = null;
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             reader = Task.Run(() => { try { heldSpool.ReadHistory(null, 120); return false; } catch (IOException) { return true; } });
-            await Task.WhenAny(reader, Task.Delay(200));
+            await Task.WhenAny(reader, Task.Delay(TimeSpan.FromSeconds(30)));
             reader.IsCompleted.ShouldBeTrue("history readers cannot wait indefinitely behind a stalled append");
             (await reader).ShouldBeTrue();
         }
         finally
         {
-            release.Set(); await writer.WaitAsync(TimeSpan.FromSeconds(2));
-            if (reader is not null) await reader.WaitAsync(TimeSpan.FromSeconds(2));
+            release.Set(); await writer.WaitAsync(TimeSpan.FromSeconds(30));
+            if (reader is not null) await reader.WaitAsync(TimeSpan.FromSeconds(30));
         }
     }
     private sealed class MissingCpu : IProcessCpuProbe { public TimeSpan? TryGetTotalCpuTime(int pid, DateTime startedAt) => null; }

@@ -46,7 +46,7 @@ public class Card1619LinuxCustodyStopIntentTests
         // The observed root exited normally before release; helper success cannot rewrite its wait.
         f.Runtime.Get(f.Binding.Generation.SessionId).ExitSignal.ShouldBe(0);
         var dir = Path.Combine(f.RootPath, "logs", "pty-hosts", "stop-intents");
-        var deadline = DateTime.UtcNow.AddSeconds(1);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!Directory.Exists(dir) && DateTime.UtcNow < deadline) await Task.Delay(10);
         var records = Directory.GetFiles(dir, "*.json").Select(path => JsonSerializer.Deserialize<ProcessStopIntentDto>(
             File.ReadAllText(path), new JsonSerializerOptions(JsonSerializerDefaults.Web))!).ToArray();

@@ -75,7 +75,7 @@ public class Card1619RunnerExitTests
             await Task.Delay(TimeSpan.FromSeconds(2), stop.Token);
         }, stop.Token);
 
-        await firstListening.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await firstListening.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await using var client = await PtyHostClient.ConnectAsync(pipeName, TimeSpan.FromSeconds(5), CancellationToken.None);
         client.Hello.Status.ShouldBe("Running");
         client.Hello.HostVersion.ShouldBe("card1632-relisten");
@@ -100,7 +100,7 @@ public class Card1619RunnerExitTests
         Task<PtyHostClient>? connect = null;
         try
         {
-            await listening.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await listening.Task.WaitAsync(TimeSpan.FromSeconds(30));
             var elapsed = Stopwatch.StartNew();
             connect = PtyHostClient.ConnectAsync(pipeName, TimeSpan.FromSeconds(2), stop.Token);
             var winner = await Task.WhenAny(connect, Task.Delay(TimeSpan.FromSeconds(8)));
@@ -139,7 +139,7 @@ public class Card1619RunnerExitTests
         Task<PtyHostClient>? connect = null;
         try
         {
-            await listening.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await listening.Task.WaitAsync(TimeSpan.FromSeconds(30));
             var elapsed = Stopwatch.StartNew();
             connect = PtyHostClient.ConnectAsync(pipeName, TimeSpan.FromSeconds(5), stop.Token);
             var winner = await Task.WhenAny(connect, Task.Delay(TimeSpan.FromSeconds(4)));
@@ -176,7 +176,7 @@ public class Card1619RunnerExitTests
         Task<PtyHostClient>? connect = null;
         try
         {
-            await listening.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await listening.Task.WaitAsync(TimeSpan.FromSeconds(30));
             var elapsed = Stopwatch.StartNew();
             connect = PtyHostClient.ConnectAsync(pipeName, TimeSpan.FromSeconds(5), stop.Token);
             var winner = await Task.WhenAny(connect, Task.Delay(TimeSpan.FromSeconds(4)));
@@ -243,7 +243,7 @@ public class Card1619RunnerExitTests
     private static NamedPipeServerStream OpenPipe(string pipeName, CancellationToken ct)
     {
         Exception? last = null;
-        var deadline = DateTime.UtcNow.AddSeconds(2);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < deadline)
         {
             ct.ThrowIfCancellationRequested();

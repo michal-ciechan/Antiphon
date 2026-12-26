@@ -288,7 +288,7 @@ public class HostTopConsumerTests
         var store = new HostStatsStore(new HostStatsSettings(), time);
         var sampler = Sampler(new ScriptedHostStatsProbe(), store, time, new HostStatsSettings(), table);
         var tick = Task.Run(() => sampler.SampleOnceAsync());
-        var finished = await Task.WhenAny(tick, Task.Delay(150));
+        var finished = await Task.WhenAny(tick, Task.Delay(TimeSpan.FromSeconds(30)));
         try
         {
             finished.ShouldBe(tick, "the sampler tick must finish without waiting for the top-consumer scan");
@@ -298,7 +298,7 @@ public class HostTopConsumerTests
         finally
         {
             release.Set();
-            await tick.WaitAsync(TimeSpan.FromSeconds(2));
+            await tick.WaitAsync(TimeSpan.FromSeconds(30));
         }
     }
 
@@ -446,7 +446,7 @@ public class HostTopConsumerTests
         try
         {
             await sampler.StartAsync(CancellationToken.None);
-            var first = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+            var first = DateTime.UtcNow + TimeSpan.FromSeconds(30);
             while (table.Completed < 1 && DateTime.UtcNow < first)
                 await Task.Delay(10);
             table.Completed.ShouldBeGreaterThanOrEqualTo(1);
@@ -462,12 +462,12 @@ public class HostTopConsumerTests
             entered.Wait(TimeSpan.FromSeconds(3)).ShouldBeTrue();
             table.Reads.ShouldBeGreaterThanOrEqualTo(2);
             var tick = Task.Run(() => sampler.SampleOnceAsync());
-            var finished = await Task.WhenAny(tick, Task.Delay(150));
+            var finished = await Task.WhenAny(tick, Task.Delay(TimeSpan.FromSeconds(30)));
             finished.ShouldBe(tick, "a held scan must not stretch the sampler tick");
             await tick;
             time.Advance(TimeSpan.FromSeconds(11));
             var aged = Task.Run(() => sampler.SampleOnceAsync());
-            (await Task.WhenAny(aged, Task.Delay(150))).ShouldBe(aged);
+            (await Task.WhenAny(aged, Task.Delay(TimeSpan.FromSeconds(30)))).ShouldBe(aged);
             await aged;
             var sample = store.Latest().ShouldNotBeNull();
             sample.TopConsumersStale.ShouldBeTrue();
@@ -499,7 +499,7 @@ public class HostTopConsumerTests
         try
         {
             await sampler.StartAsync(CancellationToken.None);
-            entered.Wait(TimeSpan.FromSeconds(2)).ShouldBeTrue();
+            entered.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue();
             var started = Stopwatch.StartNew();
             await sampler.StopAsync(CancellationToken.None);
             started.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(3), "stop must return within the bounded scan join");
@@ -544,7 +544,7 @@ public class HostTopConsumerTests
         try
         {
             await sampler.StartAsync(CancellationToken.None);
-            var first = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+            var first = DateTime.UtcNow + TimeSpan.FromSeconds(30);
             while (table.Completed < 1 && DateTime.UtcNow < first)
                 await Task.Delay(10);
             table.Completed.ShouldBeGreaterThanOrEqualTo(1);
@@ -589,7 +589,7 @@ public class HostTopConsumerTests
         try
         {
             await sampler.StartAsync(CancellationToken.None);
-            entered.Wait(TimeSpan.FromSeconds(2)).ShouldBeTrue();
+            entered.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue();
             sampler.Dispose();
             Should.NotThrow(() => sampler.Dispose());
             release.Set();

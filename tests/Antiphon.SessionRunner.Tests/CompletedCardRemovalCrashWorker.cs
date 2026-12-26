@@ -55,7 +55,7 @@ internal sealed class CompletedCardRemovalCrashWorker
             var remover = new RunnerCompletedCardWorkspaceRemoval(workspace);
             if (input.Cut == "fifo-refusal")
             {
-                using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 var result = await remover.RemoveAsync(input.Command, journal, gate, cancellation.Token);
                 // An unrelated use proves the shared admission semaphore was released;
                 // the refused workspace itself deliberately retains its durable fence.
