@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Repository rules the compiler checks while it builds, so a test run does not parse or compile the code again to check
+    them. A project opts in with a ProjectReference that has OutputItemType="Analyzer" and ReferenceOutputAssembly="false"
+    (RepositoryAnalyzerWiringGuardTests lists the projects). The diagnostics are errors (ANT then four digits; the rules are
+    listed in docs/testing-and-build.md "Repository analyzers"). Plain
+    builds, the Merge solution compile and the rc-cut rows run analyzers; checkpoint inner-loop rows build with
+    RunAnalyzers=false (docs/testing-and-build.md) and do not check these rules.
+    Analyzers load into the compiler: netstandard2.0, against a Roslyn no newer than the SDK's compiler.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

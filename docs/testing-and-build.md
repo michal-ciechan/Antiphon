@@ -700,6 +700,24 @@ Switching between the two in one worktree stays warm. `Directory.Build.targets` 
 compiled, so an unchanged checkpoint build made the next plain build recompile every project. Now only a project
 that was compiled without analyzers is compiled again with them. Guard: `WarmBuildReuseTests`.
 
+**Repository analyzers (2026-12-26).** `src/Antiphon.Analyzers` holds repository rules that the
+compiler checks while it builds, so a test run no longer parses or compiles the checkout a second time to check
+them. Each rule is an error with an `ANT` id. The rules so far: ANT1001 and ANT1002 (`GitProbeBoundaryAnalyzer`)
+keep the cached git probe at the discovery sites. They replace
+`GitRepositoryProbeBoundaryTests`, which compiled the server inside the invariant row (30-40 CPU-s each run).
+A project runs the rules through a `ProjectReference` to the analyzer project with `OutputItemType="Analyzer"
+ReferenceOutputAssembly="false"`. The server and every project that links `server/` sources do. The analyzer costs
+0.7 s of compiler CPU in the server, 0.3 s in Antiphon.Server.Migrations and 0.06 s in Antiphon.Server.Git. The
+server's Csc step is 14.7 s either way, because analyzers run beside the compile.
+`RepositoryAnalyzerWiringGuardTests` (Antiphon.Tests.Invariants) checks four things. Each analysed project
+references the analyzers unconditionally, and no build file sets `RunAnalyzers`. No `#pragma`, `SuppressMessage`,
+`NoWarn` or `dotnet_diagnostic` line names an `ANT` id. No build or analyzer configuration file mentions one.
+The rules hold where analyzers run: plain builds, the Merge solution compile and the rc-cut rows. Inner-loop
+checkpoint rows build with `RunAnalyzers=false` (above) and do not check them. To add a rule:
+1. Write an analyzer class and add its ids to the rule list above.
+2. Write unit tests on small compilations in `tests/Antiphon.Tests/Analyzers`.
+3. Name each project that must run it in `RepositoryAnalyzerWiringGuardTests.AnalyzedProjects`.
+
 **Evidence Git policy (CARD-1015).** Keep generated TRX, JSON receipts, logs,
 archives and checkpoint output ignored; the generic slice-commit requirement does
 not include them. Under root `.antiphon/` (case-insensitive), permitted formats are

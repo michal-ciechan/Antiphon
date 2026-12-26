@@ -66,4 +66,8 @@
     <ProjectReference Include="..\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
     <ProjectReference Include="..\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks (src/Antiphon.Analyzers), such as the git probe boundary. -->
+    <ProjectReference Include="..\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

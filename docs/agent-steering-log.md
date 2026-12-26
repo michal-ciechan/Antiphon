@@ -1094,6 +1094,23 @@ with the checkout's sources when the run selects a repository invariant.
 **Principle (the agent's reading):** Read once per process and keep what was read; correctness comes from checking the
 file's stamp on every read, not from refusing to keep.
 
+### 2026-12-26 - Whole-repository source checks: analyzers in the build, then caching for the rest
+
+The owner asked what the invariant row spends its CPU on. Roslyn parsing of the tests/ and server/ trees led, then
+checks such as GitRepositoryProbeBoundaryTests that compile the server again inside the test run. The agent first
+proposed caching: trees keyed by content hash, then results recorded with the files each check read. The owner asked
+instead whether those checks could be analyzers, "so that if we happen to build/parse code, we check all the checks at
+that time and only look at code that has changed". The agent sorted the checks by fit: the git probe boundary,
+EfLambdaClock, C1729 layering, TestLaneCategoryGuard and C2082 fit; half of C1210 fits; the derived impact index does
+not. The owner decided: "let's move it into analysers and see how much compilation slows down with and without the
+analyser. And then do all the analysers that make sense. Then we will have less surface area to cover for caching for the
+remaining non analyser friendly tests." New `src/Antiphon.Analyzers` runs as errors in the projects that compile
+server/ sources. Its first rule, ANT1001 (the git probe boundary), replaced the test's whole-server compile. Measured
+on the laptop: 0.7 s of compiler CPU in the server build, with no change to Csc wall time (14.7 s).
+
+**Principle (the agent's reading):** Check source rules where the compiler already holds the bound code, and cache
+only what cannot be checked there.
+
 ---
 ## Where the agent's recommendation matched (for contrast)
 
