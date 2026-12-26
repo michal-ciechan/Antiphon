@@ -378,7 +378,11 @@ public class AgentTaskCheckSweepTests
         var detail = await h.DetailAsync(id);
         detail.ShouldContain("correction waiting for 17 minutes");
         await db.SessionQueuedMessages.Where(m => m.AgentSessionId == seed.DelegateSessionId && m.Sequence > 1)
-            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Status, QueuedMessageStatus.Sent));
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Status, QueuedMessageStatus.Sent)
+                .SetProperty(m => m.DeliveryAttempts, 1).SetProperty(m => m.LastDeliveryStartedAt, at));
+        (await h.DetailAsync(id)).ShouldContain("correction waiting for 17 minutes");
+        await db.SessionQueuedMessages.Where(m => m.AgentSessionId == seed.DelegateSessionId && m.Sequence > 1)
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.DeliveryVerdict, DeliveryVerdict.LateConfirmed));
         (await h.DetailAsync(id)).ShouldNotContain("correction waiting");
     }
 

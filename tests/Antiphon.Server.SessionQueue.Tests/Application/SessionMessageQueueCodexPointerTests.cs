@@ -19,6 +19,21 @@ namespace Antiphon.Tests.Application;
 public sealed class SessionMessageQueueCodexPointerTests
 {
     [Test]
+    public async Task C0682_Send_now_returns_the_receipt_after_pointer_recovery()
+    {
+        await using var h = await CreateAsync();
+        var body = Pointer();
+        var id = await h.SeedPendingMessageAsync(body, deliveryAttempts: 1,
+            origin: QueuedMessageOrigin.Delegation, lastDeliveryStartedAt: h.Now.AddMinutes(-2));
+        h.Adapter.PrimeComposer(body);
+        h.Adapter.RenderedScreenOverride = Frame(body);
+        var result = await h.Queue.SendNowAsync(h.SessionId, id, default);
+        h.Adapter.Inputs.ShouldBe(["\r"]);
+        (await RowAsync(h, id)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        result.LastDelivery.ShouldNotBeNull().ConfirmedBy.ShouldBe(DeliveryConfirmedBy.Transcript);
+    }
+
+    [Test]
     [Arguments("capture-first")]
     [Arguments("capture-second")]
     [Arguments("prefix-10")]
