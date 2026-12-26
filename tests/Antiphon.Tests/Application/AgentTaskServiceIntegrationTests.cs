@@ -685,11 +685,13 @@ public class AgentTaskServiceIntegrationTests
         await using var db = CreateContext();
         var service = CreateService(db);
         using var workspace = new TempWorkspace();
+        var title = "refused-auto-continue-" + Guid.NewGuid().ToString("N");
 
         var ex = await Should.ThrowAsync<ValidationException>(
             () => service.CreateAsync(
                 NewRequest("do the remaining epics") with
                 {
+                    Title = title,
                     Authority = "start the remaining epics one after another",
                     AutoContinue = true,
                 },
@@ -697,7 +699,16 @@ public class AgentTaskServiceIntegrationTests
                 CancellationToken.None));
         ex.Code.ShouldBe("auto_continue_not_available");
         ex.Errors["AutoContinue"].Single().ShouldContain("Omit autoContinue");
-        (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
+        // The release group shares antiphon_test. A refused create stores nothing of its own.
+        var reserved = WorkspaceReservationKey.ForTask(null, workspace.Path, null, null);
+        var own = db.AgentTasks.Where(t => t.Title == title);
+        (await own.AnyAsync()).ShouldBeFalse();
+        (await db.AgentTaskEvents.AnyAsync(e => own.Any(t => t.Id == e.AgentTaskId))).ShouldBeFalse();
+        (await db.WorkspaceUseReservations.AnyAsync(r =>
+            r.CanonicalPath == reserved.CanonicalPath
+            || r.CommonDirectory == reserved.CommonDirectory
+            || r.CommonDirectory == reserved.CanonicalPath
+            || own.Any(t => r.TaskId == t.Id))).ShouldBeFalse();
     }
 
     [Test]
