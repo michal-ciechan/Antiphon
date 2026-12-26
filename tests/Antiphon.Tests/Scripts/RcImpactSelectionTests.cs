@@ -19,6 +19,77 @@ public sealed class RcImpactSelectionTests
     private const int WindowsCommandLineLimit = 32767;
 
     [Test]
+    [Arguments("edge")]
+    [Arguments("owed")]
+    [Arguments("tests/Other/Base.cs")]
+    public void C2753_Contract_runs_in_every_project_compiling_its_inheritors(string path)
+    {
+        var plan = ReleasePlan(path);
+        plan.Entries.Select(e => e.Class + "/" + e.Project).ShouldBe(
+            ["FirstTests/tests/Link", "FirstTests/tests/Other", "SecondTests/tests/Other"]);
+        plan.Rows.Select(row => row.Filter).ShouldBe(["/*/*/(FirstTests*)/*", "/*/*/(FirstTests*)|(SecondTests*)/*"]);
+    }
+
+    [Test]
+    [Arguments("edge", "AbsentTests")]
+    [Arguments("owed", "AbsentTests")]
+    [Arguments("edge", "OrphanTests")]
+    public void C2753_Unknown_index_class_refuses_by_name(string path, string name)
+    {
+        var refusal = Should.Throw<NightlyRefusal>(() => ReleasePlan(path, name));
+        refusal.Message.ShouldContain(name);
+        refusal.Message.ShouldContain(path);
+    }
+
+    [Test]
+    public void C2753_Shared_file_has_only_its_link_owners() =>
+        ReleasePlan("tests/Shared/XTests.cs").Entries.Select(e => e.Project).ShouldBe(["tests/SharedLink"]);
+
+    [Test]
+    public void C2753_Backslash_link_keeps_the_directory_owner_too() =>
+        ReleasePlan("tests/Other/YTests.cs").Entries.Select(e => e.Project).ShouldBe(["tests/Link", "tests/Other"]);
+
+    [Test]
+    public void C2753_Unsupported_ownership_version_is_named()
+    {
+        var refusal = Should.Throw<NightlyRefusal>(() => RcImpactSelection.Plan(new FakeSelector("""{"ownership":"declarations-v99"}""")));
+        refusal.Message.ShouldContain("declarations-v99");
+    }
+
+    private static RcImpactPlan ReleasePlan(string path, string name = "ContractTests")
+    {
+        var inputs = new Dictionary<string, string>
+        {
+            ["tests/test-selection-policy.json"] = """{"sets":[]}""",
+            ["tests/impacted-classes.json"] = """{"schema":1,"kinds":[]}""",
+            ["tests/derived-impact-index.json"] = $$"""
+                {"schema":1,"testProjects":["tests/Other/O.csproj","tests/SharedLink/S.csproj","tests/Link/L.csproj"],
+                 "edges":[{"path":"edge","classes":["{{name}}","SampleTests"]}],
+                 "cappedPaths":[{"path":"owed","reason":"cap","owed":2,"owedClasses":["{{name}}","SampleTests"]}]}
+                """,
+            ["tests/Other/O.csproj"] = "<Project />",
+            ["tests/SharedLink/S.csproj"] = """<Project><ItemGroup><Compile Include="../Shared/XTests.cs" /></ItemGroup></Project>""",
+            ["tests/Link/L.csproj"] = """
+                <Project><ItemGroup><Compile Include="..\Other\YTests.cs" />
+                <Compile Include="../Other/First.cs" /><Compile Include="../Other/Base.cs" /></ItemGroup></Project>
+                """,
+            ["tests/Shared/XTests.cs"] = "class XTests { [Test] public void X() {} }",
+            ["tests/Other/YTests.cs"] = "class YTests { [Test] public void Y() {} }",
+            ["tests/Other/Base.cs"] = "abstract class ContractTests { [Test] public void Run() {} }",
+            ["tests/Other/First.cs"] = "[InheritsTests] class FirstTests : ContractTests {}",
+            ["tests/Other/Second.cs"] = """
+                [TUnit.Core.InheritsTestsAttribute] class SecondTests : ContractTests {}
+                class UnmarkedTests : ContractTests {}
+                abstract class OrphanTests { [Test] public void Check() {} }
+                class Fixture { const string Source = "class SampleTests {}"; }
+                """
+        };
+        var json = QualificationRestart.Impacted(Directory.GetCurrentDirectory(), "old", "new", inputs,
+            (_, args) => new(0, args[1] == "--name-only" ? path : ""));
+        return RcImpactSelection.Plan(new FakeSelector(json));
+    }
+
+    [Test]
     public void A_current_obligation_beats_a_restart_skip_with_the_same_cases()
     {
         var group = new PlainObject(("id", "all"), ("classes", new[] { "Cases.LiveStartupIntegrationTests" }),
