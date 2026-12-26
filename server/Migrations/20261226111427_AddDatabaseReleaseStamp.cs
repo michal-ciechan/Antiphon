@@ -10,17 +10,8 @@ namespace Antiphon.Server.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.CreateTable(
-                name: "DatabaseReleaseStamps",
-                columns: table => new
-                {
-                    Id = table.Column<bool>(type: "boolean", nullable: false),
-                    Release = table.Column<string>(type: "text", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_DatabaseReleaseStamps", x => x.Id);
-                });
+            // Fresh tagged installs already own the table and its in-progress row.
+            migrationBuilder.Sql(Infrastructure.Data.AppDbContext.CreateReleaseStampTableSql);
         }
 
         /// <inheritdoc />

@@ -10,6 +10,7 @@ internal sealed record DatabaseRelease(string? Running, string? Minimum)
     // Set this to the previous major's final tag alongside the new major's release note.
     // Major 1 admits every installation, including databases predating release stamps.
     private const string? MinimumVersion = null;
+    private const string Installing = "installing ";
 
     internal static DatabaseRelease FromBuild(string informational)
     {
@@ -42,12 +43,29 @@ internal sealed record DatabaseRelease(string? Running, string? Minimum)
             return;
 
         var stored = readStamp();
+        if (stored?.StartsWith(Installing, StringComparison.Ordinal) == true)
+        {
+            var started = stored[Installing.Length..];
+            if (started == Running)
+                return;
+            throw new InvalidOperationException(
+                $"database-release-incomplete: Finish installing {started} before starting {Running}.");
+        }
+
         var previous = ReleaseGateTag.Parse(stored);
         if (previous.Ok && ReleaseGateTag.Compare(previous, ReleaseGateTag.Parse(Minimum)) >= 0)
             return;
 
         throw new InvalidOperationException(
             $"database-release-too-old: last release {stored ?? "unstamped (major 0)"}. Start {Minimum} first, then start {Running}.");
+    }
+
+    internal void BeginInstallation(AppDbContext db)
+    {
+        db.Database.ExecuteSqlRaw(AppDbContext.CreateReleaseStampTableSql);
+        db.Database.ExecuteSqlInterpolated($"""
+            INSERT INTO "DatabaseReleaseStamps" ("Id", "Release") VALUES (TRUE, {Installing + Running})
+            """);
     }
 
     internal void TryRecord(AppDbContext db, ILogger logger)

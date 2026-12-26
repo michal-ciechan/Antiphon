@@ -1045,7 +1045,10 @@ build refuses a partial migration history and names the minimum version to run f
 to the exact final tag in the release note in the same commit as `version.json`.
 The minimum for major 1 is `null`, which admits unstamped databases. Startup uses the
 release gate's full tag order, including the patch and any rc suffix. An existing
-installation without a stamp counts as major 0. An empty database can start fresh.
+installation without a stamp counts as major 0. On an empty database the first
+tagged start records `installing <tag>` with the new migration history. If
+interrupted, restart that exact release to finish the installation. Only a
+completed tag can meet the minimum for a later major.
 For an older installation, `database-release-too-old` names the required release.
 Run that release once and verify its [database stamp](database-migrations.md#baseline-and-legacy-chain)
 before trying the upgrade again.

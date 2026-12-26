@@ -60,6 +60,13 @@ names the missing or unknown IDs and the build to start first.
 For a release with a minimum upgrade version, the same startup check reads the
 last release under the history lock before recording the baseline, migrating or
 seeding. A missing stamp table or row on an existing installation means major 0.
+
+On an empty database a tagged build creates the history table and writes
+`installing <tag>` to the stamp row in one transaction before the first migration.
+The stamp migration preserves that row. If startup stops or the first final
+write fails, restart the same release. The marker never satisfies another
+release's minimum. A build with no minimum still skips the compatibility check.
+
 After seeding and one-time conversions, a release upserts its tag, including on
 rollback. Check it with `SELECT "Release" FROM "DatabaseReleaseStamps" WHERE "Id"`.
 A `database-release-write-failed` warning leaves the server running. Fix the write
