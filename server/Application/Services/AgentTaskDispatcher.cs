@@ -648,7 +648,7 @@ public sealed partial class AgentTaskDispatcher
                     var countedTasks = await _store.CountRunnerCountedTasksAsync(runnerId, ct);
                     // A retained task already owns its process. Its session (and the sessions
                     // of other retained tasks) cannot consume a new launch seat on return.
-                    var occupied = await CountRunnerOccupancyAsync(runnerId, retained.Id, ct,
+                    var (occupied, _) = await ReadRunnerOccupancyAsync(runnerId, retained.Id, ct,
                         excludeRetainedSessions: true);
                     if (limit is null || Math.Max(countedTasks, occupied)
                         + resumedRemote.GetValueOrDefault(runnerId) >= limit.Value)
@@ -1602,24 +1602,29 @@ public sealed partial class AgentTaskDispatcher
         var runnerLimit = _hostLimits.GetValueOrDefault(runnerId);
         if ((runnerLimit?.Effective ?? _runners.DeclaredCapacity(runnerId)) is int capacity)
         {
-            var occupied = await CountRunnerOccupancyAsync(runnerId, task.Id, ct);
+            var (occupied, seats) = await ReadRunnerOccupancyAsync(runnerId, task.Id, ct);
             if (occupied >= capacity)
-                return runnerLimit?.Configured is null
-                    ? (HoldKind.RunnerCapacity, DispatchHoldDetails.RunnerAtCapacity(runnerId, occupied, capacity))
-                    : (HoldKind.RunnerCapacity, DispatchHoldDetails.HostBudget(runnerId, occupied, capacity,
-                        runnerLimit.Configured, runnerLimit.Declared));
+            {
+                var detail = runnerLimit?.Configured is null
+                    ? DispatchHoldDetails.RunnerAtCapacity(runnerId, occupied, capacity)
+                    : DispatchHoldDetails.HostBudget(runnerId, occupied, capacity, runnerLimit.Configured, runnerLimit.Declared);
+                var unowned = seats.Where(s => !s.HasOpenTask).Select(s => s.SessionId).Order().ToList();
+                if (unowned.Count > 0)
+                    detail += $" Sessions with no open task: {string.Join(", ", unowned)}.";
+                return (HoldKind.RunnerCapacity, detail);
+            }
         }
 
         return null;
     }
 
-    private async Task<int> CountRunnerOccupancyAsync(
+    private async Task<(int Occupied, List<RunnerSeatRow> Seats)> ReadRunnerOccupancyAsync(
         string runnerId, Guid exceptTaskId, CancellationToken ct, bool excludeRetainedSessions = false)
     {
-        var sessions = await _store.CountRunnerSessionsAsync(runnerId, excludeRetainedSessions, ct);
+        var seats = await _store.ListRunnerSeatsAsync(runnerId, excludeRetainedSessions, ct);
         var pendingLaunch = await _store.CountPendingLaunchTasksAsync(runnerId, exceptTaskId, ct);
         var inFlight = _remotePrep?.InFlightCount(runnerId, exceptTaskId) ?? 0;
-        return sessions + pendingLaunch + inFlight;
+        return (seats.Count + pendingLaunch + inFlight, seats);
     }
 
     /// <summary>
@@ -9574,6 +9579,15 @@ public sealed partial class AgentTaskDispatcher
             if (_terminalSeatRelease is not null
                 && await _terminalSeatRelease.TryHandleTaskAsync(newest.Id, ct)) continue;
 
+            // An interrupted settlement can leave the agent outside the idle pool. Give it
+            // the same guarded retirement as RemoveEphemeralAgentAsync, never a raw stop.
+            if (newest.Status is AgentTaskStatus.Failed or AgentTaskStatus.Canceled)
+            {
+                PoolDelegateRelease.MarkIdleForJanitor(agent, now);
+                acted++;
+                continue;
+            }
+
             var outcome = await PoolDelegateRelease.KillAndVerifyAsync(
                 _store.Tasks.PoolRelease, agent, sessionId, _sessions.KillAsync, _logger, _runtime, ct);
             if (outcome == PoolDelegateRelease.KillOutcome.SessionTerminal)
@@ -9709,8 +9723,9 @@ public sealed partial class AgentTaskDispatcher
         var ownerSessions = new Dictionary<Guid, (SessionStatus Status, DateTime StartedAt)>(unfinishedSessionIds.Count);
         foreach (var sid in unfinishedSessionIds)
             ownerSessions[sid] = (sessionStatus[sid], sessionStartedAt[sid]);
-        var failedOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.Tasks.FailedOwnership, ownerSessions, ct);
-        var failedLiveSessionIds = failedOwners.Keys.ToHashSet();
+        var terminalOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(
+            _store.Tasks.FailedOwnership, ownerSessions, includeCanceled: true, ct);
+        var heldSessionIds = terminalOwners.Keys.ToHashSet();
 
         // Protect in both the TTL and cap arms. Query the whole warm set so a protected cap
         // member is replaced by the next oldest idle member, never another worker.
@@ -9726,15 +9741,15 @@ public sealed partial class AgentTaskDispatcher
         var protectedAgents = parsed.Where(p => p.SessionId is Guid sid
                 && ((liveSessionIds.Contains(sid) && workingSessions.GetValueOrDefault(sid))
                     || uncertainSessionIds.Contains(sid)
-                    || failedLiveSessionIds.Contains(sid)
+                    || heldSessionIds.Contains(sid)
                     || missingTurnBoundary.Contains(sid)))
             .Select(p => p.Agent).ToHashSet();
         var acted = 0;
         // Before the protected loop stamps PoolIdleSince to now. Completion and fresh session
         // activity bound the idle clock. Scan Failed owners, not the TTL retire set (production TTL is
         // 60 minutes). AutomaticEnabled off does not own these seats; OwnsAutomaticPath does.
-        acted += await ReleaseCleanGhostSeatsAsync(
-            parsed, failedOwners, sessionStatus, sessionRunnerIds, sessionStartedAt, uncertainSessionIds,
+        acted += await ReleaseTerminalPoolSeatsAsync(
+            parsed, terminalOwners, sessionStatus, sessionRunnerIds, sessionStartedAt, uncertainSessionIds,
             missingTurnBoundary, workingSessions, busyAgentIds, sourcedOwnerIds, retire, now, ct);
         warm.RemoveAll(a => a.Status == AgentStatus.Stopped);
         foreach (var agent in retire.Where(protectedAgents.Contains).ToList())
@@ -9758,7 +9773,7 @@ public sealed partial class AgentTaskDispatcher
             else
             {
                 _logger.LogWarning(
-                    "Deferred retirement of warm delegate '{Name}': session {Id} is retained (unproved idle or a Failed task whose session has not exited). Detection only; the session is never killed.",
+                    "Deferred retirement of warm delegate '{Name}': session {Id} is retained (idle or safe release unproved).",
                     agent.Name, sid);
             }
 
@@ -9790,7 +9805,7 @@ public sealed partial class AgentTaskDispatcher
         }
 
         acted += await RecordPooledWorkingPastTtlAsync(
-            pool, sessionStartedAt, liveSessionIds, workingSessions, busyAgentIds, failedLiveSessionIds,
+            pool, sessionStartedAt, liveSessionIds, workingSessions, busyAgentIds, heldSessionIds,
             lastTranscript, now, ct);
 
         var incidentAgentIds = (await _store.ListIncidentAgentIdsAsync(agentIds, ct)).ToHashSet();
@@ -9821,7 +9836,8 @@ public sealed partial class AgentTaskDispatcher
         var recheckSessions = recheckRows.ToDictionary(
             s => s.Id,
             s => (Status: s.Status, StartedAt: s.StartedAt));
-        var recheckFailed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.Tasks.FailedOwnership, recheckSessions, ct))
+        var recheckHeld = (await FailedTaskSessionOwnership.CurrentOwnersAsync(
+            _store.Tasks.FailedOwnership, recheckSessions, includeCanceled: true, ct))
             .Keys.ToHashSet();
         var recheckMissingBoundary = await SessionsWithoutTurnBoundaryAsync(retireSessionIds, ct);
 
@@ -9830,7 +9846,7 @@ public sealed partial class AgentTaskDispatcher
             if (sourcedOwnerIds.Contains(agent.Id))
                 continue;
             if (Guid.TryParse(agent.PersistentSessionId, out var sid)
-                && (recheckUnfinished.Contains(sid) || recheckFailed.Contains(sid)
+                && (recheckUnfinished.Contains(sid) || recheckHeld.Contains(sid)
                     || recheckMissingBoundary.Contains(sid) || recheckWorking.GetValueOrDefault(sid)))
             {
                 agent.PoolIdleSince = now;

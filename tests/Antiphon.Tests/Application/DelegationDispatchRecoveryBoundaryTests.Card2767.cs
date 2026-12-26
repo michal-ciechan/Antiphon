@@ -30,19 +30,19 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     }
 
     [Test]
-    public async Task C2767_Unconfirmed_remote_stop_is_reconciled_after_restart()
+    public async Task C2767_Unconfirmed_remote_stop_is_reconciled_after_restart(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var (seed, wire, clock) = await TerminalSeatAsync(db, schema.ConnectionString, AgentTaskStatus.Failed);
         db.SessionQueuedMessages.Add(HealthyRow(seed, seed.Goal));
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(ct);
         wire.Runner.StopGeneration = (id, generation) =>
         {
             wire.Stops.Add((id, generation));
             if (wire.Stops.Count == 1)
                 return new(id, false, KillGenerationOutcomes.ExitUnconfirmed, generation);
-            wire.Runner.Sessions[0] = wire.Runner.Sessions[0] with { Status = "Exited" };
+            wire.Runner.Sessions[0] = wire.Runner.Sessions[0] with { Status = "Exited", ExitCode = 0 };
             return new(id, true, KillGenerationOutcomes.Killed, generation);
         };
         await using (var host = wire.Open(clock))
@@ -53,21 +53,24 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         var store = new RunnerSlotStore(restarted);
         var work = new EfUnitOfWork(restarted);
         async Task Reconcile() =>
-            await RunnerSlotService.ReconcilePendingReleasesAsync(wire, store, work, CancellationToken.None, clock);
+            await RunnerSlotService.ReconcilePendingReleasesAsync(wire, store, work, ct, clock);
         await Reconcile();
         wire.Stops.Count.ShouldBe(1);
         clock.Advance(TimeSpan.FromMinutes(2));
         await Reconcile();
         await Reconcile();
         wire.Stops.ShouldBe([(seed.SessionId, seed.StartedAt), (seed.SessionId, seed.StartedAt)]);
-        (await store.ListPendingAsync(false, CancellationToken.None)).ShouldBeEmpty();
+        (await store.ListPendingAsync(false, ct)).ShouldBeEmpty();
+        await using var next = wire.Open(clock);
+        await wire.ReconcileAsync(next);
+        (await db.AgentSessions.AsNoTracking().SingleAsync(ct)).Status.ShouldBe(SessionStatus.Stopped);
         wire.Runner.Kills.ShouldBe(0);
     }
 
     [Test]
     [Arguments(AgentTaskStatus.Failed)]
     [Arguments(AgentTaskStatus.Canceled)]
-    public async Task C2767_Refused_stop_before_intent_is_retried_by_pool_sweep(AgentTaskStatus status)
+    public async Task C2767_Refused_stop_before_intent_is_retried_by_pool_sweep(AgentTaskStatus status, CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -79,7 +82,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         await using (var host = wire.Open(clock))
             await host.ReleasePoolAsync();
         wire.Stops.ShouldBe([(seed.SessionId, seed.StartedAt)]);
-        (await db.AgentSessions.AsNoTracking().SingleAsync()).Status.ShouldBe(SessionStatus.Running);
+        (await db.AgentSessions.AsNoTracking().SingleAsync(ct)).Status.ShouldBe(SessionStatus.Running);
         wire.RefuseStop = false;
         clock.Advance(TimeSpan.FromMinutes(1));
         await using var restarted = wire.Open(clock);
@@ -98,7 +101,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     [Arguments("prompt from runner")]
     [Arguments("queued prompt")]
     [Arguments("sent twice")]
-    public async Task C2767_Release_requires_positive_absence_of_input(string scenario)
+    public async Task C2767_Release_requires_positive_absence_of_input(string scenario, CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -139,7 +142,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 db.SessionQueuedMessages.Add(brief);
                 break;
         }
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(ct);
         clock.Advance(TimeSpan.FromHours(2));
         await using var host = wire.Open(clock);
         await host.ReleasePoolAsync();
