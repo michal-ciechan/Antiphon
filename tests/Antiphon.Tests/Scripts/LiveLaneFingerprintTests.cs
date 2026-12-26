@@ -92,12 +92,16 @@ public sealed class LiveLaneFingerprintTests
             // PtyHost and, since the PTY canaries moved, the PTY tests) are declared roots so their namespaces are hashed. Two
             // fixture strings outside the inventory read as namespace declarations and stay unknown on purpose: the reasons are
             // exactly those, so a new unknown input fails here until the declaration covers it. CARD-2137 added the third, the
-            // GitRepositoryProbeBoundaryTests source fixture (rc run 7f01f9b0 repair).
+            // git probe boundary's source fixtures (rc run 7f01f9b0 repair), now GitProbeBoundaryAnalyzerTests. The Codex, Herdr
+            // and workspace admission rules became analyzers (2026-12-26) whose tests compile server sources from strings too.
             var tooling = paths.Where(path => path.StartsWith("scripts/lib/Antiphon.Nightly/", StringComparison.Ordinal)
                 || path.StartsWith("scripts/lib/Antiphon.Scripts/", StringComparison.Ordinal)).ToList();
             var fixtureStrings = new[]
             {
-                "namespace-outside-inputs:tests/Antiphon.Tests/Invariants/GitRepositoryProbeBoundaryTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Tests/Analyzers/CodexBoundaryAnalyzerTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Tests/Analyzers/GitProbeBoundaryAnalyzerTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Tests/Analyzers/HerdrBoundaryAnalyzerTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Tests/Analyzers/WorkspaceAdmissionPolicyAnalyzerTests.cs",
                 "namespace-outside-inputs:tests/Antiphon.Tests/Scripts/DerivedImpactIndexTests.cs",
                 "namespace-outside-inputs:tools/Antiphon.NativeLinuxMigrationAudit/NativeLinuxWindowsReasonAudit.cs",
             };

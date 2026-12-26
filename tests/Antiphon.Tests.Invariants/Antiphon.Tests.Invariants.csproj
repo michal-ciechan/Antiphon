@@ -16,6 +16,13 @@
     <RootNamespace>Antiphon.Tests</RootNamespace>
     <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
     <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+    <!-- The repository invariants parse ~90 MB of C# on every thread at once. Workstation GC collects that on one heap
+         with every thread stopped, and tiered compilation first runs the parser in unoptimized and instrumented code.
+         Measured on the laptop 2026-12-25 (TUnit run time, two runs each): Antiphon.Tests /*/*.Invariants/*/* 32-35 s
+         -> 17-19 s, Antiphon.Tests.Invariants 29-31 s -> 22 s; a 1,650-test unit slice was unchanged (69-75 s).
+         Peak memory: +0.5 GB on the Antiphon.Tests invariant row (2.7 -> 3.2 GB), -0.2 GB on Antiphon.Tests.Invariants. -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Markdig" Version="0.41.3" />
@@ -39,5 +46,10 @@
     <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
     <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
     <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks in every test project (src/Antiphon.Analyzers): Git fixture cleanup, the build-slot clock and, in the lane projects, one lane per test class.
+         Also referenced as a library: guards run a rule themselves over projects that cannot take the analyzers. -->
+    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" />
   </ItemGroup>
 </Project>

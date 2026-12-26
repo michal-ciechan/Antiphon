@@ -226,12 +226,12 @@ internal sealed class PrecheckAudit : IDisposable
         "_StagedHelperFramework", "_StagedHelperGlob", "AntiphonCleanFileMaxBytes", "AntiphonMessagingVersion",
         "AntiphonNativePlatforms", "DefineConstants",
         "AssemblyName", "Authors", "ConcurrentGarbageCollection", "DefaultItemExcludes", "Description", "EnableSourceLink",
-        "EnableMicrosoftTestingPlatformRunner", "EnablePublicApiAnalyzers", "EnableTUnitSourceGeneration", "FakeBrowserOutputDir",
+        "EnableMicrosoftTestingPlatformRunner", "EnablePublicApiAnalyzers", "EnforceExtendedAnalyzerRules", "EnableTUnitSourceGeneration", "FakeBrowserOutputDir",
         "FakeBrowserTargetPath", "ImplicitUsings", "InvariantGlobalization", "IsAspireHost", "IsPackable",
-        "IsTestProject", "Nullable", "OutputType", "PackageId", "PackageLicenseExpression", "PackageProjectUrl",
+        "IsTestProject", "LangVersion", "Nullable", "OutputType", "PackageId", "PackageLicenseExpression", "PackageProjectUrl",
         "PackageReadmeFile", "PackageTags", "PackAsTool", "PublishRepositoryUrl", "RefAssembliesFolderName", "RepositoryUrl", "RollForward",
         "RootNamespace", "SatelliteResourceLanguages", "ServerGarbageCollection", "SourceControlInformationFeatureSupported", "SourceRevisionId",
-        "TargetFramework", "ToolCommandName", "UseAppHost", "UsePublishedPackages", "UserSecretsId", "Version",
+        "TargetFramework", "TieredCompilation", "ToolCommandName", "UseAppHost", "UsePublishedPackages", "UserSecretsId", "Version",
         "WarningsAsErrors",
     ], StringComparer.OrdinalIgnoreCase);
 
@@ -272,10 +272,12 @@ internal sealed class PrecheckAudit : IDisposable
     // or a Remove refuses.
     // Aspire uses IsAspireProjectResource only for application-resource registration/validation;
     // it neither changes the referenced project nor supplies global properties to its evaluation.
+    // OutputItemType="Analyzer" hands the referenced project's output to the compiler as an analyzer
+    // (src/Antiphon.Analyzers); like ReferenceOutputAssembly it changes how the output is used, not how it is built.
     private static readonly Dictionary<string, string[]> ItemMetadata = new(StringComparer.OrdinalIgnoreCase)
     {
         ["PackageReference"] = ["Version", "GeneratePathProperty", "ExcludeAssets", "PrivateAssets", "IncludeAssets"],
-        ["ProjectReference"] = ["Aliases", "ReferenceOutputAssembly", "Private", "IsAspireProjectResource"],
+        ["ProjectReference"] = ["Aliases", "ReferenceOutputAssembly", "Private", "IsAspireProjectResource", "OutputItemType"],
         ["Content"] = ["CopyToOutputDirectory", "CopyToPublishDirectory", "Link", "TargetPath"],
         ["Compile"] = ["Link"],
         ["EmbeddedResource"] = ["LogicalName"],
@@ -340,6 +342,9 @@ internal sealed class PrecheckAudit : IDisposable
     [
         "server/Application/Services/LandVerificationBuildGraph.manifest.txt",
         "server/Migrations/legacy-chain.txt",
+        // The CARD-1729 layer map and allow list, embedded in Antiphon.Analyzers (LayeringAnalyzer); RcBoundary reads the same map.
+        "tests/Antiphon.Tests/Layering/layers.txt",
+        "tests/Antiphon.Tests/Layering/allowlist.txt",
     ];
 
     // A property function that reads the file system; its first argument must be rooted at an output root.

@@ -1,9 +1,3 @@
-using Antiphon.Tests.Application;
-using Antiphon.Tests.Infrastructure;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
@@ -11,111 +5,16 @@ using TUnit.Core;
 namespace Antiphon.Tests.Invariants;
 
 /// <summary>
-/// CARD-1913. An instance clock call, or any other call with no captured value, inside an EF query
-/// lambda is inlined as a literal and recompiles the query (see <see cref="EfLambdaClockScanner"/>). Static <see cref="DateTime.UtcNow"/> and <see cref="DateTimeOffset.UtcNow"/>
+/// CARD-1913. An instance clock call, or any other call with no captured value, inside an EF query lambda is inlined as a
+/// literal and recompiles the query. The build checks that rule on every server source (ANT1003,
+/// src/Antiphon.Analyzers/EfQueryLiteralCallAnalyzer.cs, tested in Antiphon.Tests.Analyzers). These tests pin the provider
+/// behaviour it rests on, and two hoisted sites: static <see cref="DateTime.UtcNow"/> and <see cref="DateTimeOffset.UtcNow"/>
 /// are Npgsql intrinsics translated to PostgreSQL <c>now()</c> and stay inline.
 /// </summary>
 [Category("RepositoryInvariant")]
 [Category("Unit")]
 public class EfLambdaClockGuardTests
 {
-    [Test]
-    public void Server_ef_lambdas_do_not_call_the_clock()
-    {
-        var hits = EfLambdaClockScanner.Find(DockerStackDocuments.RepoRoot);
-        hits.ShouldBeEmpty("\n" + string.Join("\n", hits));
-    }
-
-    [Test]
-    public void In_memory_clocks_are_not_ef_hits()
-    {
-        const string sample = """
-            var expired = messages.Where(m => m.ExecutionDeadlineAt <= UtcNow()).ToList();
-            settings.Directives.Where(d => HasEffects(settings, d, time.GetUtcNow())).ToList();
-            if (delivery.DeadlineAt <= UtcNow()) { }
-            if (await _db.Foo.AnyAsync(ct) && UtcNow() > deadline) { }
-            private DateTime UtcNow() => _clock.GetUtcNow().UtcDateTime;
-            """;
-        EfLambdaClockScanner.FindIn(sample, "sample.cs").ShouldBeEmpty();
-    }
-
-    [Test]
-    public void Ef_query_clocks_are_hits()
-    {
-        const string sample = """
-            await _db.AgentTasks.Where(t => t.ExecutionDeadlineAt <= UtcNow())
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CompletedAt, UtcNow()), ct);
-            await _db.Rows.Where(d => d.LeaseUntil > clock.GetUtcNow().UtcDateTime).ToListAsync(ct);
-            """;
-        var hits = EfLambdaClockScanner.FindIn(sample, "sample.cs");
-        hits.Count.ShouldBe(3);
-        hits.ShouldContain("sample.cs:1");
-        hits.ShouldContain("sample.cs:2");
-        hits.ShouldContain("sample.cs:3");
-    }
-
-    [Test]
-    public void Static_provider_clocks_stay_inline()
-    {
-        const string sample = """
-            await _db.Rows.Where(d => d.LeaseUntil > DateTime.UtcNow).ToListAsync(ct);
-            await _db.Rows.Where(d => d.LeaseUntil > DateTimeOffset.UtcNow).ToListAsync(ct);
-            """;
-        EfLambdaClockScanner.FindIn(sample, "sample.cs").ShouldBeEmpty();
-    }
-
-    [Test]
-    public void Whitespace_before_an_instance_clock_call_is_a_hit()
-    {
-        const string sample = """
-            await _db.Rows.Where(x => x.At < UtcNow ()).ToListAsync();
-            """;
-        var hits = EfLambdaClockScanner.FindIn(sample, "sample.cs");
-        hits.ShouldBe(["sample.cs:1"]);
-    }
-
-    [Test]
-    public void Query_finished_with_to_array_async_is_a_hit()
-    {
-        const string sample = """
-            await query.Where(x => x.At < UtcNow()).ToArrayAsync();
-            """;
-        var hits = EfLambdaClockScanner.FindIn(sample, "sample.cs");
-        hits.ShouldBe(["sample.cs:1"]);
-    }
-
-    [Test]
-    public void Bare_call_without_arguments_in_a_query_is_a_hit()
-    {
-        const string sample = """
-            await _db.Rows.Where(x => x.LeaseUntil < LeaseCutoff()).ToListAsync(ct);
-            await rows.Select(x => new { x.Id, At = this.Stamp() }).FirstOrDefaultAsync(ct);
-            await _db.Rows.AnyAsync(x => x.Children.Any(c => c.Owner == CurrentOwner()), ct);
-            """;
-        EfLambdaClockScanner.FindIn(sample, "sample.cs").ShouldBe(["sample.cs:1", "sample.cs:2", "sample.cs:3"]);
-    }
-
-    [Test]
-    public void Parameterised_calls_and_calls_outside_the_lambda_are_not_hits()
-    {
-        // EF 9 turns a call that reads a captured value into a parameter, so only argument-free bare calls inline.
-        const string sample = """
-            await _db.Rows.Where(x => x.LeaseUntil < Add(now) && x.Off < Prop).ToListAsync(Token());
-            await _db.Rows.Where(x => x.Owner == _owners.Current()).ToListAsync(ct);
-            var cached = rows.Where(x => x.Owner == CurrentOwner()).ToList();
-            """;
-        EfLambdaClockScanner.FindIn(sample, "sample.cs").ShouldBeEmpty();
-    }
-
-    [Test]
-    public void In_memory_where_beside_a_database_count_is_not_a_hit()
-    {
-        const string sample = """
-            return cached.Where(x => x.At < UtcNow()).Count() > await db.Rows.CountAsync();
-            """;
-        EfLambdaClockScanner.FindIn(sample, "sample.cs").ShouldBeEmpty();
-    }
-
     [Test]
     public void Outbound_conversion_lease_keeps_database_now()
     {
@@ -200,116 +99,6 @@ public class EfLambdaClockGuardTests
 
         throw new DirectoryNotFoundException("server project root");
     }
-}
-
-/// <summary>
-/// CARD-1913. EF 9 evaluates a call with no captured value inside a query lambda, such as the instance
-/// <c>UtcNow()</c> on <c>this</c> or a static helper of the same type, and writes the result into the SQL as a
-/// literal, so every call compiles a new query. A call on a field or captured local, or one that takes a captured
-/// argument, becomes a parameter. The guard therefore flags, inside a lambda passed to an EF query operator, a bare
-/// or <c>this.</c> call with no arguments, plus any <c>UtcNow()</c>/<c>GetUtcNow()</c> call.
-/// </summary>
-internal static class EfLambdaClockScanner
-{
-    // EF-only operators: their lambdas are always part of a query.
-    private static readonly HashSet<string> EfOperators = new(StringComparer.Ordinal)
-    {
-        "ExecuteUpdateAsync", "ExecuteUpdate", "ExecuteDeleteAsync", "ExecuteDelete", "SetProperty",
-        "ToListAsync", "ToArrayAsync", "AnyAsync", "AllAsync", "CountAsync", "LongCountAsync", "FirstOrDefaultAsync",
-        "SingleOrDefaultAsync", "FirstAsync", "SingleAsync", "MaxAsync", "MinAsync", "SumAsync", "Include", "ThenInclude",
-    };
-
-    // Operators shared with LINQ to objects: a query only when their chain reaches an EF terminal or starts at a db.
-    private static readonly HashSet<string> SharedOperators = new(StringComparer.Ordinal)
-    {
-        "Where", "Select", "Any", "All", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending",
-    };
-
-    public static IReadOnlyList<string> Find(string repoRoot)
-    {
-        var files = CheckoutSnapshot.Files("server", name => name is "bin" or "obj" or "Migrations"
-                || name.StartsWith("bin-", StringComparison.Ordinal) || name.StartsWith('.'))
-            .Where(path => path.EndsWith(".cs", StringComparison.Ordinal)).ToList();
-        _ = CheckoutText.ReadAll(files.Select(path => Path.Combine(repoRoot, path)));
-        var hits = files
-            .Where(path => CheckoutText.Read(Path.Combine(repoRoot, path)).Contains("=>", StringComparison.Ordinal))
-            .AsParallel()
-            .SelectMany(path => Scan(CheckoutSnapshot.Tree(path), path["server/".Length..]))
-            .ToList();
-        hits.Sort(StringComparer.Ordinal);
-        return hits;
-    }
-
-    public static IReadOnlyList<string> FindIn(string source, string relativePath) =>
-        Scan(CSharpSyntaxTree.ParseText(source, CheckoutSnapshot.Options, relativePath), relativePath);
-
-    private static List<string> Scan(SyntaxTree tree, string relativePath)
-    {
-        var hits = new List<string>();
-        foreach (var call in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
-        {
-            if (!InlinesAsLiteral(call) || !call.Ancestors().OfType<LambdaExpressionSyntax>().Any(IsQueryLambda))
-                continue;
-            var line = call.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-            var label = relativePath + ":" + line.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (!hits.Contains(label))
-                hits.Add(label);
-        }
-
-        return hits;
-    }
-
-    private static bool InlinesAsLiteral(InvocationExpressionSyntax call)
-    {
-        var name = Name(call.Expression);
-        if (name is "UtcNow" or "GetUtcNow")
-            return true;
-        var bare = call.Expression is IdentifierNameSyntax
-            || call.Expression is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax };
-        return bare && call.ArgumentList.Arguments.Count == 0;
-    }
-
-    private static bool IsQueryLambda(LambdaExpressionSyntax lambda)
-    {
-        if (lambda.Parent is not ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax call } })
-            return false;
-        var name = Name(call.Expression);
-        if (name is null)
-            return false;
-        if (EfOperators.Contains(name))
-            return true;
-        return SharedOperators.Contains(name) && (ChainHasEfOperator(call) || ReceiverIsDb(call));
-    }
-
-    // Only the fluent chain this call belongs to counts; a database call elsewhere in the statement does not.
-    private static bool ChainHasEfOperator(InvocationExpressionSyntax call)
-    {
-        SyntaxNode current = call;
-        while (current.Parent is MemberAccessExpressionSyntax access && access.Expression == current
-               && access.Parent is InvocationExpressionSyntax next)
-        {
-            if (EfOperators.Contains(access.Name.Identifier.ValueText))
-                return true;
-            current = next;
-        }
-
-        return false;
-    }
-
-    private static bool ReceiverIsDb(InvocationExpressionSyntax call)
-    {
-        var receiver = (call.Expression as MemberAccessExpressionSyntax)?.Expression.ToString() ?? "";
-        return receiver.Contains("_db", StringComparison.Ordinal)
-            || System.Text.RegularExpressions.Regex.IsMatch(receiver, @"(?<![A-Za-z0-9_])db(?![A-Za-z0-9_])");
-    }
-
-    private static string? Name(ExpressionSyntax expression) => expression switch
-    {
-        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
-        GenericNameSyntax generic => generic.Identifier.ValueText,
-        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
-        _ => null,
-    };
 }
 
 internal sealed class ClockProbeContext : DbContext

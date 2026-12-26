@@ -6,7 +6,8 @@ using TUnit.Core;
 namespace Antiphon.Tests.Scripts;
 
 // CARD-2422. C1729LayeringGuardTests censuses every tracked server/**/*.cs file (git ls-files -- server) against
-// tests/Antiphon.Tests/Layering/{layers,allowlist}.txt, so any server source edit can break it: 277440a2c (CARD-2126)
+// tests/Antiphon.Tests/Layering/{layers,allowlist}.txt (since 2026-12-26 by path: LayeringAnalyzer checks the names when the
+// server builds), so a server file added or moved can break it. Before the analyzer, a source edit could too: 277440a2c (CARD-2126)
 // added an Infrastructure -> Application edge that first went red in the rc/2026-12-07.28 Full run, and two Code
 // branches (CARD-2424 S4, CARD-2418 S4) went red on it only at Review or the rc gate. The derived index reaches the
 // class only through the few server files the test names, so the layering-guard hand row selects it for every path
@@ -25,7 +26,6 @@ public sealed partial class ImpactedClassesSelectorTests
     [Arguments("server/Program.cs")]
     [Arguments("tests/Antiphon.Tests/Layering/allowlist.txt")]
     [Arguments("tests/Antiphon.Tests/Layering/layers.txt")]
-    [Arguments("tests/Antiphon.Tests/Layering/LayeringGuardEngine.cs")]
     public async Task C2422_layer_root_paths_select_the_layering_guard(string path)
     {
         var ran = await RunAsync(Root(), "--path", path, "--json");

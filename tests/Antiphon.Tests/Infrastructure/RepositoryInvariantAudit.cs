@@ -26,7 +26,9 @@ internal sealed class RepositoryInvariantAudit
                 new CSharpParseOptions(LanguageVersion.Preview), path))
             .Select(tree => (Path: tree.FilePath,
                 Error: tree.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
-                Types: tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>().ToArray()))
+                // A type is declared only in a compilation unit, a namespace or another type: member bodies are not walked.
+                Types: tree.GetRoot().DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax
+                    or TypeDeclarationSyntax).OfType<TypeDeclarationSyntax>().ToArray()))
             .ToArray()
             .SelectMany(file => file.Error is null ? file.Types
                 : throw new InvalidDataException($"Cannot examine {file.Path}: {file.Error}"))
@@ -56,41 +58,45 @@ internal sealed class RepositoryInvariantAudit
 
     private IReadOnlyList<Reader> Readers()
     {
+        // A type's readers depend only on the read-only declarations, so the types are walked in parallel, in order.
+        var readers = _declarations.AsParallel().AsOrdered().SelectMany(ReadersOf).ToArray();
+        return readers.Distinct().OrderBy(reader => reader.Path, StringComparer.Ordinal).ThenBy(reader => reader.Line).ToArray();
+    }
+
+    private List<Reader> ReadersOf(IGrouping<string, TypeDeclarationSyntax> type)
+    {
         var readers = new List<Reader>();
-        foreach (var type in _declarations)
+        var ns = Namespace(type.First());
+        var designatedNamespace = ns.Split('.').Last() == "Invariants";
+        var category = type.SelectMany(part => part.AttributeLists).SelectMany(list => list.Attributes)
+            .Any(attribute => attribute.Name.ToString() is "Category" or "CategoryAttribute"
+                && attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax literal
+                && literal.Token.ValueText == "RepositoryInvariant");
+        foreach (var method in type.SelectMany(part => part.Members).OfType<MethodDeclarationSyntax>()
+                     .Where(method => method.AttributeLists.SelectMany(list => list.Attributes)
+                         .Any(attribute => attribute.Name.ToString() is "Test" or "TestAttribute")))
         {
-            var ns = Namespace(type.First());
-            var designatedNamespace = ns.Split('.').Last() == "Invariants";
-            var category = type.SelectMany(part => part.AttributeLists).SelectMany(list => list.Attributes)
-                .Any(attribute => attribute.Name.ToString() is "Category" or "CategoryAttribute"
-                    && attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax literal
-                    && literal.Token.ValueText == "RepositoryInvariant");
-            foreach (var method in type.SelectMany(part => part.Members).OfType<MethodDeclarationSyntax>()
-                         .Where(method => method.AttributeLists.SelectMany(list => list.Attributes)
-                             .Any(attribute => attribute.Name.ToString() is "Test" or "TestAttribute")))
+            var assertions = method.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(call => call.Expression is MemberAccessExpressionSyntax member
+                    && member.Name.Identifier.ValueText.StartsWith("Should", StringComparison.Ordinal));
+            var scope = Scope(method);
+            foreach (var assertion in assertions)
             {
-                var assertions = method.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                    .Where(call => call.Expression is MemberAccessExpressionSyntax member
-                        && member.Name.Identifier.ValueText.StartsWith("Should", StringComparison.Ordinal));
-                var scope = Scope(method);
-                foreach (var assertion in assertions)
+                var member = (MemberAccessExpressionSyntax)assertion.Expression;
+                var inputs = member.Expression is IdentifierNameSyntax { Identifier.ValueText: "Should" }
+                    ? assertion.ArgumentList.Arguments.Select(argument => argument.Expression)
+                    : new[] { member.Expression }.Concat(assertion.ArgumentList.Arguments.Select(argument => argument.Expression));
+                foreach (var input in inputs.SelectMany(expression => expression.DescendantNodesAndSelf().OfType<ExpressionSyntax>())
+                             .Select(expression => Resolve(expression, scope, [])).OfType<Input>()
+                             .Where(origin => origin.Read))
                 {
-                    var member = (MemberAccessExpressionSyntax)assertion.Expression;
-                    var inputs = member.Expression is IdentifierNameSyntax { Identifier.ValueText: "Should" }
-                        ? assertion.ArgumentList.Arguments.Select(argument => argument.Expression)
-                        : new[] { member.Expression }.Concat(assertion.ArgumentList.Arguments.Select(argument => argument.Expression));
-                    foreach (var input in inputs.SelectMany(expression => expression.DescendantNodesAndSelf().OfType<ExpressionSyntax>())
-                                 .Select(expression => Resolve(expression, scope, [])).OfType<Input>()
-                                 .Where(origin => origin.Read))
-                    {
-                        readers.Add(new Reader(method.SyntaxTree.FilePath, method.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
-                            type.Key, method.Identifier.ValueText, input.Trace, designatedNamespace, category));
-                    }
+                    readers.Add(new Reader(method.SyntaxTree.FilePath, method.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+                        type.Key, method.Identifier.ValueText, input.Trace, designatedNamespace, category));
                 }
             }
         }
 
-        return readers.Distinct().OrderBy(reader => reader.Path, StringComparer.Ordinal).ThenBy(reader => reader.Line).ToArray();
+        return readers;
     }
 
     private sealed record Input(string Path, string Trace, bool Read = false, bool Checkout = true);

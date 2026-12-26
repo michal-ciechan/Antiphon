@@ -105,29 +105,30 @@ resolves the lane from its own scope. Hand-built harnesses use `HerdrLane.Create
 directly; policies that read Herdr columns on domain entities (for example
 `AgentSupervisionState.HerdrFailureHeldAt`) stay as they are.
 
-`HerdrBoundaryGuardTests` (server-free, syntax tokens only, so comments and strings do not count)
-fails on a reference from a non-exempt server file that has no row in
-`tests/Antiphon.Tests.Invariants/herdr-boundary-allowlist.txt`, and on a stale row. A reference is
-an identifier naming a Herdr server service type, a Herdr wire/contract type (`HerdrProblemTypes`,
-`HerdrPendingReasons`, `HerdrLaunchOptions`, `HerdrPaneDisposalCodes`, `HerdrExitReasons`,
-`HerdrPaneOrigins`, `HerdrAttachRequest`, `HerdrPaneInspectDto`, `HerdrNativeSessionSources`), a
-Herdr method of `ISessionRunnerClient` (`InspectHerdrPaneAsync`, `AttachHerdrAsync`,
-`CheckHerdrPlacementAsync` and the four pane-disposal methods), or a member access
-`RunnerCapabilityFeatures.Herdr*`. Exempt files: any file whose name starts with `Herdr` (including
-`HerdrLane.cs`), `IHerdrLane.cs`, everything under `server/Composition/`, and the runner wire
-boundary: `ISessionRunnerClient.cs`, `Dtos/AgentLaunchSpec.cs` (it carries the launch options to
-the runner), and under `server/Infrastructure/Agents/SessionRunner/` the `SessionRunnerHttpClient`,
-`RunnerScopedSessionRunnerClient`, `RoutingSessionRunnerClient`, `PhoneHome*RunnerClient` and
-`RunnerContractMapper` files. Slice 5 moved the attach-inspect and delivery-ceilings groups behind
-the lane. Since slice 6 `HerdrLane` itself is a guarded name, and the allow-list holds one group,
-`lane-fallback`: the nine services that take `IHerdrLane?` and fall back to `HerdrLane.Create`,
-`HerdrLane.ForContext` or `HerdrLane.PolicyOnly` when built without DI (`AgentControlService`,
-`AgentService`, `AgentSessionRuntime`, `AgentSessionService`, `AgentSupervisorService`,
-`AttentionService`, `ChatChannelService`, `SessionMessageQueueService`,
-`SessionReconciliationService`). Removing them would mean registering the lane in every
-hand-built harness (`AttentionService` alone has 54), so they stay listed and the list only
-shrinks. Any other new reference fails: move it behind `IHerdrLane` rather than adding a row. The
-guard also proves the scan still works by finding references in the exempt Herdr files.
+`HerdrBoundaryAnalyzer` (`src/Antiphon.Analyzers`, ANT1007 and ANT1008) fails the server build on a
+reference from a non-exempt server file that `HerdrBoundaryAnalyzer.Allowed` does not list, and on
+a stale row. It replaced `HerdrBoundaryGuardTests` and its allow-list file on 2026-12-26. A
+reference is a name that binds to a Herdr server service type, a Herdr wire/contract type
+(`HerdrProblemTypes`, `HerdrPendingReasons`, `HerdrLaunchOptions`, `HerdrPaneDisposalCodes`,
+`HerdrExitReasons`, `HerdrPaneOrigins`, `HerdrAttachRequest`, `HerdrPaneInspectDto`,
+`HerdrNativeSessionSources`), a Herdr method of `ISessionRunnerClient` (`InspectHerdrPaneAsync`,
+`AttachHerdrAsync`, `CheckHerdrPlacementAsync` and the four pane-disposal methods), or
+`RunnerCapabilityFeatures.Herdr*`. Names are bound, so comments, strings and a local that only
+shares a guarded name do not count. Exempt files: any file whose name starts with `Herdr`
+(including `HerdrLane.cs`), `IHerdrLane.cs`, everything under `server/Composition/`, and the runner
+wire boundary: `ISessionRunnerClient.cs`, `Dtos/AgentLaunchSpec.cs` (it carries the launch options
+to the runner), and under `server/Infrastructure/Agents/SessionRunner/` the
+`SessionRunnerHttpClient`, `RunnerScopedSessionRunnerClient`, `RoutingSessionRunnerClient`,
+`PhoneHome*RunnerClient` and `RunnerContractMapper` files. Slice 5 moved the attach-inspect and
+delivery-ceilings groups behind the lane. Since slice 6 `HerdrLane` itself is a guarded name, and
+the allow list holds one group, `lane-fallback`: the eight services that take `IHerdrLane?` and
+fall back to `HerdrLane.Create`, `HerdrLane.ForContext` or `HerdrLane.PolicyOnly` when built
+without DI (`AgentControlService`, `AgentService`, `AgentSessionRuntime`, `AgentSessionService`,
+`AgentSupervisorService`, `AttentionService`, `ChatChannelService`, `SessionMessageQueueService`).
+Removing them would mean registering the lane in every hand-built harness (`AttentionService`
+alone has 54), so they stay listed and the list only shrinks. Any other new reference fails: move
+it behind `IHerdrLane` rather than adding a row. An analyzer sees only the files its project
+compiles, so `RepositoryAnalyzerTableGuardTests` checks that every file the tables name exists.
 
 ### The Antiphon.Server.Herdr project (slice 6)
 
@@ -144,10 +145,10 @@ the label follow service with `IHerdrLabelFollowStore` and `IUnitOfWork`. The Pe
 implementation and the manual edit path share `HerdrPlacementLock` in
 `server/Infrastructure/Data/`.
 
-In the layer map (`tests/Antiphon.Tests/Layering/layers.txt`, `C1729LayeringGuardTests`) these files
+In the layer map (`tests/Antiphon.Tests/Layering/layers.txt`, which `LayeringAnalyzer` checks) these files
 are the `Herdr` layer: `Herdr -> Core, Persistence`, `Host -> ..., Herdr`, and
 `Application -> Core, Persistence, Herdr` because the server assembly references the project; which
-Application files may name a Herdr type is this guard's finer rule (the fallbacks above).
+Application files may name a Herdr type is `HerdrBoundaryAnalyzer`'s finer rule (the fallbacks above).
 
 Stay in the server, and why:
 

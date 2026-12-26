@@ -40,4 +40,8 @@
     <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
     <ProjectReference Include="..\Antiphon.PtyHost.Protocol\Antiphon.PtyHost.Protocol.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks (src/Antiphon.Analyzers), such as the hosted pump cancellation rule. -->
+    <ProjectReference Include="../Antiphon.Analyzers/Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

@@ -63,4 +63,8 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/LandingEvidence.cs" Link="TestHelpers/LandingEvidence.cs" />
     <Compile Include="../Antiphon.Tests/ApiKeys/ApiKeyStoreTests.FakeApiKeyProtector.cs" Link="ApiKeys/FakeApiKeyProtector.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks in every test project (src/Antiphon.Analyzers): Git fixture cleanup, the build-slot clock and, in the lane projects, one lane per test class. -->
+    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

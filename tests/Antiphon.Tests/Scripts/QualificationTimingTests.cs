@@ -593,14 +593,14 @@ public sealed partial class QualificationTimingTests
 
     // ---- helpers ---------------------------------------------------------------------------------------------
 
-    private static string NewRoot()
+    internal static string NewRoot()
     {
         var path = Path.Combine(Path.GetTempPath(), "qtiming-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
     }
 
-    private static void Cleanup(string root)
+    internal static void Cleanup(string root)
     {
         QualificationTiming.Reset();
         try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }

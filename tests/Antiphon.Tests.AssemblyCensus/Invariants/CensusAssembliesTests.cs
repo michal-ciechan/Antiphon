@@ -17,7 +17,9 @@ public sealed class CensusAssembliesTests
     {
         var project = XDocument.Load(Path.Combine(DockerStackDocuments.RepoRoot, "tests", CensusAssemblies.Self, CensusAssemblies.Self + ".csproj"));
         project.Descendants("ProjectReference")
-            .Where(reference => (string?)reference.Attribute("ReferenceOutputAssembly") == "false")
+            // The repository analyzers are a build-order reference every test project has, not a censused assembly.
+            .Where(reference => (string?)reference.Attribute("ReferenceOutputAssembly") == "false"
+                && (string?)reference.Attribute("OutputItemType") != "Analyzer")
             .Select(reference => Path.GetFileNameWithoutExtension(((string)reference.Attribute("Include")!).Replace('\\', '/')))
             .ShouldBe(CensusAssemblies.Projects, ignoreOrder: true);
         foreach (var listed in CensusAssemblies.Projects)

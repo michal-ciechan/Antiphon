@@ -46,4 +46,8 @@
     <!-- CodexSubscriptionUsageProbe resolves a home with InProcessGitReads.GitRealPath, as it did in the runner. -->
     <ProjectReference Include="..\Antiphon.GitInProcess\Antiphon.GitInProcess.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks (src/Antiphon.Analyzers), such as the hosted pump cancellation rule. -->
+    <ProjectReference Include="../Antiphon.Analyzers/Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

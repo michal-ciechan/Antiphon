@@ -1,12 +1,14 @@
 # CARD-1729: first matching rule assigns the future project; namespaces stay unchanged.
+# Embedded in src/Antiphon.Analyzers: LayeringAnalyzer checks every server compilation against it (ANT1012-ANT1015), and
+# RcBoundary (scripts/lib/Antiphon.Nightly) reads it for the rc chunk map.
 [edges]
 Host -> Core, Persistence, Git, Runners, Integrations, Herdr, Codex, Review, Application
 # Antiphon.Server references Antiphon.Server.Herdr. Which Application files may name a Herdr type
-# (only the HerdrLane constructor fallbacks) is HerdrBoundaryGuardTests' finer rule.
+# (only the HerdrLane constructor fallbacks) is HerdrBoundaryAnalyzer's finer rule (ANT1007).
 Application -> Core, Persistence, Herdr, Review
 Herdr -> Core, Persistence
 # Antiphon.Server.Codex (slice 13): only Host (composition) names its types; which files may name a Codex
-# type at all is CodexBoundaryGuardTests' finer rule.
+# type at all is CodexBoundaryAnalyzer's finer rule (ANT1009).
 Codex -> Core, Runners
 # Antiphon.Server.Review (smaller builds step 3): the review engine, Application/Review and Infrastructure/Review.
 Review -> Core, Persistence

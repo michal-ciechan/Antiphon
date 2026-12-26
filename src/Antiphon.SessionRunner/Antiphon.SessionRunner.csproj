@@ -63,4 +63,8 @@
   <ItemGroup>
     <Compile Include="..\Antiphon.Hosting\PwshPrivateCache.cs" Link="PwshPrivateCache.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks (src/Antiphon.Analyzers), such as the hosted pump cancellation rule. -->
+    <ProjectReference Include="../Antiphon.Analyzers/Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

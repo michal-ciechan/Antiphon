@@ -136,7 +136,9 @@ public sealed class DaemonBuildCheckTests
         while (pending.TryDequeue(out var project))
         {
             if (!found.Add(project)) continue;
-            foreach (var reference in XDocument.Load(project).Descendants("ProjectReference"))
+            // An analyzer reference (the repository rules) checks the build; it is not in the running daemon.
+            foreach (var reference in XDocument.Load(project).Descendants("ProjectReference")
+                .Where(reference => (string?)reference.Attribute("OutputItemType") != "Analyzer"))
             {
                 var include = reference.Attribute("Include")?.Value;
                 if (!string.IsNullOrWhiteSpace(include))

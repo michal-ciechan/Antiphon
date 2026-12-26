@@ -6,22 +6,8 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>Memoizes Git's explicit absence verdict for read-only discovery.</summary>
 internal sealed class GitRepositoryProbeCache(TimeProvider time)
 {
-    // Production files allowed to reference the cache and the entry points that use it.
-    internal static IReadOnlyList<string> DiscoverySources { get; } =
-    [
-        "Application/Interfaces/IGitWorkspace.cs",
-        "Application/Interfaces/IWorktreeManager.cs",
-        "Application/Services/AgentFilesService.cs",
-        "Application/Services/DelegateCheckProbe.cs",
-        "Application/Services/GitRepositoryProbeCache.cs",
-        "Application/Services/GitWorkspaceService.Discovery.cs",
-        "Application/Services/ProjectSetupService.cs",
-        "Application/Services/WorkspaceInfoService.cs",
-        "Application/Services/WorktreeHealthService.cs",
-        "Infrastructure/ExternalChanges/ChangeDetectionService.cs",
-        "Infrastructure/Git/OrchestratorWorkspaceFactGatherer.cs",
-        "Infrastructure/Git/WorktreeManager.Discovery.cs",
-    ];
+    // The files and methods allowed to name the cache and the entry points that use it are
+    // src/Antiphon.Analyzers/GitProbeBoundaryAnalyzer.cs DiscoverySites; the build reports any other (ANT1001).
     internal const int MaxEntries = 1024;
     internal static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(5);
     internal const string AbsentMessage = "fatal: not a git repository (or any of the parent directories): .git";
