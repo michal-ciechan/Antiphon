@@ -9725,7 +9725,6 @@ public sealed partial class AgentTaskDispatcher
             ownerSessions[sid] = (sessionStatus[sid], sessionStartedAt[sid]);
         var terminalOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(
             _store.Tasks.FailedOwnership, ownerSessions, includeCanceled: true, ct);
-        var heldSessionIds = terminalOwners.Keys.ToHashSet();
 
         // Protect in both the TTL and cap arms. Query the whole warm set so a protected cap
         // member is replaced by the next oldest idle member, never another worker.
@@ -9741,12 +9740,12 @@ public sealed partial class AgentTaskDispatcher
         var protectedAgents = parsed.Where(p => p.SessionId is Guid sid
                 && ((liveSessionIds.Contains(sid) && workingSessions.GetValueOrDefault(sid))
                     || uncertainSessionIds.Contains(sid)
-                    || heldSessionIds.Contains(sid)
+                    || terminalOwners.ContainsKey(sid)
                     || missingTurnBoundary.Contains(sid)))
             .Select(p => p.Agent).ToHashSet();
         var acted = 0;
         // Before the protected loop stamps PoolIdleSince to now. Completion and fresh session
-        // activity bound the idle clock. Scan Failed owners, not the TTL retire set (production TTL is
+        // activity bound the idle clock. Scan terminal owners outside the TTL retire set (production TTL is
         // 60 minutes). AutomaticEnabled off does not own these seats; OwnsAutomaticPath does.
         acted += await ReleaseTerminalPoolSeatsAsync(
             parsed, terminalOwners, sessionStatus, sessionRunnerIds, sessionStartedAt, uncertainSessionIds,
@@ -9804,8 +9803,11 @@ public sealed partial class AgentTaskDispatcher
             stale.Add(row.Agent);
         }
 
+        // Only Failed has a separate FailedTaskSessionHeld attention item.
+        var failedLiveSessionIds = terminalOwners.Where(pair => pair.Value.Status == AgentTaskStatus.Failed)
+            .Select(pair => pair.Key).ToHashSet();
         acted += await RecordPooledWorkingPastTtlAsync(
-            pool, sessionStartedAt, liveSessionIds, workingSessions, busyAgentIds, heldSessionIds,
+            pool, sessionStartedAt, liveSessionIds, workingSessions, busyAgentIds, failedLiveSessionIds,
             lastTranscript, now, ct);
 
         var incidentAgentIds = (await _store.ListIncidentAgentIdsAsync(agentIds, ct)).ToHashSet();
