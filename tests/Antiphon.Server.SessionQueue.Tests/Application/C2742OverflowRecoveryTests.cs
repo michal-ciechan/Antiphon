@@ -77,6 +77,19 @@ public class C2742OverflowRecoveryTests
             .ToListAsync();
     }
 
+    private static void AssertFreshHold(BridgeQueueHarness h, SessionQueuedMessage message)
+    {
+        h.Adapter.Inputs.ShouldBeEmpty();
+        h.Adapter.ComposerText.ShouldBe(Body);
+        message.Status.ShouldBe(QueuedMessageStatus.Pending);
+        message.DeliveryAttempts.ShouldBe(0);
+        message.LastDeliveryStartedAt.ShouldBeNull();
+        message.LastDeliveryBaselineSequence.ShouldBeNull();
+        message.WithholdCount.ShouldBe(1);
+        message.FirstWithheldAt.ShouldNotBeNull();
+        message.LastWithholdReason.ShouldBe("Claude dialog screen unknown");
+    }
+
     [Test]
     public async Task C2742_Never_typed_row_cannot_append_to_an_overflowed_draft()
     {
@@ -84,15 +97,36 @@ public class C2742OverflowRecoveryTests
         var id = await h.SeedPendingMessageAsync("new message");
         h.Adapter.PrimeComposer(Body);
         h.Adapter.RenderedScreenOverride = FinalFrame;
+        var writes = 0;
+        h.Adapter.BeforeConditionalInput = () => writes++;
 
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+        var first = await MessageAsync(id);
+        AssertFreshHold(h, first);
 
-        h.Adapter.Inputs.ShouldBeEmpty();
-        h.Adapter.ComposerText.ShouldBe(Body);
-        var message = await MessageAsync(id);
-        message.Status.ShouldBe(QueuedMessageStatus.Pending);
-        message.DeliveryAttempts.ShouldBe(0);
-        message.LastDeliveryStartedAt.ShouldBeNull();
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+        var held = await MessageAsync(id);
+        AssertFreshHold(h, held);
+        held.LastWithheldAt.ShouldBe(first.FirstWithheldAt);
+        writes.ShouldBe(0, "neither pass should attempt a conditional write");
+    }
+
+    [Test]
+    public async Task C2742_Send_now_reports_an_overflowed_draft_as_screen_unknown()
+    {
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ClockSpeed = 5 });
+        var id = await h.SeedPendingMessageAsync("new message");
+        h.Adapter.PrimeComposer(Body);
+        h.Adapter.RenderedScreenOverride = FinalFrame;
+        var writes = 0;
+        h.Adapter.BeforeConditionalInput = () => writes++;
+
+        var queue = await h.Queue.SendNowAsync(h.SessionId, id, CancellationToken.None);
+
+        queue.ModalBlocked.ShouldBeTrue();
+        queue.ModalBlockedReason.ShouldBe("Claude dialog screen unknown");
+        AssertFreshHold(h, await MessageAsync(id));
+        writes.ShouldBe(0, "send-now should withhold before conditional input");
     }
 
     // V-18, new server and new runner. Red before S1: Inputs empty, the withhold held the row.
