@@ -105,7 +105,7 @@ public sealed class QualificationJobTests
         (record["supervisorJob"]?.GetValue<string>()).ShouldBe(job);
         var output = launch.World.Out;
         output.ShouldContain("Invoke-CimMethod -ClassName Win32_Process -MethodName Create");
-        output.ShouldContain(@"""C:\it''s here\scripts.exe"" qualification-start-supervisor");
+        output.ShouldContain("\"C:\\it''s here\\scripts.exe\" qualification-start-supervisor");
         output.ShouldContain("--task-root <fresh-task-dir>");
         output.ShouldContain("--run-id <fresh-run-id>");
         output.ShouldContain(@"--launch-record <fresh-task-dir>\launch-record.json");
@@ -201,7 +201,7 @@ public sealed class QualificationJobTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public void Windows_refuses_inside_a_kill_on_close_job()
     {
-        WindowsUnitSkipRoster.SkipOnLinux(nameof(QualificationJobTests), nameof(Windows_refuses_inside_a_kill_on_close_job));
+        if (!OperatingSystem.IsWindows()) Skip.Test("CARD-2743: kill-on-close Job Objects require Windows.");
         using var launch = new Launch();
         using var job = new ScriptHarnessWindowsProcessFixture.OuterJob(suspendSentinel: true);
         using var supervisor = job.StartAssigned(QualificationDetach.CommandLine(launch.SupervisorArguments()));
@@ -232,7 +232,7 @@ public sealed class QualificationJobTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public void Windows_accepts_outside_every_job()
     {
-        WindowsUnitSkipRoster.SkipOnLinux(nameof(QualificationJobTests), nameof(Windows_accepts_outside_every_job));
+        if (!OperatingSystem.IsWindows()) Skip.Test("CARD-2743: the native supervisor outside a Job Object requires Windows.");
         using var launch = new Launch();
         // The Windows test host itself runs in a job. Use the operator's CIM route for this fixture only.
         // Join the supervisor, which waits for its own harmless launch child before exiting.
