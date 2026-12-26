@@ -3181,7 +3181,9 @@ Run rows use Scope `desktop-legacy-release` and Lane
 `report_missing`, `dependent_open`, `release_active_other`, `directory_absent`, `reparse_point`,
 `main_worktree`, `source_dirty`, `status_untrusted` (git status warned, e.g. a directory past MAX_PATH or unreadable), `source_changed`, `unpushed`, `remote_unverified`, `refused_recheck_pending`,
 `retry_exhausted`, `worktree_path_too_long` (CARD-1714: the guarded removal refused before the move-aside because an entry, named as it
-will be once set aside, reaches MAX_PATH, which the no-follow delete cannot open on Windows; nothing moved), plus the
+will be once set aside, reaches MAX_PATH, which the no-follow delete cannot open on Windows; nothing moved),
+`worktree_path_unsupported_name` (the same for a name a plain Win32 path cannot open: a DOS device name such as the
+`nul` Git Bash leaves for `2>nul`, with or without an extension, or a trailing dot or space; the log names the path), plus the
 retirement service's own codes. The guarded removal's own re-check (`LandingGit.InspectAsync`, also every land's
 source inspection) runs the same `-c core.longpaths=true` status and refuses a clean listing that warned on stderr as
 `status_untrusted` (CARD-1714). **Dirty or unpushed trees are never removed**: the
