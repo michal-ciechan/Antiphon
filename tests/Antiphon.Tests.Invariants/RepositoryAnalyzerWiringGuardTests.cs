@@ -48,7 +48,7 @@ public sealed class RepositoryAnalyzerWiringGuardTests
     ];
 
     /// <summary>Where a suppression may be spelled out: the analyzers, their tests, the docs and this guard.</summary>
-    private static readonly string[] IdHomes = ["src/Antiphon.Analyzers/", "tests/Antiphon.Tests/Analyzers/", "docs/"];
+    private static readonly string[] IdHomes = ["src/Antiphon.Analyzers/", "tests/Antiphon.Analyzers.Tests/", "docs/"];
 
     private static readonly Regex Id = new(@"\bANT[0-9]{4}\b", RegexOptions.CultureInvariant);
 

@@ -12,7 +12,7 @@ namespace Antiphon.Tests.Invariants;
 
 /// <summary>
 /// PostgreSQL connections go through PostgresConnection (src/Antiphon.Postgres). The compiler checks the call sites (ANT1020,
-/// PostgresConnectionPolicyAnalyzer, unit-tested in tests/Antiphon.Tests/Analyzers) in every project that references the
+/// PostgresConnectionPolicyAnalyzer, unit-tested in tests/Antiphon.Analyzers.Tests) in every project that references the
 /// analyzers. This guard runs the same analyzer, against this host's assemblies, over the projects outside tests/ that do
 /// not and whose project files reach a PostgreSQL provider package, directly or through a project reference
 /// (<see cref="UnanalyzedProjects"/>); only their sources are read. Antiphon.Nightly is one: it is in the CLI launcher's

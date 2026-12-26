@@ -7,7 +7,7 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-0352 S1: the next specialist cannot be forgotten at one of fifty <c>AgentTaskRole.Check</c>
 /// comparison sites. The compiler keeps Check-specific semantics in their owner files
-/// (SpecialistRoleAnalyzer, ANT1028/ANT1029, unit-tested in tests/Antiphon.Tests/Analyzers);
+/// (SpecialistRoleAnalyzer, ANT1028/ANT1029, unit-tested in tests/Antiphon.Analyzers.Tests);
 /// everything else asks <see cref="AgentTaskRoles"/>, whose specialist set this class pins.
 /// </summary>
 [Category("Unit")]

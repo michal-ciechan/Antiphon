@@ -7,7 +7,7 @@ namespace Antiphon.Tests.Invariants;
 
 /// <summary>
 /// CARD-0244/CARD-0475: hand-built dispatcher and reply harnesses go through DelegationTestServices. The compiler checks the
-/// harnesses (DelegationHarnessAnalyzer, ANT1030, unit-tested in tests/Antiphon.Tests/Analyzers): a dispatcher harness
+/// harnesses (DelegationHarnessAnalyzer, ANT1030, unit-tested in tests/Antiphon.Analyzers.Tests): a dispatcher harness
 /// calls AddDelegationWorktreeGraph or constructs LandingSafetyHarness or LandingProtocolHarness. This class checks that
 /// those two recognized owners still exist and register the graph themselves.
 /// </summary>
