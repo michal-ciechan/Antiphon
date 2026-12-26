@@ -58,8 +58,10 @@ public static class WindowsSuiteFilter
     }
 
     /// <summary>
-    /// One filter. A whole-class row is <c>!(Class)</c>. A method row is <c>Method*</c>, which also
-    /// matches <c>Method(arg)</c>, and it applies to every class. Partial classes stay out of the class list.
+    /// One filter. A whole class is an exact <c>(!Class)</c> term. A method is <c>(!Method*)</c>,
+    /// which also matches <c>Method(arg)</c>, and it applies to every class. Partial classes stay
+    /// out of the class list. Each used segment is <c>(*&amp;...)</c>: TUnit 1.44 treats a segment
+    /// with no <c>*</c> as one literal name and discovers no tests.
     /// </summary>
     public static string TreeNode(string json, string suite, string platform, string profile = "rc")
     {
@@ -81,9 +83,18 @@ public static class WindowsSuiteFilter
         foreach (var name in classes) Token(name);
         foreach (var name in names) Token(name);
 
-        var classSegment = classes.Length == 0 ? "*" : "(!(" + string.Join("|", classes) + "))";
-        var methodSegment = names.Length == 0 ? "*" : "(!(" + string.Join("|", names.Select(name => name + "*")) + "))";
+        var classSegment = classes.Length == 0 ? "*" : Exclude(classes, false);
+        var methodSegment = names.Length == 0 ? "*" : Exclude(names, true);
         return "/*/*/" + classSegment + "/" + methodSegment;
+    }
+
+    /// <summary><c>(*&amp;(!Name))</c>, or <c>(*&amp;(!Name*))</c> for a method. The leading star is the discovery wildcard.</summary>
+    private static string Exclude(string[] names, bool method)
+    {
+        var terms = new string[names.Length];
+        for (var i = 0; i < names.Length; i++)
+            terms[i] = method ? "(!" + names[i] + "*)" : "(!" + names[i] + ")";
+        return "(*&" + string.Join("&", terms) + ")";
     }
 
     private static bool TryProfile(JsonElement profiles, string profile, out JsonElement body)

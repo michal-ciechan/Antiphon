@@ -56,5 +56,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $filter = @($lines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Last 1)
           if ($filter.Count -ne 1) { throw 'windows suite filter was empty' }
-          dotnet run --project tests/Antiphon.SessionRunner.Tests -- --treenode-filter $filter[0].ToString().Trim()
+          $filterText = $filter[0].ToString().Trim()
+          # Standard quoting keeps & ( ) | ! * as one native argument. Windows mode can split on &.
+          $PSNativeCommandArgumentPassing = 'Standard'
+          dotnet run --project tests/Antiphon.SessionRunner.Tests -- --treenode-filter "$filterText"
           exit $LASTEXITCODE
