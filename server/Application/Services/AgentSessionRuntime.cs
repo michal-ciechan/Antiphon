@@ -457,7 +457,7 @@ public sealed partial class AgentSessionRuntime
                     await capacity.ObserveTranscriptAsync(
                         sessionId, kind, row.IsApiError == true, ct, row.Sequence, row.StopReason);
                 break;
-            case 2 when kind == TranscriptKinds.UserPrompt || action.TriggerKind == "catchup":
+            case 2 when kind is TranscriptKinds.UserPrompt or TranscriptKinds.QueuedUserPrompt || action.TriggerKind == "catchup":
                 if (row is not null && kind == TranscriptKinds.UserPrompt)
                     await RearmInterruptedAttemptAsync(services, sessionId, row, ct);
                 if (services.GetService<SessionMessageQueueService>() is { } refinementQueue)
