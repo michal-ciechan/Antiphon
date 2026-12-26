@@ -16,17 +16,79 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using Git = LibGit2Sharp;
 
 namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// CARD-0331 S2: the sweep re-enqueues pending lands this process does not hold.
-/// Isolated schema, fake clock, real queue — no git.
+/// Isolated schema, fake clock, real queue. Only the tree cases run Git.
 /// </summary>
 [Category("Integration")]
-public class AgentTaskLandSweepTests
+[ClassDataSource<AgentTaskLandSweepTests.CarrierHistory>(Shared = SharedType.PerClass)]
+public class AgentTaskLandSweepTests(AgentTaskLandSweepTests.CarrierHistory history)
 {
     private readonly MockEventBus _events = new();
+
+    // One object database, immutable tips. Distinct commit messages make picked copies
+    // differ by SHA even when they share both the original parent and the original tree.
+    public sealed class CarrierHistory : IDisposable
+    {
+        internal readonly string Root = Directory.CreateTempSubdirectory("carrier-").FullName;
+        internal readonly Dictionary<string, (string Reviewed, string Published, string Target)> Tips = new();
+        internal readonly List<string> Missing = [];
+
+        public CarrierHistory()
+        {
+            using var repo = new Git.Repository(Git.Repository.Init(Root));
+            var author = new Git.Signature("fixture", "fixture@example.invalid", DateTimeOffset.UnixEpoch);
+            var objects = repo.ObjectDatabase;
+            var number = 0;
+            Git.Commit Change(Git.Commit? parent, string file, string text)
+            {
+                var tree = parent is null ? new Git.TreeDefinition() : Git.TreeDefinition.From(parent.Tree);
+                using var bytes = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
+                tree.Add(file, objects.CreateBlob(bytes), Git.Mode.NonExecutableFile);
+                return objects.CreateCommit(author, author, $"change {++number}", objects.CreateTree(tree),
+                    parent is null ? [] : [parent], false);
+            }
+
+            // Three identical context lines make both appends have the same patch id.
+            const string before = "x\nx\nx\n", after = before + "x\n";
+            var start = Change(null, "lines", before);
+            var x = Change(start, "lines", after);
+            var picked = Change(start, "lines", after);
+            var revert = Change(picked, "lines", before);
+            var xy = Change(x, "second", "y\n");
+            var onlyY = Change(revert, "second", "y\n");
+            var both = Change(picked, "second", "y\n");
+            Tips["picked-reverted"] = (xy.Sha, onlyY.Sha, Change(onlyY, "lines", after).Sha);
+            Tips["fully-picked"] = (xy.Sha, both.Sha, Change(both, "lines", before).Sha);
+            Tips["same-line-twice"] = (Change(x, "lines", after + "x\n").Sha, picked.Sha, picked.Sha);
+            Tips["x-revert-x"] = (Change(Change(x, "lines", before), "lines", after).Sha, revert.Sha, revert.Sha);
+            var edited = Change(start, "config", "a:\nb: 2\n");
+            Tips["whitespace"] = (Change(start, "config", "a:\n  b: 2\n").Sha, edited.Sha, edited.Sha);
+            var many = start;
+            for (var i = 0; i < 8; i++)
+            {
+                many = Change(many, "number", $"{i}\n");
+                Missing.Add(many.Sha);
+            }
+            Tips["many-missing"] = (many.Sha, picked.Sha, picked.Sha);
+        }
+
+        public void Dispose() => GitFixtureCleanup.Delete(Root);
+    }
+
+    [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
+    [Arguments("picked-reverted")]
+    [Arguments("whitespace")]
+    [Arguments("same-line-twice")]
+    [Arguments("x-revert-x")]
+    [Arguments("fully-picked")]
+    [Arguments("many-missing")]
+    public Task Carrier_tree_at_publication_decides_closure(string scenario) => CheckCarrierAsync(scenario, history);
 
     [Test]
     [Arguments("first-parent")]
@@ -39,6 +101,8 @@ public class AgentTaskLandSweepTests
     [Arguments("bad-cherry")]
     [Arguments("short-cherry")]
     [Arguments("failed-cherry")]
+    [Arguments("failed-tree")]
+    [Arguments("unreadable-tree")]
     [Arguments("new-carrier")]
     [Arguments("different-owner-tip")]
     [Arguments("not-ancestor")]
@@ -50,8 +114,11 @@ public class AgentTaskLandSweepTests
     [Arguments("invalid-receipt")]
     [Arguments("replacement")]
     [Arguments("another-attempt")]
-    public async Task Carrier_publication_closes_only_the_proven_pending_recovery(string scenario)
+    public Task Carrier_publication_closes_only_the_proven_pending_recovery(string scenario) => CheckCarrierAsync(scenario);
+
+    private async Task CheckCarrierAsync(string scenario, CarrierHistory? real = null)
     {
+        var published = real?.Tips[scenario].Published ?? Published;
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         await using var caller = scenario == "all-picked"
@@ -67,7 +134,7 @@ public class AgentTaskLandSweepTests
         {
             Id = Guid.NewGuid(), TaskId = owner.Id, RequestedAt = owner.LandRequestedAt.Value,
             State = LandRequestState.NeedsResolution, Attempt = 1, SchemaVersion = 2, LastProgressAt = now,
-            ExpectedSourceSha = scenario is "first-parent" or "merge" ? Published : Reviewed,
+            ExpectedSourceSha = real?.Tips[scenario].Reviewed ?? (scenario is "first-parent" or "merge" ? Published : Reviewed),
             RecoveryMode = LandRecoveryMode.AdoptReviewedSource,
             RecoveryPatchesContained = scenario switch { "missing-patch" => false, "unknown-patches" => null, _ => true },
             RecoveryUncontainedPatches = scenario == "missing-patch" ? new string('b', 40) : "",
@@ -84,12 +151,12 @@ public class AgentTaskLandSweepTests
         {
             Id = Guid.NewGuid(), TaskId = carrier.Id, RepositoryPath = carrier.RepoPath!,
             CommonDirectory = "common", WorktreePath = carrier.WorktreePath!, GitDirectory = "git",
-            SourceFullRef = "refs/heads/" + carrier.WorktreeBranch, OriginalSourceSha = Published,
+            SourceFullRef = "refs/heads/" + carrier.WorktreeBranch, OriginalSourceSha = published,
             TargetFullRef = scenario == "wrong-target" ? "refs/heads/other" : "refs/heads/master",
-            TargetBeforeSha = new string('b', 40), VerifiedSourceSha = Published,
+            TargetBeforeSha = new string('b', 40), VerifiedSourceSha = published,
             RemoteFingerprint = new string('c', 64), RemoteConfirmedAt = now, VerifiedAt = now,
             SourcePinned = true, TargetPinned = true, VerificationPassed = true,
-            ObservedRemoteTargetSha = Published, ConfirmationMethod = "push-endpoint-read-fetch-ancestry",
+            ObservedRemoteTargetSha = published, ConfirmationMethod = "push-endpoint-read-fetch-ancestry",
             Phase = LandPhase.Complete, Publication = LandPublicationOutcome.Landed,
         };
         op.DestinationFullRef = op.TargetFullRef;
@@ -111,6 +178,7 @@ public class AgentTaskLandSweepTests
         var git = new CarrierGit(scenario, owner.WorktreeBranch!, async () =>
         {
             db.Database.CurrentTransaction.ShouldBeNull();
+            if (scenario == "unreadable") clock.Advance(TimeSpan.FromMinutes(5));
             if (scenario is not ("replacement" or "another-attempt")) return;
             await using var other = CreateContext(schema);
             var previous = await other.AgentTaskLandRequests.SingleAsync();
@@ -132,7 +200,7 @@ public class AgentTaskLandSweepTests
                 Id = replacementId, TaskId = owner.Id, RequestedAt = now, State = LandRequestState.Queued,
             });
             await other.SaveChangesAsync();
-        });
+        }, real);
         var queue = new AgentTaskLandQueue();
         var land = CreateLand(db, queue, clock, git: git);
         var census = new AgentTaskStore(db);
@@ -145,7 +213,7 @@ public class AgentTaskLandSweepTests
             git.Leases.ShouldBe(0);
             git.Calls.ShouldBe(0);
         }
-        if (scenario is "not-ancestor" or "new-carrier")
+        if (scenario is "not-ancestor" or "new-carrier" or "unreadable")
         {
             git.Leases.ShouldBe(1);
             var calls = git.Calls;
@@ -172,7 +240,7 @@ public class AgentTaskLandSweepTests
                 new EfRowLocks(db), clock, Options.Create(new DelegationSettings()), _events).SweepAsync(default);
         }
         var stored = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.Id);
-        if (scenario is "first-parent" or "merge" or "all-picked" or "new-carrier")
+        if (scenario is "first-parent" or "merge" or "all-picked" or "new-carrier" or "fully-picked")
         {
             stored.State.ShouldBe(LandRequestState.Superseded);
             stored.IsPending.ShouldBeFalse();
@@ -188,7 +256,7 @@ public class AgentTaskLandSweepTests
             terminal.IsLandTerminal.ShouldBeTrue();
             terminal.AgentTaskId.ShouldBe(owner.Id);
             terminal.LandRequestId.ShouldBe(request.Id);
-            terminal.Detail.ShouldContain(Published);
+            terminal.Detail.ShouldContain(published);
             terminal.Detail.ShouldContain(carrier.Id.ToString("N"));
             var note = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync();
             note.SourceEventId.ShouldBe(terminal.Id);
@@ -203,6 +271,17 @@ public class AgentTaskLandSweepTests
         {
             stored.State.ShouldBe(LandRequestState.NeedsResolution);
             stored.IsPending.ShouldBeTrue();
+            if (scenario == "many-missing")
+                stored.ReconciliationError.ShouldBe($"Reviewed commits missing from refs/heads/master: {string.Join(",", history.Missing.Take(5))}, ... and 3 more");
+            else if (real is not null)
+            {
+                var reason = stored.ReconciliationError.ShouldNotBeNull();
+                reason.ShouldContain("tree");
+                reason.ShouldContain(published);
+                reason.ShouldNotContain("unreadable");
+            }
+            if (scenario is "unreadable" or "failed-cherry" or "bad-cherry" or "short-cherry" or "failed-tree" or "unreadable-tree")
+                stored.ReconciliationError.ShouldNotBeNull().ShouldContain("unreadable");
             if (scenario == "another-attempt") stored.Attempt.ShouldBe(2);
             if (scenario is "partial-pick" or "edited" or "unrelated-reset" or "reviewed-merge")
             {
@@ -251,8 +330,10 @@ public class AgentTaskLandSweepTests
     private static readonly string Reviewed = new('a', 40);
     private static readonly string Published = new('d', 40);
 
-    private sealed class CarrierGit(string scenario, string branch, Func<Task> duringWalk) : LandingGit, IRepositoryMutationLease
+    private sealed class CarrierGit(string scenario, string branch, Func<Task> duringWalk, CarrierHistory? real)
+        : LandingGit, IRepositoryMutationLease
     {
+        private readonly LandingGitFixture.FixtureGit? _git = real is null ? null : new(real.Root, Guid.NewGuid());
         private readonly string _target = scenario == "unrelated-reset" ? Published : new('e', 40);
         private readonly string _other = new('f', 40);
         public int Calls { get; private set; }
@@ -261,8 +342,21 @@ public class AgentTaskLandSweepTests
         public override async Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> args, CancellationToken ct)
         {
             Calls++;
+            // Stand in for the two remote tips only. Git reads the actual graph, patches and trees.
+            if (real is not null)
+            {
+                var tips = real.Tips[scenario];
+                if (args[0] == "fetch") return new(0, "", "");
+                if (args[0] == "rev-parse" && args[^1].EndsWith("^{commit}", StringComparison.Ordinal))
+                    return new(0, args[^1].Contains(branch, StringComparison.Ordinal) ? tips.Published : tips.Target, "");
+                return await _git!.RunAsync(real.Root, args, ct);
+            }
             switch (args[0])
             {
+                case "merge-tree":
+                    return scenario == "failed-tree" ? new(128, "", "git_exit_128") : new(0, _other, "");
+                case "rev-parse" when args[^1].EndsWith("^{tree}", StringComparison.Ordinal):
+                    return scenario == "unreadable-tree" ? new(128, "", "git_exit_128") : new(0, _other, "");
                 case "fetch":
                     return new(0, "", "");
                 case "rev-parse":
