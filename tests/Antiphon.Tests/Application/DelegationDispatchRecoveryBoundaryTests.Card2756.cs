@@ -234,6 +234,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
     [Test]
     [Arguments("outage")]
+    [Arguments("outage-after-handoff")]
     [Arguments("restart")]
     [Arguments("slow-start")]
     public async Task C2756_Requires_a_completed_handoff_since_contact(string scenario)
@@ -254,8 +255,10 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         }
         var fault = new BriefReadTimeouts(1);
         await using var host = wire.Open(clock, scenario == "slow-start" ? fault : null);
+        if (scenario == "outage-after-handoff")
+            await wire.HandoffAsync(host, seed);
         clock.Advance(TimeSpan.FromMinutes(1));
-        if (scenario == "outage")
+        if (scenario is "outage" or "outage-after-handoff")
         {
             wire.Offline = true;
             await host.NeverStartedAsync();
@@ -345,15 +348,18 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var seed = await SeedCurrentAsync(schema.ConnectionString, "Expose delivery debt.");
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var ready = seed.DispatchedAt;
         if (attempted)
         {
+            ready = seed.DispatchedAt.AddMinutes(3);
+            (await db.AgentSessions.SingleAsync()).InteractiveLaunchCompletedAt = ready;
             var row = HealthyRow(seed, seed.Goal);
             row.Status = QueuedMessageStatus.Sent;
             row.DeliveryAttempts = 1;
             db.SessionQueuedMessages.Add(row);
             await db.SaveChangesAsync();
         }
-        var clock = new FakeTimeProvider(seed.DispatchedAt.AddSeconds(59));
+        var clock = new FakeTimeProvider(ready.AddSeconds(59));
         await using var host = new BriefRunner(schema.ConnectionString).Open(clock);
         async Task<JsonElement> Detail() => JsonSerializer.SerializeToElement(
             (await host.DetailAsync(seed.TaskId)).Session, JsonSerializerOptions.Web);

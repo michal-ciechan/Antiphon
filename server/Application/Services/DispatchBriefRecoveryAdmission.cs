@@ -39,12 +39,13 @@ public sealed class DispatchBriefRecoveryAdmission
                 || entry.TaskId != taskId || entry.DispatchedAt != dispatchedAt)
                 _entries[sessionId] = entry = new Entry(taskId, dispatchedAt);
 
-            if (entry.Outstanding >= UndeliveredHandoffCap)
+            if (entry.Admits >= UndeliveredHandoffCap)
                 return DispatchBriefRecoveryDecision.Capped;
             if (entry.NextRead > utcNow)
                 return DispatchBriefRecoveryDecision.Backoff;
 
-            entry.Outstanding++;
+            entry.Admits++;
+            entry.Tried = false;
             entry.LastAdmit = utcNow;
             entry.NextRead = utcNow + MinimumSpacing;
             _admitCount++;
@@ -52,18 +53,32 @@ public sealed class DispatchBriefRecoveryAdmission
         }
     }
 
-    // Both producers reserve a handoff. Once the worker takes it, even its very first
-    // lookup can time out. Only the queue's durable attempt record can charge input.
-    internal void BeginRead(Guid sessionId)
+    // A failed database lookup is the only refund. An unready attach still costs a handoff.
+    internal void ReadFailed(Guid sessionId, Exception error)
     {
+        if (error is not (System.Data.Common.DbException or TimeoutException)) return;
         lock (_gate)
         {
-            if (!_entries.TryGetValue(sessionId, out var entry) || entry.Outstanding == 0)
+            if (!_entries.TryGetValue(sessionId, out var entry) || entry.Admits == 0)
                 return;
-            entry.Outstanding--;
+            entry.Admits--;
             entry.NextRead = entry.LastAdmit.AddSeconds(entry.DelaySeconds);
             entry.DelaySeconds = Math.Min(120, entry.DelaySeconds * 2);
         }
+    }
+
+    internal void SetTried(Guid sessionId, Guid taskId, DateTime dispatch, bool tried)
+    {
+        lock (_gate)
+            if (_entries.TryGetValue(sessionId, out var entry) && entry.TaskId == taskId && entry.DispatchedAt == dispatch)
+                entry.Tried = tried;
+    }
+
+    internal bool HasTried(Guid sessionId, Guid taskId, DateTime dispatch)
+    {
+        lock (_gate)
+            return _entries.TryGetValue(sessionId, out var entry) && entry.TaskId == taskId
+                && entry.DispatchedAt == dispatch && entry.Tried;
     }
 
     public void RecordDelivered(Guid sessionId, Guid taskId, DateTime dispatchedAt)
@@ -78,7 +93,8 @@ public sealed class DispatchBriefRecoveryAdmission
     {
         public readonly Guid TaskId = taskId;
         public readonly DateTime DispatchedAt = dispatchedAt;
-        public int Outstanding;
+        public int Admits;
+        public bool Tried;
         public int DelaySeconds = 15;
         public DateTime LastAdmit;
         public DateTime NextRead;

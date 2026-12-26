@@ -1,21 +1,20 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
 
 public sealed partial class AgentTaskDispatcher
 {
+    private enum MissingBriefResult { Declined, Unclear, Relaunched, Failed }
+
     // A fresh dispatch writes the same instant to DispatchedAt and StartedAt. Reuse and
     // resume cannot establish that identity. A launch owner still doing readiness wins.
-    private async Task<bool> RecoverMissingBriefAsync(
+    private async Task<MissingBriefResult> RecoverMissingBriefAsync(
         AgentTask task, Agent agent, Guid sessionId, DateTime generation, CancellationToken ct)
     {
-        if (agent.AlwaysOn || agent.Status != AgentStatus.Running
-            || agent.PersistentSessionId != sessionId.ToString("D")
-            || task.RepliedAt is not null || task.ReleasedSeatAnswerId is not null
-            || _runtime is null)
-            return false;
+        if (agent.AlwaysOn || agent.Status != AgentStatus.Running || agent.PersistentSessionId != sessionId.ToString("D")
+            || task.RepliedAt is not null || task.ReleasedSeatAnswerId is not null || _runtime is null)
+            return MissingBriefResult.Declined;
 
         var gate = _queue.GetLock(sessionId);
         await gate.WaitAsync(ct);
@@ -30,43 +29,50 @@ public sealed partial class AgentTaskDispatcher
                 || session.RunnerId is not null && (session.RunnerStoreId is null
                     || _runners?.GetLiveStoreId(session.RunnerId) != session.RunnerStoreId)
                 || await _store.Tasks.SessionHasOtherOpenTaskAsync(sessionId, task.Id, ct))
-                return false;
+                return MissingBriefResult.Declined;
 
             var rows = await _store.Tasks.DispatchMessagesAsync(sessionId, null, ct);
+            if (rows is [var brief] && (brief.Status == QueuedMessageStatus.Sent || brief.DeliveryAttempts >= _maxDeliveryAttempts))
+                return MissingBriefResult.Declined;
             if (rows.Count > 1 || rows.Count == 1 && (!DispatchBriefEvidence.Pristine(rows[0])
                 || rows[0].Origin != QueuedMessageOrigin.Delegation || rows[0].ExecutionTaskId != task.Id
                 || rows[0].CreatedAt < generation || rows[0].RulesCoveredByMessageId is not null))
-                return false;
+                return MissingBriefResult.Unclear;
 
             if (await ReadDispatchRecoveryListingAsync(sessionId, session.RunnerId, generation, null, ct)
                     != DispatchRecoveryListing.Eligible
-                || !await _runtime.TryCatchUpCurrentTranscriptAsync(sessionId, generation, ct)
+                || !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct))
+            {
+                _admission?.SetTried(sessionId, task.Id, generation, false);
+                return MissingBriefResult.Unclear;
+            }
+            if (_admission?.HasTried(sessionId, task.Id, generation) != true
                 || await _store.Tasks.HasDispatchPromptAsync(sessionId, null, ct)
                 || await _store.IsWorkingAsync(sessionId, ct))
-                return false;
+                return MissingBriefResult.Declined;
 
             var current = await _store.ReadAdmissionRevisionAsync(task.Id, task.ConcurrencyToken, AgentTaskStatus.Dispatched, ct);
             if (current is null || current.Attempt != task.Attempt || current.AgentSessionId != sessionId
                 || current.DispatchedAt != generation || current.AgentId != agent.Id
                 || !_launchQueue.TryRegister(sessionId, generation))
-                return false;
+                return MissingBriefResult.Declined;
 
             _bootWedgePending?.Mark(task.Id);
             try
             {
                 if (!await _sessions.KillGenerationAsync(sessionId, generation, SessionTerminationSource.SystemRequest, ct))
-                    return false;
+                    return MissingBriefResult.Unclear;
 
                 _admission?.RecordDelivered(sessionId, task.Id, generation);
                 if (task.BootWedgeRelaunchCount == 0)
                 {
-                    await RelaunchWedgedAsync(task.Id, sessionId, ct);
-                    return false;
+                    await RelaunchWedgedAsync(task.Id, sessionId, ct, "missing brief");
+                    return MissingBriefResult.Relaunched;
                 }
 
                 await FailAndNotifyAsync(task, "Dispatch brief not delivered within five minutes after one relaunch. "
                     + "No input attempt or user prompt was recorded.", "missing dispatch brief", ct);
-                return true;
+                return MissingBriefResult.Failed;
             }
             finally
             {
@@ -74,9 +80,6 @@ public sealed partial class AgentTaskDispatcher
                 _launchQueue.Unregister(sessionId);
             }
         }
-        finally
-        {
-            gate.Release();
-        }
+        finally { gate.Release(); }
     }
 }

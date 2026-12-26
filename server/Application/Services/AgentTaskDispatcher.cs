@@ -2542,18 +2542,17 @@ public sealed partial class AgentTaskDispatcher
             var clock = task.DispatchedAt!.Value;
             if (sessionSnap?.LaunchResumedAt is DateTime resumed && resumed > clock)
                 clock = resumed;
-            // Only a fresh pool dispatch owns the process. The old missing-prompt
-            // failure must not kill it when either source of input evidence is unknown.
-            // Without a runner channel the existing bind-refusal scan owns the outcome.
-            if ((_runnerClient is not null || _runners is not null)
+            // A declined early recovery still owes the ordinary delivery verdict.
+            var recoveryResult = MissingBriefResult.Declined;
+            if (clock <= briefCutoff && (_runnerClient is not null || _runners is not null)
                 && sessionSnap is { Status: SessionStatus.Running, StartedAt: { } generation }
                 && SessionGeneration.Equal(generation, task.DispatchedAt)
                 && task.AgentId is Guid agentId && task.Kind == AgentTaskKind.Worker
                 && await _store.SingleAgentUntrackedAsync(agentId, ct) is { IsPoolDelegate: true } agent)
             {
-                if (clock <= briefCutoff && await RecoverMissingBriefAsync(task, agent, sessionId, generation, ct))
-                    failed++;
-                continue;
+                recoveryResult = await RecoverMissingBriefAsync(task, agent, sessionId, generation, ct);
+                if (recoveryResult == MissingBriefResult.Failed) failed++;
+                if (recoveryResult is MissingBriefResult.Relaunched or MissingBriefResult.Failed) continue;
             }
             if (clock >= cutoff)
                 continue;
@@ -2653,7 +2652,7 @@ public sealed partial class AgentTaskDispatcher
             // recoverable debt is handed to the launch owner or held; anything unproven falls
             // through to today's failure. The stopper gate below is separate. A received brief
             // (CARD-2582 D-4) is not dispatch debt: recovery would retype a delivered brief.
-            if (!briefReceived && await TryDeferRecoverableDispatchDebtAsync(
+            if (recoveryResult != MissingBriefResult.Unclear && !briefReceived && await TryDeferRecoverableDispatchDebtAsync(
                     task,
                     sessionSnap?.Status,
                     sessionSnap?.FailureReason,
@@ -2702,6 +2701,12 @@ public sealed partial class AgentTaskDispatcher
                             + "to read (CARD-0064); the session was NOT killed — read it before re-running.";
                         withholdKill = true;
                     }
+                }
+
+                if (!withholdKill && recoveryResult == MissingBriefResult.Unclear)
+                {
+                    await HoldDispatchBriefRecoveryAsync(task, sessionId, task.DispatchedAt.Value, ct);
+                    continue;
                 }
 
                 if (!withholdKill
@@ -4147,7 +4152,7 @@ public sealed partial class AgentTaskDispatcher
         var confirmedCeilingPull = false;
         if (suspected.Kind == TaskDeadlinePolicy.DeadlineKind.Ceiling
             && evaluatedGeneration is { } accepted && CatchUpOverride is null)
-            confirmedCeilingPull = _runtime is not null && await _runtime.TryCatchUpCurrentTranscriptAsync(sessionId, accepted, ct);
+            confirmedCeilingPull = _runtime is not null && await _runtime.CatchUpForCeilingAsync(sessionId, accepted, ct);
         else
         {
             var suppliedObservation = CatchUpOverride is not null;
@@ -6874,7 +6879,7 @@ public sealed partial class AgentTaskDispatcher
     /// DispatchedAt so the 10-minute watchdog measures the relaunch. Does not Fail the task
     /// and does not delete the pool agent.
     /// </summary>
-    internal async Task RelaunchWedgedAsync(Guid taskId, Guid oldSessionId, CancellationToken ct)
+    internal async Task RelaunchWedgedAsync(Guid taskId, Guid oldSessionId, CancellationToken ct, string cause = "boot-wedge")
     {
         var task = await _store.Tasks.FindTaskTrackedAsync(taskId, ct);
         if (task is null)
@@ -6978,7 +6983,7 @@ public sealed partial class AgentTaskDispatcher
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
             Type = AgentTaskEventType.Warning,
-            Detail = $"boot-wedge relaunch {task.BootWedgeRelaunchCount}/{limit}",
+            Detail = $"{cause} relaunch {task.BootWedgeRelaunchCount}/{limit}",
             At = now,
         });
 
@@ -7020,7 +7025,7 @@ public sealed partial class AgentTaskDispatcher
                         Id = Guid.NewGuid(),
                         AgentTaskId = task.Id,
                         Type = AgentTaskEventType.Warning,
-                        Detail = $"boot-wedge relaunch refused: {ex.Message}",
+                        Detail = $"{cause} relaunch refused: {ex.Message}",
                         At = now,
                     });
                     await _store.SaveAsync(ct);
@@ -7039,7 +7044,7 @@ public sealed partial class AgentTaskDispatcher
                 var attachedBundleKeys = await AgentBundleAttachments.LoadAsync(_store.Bundles, agent.Id, _logger, ct);
                 var spec = await FinishDispatchedLaunchSpecAsync(
                     task, agent, session, resolved, attachedBundleKeys, verificationBinding, session.RunnerCwd,
-                    $"task {DelegationReportFormatter.Short(task.Id)} boot-wedge relaunch on agent '{agent.Name}'",
+                    $"task {DelegationReportFormatter.Short(task.Id)} {cause} relaunch on agent '{agent.Name}'",
                     ct);
                 deferRulesBrief = spec.GrokRulesPayload is not null;
                 if (_taskLaunchSink is not null)

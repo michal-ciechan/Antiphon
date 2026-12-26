@@ -32,22 +32,14 @@ public sealed partial class SessionMessageQueueService
     {
         var gate = GetLock(request.SessionId);
         await gate.WaitAsync(ct);
-        DispatchBriefEnsureResult result;
-        var flush = FlushResult.Nothing;
         try
         {
-            result = await EnsureDispatchBriefUnderLockAsync(request, ct);
-            if (request.Recovery && result.Kind == DispatchBriefKind.Reuse)
-                flush = await FlushIfIdleLockedAsync(request.SessionId, ct);
+            return await EnsureDispatchBriefUnderLockAsync(request, ct);
         }
         finally
         {
             gate.Release();
         }
-
-        if (flush == FlushResult.Nothing) return result;
-        await PublishQueueChangedAsync(await GetQueueAsync(request.SessionId, ct), ct);
-        return result with { InputDelivered = CompletedInput(flush) };
     }
 
     private static readonly TimeSpan DispatchBriefHandoffDeadline = TimeSpan.FromSeconds(60);
@@ -59,6 +51,7 @@ public sealed partial class SessionMessageQueueService
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         AgentTask? task = null;
         var committed = false;
+        var reading = request.Recovery;
         AgentSession? probe = null;
         RemoteSpillCourier.StagedSpill? staged = null;
         DispatchBriefEnsureResult result;
@@ -95,6 +88,7 @@ public sealed partial class SessionMessageQueueService
             var prompts = (await store.ListBriefPromptsAsync(request.SessionId, marker, ct))
                 .Select(t => new DispatchBriefPromptEvidence(t.AgentSessionId, t.Kind, t.Text, t.Timestamp, t.Sequence))
                 .ToList();
+            reading = false;
 
             var decision = DispatchBriefEvidence.Classify(
                 request,
@@ -131,6 +125,8 @@ public sealed partial class SessionMessageQueueService
             }
             else
             {
+                if (request.Recovery && decision.Kind == DispatchBriefKind.Reuse)
+                    probe = session; // Use the same single post-commit delivery as an insert.
                 if (decision.Hold && task.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
                     StageBriefHold(store, task, decision.Reason ?? DispatchBriefEvidence.EvidenceUncertainReason);
                 if (store.HasChanges)
@@ -145,8 +141,10 @@ public sealed partial class SessionMessageQueueService
             await tx.CommitAsync(ct);
             committed = true;
         }
-        catch
+        catch (Exception ex)
         {
+            if (reading)
+                scope.ServiceProvider.GetService<DispatchBriefRecoveryAdmission>()?.ReadFailed(request.SessionId, ex);
             if (!committed)
             {
                 try
