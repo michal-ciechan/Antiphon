@@ -10,7 +10,8 @@
 //     with most failures; Failed, Error, Timeout and Aborted results, as TrxReport counts them) and the path recorded,
 //     or TRX-PARSE-ERROR for a file that is not a complete TRX yet (no ResultSummary): it stays unrecorded and is retried;
 //   - with --timing-root, the shared ETA and any UNVERIFIED observations, or ETA-ERROR;
-//   - RUN-ENDED when summary.json is in the log directory, which ends the watch;
+//   - bounded REFUSAL lines and any overflow count from summary.json, or one line that later reasons are unknown
+//     when that file cannot be read, then RUN-ENDED, which ends the watch;
 //   - HANG-SUSPECTED and HEARTBEAT-STALE when the heartbeat (utc, else observedAtUtc) turns hung or stale, again after
 //     it recovers; HEARTBEAT-MISSING and HEARTBEAT-ERROR once per change.
 // Then it sleeps (the host's Sleep, clamped to the window) until --max-minutes have passed, or stops after one poll with
@@ -149,8 +150,18 @@ namespace Antiphon.Nightly
                         host.Out.WriteLine("ETA-ERROR " + error);
                 }
                 var summary = files.Path.Combine(options.LogDir, "summary.json");
-                if (files.File.Exists(summary) || files.Directory.Exists(summary))
+                var hasSummary = files.File.Exists(summary);
+                if (hasSummary || files.Directory.Exists(summary))
                 {
+                    if (hasSummary)
+                    {
+                        try { RefusalLines.WriteText(host.Out, files.File.ReadAllText(summary)); }
+                        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                        {
+                            host.Out.WriteLine(RefusalLines.Prefix + RefusalLines.UnknownLater);
+                        }
+                    }
+                    else host.Out.WriteLine(RefusalLines.Prefix + RefusalLines.UnknownLater);
                     host.Out.WriteLine("RUN-ENDED summary.json present in " + options.LogDir);
                     ended = true;
                     break;

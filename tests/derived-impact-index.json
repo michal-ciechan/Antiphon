@@ -26536,9 +26536,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeGit.cs",
-      "classes": 43,
+      "classes": 44,
       "reason": "cap",
-      "owed": 18,
+      "owed": 19,
       "first": [
         "DesktopSlotProvisionTests",
         "KeepSixCommandTests",
@@ -26560,6 +26560,7 @@
         "PtyHostReaperTests",
         "QualificationEtaTests",
         "QualificationInvariantPreflightTests",
+        "QualificationRefusalLinesTests",
         "RcStoppedRunSeedTests",
         "ReleaseStatusTests",
         "RunnerRestartOsTests",
@@ -26572,9 +26573,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeProcessTable.cs",
-      "classes": 44,
+      "classes": 45,
       "reason": "cap",
-      "owed": 19,
+      "owed": 20,
       "first": [
         "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
@@ -26582,8 +26583,8 @@
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
-        "RcRunEvidenceTests",
-        "ReleaseCutTests"
+        "QualificationRefusalLinesTests",
+        "RcRunEvidenceTests"
       ],
       "owedClasses": [
         "NightlyTestsParityTests",
@@ -26593,6 +26594,7 @@
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
+        "QualificationRefusalLinesTests",
         "RcRunEvidenceTests",
         "ReleaseCutTests",
         "ReleaseGatePlatformTests",
@@ -26738,9 +26740,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/RecordingLauncher.cs",
-      "classes": 66,
+      "classes": 67,
       "reason": "cap",
-      "owed": 41,
+      "owed": 42,
       "first": [
         "AutostartInstallTests",
         "BootstrapCheckTests",
@@ -26780,6 +26782,7 @@
         "PtyHostReaperTests",
         "QualificationEtaTests",
         "QualificationInvariantPreflightTests",
+        "QualificationRefusalLinesTests",
         "QualificationSupervisorTests",
         "RcRunEvidenceTests",
         "ReleaseGatePlatformTests",
@@ -69868,7 +69871,8 @@
       "path": "tests/Antiphon.Tests/TestHelpers/ReportTempWorkspace.cs",
       "classes": [
         "AgentReportStoreTests",
-        "OutputDistillationDeliveryTests"
+        "OutputDistillationDeliveryTests",
+        "QualificationRefusalLinesTests"
       ]
     },
     {
