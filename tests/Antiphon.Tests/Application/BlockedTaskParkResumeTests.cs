@@ -504,6 +504,8 @@ public sealed class BlockedTaskParkResumeTests
 
         File.Delete(Path.Combine(f.SourcePath, "dirty.txt"));
         await f.GitAsync(f.SourcePath, "commit", "--allow-empty", "-m", "move the parked tip");
+        // The fixture clock stands still: without this the two warnings can share a time and swap places.
+        f.Clock.Advance(TimeSpan.FromSeconds(1));
         await f.DispatchAsync();
         var reasons = string.Join(",", await ResumeWarningsAsync(f));
         reasons.ShouldBe(dirty + "," + dirty + "," + moved, "G-9");
