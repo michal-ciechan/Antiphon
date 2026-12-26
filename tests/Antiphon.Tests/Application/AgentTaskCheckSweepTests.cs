@@ -348,11 +348,12 @@ public class AgentTaskCheckSweepTests
     [Test]
     public async Task C0682_Check_and_status_name_only_the_oldest_unread_correction()
     {
-        await using var h = await Harness.CreateAsync();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var h = await Harness.CreateAsync(clock: clock);
         var seed = await h.SeedDelegateAsync(nextCheckInMinutes: -1);
         var id = seed.Task.Id;
         await using var db = h.CreateContext();
-        var at = DateTime.UtcNow;
+        var at = clock.GetUtcNow().UtcDateTime;
         foreach (var age in new[] { 24, 17, 4 })
         {
             var input = new AgentTaskEvent
@@ -1064,12 +1065,12 @@ public class AgentTaskCheckSweepTests
         private readonly DelegationSettings _settings;
 
         public static async Task<Harness> CreateAsync(
-            Action<DelegationSettings>? configure = null, IEventBus? eventBus = null)
+            Action<DelegationSettings>? configure = null, IEventBus? eventBus = null, TimeProvider? clock = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             try
             {
-                return new Harness(schema, configure, eventBus);
+                return new Harness(schema, configure, eventBus, clock);
             }
             catch
             {
@@ -1078,7 +1079,7 @@ public class AgentTaskCheckSweepTests
             }
         }
 
-        private Harness(IsolatedTestSchema schema, Action<DelegationSettings>? configure, IEventBus? eventBus)
+        private Harness(IsolatedTestSchema schema, Action<DelegationSettings>? configure, IEventBus? eventBus, TimeProvider? clock)
         {
             _schema = schema;
             _settings = new DelegationSettings { MaxConcurrentTasks = 512 };
@@ -1090,7 +1091,7 @@ public class AgentTaskCheckSweepTests
             services.AddSingleton<Microsoft.Extensions.Logging.ILogger<AgentTaskCheckService>>(CheckLog);
             services.AddDbContext<AppDbContext>(o => o.UseNpgsql(_schema.ConnectionString));
             services.AddSingleton<IEventBus>(eventBus ?? new MockEventBus());
-            services.AddSingleton(TimeProvider.System);
+            services.AddSingleton(clock ?? TimeProvider.System);
             services.AddSingleton(Options.Create(new SupervisionSettings()));
             services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
             services.AddSingleton(Options.Create(settings));
@@ -1323,7 +1324,6 @@ public class AgentTaskCheckSweepTests
                 .ToListAsync();
         }
 
-        /// <summary>Through the REAL queue service — the control for the read-only assertion.</summary>
         public async Task<string> DetailAsync(Guid id)
         {
             using var scope = _provider.CreateScope();
@@ -1331,6 +1331,7 @@ public class AgentTaskCheckSweepTests
             return System.Text.Json.JsonSerializer.Serialize(detail);
         }
 
+        /// <summary>Through the REAL queue service — the control for the read-only assertion.</summary>
         public Task EnqueueToAsync(Guid sessionId, string body) =>
             _provider.GetRequiredService<SessionMessageQueueService>()
                 .EnqueueAsync(sessionId, body, MessageSendMode.WhenIdle, CancellationToken.None);

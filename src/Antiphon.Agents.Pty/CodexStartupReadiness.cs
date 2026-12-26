@@ -115,6 +115,13 @@ public static class CodexStartupScreen
         return CodexStartupObservation.Ready(region, mcpVisible);
     }
 
+    // A working turn can accept a follow-up. Working alone says nothing about the draft.
+    public static bool HasEmptyComposer(string screen) =>
+        Classify(screen).Reason is CodexStartupReason.Working or CodexStartupReason.Ready or CodexStartupReason.Unknown
+        && TryReadBottomComposer(NormalizeLines(screen), out var content, out var footer, out _)
+        && IsIdleComposer(content) && IsModelEffortCwdFooter(footer)
+        && TryReadFooterOnlyModel(footer, out _);
+
     internal static string[] NormalizeLines(string? screen)
     {
         if (string.IsNullOrEmpty(screen))

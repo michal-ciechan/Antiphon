@@ -733,8 +733,10 @@ public sealed partial class AgentTaskReplyService
     public async Task<AgentTaskSummaryDto> RefineAsync(
         Guid taskId, string message, CancellationToken ct,
         bool interruptCurrentTurn = false, Guid? requestId = null,
-        WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
+        WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background, bool sendNow = false)
     {
+        if (sendNow && interruptCurrentTurn)
+            throw new ValidationException("now", "Choose either immediate delivery or interruption.");
         if (string.IsNullOrWhiteSpace(message))
             throw new ValidationException(nameof(message), "A refinement message is required.");
 
@@ -766,6 +768,7 @@ public sealed partial class AgentTaskReplyService
             switch (task.Status)
             {
                 case AgentTaskStatus.Queued:
+                    if (sendNow) throw new ConflictException("The delegate is not running yet. Use refine without --now to update its brief.");
                     // Nothing is running yet, so there is nobody to message — fold the refinement into
                     // the goal, which is what BuildBrief types verbatim at dispatch.
                     task.Goal = $"{task.Goal.TrimEnd()}\n\nREFINEMENT (added by the caller before dispatch):\n{trimmed}";
@@ -817,9 +820,16 @@ public sealed partial class AgentTaskReplyService
                     var conversationKey = interruptRequestId is Guid keyedId
                         ? MidTurnInterruptPolicy.ConversationKey(taskId, keyedId)
                         : AgentTaskInputService.ConversationKey(taskId, inputEvent.Id);
+                    // Keep the event, spill and both markers on one durable row. Mode.Now has no row.
+                    Guid rowId = default;
                     await queue.EnqueueAsync(sessionId, body, MessageSendMode.WhenIdle, ct,
-                        QueuedMessageOrigin.Delegation,
-                        conversationKey: conversationKey);
+                        QueuedMessageOrigin.Delegation, conversationKey: conversationKey,
+                        onCreated: id => rowId = id, deliverIfIdle: !sendNow);
+                    if (sendNow)
+                    {
+                        await queue.RequireSendNowAsync(sessionId, rowId, ct);
+                        refinementDelivered = "delivered";
+                    }
 
                     if (interruptRequestId is Guid activeId)
                     {
@@ -851,7 +861,7 @@ public sealed partial class AgentTaskReplyService
         await PublishAsync(task, ct);
         var family = await db.ListFamilyUntrackedAsync(task.RootTaskId, ct);
         var summary = await scope.ServiceProvider.GetRequiredService<AgentTaskService>().GetSummaryAsync(task, family);
-        if (!interruptCurrentTurn)
+        if (!interruptCurrentTurn && !sendNow)
             return summary;
         return summary with
         {
@@ -3166,6 +3176,18 @@ public sealed partial class AgentTaskReplyService
             await LandCompletionFacts.LoadAsync(factsDb.LandCompletion, task, ct),
             review, sessionLiveness,
             TaskCompletionNotification.HeaderBit(task, scopeOutcome?.OrdinaryScopeCompleted));
+    }
+
+    internal static async Task<string?> CorrectionWaitingAsync(
+        IAgentTaskReplyStore? db, AgentTask task, DateTime now, CancellationToken ct)
+    {
+        if (db is null || task.AgentSessionId is not Guid sessionId
+            || task.Status is not (AgentTaskStatus.Working or AgentTaskStatus.Dispatched))
+            return null;
+        var times = await UnreadRefinementTimesAsync(db, task.Id, sessionId, ct);
+        if (times.Count == 0) return null;
+        var minutes = Math.Max(0, (int)(now - times[0]).TotalMinutes);
+        return $"correction waiting for {minutes} minutes" + (minutes >= 5 ? " (overdue)" : "");
     }
 
     /// <summary>

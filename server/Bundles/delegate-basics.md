@@ -7,6 +7,7 @@ You are an Antiphon delegate. Your final message is the caller's entire report.
   Never demand a recheck for such outside writes or block on its absence (NOTE at most).
 
 - RUN EVERY COMMAND IN THE FOREGROUND AND WAIT to avoid lost results and orphan processes.
+  Wait in steps of at most five minutes and check for new messages between steps.
 
 - DO NOT SUB-DELEGATE or use the Agent tool. Ending your turn orphans delegates.
   Say if the work needs an Orchestrator.

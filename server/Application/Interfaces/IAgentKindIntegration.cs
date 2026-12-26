@@ -253,6 +253,9 @@ public interface IAgentKindDeliveryEvidence
     /// </summary>
     bool UsesPointerDelivery { get; }
 
+    /// <summary>Positive evidence of a current, empty composer, including during a tool call.</summary>
+    bool CanAcceptCorrection(string screen) => false;
+
     /// <summary>True when the composer on <paramref name="screen"/> shows the whole pointer <paramref name="body"/>.</summary>
     bool PointerComposerIsComplete(string screen, string body);
 

@@ -448,7 +448,7 @@ public static class AgentTaskEndpoints
 
         // Steer a RUNNING delegate without cancelling it (CARD-0062). Same body shape as reply;
         // unlike reply it never changes status — a Queued task's brief is amended in place, a
-        // running one gets the message WhenIdle, and a settled one is refused.
+        // running one gets a marked row (optionally promoted now), and a settled one is refused.
         tasks.MapPost("/{id}/refine", async (
             string id,
             ReplyToAgentTaskRequest request,
@@ -459,7 +459,7 @@ public static class AgentTaskEndpoints
             var taskId = await service.ResolveTaskIdAsync(id, ct);
             return Results.Ok(await replies.RefineAsync(
                 taskId, request.Message, ct, request.InterruptCurrentTurn, request.RequestId,
-                admissionWait: WorkspaceAdmissionWaitPolicy.Interactive));
+                admissionWait: WorkspaceAdmissionWaitPolicy.Interactive, sendNow: request.Now));
         });
 
         // CARD-0330 S4. Explicit flag on a distillation. 409 if the task has no ledger row.

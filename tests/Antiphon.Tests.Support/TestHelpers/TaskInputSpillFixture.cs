@@ -188,6 +188,7 @@ internal sealed class TaskInputDeliveryFixture : IAsyncDisposable
         {
             var session = await db.AgentSessions.SingleAsync(s => s.Id == bridge.SessionId);
             session.AgentKind = AgentKind.Codex;
+            bridge.Adapter.CodexComposerChrome = true;
             session.RunnerId = "server2";
             session.RunnerStoreId = Guid.NewGuid();
             session.RunnerCwd = cwd;

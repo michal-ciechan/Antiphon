@@ -529,6 +529,9 @@ public sealed partial record AgentTaskDetailDto(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TaskWorkspaceSlotDto? WorkspaceSlot { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CorrectionWaiting { get; init; }
 }
 
 public sealed record TaskWorkspaceSlotDto(string SlotId, int? Generation, DateTime? ReleasedAt, Guid Revision);
@@ -731,7 +734,8 @@ public sealed record ReplyToAgentTaskRequest(
     Guid? EpisodeId = null,
     int? ExtendMinutes = null,
     bool OperatorExtend = false,
-    string? CeilingReason = null);
+    string? CeilingReason = null,
+    bool Now = false);
 
 /// <summary>Optional narrow test filter for an explicit <c>POST /land</c> verification.</summary>
 public sealed record CommitAgentTaskRequest(IReadOnlyList<string>? Paths, string Message);
