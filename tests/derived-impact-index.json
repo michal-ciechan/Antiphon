@@ -28236,9 +28236,9 @@
     },
     {
       "path": "tests/Shared/TestHelperOutput.cs",
-      "classes": 59,
+      "classes": 60,
       "reason": "cap",
-      "owed": 34,
+      "owed": 35,
       "first": [
         "DerivedImpactIndexTests",
         "DesktopSlotProvisionTests",
@@ -28256,6 +28256,7 @@
         "CheckpointTerminalReceiptTests",
         "DerivedImpactIndexTests",
         "DesktopSlotProvisionTests",
+        "DetachedLauncherTests",
         "FakeGrokContractTests",
         "FakeVsRealClipParityTests",
         "FileUseCaptureTests",
@@ -69228,6 +69229,7 @@
         "SessionRunnerRuntimeTests",
         "TestSelectionExecutionTests",
         "VolumeRetirementContentTests",
+        "VolumeRetirementWrapperTests",
         "WindowsUnitPlatformAdmissionInvariantTests",
         "WindowsUnitPlatformAdmissionTests",
         "ZombieCensusPlatformTests"
@@ -69852,6 +69854,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FixtureExecutable.cs",
       "classes": [
+        "DetachedLauncherTests",
         "HostJqPrerequisiteScriptTests",
         "JqRunnerImageContractTests",
         "RollingVolumeRecycleCensusChurnTests",
