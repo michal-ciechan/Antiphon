@@ -1660,12 +1660,17 @@ pass through untouched. Exit 9 with one stderr line (`antiphon-cli: ...`) means 
   Off Windows each build, the first run's launcher build included, has its own `TMPDIR` inside the cache (`tmp-<guid>/`,
   `boot-<n>/tmp/`): SDK 10 leaves an empty six-character folder there on every build, which had filled server2's `/tmp`.
 - **Kept between tasks**: on Linux a workspace slot's warm reset keeps `bin-launcher/` (`WorkspaceSlotResetPolicy`), so a
-  task in a used slot starts with the last published CLI and an incremental `build/`. A cold reset removes both. A kept
-  build runs only with the content it was published with:
-  - Before the first run after a reset, `scripts/antiphon` and `antiphon-cli.ps1` compare every file of the published folder
-    with `cli-content`, before any code in it runs. A changed, missing, added or half-written file gives one stderr line and
-    a new build. `.antiphon/launcher/<cache>` records the check. Every reset removes `.antiphon/`, so each task checks once.
-  - The publisher and the `checkpoints` command make the same check, and `build/` is built on only when it matches
+  task in a used slot starts with the last published CLI and an incremental `build/`. A cold reset removes both. The kept
+  build may come from a branch whose own input check is broken, so `scripts/antiphon` checks it before any code in it runs:
+  - It hashes the CLI's inputs itself (its `inputs` list; a test compares that with `CliInputs`) and compares the digest and
+    build name with `sources`, which it wrote after its last bootstrap. A changed, added or deleted input, or a build that
+    another CLI published, bootstraps as in the first run. That also covers a build whose .NET runtime left with an image change:
+    a new target framework is a changed input.
+  - It compares every file of the published folder with `cli-content`. A changed, missing, added or half-written file gives
+    one stderr line and a new build.
+  - `.antiphon/launcher/<cache>` records the check. Every reset removes `.antiphon/`, so each task checks once.
+    `antiphon-cli.ps1` off Windows asks `scripts/antiphon` for the CLI (`ANTIPHON_CLI_RESOLVE`).
+  - The publisher and the `checkpoints` command make the same content check, and `build/` is built on only when it matches
     `build.content` (`CliContent`).
   - This finds damage and stray edits. It does not stop a task that rewrites the list too: all tasks of a runner have one
     user, which can also write the kept `bin/` and `obj/` and the shared clone's Git hooks. That is also why there is no

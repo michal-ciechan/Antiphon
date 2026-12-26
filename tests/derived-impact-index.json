@@ -1067,7 +1067,7 @@
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 21,
+      "classes": 22,
       "reason": "allowlist"
     },
     {
