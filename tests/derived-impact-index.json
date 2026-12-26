@@ -22557,14 +22557,14 @@
       "reason": "cap",
       "owed": 97,
       "first": [
+        "RemoteControlConditionalInputTests",
         "CodexStartupDeliveryTests",
         "DataRetentionServiceTests",
         "CheckNoteDeliveryHandoffTests",
         "CompactionContinuationWireTests",
         "SessionGenerationExitTests",
         "CodexCliObservationGapTests",
-        "AgentControlServiceIntegrationTests",
-        "CheckCompactionReceiptTests"
+        "AgentControlServiceIntegrationTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -22610,7 +22610,6 @@
         "CompactionContinuationWireTests",
         "DataRetentionServiceTests",
         "DelegateBranchDeliveryTests",
-        "DelegationDispatchRecoveryBoundaryTests",
         "DialogDeliveryAdmissionTests",
         "ExitedTranscriptReleaseTests",
         "ExpectationEscalationTests",
@@ -22631,6 +22630,7 @@
         "PtyHostAdoptionTests",
         "RefocusBriefIdentityTests",
         "RemoteCompletionSpillTests",
+        "RemoteControlConditionalInputTests",
         "RemoteControlMaintenanceQueueTests",
         "RemoteControlRecoveryServiceUnitTests",
         "RemoteControlRecoveryTests",
@@ -43133,6 +43133,7 @@
     {
       "path": "server/Application/Services/PoolDelegateRelease.cs",
       "classes": [
+        "DelegationDispatchRecoveryBoundaryTests",
         "PoolDelegateReleaseUnitTests"
       ]
     },
@@ -43689,6 +43690,7 @@
         "AttentionServiceTests",
         "BlockedTaskParkReclaimTests",
         "C2074IncidentCapIntentTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "ExpectationWatchdogJobTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomeLaunchTransportTests",
@@ -43706,6 +43708,7 @@
         "BlockedTaskParkProjectionTests",
         "BlockedTaskParkReclaimTests",
         "C2074IncidentCapIntentTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "ExpectationWatchdogJobTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomeLaunchTransportTests",
@@ -52720,6 +52723,7 @@
         "AttentionServiceTests",
         "BlockedTaskParkReclaimTests",
         "C2074IncidentCapIntentTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "ExpectationWatchdogJobTests",
         "Phase9RunnerSlotStoreTests",
         "PhoneHomeDeferredKillTests",
@@ -58278,6 +58282,7 @@
         "C1677RetentionDispatchTests",
         "C1677TempSweepDispatchTests",
         "CodexProviderAuthRoutingTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "GrokStartupReadyOrderingTests",
         "PhoneHomeCommandDispatcherTests",
         "PhoneHomeConnectionServiceTests",
@@ -58288,7 +58293,6 @@
         "PhoneHomeSessionRoutingTests",
         "PhoneHomeSpillTransportTests",
         "PhoneHomeTaskDispatchProjectionTests",
-        "RemoteControlConditionalInputTests",
         "RemoteControlModalPersistenceTests",
         "RunnerCapacityCountTests",
         "RunnerMultilinePromptDeliveryTests",
@@ -65773,6 +65777,13 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/DelegationDispatchRecoveryBoundaryTests.Card2756.cs",
+      "classes": [
+        "BootStallDocumentationTests",
+        "SessionRunnerAbsenceEvidenceDocumentationTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/DelegationDispatchRecoveryBoundaryTests.Card2767.cs",
       "classes": [
         "BootStallDocumentationTests",
         "SessionRunnerAbsenceEvidenceDocumentationTests"
