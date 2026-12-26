@@ -4,11 +4,9 @@
 // Antiphon.Nightly.QualificationStartSupervisor.Run on the production host). It replaced
 // scripts/qualification/start-supervisor.ps1 (deleted 2026-11-23, unit 7 of 2026-11-22-remaining-ps1-to-csharp.md). The
 // supervisor runs from a copy of this CLI in <task-root>/cli, with its own hidden console (Windows) or setsid (Unix). The
-// default PowerShell for the launch is pwsh on PATH. CARD-2743: on Windows a starter inside a Job Object starts the
-// supervisor through Win32_Process Create (outside the job, its environment carried on a pipe) or refuses with the command that
-// starts this starter outside it; start-supervisor.json jobProof is the supervisor's own answer
-// (.claude/skills/antiphon-rc-qualification/SKILL.md). Exit 0 the supervisor is alive (or finished) and, on Windows, proven
-// outside every Job Object; 1 refused or failed; 2 usage. ASCII only.
+// default PowerShell for the launch is pwsh on PATH. To leave a caller's Job Object too, start this command itself through
+// Win32_Process Create (.claude/skills/antiphon-rc-qualification/SKILL.md). Exit 0 the supervisor is alive (or finished);
+// 1 refused or failed; 2 usage. ASCII only.
 using System;
 using System.IO.Abstractions;
 using System.Linq;

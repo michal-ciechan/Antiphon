@@ -196,18 +196,6 @@ public sealed class QualificationTestHost : IQualificationHost
         return JobAnswer;
     }
 
-    /// <summary>The Win32_Process Create starts so far, with their pipe names.</summary>
-    public List<(QualificationStart Start, string Pipe)> OutsideStarts { get; } = [];
-
-    /// <summary>Answers a Win32_Process Create start (null: a child that exited 0 at once, pid 8000 + its number).</summary>
-    public Func<QualificationStart, string, IQualificationChild>? OnStartOutsideJob { get; set; }
-
-    public IQualificationChild StartOutsideJob(QualificationStart start, string environmentPipe)
-    {
-        OutsideStarts.Add((start, environmentPipe));
-        return OnStartOutsideJob?.Invoke(start, environmentPipe) ?? new QualificationFakeChild(8000 + OutsideStarts.Count, DateTime.UtcNow);
-    }
-
     /// <summary>The heartbeat's process table (empty by default).</summary>
     public List<QualificationProcess> Table { get; } = [];
 

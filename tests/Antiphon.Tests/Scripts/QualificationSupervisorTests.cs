@@ -667,7 +667,8 @@ public sealed class QualificationSupervisorTests
         world.Seams.OnStart = _ => throw new InvalidOperationException("no such launcher");
         QualificationSupervise.Run(Supervise(failTask, logs, state, "c1667fail"), world.Host(), world.Files).ShouldBe(1);
         var failLog = File.ReadAllText(Path.Combine(failTask, "supervisor.log"));
-        failLog.ShouldContain("SUPERVISOR-ERROR no such launcher");
+        failLog.ShouldContain("SUPERVISOR-ERROR InvalidOperationException");
+        (failLog + world.Error).ShouldNotContain("no such launcher", "launch exceptions may contain environment values");
         failLog.TrimEnd().ShouldEndWith("SUPERVISOR-END");
         File.Exists(Path.Combine(failTask, "commission-exit.txt")).ShouldBeFalse();
 

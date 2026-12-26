@@ -297,27 +297,19 @@ wrapper's console and wrote its log through a `1>` wrapper buffer; the run itsel
   `<task-dir>\cli` and starts `qualification-supervise` from that copy (so the long-lived supervisor
   never holds the checkout's build output) with its **own hidden console** (setsid on Unix) and its
   output in its own files (`supervisor-stdout.log`, `supervisor-stderr.log`), waits for
-  `supervisor-identity.json`, writes `start-supervisor.json` and returns (exit 0 supervisor alive,
-  1 refused or failed). Run it from the candidate checkout. A console is not a Job Object: run
-  e9008ad2 (2026-12-25) died when the launch task's session ended, because its supervisor sat in
-  that session's kill-on-close job although `start-supervisor.json` said `"detach":"new-console"`
-  and `alive` (CARD-2743). On Windows the starter now reads its own Job Object membership
-  (`IsProcessInJob`, then the immediate job's limit flags). In any job (`kill-on-close`; `job`, a
-  job whose enclosing jobs of a nested set cannot be read; `unknown`, a failed probe) it starts the
-  supervisor through WMI `Win32_Process` Create, which leaves the job, and carries its own
-  environment (PATH and everything else the launch needs) once over a current-user named pipe,
-  because a `Win32_Process` Create child gets the user's default environment, not the caller's;
-  no value goes to a command line, file or log. If that start fails it refuses (exit 1) and prints
-  the `Invoke-CimMethod -ClassName Win32_Process -MethodName Create` command that starts the starter
-  itself outside the job (that starter then has the user's default environment: check PATH has
-  pwsh, dotnet and git first). `start-supervisor.json` records `starterJob`, `supervisorJob` (the
-  supervisor's own answer in `supervisor-identity.json` `job`) and `jobProof`: `outside` (the
-  supervisor is in no job), `in-job`, `unproven` (no job recorded) or `not-applicable` (Unix).
-  Only `jobProof` is the proof; `detach` is how it was started. On Windows exit 0 needs
-  `outside`; a supervisor not proven outside is refused with the same command (use a fresh
-  task directory and run id: the identity exists). The identity also records `environment`
-  (`carried` or `inherited`). It refuses a
-  task directory that already has a supervisor identity and a run id that `last-run.json`,
+  `supervisor-identity.json` and writes `start-supervisor.json`. Run it from the candidate checkout.
+  Exit 0 requires matching run ID, PID and process start time, a live supervisor or a successful
+  completion, and on Windows `jobProof` of `outside`. A new console alone did not protect run e9008ad2
+  when its session job closed (CARD-2743). The Windows supervisor probes its own job at admission.
+  Only `none` permits launch. It logs `REFUSED` and exits 1 before any launch child or release slot
+  for `kill-on-close` (immediate job has that limit), `job` (it lacks that limit, enclosing jobs
+  may still have it) or `unknown` (probe failed). The starter reports failure and prints the
+  `Invoke-CimMethod -ClassName Win32_Process -MethodName Create` command for the starter itself.
+  Prepare a fresh task directory and launch record, replace both placeholders, and match
+  `-RunId` in that record to the new `--run-id`. Quote substituted paths with spaces. Check the
+  user's default environment has pwsh, dotnet and git. CIM requests breakaway and can fail.
+  Read the new starter receipt to confirm admission. It cannot prove future job assignments.
+  The starter refuses a task directory that already has a launch result or supervisor identity and a run id that `last-run.json`,
   `run.lock` or the task directory's `own-last-run.json` already names. The observer, starter and
   supervisor read these records with `FileShare.Delete`, so nightly-run's `File.Replace` of
   `last-run.json` is never blocked.
@@ -326,9 +318,11 @@ wrapper's console and wrote its log through a `1>` wrapper buffer; the run itsel
   `commission-exit.txt`, and records the run id in the identity and launch-child records. While
   `last-run.json` names its run id it copies it to `own-last-run.json` in the task directory, every
   poll and once more at child exit, because the next run overwrites the shared `last-run.json`. It
-  only observes; it never stops anything.
+  only observes; it never stops anything. The launch child inherits the standalone system and
+  toolchain allowlist without reviewer credentials, plus the slot endpoint, headed setting,
+  bound build mode, run ID and hang budget. Agent tokens and session identity stay out.
 - `qualification-observe --task-root <task-dir> --state-root <state-dir>` credits only the run id
-  in `supervisor-identity.json`.
+  in `supervisor-identity.json`. Its `supervisorJob` is null on Unix and for older identities.
   The observer is read-only. `completedAt` for that run id in `last-run.json`, or in
   `own-last-run.json` once another run has overwritten `last-run.json`, is the end signal, not
   `commission-exit.txt`. A gone supervisor or stale heartbeat while that run still owns
@@ -338,23 +332,17 @@ wrapper's console and wrote its log through a `1>` wrapper buffer; the run itsel
   Exit 2 is `not-started` (run id not in `run.lock`, `last-run.json` or the copy yet, e.g. the
   build-slot wait), `launch-failed` (`commission-exit.txt` written, the run id in none of them,
   and `last-run.json` still names a run that started before `launch-child.json`; `runLock` and
-  `lockRunId` show another run's lock), or `unknown`. Its `supervisorJob` is the supervisor's
-  own Job Object state: `none` is outside; `kill-on-close`, `job` or `unknown` means the supervisor
-  still sits in a job and ends when that job closes (start a new launch outside it); null is an
-  identity from before CARD-2743. `unknown` with reason `state-superseded`
+  `lockRunId` show another run's lock), or `unknown`. `unknown` with reason `state-superseded`
   means `last-run.json` now names a later run and no copy proves completion: the run may have
   started and even finished (e.g. its supervisor died before the end), so read its run directory
   under LogRoot before any relaunch; never treat it as not-started. A nightly-run that exits
   through its error path releases `run.lock` without writing `completedAt`: observe reports `unknown`
   (`run-lock-missing`, exit 2), not `run-lost`; read `last-run.json` `phase` and `exitCode`.
-- Offline witnesses: `QualificationSupervisorTests`, `QualificationStopTests` and
-  `QualificationJobTests` (C1667, C1507, CARD-2743; in-process, temp roots and fakes; the
-  environment pipe is real on every OS). The Windows console detach is recorded in
-  `supervisor-identity.json` (`consoleProcessIds` must not contain the starter pid); its native
-  witness is still owed. The Job Object leave has one Windows-only native witness,
-  `QualificationJobTests.A_starter_in_a_real_kill_on_close_job_leaves_it_or_refuses` (a real
-  kill-on-close job, the staged CLI, real `Win32_Process` Create); it is skipped on Linux and
-  stays pending until a Windows run records it.
+- Offline witnesses include `QualificationSupervisorTests`, `QualificationStopTests` and
+  `QualificationJobTests`. The last class has two Windows-only witnesses for refusal inside a
+  kill-on-close job and acceptance outside all jobs. Both use a private root. The outside case
+  uses CIM and an intentionally invalid launch record so no release runs. Native console
+  separation still needs a check that `consoleProcessIds` excludes the starter PID.
 - For a future unexplained death, an operator (elevated, human-only) can enable
   `auditpol /set /subcategory:"Process Termination" /success:enable` on the desktop; Security
   event 4689 then records which process exited, when, and its exit status. It does not say who

@@ -244,10 +244,8 @@ namespace Antiphon.Nightly
                 ["testsPassed"] = fields["testsPassed"]?.DeepClone(),
                 ["coverageComplete"] = fields["coverageComplete"]?.DeepClone(),
                 ["commissionExit"] = commissionExit,
+                ["supervisorJob"] = RcQualificationRecords.Str(RcQualificationRecords.Member(identity.Record, "job")),
                 ["launchStartedAt"] = launchStarted?.ToString("o", CultureInfo.InvariantCulture),
-                // CARD-2743: the supervisor's own Job Object state; anything but none (or not-windows) ends with that job.
-                ["supervisorJob"] = identity.Ok && RcQualificationRecords.IsString(RcQualificationRecords.Member(identity.Record, "job"))
-                    ? RcQualificationRecords.Member(identity.Record, "job").Value.GetString() : null,
             };
         }
 
@@ -423,9 +421,10 @@ namespace Antiphon.Nightly
         };
 
         /// <summary>The shared flags' arguments, as the starter hands them to the supervisor.</summary>
-        public IEnumerable<string> SharedArguments() => new[]
+        public IEnumerable<string> SharedArguments(bool fresh = false) => new[]
         {
-            "--task-root", TaskRoot, "--launch-record", LaunchRecord, "--log-root", LogRoot, "--state-root", StateRoot, "--run-id", RunId,
+            "--task-root", fresh ? "<fresh-task-dir>" : TaskRoot, "--launch-record", fresh ? @"<fresh-task-dir>\launch-record.json" : LaunchRecord,
+            "--log-root", LogRoot, "--state-root", StateRoot, "--run-id", fresh ? "<fresh-run-id>" : RunId,
             "--poll-seconds", PollSeconds.ToString(CultureInfo.InvariantCulture), "--progress-minutes", ProgressMinutes.ToString(CultureInfo.InvariantCulture),
             "--hang-minutes", HangMinutes.ToString(CultureInfo.InvariantCulture), "--powershell-path", PowerShellPath,
         };
@@ -468,23 +467,17 @@ namespace Antiphon.Nightly
     {
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "qualification-supervise --task-root <dir> --launch-record <json> --log-root <dir> --state-root <dir> --run-id <id>"
-            + " [--poll-seconds 30] [--progress-minutes 10] [--hang-minutes 20] [--detach new-console|win32-process-create|setsid|none] [--environment-pipe <name>]"
-            + " [--powershell-path <pwsh>]";
+            + " [--poll-seconds 30] [--progress-minutes 10] [--hang-minutes 20] [--detach new-console|setsid|none] [--powershell-path <pwsh>]";
 
-        /// <summary>How the starter detached this process: new-console, win32-process-create, setsid or none.</summary>
+        /// <summary>How the starter detached this process: new-console, setsid or none.</summary>
         public string Detach { get; init; } = "none";
-
-        /// <summary>CARD-2743: the pipe that carries the starter's environment (a Win32_Process Create start); null: inherited.</summary>
-        public string EnvironmentPipe { get; init; }
 
         /// <summary>The arguments after the command name.</summary>
         public static QualificationSuperviseOptions Parse(IReadOnlyList<string> arguments)
         {
-            var flags = NightlyArgs.Parse(arguments, SharedValued.Concat(new[] { "--detach", QualificationEnvironmentCarry.Flag }), Array.Empty<string>());
+            var flags = NightlyArgs.Parse(arguments, SharedValued.Concat(new[] { "--detach" }), Array.Empty<string>());
             var detach = flags.Value("--detach", "none");
-            if (detach != "new-console" && detach != "win32-process-create" && detach != "setsid" && detach != "none")
-                throw new NightlyUsageException("--detach expects new-console, win32-process-create, setsid or none, not '" + detach + "'");
-            var pipe = flags.Value(QualificationEnvironmentCarry.Flag);
+            if (detach != "new-console" && detach != "setsid" && detach != "none") throw new NightlyUsageException("--detach expects new-console, setsid or none, not '" + detach + "'");
             return new QualificationSuperviseOptions
             {
                 TaskRoot = flags.Required("--task-root"),
@@ -496,7 +489,6 @@ namespace Antiphon.Nightly
                 ProgressMinutes = QualificationFlags.Whole(flags, "--progress-minutes", 10, 1, 120),
                 HangMinutes = QualificationFlags.Number(flags, "--hang-minutes", 20, 1, 600),
                 Detach = detach,
-                EnvironmentPipe = string.IsNullOrWhiteSpace(pipe) ? null : pipe,
                 PowerShellPath = string.IsNullOrWhiteSpace(flags.Value("--powershell-path")) ? "pwsh" : flags.Value("--powershell-path"),
             };
         }
@@ -512,15 +504,10 @@ namespace Antiphon.Nightly
         /// Starts qualification-supervise detached (its own hidden console on Windows, setsid on Unix; its stdout and stderr
         /// in supervisor-stdout.log and supervisor-stderr.log), from a copy of this CLI in TaskRoot/cli so the long-lived
         /// supervisor never holds the checkout's build output. Waits for supervisor-identity.json, writes
-        /// start-supervisor.json (also printed) and exits 0 when the supervisor is alive (or already finished: its
-        /// commission-exit.txt is written), 1 otherwise. Refuses (exit 1) a missing TaskRoot or launch record, a TaskRoot that
+        /// start-supervisor.json (also printed). Exit 0 requires our child, alive or successfully finished, and on Windows
+        /// its own proof of no job. Exit 1 otherwise. Refuses (exit 1) a missing TaskRoot or launch record, a TaskRoot that
         /// already has a supervisor identity, and a run id that StateRoot's last-run.json or run.lock, or TaskRoot's
         /// own-last-run.json, already names (a reused run id could credit an earlier run).
-        /// CARD-2743: on Windows a starter in any Job Object (QualificationJob not none: a kill-on-close job, or one whose
-        /// enclosing jobs cannot be read) starts the supervisor through Win32_Process Create instead, which leaves the job and
-        /// carries this environment over a pipe; when that start fails it refuses with the Win32_Process Create command that
-        /// starts this starter outside the job. Only the supervisor's own probe proves it outside: start-supervisor.json records
-        /// starterJob, supervisorJob and jobProof (outside, in-job, unproven, not-applicable), and on Windows exit 0 needs outside.
         /// </summary>
         public static int Run(QualificationStartOptions options, NightlyHost host, IFileSystem files)
         {
@@ -532,6 +519,8 @@ namespace Antiphon.Nightly
             var seams = QualificationSupervision.Seams(host);
             var platform = QualificationSupervision.Platform(host);
             var identityPath = files.Path.Combine(options.TaskRoot, "supervisor-identity.json");
+            var exitPath = files.Path.Combine(options.TaskRoot, "commission-exit.txt");
+            if (files.File.Exists(exitPath)) return Refuse(host, "refused, a launch result already exists: " + exitPath);
             if (!files.Directory.Exists(options.TaskRoot)) return Refuse(host, "TaskRoot does not exist: " + options.TaskRoot);
             if (!files.File.Exists(options.LaunchRecord)) return Refuse(host, "the launch record does not exist: " + options.LaunchRecord);
             if (files.File.Exists(identityPath)) return Refuse(host, "refused, a supervisor identity already exists: " + identityPath);
@@ -541,10 +530,7 @@ namespace Antiphon.Nightly
                 if (seen.Ok && string.Equals(RcQualificationRecords.Text(RcQualificationRecords.Member(seen.Record, "runId")), options.RunId, StringComparison.OrdinalIgnoreCase))
                     return Refuse(host, "refused, " + seen.Path + " already names run id " + options.RunId + "; bind a fresh --run-id");
             }
-            var starterJob = platform == "Windows" ? seams.Job() : null;
-            var leave = starterJob != null && !starterJob.Outside;
-            var detach = platform != "Windows" ? "setsid" : leave ? "win32-process-create" : "new-console";
-            var pipe = leave ? QualificationEnvironmentCarry.NewPipeName() : null;
+            var detach = platform == "Windows" ? "new-console" : "setsid";
             IReadOnlyList<string> cli;
             try
             {
@@ -554,34 +540,44 @@ namespace Antiphon.Nightly
             {
                 return Refuse(host, "refused, this CLI could not be copied into " + files.Path.Combine(options.TaskRoot, "cli") + ": " + e.Message);
             }
-            var arguments = cli.Skip(1).Concat(new[] { "qualification-supervise" }).Concat(options.SharedArguments()).Concat(new[] { "--detach", detach })
-                .Concat(leave ? new[] { QualificationEnvironmentCarry.Flag, pipe } : Array.Empty<string>()).ToArray();
-            var start = new QualificationStart(cli[0], arguments, files.Path.Combine(options.TaskRoot, "supervisor-stdout.log"),
-                files.Path.Combine(options.TaskRoot, "supervisor-stderr.log"),
-                Environment: new Dictionary<string, string> { [RcPrerequisiteBuild.Variable] = buildMode });
+            var arguments = cli.Skip(1).Concat(new[] { "qualification-supervise" }).Concat(options.SharedArguments()).Concat(new[] { "--detach", detach }).ToArray();
             IQualificationChild started;
             try
             {
-                started = leave ? seams.StartOutsideJob(start, pipe) : seams.Start(start);
+                started = seams.Start(new QualificationStart(cli[0], arguments, files.Path.Combine(options.TaskRoot, "supervisor-stdout.log"),
+                    files.Path.Combine(options.TaskRoot, "supervisor-stderr.log"),
+                    Environment: new Dictionary<string, string> { [RcPrerequisiteBuild.Variable] = buildMode }));
             }
             catch (Exception e)
             {
-                if (leave)
-                    return Refuse(host, "refused, this starter is in a Job Object (" + starterJob.State + ") whose close can end the supervisor, and Win32_Process Create failed: "
-                        + e.Message + ". Start this starter outside the job (it then gets the user's default environment, not this one): " + OutsideCommand(seams.Cli, options, files));
-                return Refuse(host, "the supervisor did not start: " + e.Message);
+                return Refuse(host, "the supervisor did not start: " + e.GetType().Name);
             }
             using (started)
             {
                 var deadline = host.UtcNow.AddSeconds(options.IdentityTimeoutSeconds);
+                var finished = false;
                 JsonElement? identity = null;
                 while (host.UtcNow < deadline)
                 {
+                    finished = started.HasExited;
                     var read = RcQualificationRecords.Read(files, files.Path.GetFullPath(identityPath));
                     if (read.Ok) { identity = read.Record; break; }
-                    if (started.HasExited && started.ExitCode != 0) break;
+                    if (finished) break;
                     host.Sleep(TimeSpan.FromMilliseconds(200));
                 }
+                var pid = RcQualificationRecords.Member(identity, "pid");
+                var time = RcQualificationRecords.Time(RcQualificationRecords.Member(identity, "processStartedAt"));
+                var matched = RcQualificationRecords.Str(RcQualificationRecords.Member(identity, "runId")) == options.RunId
+                    && RcQualificationRecords.IsInteger(pid) && pid.Value.GetInt64() == started.Pid
+                    && time.HasValue && Math.Abs((time.Value - started.StartTimeUtc).TotalMilliseconds) <= RcQualificationOwner.ToleranceMilliseconds(host.Probe.Platform());
+                var job = matched ? RcQualificationRecords.Str(RcQualificationRecords.Member(identity, "job")) : null;
+                var proof = platform != "Windows" ? "not-applicable" : job switch
+                {
+                    QualificationJob.None => "outside",
+                    QualificationJob.InJob or QualificationJob.KillOnClose => "in-job",
+                    _ => "unproven",
+                };
+                var refused = platform == "Windows" && proof != "outside";
                 var self = host.Processes.CurrentPid;
                 var record = new JsonObject
                 {
@@ -591,49 +587,33 @@ namespace Antiphon.Nightly
                     ["runId"] = options.RunId,
                     ["platform"] = platform,
                     ["detach"] = detach,
-                    ["starterJob"] = starterJob?.State ?? "not-applicable",
-                    ["supervisorJob"] = null,
-                    ["jobProof"] = platform == "Windows" ? "unproven" : "not-applicable",
-                    ["supervisorPid"] = null,
-                    ["supervisorStartedAt"] = null,
-                    ["observation"] = "identity-timeout",
+                    ["supervisorPid"] = matched ? started.Pid : (int?)null,
+                    ["supervisorStartedAt"] = matched ? time.Value.ToString("o", CultureInfo.InvariantCulture) : null,
+                    ["supervisorJob"] = job,
+                    ["jobProof"] = proof,
+                    ["observation"] = identity == null ? "identity-timeout" : !matched ? "identity-mismatch" : finished ? "absent" : "alive",
                 };
-                if (identity != null)
-                {
-                    var pid = RcQualificationRecords.Member(identity, "pid");
-                    record["supervisorPid"] = RcQualificationRecords.Present(pid) ? JsonNode.Parse(pid.Value.GetRawText()) : null;
-                    record["supervisorStartedAt"] = RcQualificationRecords.Text(RcQualificationRecords.Member(identity, "processStartedAt"));
-                    record["observation"] = QualificationSupervision.Observe(identity, host).Status;
-                    // The supervisor's own IsProcessInJob answer is the proof; the detach mode is not.
-                    var job = RcQualificationRecords.Member(identity, "job");
-                    if (RcQualificationRecords.IsString(job)) record["supervisorJob"] = job.Value.GetString();
-                    if (platform == "Windows" && RcQualificationRecords.IsString(job))
-                        record["jobProof"] = job.Value.GetString() == QualificationJob.None ? "outside" : "in-job";
-                }
-                var proof = (string)record["jobProof"];
-                if (identity != null && proof != "outside" && proof != "not-applicable")
-                    host.Out.WriteLine(Prefix + "refused, the supervisor (pid " + record["supervisorPid"]?.ToJsonString() + ") is not proven outside every Job Object (job "
-                        + ((string)record["supervisorJob"] ?? "unrecorded") + "): it ends when that job closes. Start this starter outside the job with a fresh --task-root and --run-id: "
-                        + OutsideCommand(seams.Cli, options, files));
                 var json = RcQualificationRecords.Compact(record);
                 QualificationFiles.WriteRecord(files, files.Path.Combine(options.TaskRoot, "start-supervisor.json"), json);
+                if (matched && refused)
+                    host.Out.WriteLine(Prefix + "refused, supervisor job=" + (job ?? "unrecorded")
+                        + ". Prepare a fresh task directory and launch record with a fresh -RunId. Start the starter through "
+                        + OutsideCommand(seams.Cli.Concat(new[] { "qualification-start-supervisor" }).Concat(options.SharedArguments(fresh: true)),
+                            files.Directory.GetCurrentDirectory()));
                 host.Out.WriteLine(json);
-                var finished = identity != null && files.File.Exists(files.Path.Combine(options.TaskRoot, "commission-exit.txt"));
-                return ((string)record["observation"] == "alive" || finished) && (proof == "outside" || proof == "not-applicable") ? 0 : 1;
+                if (!matched || refused || finished && started.ExitCode != 0) return 1;
+                if (files.File.Exists(exitPath)) return files.File.ReadAllText(exitPath).Trim() == "0" ? 0 : 1;
+                return finished ? 1 : 0;
             }
         }
 
-        /// <summary>
-        /// CARD-2743: the PowerShell command that starts this starter (the CLI given, the same arguments, this directory)
-        /// through Win32_Process Create, outside the caller's Job Object.
-        /// </summary>
-        public static string OutsideCommand(IReadOnlyList<string> cli, QualificationStartOptions options, IFileSystem files)
+        internal static string OutsideCommand(IEnumerable<string> arguments, string directory)
         {
-            if (options == null) throw new ArgumentNullException(nameof(options));
-            var line = QualificationDetach.CommandLine((cli ?? Array.Empty<string>()).Concat(new[] { "qualification-start-supervisor" }).Concat(options.SharedArguments())
-                .Concat(new[] { "--identity-timeout-seconds", options.IdentityTimeoutSeconds.ToString(CultureInfo.InvariantCulture) }));
+            // CREATE_BREAKAWAY_FROM_JOB requests separation. Only the new supervisor can prove the result.
+            var line = QualificationDetach.CommandLine(arguments);
             return "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '" + line.Replace("'", "''")
-                + "'; CurrentDirectory = '" + files.Directory.GetCurrentDirectory().Replace("'", "''") + "' }";
+                + "'; CurrentDirectory = '" + directory.Replace("'", "''")
+                + "'; ProcessStartupInformation = (New-CimInstance -ClientOnly -ClassName Win32_ProcessStartup -Property @{ CreateFlags = [uint32]0x01000000 }) }";
         }
 
         private static int Refuse(NightlyHost host, string message)
@@ -652,13 +632,13 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Records its identity (supervisor-identity.json: pid, start, run id, CLI, launch record, platform, detach, session,
-        /// console; CARD-2743: its own Job Object state, job and jobLimitFlags, and environment inherited or carried), starts `qualification-launch --config &lt;launch record&gt;` (its own console on Windows, this session on Unix;
+        /// console), starts `qualification-launch --config &lt;launch record&gt;` (its own console on Windows, this session on Unix;
         /// output in commission-console.log and commission-stderr.log; the run id in ANTIPHON_QUALIFICATION_RUN_ID), records
         /// launch-child.json, then every PollSeconds copies its run's last-run.json (SaveOwnRunState), writes the heartbeat
         /// with the active test-host sample when available, a HANG_SUSPECTED flag and a PROGRESS line every ProgressMinutes;
         /// at the child's exit it copies the state once more and
         /// writes EXIT &lt;code&gt; and commission-exit.txt. Lines go to supervisor.log one flushed line at a time. A failed poll
-        /// logs HEARTBEAT-ERROR and the next poll retries. Exit 0, or 1 after SUPERVISOR-ERROR (the message on host.Error).
+        /// logs HEARTBEAT-ERROR and the next poll retries. Exit 0, or 1 after refusal or SUPERVISOR-ERROR (exception type only).
         /// It never stops, signals or restarts a process and never clears a lock.
         /// </summary>
         public static int Run(QualificationSuperviseOptions options, NightlyHost host, IFileSystem files)
@@ -694,7 +674,7 @@ namespace Antiphon.Nightly
             var cli = seams.Cli;
             var session = seams.SessionId();
             var consoles = seams.ConsoleProcessIds() ?? Array.Empty<int>();
-            var job = seams.Job() ?? new QualificationJob(QualificationJob.Unknown);
+            var job = platform == "Windows" ? seams.Job() ?? new QualificationJob(QualificationJob.Unknown) : null;
             var identity = new JsonObject
             {
                 ["pid"] = self,
@@ -705,25 +685,36 @@ namespace Antiphon.Nightly
                 ["platform"] = platform,
                 ["detach"] = options.Detach,
                 ["sessionId"] = session,
+                ["job"] = job?.State,
+                ["jobLimitFlags"] = job?.LimitFlags,
                 ["consoleProcessIds"] = new JsonArray(consoles.Select(id => (JsonNode)JsonValue.Create(id)).ToArray()),
-                ["job"] = job.State,
-                ["jobLimitFlags"] = job.LimitFlags,
-                ["environment"] = options.EnvironmentPipe == null ? "inherited" : "carried",
             };
             QualificationFiles.WriteRecord(files, files.Path.Combine(options.TaskRoot, "supervisor-identity.json"), RcQualificationRecords.Compact(identity));
+            if (job != null && !job.Outside)
+            {
+                Line("REFUSED job=" + job.State + " run=" + options.RunId);
+                return 1;
+            }
             Line("START supervisor pid=" + self.ToString(CultureInfo.InvariantCulture) + " run=" + options.RunId + " platform=" + platform + " detach=" + options.Detach
                 + " session=" + (session?.ToString(CultureInfo.InvariantCulture) ?? "") + " console=[" + string.Join(",", consoles.Select(id => id.ToString(CultureInfo.InvariantCulture))) + "]");
             try
             {
                 var arguments = cli.Skip(1).Concat(new[] { "qualification-launch", "--config", options.LaunchRecord, "--powershell-path", options.PowerShellPath }).ToArray();
+                var environment = new Dictionary<string, string>(platform == "Windows" ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+                {
+                    [RunIdVariable] = options.RunId,
+                    [HangMinutesVariable] = options.HangMinutes.ToString(CultureInfo.InvariantCulture),
+                    [RcPrerequisiteBuild.Variable] = buildMode,
+                };
+                // Reuse the standalone toolchain list without reviewer sign-in or provider settings.
+                foreach (var name in seams.VariableNames())
+                {
+                    if (name == "ANTIPHON_BUILD_SLOTS_URL" || name == "ANTIPHON_HEADED_TESTS") continue;
+                    if (ReviewStandalone.InheritedAllowList.Contains(name) && !name.StartsWith("CLAUDE_", StringComparison.OrdinalIgnoreCase)) continue;
+                    environment.TryAdd(name, null);
+                }
                 using var child = seams.Start(new QualificationStart(cli[0], arguments, files.Path.Combine(options.TaskRoot, "commission-console.log"),
-                    files.Path.Combine(options.TaskRoot, "commission-stderr.log"), SameSession: true,
-                    Environment: new Dictionary<string, string>
-                    {
-                        [RunIdVariable] = options.RunId,
-                        [HangMinutesVariable] = options.HangMinutes.ToString(CultureInfo.InvariantCulture),
-                        [RcPrerequisiteBuild.Variable] = buildMode,
-                    }));
+                    files.Path.Combine(options.TaskRoot, "commission-stderr.log"), SameSession: true, Environment: environment));
                 var childStart = child.StartTimeUtc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
                 QualificationFiles.WriteRecord(files, files.Path.Combine(options.TaskRoot, "launch-child.json"),
                     RcQualificationRecords.Compact(new JsonObject { ["pid"] = child.Pid, ["processStartedAt"] = childStart, ["runId"] = options.RunId }));
@@ -796,8 +787,8 @@ namespace Antiphon.Nightly
             }
             catch (Exception e)
             {
-                Quietly("SUPERVISOR-ERROR " + e.Message);
-                host.Error.WriteLine("qualification-supervise: " + e.Message);
+                Quietly("SUPERVISOR-ERROR " + e.GetType().Name);
+                host.Error.WriteLine("qualification-supervise: " + e.GetType().Name);
                 return 1;
             }
             finally

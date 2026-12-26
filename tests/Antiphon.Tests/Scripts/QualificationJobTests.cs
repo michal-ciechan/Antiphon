@@ -52,8 +52,8 @@ public sealed class QualificationJobTests
             return QualificationStartSupervisor.Run(Options, World.Host(), World.Files);
         }
 
-        public string SupervisorCommand() => QualificationDetach.CommandLine(new[] { ScriptHarnessProcessFixture.ResolveDotnet(),
-            Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll"), "qualification-supervise" }.Concat(Options.SharedArguments()));
+        public IEnumerable<string> SupervisorArguments() => new[] { ScriptHarnessProcessFixture.ResolveDotnet(),
+            Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll"), "qualification-supervise" }.Concat(Options.SharedArguments());
 
         public void Dispose() => World.Dispose();
     }
@@ -102,12 +102,13 @@ public sealed class QualificationJobTests
         launch.Start(job).ShouldBe(1);
         var record = launch.Read("start-supervisor.json");
         record["jobProof"]!.GetValue<string>().ShouldBe(proof);
-        record["supervisorJob"]?.GetValue<string>().ShouldBe(job);
+        (record["supervisorJob"]?.GetValue<string>()).ShouldBe(job);
         var output = launch.World.Out;
         output.ShouldContain("Invoke-CimMethod -ClassName Win32_Process -MethodName Create");
         output.ShouldContain(@"""C:\it''s here\scripts.exe"" qualification-start-supervisor");
         output.ShouldContain("--task-root <fresh-task-dir>");
         output.ShouldContain("--run-id <fresh-run-id>");
+        output.ShouldContain(@"--launch-record <fresh-task-dir>\launch-record.json");
         output.ShouldNotContain("ends when that job closes");
     }
 
@@ -122,6 +123,15 @@ public sealed class QualificationJobTests
         var record = launch.Read("start-supervisor.json");
         record["observation"]!.GetValue<string>().ShouldBe("identity-mismatch");
         record["jobProof"]!.GetValue<string>().ShouldBe("unproven");
+    }
+
+    [Test]
+    public void Stale_completion_cannot_credit_a_new_launch()
+    {
+        using var launch = new Launch();
+        File.WriteAllText(launch.FileInTask("commission-exit.txt"), "0");
+        launch.Start("none").ShouldBe(1);
+        launch.World.Seams.Starts.Count.ShouldBe(0);
     }
 
     [Test]
@@ -194,7 +204,7 @@ public sealed class QualificationJobTests
         WindowsUnitSkipRoster.SkipOnLinux(nameof(QualificationJobTests), nameof(Windows_refuses_inside_a_kill_on_close_job));
         using var launch = new Launch();
         using var job = new ScriptHarnessWindowsProcessFixture.OuterJob(suspendSentinel: true);
-        using var supervisor = job.StartAssigned(launch.SupervisorCommand());
+        using var supervisor = job.StartAssigned(QualificationDetach.CommandLine(launch.SupervisorArguments()));
         try
         {
             supervisor.Join(TimeSpan.FromSeconds(10));
@@ -227,14 +237,16 @@ public sealed class QualificationJobTests
         // The Windows test host itself runs in a job. Use the operator's CIM route for this fixture only.
         // Join the supervisor, which waits for its own harmless launch child before exiting.
         var script = "$ErrorActionPreference='Stop'\n"
-            + "$startup = New-CimInstance -ClientOnly -ClassName Win32_ProcessStartup -Property @{ CreateFlags=[uint32]0x01000000 }\n"
-            + "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ ProcessStartupInformation=$startup; CommandLine='"
-            + launch.SupervisorCommand().Replace("'", "''") + "' }\n"
+            + "$r = " + QualificationStartSupervisor.OutsideCommand(launch.SupervisorArguments(), launch.Options.TaskRoot) + "\n"
             + "if ($r.ReturnValue) { throw 'supervisor creation failed' }\n"
             + "$p = Get-Process -Id $r.ProcessId -ErrorAction SilentlyContinue\n"
-            + "if ($p) { try { if (!$p.WaitForExit(15000)) { $p.Kill($true); $p.WaitForExit(5000) | Out-Null; throw 'supervisor timeout' } } finally { $p.Dispose() } }\n"
+            + "if ($p) { try {\n"
+            + "  if (!$p.WaitForExit(15000)) { $p.Kill($true); if (!$p.WaitForExit(5000)) { throw 'join failed' }; throw 'supervisor timeout' }\n"
+            + "  if ($p.ExitCode) { throw 'supervisor refused' }\n"
+            + "} finally { $p.Dispose() } }\n"
             + "Write-Output $r.ProcessId";
         var host = NightlyHost.Production(TextWriter.Null, TextWriter.Null);
+        host.Qualification.ShouldBeOfType<QualificationOs>();
         var result = host.Launch(new NightlyLaunch(ScriptHarnessProcessFixture.ResolveInstalledPowerShell(),
             ["-NoProfile", "-NonInteractive", "-Command", script], launch.Options.TaskRoot, TimeoutMilliseconds: 30000, CaptureOutput: true));
         result.ExitCode.ShouldBe(0);
