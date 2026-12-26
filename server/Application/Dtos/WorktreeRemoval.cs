@@ -27,3 +27,13 @@ public sealed record WorktreeRemoval(
 
     public static WorktreeRemoval Clean { get; } = new(true, true, true, null);
 }
+
+/// <summary>Refusal codes of a guarded removal that the release policy also reads. Here so that neither layer names the other.</summary>
+public static class WorktreeRemovalReasons
+{
+    /// <summary>An entry whose path is too long for the delete to open.</summary>
+    public const string PathTooLong = "worktree_path_too_long";
+
+    /// <summary>An entry whose name Win32 cannot open.</summary>
+    public const string PathNameUnsupported = "worktree_path_unsupported_name";
+}

@@ -1,3 +1,5 @@
+using Antiphon.Server.Application.Dtos;
+
 namespace Antiphon.Server.Infrastructure.Git;
 
 /// <summary>
@@ -21,10 +23,10 @@ public sealed class WorktreePathLimit(int? limit)
     public int? Limit => limit;
 
     /// <summary>The refusal code of an entry past the limit.</summary>
-    public const string TooLong = "worktree_path_too_long";
+    public const string TooLong = WorktreeRemovalReasons.PathTooLong;
 
     /// <summary>The refusal code of an entry whose name Win32 cannot open.</summary>
-    public const string UnsupportedName = "worktree_path_unsupported_name";
+    public const string UnsupportedName = WorktreeRemovalReasons.PathNameUnsupported;
 
     /// <summary>
     /// The first entry of <paramref name="tree"/> the delete could not open: its full path, named as it will be under

@@ -49,9 +49,9 @@ public sealed class DesktopLegacyReleasePolicyService
     public const string ReleaseReason = "CARD-0824 S4a terminal>=48h";
     public const string MirrorOwnedReason = "runner_mirror_owned_by_retention";
     /// <summary>CARD-1714: the guarded removal refused before the move: a path the no-follow delete cannot open.</summary>
-    public const string PathTooLong = WorktreePathLimit.TooLong;
+    public const string PathTooLong = WorktreeRemovalReasons.PathTooLong;
     /// <summary>The same refusal for a name Win32 cannot open, such as <c>nul</c> or a trailing dot.</summary>
-    public const string PathNameUnsupported = WorktreePathLimit.UnsupportedName;
+    public const string PathNameUnsupported = WorktreeRemovalReasons.PathNameUnsupported;
 
     // \z, never $: in .NET $ also matches just before a final newline (CARD-1677 review d0b57b9c A-3).
     private static readonly Regex LeafPattern = new(@"^card-task-(?<id>[0-9a-f]{8})\z",
