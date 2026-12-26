@@ -1127,15 +1127,24 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// </summary>
     public async Task ResumeInterruptedLaunchAsync(Guid sessionId, Guid agentId, CancellationToken ct)
     {
-        _briefRecovery?.BeginRead(sessionId);
-        var session = await _store.FindSessionAsync(sessionId, ct)
+        async Task<T> ReadAsync<T>(Task<T> read)
+        {
+            try { return await read; }
+            catch (Exception ex)
+            {
+                _briefRecovery?.ReadFailed(sessionId, ex);
+                throw;
+            }
+        }
+
+        var session = await ReadAsync(_store.FindSessionAsync(sessionId, ct))
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
 
         // Both attach paths run provider readiness before the queue. Readiness
         // can itself write a trust answer or composer probe, and Starting can
         // be promoted, so a queue admission check cannot authorize this attach.
         if (session.Status is not (SessionStatus.Starting or SessionStatus.Running)
-            || await RunnerSlotService.HasDeferredKillAsync(_store.RunnerSlots, session, ct))
+            || await ReadAsync(RunnerSlotService.HasDeferredKillAsync(_store.RunnerSlots, session, ct)))
             return;
 
         // CARD-1150: a Running delegate whose current brief is absent or never attempted is
@@ -1159,6 +1168,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
+                if (session.DefinitionName != GitHubReviewWorker.Definition)
+                    _briefRecovery?.ReadFailed(sessionId, ex);
                 _logger.LogWarning(ex,
                     "Running brief recovery deferred for session {SessionId}; the process was not stopped",
                     sessionId);
@@ -1399,7 +1410,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return;
 
         var resumedGeneration = SessionGeneration.Normalize(session.StartedAt);
-        if (!await _runtime.TryCatchUpCurrentTranscriptAsync(session.Id, resumedGeneration, ct))
+        if (!await _runtime.CatchUpForCeilingAsync(session.Id, resumedGeneration, ct))
             return;
 
         if (await _store.IsWorkingAsync(session.Id, ct))
@@ -1454,7 +1465,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     "Running brief recovery could not attach session {SessionId}; the process was not stopped",
                     session.Id);
                 if (ex is AgentNotReadyException)
+                {
+                    _briefRecovery?.SetTried(session.Id, task.Id, dispatchedAt, true);
                     LogReadinessFullnessSkipped(session.Id, resumedGeneration, "brief recovery leaves the session running");
+                }
                 return;
             }
 
@@ -1470,10 +1484,23 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 || task.DispatchedAt != dispatchedAt)
                 return;
 
-            var ensured = await _messageQueue.EnsureDispatchBriefAsync(new DispatchBriefEnsureRequest(
-                task.Id, task.Attempt, session.Id, dispatchedAt, resumedGeneration, Recovery: true), ct);
+            SessionMessageQueueService.DispatchBriefEnsureResult ensured;
+            try
+            {
+                ensured = await _messageQueue.EnsureDispatchBriefAsync(new DispatchBriefEnsureRequest(
+                    task.Id, task.Attempt, session.Id, dispatchedAt, resumedGeneration, Recovery: true), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex,
+                    "Running brief ensure failed for session {SessionId}; the obligation stays", session.Id);
+                return;
+            }
+
             if (ensured.InputDelivered || ensured.Kind == DispatchBriefKind.Received)
                 _briefRecovery?.RecordDelivered(session.Id, task.Id, dispatchedAt);
+            else if (ensured.Kind is DispatchBriefKind.Absent or DispatchBriefKind.Reuse)
+                _briefRecovery?.SetTried(session.Id, task.Id, dispatchedAt, true);
         }
         finally
         {
@@ -1525,6 +1552,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
+            _briefRecovery?.ReadFailed(session.Id, ex);
             _logger.LogDebug(ex, "Brief obligation for task {TaskId} is unknown", task.Id);
             return RunningBriefObligation.Unknown;
         }

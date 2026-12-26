@@ -3091,13 +3091,15 @@ public sealed class AgentTaskService
                 if (!working && session.Status == SessionStatus.Running
                     && task.Status == AgentTaskStatus.Dispatched && task.DispatchedAt is DateTime dispatch)
                 {
+                    var ready = session.InteractiveLaunchCompletedAt ?? session.LaunchResumedAt ?? dispatch;
+                    var minutes = (int)(UtcNow() - (ready > dispatch ? ready : dispatch)).TotalMinutes;
                     DateTime? since = SessionGeneration.Equal(session.StartedAt, dispatch) ? null : dispatch;
-                    if (!await _store.HasDispatchPromptAsync(sessionId, since, ct))
+                    if (minutes >= 1 && !await _store.HasDispatchPromptAsync(sessionId, since, ct))
                     {
                         var rows = await _store.DispatchMessagesAsync(sessionId, since, ct);
                         sessionDetail = sessionDetail with
                         {
-                            BriefWaitingMinutes = Math.Max(0, (int)(UtcNow() - dispatch).TotalMinutes),
+                            BriefWaitingMinutes = minutes,
                             BriefAttempted = rows.Count > 1 || rows.Any(m => !DispatchBriefEvidence.Pristine(m)),
                         };
                     }
