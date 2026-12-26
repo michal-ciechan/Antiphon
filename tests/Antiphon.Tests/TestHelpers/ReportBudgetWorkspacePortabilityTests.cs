@@ -71,6 +71,44 @@ public sealed class ReportBudgetWorkspacePortabilityTests
     }
 
     [Test]
+    public async Task Template_repository_is_removed_when_the_case_ends_or_fails()
+    {
+        var template = ReportBudgetWorkspace.TemplateDirectory();
+        await ReportBudgetWorkspace.ExclusiveAsync(async () =>
+        {
+            string? root = null;
+            var failed = false;
+            try
+            {
+                await using var workspace = await ReportBudgetWorkspace.CreateAsync();
+                root = workspace.Root;
+                Directory.Exists(root).ShouldBeTrue();
+                Directory.Exists(Path.Combine(root, "main", ".git")).ShouldBeTrue();
+                Directory.Exists(Path.Combine(template, ".git")).ShouldBeTrue();
+                failed = true;
+                throw new InvalidOperationException("case failed");
+            }
+            catch (InvalidOperationException ex) when (ex.Message == "case failed")
+            {
+                failed.ShouldBeTrue();
+            }
+
+            Directory.Exists(root).ShouldBeFalse();
+            Directory.Exists(template).ShouldBeFalse();
+
+            await using (var workspace = await ReportBudgetWorkspace.CreateAsync())
+            {
+                root = workspace.Root;
+                Directory.Exists(Path.Combine(root, "main", ".git")).ShouldBeTrue();
+                Directory.Exists(Path.Combine(template, ".git")).ShouldBeTrue();
+            }
+
+            Directory.Exists(root).ShouldBeFalse();
+            Directory.Exists(template).ShouldBeFalse();
+        });
+    }
+
+    [Test]
     public void Git_launch_uses_the_installed_PATH_command()
     {
         // A resolved Linux absolute path can pass every budget test here while breaking Windows.
