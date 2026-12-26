@@ -50,6 +50,7 @@
     "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
     "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
     "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
+    "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
     "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
     "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
@@ -27066,9 +27067,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 163,
+      "classes": 165,
       "reason": "cap",
-      "owed": 138,
+      "owed": 140,
       "first": [
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
@@ -27128,6 +27129,8 @@
         "DelegationScopeHoldTests",
         "DesktopSlotProvisionGitTests",
         "DispatchBaseInspectionDiagnosticsTests",
+        "DispatchConcurrencyAdmissionTests",
+        "DispatchConcurrencyDispatchTests",
         "DispatchConcurrencyPipelineTests",
         "DispatchSiblingInspectionTests",
         "GatedCommitServiceTests",
@@ -61931,6 +61934,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.DispatchConcurrency.Tests/Application/DispatchConcurrencySettingsDecisionTests.cs",
+      "classes": [
+        "DispatchConcurrencySettingsTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -66371,12 +66386,6 @@
         "C1708ReflogSalvageTests",
         "C2696BuildOutputPruneTests",
         "WorktreeResidueSweepTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/DispatchConcurrencySettingsDecisionTests.cs",
-      "classes": [
-        "DispatchConcurrencySettingsTests"
       ]
     },
     {

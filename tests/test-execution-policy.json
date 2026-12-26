@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "9babad40acfcee563793bc38fbdb93d32520315cd9837d0a158ac8d29da75442",
+  "policyHash": "6141beee8fbb21dd06ab415d04d1938ae5410f1565cf34589197051ab9174ed3",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -70,7 +70,8 @@
     "server-attention",
     "server-runner-capacity",
     "server-host-load",
-    "server-supervision"
+    "server-supervision",
+    "server-dispatch-concurrency"
   ],
   "profiles": {
     "nightly": {
@@ -143,7 +144,8 @@
         "server-attention",
         "server-runner-capacity",
         "server-host-load",
-        "server-supervision"
+        "server-supervision",
+        "server-dispatch-concurrency"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -221,7 +223,8 @@
         "server-attention",
         "server-runner-capacity",
         "server-host-load",
-        "server-supervision"
+        "server-supervision",
+        "server-dispatch-concurrency"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2337,7 +2340,8 @@
     "tests/Antiphon.Server.Attention.Tests/Antiphon.Server.Attention.Tests.csproj",
     "tests/Antiphon.Server.RunnerCapacity.Tests/Antiphon.Server.RunnerCapacity.Tests.csproj",
     "tests/Antiphon.Server.HostLoad.Tests/Antiphon.Server.HostLoad.Tests.csproj",
-    "tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj"
+    "tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj",
+    "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2871,6 +2875,13 @@
       "name": "Antiphon.Server.Supervision.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Supervision.Tests",
+      "mode": "unattended"
+    },
+    "server-dispatch-concurrency": {
+      "project": "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
+      "name": "Antiphon.Server.DispatchConcurrency.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.DispatchConcurrency.Tests",
       "mode": "unattended"
     }
   },
@@ -3437,10 +3448,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Supervision.Tests/Antiphon.Server.Supervision.Tests.csproj",
       "reason": "Smaller builds step 5as gives the agent and task supervision tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj",
+      "reason": "Smaller builds step 5at gives the dispatch concurrency tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "61260f17d36fca92afa445819db6f8d32142ae43dfb50e23a1b6e35be7bf2a7e",
+    "hash": "4b4698686a37e6b934c57714d8d3c1d7e79431a110d70348058316287647a0ae",
     "path": "tests/test-selection-policy.json"
   }
 }

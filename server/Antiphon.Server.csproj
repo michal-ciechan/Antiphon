@@ -53,6 +53,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.ApiKeys.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.HostLoad.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Supervision.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.DispatchConcurrency.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />

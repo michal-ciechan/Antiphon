@@ -19,6 +19,7 @@ namespace Antiphon.Tests.Application;
 /// <summary>CARD-0505 V-5. Real CreateAsync against the imported seed and later puts.</summary>
 [Category("Integration")]
 [NotInParallel("card-0505-advisory-lock")]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public class DispatchConcurrencyAdmissionTests
 {
     [Test]

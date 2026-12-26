@@ -74,7 +74,8 @@
       "server-attention",
       "server-runner-capacity",
       "server-host-load",
-      "server-supervision"
+      "server-supervision",
+      "server-dispatch-concurrency"
     ]
   },
   "trace": [

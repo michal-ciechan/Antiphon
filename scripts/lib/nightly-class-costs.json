@@ -621,9 +621,12 @@
     },
     "Antiphon.Tests.Application.AgentTaskConcurrencyLimitTests": {
       "nodes": 25,
-      "seconds": 105,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-34; 25 nodes; 105 serial test-seconds; completed 25 of 25 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-35188-1cda3014f26b488fb8321acde640e172.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 8.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-dispatch",
+      "source": "measured serial test-seconds; run split-batch1-dispatch; Antiphon.Server.DispatchConcurrency.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 25 nodes; 8.9 serial test-seconds; completed 25 of 25; not a p95."
     },
     "Antiphon.Tests.Application.AgentTaskDecisionQuestionIntegrationTests": {
       "nodes": 16,
@@ -2122,6 +2125,15 @@
       "basis": "observed-bound",
       "source": "CARD-1567: maximum available R/P diagnostic table total (minutes x 60), docs/investigations/2026-10-23-rc-5a126f6fc-qualification-groups-15-20-debug.md; denominator is committed c1410 Linux listing, not a fresh Windows full-class measurement. Complete R/P/S3 extracts remain required."
     },
+    "Antiphon.Tests.Application.DesktopLaunchMemoryAdmissionTests": {
+      "nodes": 12,
+      "seconds": 3.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-dispatch",
+      "source": "measured serial test-seconds; run split-batch1-dispatch; Antiphon.Server.DispatchConcurrency.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 12 nodes; 3.3 serial test-seconds; completed 12 of 12; not a p95."
+    },
     "Antiphon.Tests.Application.DiagnoseProvisionerTests": {
       "nodes": 12,
       "seconds": 10,
@@ -2154,15 +2166,21 @@
     },
     "Antiphon.Tests.Application.DispatchConcurrencyAdmissionTests": {
       "nodes": 8,
-      "seconds": 29,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-45; 8 nodes; 29 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-129508-b349bbc3c74949fe8d104594c4958994.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 34.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-dispatch",
+      "source": "measured serial test-seconds; run split-batch1-dispatch; Antiphon.Server.DispatchConcurrency.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 8 nodes; 34.3 serial test-seconds; completed 8 of 8; not a p95."
     },
     "Antiphon.Tests.Application.DispatchConcurrencyDispatchTests": {
       "nodes": 8,
-      "seconds": 22,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-45; 8 nodes; 22 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-129508-b349bbc3c74949fe8d104594c4958994.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 23.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-dispatch",
+      "source": "measured serial test-seconds; run split-batch1-dispatch; Antiphon.Server.DispatchConcurrency.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 8 nodes; 23.5 serial test-seconds; completed 8 of 8; not a p95."
     },
     "Antiphon.Tests.Application.DispatchConcurrencyMigrationTests": {
       "nodes": 3,
@@ -2172,21 +2190,48 @@
     },
     "Antiphon.Tests.Application.DispatchConcurrencyPipelineTests": {
       "nodes": 5,
-      "seconds": 15,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-50; 5 nodes; 15 serial test-seconds; completed 5 of 5 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-95124-20ae999458254bfd8602898d663491d1.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-dispatch",
+      "source": "measured serial test-seconds; run split-batch1-dispatch; Antiphon.Server.DispatchConcurrency.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 5 nodes; 3.0 serial test-seconds; completed 5 of 5; not a p95."
+    },
+    "Antiphon.Tests.Application.DispatchConcurrencyPolicyTests": {
+      "nodes": 8,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-dispatch",
+      "source": "measured serial test-seconds; run split-batch1-dispatch; Antiphon.Server.DispatchConcurrency.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 8 nodes; 0.0 serial test-seconds; completed 8 of 8; not a p95."
+    },
+    "Antiphon.Tests.Application.DispatchConcurrencySettingsDecisionTests": {
+      "nodes": 6,
+      "seconds": 0.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-dispatch",
+      "source": "measured serial test-seconds; run split-batch1-dispatch; Antiphon.Server.DispatchConcurrency.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 6 nodes; 0.2 serial test-seconds; completed 6 of 6; not a p95."
     },
     "Antiphon.Tests.Application.DispatchConcurrencySettingsTests": {
       "nodes": 10,
-      "seconds": 45,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-42; 10 nodes; 45 serial test-seconds; completed 10 of 10 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-168456-3b9b7bb52a724f4aa101076146f82636.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 1.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-dispatch",
+      "source": "measured serial test-seconds; run split-batch1-dispatch; Antiphon.Server.DispatchConcurrency.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 10 nodes; 1.2 serial test-seconds; completed 10 of 10; not a p95."
     },
     "Antiphon.Tests.Application.DispatchConcurrencyWireTests": {
       "nodes": 6,
-      "seconds": 27,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-48; 6 nodes; 27 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-84908-b56ad982e1e4477daf472b3440c4cb84.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch1-dispatch",
+      "source": "measured serial test-seconds; run split-batch1-dispatch; Antiphon.Server.DispatchConcurrency.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 6 nodes; 5.0 serial test-seconds; completed 6 of 6; not a p95."
     },
     "Antiphon.Tests.Application.DispatchHeldAttentionTests": {
       "nodes": 11,

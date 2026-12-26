@@ -522,6 +522,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.DispatchConcurrency\\.Tests/.*$",
+      "sets": [
+        "server.dispatch-concurrency"
+      ],
+      "full": false,
+      "id": "P-SERVER-DISPATCH-CONCURRENCY"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup",
@@ -5053,6 +5062,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.DispatchConcurrency.Tests/Antiphon.Server.DispatchConcurrency.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5at selects the dispatch concurrency tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.dispatch-concurrency",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5729,7 +5766,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "61260f17d36fca92afa445819db6f8d32142ae43dfb50e23a1b6e35be7bf2a7e",
+  "catalogHash": "4b4698686a37e6b934c57714d8d3c1d7e79431a110d70348058316287647a0ae",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

@@ -44,7 +44,8 @@ weakening. No repetition after green.
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S2 | `tests/Antiphon.Tests -> bin-c1289-repair/` | admission-regressions | `/*/*/PipelineSpeedIntegrationTests/C1289_*` | V-1,V-2,R-1 | all 11 cases, zero failed | 11 | 4 |
 | CP-2 | S2 | CP-1 | full-foundation-wiring | `/*/*/PipelineSpeedIntegrationTests/*` | R-2 | all methods, zero failed | 35 | 6 |
-| CP-3 | S2 | CP-1 | existing-create-admission | `/*/*/(AgentTaskCardBindingTests*)\|(AgentTaskConcurrencyLimitTests*)\|(AgentTaskScopeOverlapCreateTests*)\|(DispatchConcurrencyAdmissionTests*)\|(AgentTaskWorktreeBaseCreateTests*)\|(AgentTaskWorktreeBaseResolverTests*)\|(PipelineHandoffPilotTests*)/*` | R-3 | every named full class, zero failed | 70 | 8 |
+| CP-3 | S2 | CP-1 | existing-create-admission | `/*/*/(AgentTaskCardBindingTests*)\|(AgentTaskScopeOverlapCreateTests*)\|(AgentTaskWorktreeBaseCreateTests*)\|(AgentTaskWorktreeBaseResolverTests*)\|(PipelineHandoffPilotTests*)/*` | R-3 | Combined with CP-3-dispatchconcurrency, every named full class, zero failed | 37 | 8 |
+| CP-3-dispatchconcurrency | S2 | `tests/Antiphon.Server.DispatchConcurrency.Tests -> bin-c1289-dispatchconcurrency-cp-3/` | existing-create-admission-dispatchconcurrency | `/*/*/(AgentTaskConcurrencyLimitTests*)\|(DispatchConcurrencyAdmissionTests*)/*` | R-3 | Run all selected cases. Apply the combined expectation in CP-3. | 33 | 8 |
 | CP-4 | S2 | CP-1 | unit-application | `/*/Antiphon.Tests.Application/*/*[Category=Unit]` | R-4 | all Unit cases in namespace, zero failed | 1 | 5 |
 | CP-5 | S2 | CP-1 | unit-checkpoints | `/*/Antiphon.Tests.Checkpoints/*/*[Category=Unit]` | R-4 | all Unit cases in namespace, zero failed | 1 | 5 |
 | CP-6 | S2 | CP-1 | unit-scripts | `/*/Antiphon.Tests.Scripts/*/*[Category=Unit]` | R-4 | all Unit cases in namespace, zero failed | 1 | 5 |
