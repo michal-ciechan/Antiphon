@@ -224,6 +224,7 @@ public sealed class AntiphonCliLauncherTests
     [Arguments("sh", "linked source changed")]
     [Arguments("sh", "build file added")]
     [Arguments("sh", "published by another CLI")]
+    [Arguments("sh", "published again with other content")]
     [Arguments("sh", "dll changed")]
     [Arguments("sh", "dll added")]
     [Arguments("ps1", "unchanged")]
@@ -299,6 +300,11 @@ public sealed class AntiphonCliLauncherTests
         if (state == "linked source changed") Put("LINKED", "tests", "Shared", "Linked.cs");
         if (state == "build file added") Put("<Project />", "scripts", "Directory.Build.targets");
         if (state == "published by another CLI") File.Delete(Path.Combine(cache, "sources"));
+        if (state == "published again with other content")
+        {
+            File.WriteAllText(dll, "stale");
+            CliCache.WriteContent(published);
+        }
         if (state == "dll changed") File.WriteAllText(dll, "PUBLISHED");
         if (state == "dll added") File.WriteAllText(Path.Combine(published, "runtimes", "extra.dll"), "extra");
 

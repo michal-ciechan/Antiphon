@@ -372,6 +372,56 @@ public sealed class CliLauncherTests
         error.ToString().ShouldBeEmpty();
     }
 
+    // Another task's CLI with a broken IncrementalIsSafe: a changed command, both restored with their old times (cp -p), and
+    // its publisher left the changed command's build under the clean sources' identity, and in build/.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void A_bootstrap_neither_reuses_nor_builds_on_what_another_cli_published(bool bootstrappedBefore)
+    {
+        using var fixture = Checkout();
+        var builds = new Builds();
+        var error = new StringWriter();
+        var cache = new CliCache(fixture.Root);
+        CliPublishOptions Bootstrap() => new() { Error = error, Build = builds.Build, Bootstrap = true };
+        if (bootstrappedBefore)
+        {
+            // Pruned since, so the broken publisher built it again.
+            var own = CliPublisher.Ensure(fixture.Root, Bootstrap())!;
+            Directory.Delete(Folder(fixture, own), true);
+        }
+        var stale = CliPublisher.Ensure(fixture.Root, Options(builds, error))!;
+        File.WriteAllText(stale, "stale");
+        CliCache.WriteContent(Folder(fixture, stale));
+        CliCache.IsIntact(Folder(fixture, stale)).ShouldBeTrue();
+        builds.Incremental.Clear();
+
+        CliPublisher.Ensure(fixture.Root, Bootstrap()).ShouldBe(stale);
+
+        File.ReadAllText(stale).ShouldStartWith("built ");
+        builds.Incremental.ShouldBe([false], "build/ was the other CLI's too");
+        CliPublisher.Ensure(fixture.Root, Bootstrap()).ShouldBe(stale);
+        builds.Incremental.Count.ShouldBe(1, "a bootstrap's own build is reused");
+        Write(fixture.Root, Scripts + "Program.cs", "class Edited { }");
+        File.SetLastWriteTimeUtc(fixture.PathOf("scripts", "lib", "Antiphon.Scripts", "Program.cs"), DateTime.UtcNow.AddMinutes(1));
+        CliPublisher.Ensure(fixture.Root, Bootstrap()).ShouldNotBe(stale);
+        builds.Incremental.ShouldBe([false, true], "and built on");
+        error.ToString().ShouldBeEmpty();
+    }
+
+    [Test]
+    public void A_bootstrap_leaves_a_build_that_a_process_runs_from()
+    {
+        using var fixture = Checkout();
+        var builds = new Builds();
+        var dll = CliPublisher.Ensure(fixture.Root, Options(builds, new StringWriter()))!;
+        using var lease = CliCache.OpenLease(Folder(fixture, dll));
+
+        CliPublisher.Ensure(fixture.Root, new CliPublishOptions { Build = builds.Build, Bootstrap = true }).ShouldBe(dll);
+
+        builds.Count.ShouldBe(1);
+    }
+
     [Test]
     public void A_shared_build_that_is_not_as_its_build_left_it_is_never_built_on()
     {
