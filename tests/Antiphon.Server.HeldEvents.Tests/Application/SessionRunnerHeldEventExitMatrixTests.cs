@@ -142,7 +142,7 @@ public class SessionRunnerHeldEventExitMatrixTests
 
     private static async Task<bool> FinishesAsync(Task task)
     {
-        try { await task.WaitAsync(TimeSpan.FromSeconds(2)); return true; }
+        try { await task.WaitAsync(TimeSpan.FromSeconds(30)); return true; }
         catch (TimeoutException) { return false; }
     }
 

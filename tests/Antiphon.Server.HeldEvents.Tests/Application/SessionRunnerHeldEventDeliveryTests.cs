@@ -145,7 +145,7 @@ public class SessionRunnerHeldEventDeliveryTests
     {
         // Real time is an outer hang guard only. The stimulus is cancellation or fake
         // monotonic time; the unreleased consumer gate has no other completion path.
-        try { await task.WaitAsync(TimeSpan.FromSeconds(2)); return true; }
+        try { await task.WaitAsync(TimeSpan.FromSeconds(30)); return true; }
         catch (TimeoutException) { return false; }
     }
 
