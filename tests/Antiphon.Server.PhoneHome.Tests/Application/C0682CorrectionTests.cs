@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
 
@@ -17,6 +18,125 @@ namespace Antiphon.Tests.Application;
 public class C0682CorrectionTests
 {
     private const string Correction = "Stop after the first row.\nKeep its receipt.";
+
+    [Test]
+    [Arguments("flush")]
+    [Arguments("swallowed")]
+    [Arguments("interrupted")]
+    [Arguments("send-now")]
+    public async Task Collapsed_correction_finishes_the_original_paste_with_enter_only(string recovery)
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        using var http = h.Http;
+        var task = await WorkingAsync(h, AgentKind.ClaudeCode);
+        var adapter = h.Bridge.Adapter;
+        var refused = 0;
+        adapter.ConditionalInputWritten = request =>
+        {
+            if (request.Input != "\r")
+                adapter.RenderedScreenOverride = ClaudeDialogFixture.ComposerScreen(
+                    draft: $"[Pasted text #4 +{adapter.ComposerText.Count(c => c == '\n')} lines]");
+            else if (adapter.ComposerText.Length == 0)
+                adapter.RenderedScreenOverride = null;
+        };
+        if (recovery == "swallowed") adapter.SwallowSubmits = 1;
+        else adapter.BeforeConditionalAdmission = (request, _) =>
+        {
+            if (request.Input == "\r")
+            {
+                refused++;
+                adapter.SnapshotSequence++;
+            }
+            return Task.CompletedTask;
+        };
+        using var send = await http.PostAsJsonAsync($"/api/agent-tasks/{task}/refine", new { message = Correction, now = true });
+        var row = (await h.RowsAsync()).Single();
+        if (recovery == "swallowed")
+            send.StatusCode.ShouldBe(HttpStatusCode.OK, await send.Content.ReadAsStringAsync());
+        else
+        {
+            send.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            refused.ShouldBe(3);
+            adapter.BeforeConditionalAdmission = null;
+            adapter.ComposerText.ShouldBe(row.Body);
+            adapter.SubmittedBodies.ShouldBeEmpty();
+            row.Status.ShouldBe(QueuedMessageStatus.Pending);
+            if (recovery == "send-now")
+            {
+                using var retry = await http.PostAsJsonAsync($"/api/sessions/{h.SessionId}/messages/{row.Id}/send-now", new { });
+                retry.StatusCode.ShouldBe(HttpStatusCode.OK, await retry.Content.ReadAsStringAsync());
+            }
+            else
+            {
+                if (recovery == "interrupted")
+                {
+                    // A crash after the body write leaves the original claim in Sent.
+                    await using var db = h.Db();
+                    await db.SessionQueuedMessages.Where(m => m.Id == row.Id).ExecuteUpdateAsync(u => u
+                        .SetProperty(m => m.Status, QueuedMessageStatus.Sent)
+                        .SetProperty(m => m.SentAt, row.LastDeliveryStartedAt)
+                        .SetProperty(m => m.DeliveryVerdict, (DeliveryVerdict?)null));
+                    h.QueueClock.Advance(TimeSpan.FromMinutes(10));
+                }
+                await h.Bridge.MarkIdleAsync();
+                await h.Queue.FlushSessionAsync(h.SessionId, default);
+            }
+        }
+        adapter.SubmittedBodies.ShouldBe([row.Body]);
+        adapter.Inputs.Where(i => i != "\r").ShouldBe([Antiphon.Agents.Pty.PtyInputEncoding.WrapIfMultiline(row.Body)]);
+        adapter.Inputs.Count(i => i == "\r").ShouldBe(recovery == "swallowed" ? 2 : 1);
+        var delivered = (await h.RowsAsync()).Single();
+        delivered.Id.ShouldBe(row.Id);
+        delivered.DeliveryAttempts.ShouldBe(1);
+        delivered.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Foreign_paste_cannot_authorize_a_correction(bool previousGeneration)
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        using var http = h.Http;
+        var task = await WorkingAsync(h, AgentKind.ClaudeCode);
+        var row = await AttemptedAsync(h, http, task, previousGeneration ? 1 : 0, QueuedMessageStatus.Pending, previousGeneration);
+        var adapter = h.Bridge.Adapter;
+        adapter.PrimeComposer("another person's paste");
+        adapter.RenderedScreenOverride = ClaudeDialogFixture.ComposerScreen(draft: "[Pasted text #7 +35 lines]");
+        using var send = await http.PostAsJsonAsync($"/api/sessions/{h.SessionId}/messages/{row.Id}/send-now", new { });
+        send.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await h.Bridge.MarkIdleAsync();
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        adapter.Inputs.ShouldBeEmpty();
+        adapter.ComposerText.ShouldBe("another person's paste");
+        (await h.RowsAsync()).Single().Status.ShouldBe(QueuedMessageStatus.Pending);
+    }
+
+    [Test]
+    public async Task Late_queued_prompt_clears_status_during_the_same_turn_even_after_an_hour()
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        using var http = h.Http;
+        var task = await WorkingAsync(h, AgentKind.ClaudeCode);
+        h.Bridge.Adapter.OnSubmitted = body => h.Bridge.InsertTranscriptEntryAsync(TranscriptKinds.QueueEnqueue, body);
+        using var send = await http.PostAsJsonAsync($"/api/agent-tasks/{task}/refine", new { message = Correction, now = true });
+        send.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var row = (await h.RowsAsync()).Single();
+        h.QueueClock.Advance(TimeSpan.FromMinutes(65));
+        async Task ObserveAsync(string text)
+        {
+            await h.Runtime.ObserveTranscriptAsync(new(h.SessionId, await h.Bridge.CurrentTranscriptMaxSequenceAsync() + 1,
+                TranscriptKinds.QueuedUserPrompt, Guid.NewGuid().ToString(), null, h.Bridge.Now, "user", text,
+                null, null, null, null, null), default);
+            await h.Bridge.Provider.GetRequiredService<SessionRuntimeActionCoordinator>().DrainPageAsync(h.SessionId, default);
+        }
+        await ObserveAsync(row.Body[..^10]);
+        (await http.GetStringAsync($"/api/agent-tasks/{task}")).ShouldContain("correction waiting");
+        await ObserveAsync(row.Body);
+        (await http.GetStringAsync($"/api/agent-tasks/{task}")).ShouldNotContain("correction waiting");
+        (await h.RowsAsync()).Single().DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+        h.Bridge.Adapter.SubmittedBodies.ShouldBe([row.Body]);
+    }
 
     [Test]
     [Arguments(AgentKind.ClaudeCode)]
@@ -208,6 +328,7 @@ public class C0682CorrectionTests
         queued.EnsureSuccessStatusCode();
         await using var db = h.Db();
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == h.SessionId);
+        if (attempts == 0) return row;
         row.Status = status;
         row.DeliveryAttempts = attempts;
         row.LastDeliveryGeneration = h.Bridge.Adapter.AcceptedStartedAt!.Value.AddDays(previousGeneration ? -1 : 0);
