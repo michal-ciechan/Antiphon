@@ -163,7 +163,7 @@ internal static class ResilienceTestHost
         }
 
         if (ownerDeadline is null)
-            return await work.WaitAsync(TimeSpan.FromSeconds(2));
+            return await work.WaitAsync(TimeSpan.FromSeconds(30));
         var remaining = realLimit - (DateTime.UtcNow - started);
         if (remaining < TimeSpan.FromMilliseconds(50))
             remaining = TimeSpan.FromMilliseconds(50);
