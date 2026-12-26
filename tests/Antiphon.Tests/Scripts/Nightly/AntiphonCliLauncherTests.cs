@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Antiphon.CliLauncher;
 using Antiphon.Nightly;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
@@ -196,6 +197,7 @@ public sealed class AntiphonCliLauncherTests
         Directory.CreateDirectory(published);
         foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(StagedEcho)!).Where(file => !file.EndsWith(".deps.json", StringComparison.Ordinal)))
             File.Copy(file, Path.Combine(published, Path.GetFileName(file).Replace("Antiphon.ScriptHarnessHost", "Antiphon.Scripts", StringComparison.Ordinal)));
+        CliCache.WriteContent(published);
         File.WriteAllText(fixture.PathOf("bin-launcher", "antiphon-scripts", "current"), name);
 
         var run = await Run(fixture, null, "cli-echo", ["--y", "a b"], environment: environment);
@@ -206,6 +208,69 @@ public sealed class AntiphonCliLauncherTests
         current.GetProperty("environment").GetProperty("ANTIPHON_CLI_CHECK").GetString()!.TrimEnd('\\', '/').ShouldBe(fixture.Root.TrimEnd('\\', '/'), StringCompareShould.IgnoreCase);
         current.GetProperty("environment").GetProperty("ANTIPHON_SCRIPTS_DLL").ValueKind.ShouldBe(JsonValueKind.Null);
         Directory.GetDirectories(fixture.PathOf("bin-launcher")).Select(Path.GetFileName).ShouldBe(new[] { "antiphon-scripts" }, "no run copy");
+    }
+
+    // A workspace slot's warm reset keeps bin-launcher/ and removes .antiphon/: the first run after it compares the build's
+    // bytes with its list before anything of it runs. A fake dotnet records what the launcher starts.
+    [Test]
+    [Arguments("sh", "as published")]
+    [Arguments("sh", "changed")]
+    [Arguments("sh", "added")]
+    [Arguments("sh", "unlisted")]
+    [Arguments("ps1", "as published")]
+    [Arguments("ps1", "changed")]
+    [Arguments("ps1", "added")]
+    [Arguments("ps1", "unlisted")]
+    public async Task A_kept_build_runs_only_when_its_content_is_as_published(string launcher, string state)
+    {
+        if (OperatingSystem.IsWindows()) Skip.Test("a Windows reset removes the CLI cache, so the Windows launchers check nothing");
+        using var fixture = Checkout();
+        File.Copy(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "antiphon"), fixture.PathOf("scripts", "antiphon"));
+        const string name = "0123456789abcdef01234567";
+        var published = fixture.PathOf("bin-launcher", "antiphon-scripts", name);
+        Directory.CreateDirectory(Path.Combine(published, "runtimes"));
+        var dll = Path.Combine(published, CliCache.DllName);
+        File.WriteAllText(dll, "published");
+        File.WriteAllText(Path.Combine(published, "runtimes", "native.bin"), "native");
+        File.WriteAllText(Path.Combine(published, CliCache.LeaseName), "");
+        if (state != "unlisted") CliCache.WriteContent(published);
+        if (state == "changed") File.WriteAllText(dll, "PUBLISHED");
+        if (state == "added") File.WriteAllText(Path.Combine(published, "runtimes", "extra.dll"), "extra");
+        File.WriteAllText(fixture.PathOf("bin-launcher", "antiphon-scripts", "current"), name);
+        var calls = fixture.PathOf("calls");
+        Directory.CreateDirectory(fixture.PathOf("fake"));
+        var fake = fixture.PathOf("fake", "dotnet");
+        File.WriteAllText(fake, "#!/bin/sh\nprintf '%s\\n' \"$1 $2\" >>'" + calls + "'\n[ \"$1\" = exec ]\n");
+        File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var environment = new Dictionary<string, string> { ["PATH"] = fixture.PathOf("fake") + ":" + Environment.GetEnvironmentVariable("PATH") };
+
+        async Task<LauncherRun> Launch()
+        {
+            if (launcher == "ps1") return await Run(fixture, null, "help", [], environment: environment);
+            var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            start.ArgumentList.Add(fixture.PathOf("scripts", "antiphon"));
+            start.ArgumentList.Add("help");
+            foreach (var pair in environment) start.Environment[pair.Key] = pair.Value;
+            return await Finish(Process.Start(start) ?? throw new InvalidOperationException("sh did not start"));
+        }
+
+        var run = await Launch();
+
+        var mark = fixture.PathOf(".antiphon", "launcher", "antiphon-scripts");
+        if (state == "as published")
+        {
+            run.Exit.ShouldBe(0, run.Stderr);
+            run.Stderr.Trim().ShouldBeEmpty();
+            File.ReadAllLines(calls).ShouldBe(["exec " + dll]);
+            File.ReadAllText(mark).ShouldBe(name);
+            File.WriteAllText(dll, "PUBLISHED");
+            (await Launch()).Exit.ShouldBe(0, "checked once per reset");
+            return;
+        }
+        run.Exit.ShouldBe(9, "the fake cannot build the launcher");
+        File.ReadAllLines(calls).ShouldHaveSingleItem().ShouldStartWith("build ", Case.Sensitive, "nothing of the kept build ran");
+        run.Stderr.Contains("the published build " + name + " is not as it was published; building it again", StringComparison.Ordinal).ShouldBe(state != "unlisted", run.Stderr);
+        File.Exists(mark).ShouldBeFalse();
     }
 
     // Unit 57: Main checks its build only when a launcher asks (ANTIPHON_CLI_CHECK). The staged CLI is no published build, so

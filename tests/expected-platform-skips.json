@@ -353,6 +353,11 @@
       "reasonPrefix": "CopyOwnedPtyHostAppHost does not run on Windows"
     },
     {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.A_kept_build_runs_only_when_its_content_is_as_published",
+      "reasonPrefix": "a Windows reset removes the CLI cache, so the Windows launchers check nothing"
+    },
+    {
       "platform": "linux",
       "test": "Antiphon.Tests.Scripts.Nightly.NightlyTestsRunTests.C487_G044",
       "reasonPrefix": "C487 G044 launches through the owned launcher, which requires Windows native custody."
