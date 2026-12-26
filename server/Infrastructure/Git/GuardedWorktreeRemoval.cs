@@ -140,11 +140,12 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 if (!Matches(inspection, request)) return Finish(inspection.Reason ?? "source_changed");
                 // Removing the tree ALSO deletes its ignored files. Only the CARD-0665 allowlist
                 // grants that: protected content refuses, evidence is retained before reading 2.
-                var first = Classify(inspection.Snapshot!);
+                var first = Classify(inspection.Snapshot!, out var firstLinked);
                 if (first.Protected.Length != 0)
                     return Finish("ignored_content_preserved", WorktreeIgnoredContentGate.ProtectedDetail(first.Protected));
-                // Nothing is copied or deleted through a link at either reading.
-                var firstLinks = WorktreeIgnoredContentGate.ReparsePoints(source.WorktreePath, first);
+                // Nothing is copied or deleted through a link at either reading. The census has just listed every entry
+                // of the tree, so a tree without a link needs no per-path question about which ignored path crosses one.
+                var firstLinks = firstLinked ? WorktreeIgnoredContentGate.ReparsePoints(source.WorktreePath, first) : [];
                 if (firstLinks.Length != 0)
                     return Finish("ignored_reparse_point", WorktreeIgnoredContentGate.ReparseDetail(firstLinks));
                 IReadOnlyList<RetainedWorktreeFile>? retainedFiles = null;
@@ -159,10 +160,10 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 if (reason is not null) return Finish(reason);
                 var final = await git.InspectAsync(source, LandInspectionScope.Full, ct);
                 if (!Matches(final, request)) return Finish(final.Reason ?? "source_changed");
-                var second = Classify(final.Snapshot!);
+                var second = Classify(final.Snapshot!, out var finalLinked);
                 if (second.Protected.Length != 0)
                     return Finish("ignored_content_preserved", WorktreeIgnoredContentGate.ProtectedDetail(second.Protected));
-                var finalLinks = WorktreeIgnoredContentGate.ReparsePoints(source.WorktreePath, second);
+                var finalLinks = finalLinked ? WorktreeIgnoredContentGate.ReparsePoints(source.WorktreePath, second) : [];
                 if (finalLinks.Length != 0)
                     return Finish("ignored_reparse_point", WorktreeIgnoredContentGate.ReparseDetail(finalLinks));
                 // Disposable churn is allowed; evidence names, then the bytes retention already hashed, must match.
@@ -207,9 +208,8 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 reason = await LiveAuthorizationAsync(request, ct);
                 if (reason is not null) return Finish(reason);
                 var identity = WorktreeNoFollowDelete.DirectoryIdentity(source.WorktreePath);
-                var seal = WorktreeSetAside.ListingSeal(source.WorktreePath);
                 var recorded = new WorktreeSetAsideRecord(source.WorktreePath, aside, request.GitDirectory,
-                    clock.GetUtcNow().UtcDateTime, identity, seal, bound.Entries, bound.Evidence);
+                    clock.GetUtcNow().UtcDateTime, identity, bound.Entries, bound.Evidence);
                 WorktreeSetAside.Record(request.CommonDirectory, recorded, Renames);
                 try { WorktreeNoFollowDelete.MoveAside(source.WorktreePath, aside, Renames); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -557,13 +557,13 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         && LandingGit.PathsEqual(result.Snapshot.GitDirectory, expected.GitDirectory);
 
     /// <summary>CARD-0665 D-6: without a gate every ignored path is protected, as before.</summary>
-    private WorktreeIgnoredContent Classify(LandSourceSnapshot snapshot)
+    private WorktreeIgnoredContent Classify(LandSourceSnapshot snapshot, out bool linked)
     {
         var content = ignored?.Classify(snapshot)
             ?? new([], [], [.. snapshot.IgnoredPaths.Order(StringComparer.Ordinal)]);
         // Git may collapse an ignored repository to dir/, hiding its private files from globs.
         // Filesystem evidence always overrides disposable/evidence ancestor rules at both readings.
-        var repositories = WorktreeNestedRepositories.Find(snapshot.Coordinates.WorktreePath);
+        var repositories = WorktreeNestedRepositories.Find(snapshot.Coordinates.WorktreePath, bareOnly: false, out linked);
         return content with { Protected = [.. content.Protected.Concat(repositories)
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)] };
     }
@@ -599,22 +599,11 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
             foreach (var path in snapshot.IgnoredPaths) ignored.Add(path.Replace('\\', '/'));
         try
         {
-            var pending = new Stack<string>();
-            pending.Push(root);
-            while (pending.TryPop(out var directory))
+            foreach (var entry in WorktreeNoFollowDelete.Walk(root))
             {
-                foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
-                {
-                    var relative = Path.GetRelativePath(root, entry).Replace(Path.DirectorySeparatorChar, '/');
-                    if (relative.Equals(".git", StringComparison.OrdinalIgnoreCase)
-                        || relative.StartsWith(".git/", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    var stamp = WorktreeNoFollowDelete.TryStamp(entry);
-                    if (stamp is null) return "source_changed";
-                    if (stamp.Value.Kind == "dir") pending.Push(entry);
-                    else if (stamp.Value.Kind == "file" && !tracked.Contains(relative) && !ignored.Contains(relative))
-                        return "untracked_after_proof";
-                }
+                if (entry.Kind is null) return "source_changed";
+                if (entry.Kind == "file" && !tracked.Contains(entry.Relative) && !ignored.Contains(entry.Relative))
+                    return "untracked_after_proof";
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -826,36 +815,30 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         Dictionary<string, BoundReading> readings)
     {
         var entries = new List<WorktreeApprovedEntry>();
-        var pending = new Stack<string>();
-        pending.Push(root);
-        while (pending.TryPop(out var directory))
+        foreach (var entry in WorktreeNoFollowDelete.Walk(root))
         {
-            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+            var relative = entry.Relative;
+            var kind = entry.Kind ?? throw new IOException("manifest_entry_absent: " + relative);
+            string? hash = null;
+            if (kind == "file" && BindsContent(relative, tracked, disposable, evidence))
             {
-                var relative = Path.GetRelativePath(root, entry).Replace(Path.DirectorySeparatorChar, '/');
-                if (relative.Equals(".git", StringComparison.OrdinalIgnoreCase)
-                    || relative.StartsWith(".git/", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var stamp = WorktreeNoFollowDelete.TryStamp(entry) ?? throw new IOException("manifest_entry_absent: " + relative);
-                string? hash = null;
-                if (stamp.Kind == "file" && BindsContent(relative, tracked, disposable, evidence))
+                // The stamp vouches for a digest, so it is the file's own and never the listing's.
+                var stamp = WorktreeNoFollowDelete.TryStamp(entry.Path) ?? throw new IOException("manifest_entry_absent: " + relative);
+                if (stamp.Kind != "file") throw new IOException("manifest_entry_changed: " + relative);
+                if (readings.TryGetValue(relative, out var prior) && prior.Stamp == stamp)
+                    hash = prior.Sha256;
+                else
                 {
-                    if (readings.TryGetValue(relative, out var prior) && prior.Stamp == stamp)
-                        hash = prior.Sha256;
-                    else
-                    {
-                        var digest = WorktreeNoFollowDelete.ReadReceipt(entry);
-                        if (digest is null || digest.Value.Sha256.Length == 0)
-                            throw new IOException("manifest_entry_unreadable: " + relative);
-                        hash = digest.Value.Sha256;
-                        if (!readings.ContainsKey(relative))
-                            readings.Add(relative, new(stamp, hash,
-                                tracked.Contains(relative) && digest.Value.GitBlob.Length > 0 ? digest.Value.GitBlob : null));
-                    }
+                    var digest = WorktreeNoFollowDelete.ReadReceipt(entry.Path);
+                    if (digest is null || digest.Value.Sha256.Length == 0)
+                        throw new IOException("manifest_entry_unreadable: " + relative);
+                    hash = digest.Value.Sha256;
+                    if (!readings.ContainsKey(relative))
+                        readings.Add(relative, new(stamp, hash,
+                            tracked.Contains(relative) && digest.Value.GitBlob.Length > 0 ? digest.Value.GitBlob : null));
                 }
-                entries.Add(new(relative, stamp.Kind, hash));
-                if (stamp.Kind == "dir") pending.Push(entry);
             }
+            entries.Add(new(relative, kind, hash));
         }
         entries.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
         return JsonSerializer.Serialize(entries);
@@ -965,36 +948,24 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         var nested = WorktreeNestedRepositories.Find(record.SetAsidePath);
         try
         {
-            var pending = new Stack<string>();
-            pending.Push(record.SetAsidePath);
-            while (pending.TryPop(out var directory))
+            foreach (var entry in WorktreeNoFollowDelete.Walk(record.SetAsidePath))
             {
-                foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+                if (entry.Kind is null) continue;
+                if (!approved.TryGetValue(entry.Relative, out var expected))
                 {
-                    var relative = Path.GetRelativePath(record.SetAsidePath, entry).Replace(Path.DirectorySeparatorChar, '/');
-                    if (relative.Equals(".git", StringComparison.OrdinalIgnoreCase)
-                        || relative.StartsWith(".git/", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    var stamp = WorktreeNoFollowDelete.TryStamp(entry);
-                    if (stamp is null) continue;
-                    if (!approved.TryGetValue(relative, out var expected))
-                    {
-                        if (!InsideNested(relative, nested)) return "set_aside_content_changed";
-                        if (stamp.Value.Kind == "dir") pending.Push(entry);
-                        continue;
-                    }
-                    // CARD-1017: an approved name that is now a link holds no worktree bytes; the delete unlinks it.
-                    if (stamp.Value.Kind == "link") continue;
-                    if (expected.Kind != stamp.Value.Kind) return "set_aside_content_changed";
-                    if (expected.Hash is not null)
-                    {
-                        var hash = WorktreeNoFollowDelete.RegularFileHash(entry);
-                        if (hash is null || hash.Length == 0 || !hash.Equals(expected.Hash, StringComparison.OrdinalIgnoreCase))
-                            return "set_aside_content_changed";
-                    }
-                    if (stamp.Value.Kind == "dir") pending.Push(entry);
-                    else if (stamp.Value.Kind == "file") payloadBytes += stamp.Value.Length;
+                    if (!InsideNested(entry.Relative, nested)) return "set_aside_content_changed";
+                    continue;
                 }
+                // CARD-1017: an approved name that is now a link holds no worktree bytes; the delete unlinks it.
+                if (entry.Kind == "link") continue;
+                if (expected.Kind != entry.Kind) return "set_aside_content_changed";
+                if (expected.Hash is not null)
+                {
+                    var hash = WorktreeNoFollowDelete.RegularFileHash(entry.Path);
+                    if (hash is null || hash.Length == 0 || !hash.Equals(expected.Hash, StringComparison.OrdinalIgnoreCase))
+                        return "set_aside_content_changed";
+                }
+                if (entry.Kind == "file") payloadBytes += entry.Length;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

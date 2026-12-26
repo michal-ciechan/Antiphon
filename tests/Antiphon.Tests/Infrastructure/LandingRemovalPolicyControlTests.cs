@@ -1154,7 +1154,7 @@ public sealed class LandingRemovalPolicyControlTests
     }
 
     // CARD-1717 B-1: a crash after unregister must not delete evidence whose bytes changed
-    // while the listing seal stayed equal. The retained digest is the authority, not the seal.
+    // while every length and write time stayed equal. The retained digest is the authority, not a stamp.
     [Test]
     public async Task C1717_B1_CrashRetryKeepsChangedEvidence()
     {
@@ -1168,11 +1168,11 @@ public sealed class LandingRemovalPolicyControlTests
         first.Residue.ShouldBe("worktree_removal_incomplete");
         var aside = f.SetAsideTrees().ShouldHaveSingleItem();
         var source = Path.Combine(aside, ".antiphon", "note.md");
-        var seal = WorktreeSetAside.ListingSeal(aside);
+        var stamp = WorktreeNoFollowDelete.TryStamp(source);
         var written = File.GetLastWriteTimeUtc(source);
         File.WriteAllText(source, "CHANGED-new!");
         File.SetLastWriteTimeUtc(source, written);
-        WorktreeSetAside.ListingSeal(aside).ShouldBe(seal, "equal length and mtime must not authorize the new bytes");
+        WorktreeNoFollowDelete.TryStamp(source).ShouldBe(stamp, "equal length and mtime must not authorize the new bytes");
         f.AfterUnregister = null;
         var retry = await f.RemoveAsync(gate: true);
         retry.IsClean.ShouldBeFalse();
@@ -1181,8 +1181,7 @@ public sealed class LandingRemovalPolicyControlTests
         f.BranchPresent.ShouldBeTrue();
     }
 
-    // CARD-1717 B-2: a tracked edit that preserves length and mtime keeps the listing seal
-    // and must still be refused. Those bytes were never committed.
+    // CARD-1717 B-2: a tracked edit that preserves length and mtime must still be refused. Those bytes were never committed.
     [Test]
     public async Task C1717_B2_EqualStatTrackedEditIsNotDeleted()
     {
@@ -1191,12 +1190,12 @@ public sealed class LandingRemovalPolicyControlTests
         (await f.RemoveAsync()).Residue.ShouldBe("worktree_removal_incomplete");
         var aside = f.SetAsideTrees().ShouldHaveSingleItem();
         var file = Path.Combine(aside, "keep.txt");
-        var before = WorktreeSetAside.ListingSeal(aside);
+        var before = WorktreeNoFollowDelete.TryStamp(file);
         var written = File.GetLastWriteTimeUtc(file);
         var changed = new string('Z', "private work".Length);
         File.WriteAllText(file, changed);
         File.SetLastWriteTimeUtc(file, written);
-        WorktreeSetAside.ListingSeal(aside).ShouldBe(before);
+        WorktreeNoFollowDelete.TryStamp(file).ShouldBe(before);
         f.AfterUnregister = null;
         var second = await f.RemoveAsync();
         second.IsClean.ShouldBeFalse();
@@ -1340,6 +1339,35 @@ public sealed class LandingRemovalPolicyControlTests
         WorktreeRemoval.Clean.RemovedPayloadBytes.ShouldBeNull();
     }
 
+    /// <summary>What a removal of a tree with build output reads, listed as Windows lists it.</summary>
+    private static async Task<WorktreeNoFollowDelete.ReadTally> TalliedRemovalAsync(RemovalFixture f)
+    {
+        var tally = WorktreeNoFollowDelete.Tally.Value = new();
+        WorktreeNoFollowDelete.KindsFromListing.Value = true;
+        try
+        {
+            var result = await f.RemoveAsync(gate: true);
+            result.IsClean.ShouldBeTrue(result.Residue);
+        }
+        finally { WorktreeNoFollowDelete.Tally.Value = null; WorktreeNoFollowDelete.KindsFromListing.Value = null; }
+        Directory.Exists(f.Source).ShouldBeFalse();
+        f.SetAsideTrees().ShouldBeEmpty();
+        return tally;
+    }
+
+    // The desktop traces of 2026-12-26: a quarter of a removal's CPU was one attribute read per path, repeated by every
+    // walk. Build output is named by its directory's listing, so more of it in the same folders costs no more reads.
+    [Test]
+    public async Task A_removal_reads_no_attributes_per_build_output_file()
+    {
+        using var small = new RemovalFixture();
+        small.AddTree(trackedDirectories: 2, filesPerDirectory: 3, outputDirectories: 4, outputPerDirectory: 1, trackedBytes: 10);
+        using var large = new RemovalFixture();
+        large.AddTree(trackedDirectories: 2, filesPerDirectory: 3, outputDirectories: 4, outputPerDirectory: 50, trackedBytes: 10);
+
+        (await TalliedRemovalAsync(large)).PathReads.ShouldBe((await TalliedRemovalAsync(small)).PathReads);
+    }
+
     private sealed class RecordingRetention(RemovalFixture fixture) : IWorktreeEvidenceRetention
     {
         public List<(int Evidence, int AtInspection)> Calls { get; } = [];
@@ -1456,6 +1484,40 @@ public sealed class LandingRemovalPolicyControlTests
             (s, d) => Rename("record", () => File.Move(s, d, overwrite: true)),
             p => { Pauses.Add(p); OnPause?.Invoke(); },
             renameFault is null && deleteFault is null ? OperatingSystem.IsWindows() : Windows) { DeleteTree = Delete };
+        /// <summary>Adds tracked CRLF files, whose raw bytes are not the committed blob, and ignored build output.</summary>
+        public (int Tracked, int Output) AddTree(int trackedDirectories, int filesPerDirectory, int outputDirectories,
+            int outputPerDirectory, int trackedBytes)
+        {
+            var names = new List<string>();
+            for (var d = 0; d < trackedDirectories; d++)
+                for (var i = 0; i < filesPerDirectory; i++)
+                {
+                    var name = $"src/d{d}/f{i}.cs";
+                    var path = Path.Combine(Source, name);
+                    if (i == 0) Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    var body = $"file {d} {i}\r\n" + new string('x', trackedBytes);
+                    File.WriteAllText(path, body);
+                    stageBlobs[name] = GitBlob(CleanForm(System.Text.Encoding.UTF8.GetBytes(body)));
+                    names.Add(name);
+                }
+            TrackedListing += string.Concat(names.Select(n => n + "\0"));
+            for (var d = 0; d < outputDirectories; d++)
+                for (var i = 0; i < outputPerDirectory; i++)
+                {
+                    var name = $"src/d{d % trackedDirectories}/bin/o{d}/f{i}.dll";
+                    var path = Path.Combine(Source, name);
+                    if (i == 0) Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    File.WriteAllText(path, "built");
+                    IgnoredPaths.Add(name);
+                }
+            return (names.Count, outputDirectories * outputPerDirectory);
+        }
+
+        /// <summary>The <c>hash-object</c> processes a removal started.</summary>
+        public int HashObjectCalls { get; private set; }
+
+        private static byte[] CleanForm(byte[] raw) => raw.Where(b => b != (byte)'\r').ToArray();
+
         public RemovalFixture()
         {
             Retention = new(this);
@@ -1541,10 +1603,13 @@ public sealed class LandingRemovalPolicyControlTests
             else if (args[0] == "ls-files" && args.Contains("--stage")) result = new(0, StageListing(staged: true), "");
             else if (args[0] == "ls-tree") result = new(0, StageListing(staged: false), "");
             else if (args[0] == "ls-files" && !args.Contains("--ignored")) result = new(0, TrackedListing, "");
-            // CARD-1717 A-B-7: this fixture has no line-ending conversion or filter, so the clean form is the raw bytes.
+            // The one conversion here is core.autocrlf's, for the files AddTree wrote.
             else if (args.Contains("hash-object"))
+            {
+                HashObjectCalls++;
                 result = new(0, string.Concat(args.SkipWhile(a => a != "--").Skip(1)
-                    .Select(path => GitBlob(File.ReadAllBytes(Path.Combine(repository, path))) + "\n")), "");
+                    .Select(path => GitBlob(CleanForm(File.ReadAllBytes(Path.Combine(repository, path)))) + "\n")), "");
+            }
             else throw new InvalidOperationException("Unexpected cleanup command: " + args[0]);
             return Task.FromResult(result);
         }
