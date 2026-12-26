@@ -16,6 +16,7 @@ namespace Antiphon.Nightly
         internal const string Prefix = "REFUSAL ";
         private const int MaxReasons = 20;
         private const int MaxLength = 300;
+        private const string Ellipsis = "...";
 
         private static IEnumerable<string> Recorded(JsonArray array)
         {
@@ -31,19 +32,29 @@ namespace Antiphon.Nightly
             foreach (var reason in reasons)
             {
                 if (string.IsNullOrWhiteSpace(reason) || !seen.Add(reason) || seen.Count > MaxReasons) continue;
-                var length = Math.Min(reason.Length, MaxLength);
-                if (char.IsHighSurrogate(reason[length - 1])) length--;
-                var chars = reason.ToCharArray(0, length);
-                for (var i = 0; i < chars.Length; i++)
-                    if (char.IsControl(chars[i]) || chars[i] is '\u2028' or '\u2029') chars[i] = ' ';
-                yield return prefix + new string(chars);
+                yield return prefix + Visible(reason);
             }
             if (seen.Count > MaxReasons)
-                yield return "+" + (seen.Count - MaxReasons).ToString(CultureInfo.InvariantCulture) + " more, full list in summary.json";
+                yield return prefix + "+" + (seen.Count - MaxReasons).ToString(CultureInfo.InvariantCulture) + " more, full list in summary.json";
         }
 
+        // A cut reason stays inside the length cap and ends with an ellipsis so a reader can see it was cut.
+        private static string Visible(string reason)
+        {
+            var cut = reason.Length > MaxLength;
+            var length = cut ? MaxLength - Ellipsis.Length : reason.Length;
+            if (length > 0 && char.IsHighSurrogate(reason[length - 1])) length--;
+            var chars = reason.ToCharArray(0, length);
+            for (var i = 0; i < chars.Length; i++)
+                if (char.IsControl(chars[i]) || chars[i] is '\u2028' or '\u2029') chars[i] = ' ';
+            var text = new string(chars);
+            return cut ? text + Ellipsis : text;
+        }
+
+        // Null is no run. A node that is present but not a reasons object is unreadable.
         internal static IEnumerable<string> Lines(JsonNode node)
         {
+            if (node == null) return Array.Empty<string>();
             if (node is JsonObject record)
             {
                 var reasons = record["reasons"];
@@ -56,9 +67,19 @@ namespace Antiphon.Nightly
         internal static void WriteText(TextWriter output, string text)
         {
             if (output == null) throw new ArgumentNullException(nameof(output));
-            JsonNode node;
-            try { node = string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text); }
-            catch (JsonException) { node = null; }
+            JsonNode node = null;
+            var unreadable = false;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(text)) unreadable = true;
+                else node = JsonNode.Parse(text);
+            }
+            catch (JsonException) { unreadable = true; }
+            if (unreadable || node == null)
+            {
+                output.WriteLine(Prefix + UnknownLater);
+                return;
+            }
             foreach (var line in Lines(node)) output.WriteLine(line);
         }
 

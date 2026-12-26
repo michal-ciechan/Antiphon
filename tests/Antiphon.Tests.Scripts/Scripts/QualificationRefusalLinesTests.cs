@@ -51,6 +51,7 @@ public sealed class QualificationRefusalLinesTests
         lines.ShouldContain("- still: Sample.Still");
         lines.ShouldContain("- fixed: Sample.Fixed");
         lines.ShouldContain(line => line.StartsWith("Re-run one: ") && line.Contains("Sample.Red"));
+        lines[1].ShouldBe("REFUSAL " + reasons[0][..297] + "...");
         CheckBoundedLines(lines, reasons);
         summary["reasons"]!.AsArray().Count.ShouldBe(reasons.Length);
     }
@@ -76,11 +77,12 @@ public sealed class QualificationRefusalLinesTests
 
     static void CheckBoundedLines(string[] lines, string[] reasons)
     {
-        var printed = lines.Where(line => line.StartsWith("REFUSAL ")).ToArray();
-        printed.Length.ShouldBe(20);
-        for (var i = 1; i < printed.Length; i++)
-            printed[i].ShouldBe("REFUSAL " + reasons[i][..300]);
-        lines[IndexOf(lines, printed[^1]) + 1].ShouldBe("+180 more, full list in summary.json");
+        var printed = lines.Where(line => line.StartsWith("REFUSAL ", StringComparison.Ordinal)).ToArray();
+        printed[^1].ShouldBe("REFUSAL +180 more, full list in summary.json");
+        var shown = printed[..^1];
+        shown.Length.ShouldBe(20);
+        for (var i = 1; i < shown.Length; i++)
+            shown[i].ShouldBe("REFUSAL " + reasons[i][..297] + "...");
     }
 
     [Test]
@@ -95,7 +97,7 @@ public sealed class QualificationRefusalLinesTests
         parts.Length.ShouldBe(22);
         parts[0].ShouldBe("impact-flag:coverageComplete");
         parts[5].ShouldBe("bad row");
-        parts[19].ShouldBe(reasons[14][..300]);
+        parts[19].ShouldBe(reasons[14][..297] + "...");
         parts[20].ShouldBe("+185 more, full list in summary.json");
         parts[21].ShouldBe("later reasons are unknown");
     }
@@ -146,7 +148,7 @@ public sealed class QualificationRefusalLinesTests
         var errors = new List<string>();
         snapshot["rc"] = OperatorRcStatus.Read(new StatusSnapshotOptions { RcStateDir = state }, files, Now, errors);
         errors.ShouldContain(error => error.Contains("last-run.json") && error.Contains("invalid-json-object"));
-        Status(snapshot).Where(line => line.StartsWith("REFUSAL ")).ShouldHaveSingleItem()
+        Status(snapshot, errors).Where(line => line.StartsWith("REFUSAL ", StringComparison.Ordinal)).ShouldHaveSingleItem()
             .ShouldBe("REFUSAL later reasons are unknown");
     }
 

@@ -294,8 +294,12 @@ namespace Antiphon.Nightly
                         + Show(fix, "state") + " branch=" + Show(fix, "branch") + " publication=" + Show(fix, "landingPublication")
                         + " ref=" + Show(fix, "landingRef")))));
             }
-            foreach (var line in RefusalLines.Lines(Field(rc, "lastRun")))
+            var lastRun = Field(rc, "lastRun");
+            foreach (var line in RefusalLines.Lines(lastRun))
                 output.WriteLine(line);
+            // A missing run stores null. A file that was there but could not be read is a different error.
+            if (lastRun == null && errors.Any(error => error.Contains("last-run.json unavailable (", StringComparison.Ordinal)))
+                output.WriteLine(RefusalLines.Prefix + RefusalLines.UnknownLater);
 
             var counts = snapshot["counts"];
             output.WriteLine("PROJECT TASKS inFlight=" + Show(counts, "inFlight") + " queued=" + Show(counts, "queued")
