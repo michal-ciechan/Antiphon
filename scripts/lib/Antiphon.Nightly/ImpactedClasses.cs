@@ -514,9 +514,8 @@ namespace Antiphon.Nightly
                     incomplete.Add("owed-classes-unlisted:" + row.Path);
                     continue;
                 }
-                foreach (var className in row.Classes)
+                foreach (var className in IndexedClasses(row.Path, row.Classes))
                 {
-                    if (!_censusNames.Contains(className)) continue;
                     Reason(className, "owed", row.Path, null);
                     // As a derived class: the lanes of the index, a hand method row kept.
                     if (index.LinuxOnly.Contains(className)) { if (!methodsByClass.ContainsKey(className)) whole.Add(className); }
@@ -604,7 +603,7 @@ namespace Antiphon.Nightly
                 .Add("owed", derived.Owed.Select(row => new ImpactedRecord().Add("path", row.Path).Add("count", row.Count)
                     .Add("listed", row.Classes != null).Add("classes", row.Classes ?? Empty)).ToList())
                 .Add("filters", Rows(rows, false)).Add("windowsFilters", Rows(windowsRows, false));
-            if (index.TestProjects != null) payload.Add("ownership", "declarations");
+            if (index.TestProjects != null) payload.Add("ownership", RcImpactSelection.Ownership);
             if (solution != null)
                 payload.Add("solution", new ImpactedRecord().Add("path", SolutionImpact.SolutionPath).Add("whole", solution.Whole).Add("rule", solution.Rule)
                     .Add("added", solution.Added.Select(p => new ImpactedRecord().Add("name", p.Name).Add("path", p.Path.Replace('\\', '/'))).ToList()));
@@ -1075,6 +1074,7 @@ namespace Antiphon.Nightly
             {
                 if (_census.TestSources.Contains(file) && _links.TryGetValue(file, out var linked))
                 {
+                    foreach (var owner in linked) yield return owner;
                     if (file.StartsWith("tests/Shared/", StringComparison.Ordinal)) yield break;
                 }
                 yield return ImpactedProjects.Of(_projectDirs, file);
@@ -1258,6 +1258,26 @@ namespace Antiphon.Nightly
             else whole.Add(className);
         }
 
+        // Both kept edges and the capped remainder owe executable names. A stale index cannot
+        // turn an unknown obligation into a complete, empty release selection.
+        private IEnumerable<string> IndexedClasses(string path, IEnumerable<string> names)
+        {
+            foreach (var name in names)
+            {
+                if (_censusNames.Contains(name)) yield return name;
+                else if (_census.Contracts.TryGetValue(name, out var children) && children.Length > 0)
+                {
+                    foreach (var child in children) yield return child;
+                }
+                else if (_options.ReleaseUncapped && !_census.FixtureNames.Contains(name))
+                {
+                    var message = $"derived-impact index refused: {path}: unknown test class '{name}'";
+                    _host.Error.WriteLine(message);
+                    ExitJson(RefusalRecord(message), 1);
+                }
+            }
+        }
+
         // A changed tests file selects the classes it declares; the index adds each path's reverse edges. A capped path
         // keeps its most specific classes and owes the rest; an allowlisted path derives nothing.
         private ImpactedDerived ResolveDerived(List<string> paths)
@@ -1280,9 +1300,8 @@ namespace Antiphon.Nightly
                 if (cappedRow != null && !allow && cappedRow.Owed > 0)
                     result.Owed.Add(new ImpactedOwed(norm, cappedRow.Owed, cappedRow.First.Where(name => !string.IsNullOrWhiteSpace(name)).ToArray(), cappedRow.OwedClasses));
                 if (allow || !index.Edges.TryGetValue(norm, out var edge)) continue;
-                foreach (var className in edge)
+                foreach (var className in IndexedClasses(norm, edge))
                 {
-                    if (!_censusNames.Contains(className)) continue;
                     var methodOnly = toolOnly && ImpactedProjects.PsEq(className, "LandGraphEvaluationTests") && !result.Whole.Contains(className) && !result.Windows.Contains(className);
                     if (methodOnly) result.Methods.Add("LandGraphEvaluationTests/EvaluationBudgetRefusesSlowDotnet");
                     else AddDerivedClass(index, className, result.Whole, result.Windows);
