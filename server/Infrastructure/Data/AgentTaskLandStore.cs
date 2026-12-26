@@ -152,6 +152,16 @@ public sealed class AgentTaskLandStore : IAgentTaskLandStore
                 && t.Workspace == WorkspaceMode.Worktree)
             .ToListAsync(ct);
 
+    public Task<AgentTaskLanding?> FindCarrierAsync(AgentTaskLandRequest request, string tip, CancellationToken ct) =>
+        (from op in db.AgentTaskLandings.AsNoTracking()
+         join carrier in db.AgentTasks on op.TaskId equals carrier.Id
+         where carrier.Id != request.TaskId && carrier.Role == AgentTaskRole.Merge
+             && op.RepositoryPath == request.RepositoryPathSnapshot && op.RemoteName == "origin"
+             && op.DestinationFullRef == request.TargetFullRefSnapshot && op.VerifiedSourceSha == tip
+             && op.Publication == LandPublicationOutcome.Landed && op.RemoteConfirmedAt >= request.RequestedAt
+         orderby op.RemoteConfirmedAt descending
+         select op).FirstOrDefaultAsync(ct);
+
     public Task<WorktreeCleanupAttempt> GetCleanupAttemptAsync(Guid id, CancellationToken ct) =>
         db.WorktreeCleanupAttempts.SingleAsync(a => a.Id == id, ct);
 

@@ -117,6 +117,7 @@ namespace Antiphon.Nightly
             {
                 var queue = new JsonArray();
                 snapshot["landQueue"] = queue;
+                var observed = Time(Text(snapshot, "observedAtUtc"));
                 foreach (var row in lands.OrderBy(row => Text(row, "landRequestedAt"), StringComparer.Ordinal)
                     .ThenBy(row => Text(row, "id"), StringComparer.Ordinal))
                 {
@@ -126,12 +127,21 @@ namespace Antiphon.Nightly
                         errors.Add("Pending land task identity unavailable.");
                         continue;
                     }
-                    var task = Task(Detail(id), row, id);
-                    var request = Field(Detail(id), "landRequest");
+                    var detail = Detail(id);
+                    var task = Task(detail, row, id);
+                    var request = Field(detail, "landRequest");
+                    task["requestId"] = Text(request, "id");
                     task["landState"] = Text(request, "state") ?? (Text(row, "landStartedAt") == null ? "Pending" : "Started");
                     task["requestedAt"] = Text(request, "requestedAt") ?? Text(row, "landRequestedAt");
                     task["holdReason"] = FirstLine(Text(request, "holdDetail") ?? Text(request, "holdReasonCode"));
                     task["phase"] = Text(request, "statusPhase");
+                    if (observed - Time(Text(task, "requestedAt")) > TimeSpan.FromDays(1))
+                    {
+                        task["landReason"] = Text(task, "holdReason") ?? FirstLine(Text(request, "reconciliationError")
+                            ?? Text(request, "sourceRefusalReason") ?? Text(Field(detail, "landing"), "reason"))
+                            ?? Text(task, "landState");
+                        task["help"] = "scripts/antiphon delegate status " + id;
+                    }
                     queue.Add(task);
                 }
             }
@@ -338,7 +348,13 @@ namespace Antiphon.Nightly
             else
                 output.WriteLine("MERGE " + scopeLabel + (scopeLabel == "unknown" ? "" : " none observed"));
             if (snapshot["landQueue"] is JsonArray queue && queue.Count > 0)
-                foreach (var task in queue) PrintTask(output, "LAND " + Show(task, "landState"), task, Text(task, "holdReason"));
+                foreach (var task in queue)
+                {
+                    PrintTask(output, "LAND " + Show(task, "landState"), task, Text(task, "holdReason"));
+                    if (Text(task, "help") is string help)
+                        output.WriteLine("LAND pending over 24h request=" + Show(task, "requestId")
+                            + " owner=" + Show(task, "shortId") + " reason=" + Show(task, "landReason") + "  " + help);
+                }
             else
                 output.WriteLine(snapshot["landQueue"] == null ? "LAND queue unknown" : "LAND queue empty");
             foreach (var risk in Rows(snapshot["cardsAtRisk"]))
