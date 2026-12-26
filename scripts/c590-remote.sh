@@ -7161,7 +7161,7 @@ dirty_next=0
 rel_repo() {
     local path="$1" rest part lower out
     case "$path" in
-        *$'\n'*|*$'\r'*) printf '?'; return 0 ;;
+        *[[:cntrl:]]*) printf '?'; return 0 ;;
     esac
     [ -n "$root" ] || { printf '?'; return 0; }
     out=''
@@ -7182,13 +7182,21 @@ rel_repo() {
     local -a parts=()
     read -r -a parts <<< "$rest"
     for part in "${parts[@]}"; do
-        lower="$(printf '%s' "$part" | tr '[:upper:]' '[:lower:]')"
+        lower="${part,,}"
         case "$lower" in
             *credential*|*token*|*secret*|*password*|ghp_*|gho_*|ghu_*|ghs_*|ghr_*|github_pat_*) part=REDACTED ;;
         esac
         if [ -z "$out" ]; then out="$part"; else out="$out/$part"; fi
     done
     printf '%s' "$out"
+}
+# Proof keys must be relative. A physical /work path never starts with a
+# literal ./ component, so ./tmp cannot alias a work-volume repository.
+proof_repo() {
+    local rel
+    rel="$(rel_repo "$1")" || return 1
+    case "$rel" in /tmp|/tmp/*) rel=".$rel" ;; esac
+    printf '%s' "$rel"
 }
 audit_git_status() {
     local filters="$1" status=0 key
@@ -7927,9 +7935,7 @@ tmp_resolve() {
     done
     printf '%s\n' "$path"
 }
-# Git metadata inside a registered tmp checkout. Under /work the repository scan makes
-# every .git entry and every Git-shaped HEAD directory an entry of its own; nothing
-# scans the tmp volume, so this runs over each registered tmp checkout instead. A .git
+# V1 only. Without the v2 volume roster, scan each registered tmp checkout. A .git
 # file naming an admin directory whose own recorded checkout is that very directory is
 # a registered checkout, inspected like this one (checked after every common directory,
 # tmp_nested). Every other .git entry and every Git-shaped HEAD directory keeps its
@@ -8028,8 +8034,9 @@ consider_linked() {
     fi
     if [ -n "$checkout" ] && { [ -e "$checkout" ] || [ -L "$checkout" ]; }; then
         [ -d "$checkout" ] && [ ! -L "$checkout" ] || refuse_unknown worktree-path 0 "$admin"
-        [ "$in_tmp" = 0 ] || consider_tmp_git "$checkout"
+        if [ "$in_tmp" = 1 ] && [ "${C1609_CONTENT_V2:-}" != 1 ]; then consider_tmp_git "$checkout"; fi
         if [ "$agreed" = 1 ]; then
+            if [ "$in_tmp" = 1 ]; then tmp_verified[$checkout]=1; fi
             queue_dirty "$checkout" worktree-status
         else
             consider_stale_index "$admin"
@@ -8068,7 +8075,7 @@ c1609_unbundle_host_proof() {
     local rel url name bundle n=0 heads=0 oid ref type
     [ -n "${C1008_HOST_PROOF:-}" ] || return 1
     [ -d "$proof" ] || return 1
-    rel="$(rel_repo "${audit_repo:-}")" || return 1
+    rel="$(proof_repo "${audit_repo:-}")" || return 1
     c1008_rel_safe "$rel" || return 1
     path_of git --git-dir="$top" remote get-url origin 2>/dev/null || return 1
     url="$path_out"
@@ -8447,7 +8454,7 @@ consider_local() {
 }
 # One pass per common directory, shared by every entry that uses it.
 consider_common() {
-    local rep="${common_repo[$top]}" oid type tip count hash proof
+    local rep="${common_repo[$top]}" oid type tip count hash proof rel
     c1609_skip_publication=0
     if [ "${C1609_CONTENT_V2:-}" = 1 ]; then
         c1609_prepare_common
@@ -8494,8 +8501,9 @@ consider_common() {
         printf 'tip=%s common=%s\n' "$tip" "$hash"
     done < "$scratch/unique"
     if [ "${C1609_CONTENT_V2:-}" = 1 ]; then
+        rel="$(proof_repo "$rep")" || fail 2
         while IFS=' ' read -r oid type; do
-            printf 'C1609_PROVED_OBJECT repo=%s object=%s type=%s\n' "$(rel_repo "$rep")" "$oid" "$type"
+            printf 'C1609_PROVED_OBJECT repo=%s object=%s type=%s\n' "$rel" "$oid" "$type"
         done < "$scratch/types"
     fi
 }
@@ -8531,6 +8539,7 @@ if [ "${C1008_AUDIT_MODE:-}" = inventory ] && [ -n "${C1008_HOST_PROOF:-}" ]; th
 fi
 if [ -n "${C1008_TMP_MOUNT:-}" ]; then
     audit_check=readlink-tmp
+    [ ! -L "$C1008_TMP_MOUNT" ] || fail 2
     path_of readlink -e -- "$C1008_TMP_MOUNT" || fail $?
     tmp_root="$path_out"
     [ -d "$tmp_root" ] && [ "$tmp_root" != / ] || fail 2
@@ -8541,10 +8550,12 @@ if [ "${C1609_CONTENT_V2:-}" = 1 ]; then
 else
     scratch="$(mktemp -d /tmp/c1008-audit-XXXXXXXX)" || fail $?
 fi
-c1609_list_offenders || fail $?
+declare -A tmp_verified=()
+tmp_pointers=()
 # Capture enumeration before reading it: process substitution loses find failures.
 audit_check=find-repositories
 find "$root" -xdev -name .git -print0 -prune -o -type f -name HEAD -print0 > "$scratch/repositories" 2>/dev/null || fail $?
+c1609_list_offenders || fail $?
 audit_check=find-links
 find "$root" -xdev -type l -print0 > "$scratch/links" 2>/dev/null || fail $?
 # Per entry: its own Git directory and checkout. Common directories are audited
@@ -8567,16 +8578,23 @@ while IFS= read -r -d '' entry; do
         *) refuse_unknown find-repositories 2 "$entry" ;;
     esac
     audit_repo="$repo"
+    volume_root="$root"
+    if [ -n "$tmp_root" ] && [[ "$repo/" == "$tmp_root/"* ]]; then volume_root="$tmp_root"; fi
     audit_check=git-common-dir
     path_of git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || fail $?
     path_of readlink -e -- "$path_out" || fail $?
     top="$path_out"
-    [[ "$top/" == "$root/"* ]] || refuse_unknown common-dir-confine 0 "$repo"
+    [[ "$top/" == "$volume_root/"* ]] || refuse_unknown common-dir-confine 0 "$repo"
     audit_check=git-dir
     path_of git -C "$repo" rev-parse --absolute-git-dir 2>/dev/null || fail $?
     path_of readlink -e -- "$path_out" || fail $?
     gitdir="$path_out"
-    [[ "$gitdir/" == "$root/"* ]] || refuse_unknown git-dir-confine 0 "$repo"
+    [[ "$gitdir/" == "$volume_root/"* ]] || refuse_unknown git-dir-confine 0 "$repo"
+    if [ "$volume_root" = "$tmp_root" ]; then
+        # Gitfiles are checked through their admin below. A standalone entry
+        # must be this exact common directory, never a parent or redirect.
+        [ "$gitdir" = "$top" ] && [ "$gitdir" = "${entry%/HEAD}" ] || refuse_unknown git-dir-layout 0 "$repo"
+    fi
     case "$entry" in
         */HEAD)
             if [ "$gitdir" != "$repo" ]; then
@@ -8623,7 +8641,7 @@ while IFS= read -r -d '' entry; do
     bare="$(git -C "$repo" rev-parse --is-bare-repository 2>/dev/null)" || fail $?
     case "$bare" in
         false)
-            if selector_fixture "$repo"; then
+            if [ "$volume_root" = "$root" ] && selector_fixture "$repo"; then
                 selector_parents[$selector_parent]=1
                 printf 'disposable-fixture classifier=selector-evidence-v1 path=%s parent=%s\n' \
                     "$(rel_repo "$repo")" "$(rel_repo "$selector_parent")"
@@ -8677,7 +8695,7 @@ if [ "${C1008_AUDIT_MODE:-}" = inventory ]; then
         if [ "$ls_status" != 3 ]; then
             fail "$ls_status"
         fi
-        rel="$(rel_repo "$audit_repo")"
+        rel="$(proof_repo "$audit_repo")"
         c1008_rel_safe "$rel" || fail 128
         path_of git --git-dir="$top" remote get-url origin 2>/dev/null || fail 128
         url="$path_out"
@@ -8697,6 +8715,9 @@ done
 # A .git file inside a registered tmp checkout must be the pointer of a registered
 # tmp checkout at that very directory (consider_tmp_git).
 audit_check=tmp-git
+for checkout in "${tmp_pointers[@]}"; do
+    [ -n "${tmp_verified[$checkout]+x}" ] || refuse_unknown dot-git 0 "$checkout"
+done
 for ((nested = 0; nested < ${#tmp_nested[@]}; nested += 2)); do
     [ "${tmp_registered[${tmp_nested[nested]}]:-}" = "${tmp_nested[nested + 1]}" ] || refuse_unknown dot-git 0 "${tmp_nested[nested + 1]}"
 done
@@ -9164,19 +9185,22 @@ c1008_audit_readonly() {
     c1008_preview_watch_failed=''
     c1008_preview_output_file=''
     facts="$(c1008_volume "$work")" || return 2
-    if [ "$facts" = null ]; then
-        [ "$C1008_PROJECT" = "$TEMP_PROJECT" ] && { printf 'absent'; return 0; }
-        return 2
-    fi
+    tmp_facts="$(c1008_volume "$tmp")" || return 2
     if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ]; then
         isolation=(--network none --read-only)
-        mounts=(--mount "type=volume,source=$work,target=/work,readonly,volume-nocopy"
-            --mount "type=tmpfs,destination=/audit-scratch,tmpfs-mode=1777,tmpfs-size=2147483648"
+        if [ "$facts" = null ]; then
+            [ "$tmp_facts" != null ] || { printf 'absent'; return 0; }
+            # Resume can leave just runner-tmp. Never recreate the work volume.
+            mounts=(--mount "type=tmpfs,destination=/work,tmpfs-mode=0555,readonly")
+        else
+            mounts=(--mount "type=volume,source=$work,target=/work,readonly,volume-nocopy")
+        fi
+        mounts+=(--mount "type=tmpfs,destination=/audit-scratch,tmpfs-mode=1777,tmpfs-size=2147483648"
             --env TMPDIR=/audit-scratch)
     else
+        [ "$facts" != null ] || return 2
         mounts=(--mount "type=volume,source=$work,target=/work,readonly" --mount "type=tmpfs,destination=/tmp,tmpfs-mode=1777,tmpfs-size=2147483648")
     fi
-    tmp_facts="$(c1008_volume "$tmp")" || return 2
     if [ "$tmp_facts" != null ]; then
         if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ]; then
             mounts+=(--mount "type=volume,source=$tmp,target=/tmp,readonly,volume-nocopy" --env C1008_TMP_MOUNT=/tmp)
@@ -9589,6 +9613,7 @@ c1609_preview_would_delete() {
 }
 
 c1008_recycle() {
+    local c1609_tmp_removed=0
     C1008_PROJECT="$1"; C1008_RUNNER=server2
     if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ]; then C1008_RUNNER=server2-temp; fi
     require_lane host
@@ -9925,6 +9950,7 @@ c1008_recycle() {
             [ "$(c1008_volume "$name")" = null ] || c1008_refuse RecycleRemoveFailed
             if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ]; then
                 c1609_target_result "$name" removed || c1008_refuse RecycleReceiptUnavailable
+                if [ "$name" = "${TEMP_PROJECT}_runner-tmp" ]; then c1609_tmp_removed=1; fi
             fi
         elif [ "$C1008_PROJECT" = "$TEMP_PROJECT" ]; then
             c1609_target_absent "$name" || c1008_refuse RecycleReceiptUnavailable

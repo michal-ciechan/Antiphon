@@ -9,7 +9,7 @@ c1609_apply_host_proof() {
     local ref_re=$'^[0-9a-f]{40}\trefs/(heads|tags)/[^[:space:]]+$'
     local -a headers=()
     local -A seen=()
-    rel="$(rel_repo "$audit_repo")"; c1008_rel_safe "$rel" || fail 128 ' reason=proof-repo'
+    rel="$(proof_repo "$audit_repo")"; c1008_rel_safe "$rel" || fail 128 ' reason=proof-repo'
     path_of git --git-dir="$top" remote get-url origin 2>/dev/null || fail 128
     url="$path_out"; c1008_scrub_origin "$url" || fail 128 ' reason=proof-origin'
     [ "$url" = "$c1008_scrubbed" ] || fail 128 ' reason=proof-origin'
@@ -75,6 +75,8 @@ c1609_finding() {
     local volume="antiphon-runner-temp_work"
     [ "$role" = tmp ] && volume="antiphon-runner-temp_runner-tmp"
     printf 'C1609_FINDING role=%s repo=%s kind=%s commit=%s reason=%s\n' "$role" "$repo" "$kind" "$commit_id" "$reason"
+    repo="${repo//\\/\\\\}"
+    repo="${repo//\"/\\\"}"
     printf 'C1609_FINDING_JSON={"schema":2,"volume":"%s","role":"%s","repo":"%s","kind":"%s","objectId":%s,"commitId":%s,"reason":"%s"}\n' \
         "$volume" "$role" "$repo" "$kind" "$object_id" "$commit_id" "$reason"
 }
@@ -100,10 +102,16 @@ c1609_origin_configured() {
 c1609_consider_test_output() {
     local rep="${common_repo[$top]}" status=0 nested oid
     c1609_skip_publication=0
-    case "${rep#"$root"/}" in
-        .antiphon/test-output/*|*/.antiphon/test-output/*) ;;
-        *) return 0 ;;
-    esac
+    if [[ "$rep/" == "$root/"* ]]; then
+        case "${rep#"$root"/}" in
+            .antiphon/test-output/*|*/.antiphon/test-output/*) ;;
+            *) return 0 ;;
+        esac
+    else
+        # NightlyFixture.Create("c1545-projects"), RcProjectSelectionTests.Repo.
+        # Temp roots are exact. A test-output component anywhere in tmp grants nothing.
+        [[ "${rep#"$tmp_root"/}" =~ ^c1545-projects-[0-9a-f]{32}/repository\ with\ spaces$ ]] || return 0
+    fi
     git --git-dir="$top" config --includes --get-regexp '^remote\.' >/dev/null 2>&1 || status=$?
     case "$status" in
         0) return 0 ;;
@@ -332,6 +340,17 @@ c1609_scan_git() {
             */.git) repo="${gitdir%/.git}" ;;
             *) continue ;;
         esac
+        if [ "$role" = tmp ]; then
+            # Never let git -C follow an unverified gitfile. The admin pass
+            # proves both pointers and queues the checkout's local checks.
+            [ ! -L "$gitdir" ] || refuse_unknown dot-git 0 "$repo"
+            if [ -f "$gitdir" ]; then
+                tmp_pointers+=("$repo")
+                continue
+            fi
+            [ -d "$gitdir" ] || refuse_unknown dot-git 0 "$repo"
+            printf '%s\0' "$gitdir" >> "$scratch/repositories" || fail 2
+        fi
         rel="$(rel_repo "$repo")"
         if ! git -C "$repo" rev-parse --verify HEAD >/dev/null 2>&1; then
             c1609_note_unvisited "$rel"
@@ -363,7 +382,7 @@ c1609_scan_git() {
                 fi
             done < "$gitdir/FETCH_HEAD"
         fi
-    done < <(find "$base" -xdev -name .git -print0 2>/dev/null || true)
+    done < "$scratch/offender-git"
 }
 
 # Claude Code keeps one bash-edit-diff snapshot Git directory per Bash call in the
@@ -440,17 +459,26 @@ c1609_tool_snapshot() {
 }
 
 c1609_scan_evidence() {
-    local base="$1" role="$2" path rel
+    local base="$1" role="$2" path rel parent
     [ -d "$base" ] || return 0
     while IFS= read -r -d '' path; do
         case "$path" in
             */.git|*/.git/*) continue ;;
         esac
         if c1609_tool_snapshot "$role" "$path"; then continue; fi
+        if [ "$role" = tmp ]; then
+            # A real bare repository accounts for its own pseudorefs and
+            # reflogs. Unclassified HEAD files remain blocking evidence.
+            parent="${path%/*}"
+            while [[ "$parent/" == "$base/"* ]]; do
+                if [ -n "${tmp_bare[$parent]+x}" ]; then continue 2; fi
+                parent="${parent%/*}"
+            done
+        fi
         rel="$(rel_repo "$path")"
         c1609_finding "$role" "$rel" evidence null null evidence-name
         [ -n "${c1609_block_reason:-}" ] || c1609_block_reason=evidence-name
-    done < <(find "$base" -xdev -type f \( -name HEAD -o -name ORIG_HEAD -o -name FETCH_HEAD -o -name REBASE_HEAD -o -name BISECT_HEAD -o -name MERGE_HEAD \) -print0 2>/dev/null || true)
+    done < "$scratch/offender-evidence"
 }
 
 c1609_scan_hooks() {
@@ -465,7 +493,49 @@ c1609_scan_hooks() {
             [ -n "${c1609_block_reason:-}" ] || c1609_block_reason=hook
             c1609_finding "$role" "$(rel_repo "$path")" hook null null hook
         fi
-    done < <(find "$base" -xdev -path '*/.git/hooks/*' -type f -print0 2>/dev/null || true)
+    done < "$scratch/offender-hooks"
+}
+
+# Record candidates once. The normal audit deadline and scratch tmpfs bound
+# the walk. No child per ordinary file, no depth cutoff or symlink traversal.
+c1609_scan_volume() {
+    local base="$1" role="$2" path dir
+    local -A tmp_bare=()
+    audit_check=find-repositories
+    audit_repo="$base"
+    find -P "$base" -xdev \
+        \( -name .git -fprint0 "$scratch/offender-git" \) -o \
+        \( -type l -fprint0 "$scratch/offender-links" \) -o \
+        \( -type f \( -name HEAD -o -name ORIG_HEAD -o -name FETCH_HEAD -o -name REBASE_HEAD -o -name BISECT_HEAD -o -name MERGE_HEAD \) \
+            -fprint0 "$scratch/offender-evidence" \) , \
+        \( -type f -path '*/.git/hooks/*' -fprint0 "$scratch/offender-hooks" \) 2>/dev/null || fail $?
+    if [ "$role" = tmp ]; then
+        while IFS= read -r -d '' path; do
+            case "$path" in */.git/HEAD) continue ;; */HEAD) ;; *) continue ;; esac
+            dir="${path%/HEAD}"
+            [ ! -L "$dir/objects" ] && [ -d "$dir/objects" ] &&
+                [ ! -L "$dir/refs" ] && [ -d "$dir/refs" ] || continue
+            # A nested Git store cannot masquerade as opaque admin data.
+            case "$path" in */.git/*) refuse_unknown git-dir-shape 0 "$dir" ;; esac
+            if [ ! -L "$dir/config" ] && [ -f "$dir/config" ] &&
+                [ "$(git config --file "$dir/config" --bool core.bare 2>/dev/null)" = true ]; then
+                tmp_bare[$dir]=1
+                printf '%s\0' "$path" >> "$scratch/repositories" || fail 2
+            fi
+        done < "$scratch/offender-evidence"
+        while IFS= read -r -d '' path; do
+            case "$path" in */.git/*|*/HEAD) refuse_unknown git-dir-layout 0 "$path" ;; esac
+            [ "${#tmp_bare[@]}" -gt 0 ] || continue
+            dir="${path%/*}"
+            while [[ "$dir/" == "$base/"* ]]; do
+                [ -z "${tmp_bare[$dir]+x}" ] || refuse_unknown git-dir-layout 0 "$path"
+                dir="${dir%/*}"
+            done
+        done < "$scratch/offender-links"
+    fi
+    c1609_scan_git "$base" "$role"
+    c1609_scan_evidence "$base" "$role"
+    c1609_scan_hooks "$base" "$role"
 }
 
 c1609_emit_binding_clock() {
@@ -491,13 +561,9 @@ c1609_list_offenders() {
     c1609_findings_complete=true
     c1609_unvisited_json=''
     c1609_block_reason=''
-    c1609_scan_git "$root" work
-    c1609_scan_evidence "$root" work
-    c1609_scan_hooks "$root" work
+    c1609_scan_volume "$root" work
     if [ -n "${tmp_root:-}" ]; then
-        c1609_scan_git "$tmp_root" tmp
-        c1609_scan_evidence "$tmp_root" tmp
-        c1609_scan_hooks "$tmp_root" tmp
+        c1609_scan_volume "$tmp_root" tmp
     fi
     flag=true
     [ "$c1609_findings_complete" = true ] || flag=false
