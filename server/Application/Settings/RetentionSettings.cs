@@ -81,4 +81,27 @@ public sealed class RetentionSettings
     /// Nonpositive uses 50.
     /// </summary>
     public int RowPruneMaxBatchesPerSweep { get; set; } = 50;
+
+    /// <summary>
+    /// GitHub #394. Ended sessions the duplicate-queue-row pass looks at per sweep: those with reported copies first, then the
+    /// others in id order. A session found clean is not searched again unless it gets new rows; that is stored, so a restart
+    /// does not search it again either. Nonpositive switches the pass off.
+    /// </summary>
+    public int DuplicateQueueRowSessionsPerSweep { get; set; } = 200;
+
+    /// <summary>
+    /// GitHub #394. Whether the duplicate-queue-row pass deletes. Off by default: the pass then only searches, counts and logs the
+    /// copies it would delete (and stores its report), and deletes nothing. Once on, a session reported at least nine tenths of
+    /// <see cref="SweepHours"/> earlier is cleaned at the next sweep.
+    /// </summary>
+    public bool DuplicateQueueRowDeleteEnabled { get; set; }
+
+    /// <summary>GitHub #394. Rows per delete batch of the duplicate-queue-row pass. Nonpositive uses 5000.</summary>
+    public int DuplicateQueueRowBatchSize { get; set; } = 5000;
+
+    /// <summary>
+    /// GitHub #394. Command timeout of each statement of the duplicate-queue-row pass. Finding the copies reads every queue row
+    /// without a uuid of one session, millions in the worst case. Nonpositive uses 300.
+    /// </summary>
+    public int DuplicateQueueRowCommandTimeoutSeconds { get; set; } = 300;
 }

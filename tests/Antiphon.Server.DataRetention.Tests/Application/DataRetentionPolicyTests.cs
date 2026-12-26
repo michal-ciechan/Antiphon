@@ -56,7 +56,7 @@ public sealed class DataRetentionPolicyTests
         {
             SessionRetentionDays = 0, TaskRetentionDays = 0, TranscriptRetentionDays = 0,
             QueuedMessageRetentionDays = 0, ChannelInboundPayloadGraceHours = 0,
-            SubscriptionUsageRetentionDays = 0, WorktreeResidueHeldRowRetentionDays = 0,
+            SubscriptionUsageRetentionDays = 0, WorktreeResidueHeldRowRetentionDays = 0, DuplicateQueueRowSessionsPerSweep = 0,
         }), Options.Create(new AuditSettings { RetentionDays = 0 }), new FakeTimeProvider(Now),
             NullLogger<DataRetentionService>.Instance, null!);
 
@@ -85,6 +85,12 @@ public sealed class DataRetentionPolicyTests
         public Task<int> DeleteQuotaObservationsAsync(DateTime cutoff, int size, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> DeleteResidueCandidatesAsync(DateTime cutoff, int size, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<string>> ReadPersistentSessionIdsAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<DuplicateQueueCandidate>> ReadDuplicateQueueCandidatesAsync(IReadOnlyCollection<Guid> skip, int limit, CancellationToken ct) => throw new NotSupportedException();
+        public Task<long?> ReadLastSequenceAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DuplicateQueueRows> ReadDuplicateQueueRowsAsync(Guid sessionId, int limit, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> DeleteDuplicateQueueRowsAsync(Guid sessionId, IReadOnlyCollection<DuplicateQueueCopy> copies, CancellationToken ct) => throw new NotSupportedException();
+        public Task ReportDuplicateQueueRowsAsync(Guid sessionId, int rows, DateTime now, CancellationToken ct) => throw new NotSupportedException();
+        public Task MarkDuplicateQueueRowsCleanAsync(Guid sessionId, long cleanThroughSequence, DateTime now, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<Guid>> ReadOutboundSourceTaskIdsAsync(CancellationToken ct) => throw new NotSupportedException();
         public IAsyncEnumerable<ChannelOutboundDelivery> StreamProtectedDeliveries() => throw new NotSupportedException();
     }

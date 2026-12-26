@@ -5,6 +5,15 @@ namespace Antiphon.Server.Application.Interfaces;
 
 public sealed record RetentionInboundCandidate(Guid Id, Guid? QueueMessageId, long AcceptanceSequence);
 
+/// <summary>GitHub #394. The removable copies of one session: how many there are, and the first of them in sequence order.</summary>
+public sealed record DuplicateQueueRows(int Total, IReadOnlyList<DuplicateQueueCopy> Copies);
+
+/// <summary>GitHub #394. One removable copy, and the first copy of its record, which stays.</summary>
+public sealed record DuplicateQueueCopy(Guid Id, Guid FirstId);
+
+/// <summary>GitHub #394. An ended session the duplicate-queue-row pass looks at, and when its copies were reported, if they were.</summary>
+public sealed record DuplicateQueueCandidate(Guid SessionId, DateTime? ReportedAt);
+
 public interface IDataRetentionStore
 {
     Task<List<RetentionInboundCandidate>> ReadInboundPageAsync(long cursor, int pageSize, CancellationToken ct);
@@ -27,6 +36,33 @@ public interface IDataRetentionStore
     Task<int> DeleteQuotaObservationsAsync(DateTime cutoff, int size, CancellationToken ct);
     Task<int> DeleteResidueCandidatesAsync(DateTime cutoff, int size, CancellationToken ct);
     Task<List<string>> ReadPersistentSessionIdsAsync(CancellationToken ct);
+    /// <summary>
+    /// GitHub #394. Up to <paramref name="limit"/> ended sessions (Stopped or Failed), leaving out <paramref name="skip"/>, that
+    /// have reported copies, were never checked, or got rows above the sequence they were last found clean through. Reported
+    /// sessions come first, then by id.
+    /// </summary>
+    Task<List<DuplicateQueueCandidate>> ReadDuplicateQueueCandidatesAsync(IReadOnlyCollection<Guid> skip, int limit, CancellationToken ct);
+    /// <summary>GitHub #394. The session's highest transcript sequence; null without rows.</summary>
+    Task<long?> ReadLastSequenceAsync(Guid sessionId, CancellationToken ct);
+    /// <summary>
+    /// GitHub #394. The queue rows without a uuid of <paramref name="sessionId"/> that copy an earlier row of the session in every
+    /// stored content column, leaving out the session's last row and the rows a runtime action refers to; at most
+    /// <paramref name="limit"/> ids, the total counted in full.
+    /// </summary>
+    Task<DuplicateQueueRows> ReadDuplicateQueueRowsAsync(Guid sessionId, int limit, CancellationToken ct);
+    /// <summary>
+    /// GitHub #394. Deletes those of <paramref name="copies"/> that are still removable copies of their first copy, which must
+    /// still exist with the same content, while the session has ended and is no agent's persistent session.
+    /// </summary>
+    Task<int> DeleteDuplicateQueueRowsAsync(Guid sessionId, IReadOnlyCollection<DuplicateQueueCopy> copies, CancellationToken ct);
+    /// <summary>GitHub #394. Records that <paramref name="rows"/> copies were found and only reported; an earlier report time stays.</summary>
+    Task ReportDuplicateQueueRowsAsync(Guid sessionId, int rows, DateTime now, CancellationToken ct);
+    /// <summary>
+    /// GitHub #394. Records that a search found no copies up to <paramref name="cleanThroughSequence"/> and clears a report. Not
+    /// stored while a runtime action names a queue row without a uuid of the session (such a copy is only held for now), or once
+    /// the session is gone; the session is then searched again next sweep.
+    /// </summary>
+    Task MarkDuplicateQueueRowsCleanAsync(Guid sessionId, long cleanThroughSequence, DateTime now, CancellationToken ct);
     Task<List<Guid>> ReadOutboundSourceTaskIdsAsync(CancellationToken ct);
     IAsyncEnumerable<ChannelOutboundDelivery> StreamProtectedDeliveries();
 }

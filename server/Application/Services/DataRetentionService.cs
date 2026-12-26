@@ -78,6 +78,10 @@ public sealed class DataRetentionService
             () => PruneSessionsAsync(ct), ct);
         var transcripts = await RunPassAsync(passes, "Transcripts", _settings.TranscriptRetentionDays > 0,
             () => PruneTranscriptsAsync(ct), ct);
+        // GitHub #394: after the whole-transcript pass, so a transcript about to go whole is not cleaned first.
+        var duplicateTally = new RowBatchTally();
+        await RunPassAsync(passes, "DuplicateQueueRows", _settings.DuplicateQueueRowSessionsPerSweep > 0,
+            () => RemoveDuplicateQueueRowsAsync(duplicateTally, ct), ct, duplicateTally);
         var queued = await RunPassAsync(passes, "QueuedMessages", _settings.QueuedMessageRetentionDays > 0,
             () => PruneQueuedMessagesAsync(ct), ct);
         await RunPassAsync(passes, "ResolvedModalEpisodes", _settings.QueuedMessageRetentionDays > 0,
@@ -103,7 +107,7 @@ public sealed class DataRetentionService
         // A failed Tasks or row pass still reports the batches it committed before the failure.
         var taskPrune = _settings.TaskRetentionDays > 0 ? taskTally.Snapshot(_taskCursor.After) : null;
         return new DataRetentionSweepResult(transcripts, queued, sessions, taskTally.Rows, auditTally.Rows, usageTally.Rows,
-            residueTally.Rows, passes, taskPrune);
+            residueTally.Rows, passes, taskPrune, duplicateTally.Rows);
     }
 
     /// <summary>
@@ -306,6 +310,144 @@ public sealed class DataRetentionService
 
         if (removed > 0) await fence.PublishCommittedAsync(CancellationToken.None);
         return removed;
+    }
+
+    /// <summary>
+    /// GitHub #394. Before CARD-2395 (<c>bdf56a110d</c>) every full snapshot replay stored the queue records without a uuid
+    /// (<c>QueueEnqueue</c>, <c>QueueDequeue</c>, <c>QueueRemove</c>) again under new sequence numbers. The fix stops new copies;
+    /// this pass removes the old ones from ended sessions, so an installation that ran an older version cleans itself up. Not a
+    /// migration: a migration runs once, at startup, and a large table would keep the server down until the delete is done.
+    /// <para>
+    /// A copy is such a row that is identical in every stored content column to an earlier row of its session; the earliest stays.
+    /// A session's last row (a later row could reuse its sequence number), every row with a uuid and every row a runtime action
+    /// refers to also stay; <c>TranscriptNullUuidIdentities</c> is not touched. A session that is an agent's persistent session is
+    /// skipped: resuming it replays its history, and a record without an identity whose sequence became a gap would be stored once
+    /// more. The delete is off unless <see cref="RetentionSettings.DuplicateQueueRowDeleteEnabled"/> is set; until then the pass
+    /// only counts, logs and stores what it would delete. The first search that finds copies in a session only reports their
+    /// number; the delete starts at the next sweep at
+    /// least nine tenths of <see cref="RetentionSettings.SweepHours"/> later, in batches of
+    /// <see cref="RetentionSettings.DuplicateQueueRowBatchSize"/>, each under the session's state gate with the cached state
+    /// reloaded afterwards, so no restart is needed. <see cref="RetentionSettings.RowPruneMaxBatchesPerSweep"/> bounds the
+    /// batches of one sweep and <see cref="RetentionSettings.DuplicateQueueRowSessionsPerSweep"/> the sessions it looks at; the
+    /// next sweep continues. The report and each session found clean are stored (<see cref="TranscriptQueueDuplicateCheck"/>),
+    /// so a restart neither repeats the report nor searches a clean database again; a session that gets rows after it was found
+    /// clean is searched again, and so is one whose copy a runtime action still names. A session that fails is logged and the others go on; the pass then reports a failure.
+    /// </para>
+    /// </summary>
+    public Task<int> RemoveDuplicateQueueRowsAsync(CancellationToken ct) => RemoveDuplicateQueueRowsAsync(new RowBatchTally(), ct);
+
+    private async Task<int> RemoveDuplicateQueueRowsAsync(RowBatchTally tally, CancellationToken ct)
+    {
+        var sessionsPerSweep = _settings.DuplicateQueueRowSessionsPerSweep;
+        if (sessionsPerSweep <= 0)
+            return 0;
+
+        var batchSize = _settings.DuplicateQueueRowBatchSize > 0 ? _settings.DuplicateQueueRowBatchSize : 5000;
+        var maxBatches = _settings.RowPruneMaxBatchesPerSweep > 0 ? _settings.RowPruneMaxBatchesPerSweep : 50;
+        var timeout = TimeSpan.FromSeconds(
+            _settings.DuplicateQueueRowCommandTimeoutSeconds > 0 ? _settings.DuplicateQueueRowCommandTimeoutSeconds : 300);
+        // About one sweep interval between the report and the delete, wherever the sweeps run: after a restart or on a second
+        // server. A tenth less, so the next timer tick deletes even when this sweep's earlier passes ran longer than that one's.
+        var wait = TimeSpan.FromHours(_settings.SweepHours > 0 ? _settings.SweepHours : 6) * 0.9;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var deleting = _settings.DuplicateQueueRowDeleteEnabled;
+        int searched = 0, cleanedSessions = 0, reported = 0, waiting = 0, failed = 0;
+        string? firstFailure = null;
+        tally.Complete = true;
+        using (_store.UseCommandTimeout(timeout))
+        {
+            var persistent = await LoadPersistentSessionIdsAsync(ct);
+            var candidates = await _store.ReadDuplicateQueueCandidatesAsync(persistent, sessionsPerSweep + 1, ct);
+            if (candidates.Count > sessionsPerSweep)
+            {
+                tally.Complete = false;
+                candidates = candidates.Take(sessionsPerSweep).ToList();
+            }
+
+            foreach (var candidate in candidates)
+            {
+                var sessionId = candidate.SessionId;
+                if (candidate.ReportedAt is { } reportedAt && (!deleting || reportedAt > now - wait || tally.Batches == maxBatches))
+                {
+                    // Reported and waiting for its delete; no search until the delete is on, due, and the sweep has batches left.
+                    tally.Complete = false;
+                    waiting++;
+                    continue;
+                }
+
+                try
+                {
+                    searched++;
+                    var last = await _store.ReadLastSequenceAsync(sessionId, ct);
+                    var copies = await _store.ReadDuplicateQueueRowsAsync(sessionId,
+                        Math.Max(1, (maxBatches - tally.Batches) * batchSize), ct);
+                    if (copies.Total == 0)
+                    {
+                        // The last sequence was read before the search, so a row stored since is searched next time.
+                        await _store.MarkDuplicateQueueRowsCleanAsync(sessionId, last ?? -1, now, ct);
+                        continue;
+                    }
+
+                    // Clean only once a later search says so.
+                    tally.Complete = false;
+                    if (candidate.ReportedAt is null)
+                    {
+                        await _store.ReportDuplicateQueueRowsAsync(sessionId, copies.Total, now, ct);
+                        reported += copies.Total;
+                        if (deleting)
+                            _logger.LogInformation(
+                                "Found {Count} duplicate queue row(s) in ended session {SessionId}; they are deleted from {DueAt:o} on",
+                                copies.Total, sessionId, now + wait);
+                        else
+                            _logger.LogInformation(
+                                "Found {Count} duplicate queue row(s) in ended session {SessionId}; nothing is deleted while Retention:DuplicateQueueRowDeleteEnabled is false",
+                                copies.Total, sessionId);
+                        continue;
+                    }
+
+                    var removedHere = 0;
+                    foreach (var batch in copies.Copies.Chunk(batchSize))
+                    {
+                        if (tally.Batches == maxBatches)
+                            break;
+                        var started = Stopwatch.GetTimestamp();
+                        var rows = await MutateTranscriptAsync(sessionId,
+                            () => _store.DeleteDuplicateQueueRowsAsync(sessionId, batch, ct), ct);
+                        tally.Batches++;
+                        tally.Rows += rows;
+                        removedHere += rows;
+                        tally.BatchMilliseconds.Add((long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                    }
+
+                    if (removedHere > 0)
+                        cleanedSessions++;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    // One session must not stop the others. Only the exception types are logged, as for a failed pass.
+                    _work.Discard();
+                    tally.Complete = false;
+                    failed++;
+                    firstFailure ??= ExceptionTypeChain(ex);
+                    _logger.LogWarning("Duplicate queue row pass failed for ended session {SessionId}: {ExceptionType}",
+                        sessionId, ExceptionTypeChain(ex));
+                }
+            }
+        }
+
+        if (tally.Rows > 0 || reported > 0 || !tally.Complete)
+        {
+            _logger.LogInformation(
+                "Removed {Count} duplicate queue row(s) from {Sessions} ended session(s) over {Batches} batch(es); {Reported} more found and reported; {Searched} session(s) searched, {Waiting} waiting for their delete, {Failed} failed; delete enabled {DeleteEnabled}; complete {Complete}; batch ms {BatchMilliseconds}",
+                tally.Rows, cleanedSessions, tally.Batches, reported, searched, waiting, failed, deleting, tally.Complete,
+                string.Join(",", tally.BatchMilliseconds));
+        }
+
+        if (failed > 0)
+            throw new InvalidOperationException(
+                $"The duplicate queue row pass failed for {failed} session(s); the first failure was {firstFailure}.");
+
+        return tally.Rows;
     }
 
     /// <summary>
@@ -708,7 +850,8 @@ public sealed record DataRetentionSweepResult(
     int Transcripts, int QueuedMessages, int Sessions, int Tasks, int AuditRecords,
     int SubscriptionUsageSamples = 0, int WorktreeResidueHeldRows = 0,
     IReadOnlyList<DataRetentionPassOutcome>? Passes = null,
-    DataRetentionTaskPruneProgress? TaskPrune = null);
+    DataRetentionTaskPruneProgress? TaskPrune = null,
+    int DuplicateQueueRows = 0);
 
 /// <summary>
 /// CARD-1654. Where the task-prune scan stopped. A singleton, so a sweep that hits

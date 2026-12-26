@@ -2,6 +2,13 @@
 
 State: proposal for the operator (2026-12-26). Nothing was deleted. The numbers are read-only production measurements from that day.
 
+Update (GitHub #394): the data retention sweep can remove these copies by itself, from ended sessions, in bounded batches (pass
+`DuplicateQueueRows`, settings `Retention:DuplicateQueueRow*`). It ships counting only: nothing is deleted until
+`Retention:DuplicateQueueRowDeleteEnabled` is set to `true`. The first search that finds copies in a session only logs their number;
+the sweep after one `Retention:SweepHours` deletes them for good. A session that is still an agent's persistent session is skipped. Use
+the procedure below for those, to remove copies sooner, or to keep the removed rows for an undo. The pass never touches the procedure's
+helper tables.
+
 ## What is there
 
 Until CARD-2395, a snapshot replay stored queue records without a uuid (`QueueEnqueue`, `QueueRemove`, `QueueDequeue`) again under new sequence numbers. Three ended sessions hold almost all of it:

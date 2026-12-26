@@ -4,6 +4,8 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Npgsql;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
@@ -323,6 +325,136 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         return db.CheckCompactionRecoveries
             .Where(r => !unresolved.Contains(r.State) && r.DetectedAt < cutoff)
             .ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>GitHub #394. The queue record kinds that snapshot replays stored again before CARD-2395.</summary>
+    private static readonly string[] DuplicateQueueKinds = ["QueueEnqueue", "QueueDequeue", "QueueRemove"];
+
+    /// <summary>
+    /// GitHub #394. The columns two copies of one record may differ in: the row's id, session and sequence, its uuid (null for
+    /// every candidate) and when it was stored. Every other mapped column is content, so a column added later counts as content.
+    /// </summary>
+    private static readonly HashSet<string> NotContent =
+    [
+        nameof(TranscriptEntry.Id), nameof(TranscriptEntry.AgentSessionId), nameof(TranscriptEntry.Sequence),
+        nameof(TranscriptEntry.Uuid), nameof(TranscriptEntry.CreatedAt),
+    ];
+
+    public Task<List<DuplicateQueueCandidate>> ReadDuplicateQueueCandidatesAsync(IReadOnlyCollection<Guid> skip, int limit,
+        CancellationToken ct)
+    {
+        var skipped = skip.ToArray();
+        return (
+                from s in db.AgentSessions
+                where (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed) && !skipped.Contains(s.Id)
+                join c in db.TranscriptQueueDuplicateChecks on s.Id equals c.AgentSessionId into checks
+                from c in checks.DefaultIfEmpty()
+                where c == null || c.ReportedAt != null || c.CleanThroughSequence == null
+                    || db.TranscriptEntries.Any(t => t.AgentSessionId == s.Id && t.Sequence > c.CleanThroughSequence)
+                orderby c == null || c.ReportedAt == null, s.Id
+                select new DuplicateQueueCandidate(s.Id, c == null ? null : c.ReportedAt))
+            .Take(Math.Max(1, limit)).ToListAsync(ct);
+    }
+
+    public Task<long?> ReadLastSequenceAsync(Guid sessionId, CancellationToken ct) =>
+        db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).MaxAsync(t => (long?)t.Sequence, ct);
+
+    public async Task<DuplicateQueueRows> ReadDuplicateQueueRowsAsync(Guid sessionId, int limit, CancellationToken ct)
+    {
+        var rows = await db.Database.SqlQueryRaw<DuplicateQueueRow>(DuplicateQueueRowsSql(),
+            new NpgsqlParameter("session", sessionId), new NpgsqlParameter("kinds", DuplicateQueueKinds),
+            new NpgsqlParameter("limit", Math.Max(1, limit))).ToListAsync(ct);
+        return new(rows.Count == 0 ? 0 : checked((int)rows[0].Total), rows.Select(r => new DuplicateQueueCopy(r.Id, r.FirstId)).ToList());
+    }
+
+    public Task<int> DeleteDuplicateQueueRowsAsync(Guid sessionId, IReadOnlyCollection<DuplicateQueueCopy> copies, CancellationToken ct)
+    {
+        // Each condition of the find again: the session may have resumed or been taken up as an agent's persistent session, a
+        // runtime action may have named the row, or the row may have become the last one. The first copy is read by its key and
+        // must still precede the row with the same content, so the check costs one index lookup per row.
+        var same = string.Join(" AND ", ContentColumns().Select(c => $"k.\"{c}\" IS NOT DISTINCT FROM t.\"{c}\""));
+        var sql = $"""
+            DELETE FROM "TranscriptEntries" t
+            USING unnest(@ids, @firsts) AS c("Id", "FirstId")
+              JOIN "TranscriptEntries" k ON k."Id" = c."FirstId"
+            WHERE t."Id" = c."Id" AND t."AgentSessionId" = @session AND t."Uuid" IS NULL AND t."Kind" = ANY(@kinds)
+              AND k."AgentSessionId" = @session AND k."Uuid" IS NULL AND k."Sequence" < t."Sequence" AND {same}
+              AND t."Sequence" < (SELECT max(m."Sequence") FROM "TranscriptEntries" m WHERE m."AgentSessionId" = @session)
+              AND NOT EXISTS (SELECT 1 FROM "SessionRuntimeActions" a WHERE a."TranscriptEntryId" = t."Id")
+              AND EXISTS (SELECT 1 FROM "AgentSessions" s WHERE s."Id" = @session AND s."Status" = ANY(@ended))
+              AND NOT EXISTS (SELECT 1 FROM "Agents" g
+                WHERE regexp_replace(lower(g."PersistentSessionId"), '[^0-9a-f]', '', 'g') = @sessionHex)
+            """;
+        return db.Database.ExecuteSqlRawAsync(sql, [
+            new NpgsqlParameter("ids", copies.Select(c => c.Id).ToArray()),
+            new NpgsqlParameter("firsts", copies.Select(c => c.FirstId).ToArray()),
+            new NpgsqlParameter("session", sessionId), new NpgsqlParameter("kinds", DuplicateQueueKinds),
+            new NpgsqlParameter("ended", new[] { (int)SessionStatus.Stopped, (int)SessionStatus.Failed }),
+            new NpgsqlParameter("sessionHex", sessionId.ToString("N")),
+        ], ct);
+    }
+
+    public Task ReportDuplicateQueueRowsAsync(Guid sessionId, int rows, DateTime now, CancellationToken ct) =>
+        db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "TranscriptQueueDuplicateChecks" ("AgentSessionId", "ReportedAt", "ReportedRows", "CleanThroughSequence", "UpdatedAt")
+            SELECT @session, @now, @rows, NULL::bigint, @now
+            WHERE EXISTS (SELECT 1 FROM "AgentSessions" s WHERE s."Id" = @session)
+            ON CONFLICT ("AgentSessionId") DO UPDATE SET
+              "ReportedAt" = COALESCE("TranscriptQueueDuplicateChecks"."ReportedAt", EXCLUDED."ReportedAt"),
+              "ReportedRows" = EXCLUDED."ReportedRows", "CleanThroughSequence" = NULL, "UpdatedAt" = EXCLUDED."UpdatedAt"
+            """, [new NpgsqlParameter("session", sessionId), new NpgsqlParameter("now", now), new NpgsqlParameter("rows", rows)], ct);
+
+    public Task MarkDuplicateQueueRowsCleanAsync(Guid sessionId, long cleanThroughSequence, DateTime now, CancellationToken ct) =>
+        db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "TranscriptQueueDuplicateChecks" ("AgentSessionId", "ReportedAt", "ReportedRows", "CleanThroughSequence", "UpdatedAt")
+            SELECT @session, NULL::timestamptz, 0, @through, @now
+            WHERE EXISTS (SELECT 1 FROM "AgentSessions" s WHERE s."Id" = @session)
+              AND NOT EXISTS (SELECT 1 FROM "SessionRuntimeActions" a JOIN "TranscriptEntries" t ON t."Id" = a."TranscriptEntryId"
+                WHERE t."AgentSessionId" = @session AND t."Uuid" IS NULL AND t."Kind" = ANY(@kinds))
+            ON CONFLICT ("AgentSessionId") DO UPDATE SET
+              "ReportedAt" = NULL, "ReportedRows" = 0, "CleanThroughSequence" = EXCLUDED."CleanThroughSequence",
+              "UpdatedAt" = EXCLUDED."UpdatedAt"
+            """, [new NpgsqlParameter("session", sessionId), new NpgsqlParameter("through", cleanThroughSequence),
+                new NpgsqlParameter("now", now), new NpgsqlParameter("kinds", DuplicateQueueKinds)], ct);
+
+    /// <summary>
+    /// GitHub #394. Numbers the copies of each record by sequence; the first copy is number 1, is never returned, and is named
+    /// with each copy so the delete can check it by key. The window
+    /// runs over the session's queue rows without a uuid only, on the (AgentSessionId, Kind, Sequence) index.
+    /// </summary>
+    private string DuplicateQueueRowsSql()
+    {
+        var content = string.Join(", ", ContentColumns().Select(c => "t.\"" + c + "\""));
+        return $"""
+            SELECT d."Id" AS "Id", d."FirstId" AS "FirstId", count(*) OVER () AS "Total"
+            FROM (
+              SELECT t."Id", t."Sequence", row_number() OVER w AS copy, first_value(t."Id") OVER w AS "FirstId"
+              FROM "TranscriptEntries" t
+              WHERE t."AgentSessionId" = @session AND t."Uuid" IS NULL AND t."Kind" = ANY(@kinds)
+              WINDOW w AS (PARTITION BY {content} ORDER BY t."Sequence")
+            ) d
+            WHERE d.copy > 1
+              AND d."Sequence" < (SELECT max(m."Sequence") FROM "TranscriptEntries" m WHERE m."AgentSessionId" = @session)
+              AND NOT EXISTS (SELECT 1 FROM "SessionRuntimeActions" a WHERE a."TranscriptEntryId" = d."Id")
+            ORDER BY d."Sequence"
+            LIMIT @limit
+            """;
+    }
+
+    /// <summary>GitHub #394. The stored content columns of a transcript row, from the EF model, in ordinal order.</summary>
+    private IReadOnlyList<string> ContentColumns()
+    {
+        var entity = db.Model.FindEntityType(typeof(TranscriptEntry))!;
+        var table = StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema());
+        return entity.GetProperties().Where(p => !NotContent.Contains(p.Name))
+            .Select(p => p.GetColumnName(table)!).Order(StringComparer.Ordinal).ToList();
+    }
+
+    private sealed class DuplicateQueueRow
+    {
+        public Guid Id { get; set; }
+        public Guid FirstId { get; set; }
+        public long Total { get; set; }
     }
 
     public Task<int> DeleteUsageSamplesAsync(DateTime cutoff, int size, CancellationToken ct)

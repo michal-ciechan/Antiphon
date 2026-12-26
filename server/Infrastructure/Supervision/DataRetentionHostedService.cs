@@ -57,9 +57,9 @@ public sealed class DataRetentionHostedService : BackgroundService
             var retention = scope.ServiceProvider.GetRequiredService<DataRetentionService>();
             var result = await retention.RunOnceAsync(stoppingToken);
             _logger.LogInformation(
-                "Retention sweep deleted {Sessions} session row(s), {Transcripts} transcript row(s), {QueuedMessages} queued message(s), {Tasks} task row(s), {AuditRecords} audit record(s), {UsageSamples} subscription-usage sample(s), {ResidueRows} worktree-residue row(s); task prune {TaskBatches} batch(es), scan complete {TaskScanComplete}",
+                "Retention sweep deleted {Sessions} session row(s), {Transcripts} transcript row(s), {QueuedMessages} queued message(s), {Tasks} task row(s), {AuditRecords} audit record(s), {UsageSamples} subscription-usage sample(s), {ResidueRows} worktree-residue row(s), {DuplicateQueueRows} duplicate queue row(s); task prune {TaskBatches} batch(es), scan complete {TaskScanComplete}",
                 result.Sessions, result.Transcripts, result.QueuedMessages, result.Tasks, result.AuditRecords,
-                result.SubscriptionUsageSamples, result.WorktreeResidueHeldRows,
+                result.SubscriptionUsageSamples, result.WorktreeResidueHeldRows, result.DuplicateQueueRows,
                 result.TaskPrune?.Batches ?? 0, result.TaskPrune?.ScanComplete ?? true);
             // CARD-1654: each failed pass already logged "Data retention sweep pass <name> failed".
             var failed = (result.Passes ?? []).Where(p => p.Status == DataRetentionPassStatus.Failed)

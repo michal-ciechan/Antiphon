@@ -156,6 +156,7 @@ public partial class AppDbContext : DbContext
     public DbSet<RunnerSeatRelease> RunnerSeatReleases => Set<RunnerSeatRelease>();
     public DbSet<AgentTaskPark> AgentTaskParks => Set<AgentTaskPark>();
     public DbSet<BlockedTaskParkReclaimCursor> BlockedTaskParkReclaimCursors => Set<BlockedTaskParkReclaimCursor>();
+    public DbSet<TranscriptQueueDuplicateCheck> TranscriptQueueDuplicateChecks => Set<TranscriptQueueDuplicateCheck>();
     public DbSet<HostOccupancySample> HostOccupancySamples => Set<HostOccupancySample>();
     public DbSet<AgentTaskSyncDebt> AgentTaskSyncDebts => Set<AgentTaskSyncDebt>();
     public DbSet<ReviewEvidenceCorrection> ReviewEvidenceCorrections => Set<ReviewEvidenceCorrection>();
@@ -389,6 +390,13 @@ public partial class AppDbContext : DbContext
         {
             entity.HasKey(c => c.Id);
             entity.Property(c => c.Id).ValueGeneratedNever();
+        });
+
+        // GitHub #394: the duplicate-queue-row pass's state per ended session; it goes with the session.
+        modelBuilder.Entity<TranscriptQueueDuplicateCheck>(entity =>
+        {
+            entity.HasKey(c => c.AgentSessionId);
+            entity.HasOne<AgentSession>().WithMany().HasForeignKey(c => c.AgentSessionId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<HostOccupancySample>(entity =>

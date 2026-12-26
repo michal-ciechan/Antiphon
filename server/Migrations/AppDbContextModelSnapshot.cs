@@ -16422,6 +16422,28 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("TranscriptNullUuidIdentities", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.TranscriptQueueDuplicateCheck", b =>
+                {
+                    b.Property<Guid>("AgentSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("CleanThroughSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("ReportedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ReportedRows")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("AgentSessionId");
+
+                    b.ToTable("TranscriptQueueDuplicateChecks");
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -19372,6 +19394,15 @@ namespace Antiphon.Server.Migrations
                         .IsRequired();
 
                     b.Navigation("AgentSession");
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.TranscriptQueueDuplicateCheck", b =>
+                {
+                    b.HasOne("Antiphon.Server.Domain.Entities.AgentSession", null)
+                        .WithMany()
+                        .HasForeignKey("AgentSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.UserAvatarUpload", b =>
