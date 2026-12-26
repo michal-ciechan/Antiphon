@@ -411,7 +411,7 @@ public sealed class TaskWorktreeRetirementService
             return desktop;
         }
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:retire-action", retirement.TaskId, ct);
-        if (_worktrees is null || _leases is null || _commands is null)
+        if (_leases is null)
             return new(false, false, false, "retirement_executor_unavailable");
         if (retirement.State == WorktreeRetirementState.Complete)
             return new(true, true, true, null);
@@ -424,6 +424,23 @@ public sealed class TaskWorktreeRetirementService
         var lease = await scope.AcquireAsync(ct);
         if (lease is null) return new(false, false, false, "repository_lease_required");
 
+        try
+        {
+            return await ClaimAndRetireAsync(retirement, owner, runId, endpointId, lease, scope, ct);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && scope.Token.IsCancellationRequested)
+        {
+            // Admission yielded before the remover ran. There is no filesystem outcome to record.
+            return new(false, false, false, "repository_lease_required");
+        }
+    }
+
+    private async Task<WorktreeRemoval> ClaimAndRetireAsync(TaskWorktreeRetirement retirement, AgentTask owner,
+        Guid? runId, Guid? endpointId, RepositoryLease lease, RetirementLeaseScope scope, CancellationToken caller)
+    {
+        if (_worktrees is null || _commands is null)
+            return new(false, false, false, "retirement_executor_unavailable");
+        var ct = scope.Token;
         // The sweep passes an untracked snapshot. Re-read under the lease before deciding
         // whether to issue a removal or finalize an already recorded one.
         retirement = await _store.RefreshReleaseAsync(retirement, ct);
@@ -440,7 +457,7 @@ public sealed class TaskWorktreeRetirementService
             && await _store.HasCompletedRemovalAsync(retirement.Id, durableIntent, durableAttempt, ct))
         {
             if (system) await scope.ReleaseAsync();
-            return await PersistRemovalOutcomeAsync(retirement, WorktreeRemoval.Clean, endpointId, system, ct);
+            return await PersistRemovalOutcomeAsync(retirement, WorktreeRemoval.Clean, endpointId, system, caller);
         }
 
         if (system)
@@ -515,26 +532,26 @@ public sealed class TaskWorktreeRetirementService
         WorktreeRemoval removed;
         try
         {
-            scope.Token.ThrowIfCancellationRequested();
-            removed = await _worktrees.TryRemoveAsync(request, scope.Token);
+            ct.ThrowIfCancellationRequested();
+            removed = await _worktrees.TryRemoveAsync(request, ct);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested && scope.Token.IsCancellationRequested)
+        catch (OperationCanceledException) when (!caller.IsCancellationRequested && ct.IsCancellationRequested)
         {
             removed = new(false, false, false, "repository_lease_required");
         }
+        // The journal must survive a contention cancellation. It no longer needs the Git lease.
+        if (system) await scope.ReleaseAsync();
         if (system && removed.Residue == "repository_lease_required")
         {
             // Leave the claim and any set-aside receipt intact. Only this explicit deferral
             // can resume past a move. The next tick gets a new intent and fresh authority.
-            await scope.ReleaseAsync();
-            await _commands.RecordComponentAsync(attempt.Id, null, null, null, Yielded, ct);
+            await _commands.RecordComponentAsync(attempt.Id, null, null, null, Yielded, caller);
             return removed;
         }
-        await _commands.RecordComponentAsync(attempt.Id, removed.DirectoryGone, null, null, removed.Residue, ct);
-        await _commands.RecordComponentAsync(attempt.Id, null, removed.Unregistered, null, removed.Residue, ct);
-        await _commands.RecordComponentAsync(attempt.Id, null, null, removed.BranchDeleted, removed.Residue, ct);
-        if (system) await scope.ReleaseAsync();
-        return await PersistRemovalOutcomeAsync(retirement, removed, endpointId, system, ct);
+        await _commands.RecordComponentAsync(attempt.Id, removed.DirectoryGone, null, null, removed.Residue, caller);
+        await _commands.RecordComponentAsync(attempt.Id, null, removed.Unregistered, null, removed.Residue, caller);
+        await _commands.RecordComponentAsync(attempt.Id, null, null, removed.BranchDeleted, removed.Residue, caller);
+        return await PersistRemovalOutcomeAsync(retirement, removed, endpointId, system, caller);
     }
 
     private async Task<WorktreeRemoval> PersistRemovalOutcomeAsync(
