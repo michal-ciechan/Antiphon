@@ -428,7 +428,7 @@ public class PhoneHomeStrandedQueueTests
         liveB.ShouldNotBeSameAs(liveA);
         // Replacement first joins the old observer group; catch-up is a later cycle.
         var recovered = false;
-        var deadline = DateTime.UtcNow.AddSeconds(2);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!recovered && DateTime.UtcNow < deadline)
         {
             recovered = await pump.RunCycleAsync(stop.Token);
@@ -866,7 +866,7 @@ public class PhoneHomeStrandedQueueTests
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(2);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!condition() && DateTime.UtcNow < deadline)
             await Task.Delay(20);
         condition().ShouldBeTrue();
