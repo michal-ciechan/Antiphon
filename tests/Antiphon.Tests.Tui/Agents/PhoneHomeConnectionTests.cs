@@ -253,7 +253,7 @@ public class PhoneHomeConnectionTests
         var sent = client.SendInputAsync(Guid.NewGuid(), "hello-phone-home", CancellationToken.None);
         var first = await peer.WaitForAsync(PhoneHomeOperation.Input);
         host.Directory.Disconnect(live, "drop");
-        await Should.ThrowAsync<Exception>(() => sent).WaitAsync(TimeSpan.FromSeconds(30));
+        await Should.ThrowAsync<Exception>(async () => await sent.WaitAsync(TimeSpan.FromSeconds(2)));
         var peerInputFrames = peer.Inputs;
         peerInputFrames.Count.ShouldBe(1);
 
