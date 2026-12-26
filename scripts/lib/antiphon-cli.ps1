@@ -169,7 +169,13 @@ function Install-AntiphonCli {
     $arguments = @('build', $project, '-c', 'Release', '-o', [IO.Path]::Combine($boot, 'out'), '--artifacts-path', [IO.Path]::Combine($boot, 'artifacts'),
         '-nologo', '-v', 'q', '-nodeReuse:false', '-p:UseSharedCompilation=false')
     $line = (@($arguments | ForEach-Object { ConvertTo-AntiphonCliQuotedArgument $_ }) -join ' ')
-    try { $build = Invoke-AntiphonCliProcess -FileName 'dotnet' -CommandLine $line -Capture -WorkingDirectory $Root }
+    # Off Windows every dotnet build leaves an empty folder in its TMPDIR; this one goes with $boot.
+    $environment = @{}
+    if ([IO.Path]::DirectorySeparatorChar -ne [char]92) {
+        $environment['TMPDIR'] = [IO.Path]::Combine($boot, 'tmp')
+        [void][IO.Directory]::CreateDirectory($environment['TMPDIR'])
+    }
+    try { $build = Invoke-AntiphonCliProcess -FileName 'dotnet' -CommandLine $line -Capture -WorkingDirectory $Root -Environment $environment }
     catch {
         Write-AntiphonCliFailure ('cannot start the launcher build (dotnet build): ' + $_.Exception.Message)
         return $false

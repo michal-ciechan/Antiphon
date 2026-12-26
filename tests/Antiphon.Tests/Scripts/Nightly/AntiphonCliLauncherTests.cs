@@ -240,7 +240,7 @@ public sealed class AntiphonCliLauncherTests
         var calls = fixture.PathOf("calls");
         Directory.CreateDirectory(fixture.PathOf("fake"));
         var fake = fixture.PathOf("fake", "dotnet");
-        File.WriteAllText(fake, "#!/bin/sh\nprintf '%s\\n' \"$1 $2\" >>'" + calls + "'\n[ \"$1\" = exec ]\n");
+        File.WriteAllText(fake, "#!/bin/sh\nprintf '%s\\n' \"$1 $2\" >>'" + calls + "'\nprintf %s \"$TMPDIR\" >'" + calls + ".tmpdir'\n[ \"$1\" = exec ]\n");
         File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var environment = new Dictionary<string, string> { ["PATH"] = fixture.PathOf("fake") + ":" + Environment.GetEnvironmentVariable("PATH") };
 
@@ -271,6 +271,9 @@ public sealed class AntiphonCliLauncherTests
         File.ReadAllLines(calls).ShouldHaveSingleItem().ShouldStartWith("build ", Case.Sensitive, "nothing of the kept build ran");
         run.Stderr.Contains("the published build " + name + " is not as it was published; building it again", StringComparison.Ordinal).ShouldBe(state != "unlisted", run.Stderr);
         File.Exists(mark).ShouldBeFalse();
+        var temporary = File.ReadAllText(calls + ".tmpdir");
+        Path.GetFileName(temporary).ShouldBe("tmp", "the bootstrap build's SDK folder stays out of /tmp");
+        Path.GetFileName(Path.GetDirectoryName(temporary))!.ShouldStartWith("boot-", Case.Sensitive, "and goes with the boot folder");
     }
 
     // Unit 57: Main checks its build only when a launcher asks (ANTIPHON_CLI_CHECK). The staged CLI is no published build, so
@@ -288,6 +291,28 @@ public sealed class AntiphonCliLauncherTests
         asked.Exit.ShouldBe(9, asked.Stderr);
         asked.Stdout.Trim().ShouldBeEmpty();
         asked.Stderr.Trim().ShouldBe("antiphon-cli: " + fixture.Root.TrimEnd('\\', '/') + " has no scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj");
+    }
+
+    // The driver's dotnet builds left an empty folder each in /tmp: the command gives them its own TMPDIR.
+    [Test]
+    public async Task The_index_command_builds_with_its_own_temp_folder_and_removes_it()
+    {
+        if (!OperatingSystem.IsLinux()) Skip.Test("CARD-1981 the SDK temp leak was observed on Linux only");
+        using var fixture = Checkout();
+        // The CLI builds the driver of the checkout it lies in: this one, whose driver only records its TMPDIR and fails.
+        foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(StagedCli)!)) File.Copy(file, Path.Combine(Directory.CreateDirectory(fixture.PathOf("cli")).FullName, Path.GetFileName(file)));
+        Directory.CreateDirectory(fixture.PathOf("scripts", "lib", "Antiphon.Nightly"));
+        File.WriteAllText(fixture.PathOf("scripts", "lib", "Antiphon.Nightly", "Antiphon.Nightly.csproj"), "<Project />");
+        Directory.CreateDirectory(fixture.PathOf("scripts", "regenerate-derived-impact-index"));
+        File.WriteAllText(fixture.PathOf("scripts", "regenerate-derived-impact-index", "Antiphon.DerivedImpactIndex.csproj"),
+            "<Project DefaultTargets=\"Build\"><Target Name=\"Restore\" /><Target Name=\"Build\"><WriteLinesToFile File=\"" + fixture.PathOf("tmpdir") + "\" Lines=\"$(TMPDIR)\" /><Error Text=\"recorded\" /></Target></Project>");
+
+        var run = await Exec(fixture.PathOf("cli", Path.GetFileName(StagedCli)), ["regenerate-derived-impact-index", "--repo", fixture.Root], null);
+
+        run.Exit.ShouldBe(1, run.Stderr);
+        var temporary = File.ReadAllText(fixture.PathOf("tmpdir")).Trim();
+        temporary.ShouldMatch("^/tmp/aslot-[0-9a-f]{8}$");
+        Directory.Exists(temporary).ShouldBeFalse();
     }
 
     private static Task<LauncherRun> Exec(string dll, string[] arguments, string? check)

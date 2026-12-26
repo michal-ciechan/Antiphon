@@ -40,6 +40,17 @@ namespace Antiphon.Scripts
             },
         };
 
+        /// <summary>
+        /// A private TMPDIR for this process and the dotnet children it starts itself, on Linux, until disposed: for a command
+        /// that builds without a build slot of its own. Each dotnet build leaves an empty folder in its TMPDIR.
+        /// </summary>
+        internal static IDisposable OwnTemp()
+        {
+            var handle = LeaseTempDirectory.TryCreate();
+            if (handle != null) Environment.SetEnvironmentVariable("TMPDIR", handle.DirectoryPath);
+            return handle;
+        }
+
         /// <summary>The build slot for an in-process caller: this process's console unless it captures.</summary>
         internal static BuildSlotRunner Runner() => BuildSlot.Runner(Platform, Console.Out, Console.Error);
 

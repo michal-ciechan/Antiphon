@@ -349,8 +349,23 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.C1981LeaseTempDriverTests.A_lease_goes_when_its_process_is_terminated",
+      "reasonPrefix": "CARD-1981 the SDK temp leak was observed on Linux only"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.C1981LeaseTempDriverTests.Stopping_an_executor_removes_its_leases_and_no_others",
+      "reasonPrefix": "CARD-1981 the SDK temp leak was observed on Linux only"
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.A_kept_build_runs_only_when_its_content_is_as_published",
       "reasonPrefix": "a Windows reset removes the CLI cache, so the Windows launchers check nothing"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.The_index_command_builds_with_its_own_temp_folder_and_removes_it",
+      "reasonPrefix": "CARD-1981 the SDK temp leak was observed on Linux only"
     },
     {
       "platform": "linux",

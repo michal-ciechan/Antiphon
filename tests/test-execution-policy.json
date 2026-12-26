@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "441400754d5f82c6fd0368aa7873ad07668c699f5da491f87dd9a785ae06fe3d",
+  "policyHash": "c73bfe5836f0b78d55aa4e26d11cfb89d7f3ec56448200dfe458d6aadec18e94",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -2224,11 +2224,13 @@
           "suite": "checkpoint-contracts",
           "class": "C1981LeaseTempDriverTests",
           "methods": [
+            "A_lease_goes_when_its_process_is_terminated",
             "C1981_dotnet_child_tmpdir_is_removed_with_the_lease",
-            "C1981_lease_dispose_does_not_follow_a_replaced_symlink"
+            "C1981_lease_dispose_does_not_follow_a_replaced_symlink",
+            "Stopping_an_executor_removes_its_leases_and_no_others"
           ],
           "platform": "windows",
-          "reason": "Linux-only by construction: a checkpoint-tool dotnet child must see /tmp/aslot-<8 hex> as TMPDIR, the lease removes that directory and the six-character SDK scratch, and dispose must not follow a symlink that replaced the lease directory. Windows %TEMP% stays unchanged. The cases remain required on Linux.",
+          "reason": "Linux-only by construction: a checkpoint-tool dotnet child must see /tmp/aslot-<8 hex> as TMPDIR, the lease removes that directory and the six-character SDK scratch, and dispose must not follow a symlink that replaced the lease directory. A lease also goes when SIGTERM ends its process or stop kills it. Windows %TEMP% stays unchanged. The cases remain required on Linux.",
           "owner": "CARD-1981"
         },
         {

@@ -62,7 +62,8 @@ bootstrap() {
 		fi
 		boot="$cache/boot-$$-$n"
 	done
-	(cd "$root" && exec dotnet build "$root/scripts/lib/Antiphon.CliLauncher/Antiphon.CliLauncher.csproj" -c Release -o "$boot/out" \
+	# Every dotnet build leaves an empty folder in its TMPDIR; this one goes with $boot.
+	(cd "$root" && mkdir "$boot/tmp" && TMPDIR="$boot/tmp" && export TMPDIR && exec dotnet build "$root/scripts/lib/Antiphon.CliLauncher/Antiphon.CliLauncher.csproj" -c Release -o "$boot/out" \
 		--artifacts-path "$boot/artifacts" -nologo -v q -nodeReuse:false -p:UseSharedCompilation=false) >"$boot/build.log" 2>&1
 	built=$?
 	if [ "$built" -ne 0 ] || [ ! -f "$boot/out/Antiphon.CliLauncher.dll" ]; then
