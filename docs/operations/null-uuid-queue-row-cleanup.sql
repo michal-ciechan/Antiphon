@@ -15,6 +15,9 @@
 -- CreatedAt, then Sequence, then Id. Rows with a uuid, other kinds, and
 -- TranscriptNullUuidIdentities are left in place. Leaving the identity rows is what stops the
 -- live writer from refilling the copies this script removed.
+--
+-- docs/investigations/2026-12-26-duplicate-transcript-rows.md has the counts and a variant that
+-- works in batches, can be undone without a restore and keeps each session's last row.
 
 \set ON_ERROR_STOP on
 

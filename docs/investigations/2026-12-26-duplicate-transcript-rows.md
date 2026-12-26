@@ -1,0 +1,75 @@
+# Duplicate queue rows in three transcripts: how to remove them
+
+State: proposal for the operator (2026-12-26). Nothing was deleted. The numbers are read-only production measurements from that day.
+
+## What is there
+
+Until CARD-2395, a snapshot replay stored queue records without a uuid (`QueueEnqueue`, `QueueRemove`, `QueueDequeue`) again under new sequence numbers. Three ended sessions hold almost all of it:
+
+| Session | Rows | Queue rows without uuid | Different records | Rows the procedure would move |
+|---|---|---|---|---|
+| `b2f1a869-9bc5-4974-b8ae-53686448fd20` | 3,965,408 | 3,855,829 | 10,680 | 3,845,148 |
+| `0b70a773-d281-4449-b975-1a1b8a081a97` | about 302,650 | 286,198 | 252 | 285,945 |
+| `08a89212-d040-4659-b166-94746c8df0eb` | about 112,136 | 92,558 | 58 | 92,499 |
+
+In the first session, 14 records from 10 November 16:48 to 16:54 make up 99.7% of the queue rows, with 274,651 copies each or slightly more. Together the three sessions hold 4,223,592 removable rows, about 70% of the table.
+
+It does not happen any more. The fix (`bdf56a110d`) stores one identity per record. The last 14 copies in the first session arrived on 16 December 09:26 together with its 14 identities, which is the one extra copy the fix allows for a record stored before it. Since 17 December none of the other 327 sessions with identities has more such rows than identities.
+No other kind of row without a uuid exists in the table.
+
+## Is it worth doing
+
+It is not urgent. The session seed no longer reads these rows. Removing them helps the other statements that count or scan a whole session, and backups. The table keeps its size on disk: the space becomes reusable, and only `VACUUM FULL` would return it, under a lock that stops all transcript reads and writes.
+
+## Procedure
+
+[null-uuid-queue-row-cleanup.sql](../operations/null-uuid-queue-row-cleanup.sql) already exists for this. It covers every session, but it deletes everything in one transaction, can be undone only from a backup, and can delete a session's last row, so that later rows reuse its sequence number. The script below avoids these three points.
+
+Stop the server first: it caches session state, and an outside change to transcripts needs a restart (see [session runtime invariants](../session-runtime-invariants.md)). Take the usual snapshot. Run the script once per session with `psql -v ON_ERROR_STOP=1`; rename the two helper tables between sessions.
+
+Each batch is one statement that deletes rows and stores the same rows in a side table, so a row is always in exactly one place and a stop between batches is harmless. The script keeps the first copy of every record, everything with a uuid, the session's last row (so new rows never reuse a sequence number) and any row a runtime action refers to.
+
+```sql
+\set session '''b2f1a869-9bc5-4974-b8ae-53686448fd20'''
+CREATE TABLE transcript_duplicate_ids AS
+SELECT "Id", row_number() OVER (ORDER BY "Sequence") AS n FROM (
+  SELECT t."Id", t."Sequence", row_number() OVER (
+      PARTITION BY t."Kind", t."Timestamp", t."ParentUuid", t."Role", t."Text", t."ToolName", t."ToolInput", t."ToolUseId",
+        t."ToolIsError", t."StopReason", t."ApiCallId", t."InputTokens", t."OutputTokens", t."CacheReadTokens",
+        t."CacheCreationTokens", t."ModelCalls", t."ApiErrorStatus", t."IsApiError", t."ApiErrorClass", t."ApiErrorTimeZoneId", t."Model"
+      ORDER BY t."Sequence") AS copy
+  FROM "TranscriptEntries" t
+  WHERE t."AgentSessionId" = :session AND t."Uuid" IS NULL AND t."Kind" IN ('QueueEnqueue', 'QueueDequeue', 'QueueRemove')) d
+WHERE copy > 1
+  AND "Sequence" < (SELECT max("Sequence") FROM "TranscriptEntries" WHERE "AgentSessionId" = :session)
+  AND NOT EXISTS (SELECT 1 FROM "SessionRuntimeActions" a WHERE a."TranscriptEntryId" = d."Id");
+ALTER TABLE transcript_duplicate_ids ADD PRIMARY KEY (n);
+ANALYZE transcript_duplicate_ids;
+-- Compare with the table above. Stop here if it differs.
+SELECT count(*) AS to_move FROM transcript_duplicate_ids;
+
+CREATE TABLE transcript_duplicate_rows (LIKE "TranscriptEntries" INCLUDING DEFAULTS);
+SELECT format('WITH moved AS (DELETE FROM "TranscriptEntries" t USING transcript_duplicate_ids d WHERE t."Id" = d."Id" AND d.n > %s AND d.n <= %s RETURNING t.*) INSERT INTO transcript_duplicate_rows SELECT * FROM moved', b, b + 50000)
+FROM generate_series(0, (SELECT count(*) FROM transcript_duplicate_ids), 50000) b
+\gexec
+SELECT count(*) AS moved FROM transcript_duplicate_rows;
+VACUUM (ANALYZE) "TranscriptEntries";
+```
+
+Undo, at any time while the side table exists:
+
+```sql
+INSERT INTO "TranscriptEntries" SELECT * FROM transcript_duplicate_rows;
+```
+
+Drop the two helper tables only after a few days without a complaint, and only by the operator's decision.
+
+## Test
+
+Tried twice on a local Postgres 16 with the production columns and indexes, 3,965,408 rows of the same shape in one session and 1.9 million rows in others. It moved 3.84 million rows in 97 s and in 35 s, including the `VACUUM`. After the undo, the row count and a hash over every row were the same as before. The three `c1915` triggers were not part of the test: the delete trigger only updates `SessionTranscriptSummaries`, which is empty in production. Expect production to take longer than the laptop.
+
+## A plain VACUUM (ANALYZE)
+
+It is safe but no longer needed for the seed. It takes a lock that blocks neither reads nor writes, only other maintenance and schema changes on the table. It has to read the 101,717 of 375,671 pages that are not marked all-visible (about 800 MB) and has almost nothing to remove (5,825 dead rows). Afterwards index-only scans no longer visit the table: counting the first session made 1,761,210 such visits. The statements that count a whole session during ingest would profit.
+
+It is also about to happen by itself. Autovacuum starts after 1,105,736 inserts; the table was at 1,087,373.
