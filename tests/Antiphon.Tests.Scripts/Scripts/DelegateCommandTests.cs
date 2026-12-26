@@ -122,6 +122,33 @@ public sealed class DelegateCommandTests
     }
 
     [Test]
+    public void Refine_now_requests_immediate_delivery_on_the_refinement()
+    {
+        var http = Ok("""{"status":"Working","refinementDelivered":"delivered"}""");
+        var run = DelegateCommandRun.Run(http.Transport, ["refine", TaskId, "--now", "change direction"]);
+        run.Exit.ShouldBe(0, run.All);
+        http.Calls.Single().Path.ShouldBe($"/api/agent-tasks/{TaskId}/refine");
+        using var body = JsonDocument.Parse(http.Calls.Single().Body!);
+        body.RootElement.GetProperty("now").GetBoolean().ShouldBeTrue();
+        body.RootElement.GetProperty("interruptCurrentTurn").GetBoolean().ShouldBeFalse();
+        run.Output.ShouldContain("confirmed");
+        run.Output.ShouldNotContain("between its turns");
+
+        var invalid = DelegateCommandRun.Run(http.Transport, ["refine", TaskId, "--interrupt", "--now", "change"]);
+        invalid.Exit.ShouldNotBe(0);
+        http.Calls.Count.ShouldBe(1);
+    }
+
+    [Test]
+    public void Status_shows_a_pending_correction()
+    {
+        var http = Ok("""{"summary":{"status":"Working"},"correctionWaiting":"correction waiting for 17 minutes"}""");
+        var run = DelegateCommandRun.Run(http.Transport, ["status", TaskId]);
+        run.Exit.ShouldBe(0, run.All);
+        run.Output.ShouldContain("correction waiting for 17 minutes");
+    }
+
+    [Test]
     public void Positionals_may_sit_among_the_flags()
     {
         var http = Ok("""{"status":"Working","interruptWritten":null,"refinementDelivered":null}""");
