@@ -250,6 +250,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 op.TargetPinned = true;
                 await TransitionAsync(op, LandPhase.RecoveryPinned, ct);
             }
+            var landReady = false;
             if (op.Phase == LandPhase.RecoveryPinned)
             {
                 await RecheckApprovalAsync(op, request, ct);
@@ -272,7 +273,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 await RecheckSourceAsync(op, ct);
                 var input = InputSha(op);
                 var direct = AgentTaskLandingState.CanPrepareDirectly(op) && await IsPublicationMergeAsync(op, input, ct);
-                var land = await PrepareLandWorktreeAsync(op, input, ct);
+                var land = direct ? await PrepareLandWorktreeAsync(op, input, ct) : await PrepareRebaseWorktreeAsync(op, input, ct);
                 string? preparedHead = input;
                 if (!direct)
                 {
@@ -344,6 +345,9 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 op.PreparedPinned = true;
                 op.PreparedAt = Now();
                 await TransitionAsync(op, LandPhase.Prepared, ct);
+                // Only now does the build worktree move, once, from the previous candidate to this one.
+                if (!direct) await PrepareLandWorktreeAsync(op, preparedHead!, ct);
+                landReady = true;
             }
             if (op.Phase == LandPhase.Prepared)
             {
@@ -382,8 +386,8 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 else
                 {
                     await RefuseKnownBrokenTargetAsync(op, ct);
-                    // Another repository land may have reset the shared land worktree since this op prepared.
-                    var land = await VerifiedLandWorktreeAsync(op, op.RebasedSourceSha!, ct);
+                    // On a resume, another land may have moved the land worktree or a killed build left files in it.
+                    var land = landReady ? op.LandWorktreePath! : await PrepareLandWorktreeAsync(op, op.RebasedSourceSha!, ct);
                     op.VerificationCommand = $"{LandVerificationProjects.Describe(land, op.VerificationFilter)}; policy={decision.Reason}";
                     await SaveAsync(op, ct);
                     if (deferVerification && request is not null)
@@ -645,32 +649,36 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
 
     private ILandWorkspace RequireWorkspace() => LandWorkspace ?? throw new LandingRefusal("land_worktree_root_unavailable");
 
-    /// <summary>D-3/D-10: reset the land worktree to <paramref name="sha"/> (owned children), then refuse a live index lock.</summary>
-    private async Task<string> PrepareLandWorktreeAsync(AgentTaskLanding op, string sha, CancellationToken ct)
+    /// <summary>D-3/D-10: reset the land worktree (or its rebase sibling, <paramref name="path"/>) to <paramref name="sha"/>
+    /// (owned children), then refuse a live index lock.</summary>
+    private async Task<string> PrepareLandWorktreeAsync(AgentTaskLanding op, string sha, CancellationToken ct, string? path = null)
     {
         Require(!string.IsNullOrWhiteSpace(op.LandWorktreePath), "land_worktree_root_unavailable");
+        path ??= op.LandWorktreePath!;
         var started = clock.GetTimestamp();
-        var ready = await RequireWorkspace().EnsureAsync(op.RepositoryPath, op.LandWorktreePath!, sha,
+        var ready = await RequireWorkspace().EnsureAsync(op.RepositoryPath, path, sha,
             (directory, arguments, token) => MutateAsync(op, directory, arguments, token), ct);
         LastResetSeconds = (LastResetSeconds ?? 0) + clock.GetElapsedTime(started).TotalSeconds;
         if (ready.Reason is not null) throw new LandingRefusal(ready.Reason, ready.Detail);
         if (op.Phase == LandPhase.RecoveryPinned) op.LandWorkspaceReadyAt = Now();
         await SaveAsync(op, ct);
-        await RequireNoIndexLockAsync(op.LandWorktreePath!, ct);
-        return op.LandWorktreePath!;
+        await RequireNoIndexLockAsync(path, ct);
+        return path;
     }
 
-    /// <summary>The land worktree at <paramref name="sha"/> with a clean tracked tree; re-prepared when another land moved it.</summary>
-    private async Task<string> VerifiedLandWorktreeAsync(AgentTaskLanding op, string sha, CancellationToken ct)
+    /// <summary>
+    /// The rebase sibling of the land worktree at <paramref name="input"/>. A rebase first rewinds to the reviewed
+    /// commit's old base, and every rewound file gets a new write time, so in the land worktree the build would
+    /// recompile projects whose content did not change. The land worktree is only created here when it is missing (a
+    /// foreign directory refuses now, not after the rebase) or probed for a held lock.
+    /// </summary>
+    private async Task<string> PrepareRebaseWorktreeAsync(AgentTaskLanding op, string input, CancellationToken ct)
     {
+        Require(!string.IsNullOrWhiteSpace(op.LandWorktreePath), "land_worktree_root_unavailable");
         var land = op.LandWorktreePath!;
-        if (Directory.Exists(land))
-        {
-            var head = await git.RunAsync(land, ["rev-parse", "--verify", "HEAD^{commit}"], ct);
-            var status = await git.StatusVerdictAsync(land, ["status", "--porcelain=v1", "-z", "--untracked-files=no"], ct);
-            if (head.Succeeded && head.Output.Trim() == sha && status.Succeeded && status.Output.Length == 0) return land;
-        }
-        return await PrepareLandWorktreeAsync(op, sha, ct);
+        if (Path.Exists(Path.Combine(land, ".git"))) await RequireNoIndexLockAsync(land, ct);
+        else await PrepareLandWorktreeAsync(op, op.TargetBeforeSha, ct);
+        return await PrepareLandWorktreeAsync(op, input, ct, ILandWorkspace.RebasePathFor(land));
     }
 
     private async Task<(PreparedLandingVerification Ticket, IReadOnlyList<LandingRegistration> Registrations)> CaptureTicketAsync(

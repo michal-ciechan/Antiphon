@@ -235,6 +235,35 @@ public class LandGeneratedArtifactTests
             .ShouldBe("Landing could not regenerate tests/derived-impact-index.json (index-regen-failed:nonzero).");
     }
 
+    // The regeneration writes the index and builds its driver, so it runs beside the land worktree. There it would
+    // rewrite files the incremental verification build compares by write time.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Regeneration_runs_in_the_rebase_worktree(bool conflict)
+    {
+        var regenerator = new BuilderRegenerator();
+        await using var world = await World.CreateAsync("place", regenerator);
+        await AddTestClassAsync(world);
+        if (conflict)
+        {
+            await File.WriteAllTextAsync(Path.Combine(world.Task.WorktreePath!, DerivedImpactIndexRegen.RelativePath), "candidate-index\n");
+            await RequiredGitAsync(world.Task.WorktreePath!, "commit", "-am", "candidate index");
+            await world.Repo.CommitFileAsync(DerivedImpactIndexRegen.RelativePath, "target-index\n");
+            await world.Repo.GitAsync("push", "origin", "master");
+        }
+        var (request, sourceSha, _, _, sourceFullRef) = await PublishAndRequestAsync(world.Land, world.Task);
+
+        (await world.Land.RunAsync(world.Task.Id, null, CancellationToken.None)).ShouldBe(LandRunResult.Complete);
+
+        var operation = await AssertBoundOperationAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef);
+        operation.Publication.ShouldBe(LandPublicationOutcome.Landed);
+        var worktree = regenerator.Worktrees.ShouldHaveSingleItem();
+        Antiphon.Server.Infrastructure.Git.LandingGit.PathsEqual(worktree, ILandWorkspace.RebasePathFor(operation.LandWorktreePath!)).ShouldBeTrue(worktree);
+        (await RequiredGitAsync(operation.LandWorktreePath!, "rev-parse", "HEAD")).Trim().ShouldBe(operation.RebasedSourceSha);
+        (await RequiredGitAsync(operation.LandWorktreePath!, "log", "-1", "--format=%s")).Trim().ShouldBe(DerivedImpactIndexRegen.CommitMessage);
+    }
+
     // CARD-2723 A-1: a clean land on a server without the SDK lands the reviewed commits without the regeneration
     // commit and records a Warning on the landing; it is never refused for ever.
     [Test]
@@ -531,10 +560,12 @@ public class LandGeneratedArtifactTests
     private sealed class BuilderRegenerator : IDerivedImpactIndexRegenerator
     {
         public int Calls { get; private set; }
+        public List<string> Worktrees { get; } = [];
 
         public Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, CancellationToken ct)
         {
             Calls++;
+            Worktrees.Add(landWorktree);
             var path = Path.Combine(landWorktree, DerivedImpactIndexRegen.RelativePath);
             var before = File.Exists(path) ? File.ReadAllBytes(path) : null;
             var index = DerivedImpactIndexBuilder.Build(landWorktree);

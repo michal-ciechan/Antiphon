@@ -136,9 +136,24 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         WriteHeadFiles();
     }
 
-    /// <summary>CARD-0688: the land worktree once a <c>worktree add --detach</c> created it (a path under <c>trees/land</c>).</summary>
-    public string? Land { get; private set; }
-    public string? LandHead { get; private set; }
+    /// <summary>CARD-0688: the detached worktrees a <c>worktree add --detach</c> created under <c>trees/land</c>: the land
+    /// (build) worktree and its rebase sibling.</summary>
+    private readonly List<LandTree> _landTrees = [];
+
+    private sealed class LandTree(string path, string admin, string head)
+    {
+        public string Path { get; } = path;
+        public string Admin { get; } = admin;
+        public string Head { get; set; } = head;
+    }
+
+    private static bool IsRebasePath(string path) => path.EndsWith(ILandWorkspace.RebasePathFor(""), StringComparison.Ordinal);
+    private LandTree? BuildTree => _landTrees.Find(t => !IsRebasePath(t.Path));
+    private LandTree? LandAt(string path) => _landTrees.Find(t => PathsEqual(t.Path, path));
+
+    /// <summary>The land (build) worktree, its HEAD and its admin directory.</summary>
+    public string? Land => BuildTree?.Path;
+    public string? LandHead => BuildTree?.Head;
     public string LandAdmin => Path.Combine(CommonDir, "worktrees", "land");
 
     /// <summary>The HEAD file the scan reads for the main checkout: <c>ref: ...</c> or a SHA.</summary>
@@ -154,11 +169,11 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             File.WriteAllText(Path.Combine(SourceGitDirectory, "HEAD"), $"ref: {_sourceBranch}\n");
             File.WriteAllText(Path.Combine(SourceGitDirectory, "gitdir"), Path.Combine(Source, ".git") + "\n");
         }
-        if (Land is not null)
+        foreach (var tree in _landTrees)
         {
-            Directory.CreateDirectory(LandAdmin);
-            File.WriteAllText(Path.Combine(LandAdmin, "HEAD"), LandHead + "\n");
-            File.WriteAllText(Path.Combine(LandAdmin, "gitdir"), Path.Combine(Land, ".git") + "\n");
+            Directory.CreateDirectory(tree.Admin);
+            File.WriteAllText(Path.Combine(tree.Admin, "HEAD"), tree.Head + "\n");
+            File.WriteAllText(Path.Combine(tree.Admin, "gitdir"), Path.Combine(tree.Path, ".git") + "\n");
         }
     }
 
@@ -286,7 +301,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     public Task<LandingIndexLockObservation> InspectIndexLockAsync(string checkout, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var gitDir = IsSource(checkout) ? SourceGitDirectory : IsLand(checkout) ? LandAdmin : GitDirectory;
+        var gitDir = IsSource(checkout) ? SourceGitDirectory : LandAt(checkout) is { } tree ? tree.Admin : GitDirectory;
         var path = Path.Combine(gitDir, "index.lock");
         var observed = GitIndexLock.Observe(path, DateTime.UtcNow, GitIndexLock.CensusGitProcesses());
         return Task.FromResult(new LandingIndexLockObservation(
@@ -600,7 +615,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
 
     private ImmutableDictionary<string, TrackedFile> IndexTree(string directory)
     {
-        if (IsLand(directory)) return _objects[LandHead!].Tree;
+        if (LandAt(directory) is { } land) return _objects[land.Head].Tree;
         var source = IsSourceIndex(directory);
         var index = source ? _index : _targetIndex;
         var modes = source ? _indexModes : _targetIndexModes;
@@ -667,7 +682,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args[0] == "ls-files") return ListFiles(repository, args);
         if (args[0] == "ls-tree") return ListTree(repository, args[^1]);
         if (args[0] == "-c" && args[2] == "hash-object") return HashObjects(repository, args.Skip(4));
-        if (IsLand(repository)) return DispatchLand(args);
+        if (LandAt(repository) is { } landTree) return DispatchLand(landTree, args);
         if (args[0] == "rev-parse") return RevParse(repository, args);
         if (args[0] == "symbolic-ref") return SymbolicRef(repository, args);
         if (args[0] == "show-ref") return ShowRef(args);
@@ -677,17 +692,19 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args[0] == "worktree" && args.Count > 1 && args[1] == "remove") return WorktreeRemove(args);
         if (args[0] == "worktree" && args.Count > 1 && args[1] == "lock")
         {
-            if (IsLandPath(args[^1])) File.WriteAllText(Path.Combine(LandAdmin, "locked"), "antiphon-land");
+            if (LandAt(args[^1]) is { } locked) File.WriteAllText(Path.Combine(locked.Admin, "locked"), "antiphon-land");
             else _sourceLocked = true;
             return new(0, "", "");
         }
         if (args[0] == "worktree" && args.Count > 1 && args[1] == "add")
         {
-            Land = Path.GetFullPath(args[^2]);
-            LandHead = args[^1];
-            Directory.CreateDirectory(Land);
-            File.WriteAllText(Path.Combine(Land, ".git"), "gitdir: " + LandAdmin + "\n");
-            _worktrees[Land] = new Worktree(Land, "", LandHead);
+            var path = Path.GetFullPath(args[^2]);
+            var added = new LandTree(path, IsRebasePath(path) ? LandAdmin + "-rebase" : LandAdmin, args[^1]);
+            _landTrees.RemoveAll(t => PathsEqual(t.Path, path));
+            _landTrees.Add(added);
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, ".git"), "gitdir: " + added.Admin + "\n");
+            _worktrees[path] = new Worktree(path, "", added.Head);
             WriteHeadFiles();
             return new(0, "", "");
         }
@@ -832,30 +849,34 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         throw Unsupported(args);
     }
 
-    /// <summary>The detached land worktree: reset, clean, rebase (moving only the land HEAD), reads and aborts.</summary>
-    private LandingGitResult DispatchLand(IReadOnlyList<string> args)
+    /// <summary>A detached land worktree: reset, clean, rebase (moving only its own HEAD), reads and aborts.</summary>
+    private LandingGitResult DispatchLand(LandTree tree, IReadOnlyList<string> args)
     {
+        void Move(string sha)
+        {
+            tree.Head = sha;
+            _worktrees[tree.Path] = _worktrees[tree.Path] with { Head = sha };
+            WriteHeadFiles();
+        }
         switch (args)
         {
             case ["rev-parse", "--absolute-git-dir"]:
-                return new(0, LandAdmin + "\n", "");
+                return new(0, tree.Admin + "\n", "");
             case ["rev-parse", .., var revision] when revision is "HEAD" or "HEAD^{commit}":
-                return new(0, LandHead + "\n", "");
+                return new(0, tree.Head + "\n", "");
             case ["symbolic-ref", "-q", "HEAD"]:
                 return new(1, "", "");
             case ["status", ..]:
                 return new(0, "", "");
             case ["reset", "--hard", var sha]:
                 if (!_objects.ContainsKey(sha)) return new(128, "", "git_exit_128");
-                LandHead = sha;
-                _worktrees[Land!] = _worktrees[Land!] with { Head = sha };
-                WriteHeadFiles();
+                Move(sha);
                 return new(0, "", "");
             case ["clean", "-fdx"]:
                 return new(0, "", "");
             case [_, "--abort"] or [_, "--quit"]:
                 foreach (var marker in new[] { "rebase-merge", "rebase-apply", "sequencer" })
-                    if (Directory.Exists(Path.Combine(LandAdmin, marker))) Directory.Delete(Path.Combine(LandAdmin, marker), true);
+                    if (Directory.Exists(Path.Combine(tree.Admin, marker))) Directory.Delete(Path.Combine(tree.Admin, marker), true);
                 return new(0, "", "");
             case ["diff", "--name-only", "--diff-filter=U", "-z"]:
                 return new(0, "", "");
@@ -864,10 +885,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         {
             var onto = args[^1];
             var rebased = NextOid();
-            _objects[rebased] = new Commit(rebased, [onto], _objects[LandHead!].Tree);
-            LandHead = rebased;
-            _worktrees[Land!] = _worktrees[Land!] with { Head = rebased };
-            WriteHeadFiles();
+            _objects[rebased] = new Commit(rebased, [onto], _objects[tree.Head].Tree);
+            Move(rebased);
             return new(0, "", "") { RebaseHeadSha = rebased };
         }
         throw Unsupported(args);
@@ -955,7 +974,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             sb.Append("HEAD ").Append(wt.Head).Append('\0');
             if (wt.Branch.Length == 0) sb.Append("detached\0");
             else sb.Append("branch ").Append(wt.Branch).Append('\0');
-            if (IsLand(wt.Path) && File.Exists(Path.Combine(LandAdmin, "locked"))) sb.Append("locked antiphon-land\0");
+            if (LandAt(wt.Path) is { } tree && File.Exists(Path.Combine(tree.Admin, "locked"))) sb.Append("locked antiphon-land\0");
             if (PathsEqual(wt.Path, Source) && _sourceLocked) sb.Append("locked\0");
             if (PathsEqual(wt.Path, Source) && _sourcePrunable) sb.Append("prunable\0");
             if (PathsEqual(wt.Path, Repository) && _targetLocked) sb.Append("locked\0");
@@ -1089,7 +1108,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         return status.Length > 0;
     }
 
-    private string HeadOf(string repository) => IsLand(repository) ? LandHead!
+    private string HeadOf(string repository) => LandAt(repository) is { } tree ? tree.Head
         : IsSourceIndex(repository) ? _sourceHead : IsRemote(repository) ? _remoteTarget : _targetHead;
 
     private void SetHead(string repository, string sha)
@@ -1109,7 +1128,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     }
 
     private bool IsSource(string path) => PathsEqual(path, Source);
-    private bool IsLand(string path) => Land is not null && PathsEqual(path, Land);
+    private bool IsLand(string path) => LandAt(path) is not null;
     private bool IsLandPath(string path) => Path.GetFullPath(path).StartsWith(
         Path.Combine(Root, "trees", "land") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     private bool IsRemote(string path) => PathsEqual(path, Remote);

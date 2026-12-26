@@ -3,8 +3,10 @@ using Antiphon.Server.Application.Dtos;
 namespace Antiphon.Server.Application.Interfaces;
 
 /// <summary>
-/// CARD-0688 D-3/D-5: one persistent, locked, detached land worktree per repository. The rebase and
-/// verification build of every land run there; it is reset before each use, so it is disposable.
+/// CARD-0688 D-3/D-5: one persistent, locked, detached land worktree per repository, where every land's
+/// verification build runs, and a sibling (<see cref="RebasePathFor"/>) where its rebase and index regeneration run.
+/// Both are reset before each use, so they are disposable. The build worktree only ever moves to a candidate: a
+/// rebase there would rewrite files that end up unchanged, and the build would recompile them.
 /// </summary>
 public interface ILandWorkspace
 {
@@ -12,6 +14,9 @@ public interface ILandWorkspace
 
     /// <summary><c>&lt;worktree root&gt;/land/&lt;first 12 hex of SHA-256(canonical common dir)&gt;</c>.</summary>
     string PathFor(string commonDirectory);
+
+    /// <summary>The rebase worktree that belongs to a build worktree. Beside it, so one managed root holds both.</summary>
+    static string RebasePathFor(string landWorktreePath) => landWorktreePath + "-rebase";
 
     /// <summary>
     /// Creates (or heals) the land worktree detached at <paramref name="sha"/>, or aborts any sequencer and

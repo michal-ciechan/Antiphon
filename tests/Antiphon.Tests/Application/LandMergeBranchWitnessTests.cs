@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -200,7 +201,7 @@ public class LandMergeBranchWitnessTests
         (await db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == task.Id
             && e.Type == AgentTaskEventType.Conflicted)).ShouldBe(0);
         Directory.Exists(operation.LandWorktreePath).ShouldBeTrue();
-        (await RebaseStateDirectoryAsync(operation.LandWorktreePath!))
+        (await RebaseStateDirectoryAsync(ILandWorkspace.RebasePathFor(operation.LandWorktreePath!)))
             .ShouldBeNull("the rebase must be aborted before the merge scan can refuse");
     }
 
@@ -245,7 +246,7 @@ public class LandMergeBranchWitnessTests
         (await db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == task.Id
             && e.Detail.Contains("merge_branch_needs_merge_role"))).ShouldBe(0);
         (await RequiredGitAsync(remote.Path, "rev-parse", "master")).Trim().ShouldBe(targetSha);
-        (await RebaseStateDirectoryAsync(operation.LandWorktreePath!)).ShouldBeNull();
+        (await RebaseStateDirectoryAsync(ILandWorkspace.RebasePathFor(operation.LandWorktreePath!))).ShouldBeNull();
     }
 
     private static async Task PublishTargetAsync(ScratchGitRepo repo, TemporaryDirectory remote)
