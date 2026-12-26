@@ -231,7 +231,7 @@ internal sealed class PrecheckAudit : IDisposable
         "IsTestProject", "Nullable", "OutputType", "PackageId", "PackageLicenseExpression", "PackageProjectUrl",
         "PackageReadmeFile", "PackageTags", "PackAsTool", "PublishRepositoryUrl", "RefAssembliesFolderName", "RepositoryUrl", "RollForward",
         "RootNamespace", "SatelliteResourceLanguages", "ServerGarbageCollection", "SourceControlInformationFeatureSupported", "SourceRevisionId",
-        "TargetFramework", "ToolCommandName", "UseAppHost", "UsePublishedPackages", "UserSecretsId", "Version",
+        "TargetFramework", "TieredCompilation", "ToolCommandName", "UseAppHost", "UsePublishedPackages", "UserSecretsId", "Version",
         "WarningsAsErrors",
     ], StringComparer.OrdinalIgnoreCase);
 
