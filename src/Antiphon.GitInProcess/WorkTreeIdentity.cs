@@ -62,7 +62,10 @@ internal static class WorkTreeIdentity
             if (entry.AssumeUnchanged) throw new WorkTreeIdentityException("indexed_path_hidden");
         }
 
-        var tip = repo.Head.Tip ?? throw new WorkTreeIdentityException("head_invalid");
+        Commit? tip;
+        try { tip = InProcessGitReads.HeadOf(repo).Tip; }
+        catch (LibGit2SharpException) { throw new WorkTreeIdentityDeclinedException("head"); }
+        if (tip is null) throw new WorkTreeIdentityException("head_invalid");
         var options = new StatusOptions
         {
             Show = StatusShowOption.IndexAndWorkDir,
