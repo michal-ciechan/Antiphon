@@ -659,8 +659,9 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   A settled release keeps its lease generation in the row also when a process held up the reset. The named process
   decides only when a removal may be tried; the removal then proves the owner stamp and the task branch. Older runners
   left the generation out of such a row. Before a recheck or an operator release the runner restores it from the
-  directory's owner stamp when the stamp names the row's task. Pinned by
-  `SlotResetHolderScanTests.A_holder_during_the_reset_never_drops_the_branch_check`.
+  directory's owner stamp when the stamp names the row's task. A stamp that cannot be read or names no complete lease
+  refuses that attempt (`identity`); only another task's lease, or a directory that was never leased, makes the row
+  unsettled. Pinned by `SlotResetHolderScanTests`.
   `AutoReleaseVerifiedQuarantines` defaults to true. Dirty and unpublished rows stay in custody.
 - A legacy removal never touches a slot: the runner refuses `slot_managed` for any `ws-*` path and the
   server treats that as removed. Ownership ambiguity compares (runner, slot, generation), never the reused
