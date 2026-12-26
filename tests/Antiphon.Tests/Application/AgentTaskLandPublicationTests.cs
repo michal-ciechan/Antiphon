@@ -18,6 +18,83 @@ namespace Antiphon.Tests.Application;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed partial class AgentTaskLandPublicationTests
 {
+    private static async Task CommitTextAsync(LandingGitFixture f, string checkout, string path, string text, string message)
+    {
+        await File.WriteAllTextAsync(Path.Combine(checkout, path), text);
+        await f.RequiredAsync(checkout, "add", ".");
+        await f.RequiredAsync(checkout, "commit", "-m", message);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2762_LandsAfterTwoStackedPatchesAlreadyOnMaster(bool hasNewCommit)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        foreach (var path in new[] { f.Repository, f.Source })
+        {
+            var branch = path == f.Repository ? "master" : "source";
+            await CommitTextAsync(f, path, "stack.txt", "first\n", branch + " adds");
+            await CommitTextAsync(f, path, "stack.txt", "second\n", branch + " edits");
+        }
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        if (hasNewCommit) await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.Publication.ShouldBe(LandPublicationOutcome.Landed);
+        (await f.RequiredAsync(f.Remote, "show", "master:stack.txt")).ShouldBe("second\n");
+        if (hasNewCommit)
+            (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).ShouldBe("valuable feature\n");
+        else
+            (await f.RequiredAsync(f.Remote, "rev-parse", "master")).Trim().ShouldBe(op.TargetBeforeSha);
+    }
+
+    [Test]
+    public async Task C2762_KeepsNewerMasterIndexWhenOnlyTheProofConflicts()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        const string index = DerivedImpactIndexRegen.RelativePath;
+        foreach (var path in new[] { f.Repository, f.Source })
+        {
+            Directory.CreateDirectory(Path.Combine(path, "tests"));
+            await CommitTextAsync(f, path, index, "original\n", path == f.Repository ? "master" : "source");
+        }
+        await CommitTextAsync(f, f.Repository, index, "newer\n", "regenerate");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        (await h.OperationAsync()).ShouldNotBeNull().Publication.ShouldBe(LandPublicationOutcome.Landed);
+        (await f.RequiredAsync(f.Remote, "show", "master:" + index)).ShouldBe("newer\n");
+        (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).ShouldBe("valuable feature\n");
+    }
+
+    [Test]
+    public async Task C2762_LandsAdjacentEditsWhenMergingTheReviewedSourceAgainWouldConflict()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        // 83ebabaf in miniature. Master inserts a copy above the key, the source replaces the original below.
+        await CommitTextAsync(f, f.Repository, "keep.txt", "key\n1\n2\n3\n", "base");
+        await f.RequiredAsync(f.Source, "merge", "--ff-only", "master");
+        await CommitTextAsync(f, f.Repository, "keep.txt", "1\n2\n3\nkey\n1\n2\n3\n", "insert");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await CommitTextAsync(f, f.Source, "keep.txt", "key\nsource\n", "replace");
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        (await h.OperationAsync()).ShouldNotBeNull().Publication.ShouldBe(LandPublicationOutcome.Landed);
+        (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).ShouldBe("1\n2\n3\nkey\nsource\n");
+    }
+
     [Test]
     [Arguments(true)]
     [Arguments(false)]
@@ -46,7 +123,9 @@ public sealed partial class AgentTaskLandPublicationTests
     }
 
     [Test]
-    public async Task C2762_LandRefusesWhenFlatteningDropsAnEditMadeOnlyInTheMerge()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2762_LandRefusesWhenFlatteningDropsAnEditMadeOnlyInTheMerge(bool deletion)
     {
         await using var h = new LandingSafetyHarness();
         await h.InitializeAsync();
@@ -54,9 +133,13 @@ public sealed partial class AgentTaskLandPublicationTests
         await h.AddSourceAsync();
         await f.RequiredAsync(f.Repository, "commit", "--allow-empty", "-m", "target");
         await f.RequiredAsync(f.Source, "merge", "--no-ff", "--no-commit", "master");
-        await File.WriteAllTextAsync(Path.Combine(f.Source, "resolution.txt"), "reviewed edit\n");
-        await f.RequiredAsync(f.Source, "add", ".");
-        await f.RequiredAsync(f.Source, "commit", "-m", "edited merge");
+        if (deletion)
+        {
+            await f.RequiredAsync(f.Source, "rm", "feature.txt");
+            await f.RequiredAsync(f.Source, "commit", "-m", "delete in merge");
+        }
+        else
+            await CommitTextAsync(f, f.Source, "resolution.txt", "reviewed edit\n", "edited merge");
         var reviewed = (await f.RequiredAsync(f.Source, "rev-parse", "HEAD")).Trim();
         await f.RequiredAsync(f.Repository, "commit", "--allow-empty", "-m", "advance target");
         var target = (await f.RequiredAsync(f.Repository, "rev-parse", "HEAD")).Trim();
@@ -73,7 +156,10 @@ public sealed partial class AgentTaskLandPublicationTests
         await using var db = h.CreateContext();
         var refusal = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == f.TaskId && e.Type == AgentTaskEventType.LandRefused);
         refusal.Detail.ShouldContain(reviewed);
-        refusal.Detail.ShouldContain("resolution.txt");
+        refusal.Detail.ShouldContain(deletion ? "feature.txt" : "resolution.txt");
+        refusal.Detail.ShouldContain("Merge-role");
+        refusal.Detail.ShouldContain("landing", Case.Insensitive);
+        refusal.Detail.ShouldNotContain("carrier", Case.Insensitive);
     }
 
     [Test]
