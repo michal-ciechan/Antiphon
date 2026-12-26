@@ -56,7 +56,9 @@ public sealed class DispatchBriefRecoveryAdmission
     // A failed database lookup is the only refund. An unready attach still costs a handoff.
     internal void ReadFailed(Guid sessionId, Exception error)
     {
-        if (error is not (System.Data.Common.DbException or TimeoutException)) return;
+        // The provider can wrap a command timeout in an execution-strategy exception.
+        if (error is not System.Data.Common.DbException
+            && error.GetBaseException() is not (System.Data.Common.DbException or TimeoutException)) return;
         lock (_gate)
         {
             if (!_entries.TryGetValue(sessionId, out var entry) || entry.Admits == 0)
