@@ -815,7 +815,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 448,
+      "classes": 449,
       "reason": "allowlist"
     },
     {
@@ -26026,9 +26026,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/DelegateScriptRunner.cs",
-      "classes": 139,
+      "classes": 140,
       "reason": "cap",
-      "owed": 114,
+      "owed": 115,
       "first": [
         "NightlyVerificationContractTests",
         "QualificationSupervisorTests",
@@ -26149,6 +26149,7 @@
         "VolumeRetirementPublicationInvariantTests",
         "VolumeRetirementPublicationTests",
         "WatchQualTests",
+        "WindowsSuiteFilterTests",
         "WindowsUnitPlatformAdmissionInvariantTests",
         "WindowsUnitPlatformAdmissionTests",
         "WorktreeDefaultCallerTests",
