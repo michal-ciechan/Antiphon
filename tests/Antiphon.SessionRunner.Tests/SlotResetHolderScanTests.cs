@@ -127,6 +127,80 @@ public sealed class SlotResetHolderScanTests
         await slot.ShouldNeverBeLeasedAsync(ct);
     }
 
+    // A settled release whose reset meets a process keeps the lease's proof: the process only delays the removal. "older
+    // runner" is the row as runners before this one wrote it, without the lease generation.
+    [Test]
+    [MatrixDataSource]
+    public async Task A_holder_during_the_reset_never_drops_the_branch_check(
+        [Matrix("before the clean", "first", "last", "last, incomplete", "last, older runner", "direct")] string point,
+        [Matrix(true, false)] bool published, CancellationToken ct)
+    {
+        using var holder = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("sleep", "120") { UseShellExecute = false })!;
+        try
+        {
+            using var slot = await Slot.CreateAsync(2, ct, leased: true, direct: point == "direct");
+            (point == "direct" ? await slot.DirectColdResetAsync(ct) : await slot.ColdResetAsync(ct)).ShouldBe("pending");
+            var scans = point switch { "before the clean" => 1, "first" or "direct" => 2, _ => 3 };
+            slot.Probe.Script([.. Enumerable.Repeat(Clear, scans),
+                new(point != "last, incomplete", [new WorkspaceSlotHolder(holder.Id, "fixture", "cwd")])]);
+
+            (await slot.Pool.ReleaseAsync(new(slot.Lease.SlotId, slot.Lease.Generation, TaskA, TaskSettled: true), ct))
+                .Outcome.ShouldBe("quarantined");
+
+            slot.Remaining().ShouldBe(point.StartsWith("last", StringComparison.Ordinal) ? 0 : 2);
+            var row = slot.Pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+            (row.Class, row.Reason, row.Branch).ShouldBe(("filesystem", "reset", BranchA));
+            row.Error.ShouldContain("pid=" + holder.Id);
+            row.SettledLeaseGeneration.ShouldBe(slot.Lease.Generation, "the holder does not change what a removal must prove");
+            if (point == "last, older runner")
+                slot.ForgetLeaseGeneration();
+            if (!published)
+                ScratchGit.SetRef(slot.Scratch.Clone, "refs/heads/" + BranchA,
+                    ScratchGit.CommitOnTreeOf(slot.Scratch.Clone, slot.Scratch.ShaA, "only copy", "slot-scan"));
+
+            using var restarted = slot.Restart();
+            await restarted.StartAsync(ct);
+            restarted.Ledger().QuarantinedDirectories.Single().LastAutoCheckAt.ShouldBeNull("the holder still runs");
+
+            holder.Kill();
+            await holder.WaitForExitAsync(ct);
+            slot.Scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            await restarted.MaintainAsync(ct);
+
+            row = restarted.Ledger().QuarantinedDirectories.Single();
+            row.Outcome.ShouldBe(published ? "removed: automatic settled-task recheck" : "automatic: unpushed_or_history_unknown");
+            row.IsOpen.ShouldBe(!published);
+            Directory.Exists(slot.Path).ShouldBe(!published);
+        }
+        finally
+        {
+            if (!holder.HasExited) holder.Kill();
+        }
+    }
+
+    // The operator's release reads the same row, so an older runner's row must not hide the task branch from it either.
+    [Test]
+    [MatrixDataSource]
+    public async Task An_operator_release_of_an_older_runners_row_checks_the_task_branch(
+        [Matrix("Pushed", "Removed")] string disposition, [Matrix(true, false)] bool published, CancellationToken ct)
+    {
+        using var slot = await Slot.CreateAsync(2, ct, leased: true);
+        (await slot.ColdResetAsync(ct)).ShouldBe("pending");
+        slot.Probe.Script(Clear, Clear, Clear, Held);
+        (await slot.Pool.ReleaseAsync(new(slot.Lease.SlotId, slot.Lease.Generation, TaskA, TaskSettled: true), ct))
+            .Outcome.ShouldBe("quarantined");
+        slot.ForgetLeaseGeneration();
+        if (!published)
+            ScratchGit.SetRef(slot.Scratch.Clone, "refs/heads/" + BranchA,
+                ScratchGit.CommitOnTreeOf(slot.Scratch.Clone, slot.Scratch.ShaA, "only copy", "slot-scan"));
+        var row = slot.Pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+
+        var answer = await slot.Pool.ReleaseQuarantineAsync(new(row.DirId, disposition, "fixture"), ct);
+
+        answer.Outcome.ShouldBe(published ? "removed" : "refused", answer.Detail);
+        Directory.Exists(slot.Path).ShouldBe(!published);
+    }
+
     // The fence between the two scans is the slot's state: a lease takes only a Free slot.
     [Test]
     [Arguments("waits")]
@@ -187,6 +261,7 @@ public sealed class SlotResetHolderScanTests
         private readonly Guid _store = Guid.NewGuid();
         private readonly RunnerWorkspaceService _service;
         private WorkspaceSlotLeaseRequest _request = null!;
+        private bool _direct;
         internal readonly C0824SlotScratch Scratch = Create();
         internal readonly Probe Probe = new();
         internal readonly RunnerWorkspaceSlotPool Pool;
@@ -206,6 +281,7 @@ public sealed class SlotResetHolderScanTests
         {
             var slot = new Slot();
             slot._request = slot.Scratch.RequestA();
+            slot._direct = direct;
             if (direct)
             {
                 slot.Pool.OpenDirect(() => slot._store);
@@ -220,6 +296,22 @@ public sealed class SlotResetHolderScanTests
             slot.Remaining().ShouldBe(folders);
             slot.Probe.Count = slot.Remaining;
             return slot;
+        }
+
+        internal RunnerWorkspaceSlotPool Restart()
+        {
+            Pool.Dispose();
+            var pool = Scratch.Pool(Pool.Settings, service: _service, processes: Probe);
+            if (_direct) pool.OpenDirect(() => _store);
+            return pool;
+        }
+
+        internal void ForgetLeaseGeneration()
+        {
+            var path = System.IO.Path.Combine(Pool.LedgerRoot, "ledger.json");
+            var ledger = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+            ledger["quarantinedDirectories"]![0]!["settledLeaseGeneration"] = null;
+            File.WriteAllText(path, ledger.ToJsonString());
         }
 
         internal int Remaining() => Directory.Exists(Path + "/src")
