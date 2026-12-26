@@ -12046,9 +12046,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 585,
+      "classes": 586,
       "reason": "cap",
-      "owed": 560,
+      "owed": 561,
       "first": [
         "AgentTaskDeliveryWatchdogTests",
         "BlockedTaskParkDeliveryTests",
@@ -12343,6 +12343,7 @@
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HomeTaskServiceIntegrationTests",
+        "HostLoadPendingEventsMigrationTests",
         "HostStatsEndpointTests",
         "InstructionBundleTests",
         "InstructionFragmentTests",
@@ -48093,6 +48094,7 @@
       "classes": [
         "EfCompiledQueryCacheTests",
         "HostLoadIngestUnitTests",
+        "HostLoadPendingEventsMigrationTests",
         "HostTopConsumerUpgradeReplayTests",
         "Phase9CleanupAndHostLoadStoreTests"
       ]
@@ -61105,6 +61107,7 @@
       "classes": [
         "AddReviewRunExecutorClaimMigrationTests",
         "BaselineEquivalenceTests",
+        "HostLoadPendingEventsMigrationTests",
         "ImpactedClassesSelectorTests",
         "LegacyMigrationChainTests",
         "MigrationTargetModelTests",

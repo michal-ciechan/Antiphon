@@ -2070,6 +2070,8 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("SourceEventId")
                         .IsUnique();
 
+                    b.HasIndex("TaskId");
+
                     b.HasIndex("State", "NextAttemptAt", "Id");
 
                     b.ToTable("AgentTaskLandNotifications", (string)null);
@@ -14454,6 +14456,10 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("SourceTaskSupervisionNoticeId")
                         .IsUnique()
                         .HasFilter("\"SourceTaskSupervisionNoticeId\" IS NOT NULL");
+
+                    b.HasIndex("AgentSessionId", "ConversationKey")
+                        .HasDatabaseName("IX_SessionQueuedMessages_DelegationConversation")
+                        .HasFilter("\"Origin\" = 3");
 
                     b.HasIndex("AgentSessionId", "MaintenanceAcceptedStartedAt")
                         .IsUnique()

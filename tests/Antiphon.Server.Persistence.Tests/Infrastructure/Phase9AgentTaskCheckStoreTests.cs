@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.Json;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -163,6 +164,51 @@ public sealed class Phase9AgentTaskCheckStoreTests
         reader.AssertBudget("commit-counts");
     }
 
+    [Test]
+    public async Task Completion_note_reads_one_conversation_of_a_busy_orchestrator()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var writer = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var parent = AddSession(writer);
+        var roots = Enumerable.Range(0, 2000).Select(_ => Guid.NewGuid()).ToArray();
+        foreach (var root in roots)
+        {
+            var task = AddTask(writer, parent, root);
+            var source = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = task.Id, Type = AgentTaskEventType.Completed, At = Now };
+            writer.Add(source);
+            writer.Add(new AgentTaskLandNotification
+            {
+                Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = source.Id, ParentSessionId = parent,
+                Kind = LandNotificationKind.TaskCompletion, State = LandNotificationState.Confirmed, Body = "done", CreatedAt = Now, NextAttemptAt = Now,
+            });
+            AddMessage(writer, parent, root).Status = QueuedMessageStatus.Sent;
+        }
+        var open = AddTask(writer, parent, Guid.NewGuid()).RootTaskId;
+        await writer.SaveChangesAsync();
+        await writer.Database.ExecuteSqlRawAsync("ANALYZE");
+
+        await using var reader = new CompletionReader(schema.ConnectionString);
+        await reader.ReadAsync("no-note", parent, open);
+        reader.Reads.Single().Answer.ShouldBeFalse();
+
+        await writer.Database.OpenConnectionAsync();
+        await using var explain = writer.Database.GetDbConnection().CreateCommand();
+        explain.CommandText = "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + reader.Sql;
+        foreach (var (name, value) in reader.Parameters)
+        {
+            var parameter = explain.CreateParameter();
+            (parameter.ParameterName, parameter.Value) = (name, value);
+            explain.Parameters.Add(parameter);
+        }
+        var plan = (string)(await explain.ExecuteScalarAsync())!;
+        plan.ShouldContain("IX_SessionQueuedMessages_DelegationConversation");
+        plan.ShouldContain("IX_AgentTaskLandNotifications_TaskId");
+        plan.ShouldNotContain("Seq Scan");
+        // Reading the session's 2,000 rows takes more than 80 buffers.
+        using var json = JsonDocument.Parse(plan);
+        json.RootElement[0].GetProperty("Plan").GetProperty("Shared Hit Blocks").GetInt64().ShouldBeLessThan(40);
+    }
+
     private sealed record Case(string Name, string Expected, Guid Parent, Guid Root);
 
     private static List<Case> SeedCases(AppDbContext db)
@@ -268,6 +314,8 @@ public sealed class Phase9AgentTaskCheckStoreTests
         public List<Observation> Reads { get; } = [];
         public InvalidOperationException? Fault { get; set; }
         public int FaultAttempts { get; private set; }
+        public string? Sql { get; private set; }
+        public List<(string Name, object? Value)> Parameters { get; private set; } = [];
 
         public CompletionReader(string connectionString)
         {
@@ -303,6 +351,8 @@ public sealed class Phase9AgentTaskCheckStoreTests
         {
             var sql = command.CommandText.TrimEnd();
             if (sql.EndsWith(';')) sql = sql[..^1];
+            Sql = sql;
+            Parameters = [.. command.Parameters.Cast<DbParameter>().Select(p => (p.ParameterName, p.Value))];
             if (Reads.Count == 0) Console.WriteLine(sql); // Generated fixture SQL, no parameter values.
             _singleRead = !sql.Contains(';') && command.Parameters.Count > 0
                 && sql.Contains("SELECT", StringComparison.OrdinalIgnoreCase)

@@ -2022,6 +2022,11 @@ public partial class AppDbContext : DbContext
                 .HasDatabaseName("IX_SessionQueuedMessages_OpenChannelCorrelations")
                 .HasFilter("\"ChannelReplySettledAt\" IS NULL");
 
+            // rt.check.completion-note: one conversation's delegation rows, not every row the orchestrator ever got.
+            entity.HasIndex(m => new { m.AgentSessionId, m.ConversationKey })
+                .HasDatabaseName("IX_SessionQueuedMessages_DelegationConversation")
+                .HasFilter("\"Origin\" = 3");
+
             entity.HasOne(m => m.AgentSession)
                 .WithMany()
                 .HasForeignKey(m => m.AgentSessionId)
@@ -2392,6 +2397,7 @@ public partial class AppDbContext : DbContext
             entity.Property(n => n.CompletionDeliveryJson).HasColumnType("text");
             entity.Property(n => n.RequestId).IsRequired(false);
             entity.HasIndex(n => n.SourceEventId).IsUnique();
+            entity.HasIndex(n => n.TaskId);
             entity.HasIndex(n => new { n.State, n.NextAttemptAt, n.Id });
             entity.HasOne<AgentTaskLandRequest>().WithMany().HasForeignKey(n => n.RequestId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<AgentTaskEvent>().WithMany().HasForeignKey(n => n.SourceEventId).OnDelete(DeleteBehavior.Restrict);
