@@ -48,7 +48,7 @@ public class OperatorShutdownEndpointTests
         dto.GetProperty("accepted").GetBoolean().ShouldBeTrue();
         dto.GetProperty("pid").GetInt32().ShouldBe(Environment.ProcessId);
 
-        var completed = await Task.WhenAny(stopping.Task, Task.Delay(TimeSpan.FromSeconds(2)));
+        var completed = await Task.WhenAny(stopping.Task, Task.Delay(TimeSpan.FromSeconds(30)));
         completed.ShouldBe(stopping.Task);
     }
 

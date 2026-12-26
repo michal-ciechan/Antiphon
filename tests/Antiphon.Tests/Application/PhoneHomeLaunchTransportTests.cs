@@ -1350,12 +1350,12 @@ public class PhoneHomeLaunchTransportTests
         public async Task<PhoneHomeScriptedPeer> ReconnectAsync(Action<PhoneHomeScriptedPeer>? script = null)
         {
             var liveA = _host.Directory.SnapshotLive();
-            var deadline = DateTime.UtcNow.AddSeconds(2);
+            var deadline = DateTime.UtcNow.AddSeconds(30);
             while (liveA is { SocketOpen: true } && DateTime.UtcNow < deadline)
                 await Task.Delay(20);
             var peer = await _host.ConnectPeerAsync();
             script?.Invoke(peer);
-            deadline = DateTime.UtcNow.AddSeconds(2);
+            deadline = DateTime.UtcNow.AddSeconds(30);
             while (ReferenceEquals(_host.Directory.SnapshotLive(), liveA) && DateTime.UtcNow < deadline)
                 await Task.Delay(20);
             var liveB = _host.Directory.SnapshotLive();

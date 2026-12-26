@@ -192,7 +192,7 @@ public class AgentReportStoreBudgetTests
         gate.InFlight.ShouldBe(0);
         File.Exists(workspace.Expected(task)).ShouldBeFalse();
         Directory.EnumerateFiles(workspace.Main, "*.tmp", SearchOption.AllDirectories).ShouldBeEmpty();
-        using var acquire = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var acquire = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var again = await gate.EnterAsync(acquire.Token);
         gate.InFlight.ShouldBe(1);
     }

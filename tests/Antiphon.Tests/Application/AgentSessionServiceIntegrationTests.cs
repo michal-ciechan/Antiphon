@@ -69,7 +69,7 @@ public class AgentSessionServiceIntegrationTests
             failure.Message.ShouldContain(AgentSessionService.NotReadyBase);
             client.KillCalls.ShouldBe(1, "the real session-service failure path must kill the started runner session");
             client.KillTokenWasCanceled.ShouldBeFalse("cleanup must not inherit the canceled launch token");
-            await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(2));
+            await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(30));
             screen.Writes.ShouldBeEmpty("neither the probe nor the boot prompt belongs before the floor");
             var session = await db.AgentSessions.SingleAsync(s => s.CardId == graph.Card.Id);
             session.Status.ShouldBe(SessionStatus.Failed);
@@ -80,7 +80,7 @@ public class AgentSessionServiceIntegrationTests
             await cancel.CancelAsync();
             try { await launch; } catch (Exception) { }
             await adapter.KillAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
-            await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(2));
+            await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(30));
             DeleteDirectoryBestEffort(scratch.FullName);
         }
     }

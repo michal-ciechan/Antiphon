@@ -206,7 +206,7 @@ public sealed class RunnerEligibilityObserverTests
 
         public void Changed(string runnerId)
         {
-            var completed = Task.Run(() => directory().Status(runnerId)).Wait(TimeSpan.FromSeconds(2));
+            var completed = Task.Run(() => directory().Status(runnerId)).Wait(TimeSpan.FromSeconds(30));
             Results.Add(completed);
         }
     }

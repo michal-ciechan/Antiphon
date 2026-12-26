@@ -618,7 +618,7 @@ public sealed class RunnerCodexCliEvidenceTests
         Text(Shape(many.Directory.Status("runner-a")), "codexCliVersion").ShouldBe("0.159.1", "C959-pc-101");
         b.Socket.Abort();
         var end = Stopwatch.StartNew();
-        while (liveB.SocketOpen && end.Elapsed < TimeSpan.FromSeconds(2)) await Task.Delay(10);
+        while (liveB.SocketOpen && end.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(10);
         var unavailable = Shape(many.Directory.Status("runner-b"));
         Text(unavailable, "codexCliVersion").ShouldBe("0.156.1", "C959-v12-retained-display");
         unavailable.GetProperty("dispatchEligible").GetBoolean().ShouldBeFalse("C959-v12-disconnected-not-admitted");

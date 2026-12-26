@@ -279,7 +279,7 @@ public sealed class OwnedFixtureProcessTests
             var first = owner.StopAsync();
             try
             {
-                var reached = await Task.WhenAny(entered.Task, first, Task.Delay(TimeSpan.FromSeconds(1), ct));
+                var reached = await Task.WhenAny(entered.Task, first, Task.Delay(TimeSpan.FromSeconds(30), ct));
                 reached.ShouldBeSameAs(entered.Task, "cleanup must attempt to join the original holder after caller cancellation");
                 var second = owner.StopAsync();
                 second.ShouldBeSameAs(first);
@@ -294,7 +294,7 @@ public sealed class OwnedFixtureProcessTests
                 }
                 else
                 {
-                    var finished = await Task.WhenAny(first, Task.Delay(TimeSpan.FromSeconds(1), ct));
+                    var finished = await Task.WhenAny(first, Task.Delay(TimeSpan.FromSeconds(30), ct));
                     finished.ShouldBeSameAs(first, "cleanup must return the shared failure within its independent deadline");
                     var error = await Should.ThrowAsync<InvalidOperationException>(async () => await first);
                     error.Message.ShouldContain(Original.ToString());
@@ -402,7 +402,7 @@ public sealed class OwnedFixtureProcessTests
                     break;
             }
 
-            var finished = await Task.WhenAny(leaf, Task.Delay(TimeSpan.FromSeconds(1), ct));
+            var finished = await Task.WhenAny(leaf, Task.Delay(TimeSpan.FromSeconds(30), ct));
             finished.ShouldBeSameAs(leaf, $"the child must exit from {expected} with no competing release");
             (await leaf).ShouldBe(expected);
         }

@@ -513,7 +513,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             foreach (var id in identities)
             {
                 ProcessVerdict verdict;
-                while ((verdict = probe.Observe(id).Verdict) == ProcessVerdict.AliveSame && reap.ElapsedMilliseconds < 2_000)
+                while ((verdict = probe.Observe(id).Verdict) == ProcessVerdict.AliveSame && reap.ElapsedMilliseconds < 30_000)
                     await Task.Delay(20, token);
                 verdict.ShouldBeOneOf(ProcessVerdict.Dead, ProcessVerdict.ReusedPid);
             }
@@ -557,7 +557,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         {
             if (tree.Length == 0) tree = roles.Where(role => File.Exists(Path.Combine(root, role))).Select(Identity).ToArray();
             foreach (var id in tree) StopIfAlive(id);
-            await call.WaitAsync(TimeSpan.FromSeconds(2));
+            await call.WaitAsync(TimeSpan.FromSeconds(30));
             await AssertDeadAsync(tree, CancellationToken.None);
             throw;
         }

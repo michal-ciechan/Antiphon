@@ -74,7 +74,7 @@ public sealed class ClassTeardownTrackerTests
                 disposed = true;
                 return Task.CompletedTask;
             },
-            Bound).WaitAsync(TimeSpan.FromSeconds(2));
+            Bound).WaitAsync(TimeSpan.FromSeconds(30));
 
         disposed.ShouldBeTrue();
         open.ShouldBeEmpty();

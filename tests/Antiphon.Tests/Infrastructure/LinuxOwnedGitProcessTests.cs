@@ -82,7 +82,7 @@ public sealed class LinuxOwnedGitProcessTests
         finally
         {
             if (!child.HasExited) child.Kill();
-            await child.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+            await child.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
         }
     }
 
