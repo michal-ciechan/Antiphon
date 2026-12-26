@@ -1226,3 +1226,17 @@ The tasks work in temporary folders that are no repositories, and no class start
 The server and two of the support projects name the project as a friend. The checkpoint tool redirects 21 plan rows that name these classes. CP-23 and CP-28 of CARD-0590 get a companion each, and CP-2 of CARD-0856 builds this project. No class of the Merge fixed subset moves, and the census does not list this project. Verify discovery parity on both systems, the guards, and one full run on Linux and on Windows.
 
 This project could safely skip a server edit that touches only review, channels, trackers, projects, orchestrators or notifications. It must run for the check and escalation services, the task services and the dispatcher, the specialist seats, the session queue and its delivery, transcripts, the database model and Program.cs.
+
+### Step 5bg — the boot watch
+
+Antiphon.Server.BootWatch.Tests covers the time between a launch and the first answer of a model: the liveness probe, the reply watchdog of standing sessions, the boot-stall detection of delegated tasks, the relaunch of a wedged boot and its contract. The seven classes have 112 cases: 2 unit and 110 integration, against PostgreSQL. Their pure policies are in Antiphon.Server.Boot.Tests, which needs no database and stays fast for that reason. The classes themselves had three commits in the two weeks before batch 4.
+
+BootStallWorld stays in Antiphon.Tests, because the dispatch recovery tests use it, and this project compiles the file, as the task parking project does. It also compiles BootStallAssertions, FakeSessionRunnerClient, QueryBudget and the load limits.
+
+Three documentation tests in Antiphon.Tests pin sentences to tests of this project. They pinned them with nameof. BootWatchPin reads the source file instead and fails when the test is gone, as the pins on the supervision project do.
+
+No class starts a process or reaches git. BootStallDetectionTests keeps its limiter of four. BootReplyWatchdogTests is NotInParallel, because the sweep reads every session of its database. The project runs one test at a time. The recorded cost is 296 seconds, of which BootStallDetectionTests has 247 at a width of four. This project is a candidate for a measured higher cap. No class has a platform gate.
+
+The server, Core, Persistence and two of the support projects name the project as a friend. The checkpoint tool redirects 57 plan rows that name these classes. CP-23 and CP-29 of CARD-0590 and CP-9 and CP-12 of CARD-0262 get a companion each, and CP-28 of CARD-1153 and CP-6 of CARD-1362 build this project. No class of the Merge fixed subset moves, and the census does not list this project. Verify discovery parity on both systems, the guards, the three documentation tests, and one full run on Linux and on Windows.
+
+This project could safely skip a server edit that touches only review, channels, trackers, projects, routing or notifications. It must run for the boot policies and watchdogs, the dispatcher and its recovery, supervision and launch, the runner client, transcripts, the database model and Program.cs.

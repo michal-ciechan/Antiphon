@@ -15,8 +15,9 @@ namespace Antiphon.Tests.Invariants;
 /// <para>Sentence three is the decision-Q-1 option-B form. The plan's option-A sentence ("Only
 /// positively non-Working, absent and terminal evidence permits the narrow existing boot
 /// failure/retry outcome") describes an outcome option B deleted, so writing it verbatim would
-/// document behaviour the code no longer has. Every pin is a <c>nameof</c>, so renaming a pinned
-/// test without the document breaks the build, not just this assertion.</para>
+/// document behaviour the code no longer has. A pin is a <c>nameof</c>, so renaming a pinned
+/// test without the document breaks the build, not just this assertion. For a class of
+/// Antiphon.Server.BootWatch.Tests, <see cref="BootWatchPin"/> reads the source instead.</para>
 ///
 /// <para>The S4 repair (Review 04808159) adds two corrections: the Grok note's no-automatic-end
 /// promise is scoped to an open delegate task with the taskless AlwaysOn session named as the
@@ -100,24 +101,24 @@ public class BootStallDocumentationTests
 
         // The owner carries all four sentences, each followed by its pins.
         Pinned(runtime, DetectionSentence,
-            Pin(nameof(BootStallWorkingTickCharacterizationTests),
-                nameof(BootStallWorkingTickCharacterizationTests.Aged_prompt_only_Working_tick_detects_without_stopping_or_requeueing)),
-            Pin(nameof(BootStallDetectionTests),
-                nameof(BootStallDetectionTests.C1151_Operator_escalation_preserves_the_attempt)));
+            BootWatchPin("BootStallWorkingTickCharacterizationTests",
+                "Aged_prompt_only_Working_tick_detects_without_stopping_or_requeueing"),
+            BootWatchPin("BootStallDetectionTests",
+                "C1151_Operator_escalation_preserves_the_attempt"));
         Pinned(runtime, DeadlinesSentence,
-            Pin(nameof(BootStallDetectionTests),
-                nameof(BootStallDetectionTests.C1151_Boot_protection_survives_all_deadlines)));
+            BootWatchPin("BootStallDetectionTests",
+                "C1151_Boot_protection_survives_all_deadlines"));
         Pinned(runtime, NoAutomaticOutcomeSentence,
-            Pin(nameof(BootStallDetectionTests),
-                nameof(BootStallDetectionTests.C1151_Listed_or_unknown_session_is_untouched)),
-            Pin(nameof(BootStallDetectionTests),
-                nameof(BootStallDetectionTests.C1151_Explicit_retry_retains_operator_semantics)),
+            BootWatchPin("BootStallDetectionTests",
+                "C1151_Listed_or_unknown_session_is_untouched"),
+            BootWatchPin("BootStallDetectionTests",
+                "C1151_Explicit_retry_retains_operator_semantics"),
             Pin(nameof(DelegationDispatchRecoveryBoundaryTests),
                 nameof(DelegationDispatchRecoveryBoundaryTests.C1149_Absent_launch_is_blocked_with_original_input)));
         Pinned(runtime, CompactionSentence,
             "`CheckCompactionRecoveryFlowTests`",
-            Pin(nameof(BootStallDetectionTests),
-                nameof(BootStallDetectionTests.C1151_Detection_does_not_release_or_park)));
+            BootWatchPin("BootStallDetectionTests",
+                "C1151_Detection_does_not_release_or_park"));
 
         // The operator-facing loop doc repeats the two sentences an orchestrator acts on and
         // points at the owner.
@@ -305,6 +306,14 @@ public class BootStallDocumentationTests
     }
 
     private static string Pin(string type, string method) => $"`{type}.{method}`";
+
+    /// <summary>A pin on a class of Antiphon.Server.BootWatch.Tests, which this project does not reference.</summary>
+    internal static string BootWatchPin(string type, string method)
+    {
+        Read($"tests/Antiphon.Server.BootWatch.Tests/Application/{type}.cs")
+            .ShouldContain($" {method}(", Case.Sensitive, $"{type} declares the pinned test {method}");
+        return Pin(type, method);
+    }
 
     /// <summary>The sentence verbatim, then each pin before the next owner sentence or bullet.</summary>
     private static void Pinned(string text, string sentence, params string[] pins)

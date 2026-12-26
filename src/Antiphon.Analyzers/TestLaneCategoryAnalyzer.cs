@@ -80,7 +80,8 @@ public sealed class TestLaneCategoryAnalyzer : DiagnosticAnalyzer
         "Antiphon.Server.DesktopLegacyRelease.Tests",
         "Antiphon.TestHarness.Tests",
         "Antiphon.Analyzers.Tests",
-        "Antiphon.Server.TaskChecks.Tests");
+        "Antiphon.Server.TaskChecks.Tests",
+        "Antiphon.Server.BootWatch.Tests");
 
     private static readonly DiagnosticDescriptor Rule = new(
         Id,

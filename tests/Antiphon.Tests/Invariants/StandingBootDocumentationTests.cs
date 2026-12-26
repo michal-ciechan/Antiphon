@@ -13,7 +13,7 @@ namespace Antiphon.Tests.Invariants;
 /// CARD-0312 restart/latch promise and the CARD-1151 <c>AlwaysOnExceptionSentence</c> absent from
 /// all three; and the minutes the detection sentence names checked against the policy's own
 /// clocks at the shipped defaults. A documentation pin, not behavioural proof: a pin is a
-/// <c>nameof</c>, or for a class of Antiphon.Server.Supervision.Tests a name read from its source, so renaming a pinned
+/// <c>nameof</c>, or for a class of Antiphon.Server.Supervision.Tests or Antiphon.Server.BootWatch.Tests a name read from its source, so renaming a pinned
 /// test without the document breaks the build or this test. Design V-13 in
 /// <c>docs/superpowers/plans/2026-10-08-card-1156-alwayson-boot-watchdog-test-design.md</c>.
 /// </summary>
@@ -100,8 +100,8 @@ public class StandingBootDocumentationTests
                 "C1156_Episodes_deduplicate_and_reopen_only_for_new_identity"),
             SupervisionPin("StandingBootWatchdogTests",
                 "C1156_Telemetry_faults_preserve_custody_and_future_writes"),
-            Pin(nameof(BootReplyWatchdogTests),
-                nameof(BootReplyWatchdogTests.boot_silence_preserves_existing_failure_history_without_creating_a_latch)));
+            BootStallDocumentationTests.BootWatchPin("BootReplyWatchdogTests",
+                "boot_silence_preserves_existing_failure_history_without_creating_a_latch"));
         Pinned(runtime, AttentionSentence,
             SupervisionPin("StandingBootAttentionTests",
                 "C1156_Current_boot_attention_survives_optional_history"),
