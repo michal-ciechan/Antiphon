@@ -1379,6 +1379,74 @@ public sealed class LandingRemovalPolicyControlTests
         (await TalliedRemovalAsync(f)).FileHashes.ShouldBe(3 * (tracked + 1), "the fixture's own keep.txt is tracked too");
 
         f.CleanFormFiles.ShouldBe(tracked);
+        f.HashObjectCalls.ShouldBe(1, "120 short names fit one command line");
+    }
+
+    // A refusal leaves nothing behind that a later attempt could mistake for its own reading.
+    [Test]
+    [Arguments("nested")]
+    [Arguments("link")]
+    [Arguments("untracked")]
+    [Arguments("tracked-edit")]
+    public async Task A_refused_tree_is_removed_once_its_reason_is_gone(string reason)
+    {
+        using var f = new RemovalFixture();
+        f.AddTree(trackedDirectories: 2, filesPerDirectory: 3, outputDirectories: 2, outputPerDirectory: 2, trackedBytes: 10);
+        var output = Path.Combine(f.Source, "src", "d0", "bin", "o0");
+        var tracked = Path.Combine(f.Source, "src", "d1", "f2.cs");
+        var committed = File.ReadAllBytes(tracked);
+        DirectoryLink? link = null;
+        switch (reason)
+        {
+            case "nested": Directory.CreateDirectory(Path.Combine(output, "clone", ".git")); break;
+            case "link":
+                var outside = Directory.CreateDirectory(Path.Combine(f.Root, "outside")).FullName;
+                File.WriteAllText(Path.Combine(outside, "private.txt"), "outside");
+                link = DirectoryLink.TryCreate(Path.Combine(output, "out"), outside);
+                if (link is null) { Skip.Test("This host cannot create a directory junction or symbolic link."); return; }
+                f.IgnoredPaths.Add("src/d0/bin/o0/out/private.txt");
+                break;
+            case "untracked": File.WriteAllText(Path.Combine(f.Source, "notes.txt"), "only copy"); break;
+            default: File.WriteAllText(tracked, "only copy"); break;
+        }
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var refused = await f.RemoveAsync(gate: true);
+            refused.Residue.ShouldBe(reason switch
+            {
+                "nested" => "ignored_content_preserved", "link" => "ignored_reparse_point",
+                "untracked" => "untracked_after_proof", _ => "tracked_bytes_changed",
+            });
+            refused.DirectoryGone.ShouldBeFalse();
+            f.SetAsideRecords().ShouldBeEmpty();
+            f.BranchPresent.ShouldBeTrue();
+        }
+
+        switch (reason)
+        {
+            case "nested": Directory.Delete(Path.Combine(output, "clone"), recursive: true); break;
+            case "link": link!.Dispose(); f.IgnoredPaths.Remove("src/d0/bin/o0/out/private.txt"); break;
+            case "untracked": File.Delete(Path.Combine(f.Source, "notes.txt")); break;
+            default: File.WriteAllBytes(tracked, committed); break;
+        }
+        await TalliedRemovalAsync(f);
+        if (reason == "link") File.ReadAllText(Path.Combine(f.Root, "outside", "private.txt")).ShouldBe("outside");
+    }
+
+    // The names of one hash-object process must fit a Windows command line whatever their length, and none may be lost.
+    [Test]
+    public async Task Clean_form_batches_fit_a_command_line_and_cover_every_file()
+    {
+        using var f = new RemovalFixture();
+        var (tracked, _) = f.AddTree(trackedDirectories: 40, filesPerDirectory: 30, outputDirectories: 1, outputPerDirectory: 1,
+            trackedBytes: 1, trackedPrefix: "n" + new string('a', 60));
+
+        await TalliedRemovalAsync(f);
+
+        f.CleanFormFiles.ShouldBe(tracked);
+        f.LongestHashObject.ShouldBeInRange(15_000, 25_000);
+        f.HashObjectCalls.ShouldBeInRange(4, 6);
     }
 
     // A file rewritten with another size after custody was read, once the registration is gone: the later reading sees the
@@ -1552,13 +1620,13 @@ public sealed class LandingRemovalPolicyControlTests
             renameFault is null && deleteFault is null ? OperatingSystem.IsWindows() : Windows) { DeleteTree = Delete };
         /// <summary>Adds tracked CRLF files, whose raw bytes are not the committed blob, and ignored build output.</summary>
         public (int Tracked, int Output) AddTree(int trackedDirectories, int filesPerDirectory, int outputDirectories,
-            int outputPerDirectory, int trackedBytes)
+            int outputPerDirectory, int trackedBytes, string trackedPrefix = "f")
         {
             var names = new List<string>();
             for (var d = 0; d < trackedDirectories; d++)
                 for (var i = 0; i < filesPerDirectory; i++)
                 {
-                    var name = $"src/d{d}/f{i}.cs";
+                    var name = $"src/d{d}/{trackedPrefix}{i}.cs";
                     var path = Path.Combine(Source, name);
                     if (i == 0) Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                     var body = $"file {d} {i}\r\n" + new string('x', trackedBytes);
@@ -1581,6 +1649,9 @@ public sealed class LandingRemovalPolicyControlTests
 
         /// <summary>The <c>hash-object</c> processes a removal started.</summary>
         public int HashObjectCalls { get; private set; }
+
+        /// <summary>The longest of their command lines, each argument quoted.</summary>
+        public int LongestHashObject { get; private set; }
 
         /// <summary>The files those processes read.</summary>
         public int CleanFormFiles { get; private set; }
@@ -1676,6 +1747,7 @@ public sealed class LandingRemovalPolicyControlTests
             else if (args.Contains("hash-object"))
             {
                 HashObjectCalls++;
+                LongestHashObject = Math.Max(LongestHashObject, args.Sum(a => a.Length + 3));
                 CleanFormFiles += args.SkipWhile(a => a != "--").Skip(1).Count();
                 result = new(0, string.Concat(args.SkipWhile(a => a != "--").Skip(1)
                     .Select(path => GitBlob(CleanForm(File.ReadAllBytes(Path.Combine(repository, path)))) + "\n")), "");
