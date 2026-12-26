@@ -400,15 +400,15 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// New-C1609RetirementReadPacket: the bash text the retirement census reads on server2 (observation only, no lock). coordinator
-        /// is scripts/c1008-retirement.sh, remote scripts/c590-remote.sh (c1008_volume and c1609_temp_retirement_clearable are taken
-        /// from it). A proof read needs an exact operation id (else RecycleContextInvalid); a missing function is
-        /// TempRetirementJournalUnknown.
+        /// is scripts/c1008-retirement.sh, remote scripts/c590-remote.sh (c1008_volume, c1609_note_unresolved,
+        /// c1609_temp_retirement_clearable and c1609_clear_error_json are taken from it). A proof read needs an exact
+        /// operation id (else RecycleContextInvalid); a missing function is TempRetirementJournalUnknown.
         /// </summary>
         public static string NewC1609RetirementReadPacket(string coordinator, string remote, string operation, bool clearable)
         {
             if (!clearable && !Regex.IsMatch(operation ?? "", "^c1008[0-9a-f]{32}$")) throw new Server2RollingRefusal("RecycleContextInvalid");
             var functions = new List<string>();
-            foreach (var name in new[] { "c1008_volume", "c1609_temp_retirement_clearable" })
+            foreach (var name in new[] { "c1008_volume", "c1609_note_unresolved", "c1609_temp_retirement_clearable", "c1609_clear_error_json" })
             {
                 var match = Regex.Match(remote ?? "", "(?ms)^" + name + "\\(\\) \\{\\n.*?^\\}");
                 if (!match.Success) throw new Server2RollingRefusal("TempRetirementJournalUnknown");
@@ -434,7 +434,7 @@ if [ '__MODE__' = clear ]; then
     if c1609_temp_retirement_clearable >/dev/null; then
         printf '%s\n' '{""volumes"":[],""journals"":[]}'
     else
-        jq -cn --arg reason ""${c1609_clear_reason:-TempRetirementJournalUnknown}"" '{error:$reason}'
+        c1609_clear_error_json
     fi
     exit 0
 fi

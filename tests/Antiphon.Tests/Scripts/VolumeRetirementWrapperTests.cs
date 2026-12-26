@@ -384,7 +384,7 @@ public sealed class VolumeRetirementWrapperTests
         }
 
         if (!OperatingSystem.IsLinux()) return;
-        var function = Extract(remote, "c1609_temp_retirement_clearable");
+        var function = Extract(remote, "c1609_note_unresolved") + "\n" + Extract(remote, "c1609_temp_retirement_clearable");
         var probe = function + "\n" + """
             root="$(mktemp -d)"
             trap 'rm -rf "$root"' EXIT
