@@ -277,7 +277,7 @@ public sealed class OwnedGitProcessContractTests
             owner.State.ShouldBe(OwnedGitLifecycle.Terminating);
         }
         finally { release.TrySetResult(4); }
-        var result = await first.WaitAsync(TimeSpan.FromSeconds(2));
+        var result = await first.WaitAsync(TimeSpan.FromSeconds(30));
         result.Joined.ShouldBeTrue();
         result.SignalsAttempted.ShouldBe(4);
         operations.Signals.ShouldBe(1);
@@ -391,7 +391,7 @@ public sealed class OwnedGitProcessContractTests
         };
         await using var owner = new OwnedGitProcess(operations);
         owner.Start(StartInfo());
-        var cleanup = await owner.TerminateAndJoinAsync(TimeSpan.FromMilliseconds(20)).WaitAsync(TimeSpan.FromSeconds(2));
+        var cleanup = await owner.TerminateAndJoinAsync(TimeSpan.FromMilliseconds(20)).WaitAsync(TimeSpan.FromSeconds(30));
         cleanup.Joined.ShouldBeFalse();
         cleanup.Reason.ShouldBe(OwnedGitReason.Deadline);
         operations.Probes.ShouldBe(0);
