@@ -57,6 +57,10 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
 
     internal Guid StoreId => _pool?.HasValidStore() == true ? _storeId : Guid.Empty;
 
+    /// <summary>GitHub #395: the slot of this pool that holds <paramref name="path"/>; null for none, or while the slot root is unavailable.</summary>
+    internal WorkspaceSlotRecord? SlotContaining(string? path) =>
+        _pool is { } pool && !string.IsNullOrWhiteSpace(path) ? pool.SlotContaining(path) : null;
+
     /// <summary>CARD-2140 S3b-2. The operator read of the ledger; null while the slot root is unavailable.</summary>
     internal WorkspaceSlotLedgerView? Ledger() =>
         _pool is { } pool && StoreId is var store && store != Guid.Empty ? DirectWorkspaceSlotRoutes.View(store, pool.Ledger()) : null;

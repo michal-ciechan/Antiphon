@@ -174,6 +174,28 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return _ledger.Read().Slots.FirstOrDefault(slot => Normalize(slot.Path) == normalized);
     }
 
+    /// <summary>GitHub #395: the active slot whose directory is <paramref name="path"/> or holds it; null for none (or a path that does not parse).</summary>
+    internal WorkspaceSlotRecord? SlotContaining(string path) =>
+        _ledger.Read().Slots.FirstOrDefault(slot => WorkspaceSlotStates.IsActive(slot.State) && Within(slot.Path, path));
+
+    /// <summary>GitHub #395: whether <paramref name="path"/> is <paramref name="directory"/> or under it (case-insensitive on Windows).</summary>
+    internal static bool Within(string directory, string path)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(path))
+            return false;
+        try
+        {
+            var root = Normalize(directory);
+            var candidate = Normalize(path);
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return candidate.Equals(root, comparison) || candidate.StartsWith(root + "/", comparison);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
     // ---------------------------------------------------------------- lease
 
     public async Task<WorkspaceSlotLease> LeaseAsync(WorkspaceSlotLeaseRequest request, CancellationToken ct)

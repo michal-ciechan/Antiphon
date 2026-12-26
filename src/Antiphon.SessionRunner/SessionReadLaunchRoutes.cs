@@ -173,12 +173,18 @@ public static class SessionReadLaunchRoutes
         app.MapPost("/sessions", async (
             RunnerLaunchRequest request,
             SessionRunnerRuntime runtime,
+            HttpContext context,
             CancellationToken cancellationToken) =>
         {
             try
             {
-                var session = await runtime.StartAsync(request, cancellationToken);
-                return Results.Created($"/sessions/{session.SessionId}", session);
+                // GitHub #395: a working directory inside a direct workspace slot starts only while that slot is leased.
+                return await DirectWorkspaceSlotLaunchGate.StartAsync(context.RequestServices.GetService<DirectWorkspaceSlotHost>(), request.Cwd,
+                    async () =>
+                    {
+                        var session = await runtime.StartAsync(request, cancellationToken);
+                        return Results.Created($"/sessions/{session.SessionId}", session);
+                    }, cancellationToken);
             }
             catch (UnsupportedTranscriptFormatException ex)
             {
@@ -216,6 +222,7 @@ public static class SessionReadLaunchRoutes
         app.MapPost("/sessions/platform-constrained", async (
             RunnerLaunchRequest request,
             SessionRunnerRuntime runtime,
+            HttpContext context,
             CancellationToken cancellationToken) =>
         {
             if (!RunnerPlatformWire.IsSpecific(request.RequiredPlatform))
@@ -229,8 +236,12 @@ public static class SessionReadLaunchRoutes
 
             try
             {
-                var session = await runtime.StartAsync(request, cancellationToken);
-                return Results.Created($"/sessions/{session.SessionId}", session);
+                return await DirectWorkspaceSlotLaunchGate.StartAsync(context.RequestServices.GetService<DirectWorkspaceSlotHost>(), request.Cwd,
+                    async () =>
+                    {
+                        var session = await runtime.StartAsync(request, cancellationToken);
+                        return Results.Created($"/sessions/{session.SessionId}", session);
+                    }, cancellationToken);
             }
             catch (UnsupportedTranscriptFormatException ex)
             {
