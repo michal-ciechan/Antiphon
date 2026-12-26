@@ -257,10 +257,12 @@ namespace Antiphon.Nightly
         /// unit 12 of 2026-11-22-remaining-ps1-to-csharp.md lib/release-gate.ps1 (now ReleaseGateRemote.cs,
         /// ReleaseGateJournal.cs and ReleaseGateTags.cs) and unit 14 publish-release.ps1 and promote-release.ps1 (now
         /// ReleasePublish.cs, ReleasePromote.cs and ReleaseGateHost.cs, run as antiphon-scripts publish-release and
-        /// promote-release). Their C# is in lib/Antiphon.Nightly, pinned by that tree's SourceTrees digest. The tag parser is
-        /// linked by both the server and the publisher, so pin it separately outside that tree.
+        /// promote-release). Their C# is in lib/Antiphon.Nightly, pinned by that tree's SourceTrees digest. Unit 62 deleted
+        /// the last two, lib/nightly-common.ps1 and lib/nightly-core.ps1, which no script loaded any more: no script is pinned,
+        /// and the authority binds the source trees alone. An older record that still binds a deleted script verifies,
+        /// because Pinned checks only the keys listed here and SourceTrees.
         /// </summary>
-        public static readonly string[] Scripts = { "lib/ReleaseGateTag.cs" };
+        public static readonly string[] Scripts = { };
 
         /// <summary>
         /// The compiled sources these scripts call (this class, the policy rules and the other core helpers), one digest per

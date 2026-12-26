@@ -1201,13 +1201,15 @@ The pre-release sequence, each transition journalled **before** the next begins:
 
 `scripts\antiphon.cmd promote-release` then writes `vMAJOR.YYYYMMDD.PATCH` at that same peeled SHA. It
 replays the Impact proof and checks the published digests for Impact. For Full it
-revalidates the pinned authority, Full ledger, script and source-tree hashes and release-card
+revalidates the pinned authority, Full ledger, source-tree hashes and release-card
 readback on every attempt, including an already-matching final. Its explicit
 `--repository` and `--antiphon-api-url` inputs follow the publisher's defaults.
-The authority binds no script (unit 62 deleted `lib/nightly-common.ps1` and `lib/nightly-core.ps1`, the last two)
-and two source trees (`lib/Antiphon.Nightly`, `../src/Antiphon.IO.WriteBehind`); the publisher and the
-promoter are C# in the first tree, so its digest pins them. A record frozen earlier that also binds
-deleted scripts (`publish-release.ps1`, `promote-release.ps1` and the two nightly libraries) is checked on these two keys only.
+The authority checks two source-tree digests, `lib/Antiphon.Nightly` and
+`../src/Antiphon.IO.WriteBehind`, relative to `scripts/`. The first includes the
+publisher and promoter. The shared tag parser `lib/ReleaseGateTag.cs` sits outside
+both trees and has no separate authority key. Candidates cut before the parser
+moved still verify against the same two keys. Extra entries for deleted scripts
+in older records are ignored.
 Do not insert a new digest into old evidence. Promotion
 refuses when the final tag already exists at another SHA, when the pre-release tag is
 missing, or when the peel is not a full 40-hex SHA. It does not delete the pre-release
