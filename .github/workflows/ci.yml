@@ -47,17 +47,4 @@ jobs:
       - name: Test Pty host
         run: dotnet run --project tests/Antiphon.PtyHost.Tests
       - name: Test session runner
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet build scripts/windows-suite-filter/WindowsSuiteFilter.csproj --nologo -v q
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $lines = @(dotnet run --project scripts/windows-suite-filter --no-build -- session-runner windows rc)
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $filter = @($lines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Last 1)
-          if ($filter.Count -ne 1) { throw 'windows suite filter was empty' }
-          $filterText = $filter[0].ToString().Trim()
-          # Standard quoting keeps & ( ) | ! * as one native argument. Windows mode can split on &.
-          $PSNativeCommandArgumentPassing = 'Standard'
-          dotnet run --project tests/Antiphon.SessionRunner.Tests -- --treenode-filter "$filterText"
-          exit $LASTEXITCODE
+        run: dotnet run --project tests/Antiphon.SessionRunner.Tests
