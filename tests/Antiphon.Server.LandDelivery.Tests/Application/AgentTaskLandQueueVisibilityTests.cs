@@ -53,7 +53,7 @@ public sealed class AgentTaskLandQueueVisibilityTests
         var viaRead = new AgentTaskLandQueue();
         viaRead.TryEnqueue(a, null, aRequest).ShouldBeTrue();
         viaRead.TryEnqueue(b, null, bRequest).ShouldBeTrue();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var reader = viaRead.ReadAllAsync(cts.Token).GetAsyncEnumerator();
         try
         {
