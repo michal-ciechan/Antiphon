@@ -198,8 +198,11 @@ public sealed class RunnerTaskSettlementTests
     [Arguments(AgentTaskRole.TestDesign)]
     [Arguments(AgentTaskRole.Review)]
     [Arguments(AgentTaskRole.Custom)]
+    [Arguments(AgentTaskRole.Check)]
+    [Arguments(AgentTaskRole.Debug)]
     public async Task C788_NonCodeNoPushRoleMatrix(AgentTaskRole role)
     {
+        // CARD-0923: a review, investigation or check with nothing to commit is not a warning.
         await using var world = await RunnerSettlementWorld.CreateAsync(role);
         Guid? subject = role == AgentTaskRole.Review ? await world.AddReviewSubjectAsync(world.Git.Baseline) : null;
         var report = subject is { } id
@@ -210,11 +213,9 @@ public sealed class RunnerTaskSettlementTests
         await world.SettleAsync(RunnerSettlementWorld.Report(report));
         world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, Why(world));
         world.Evidence()!.Assessment.ShouldBe(CompletionProgressAssessment.NoAttributedProgress);
-        var warning = (await world.EventsAsync()).Where(e => e.Type == AgentTaskEventType.Warning
-            && e.Detail.Contains("progress=none", StringComparison.Ordinal)).ToArray();
-        warning.Length.ShouldBe(1);
-        warning[0].Detail.ShouldContain(world.Git.FullRef);
-        (await world.NoteAsync())!.Body.ShouldContain(warning[0].Detail);
+        (await world.EventsAsync()).ShouldNotContain(e => e.Type == AgentTaskEventType.Warning
+            && e.Detail.Contains("progress=none", StringComparison.Ordinal));
+        (await world.NoteAsync())?.Body.ShouldNotContain("progress=none");
         (await world.NoProgressIncidentsAsync()).ShouldBe(0);
         if (subject is not null)
         {
@@ -224,6 +225,29 @@ public sealed class RunnerTaskSettlementTests
             row.ReviewedSourceSha.ShouldBe(world.Git.Baseline);
             row.OrdinaryScopeCompleted.ShouldBe(VerificationScope.Full);
         }
+    }
+
+    [Test]
+    public async Task C923_ReviewAskedToCommitKeepsTheProgressNoneFields()
+    {
+        await using var world = await RunnerSettlementWorld.CreateAsync(AgentTaskRole.Review);
+        await using (var db = world.CreateContext())
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == world.TaskId);
+            task.Goal = "Review the diff, then commit and push the notes.";
+            await db.SaveChangesAsync();
+        }
+
+        await world.SettleAsync(RunnerSettlementWorld.Report("No branch change."));
+        world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, Why(world));
+        world.Evidence()!.Assessment.ShouldBe(CompletionProgressAssessment.NoAttributedProgress);
+        var warnings = (await world.EventsAsync()).Where(e => e.Type == AgentTaskEventType.Warning
+            && e.Detail.Contains("progress=none", StringComparison.Ordinal)).ToArray();
+        warnings.Length.ShouldBe(1);
+        warnings[0].Detail.ShouldContain("progress=none; reason=");
+        warnings[0].Detail.ShouldContain("ref=" + world.Git.FullRef);
+        warnings[0].Detail.ShouldContain("still at " + world.Git.Baseline);
+        (await world.NoteAsync())!.Body.ShouldContain(warnings[0].Detail);
     }
 
     [Test]
