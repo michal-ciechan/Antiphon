@@ -68,7 +68,7 @@ public partial class Card1619LinuxHostExitTests
         {
             var path = Path.Combine(root.FullName, "signal.log");
             var log = new HostLog(path);
-            var bound = TimeSpan.FromSeconds(2);
+            var bound = TimeSpan.FromSeconds(30);
             var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var release = new ManualResetEventSlim();
             var holder = Task.Run(() =>

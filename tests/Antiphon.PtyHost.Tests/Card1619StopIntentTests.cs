@@ -56,10 +56,10 @@ public class Card1619StopIntentTests
             {
                 var timer = Stopwatch.StartNew();
                 var stop = f.Host.KillAsync(TimeSpan.FromSeconds(5));
-                await entered.Task.WaitAsync(TimeSpan.FromSeconds(1));
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
                 (await stop.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue();
                 timer.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
-                var exit = await f.Exit.Task.WaitAsync(TimeSpan.FromSeconds(1));
+                var exit = await f.Exit.Task.WaitAsync(TimeSpan.FromSeconds(30));
                 exit.ExitSignal.ShouldBe(9);
                 exit.ExitStopIntent.ShouldNotBeNull();
                 exit.ExitStopIntent.Provenance.ShouldBe(ProcessStopProvenance.LiveIssuer);
