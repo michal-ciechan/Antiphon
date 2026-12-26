@@ -149,7 +149,14 @@ r=run(['--retirement-proof',created[0]]);assert.notEqual(r.code,0,'withdrawn ori
 assert.equal(JSON.parse(fs.readFileSync(root+'/docker.json')).removed.length,0);
 assert.deepEqual(fs.readFileSync(previewFile),preview,'refusal cannot consume Ready');
 git(['--git-dir',bare,'update-ref','refs/heads/main',b]);
+// The last live check runs after runner-tmp has already been removed.
+// Both copies require proof up to that effect, then only work remains.
+fs.cpSync(target,root+'/volumes/antiphon-runner-temp_runner-tmp/_data/repos/wrapper',{recursive:true});
 r=run();assert.equal(r.code,0,'real wrapper auto Preview/Apply uses renewed origin coverage: '+r.text);
+const completed=operations().find(x=>!prior.has(x)&&x!==created[0]);
+const audit=fs.readFileSync(root+'/server/retirement/'+completed+'/audit.txt','utf8');
+for(const key of ['repos/wrapper','./tmp/repos/wrapper'])
+  assert(audit.includes('C1609_PROVED_OBJECT repo='+key+' object='+a+' type=commit'),'missing publication proof for '+key);
 const state=JSON.parse(fs.readFileSync(root+'/docker.json'));
 assert.deepEqual(state.removed,['antiphon-runner-temp_runner-state','antiphon-runner-temp_dind-data','antiphon-runner-temp_runner-tmp','antiphon-runner-temp_work']);
 for(const name of ['antiphon-runner_work','antiphon-runner_runner-state','antiphon-runner-cache-npm-content','antiphon-runner-cache-nuget-packages','antiphon-runner-cache-nuget-scratch'])assert(state.volumes[name],name+' survives');
