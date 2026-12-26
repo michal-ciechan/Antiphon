@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "a20e863561b12a710e319c89751a212df89ae4d0d9b18546ddc310b9a986e682",
+  "policyHash": "b16a590faad6db61e1b26e060d953f6d43635a51a34f5e4e67819b788d695e1b",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1593,7 +1593,7 @@
             "Live_start_token_still_reads"
           ],
           "platform": "windows",
-          "reason": "Linux-only by construction: a reaped /proc read is ESRCH and the start token is the Linux /proc starttime field. The cases remain required on Linux.",
+          "reason": "Linux-only by construction: a reaped /proc read returns ESRCH and process start time comes from the Linux /proc starttime field. The cases remain required on Linux.",
           "owner": "CARD-0590"
         },
         {
