@@ -38,7 +38,7 @@ public sealed class CheckpointValidatorCommandTests
         Directory.CreateDirectory(folder);
         File.Copy(Path.Combine(Harness, "Antiphon.ScriptHarnessHost.dll"), Path.Combine(folder, "Antiphon.Scripts.dll"));
         File.Copy(Path.Combine(Harness, "Antiphon.ScriptHarnessHost.runtimeconfig.json"), Path.Combine(folder, "Antiphon.Scripts.runtimeconfig.json"));
-        CliCache.WriteContent(folder);
+        new CliCache(fixture.Root).MarkVerified(Published);
         File.WriteAllText(fixture.PathOf("bin-launcher", "antiphon-scripts", "current"), Published);
         return fixture;
     }

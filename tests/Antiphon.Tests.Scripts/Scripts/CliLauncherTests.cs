@@ -165,6 +165,14 @@ public sealed class CliLauncherTests
             names.ShouldContain(expected);
         names.ShouldNotContain(name => name.Contains("/bin/", StringComparison.Ordinal) || name.Contains("/obj/", StringComparison.Ordinal)
             || name.StartsWith("bin-launcher/", StringComparison.Ordinal) || name.StartsWith("tests/Antiphon.Tests/", StringComparison.Ordinal));
+        // After a slot's reset scripts/antiphon compares these itself (its digest): every input lies in what it hashes.
+        var hashed = File.ReadLines(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "antiphon"))
+            .Single(line => line.StartsWith("inputs=\"", StringComparison.Ordinal)).Split('"')[1].Split(' ');
+        names.Where(name => !hashed.Any(input => name == input
+                || (name.StartsWith(input + "/", StringComparison.Ordinal)
+                    && !name[(input.Length + 1)..].Split('/')[..^1].Any(folder => folder is "bin" or "obj" || folder.StartsWith("bin-", StringComparison.Ordinal) || folder[0] == '.')))
+                && !(Path.GetDirectoryName(name) is "" or "scripts" or "src" && CliInputs.AncestorFiles.Contains(Path.GetFileName(name), StringComparer.OrdinalIgnoreCase)))
+            .ShouldBeEmpty("add these to scripts/antiphon's inputs");
         AppHostCli.PublishedStamp.ShouldBe(CliCache.StampName, "DevAspire's run copy skips a published build by its manifest");
     }
 

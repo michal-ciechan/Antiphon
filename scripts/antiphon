@@ -6,10 +6,12 @@
 # Warm: bin-launcher/antiphon-scripts/current names the published build of the CLI's inputs, and this execs it with
 # ANTIPHON_CLI_CHECK set: one dotnet process, no msbuild. Before any command the CLI checks its inputs' identity and, when
 # they changed, builds and publishes the current one under the build lock and runs that instead (scripts/lib/Antiphon.CliLauncher).
-# A workspace slot's warm reset keeps bin-launcher/ and removes .antiphon/. So before the first run after a reset, this
-# compares the published build's bytes with its cli-content list; on a difference it is built again. The mark that it was
-# checked is .antiphon/launcher/antiphon-scripts.
+# A workspace slot's warm reset keeps bin-launcher/ and removes .antiphon/, so the build may be another task's and its own
+# check of its inputs cannot be trusted. Before the first run after a reset this script itself compares the inputs' digest
+# with the one it recorded (sources) and the build's bytes with its cli-content list; on a difference it bootstraps, as in
+# the first run. The mark that it was checked is .antiphon/launcher/antiphon-scripts.
 # First run (nothing published): the launcher project is built into a fresh boot-<pid>-<n> folder and publishes the CLI.
+# With ANTIPHON_CLI_RESOLVE set it prints the CLI's path instead of running it (scripts/lib/antiphon-cli.ps1 off Windows).
 case $0 in
 	*/*) here=${0%/*} ;;
 	*) here=. ;;
@@ -17,13 +19,35 @@ esac
 root=$(CDPATH= cd -- "$here/.." && pwd) || exit 9
 cache="$root/bin-launcher/antiphon-scripts"
 mark="$root/.antiphon/launcher/antiphon-scripts"
+# Every file the CLI is built from lies here, or is a build file in the root, scripts/ or src/ (tests/ has none of its own
+# projects in it): AntiphonCliLauncherTests compares this with CliInputs.
+inputs="scripts/lib src/Antiphon.Hosting/PwshPrivateCache.cs src/Antiphon.IO.ReadThrough src/Antiphon.IO.WriteBehind src/Antiphon.SessionRunner.Contracts tests/Shared"
 
-# Whether build $id was checked since the last reset, or holds exactly the files its cli-content lists.
+# One SHA-256 over the name and bytes of every input, so an added or deleted file changes it too.
+digest() (
+	cd "$root" || exit 1
+	sum=sha256sum
+	command -v sha256sum >/dev/null 2>&1 || sum='shasum -a 256'
+	files=$({
+		find . scripts src -maxdepth 1 -type f \( -iname 'Directory.Build.*' -o -iname Directory.Packages.props -o -iname global.json \
+			-o -iname NuGet.config -o -iname .editorconfig -o -iname .globalconfig \) -print0
+		# shellcheck disable=SC2086
+		find $inputs -type d \( -name bin -o -name obj -o -name 'bin-*' -o -name '.*' \) -prune -o ! -type d -print0
+	} 2>/dev/null | xargs -0 $sum 2>/dev/null | LC_ALL=C sort)
+	[ -n "$files" ] || exit 1
+	printf %s "$files" | $sum | cut -c1-64
+)
+
+# Whether build $id was checked since the last reset, or was bootstrapped from these inputs and holds exactly the files its
+# cli-content lists.
 intact() {
 	seen=
 	[ ! -f "$mark" ] || IFS= read -r seen <"$mark" || :
 	[ "$seen" != "$id" ] || return 0
-	[ -f "$cache/$id/cli-content" ] || return 1
+	[ -f "$cache/$id/cli-content" ] && [ -f "$cache/sources" ] || return 1
+	recorded=
+	IFS= read -r recorded <"$cache/sources" || :
+	[ "$recorded" = "$(digest) $id" ] || return 1
 	if ! (
 		cd "$cache/$id" || exit 1
 		files=$(find . ! -type d ! -path ./cli-content ! -path ./cli-inuse | wc -l)
@@ -62,6 +86,7 @@ bootstrap() {
 		fi
 		boot="$cache/boot-$$-$n"
 	done
+	before=$(digest)
 	# Every dotnet build leaves an empty folder in its TMPDIR; this one goes with $boot.
 	(cd "$root" && mkdir "$boot/tmp" && TMPDIR="$boot/tmp" && export TMPDIR && exec dotnet build "$root/scripts/lib/Antiphon.CliLauncher/Antiphon.CliLauncher.csproj" -c Release -o "$boot/out" \
 		--artifacts-path "$boot/artifacts" -nologo -v q -nodeReuse:false -p:UseSharedCompilation=false) >"$boot/build.log" 2>&1
@@ -74,6 +99,12 @@ bootstrap() {
 	published=$?
 	rm -rf "$boot"
 	[ "$published" -eq 0 ] || return 1
+	# Recorded only for a build made by the launcher these inputs hold, and only when they did not change meanwhile.
+	id=
+	[ ! -f "$cache/current" ] || IFS= read -r id <"$cache/current" || :
+	if [ -n "$before" ] && [ "$before" = "$(digest)" ]; then
+		printf '%s\n' "$before $id" >"$cache/sources.$$" && mv -f "$cache/sources.$$" "$cache/sources"
+	fi
 	resolve
 }
 
@@ -82,6 +113,10 @@ if [ -z "$dll" ]; then bootstrap || exit 9; fi
 if [ -z "$dll" ]; then
 	echo "antiphon-cli: no published CLI under $cache after the build" >&2
 	exit 9
+fi
+if [ -n "$ANTIPHON_CLI_RESOLVE" ]; then
+	printf '%s\n' "$dll"
+	exit 0
 fi
 ANTIPHON_CLI_CHECK=$root
 export ANTIPHON_CLI_CHECK
