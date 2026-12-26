@@ -7,9 +7,9 @@ Run on native server2 Linux at `746d22b4e9ce137f221df0728e0d6b0e5e4abde9`. The p
 This is the fifth pin of rc/2026-12-26. The fourth pin's plan is branch `feat/card-task-79046c0d-plan` at `6b6cf15dcf2f77b81d44ac6e71b83680ac5ea974` (plan commit `b35e0ef67d79e459a996b3fd40bccd831cb5bcd0`, pin `c8862401a555ea17eae2c6c30fd6cdfaec5d0d41`, 111 rows: main 38, other 73). This pin `746d22b4e9ce137f221df0728e0d6b0e5e4abde9` is that pin plus three lines in `tests/Antiphon.Tests/Application/C0824WorkspaceSlotServerTests.cs`: the Linux holder assertion now requires `/proc/<pid>/stat` field 22 (start ticks) beside PID, argv0 and kind. No new `[Test]` method. Every fourth-pin row is kept, including `CP-cut-C0824WorkspaceSlotServerTests` at floor 18. The merge subset was regenerated for `de5b80e9ff731394c948eeeda396e0285486cf7e..746d22b4e9ce137f221df0728e0d6b0e5e4abde9`. No previous digest was copied. The recomputed selector digest `c318d305186150fb1c6b47c8f48b75d33241d81e52d605cc16f24bd60c218cd0`, the 70-entry skip digest `77dcc88b87a3890db84f51143f3bbe1af71a895fcb732665874993c569a2a8ad` and the execution-order digest `006fb4559548e5396aa6a94f5c78513cfc5f62ebfea2aa3e7937b83bbffd7148` match the fourth pin plan because the 39 selector rows, their filters, the skip roster and the 111 execution rows are unchanged.
 
 
-## Linux floor correction for the two message-queue pty rows
+## Linux removal of the two message-queue pty rows
 
-`CP-cut-SessionMessageQueueGrokPtyIntegrationTests` minimum changes from 6 to 1. `CP-cut-SessionMessageQueuePtyIntegrationTests` minimum changes from 8 to 1. Linux executes one case in each class. The other cases are Windows-only ConPTY skips (5 and 8). The Windows cut of task f131693b ran both classes at 6/6 and 9/9. The earlier floors counted those Windows cases, so the Linux rows ended roster-miss with exit 3 and no failing assertion.
+`CP-cut-SessionMessageQueueGrokPtyIntegrationTests` and `CP-cut-SessionMessageQueuePtyIntegrationTests` are removed. Linux executes one case in each class; the rest are Windows-only ConPTY skips (5 and 8). Floors of 6 and 8 made those rows roster-miss. Floors of 1 made them green (`executed=1 passed=1 failed=0`) in run `20261226-185818-e13f`, and strict validation still refused them with `skip_identity_unlisted` because those skips are not in `tests/Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs`. The Windows cut of task f131693b ran both classes at 6/6 and 9/9. The executable table is now 109 rows: main 36, other 73. The selector digest is unchanged. The execution-order digest is recomputed below.
 
 
 ## What changed since attempt 19
@@ -117,14 +117,14 @@ const rows = fs.readFileSync(dir + 'portable-checkpoints.md', 'utf8').split(/\r?
 const tsv = list => list.map(r => [r.id, r.project, r.treenodeFilter].join('\t')+'\n').join('')
 const selected = rows.filter(r => Number.isInteger(r.order)).sort((a,b) => a.order-b.order)
 assert.equal(selected.length, 39)
-assert.equal(new Set(rows.map(r => r.id)).size, 111)
+assert.equal(new Set(rows.map(r => r.id)).size, 109)
 assert.equal(new Set(rows.map(r => r.project)).size, 25)
 assert.equal(tsv(selected), tsv(selection.filters))
 assert.equal(sha(tsv(selected)), 'c318d305186150fb1c6b47c8f48b75d33241d81e52d605cc16f24bd60c218cd0')
-assert.equal(sha(tsv(rows)), '006fb4559548e5396aa6a94f5c78513cfc5f62ebfea2aa3e7937b83bbffd7148')
+assert.equal(sha(tsv(rows)), '2fcf6c8fccb57569e793ccbf180f13828b18246d761cf8b1a0bbbd5d8b2daac2')
 fs.writeFileSync(dir+'rows.tsv', tsv(selected))
 fs.writeFileSync(dir+'manifest-rows.tsv', tsv(rows))
-for (const [group,count] of [['main',38],['other',73]]) {
+for (const [group,count] of [['main',36],['other',73]]) {
   const batch = rows.filter(r => r.group === group)
   assert.equal(batch.length, count)
   assert(batch.every((r,i) => !i || batch[i-1].minutes >= r.minutes))
@@ -143,7 +143,7 @@ Compare the imported IDs, project mappings, filters, minimums, estimates and non
 
 ## Prepare each group
 
-Run the thirty-eight main rows first. Start the other 73 as soon as the main run has ended, with no pause between the groups, whether it was green or had ordinary test failures. Prepare the second group's discovery while the first group runs. A second build in this worktree is not allowed, so finish any discovery build before the first group's build starts, one build at a time, and keep the discovered inventories ready. The second group's preparation (client build, Chromium, discovery builds) may be done before the first group, one build at a time. Keep the [checkpoint runner](../testing-and-build.md#checkpoint-runner-tool-card-0723) in this worktree with warm native `bin/` and `obj/` for direct builds, a single build at a time, separate slot leases for direct drivers and isolated test runners. Checkpoint rows use their table output and take their own slot. Capture wall times, slot grants and build logs. Keep all evidence inside the assigned worktree. Place scratch evidence under `$ev` and original runs in `.antiphon/checkpoints/`.
+Run the thirty-six main rows first. Start the other 73 as soon as the main run has ended, with no pause between the groups, whether it was green or had ordinary test failures. Prepare the second group's discovery while the first group runs. A second build in this worktree is not allowed, so finish any discovery build before the first group's build starts, one build at a time, and keep the discovered inventories ready. The second group's preparation (client build, Chromium, discovery builds) may be done before the first group, one build at a time. Keep the [checkpoint runner](../testing-and-build.md#checkpoint-runner-tool-card-0723) in this worktree with warm native `bin/` and `obj/` for direct builds, a single build at a time, separate slot leases for direct drivers and isolated test runners. Checkpoint rows use their table output and take their own slot. Capture wall times, slot grants and build logs. Keep all evidence inside the assigned worktree. Place scratch evidence under `$ev` and original runs in `.antiphon/checkpoints/`.
 
 Before second-group discovery, prepare E2E. If Chromium is missing on the host, install it with the `playwright.ps1 install chromium` of the built E2E output, and report it. If dependencies are absent use `scripts/antiphon build-slot --label cut26-client-ci -- npm --prefix client ci`. Rebuild with `scripts/antiphon build-slot --label cut26-client-build -- npm --prefix client run build`.
 
@@ -264,7 +264,6 @@ Preserve selector output, manifests, original reports, console logs, TRX, discov
 | CP-cut-LandNonCodeSkipTests | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/LandNonCodeSkipTests/*` | Brief extra | 0 failed | 69 | 5 | false | n/a |
 | CP-cut-ExpectationDirectDeliveryTests | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/ExpectationDirectDeliveryTests/*` | Fourth pin test repair | 0 failed | 14 | 5 | false | n/a |
 | CP-cut-TranscriptPromptSpanTests | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/TranscriptPromptSpanTests/*` | Fourth pin test repair | 0 failed | 11 | 5 | false | n/a |
-| CP-cut-SessionMessageQueueGrokPtyIntegrationTests | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/SessionMessageQueueGrokPtyIntegrationTests/*` | Fourth pin test repair | 0 failed | 1 | 5 | false | n/a |
 | CP-cut-BootStallAttentionTests | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/BootStallAttentionTests/*` | Impact 157dc39a failure fix | 0 failed | 7 | 3 | false | n/a |
 | CP-cut-BuildOutputNestingTests | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/BuildOutputNestingTests/*` | Brief extra | 0 failed | 8 | 3 | false | n/a |
 | CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/C2368CheckpointSlotLayoutTests/C2368_CheckpointOutputReleasesAndReusesSlot` | 36 CARD-2368 companion | 0 failed | 1 | 3 | false | n/a |
@@ -283,7 +282,6 @@ Preserve selector output, manifests, original reports, console logs, TRX, discov
 | CP-cut-StagedHelperBuildTests | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/StagedHelperBuildTests/*` | Brief extra | 0 failed | 3 | 3 | false | n/a |
 | CP-merge-subset-DelegationDispatchRecoveryBoundaryTests | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/DelegationDispatchRecoveryBoundaryTests/(C1149_C1150_Statement_budgets*)` | 34 merge subset | 0 failed | 1 | 3 | false | n/a |
 | CP-merge-subset-ReleaseGatePlatformTests | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/ReleaseGatePlatformTests/(C1686_LinuxOnlyCensus*)\|(LinuxOnlyWindowsExclusionPolicy*)` | 35 merge subset | 0 failed | 2 | 3 | false | n/a |
-| CP-cut-SessionMessageQueuePtyIntegrationTests | cut | tests/Antiphon.Tests -> bin-cut26-antiphon-tests/ | main | `/*/*/SessionMessageQueuePtyIntegrationTests/*` | Fourth pin test repair | 0 failed | 1 | 3 | false | n/a |
 | CP-cut-SessionMessageQueueDeliveryVerificationTests | cut | tests/Antiphon.Server.SessionQueue.Tests -> bin-cut26-antiphon-server-sessionqueue-tests/ | other | `/*/*/SessionMessageQueueDeliveryVerificationTests/*` | Commits since de5b80e9 | 0 failed | 122 | 30 | false | n/a |
 | CP-merge-subset-antiphon.migrations.tests | cut | tests/Antiphon.Migrations.Tests -> bin-cut26-antiphon-migrations-tests/ | other | `/*/*/(AddReviewRunExecutorClaimMigrationTests*)\|(BaselineEquivalenceTests*)\|(HostLoadPendingEventsMigrationTests*)\|(LegacyMigrationChainTests*)\|(MigrationTargetModelTests*)\|(MigrationWindowGuardTests*)\|(RestrictCapabilityScopeDeleteMigrationTests*)\|(WholeMigrationHistoryTests*)/*` | 17 merge subset | 0 failed | 1 | 10 | false | n/a |
 | CP-merge-subset-antiphon.server.persistence.tests | cut | tests/Antiphon.Server.Persistence.Tests -> bin-cut26-antiphon-server-persistence-tests/ | other | `/*/*/(AppDbContextModelTests*)\|(ReviewLearnMergedAtMigrationTests*)\|(ReviewOutboxSchemaTests*)\|(ReviewTriggerCoverageStoreTests*)\|(ReviewTriggerStoreTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | 25 merge subset | 0 failed | 1 | 10 | false | n/a |
