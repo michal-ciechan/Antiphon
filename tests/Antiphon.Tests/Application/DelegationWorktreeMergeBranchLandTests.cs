@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -64,7 +65,7 @@ public partial class DelegationWorktreeTests
         await AssertNeedsResolutionAsync(db, task.Id, request.RequestId, sourceSha, sourceFullRef, "shared.md");
         await AssertUnchangedSourceAsync(sourcePath, sourceFullRef, sourceSha, "shared.md", "merged version\n");
         (await RequiredGitAsync(remote.Path, "rev-parse", "master")).Trim().ShouldBe(targetSha);
-        (await RebaseStateDirectoryAsync(operation.LandWorktreePath!)).ShouldBeNull();
+        (await RebaseStateDirectoryAsync(ILandWorkspace.RebasePathFor(operation.LandWorktreePath!))).ShouldBeNull();
     }
 
     [Test]
@@ -202,7 +203,7 @@ public partial class DelegationWorktreeTests
         warnings.ShouldAllBe(w => w.Detail.Length <= EventDetailBound);
         (await db.AgentTasks.AsNoTracking().CountAsync(t => t.ParentTaskId == task.Id)).ShouldBe(1);
         (await RequiredGitAsync(remote.Path, "rev-parse", "master")).Trim().ShouldBe(targetSha);
-        (await RebaseStateDirectoryAsync(operation.LandWorktreePath!)).ShouldBeNull();
+        (await RebaseStateDirectoryAsync(ILandWorkspace.RebasePathFor(operation.LandWorktreePath!))).ShouldBeNull();
     }
 
     [Test]

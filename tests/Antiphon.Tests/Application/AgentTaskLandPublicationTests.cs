@@ -653,7 +653,8 @@ public sealed partial class AgentTaskLandPublicationTests
     [Test]
     public async Task C688_RebaseAndVerifyRunInTheLandWorktree()
     {
-        // CARD-0688 V-5 (D-3/D-9): the task branch never moves; the rebased commit lives detached in the land worktree.
+        // CARD-0688 V-5 (D-3/D-9): the task branch never moves; the rebase runs in the rebase worktree and the
+        // rebased commit lives detached in the land worktree.
         await using var h = new LandingSafetyHarness();
         await h.InitializeAsync();
         var source = await h.AddSourceAsync();
@@ -676,7 +677,7 @@ public sealed partial class AgentTaskLandPublicationTests
         op.OriginalSourceSha.ShouldBe(source);
         op.RebasedSourceSha.ShouldNotBe(source);
         var rebase = h.Fixture.Git.Commands.Single(c => c.Arguments.Contains("rebase") && !c.Arguments.Contains("--abort"));
-        Antiphon.Server.Infrastructure.Git.LandingGit.PathsEqual(rebase.Directory, op.LandWorktreePath!).ShouldBeTrue(rebase.Directory);
+        Antiphon.Server.Infrastructure.Git.LandingGit.PathsEqual(rebase.Directory, Antiphon.Server.Application.Interfaces.ILandWorkspace.RebasePathFor(op.LandWorktreePath!)).ShouldBeTrue(rebase.Directory);
         h.Verifier.Invocations.ShouldHaveSingleItem();
         Antiphon.Server.Infrastructure.Git.LandingGit.PathsEqual(h.Verifier.Invocations[0].Worktree, op.LandWorktreePath!).ShouldBeTrue();
         branchBeforeCleanup.ShouldBe(source, "publication never moves the task branch");

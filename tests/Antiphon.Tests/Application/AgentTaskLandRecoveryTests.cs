@@ -221,7 +221,7 @@ public sealed class AgentTaskLandRecoveryTests
                 (await h.Fixture.RequiredAsync(h.Fixture.Source, "write-tree")).Trim().ShouldBe(index);
                 (await File.ReadAllTextAsync(Path.Combine(h.Fixture.Source, "keep.txt"))).ShouldBe("operator resolution\n");
                 h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("rebase") || a.Contains("reset") || a[0] == "push" || a.Contains("remove"));
-                var landAdmin = (await h.Fixture.RequiredAsync(recovered.LandWorktreePath!, "rev-parse", "--absolute-git-dir")).Trim();
+                var landAdmin = (await h.Fixture.RequiredAsync(Antiphon.Server.Application.Interfaces.ILandWorkspace.RebasePathFor(recovered.LandWorktreePath!), "rev-parse", "--absolute-git-dir")).Trim();
                 (Path.Exists(Path.Combine(landAdmin, "rebase-merge")) || Path.Exists(Path.Combine(landAdmin, "rebase-apply")))
                     .ShouldBeTrue("the refusal leaves the interrupted rebase for the next request's reset, not the restart");
                 // Explicit operator resolution is a separate action: rebase the task branch onto the target, keeping
@@ -620,7 +620,7 @@ public sealed class AgentTaskLandRecoveryTests
         abort.ShouldBeGreaterThanOrEqualTo(0);
         reset.ShouldBeGreaterThan(abort);
         rebase.ShouldBeGreaterThan(reset);
-        LandingGit.PathsEqual(commands[abort].Directory, landed.LandWorktreePath!).ShouldBeTrue();
+        LandingGit.PathsEqual(commands[abort].Directory, Antiphon.Server.Application.Interfaces.ILandWorkspace.RebasePathFor(landed.LandWorktreePath!)).ShouldBeTrue();
         await h.Fixture.AssertRemoteSourceAsync();
     }
 
