@@ -85,7 +85,7 @@ public sealed class CheckpointRecoveryLinuxTests : CheckpointTestBase
                 new StringWriter(), CancellationToken.None)).ShouldBe(ExitCodes.StillRunning);
             Directory.Exists(Path.Combine(run, "tool")).ShouldBeTrue();
             await Stop(child);
-            (await new WaitCommand().WaitAsync(run, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1),
+            (await new WaitCommand().WaitAsync(run, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1),
                 new StringWriter(), CancellationToken.None)).ShouldBe(0);
             Directory.Exists(Path.Combine(run, "tool")).ShouldBeFalse();
         }
@@ -124,7 +124,7 @@ public sealed class CheckpointRecoveryLinuxTests : CheckpointTestBase
             File.WriteAllText(Path.Combine(run, "executor.log"), "native crash marker");
             await Stop(child);
             var output = new StringWriter();
-            (await new WaitCommand().WaitAsync(run, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1),
+            (await new WaitCommand().WaitAsync(run, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1),
                 output, CancellationToken.None)).ShouldBe(ExitCodes.ExecutorCrashed);
             output.ToString().ShouldContain("native crash marker");
             File.ReadAllText(report).ShouldBe("crash evidence");

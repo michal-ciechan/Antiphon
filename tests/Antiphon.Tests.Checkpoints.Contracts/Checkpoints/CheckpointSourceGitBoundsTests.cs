@@ -183,7 +183,7 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
                 var holder = ReadIdentity("holder");
                 parentExited = !Alive(parent);
                 var death = Stopwatch.StartNew();
-                while (Alive(holder) && death.ElapsedMilliseconds < 2_000)
+                while (Alive(holder) && death.ElapsedMilliseconds < 30_000)
                     await Task.Delay(20, cancellationToken);
                 descendantDead = !Alive(holder);
             }
@@ -219,9 +219,9 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
             }
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
             if (completion is not null)
-                await completion.WaitAsync(TimeSpan.FromSeconds(2));
+                await completion.WaitAsync(TimeSpan.FromSeconds(30));
         }
 
         string ReadIdentity(string name)

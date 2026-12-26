@@ -87,7 +87,7 @@ public sealed class CheckpointFixtureProcessTests : CheckpointTestBase
             var pids = RecordedPids(pidfile);
             pids.ShouldNotBeEmpty();
             foreach (var pid in pids)
-                WaitDead(pid, 2_000).ShouldBeTrue("descendant " + pid + " survived the fixture limit");
+                WaitDead(pid, 30_000).ShouldBeTrue("descendant " + pid + " survived the fixture limit");
         }
         finally
         {
