@@ -65,6 +65,9 @@ public sealed class PostgresConnectionPolicyAnalyzer : DiagnosticAnalyzer
         {
             // Every provider API lives in Npgsql or a package built on it.
             if (start.Compilation.GetTypeByMetadataName("Npgsql.NpgsqlConnection") is null) return;
+            // A test project is not checked, nor a production file it links (its own project checks that): skipping the
+            // compilation saves every operation callback in the test projects that reference Npgsql through the server.
+            if (start.Compilation.SyntaxTrees.Any(tree => RepositoryPath.UnderTests(tree.FilePath) is not null)) return;
             start.RegisterOperationAction(Created, OperationKind.ObjectCreation);
             start.RegisterOperationAction(Invoked, OperationKind.Invocation);
         });

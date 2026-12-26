@@ -105,6 +105,9 @@ public sealed class PostgresConnectionPolicyAnalyzerTests
         var source = Bypass("var connection = new NpgsqlConnection(raw);");
         (await Reported(("tests/Antiphon.Tests/Fixtures/Bypass.cs", source))).ShouldBeEmpty();
         (await Reported((PostgresConnectionPolicyAnalyzer.PolicyFile, source))).ShouldBeEmpty();
+        // A test project's link of a production file is checked in that file's own project.
+        (await Reported(("tests/Antiphon.Tests/Fixtures/Empty.cs", "class Empty { }"), ("server/Linked/Bypass.cs", source))).ShouldBeEmpty();
+        (await Reported(("server/Linked/Bypass.cs", source))).ShouldNotBeEmpty();
     }
 
     [Test]

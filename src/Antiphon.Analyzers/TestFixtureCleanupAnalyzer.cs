@@ -155,12 +155,18 @@ public sealed class TestFixtureCleanupAnalyzer : DiagnosticAnalyzer
         var rows = RowsByPath[path].ToArray();
         var text = context.Tree.GetText(context.CancellationToken).ToString();
         var used = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (text.IndexOf("Delete", StringComparison.Ordinal) >= 0 && GitFixture.IsMatch(text))
+        if (text.IndexOf("Delete", StringComparison.Ordinal) >= 0)
         {
-            foreach (var call in context.Tree.GetRoot(context.CancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>())
+            // The raw deletes first: the case-insensitive fixture pattern is the costly part, and without a delete the file
+            // reports the same (no delete, every row stale) whether or not it is a Git fixture.
+            var deletes = context.Tree.GetRoot(context.CancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Select(call => (Call: call, Target: RawRecursiveDeleteTarget(call)))
+                .Where(delete => delete.Target is not null && !ClearsReadOnlyBeforeDelete(delete.Call, delete.Target!))
+                .ToList();
+            if (deletes.Count == 0 || !GitFixture.IsMatch(text)) deletes.Clear();
+            foreach (var (call, found) in deletes)
             {
-                var target = RawRecursiveDeleteTarget(call);
-                if (target is null || ClearsReadOnlyBeforeDelete(call, target)) continue;
+                var target = found!;
                 used.TryGetValue(target, out var count);
                 used[target] = count + 1;
                 var row = rows.FirstOrDefault(candidate => candidate.Target == target);
