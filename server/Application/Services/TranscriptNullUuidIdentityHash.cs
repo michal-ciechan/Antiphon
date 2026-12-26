@@ -7,14 +7,43 @@ using Antiphon.SessionRunner.Contracts;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// CARD-2395 D-2. SHA-256 over the sanitized queue event, not its runner sequence. Each field has a
-/// presence byte so null and empty differ. Sequence, Uuid and CreatedAt are not inputs.
+/// CARD-2395 / CARD-2748. SHA-256 over the sanitized source record. Each field has a
+/// presence byte so null and empty differ. Neither runner nor stored sequence enters the hash.
 /// </summary>
 internal static class TranscriptNullUuidIdentityHash
 {
     internal const string DomainPrefix = "null-uuid-v1";
 
-    internal static string Compute(SessionRunnerTranscriptEvent e)
+    // The left neighbour is known even at the live edge. A UUID restarts the chain, so
+    // rereading copied history after a fork produces the same keys from that UUID on.
+    // Carry only the last key across live deliveries and receipt pages, never a payload.
+    internal readonly record struct Anchor(long Sequence, string Kind, string? Uuid, string? Hash);
+
+    internal static Dictionary<long, string> ForBatch(IReadOnlyList<SessionRunnerTranscriptEvent> entries,
+        Anchor? previous, out Anchor last)
+    {
+        var keys = new Dictionary<long, string>();
+        if (previous?.Sequence != entries[0].Sequence - 1)
+            previous = null;
+        foreach (var e in entries)
+        {
+            if (e.Uuid is not null)
+            {
+                previous = new Anchor(e.Sequence, e.Kind, e.Uuid, null);
+                continue;
+            }
+
+            // One runner sequence names one event within a batch, even for a duplicate delivery.
+            if (keys.ContainsKey(e.Sequence)) continue;
+            var hash = Compute(e, previous);
+            keys.Add(e.Sequence, hash);
+            previous = new Anchor(e.Sequence, e.Kind, null, hash);
+        }
+        last = previous!.Value;
+        return keys;
+    }
+
+    private static string Compute(SessionRunnerTranscriptEvent e, Anchor? previous)
     {
         using var buffer = new MemoryStream();
         buffer.Write(Encoding.UTF8.GetBytes(DomainPrefix));
@@ -39,7 +68,17 @@ internal static class TranscriptNullUuidIdentityHash
         Write(buffer, e.ApiErrorClass);
         Write(buffer, e.ApiErrorTimeZoneId);
         Write(buffer, e.Model);
-        return Convert.ToHexString(SHA256.HashData(buffer.ToArray())).ToLowerInvariant();
+        // Queue operations already have durable v1 keys, including the operation's own time.
+        // A title can have neither time nor id. Chaining distinguishes even adjacent equal
+        // records and stays stable when the runner renumbers the same ordered history.
+        if (previous is { } anchor && e.Kind is not
+            (TranscriptKinds.QueueEnqueue or TranscriptKinds.QueueDequeue or TranscriptKinds.QueueRemove))
+        {
+            Write(buffer, anchor.Kind);
+            Write(buffer, anchor.Uuid);
+            Write(buffer, anchor.Hash);
+        }
+        return Convert.ToHexStringLower(SHA256.HashData(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)));
     }
 
     private static void Write(Stream buffer, string? value)

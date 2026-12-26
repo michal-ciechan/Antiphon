@@ -17,7 +17,8 @@ public sealed record ReceiptReadinessObservation(
 internal sealed record ReceiptLaunchStamp(DateTime Generation, string? RunnerId,
     Guid? RunnerStoreId, string? RunnerCwd, Guid StandingAgentId);
 
-internal sealed record ReceiptTranscriptCursor(ReceiptLaunchStamp Launch, string Stream, long Sequence);
+internal sealed record ReceiptTranscriptCursor(ReceiptLaunchStamp Launch, string Stream, long Sequence,
+    TranscriptNullUuidIdentityHash.Anchor? LastSource);
 
 public sealed partial class AgentSessionRuntime
 {
@@ -146,7 +147,7 @@ public sealed partial class AgentSessionRuntime
                     try
                     {
                         persisted = await PersistTranscriptCoreAsync(sessionId, snapshot.Entries, lease,
-                            expectedReceipt: before, ct: token);
+                            expectedReceipt: before, previous: start == 0 ? null : previousCursor?.LastSource, ct: token);
                     }
                     catch (OperationCanceledException)
                     {
@@ -173,7 +174,7 @@ public sealed partial class AgentSessionRuntime
                         return Result(ReceiptReadinessStatus.Unknown, "ownership_changed_after_persist");
                     token.ThrowIfCancellationRequested();
                     lease.ReceiptCursor = snapshot.PageStart is not null && previous > 0 && snapshot.Stream is { Length: > 0 } stream
-                        ? new(before, stream, previous) : null;
+                        ? new(before, stream, previous, persisted.LastSource ?? previousCursor?.LastSource) : null;
                     if (more)
                         continue;
                     // Behind/legacy snapshots still ingest their available positive receipt evidence.
