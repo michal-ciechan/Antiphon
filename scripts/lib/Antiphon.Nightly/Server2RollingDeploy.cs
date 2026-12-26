@@ -1175,7 +1175,22 @@ namespace Antiphon.Nightly
                 if (RollingPs.HasExact(census, "error"))
                 {
                     var error = RollingPs.Prop(census, "error");
-                    if (RollingPs.CIn(error, "TempVolumesRetained", "TempRetirementOwnerActive", "TempRetirementUnresolved")) throw new Server2RollingRefusal(RollingPs.Str(error));
+                    if (RollingPs.CIn(error, "TempVolumesRetained", "TempRetirementOwnerActive", "TempRetirementUnresolved"))
+                    {
+                        if (RollingPs.Ceq(error, "TempRetirementUnresolved") && RollingPs.HasExact(census, "operationId"))
+                        {
+                            var operationId = RollingPs.Str(RollingPs.Prop(census, "operationId"));
+                            if (!string.IsNullOrWhiteSpace(operationId))
+                            {
+                                throw new Server2RollingRefusal(
+                                    "TempRetirementUnresolved operation=" + operationId
+                                    + " outcome=" + RollingPs.Str(RollingPs.Prop(census, "outcome"))
+                                    + " age=" + RollingPs.Str(RollingPs.Prop(census, "age"))
+                                    + " command=" + RollingPs.Str(RollingPs.Prop(census, "command")));
+                            }
+                        }
+                        throw new Server2RollingRefusal(RollingPs.Str(error));
+                    }
                     throw new Server2RollingRefusal("TempRetirementJournalUnknown");
                 }
                 if (!(RollingPs.Prop(census, "volumes") is object[]) || !(RollingPs.Prop(census, "journals") is object[])

@@ -1,6 +1,9 @@
 # CARD-1609. Spliced into the temp audit body. v1 stays fail-fast when
 # C1609_CONTENT_V2 is unset. This file must not contain the audit delimiters.
-# A repo is disposable only when its raw commit bytes match the card-1605 seed.
+# A repository under .antiphon/test-output is disposable when it has no remote and
+# every reachable commit, including the reflog, is authored by
+# Fixture <fixture@example.invalid>. Looking at that rule and missing names the
+# failed condition. Any other repository keeps today's publication refusal.
 
 # V2 binds the complete repository/origin request roster and fetched graph.
 c1609_apply_host_proof() {
@@ -94,133 +97,55 @@ c1609_origin_configured() {
     git --git-dir="$top" config --get remote.origin.url >/dev/null 2>&1
 }
 
-c1609_epoch_ok() {
-    [[ "$1" =~ ^0$|^[1-9][0-9]{0,17}$ ]]
-}
-
-c1609_zone_ok() {
-    [[ "$1" =~ ^[+-](0[0-9]|1[0-9]|2[0-3])[0-5][0-9]$ ]]
-}
-
-c1609_seed_path() {
-    local rep="$1" ancestor rel walk part
+# Look only when the lexical path is below .antiphon/test-output. A miss names
+# the first failed condition and exits. Anything else returns without looking.
+c1609_consider_test_output() {
+    local rep="${common_repo[$top]}" rel walk part prev stage=0 names saw=0 oid author tip=""
     local -a parts=()
-    for ancestor in "${!work_trees[@]}"; do
-        [ "$ancestor" != "$rep" ] || continue
-        case "$rep" in
-            "$ancestor"/*) ;;
-            *) continue ;;
-        esac
-        rel="${rep#"$ancestor"/}"
-        [ "$rel" = ".antiphon/test-output/card-1605/template" ] || continue
-        walk="$ancestor"
-        IFS=/ read -r -a parts <<< "$rel"
-        for part in "${parts[@]}"; do
-            walk="$walk/$part"
-            [ ! -L "$walk" ] || return 1
-        done
-        return 0
+    c1609_skip_publication=0
+    rel="$(rel_repo "$rep")"
+    case "$rel" in
+        .antiphon/test-output/*|*/.antiphon/test-output/*) ;;
+        *) return 0 ;;
+    esac
+    walk="$root"
+    prev=""
+    IFS=/ read -r -a parts <<< "$rel"
+    for part in "${parts[@]}"; do
+        if [ -z "$part" ] || [ "$part" = "." ] || [ "$part" = ".." ]; then
+            c1609_refuse_reason path "$rep"
+        fi
+        if [ "$stage" = 1 ]; then stage=2; fi
+        if [ "$prev" = ".antiphon" ] && [ "$part" = "test-output" ]; then stage=1; fi
+        prev="$part"
+        walk="$walk/$part"
+        if [ -L "$walk" ] || [ ! -d "$walk" ]; then
+            c1609_refuse_reason path "$rep"
+        fi
     done
-    return 1
-}
-
-c1609_blob_is() {
-    local oid="$1" expected="$2" size got
-    size="$(git --git-dir="$top" cat-file -s "$oid" 2>/dev/null)" || return 1
-    got="$(git --git-dir="$top" cat-file blob "$oid" 2>/dev/null; printf x)" || return 1
-    got="${got%x}"
-    [ "${#got}" = "$size" ] || return 1
-    [ "$got" = "$expected" ]
-}
-
-c1609_seed_bytes() {
-    local rep="$1" fmt refs head_ref oid main_oid count remotes name raw body author_line committer_line
-    local a_epoch a_zone c_epoch c_zone expected tree_b64 hook base old new rest log
-    fmt="$(git --git-dir="$top" rev-parse --show-object-format 2>/dev/null || printf sha1)"
-    [ "$fmt" = sha1 ] || return 1
-    remotes="$(git --git-dir="$top" remote 2>/dev/null || true)"
-    [ -z "$remotes" ] || return 1
-    [ ! -e "$top/objects/info/alternates" ] && [ ! -L "$top/objects/info/alternates" ] || return 1
-    [ ! -e "$top/worktrees" ] && [ ! -L "$top/worktrees" ] || return 1
-    [ ! -e "$top/reftable" ] && [ ! -L "$top/reftable" ] || return 1
-    if [ -d "$top/hooks" ]; then
-        while IFS= read -r -d '' hook; do
-            base="${hook##*/}"
-            case "$base" in
-                *.sample) ;;
-                *) return 1 ;;
-            esac
-        done < <(find "$top/hooks" -mindepth 1 -maxdepth 1 -print0 2>/dev/null || true)
+    [ "$stage" = 2 ] || return 0
+    if ! names="$(git --git-dir="$top" remote 2>/dev/null)"; then
+        c1609_refuse_reason remote "$rep"
     fi
-    while IFS= read -r name || [ -n "$name" ]; do
-        [ -n "$name" ] || continue
-        name="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
-        case "$name" in
-            include.*|includeif.*|filter.*|fsmonitor.*|diff.external|core.hookspath|core.sshcommand|protocol.*|remote.*)
-                return 1
-                ;;
-        esac
-    done < <(git --git-dir="$top" config --local --name-only --list 2>/dev/null || true)
-    refs="$(git --git-dir="$top" for-each-ref --format='%(refname)' 2>/dev/null || true)"
-    [ "$refs" = refs/heads/main ] || return 1
-    head_ref="$(git --git-dir="$top" symbolic-ref -q HEAD 2>/dev/null || true)"
-    [ "$head_ref" = refs/heads/main ] || return 1
-    oid="$(git --git-dir="$top" rev-parse HEAD 2>/dev/null || true)"
-    main_oid="$(git --git-dir="$top" rev-parse refs/heads/main 2>/dev/null || true)"
-    [[ "$oid" =~ ^[0-9a-f]{40}$ ]] || return 1
-    [ "$oid" = "$main_oid" ] || return 1
-    if git --git-dir="$top" rev-parse --verify --quiet "${oid}^" >/dev/null 2>&1; then
-        return 1
+    if [ -n "$names" ]; then
+        c1609_refuse_reason remote "$rep"
     fi
-    count="$(git --git-dir="$top" rev-list --count --all 2>/dev/null || true)"
-    [ "$count" = 1 ] || return 1
-    if [ -d "$top/logs" ]; then
-        while IFS= read -r -d '' log; do
-            [ -f "$log" ] && [ -r "$log" ] || return 1
-            while IFS=' ' read -r old new rest || [ -n "${old:-}${new:-}" ]; do
-                [ -n "${old:-}" ] || continue
-                [[ "$old" =~ ^[0-9a-f]{40}$ && "$new" =~ ^[0-9a-f]{40}$ ]] || return 1
-                [ "$old" = 0000000000000000000000000000000000000000 ] || [ "$old" = "$oid" ] || return 1
-                [ "$new" = 0000000000000000000000000000000000000000 ] || [ "$new" = "$oid" ] || return 1
-            done < "$log"
-        done < <(find "$top/logs" -type f -print0 2>/dev/null || true)
+    if git --git-dir="$top" config --local --get-regexp '^remote\..*\.url$' >/dev/null 2>&1; then
+        c1609_refuse_reason remote "$rep"
     fi
-    c1609_blob_is 94d1ec507d791eab738351179c145df29bd8fb9d $'.antiphon/\n' || return 1
-    c1609_blob_is e50285176007e126bede4a894b09763c6c194f6d 'benign fixture' || return 1
-    tree_b64="$(git --git-dir="$top" cat-file tree 831fc61e72b5c6b9570f91d6eabc272ad8f2899f 2>/dev/null | base64 -w0)" || return 1
-    [ "$tree_b64" = 'MTAwNjQ0IC5naXRpZ25vcmUAlNHsUH15Hqtzg1EXnBRd8pvY+50xMDA2NDQgc2VlZC50eHQA5QKFF2AH4Sa+3kqJSwl2PGwZT20=' ] || return 1
-    raw="$(git --git-dir="$top" cat-file commit "$oid" 2>/dev/null; printf x)" || return 1
-    raw="${raw%x}"
-    count="$(git --git-dir="$top" cat-file -s "$oid" 2>/dev/null || true)"
-    [ "${#raw}" = "$count" ] || return 1
-    body="$raw"
-    local nl=$'\n'
-    [ "${body#"tree 831fc61e72b5c6b9570f91d6eabc272ad8f2899f$nl"}" != "$body" ] || return 1
-    body="${body#"tree 831fc61e72b5c6b9570f91d6eabc272ad8f2899f$nl"}"
-    author_line="${body%%"$nl"*}"
-    body="${body#*"$nl"}"
-    committer_line="${body%%"$nl"*}"
-    body="${body#*"$nl"}"
-    [ "${body#"$nl"}" != "$body" ] || return 1
-    body="${body#"$nl"}"
-    [ "$body" = "seed$nl" ] || return 1
-    [ "${author_line#"author Fixture <fixture@example.invalid> "}" != "$author_line" ] || return 1
-    a_epoch="${author_line#"author Fixture <fixture@example.invalid> "}"
-    a_zone="${a_epoch#* }"
-    a_epoch="${a_epoch%% *}"
-    [ "$author_line" = "author Fixture <fixture@example.invalid> $a_epoch $a_zone" ] || return 1
-    c1609_epoch_ok "$a_epoch" || return 1
-    c1609_zone_ok "$a_zone" || return 1
-    [ "${committer_line#"committer Fixture <fixture@example.invalid> "}" != "$committer_line" ] || return 1
-    c_epoch="${committer_line#"committer Fixture <fixture@example.invalid> "}"
-    c_zone="${c_epoch#* }"
-    c_epoch="${c_epoch%% *}"
-    [ "$committer_line" = "committer Fixture <fixture@example.invalid> $c_epoch $c_zone" ] || return 1
-    c1609_epoch_ok "$c_epoch" || return 1
-    c1609_zone_ok "$c_zone" || return 1
-    expected="tree 831fc61e72b5c6b9570f91d6eabc272ad8f2899f"$'\n'"author Fixture <fixture@example.invalid> $a_epoch $a_zone"$'\n'"committer Fixture <fixture@example.invalid> $c_epoch $c_zone"$'\n\n'"seed"$'\n'
-    [ "$raw" = "$expected" ] || return 1
-    printf 'disposable-fixture classifier=v1 path=%s commit=%s\n' "$(rel_repo "$rep")" "$oid"
+    while IFS= read -r oid; do
+        [ -n "$oid" ] || continue
+        saw=1
+        author="$(git --git-dir="$top" log -1 --format='%aN <%aE>' "$oid" 2>/dev/null || true)"
+        [ "$author" = 'Fixture <fixture@example.invalid>' ] || c1609_refuse_reason author "$rep"
+        tip="$oid"
+    done < <(git --git-dir="$top" rev-list --all --reflog 2>/dev/null || true)
+    [ "$saw" = 1 ] || c1609_refuse_reason author "$rep"
+    oid="$(git --git-dir="$top" rev-parse --verify HEAD 2>/dev/null || true)"
+    [[ "$oid" =~ ^[0-9a-f]{40}$ || "$oid" =~ ^[0-9a-f]{64}$ ]] || oid="$tip"
+    c1609_skip_publication=1
+    printf 'disposable-fixture classifier=v1 path=%s commit=%s\n' "$rel" "$oid"
+    return 0
 }
 
 c1609_inventory_git_file() {
@@ -271,6 +196,10 @@ c1609_prepare_common() {
     local rep="${common_repo[$top]}"
     c1609_skip_publication=0
     [ "${C1609_CONTENT_V2:-}" = 1 ] || return 0
+    c1609_consider_test_output || return $?
+    if [ "${c1609_skip_publication:-0}" = 1 ]; then
+        return 0
+    fi
     # Only Git metadata is hashed. Agent evidence and ignored payloads are never
     # opened by this inventory. Hashes bind reflog sides and linked-admin files
     # as well as the ref/object roster, without exporting their raw bytes.
@@ -284,13 +213,6 @@ c1609_prepare_common() {
     printf 'inventory-local-refs=%s common=%s\n' "$ref_digest" "$(digest "$top")" || refuse_unknown local-inventory 2 "$rep"
     if c1609_origin_configured; then
         return 0
-    fi
-    if c1609_seed_path "$rep"; then
-        if c1609_seed_bytes "$rep"; then
-            c1609_skip_publication=1
-            return 0
-        fi
-        c1609_refuse_reason seed-bytes "$rep"
     fi
     git --git-dir="$top" rev-list --all 2>/dev/null || true
     c1609_refuse_reason no-remote-unclassified "$rep"

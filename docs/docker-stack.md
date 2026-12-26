@@ -188,8 +188,12 @@ and container absence, then `Assert-TempRetirementClearable` reads the four temp
 volumes and the retirement journal. That read is before `/drain/clear`, `/drain`,
 `runner-cache-seed`, or any mutating host case. A present volume refuses
 `TempVolumesRetained` and names it. An unresolved journal (Applying, Partial,
-PartialRefused, or any record that still has effects or intents) also refuses while
-the four volumes are absent. Recovery is Resume of that operation, or
+PartialRefused, close-pending, or any record that still has effects or intents)
+also refuses while the four volumes are absent. That refusal names the open
+operation's id, outcome and age, and prints the command that clears it. An
+in-flight consumed apply (Applying or PartialRefused) prints
+`scripts/antiphon deploy-server2 --rolling --phase retire-temp --resume-recycle <id>`.
+Every other unresolved outcome prints
 `scripts/antiphon retire-runner-volumes --close --operation-id <id> --expected-journal-digest <sha256> --reason-file <file>`.
 Close is a journal transition, not a delete, and it does not clear `retiredAt`.
 The current Close implementation takes the same rollout/cache locks, validates

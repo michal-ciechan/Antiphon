@@ -8635,6 +8635,13 @@ if [ "${C1008_AUDIT_MODE:-}" = inventory ]; then
     fi
     for top in "${commons[@]}"; do
         audit_repo="${common_repo[$top]}"
+        if [ "${C1609_CONTENT_V2:-}" = 1 ] && declare -F c1609_consider_test_output >/dev/null 2>&1; then
+            c1609_skip_publication=0
+            c1609_consider_test_output || exit $?
+            if [ "${c1609_skip_publication:-0}" = 1 ]; then
+                continue
+            fi
+        fi
         audit_check=ls-remote
         ls_status=0
         c1008_ls_remote_status || ls_status=$?
@@ -10124,9 +10131,52 @@ EOF
 # Read-only. Present temp private volumes always block. Journals block when an
 # effect, owner, or nonterminal apply is unresolved. A refused preview with no
 # effect does not. Closure is an appendix; it does not delete a volume.
+# An unresolved journal names the operation and the Close or Resume command.
+c1609_note_unresolved() {
+    local outcome="$1" stamp now digest consumed
+    c1609_clear_reason=TempRetirementUnresolved
+    c1609_clear_operation="${C1008_OPERATION:-}"
+    c1609_clear_outcome="$outcome"
+    c1609_clear_age=unknown
+    digest=""
+    consumed=""
+    if [ -n "${file:-}" ] && [ -f "$file" ] && [ ! -L "$file" ]; then
+        stamp="$(jq -r '(.readyAt // .retiredAt // empty)' "$file" 2>/dev/null || true)"
+        if [ -n "$stamp" ]; then
+            now="$(date -u +%s 2>/dev/null || true)"
+            stamp="$(date -u -d "$stamp" +%s 2>/dev/null || true)"
+            if [[ "$stamp" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]] && [ "$now" -ge "$stamp" ]; then
+                c1609_clear_age="$((now - stamp))"
+            fi
+        fi
+        digest="$(sha256sum "$file" | cut -d' ' -f1)" || digest=""
+        consumed="$(jq -r '.consumed // false' "$file" 2>/dev/null || true)"
+    fi
+    if { [ "$outcome" = Applying ] || [ "$outcome" = PartialRefused ]; } && [ "$consumed" = true ]; then
+        c1609_clear_command="scripts/antiphon deploy-server2 --rolling --phase retire-temp --resume-recycle ${C1008_OPERATION:-}"
+    else
+        c1609_clear_command="scripts/antiphon retire-runner-volumes --close --operation-id ${C1008_OPERATION:-} --expected-journal-digest ${digest} --reason-file <reason-file>"
+    fi
+    return 0
+}
+
+c1609_clear_error_json() {
+    jq -cn \
+        --arg reason "${c1609_clear_reason:-TempRetirementJournalUnknown}" \
+        --arg operationId "${c1609_clear_operation:-}" \
+        --arg outcome "${c1609_clear_outcome:-}" \
+        --arg age "${c1609_clear_age:-}" \
+        --arg command "${c1609_clear_command:-}" \
+        '{error:$reason,operationId:$operationId,outcome:$outcome,age:$age,command:$command}'
+}
+
 c1609_temp_retirement_clearable() {
     local name facts root dir file state effects intents C1008_OPERATION
     c1609_clear_reason=TempRetirementJournalUnknown
+    c1609_clear_operation=
+    c1609_clear_outcome=
+    c1609_clear_age=
+    c1609_clear_command=
     c1609_load_retirement
     declare -F c1609_read_canonical >/dev/null || return 1
     for name in antiphon-runner-temp_work antiphon-runner-temp_runner-tmp antiphon-runner-temp_dind-data antiphon-runner-temp_runner-state; do
@@ -10167,17 +10217,24 @@ c1609_temp_retirement_clearable() {
             continue
         fi
         if [ -e "$dir/close-pending.json" ] || [ -L "$dir/close-pending.json" ]; then
-            c1609_clear_reason=TempRetirementUnresolved; return 1
+            c1609_note_unresolved close-pending || return 1
+            return 1
         fi
         state="$(jq -r .state "$file")"
         effects="$(jq '(.effects // [])|length' "$file")"
         intents="$(jq '(.intents // [])|length' "$file")"
         case "$state" in
             Ready|Refused|Pending)
-                if [ "$effects" != 0 ] || [ "$intents" != 0 ]; then c1609_clear_reason=TempRetirementUnresolved; return 1; fi
+                if [ "$effects" != 0 ] || [ "$intents" != 0 ]; then
+                    c1609_note_unresolved "$state" || return 1
+                    return 1
+                fi
                 ;;
             Completed) ;;
-            Applying|Partial|PartialRefused) c1609_clear_reason=TempRetirementUnresolved; return 1 ;;
+            Applying|Partial|PartialRefused)
+                c1609_note_unresolved "$state" || return 1
+                return 1
+                ;;
             *) return 1 ;;
         esac
     done
