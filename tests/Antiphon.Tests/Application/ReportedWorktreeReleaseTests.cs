@@ -129,17 +129,19 @@ public sealed class ReportedWorktreeReleaseTests
     {
         await using var w = await WorldAsync();
         var task = await w.AddTaskAsync(ageHours: 54);
+        var continuation = await w.AddTaskAsync(t =>
+        {
+            t.FollowUpOfTaskId = task.Id;
+            t.Workspace = WorkspaceMode.Shared;
+        }, shape: "none");
         w.Host.RetirementCut.Cut = "release-after";
         w.Host.RetirementCut.Pause = async () =>
         {
-            w.Host.RetirementCut.Cut = null;
-            await w.AddTaskAsync(t =>
-            {
-                t.FollowUpOfTaskId = task.Id;
-                t.Workspace = WorkspaceMode.Shared;
-                t.Status = AgentTaskStatus.Queued;
-                t.CompletedAt = null;
-            }, shape: "none");
+            // One transition at the commit boundary, without re-entering the SaveChanges interceptor.
+            w.Host.RetirementCut.Pause = null;
+            await using var db = w.Db();
+            await db.AgentTasks.Where(t => t.Id == continuation.Id).ExecuteUpdateAsync(u =>
+                u.SetProperty(t => t.Status, AgentTaskStatus.Queued).SetProperty(t => t.CompletedAt, (DateTime?)null));
         };
         var tick = await w.TickAsync();
         tick.Filed.ShouldBe(1);
