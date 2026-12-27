@@ -270,6 +270,15 @@ public sealed class DesktopLegacyReleasePolicyUnitTests
 
         public void AddCursor(WorktreeResidueCandidateCursor cursor) => AddedCursors.Add(cursor);
 
+        public Task<WorktreeResidueCandidateCursor> AddOrLoadCursorAsync(WorktreeResidueCandidateCursor cursor, CancellationToken ct)
+        {
+            var existing = Cursors.FirstOrDefault(c => c.CandidateKey == cursor.CandidateKey);
+            if (existing is not null) return Task.FromResult(existing);
+            AddedCursors.Add(cursor);
+            Cursors.Add(cursor);
+            return Task.FromResult(cursor);
+        }
+
         public Task<List<AgentTask>> ListCandidatesAsync(CancellationToken ct) => Record("candidates", Candidates.ToList());
 
         public Task<List<DesktopLegacyReleaseKey>> ListActiveReleasesAsync(CancellationToken ct) =>

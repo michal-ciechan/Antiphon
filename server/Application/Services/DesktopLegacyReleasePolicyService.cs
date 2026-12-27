@@ -220,7 +220,7 @@ public sealed class DesktopLegacyReleasePolicyService
             {
                 // D-2: one stat, no git and no cap. A filed release is never settled here: a tree its command set aside
                 // is finished by the guarded removal.
-                if (!preview) RecordCheck(taskCursors, task, "directory_absent", settled: true, settings);
+                if (!preview) await RecordCheck(taskCursors, task, "directory_absent", settled: true, settings, ct);
                 await CursorRowAsync(run, rowCursors, task, WorktreeResidueCandidateOutcome.Held, "directory_absent", preview, ct);
             }
             else if (retry is null && check is null)
@@ -331,9 +331,9 @@ public sealed class DesktopLegacyReleasePolicyService
         // Re-read before every tree and folder.
         string? Stop() => StopReason(preview, execute, tickStarted)
             ?? (ReadSettings(_settings, _logger).Settings?.PruneBuildOutput == true ? null : "tick_stopped_prune_off");
-        void Remember(AgentTask task, string reason, bool settled)
+        async Task Remember(AgentTask task, string reason, bool settled)
         {
-            if (!preview) RecordCheck(cursors, task, reason, settled, settings, PruneCursorKey(task.Id));
+            if (!preview) await RecordCheck(cursors, task, reason, settled, settings, ct, PruneCursorKey(task.Id));
         }
 
         int worktrees = 0, pruned = 0, folders = 0;
@@ -350,7 +350,7 @@ public sealed class DesktopLegacyReleasePolicyService
                     if (await PruneHoldAsync(task, settings, root, ct) is { } hold)
                     {
                         _logger.LogInformation("Desktop build-output prune held task {TaskId}: {Reason}", task.Id, hold);
-                        if (hold is "live_use" or "live_use_unverified" or "task_changed") Remember(task, hold, settled: false);
+                        if (hold is "live_use" or "live_use_unverified" or "task_changed") await Remember(task, hold, settled: false);
                         continue;
                     }
                     worktrees++;
@@ -372,7 +372,7 @@ public sealed class DesktopLegacyReleasePolicyService
                     if (stopped is null)
                     {
                         var retry = kept.FirstOrDefault(f => !f.Permanent);
-                        Remember(task, (retry ?? kept.FirstOrDefault())?.Reason ?? reason, settled: retry is null);
+                        await Remember(task, (retry ?? kept.FirstOrDefault())?.Reason ?? reason, settled: retry is null);
                     }
                     if (stopped is null || taken.Count > 0)
                         await RowAsync(run, taken.Count == 0 ? WorktreeResidueCandidateOutcome.Held
@@ -385,7 +385,7 @@ public sealed class DesktopLegacyReleasePolicyService
                     _logger.LogWarning(ex, "Desktop build-output prune of task {TaskId} failed", task.Id);
                     _store.DetachFailedWork();
                     skipped["inspection_error"] = skipped.GetValueOrDefault("inspection_error") + 1;
-                    Remember(task, "inspection_error", settled: false);
+                    await Remember(task, "inspection_error", settled: false);
                     await RowAsync(run, WorktreeResidueCandidateOutcome.Held, "inspection_error", task, null, ct, lane: PruneLane);
                 }
             }
@@ -474,7 +474,7 @@ public sealed class DesktopLegacyReleasePolicyService
                 // A dry run's pass moves the task behind the never-checked ones (its census reaches every tree). An
                 // executing pass resets a held state only once its filing stands (below).
                 if (!preview && !execute)
-                    RecordCheck(taskCursors, fresh, "would_release", settled: false, settings);
+                    await RecordCheck(taskCursors, fresh, "would_release", settled: false, settings, ct);
             }
 
             // CARD-1717 D-1: re-read after the pre-check (and on a command that already started, which skips it)
@@ -543,7 +543,7 @@ public sealed class DesktopLegacyReleasePolicyService
             // Otherwise reset only an existing check cursor after a pass.
             var busy = removed.Residue is "repository_lease_required" or WorkspaceAdmissionBusyException.ProblemCode;
             if (busy || (check is not null && taskCursors.ContainsKey(CheckCursorKey(fresh.Id))))
-                RecordCheck(taskCursors, fresh, "passed", settled: false, settings);
+                await RecordCheck(taskCursors, fresh, "passed", settled: false, settings, ct);
             if (busy)
             {
                 await RowAsync(run, WorktreeResidueCandidateOutcome.Deferred, removed.Residue!, fresh, release.Id, ct);
@@ -564,7 +564,7 @@ public sealed class DesktopLegacyReleasePolicyService
                 // open a path that long or so named. Nothing moved; the tree is held (backing off) rather than ending Partial.
                 _logger.LogInformation("Desktop legacy release held task {TaskId}: {Reason} {Detail}", fresh.Id, removed.Residue, removed.Detail);
                 row = await RowAsync(run, WorktreeResidueCandidateOutcome.Held, removed.Residue, fresh, release.Id, ct, save: false);
-                StampRetry(taskCursors, fresh.Id, removed.Residue, settings);
+                await StampRetry(taskCursors, fresh.Id, removed.Residue, settings, ct);
             }
             else if (removed.Residue is TaskWorktreeRetirementService.LegacyReleaseDisabled
                 or TaskWorktreeRetirementService.LegacyReleaseExecuteOff
@@ -577,12 +577,12 @@ public sealed class DesktopLegacyReleasePolicyService
             else if (removed.DirectoryGone || removed.Unregistered || removed.BranchDeleted)
             {
                 row = await RowAsync(run, WorktreeResidueCandidateOutcome.Partial, removed.Residue ?? "partial", fresh, release.Id, ct, save: false);
-                StampRetry(taskCursors, fresh.Id, removed.Residue ?? "partial", settings);
+                await StampRetry(taskCursors, fresh.Id, removed.Residue ?? "partial", settings, ct);
             }
             else
             {
                 row = await RowAsync(run, WorktreeResidueCandidateOutcome.Refused, removed.Residue ?? "refused", fresh, release.Id, ct, save: false);
-                StampRetry(taskCursors, fresh.Id, removed.Residue ?? "refused", settings);
+                await StampRetry(taskCursors, fresh.Id, removed.Residue ?? "refused", settings, ct);
             }
             row.DirectoryRemoved = removed.DirectoryGone;
             row.RegistrationRemoved = removed.Unregistered;
@@ -604,7 +604,7 @@ public sealed class DesktopLegacyReleasePolicyService
             // so the next row does not replay it; the run, its rows and the cursors stay.
             _logger.LogWarning(ex, "Desktop legacy release of task {TaskId} failed at {Stage}", candidate.Id, stage);
             _store.DetachFailedWork();
-            StampRetry(taskCursors, candidate.Id, stage, settings);
+            await StampRetry(taskCursors, candidate.Id, stage, settings, ct);
             await RowAsync(run, WorktreeResidueCandidateOutcome.Deferred, stage, candidate, null, ct);
             return new(false, false, false);
         }
@@ -769,6 +769,18 @@ public sealed class DesktopLegacyReleasePolicyService
         return Now() - tickStarted >= TimeSpan.FromMinutes(minutes) ? "tick_budget_exhausted" : null;
     }
 
+    /// <summary>Inserts a cursor this tick has not seen, or takes the row already stored for that key.</summary>
+    private async Task<WorktreeResidueCandidateCursor> InsertAbsentCursorAsync(
+        Dictionary<string, WorktreeResidueCandidateCursor> cursors, string key, CancellationToken ct)
+    {
+        if (BeforeAbsentCursorInsertAsync is not null)
+            await BeforeAbsentCursorInsertAsync(key, ct);
+        var cursor = await _store.AddOrLoadCursorAsync(
+            new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = Now() }, ct);
+        cursors[key] = cursor;
+        return cursor;
+    }
+
     /// <summary>
     /// The CARD-1446 cursor rule for a Held or over-cap row: an unchanged one is not rewritten (nor its cursor touched,
     /// review 1dcb8d90 D-2) on a scheduled tick. A preview writes every row and reads no row cursor.
@@ -789,13 +801,7 @@ public sealed class DesktopLegacyReleasePolicyService
                 return;
             }
             if (cursor is null)
-            {
-                if (BeforeAbsentCursorInsertAsync is not null)
-                    await BeforeAbsentCursorInsertAsync(key, ct);
-                cursor = new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = Now() };
-                _store.AddCursor(cursor);
-                cursors[key] = cursor;
-            }
+                cursor = await InsertAbsentCursorAsync(cursors, key, ct);
             cursor.LastOutcomeKey = outcomeKey;
             cursor.LastEvaluatedAt = Now();
         }
@@ -807,7 +813,7 @@ public sealed class DesktopLegacyReleasePolicyService
         Dictionary<string, WorktreeResidueCandidateCursor> taskCursors, AgentTask task, string reason, bool settled,
         WorktreeLegacyReleaseSettings settings, bool preview, CancellationToken ct)
     {
-        if (!preview) RecordCheck(taskCursors, task, reason, settled, settings);
+        if (!preview) await RecordCheck(taskCursors, task, reason, settled, settings, ct);
         await CursorRowAsync(run, rowCursors, task, WorktreeResidueCandidateOutcome.Held, reason, preview, ct);
     }
 
@@ -817,16 +823,12 @@ public sealed class DesktopLegacyReleasePolicyService
     /// directory) has no recheck time; a passed or dry check only moves the task behind the never-checked ones.
     /// The fingerprint voids the state when the task's facts change.
     /// </summary>
-    private void RecordCheck(Dictionary<string, WorktreeResidueCandidateCursor> cursors, AgentTask task, string reason,
-        bool settled, WorktreeLegacyReleaseSettings settings, string? cursorKey = null)
+    private async Task RecordCheck(Dictionary<string, WorktreeResidueCandidateCursor> cursors, AgentTask task, string reason,
+        bool settled, WorktreeLegacyReleaseSettings settings, CancellationToken ct, string? cursorKey = null)
     {
         var key = cursorKey ?? CheckCursorKey(task.Id);
         if (!cursors.TryGetValue(key, out var cursor))
-        {
-            cursor = new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = Now() };
-            _store.AddCursor(cursor);
-            cursors[key] = cursor;
-        }
+            cursor = await InsertAbsentCursorAsync(cursors, key, ct);
         var fingerprint = Fingerprint(task);
         var bounded = reason.Length <= 80 ? reason : reason[..80];
         var held = reason is not ("passed" or "would_release");
@@ -915,16 +917,12 @@ public sealed class DesktopLegacyReleasePolicyService
     }
 
     /// <summary>T-D-4: <c>retry|&lt;count&gt;|&lt;reason&gt;</c>; NotBefore = now + min(60 x 2^(count-1) min, 24 h).</summary>
-    private void StampRetry(Dictionary<string, WorktreeResidueCandidateCursor> cursors, Guid taskId, string reason,
-        WorktreeLegacyReleaseSettings settings)
+    private async Task StampRetry(Dictionary<string, WorktreeResidueCandidateCursor> cursors, Guid taskId, string reason,
+        WorktreeLegacyReleaseSettings settings, CancellationToken ct)
     {
         var key = RetryCursorKey(taskId);
         if (!cursors.TryGetValue(key, out var cursor))
-        {
-            cursor = new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = Now() };
-            _store.AddCursor(cursor);
-            cursors[key] = cursor;
-        }
+            cursor = await InsertAbsentCursorAsync(cursors, key, ct);
         var count = Math.Min((RetryState.Parse(cursor)?.Count ?? 0) + 1, 1000);
         var minutes = Math.Min(settings.RefusedRecheckMinutes * Math.Pow(2, Math.Min(count - 1, 30)),
             settings.RefusedRecheckMaxHours * 60.0);
