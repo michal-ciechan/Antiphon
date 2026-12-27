@@ -620,19 +620,32 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         else
         {
             var kind = new RestartFailurePolicy().Classify(ex);
+            var occupied = ex is PaneOccupiedException;
+            var failuresBefore = refreshed.RestartBackoffFailures;
             var incarnation = await FindPersistentSessionAsync(agent, statuses: null, ct);
             if (incarnation is not null && (incarnation.Id != beforeId || incarnation.StartedAt != beforeStartedAt))
                 new RestartFailurePolicy().ConsumeGeneration(refreshed, incarnation, kind);
             else
                 new RestartFailurePolicy().Charge(refreshed, kind);
             var delay = Backoff(refreshed.RestartBackoffFailures);
+            if (occupied)
+            {
+                // CARD-2790: the tab may be free seconds later, so this refusal never leads to a longer wait.
+                refreshed.RestartBackoffFailures = Math.Max(failuresBefore,
+                    Math.Min(refreshed.RestartBackoffFailures, OccupiedTabBackoffFailures));
+                delay = Backoff(Math.Min(refreshed.RestartBackoffFailures, OccupiedTabBackoffFailures));
+            }
             refreshed.NextRestartAt = UtcNow() + delay;
             refreshed.LastAttemptAt = now;
             refreshed.UpdatedAt = UtcNow();
-            await RecordIncidentAsync(
-                agent.Id, null, AgentIncidentKind.StartFailure, AlertSeverity.Error,
-                $"Start attempt {attemptNumber} failed: {ex.Message} — next retry {refreshed.NextRestartAt:u} (backing off {Describe(delay)}).",
-                ct: ct);
+            // The quick tries at an occupied tab make one incident together, until another session has started.
+            var episode = occupied ? $"pane occupied after {beforeId:D} {beforeStartedAt:O}" : null;
+            if (episode is null || !await _store.HasStartFailureAsync(agent.Id, episode, ct))
+                await RecordIncidentAsync(
+                    agent.Id, null, AgentIncidentKind.StartFailure, AlertSeverity.Error,
+                    $"Start attempt {attemptNumber} failed: {ex.Message} — next retry {refreshed.NextRestartAt:u} (backing off {Describe(delay)})."
+                        + (occupied ? $" It is tried again at least every {Describe(Backoff(OccupiedTabBackoffFailures))} without another incident." : ""),
+                    failureReason: episode, ct: ct);
             if (!await TryHoldRepeatedResumeFailureAsync(
                     agent, refreshed, incarnation?.Id ?? beforeId, incarnation?.Status, incarnation?.RestartFailureKind ?? kind, ct))
                 await EscalateIfTierCrossedAsync(agent, refreshed, delay, ct);
@@ -700,7 +713,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 IgnoreSubscriptionQuota: !StandingSpecialistSeatPolicy.IsAlternate(agent),
                 CapacityRecovery: admission is not null);
             if (admission is null)
-                await _control.StartAsync(agent.Id, request, ct, automatic: true);
+                await _control.StartSupervisedAsync(agent.Id, request, ct);
             else
                 await _control.StartForCapacityAsync(agent.Id, request, admission, ct);
             return true;
@@ -965,6 +978,9 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             agent.Id, sessionId, StandingContinuityReason.RepeatedResumeFailure, detail, ct);
         return true;
     }
+
+    /// <summary>CARD-2790: an occupied tab climbs the ladder only this far, about five minutes with the default base.</summary>
+    private const int OccupiedTabBackoffFailures = 6;
 
     /// <summary>min(base · 2ⁿ, cap) — the never-give-up ladder.</summary>
     public TimeSpan Backoff(int consecutiveFailures) =>

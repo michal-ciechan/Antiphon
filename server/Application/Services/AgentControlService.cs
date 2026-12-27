@@ -195,15 +195,22 @@ public sealed class AgentControlService : ICompactionContinuationResume
         Guid agentId, StartAgentRequest request, CancellationToken ct, bool automatic = false, Guid? compactionRecoveryId = null)
         => StartCoreAsync(agentId, request, automatic, compactionRecoveryId, null, ct);
 
+    /// <summary>
+    /// The supervisor restarts all agents in one tick and tries each of them again, so no start of its waits for an
+    /// old process to leave its tab (CARD-2790).
+    /// </summary>
+    internal Task<AgentDetailDto> StartSupervisedAsync(Guid agentId, StartAgentRequest request, CancellationToken ct) =>
+        StartCoreAsync(agentId, request, automatic: true, compactionRecoveryId: null, supervisedFresh: null, ct, supervised: true);
+
     internal Task<AgentDetailDto> StartForCapacityAsync(
         Guid agentId, StartAgentRequest request, CapacityStartAdmission admission, CancellationToken ct) =>
-        StartCoreAsync(agentId, request, automatic: true, compactionRecoveryId: null, supervisedFresh: null, ct, admission);
+        StartCoreAsync(agentId, request, automatic: true, compactionRecoveryId: null, supervisedFresh: null, ct, admission, supervised: true);
 
     internal Task<AgentDetailDto> StartSupervisedFreshAsync(
         Guid agentId, Guid expectedSessionId, DateTime expectedStartedAt, CapacityStartAdmission? admission, CancellationToken ct) =>
         StartCoreAsync(agentId, new StartAgentRequest(Fresh: true, IgnoreSubscriptionQuota: true,
                 CapacityRecovery: admission is not null), automatic: true, compactionRecoveryId: null,
-            new SupervisedFreshReservation(expectedSessionId, expectedStartedAt, admission), ct, admission);
+            new SupervisedFreshReservation(expectedSessionId, expectedStartedAt, admission), ct, admission, supervised: true);
 
     private sealed record SupervisedFreshReservation(
         Guid SessionId, DateTime StartedAt, CapacityStartAdmission? Admission);
@@ -211,7 +218,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
     private async Task<AgentDetailDto> StartCoreAsync(
         Guid agentId, StartAgentRequest request, bool automatic, Guid? compactionRecoveryId,
         SupervisedFreshReservation? supervisedFresh, CancellationToken ct,
-        CapacityStartAdmission? admission = null)
+        CapacityStartAdmission? admission = null, bool supervised = false)
     {
         var capacityAdmission = admission ?? supervisedFresh?.Admission;
         if ((request.Fresh ? 1 : 0) + (request.ResumeSessionId is not null ? 1 : 0) + (request.RetryContinuity ? 1 : 0) > 1)
@@ -380,7 +387,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 request.PolicyRefreshDelta, request.ResumeSessionId, request.RetryContinuity, automatic || request.CapacityRecovery, ct,
                 compactionRecoveryId, supervisedFresh, capacityAdmission,
                 nativeMissing ? (request.Fresh ? NativeMissingRequest.Fresh : NativeMissingRequest.Plain) : NativeMissingRequest.None,
-                request.AcceptUnverifiedRunner);
+                request.AcceptUnverifiedRunner, waitForOldProcess: (automatic || request.CapacityRecovery) && !supervised);
             agent.CurrentCardId = null;
         }
 
@@ -495,7 +502,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
         SupervisedFreshReservation? supervisedFresh = null,
         CapacityStartAdmission? capacityAdmission = null,
         NativeMissingRequest nativeMissingRequest = NativeMissingRequest.None,
-        bool acceptUnverifiedRunner = false)
+        bool acceptUnverifiedRunner = false,
+        bool waitForOldProcess = false)
     {
         var expectedAgentVersion = agent.UpdatedAt;
         if (string.IsNullOrWhiteSpace(agent.WorkingDirectory))
@@ -630,7 +638,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 throw new ConflictException("An involved conversation still has a live runner process.", "standing_resume_target_active");
         }
         // After the list, so that a silent runner or a live process is named as such and not as a placement problem.
-        await PreflightNamedPlacementAsync(agent, spec, chosenSessionId, automatic, ct);
+        await PreflightNamedPlacementAsync(agent, spec, chosenSessionId, waitForOldProcess, ct);
         var earlier = await ListEarlierAsync(agent, ct);
         // The locked recheck below decides the same. Here it keeps automatic recovery from waiting for a silent
         // runner whose conversation it may not replace anyway.
@@ -1202,17 +1210,17 @@ public sealed class AgentControlService : ICompactionContinuationResume
         return new(page, next);
     }
 
-    // CARD-2790. Right after a stop the old process can still sit in the named tab. A person is told so at once. An
-    // automatic start waits for it for a moment, because its refusal would count as a failed start of the agent.
+    // CARD-2790. Right after a stop the old process can still sit in the named tab. A person is told so at once and the
+    // supervisor tries again, but a single automatic start has no second try, so it waits for a moment.
     private async Task PreflightNamedPlacementAsync(
-        Agent agent, AgentLaunchSpec spec, Guid sessionId, bool automatic, CancellationToken ct)
+        Agent agent, AgentLaunchSpec spec, Guid sessionId, bool waitForOldProcess, CancellationToken ct)
     {
         if (agent.SessionBackend != SessionBackend.Herdr)
             return;
         if (_sessionRunner is null)
             return;
 
-        await _herdr.PreflightNamedPlacementAsync(_sessionRunner, spec.Herdr, sessionId, waitForOldProcess: automatic, ct);
+        await _herdr.PreflightNamedPlacementAsync(_sessionRunner, spec.Herdr, sessionId, waitForOldProcess, ct);
     }
 
     private Task<List<EarlierSession>> ListEarlierAsync(Agent agent, CancellationToken ct) =>
