@@ -19,6 +19,7 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
 
     private readonly object _ownersGate = new();
     private readonly Dictionary<string, OwnerSlot> _owners = new(PathKeyComparer);
+    private readonly Dictionary<string, long> _lastRecovery = new(PathKeyComparer);
     private readonly RepositoryVerificationWindows _windows = new(git);
     public bool SupportsVerificationWindows => true;
 
@@ -74,7 +75,7 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
                     || admission.WindowId is not null && preflight is not null
                         && leaseWaiters?.AllowsPreflightTurn(common, preflight.Identity) == false
                     || await RepositoryChildJournal.FirstFencingAsync(common, git, ct,
-                        admission.WindowId, admission.TaskId) is not null)
+                        admission.WindowId, admission.TaskId, () => BeginRecovery(common), Recovered) is not null)
                 {
                     await stream.DisposeAsync();
                     NotifyFenced(common);
@@ -101,6 +102,47 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
         }
         catch (IOException) { NoteBusy(); return null; }
     }
+
+    // Startup visits only registered repositories with child evidence. As on admission,
+    // a busy landing.lock leaves the current writer alone. Never take a lease or wake waiters here.
+    internal async Task RecoverAtStartupAsync(IEnumerable<string> repositories, CancellationToken ct)
+    {
+        foreach (var path in repositories.Distinct(PathKeyComparer))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Directory.Exists(path)) continue;
+            try
+            {
+                var common = await git.CommonDirectoryAsync(path, ct);
+                var directory = Path.Combine(common, "antiphon");
+                if (!Directory.Exists(Path.Combine(directory, "children"))) continue;
+                await using var stream = new FileStream(Path.Combine(directory, "landing.lock"),
+                    FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                await RepositoryChildJournal.FirstFencingAsync(common, git, ct,
+                    beginRecovery: () => BeginRecovery(common), recovered: Recovered);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger?.LogWarning("Repository child recovery deferred for {Repository} ({Reason})", path, ex.GetType().Name);
+            }
+        }
+    }
+
+    private bool BeginRecovery(string common)
+    {
+        var key = PathKey(common);
+        lock (_ownersGate)
+        {
+            var now = _clock.GetTimestamp();
+            if (_lastRecovery.TryGetValue(key, out var last) && _clock.GetElapsedTime(last, now) < TimeSpan.FromSeconds(30))
+                return false;
+            _lastRecovery[key] = now;
+            return true;
+        }
+    }
+
+    private void Recovered(string path) =>
+        logger?.LogInformation("Recovered repository child journal {Journal} after process tree exit", path);
 
     private bool HasPriorityOwner(string common)
     {
@@ -139,6 +181,13 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
             + Path.Combine(common, "antiphon", "children");
         if (fence.Purpose is not null || fence.TaskId is not null)
             sentence += " (purpose=" + (fence.Purpose ?? "") + " task=" + (fence.TaskId?.ToString("N") ?? "") + ")";
+        if (fence.Alive)
+        {
+            lock (_ownersGate)
+                if (_owners.TryGetValue(PathKey(common), out var slot))
+                    sentence += $" (owner={slot.Tag.Purpose} task={slot.Tag.TaskId:N})";
+            return sentence + "; child is running, wait for it to finish";
+        }
         return sentence + "; run scripts/antiphon recover-repository-children";
     }
 
