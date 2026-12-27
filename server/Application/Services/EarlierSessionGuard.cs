@@ -28,14 +28,53 @@ public sealed class EarlierSessionGuard(
     internal static readonly TimeSpan AnswerLimit = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// CARD-2798: nobody is asked about a session on the desktop, about one with a recorded end, or about one whose row
-    /// is live, because the requeue of its task stops that one.
+    /// CARD-2798: nobody is asked about a session on the desktop or about one with a recorded end. True when the row is
+    /// live and its runner can take the stop: then the caller stops the session and calls <see cref="RequireStoppedAsync"/>.
     /// </summary>
-    public async Task RequireSessionGoneAsync(Guid sessionId, EarlierSessionCall call, CancellationToken ct)
+    public async Task<bool> RequireSessionGoneAsync(Guid sessionId, EarlierSessionCall call, CancellationToken ct)
     {
-        var left = await store.ListRemoteSessionsWithoutEndAsync(Guid.Empty, sessionId, ct);
-        await RequireGoneAsync(
-            left.Where(s => s.Status is SessionStatus.Stopped or SessionStatus.Failed).ToArray(), sessionId, call, AnswerLimit, ct);
+        if (await FindWithoutEndAsync(sessionId, ct) is not { } session)
+            return false;
+        if (session.Status is not (SessionStatus.Stopped or SessionStatus.Failed))
+            return await AskAboutLiveAsync(session, call, stopped: false, ct);
+        await RequireGoneAsync([session], sessionId, call, AnswerLimit, ct);
+        return false;
+    }
+
+    /// <summary>
+    /// CARD-2798: the stop of a session is best-effort. Its task goes on only when the row has ended or the runner
+    /// reports the end. The stop has already waited for the process, so this does not wait again.
+    /// </summary>
+    public async Task RequireStoppedAsync(Guid sessionId, EarlierSessionCall call, CancellationToken ct)
+    {
+        if (await FindWithoutEndAsync(sessionId, ct) is not { } session)
+            return;
+        if (session.Status is SessionStatus.Stopped or SessionStatus.Failed)
+            await RequireGoneAsync([session], sessionId, call, AnswerLimit, ct);
+        else
+            await AskAboutLiveAsync(session, call, stopped: true, ct);
+    }
+
+    private async Task<EarlierSession?> FindWithoutEndAsync(Guid sessionId, CancellationToken ct) =>
+        (await store.ListRemoteSessionsWithoutEndAsync(Guid.Empty, sessionId, ct)).SingleOrDefault();
+
+    private async Task<bool> AskAboutLiveAsync(EarlierSession session, EarlierSessionCall call, bool stopped, CancellationToken ct)
+    {
+        using var deadline = new CancellationTokenSource(AnswerLimit, clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        var answer = await AskAsync(directory, session.RunnerId, linked.Token, ct);
+        var process = answer?.FirstOrDefault(s => s.SessionId == session.Id);
+        var other = process?.AcceptedStartedAt is { } held && !SessionGeneration.Equal(held, session.StartedAt);
+        var alive = process is not null && Lives(process);
+        if (alive && other)
+            throw Alive(session, process!);
+        // Before the stop any answer will do. After it, a process in no list can be a launch in its sign-in probes.
+        if (answer is not null && (!stopped || process?.AcceptedStartedAt is not null && !alive && !other))
+            return true;
+        var retirement = await store.FindRetiredRunnerAsync(session.RunnerId, ct);
+        if (answer is null && IsSettled(session, stopOwed: true, retirement) || call.Accept && !alive)
+            return false;
+        throw Unverified(session, answer is not null, retirement is not null, call, stopped: true);
     }
 
     /// <summary>
@@ -116,12 +155,14 @@ public sealed class EarlierSessionGuard(
                 + "which needs the operator token (X-Antiphon-Operator-Token), then retry."
             : $"Stop it with POST /api/sessions/{session.Id:D}/kill, then retry."), "standing_resume_target_active");
 
-    private HttpException Unverified(EarlierSession session, bool answered, bool retired, EarlierSessionCall call)
+    private HttpException Unverified(EarlierSession session, bool answered, bool retired, EarlierSessionCall call,
+        bool stopped = false)
     {
         var runner = session.RunnerId;
         var configured = phoneHome is null || phoneHome.IsRunnerBound(runner);
         var why = answered
-            ? $"A stop of conversation {session.Id:D} is still owed to runner '{runner}'"
+            ? stopped ? $"The stop of conversation {session.Id:D} is on its way to runner '{runner}', but its end is not confirmed yet"
+                : $"A stop of conversation {session.Id:D} is still owed to runner '{runner}'"
             : $"Runner '{runner}' {(!configured ? "is no longer configured" : retired ? "is retired" : "does not answer")}";
         var wait = answered ? "Wait a few minutes until the stop is confirmed"
             : !configured ? $"Configure '{runner}' again"

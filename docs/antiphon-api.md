@@ -659,12 +659,13 @@ POST   /api/agent-tasks/{id}/cancel  |  /retry  |  /escalate
                                              held (a pinned agent's ModelId or a specialist's
                                              alias wins the tier). Nothing is killed or changed
                                              (CARD-1490).
-                                             /retry and /escalate of a task whose ended session may
-                                             still have a process on its runner change nothing
+                                             /retry and /escalate of a task whose session, ended or
+                                             live, may keep a process on its runner change nothing
                                              (CARD-2798): 409 `standing_resume_target_active` when the
                                              runner reports it alive (the text names the route that
                                              ends it), 503 `standing_resume_runner_unavailable` when
-                                             the runner does not answer or a stop is still owed, 409
+                                             the runner does not answer or a stop is still owed or on
+                                             its way (send the same request again), 409
                                              `standing_resume_runner_unverified` when it is retired or
                                              not configured. Optional `acceptUnverifiedRunner: true`
                                              (operator token) overrides the last two.

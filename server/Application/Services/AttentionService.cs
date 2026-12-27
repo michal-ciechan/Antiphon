@@ -988,7 +988,9 @@ public sealed partial class AttentionService
                     task.AgentSessionId is Guid id && withTranscript.Contains(id));
                 // Keep task-level diagnostics, but never let a missing FailureReason hide an
                 // observed normal/signal exit. Use the same evidence as the acting sweep.
-                var detail = session?.FailureReason is null && task.FailureReason is { Length: > 0 } taskReason
+                // A confirmed end alone names no cause (CARD-2787).
+                var detail = session?.FailureReason is null or SessionEndProof.Runner or SessionEndProof.Operator
+                    && task.FailureReason is { Length: > 0 } taskReason
                     ? taskReason + "; " + classified.Reason : classified.Reason;
 
                 items.Add(new AttentionItemDto(
