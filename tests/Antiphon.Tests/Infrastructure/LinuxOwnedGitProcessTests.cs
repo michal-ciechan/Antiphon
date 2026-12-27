@@ -507,6 +507,23 @@ public sealed class LinuxOwnedGitProcessTests
     }
 
     [Test]
+    public async Task C648_Unknown_processes_on_successive_passes_get_their_own_observation()
+    {
+        var pass = 0;
+        IEnumerable<string> Listing()
+        {
+            yield return ++pass == 1 ? "100" : "101";
+        }
+        var io = new FakeProc
+        {
+            Entries = Listing(),
+            EnvironmentRead = read => read <= 2 ? throw new UnauthorizedAccessException() : Encoding.UTF8.GetBytes("OTHER=1\0")
+        };
+        (await RecoveryEmptyAsync(io)).ShouldBeTrue("the first process exited and the second became readable");
+        io.EnvironmentReads.ShouldBe(3);
+    }
+
+    [Test]
     public async Task C648_Recovery_ignores_kernel_threads_and_zombies_but_bounds_a_moving_census()
     {
         var io = new FakeProc
