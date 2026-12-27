@@ -6,16 +6,12 @@ using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
-/// CARD-0727 MS-5. Forwards the directory and, after the first <see cref="ResolveForNewWork"/>
-/// for <c>server2</c> returns, drains that id with no redirect. A claim check that still uses
-/// <see cref="ISessionRunnerDirectory.Resolve"/> never arms the drain, so remote prep still mirrors.
+/// Change runner eligibility immediately after the first successful new-work check.
 /// </summary>
-internal sealed class DrainAfterClaimCheckDirectory : ISessionRunnerDirectory
+internal sealed class AfterClaimCheckDirectory(PhoneHomeRunnerDirectory inner, Action afterCheck) : ISessionRunnerDirectory
 {
-    private readonly PhoneHomeRunnerDirectory _inner;
+    private readonly PhoneHomeRunnerDirectory _inner = inner;
     private int _armed;
-
-    public DrainAfterClaimCheckDirectory(PhoneHomeRunnerDirectory inner) => _inner = inner;
 
     public ISessionRunnerClient Local => _inner.Local;
 
@@ -27,15 +23,7 @@ internal sealed class DrainAfterClaimCheckDirectory : ISessionRunnerDirectory
         if (string.Equals(runnerId, RollingRunnerSettings.Server2, StringComparison.Ordinal)
             && Interlocked.Exchange(ref _armed, 1) == 0)
         {
-            _inner.ApplyState(RollingRunnerSettings.Server2, new RunnerState(
-                Draining: true,
-                DrainedAt: DateTimeOffset.UtcNow,
-                DrainReason: "after claim check",
-                RedirectTo: null,
-                RetireWhenIdle: false,
-                IdleObservedAt: null,
-                RetiredAt: null,
-                RetireReason: null));
+            afterCheck();
         }
 
         return client;
