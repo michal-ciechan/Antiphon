@@ -54,11 +54,11 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
             cd {{q(outer)}}
             store=.git/{{location}}
             case "$store" in
-                .git/modules/*) git clone -q --separate-git-dir=.git/modules/x {{q(origin)}} x ;;
+                .git/modules/*) git -c protocol.file.allow=always submodule add -q {{q(origin)}} x ;;
                 .git/worktrees/*) git worktree add -q --detach ../slot ;;
             esac
             mkdir -p "$store"
-            cp -a .git/HEAD .git/objects .git/refs .git/config "$store/"
+            cp -a .git/HEAD {{q(origin)}}/objects .git/refs .git/config "$store/"
             oid=$(git --git-dir="$store" commit-tree HEAD^{tree} -p HEAD -m private)
             git --git-dir="$store" update-ref HEAD "$oid"
             case "$store" in
@@ -96,7 +96,7 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
             set -euo pipefail
             cd {{q(outer)}}
             git worktree add -q --detach ../ws-01
-            git clone -q --separate-git-dir=.git/modules/x {{q(origin)}} x
+            git -c protocol.file.allow=always submodule add -q {{q(origin)}} x
             mkdir -p .git/rr-cache/id .git/sequencer .git/lfs/objects/ab .git/antiphon/slots/ws-01
             echo preimage > .git/rr-cache/id/preimage
             echo leftover > .git/sequencer/todo
