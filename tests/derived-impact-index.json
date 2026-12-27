@@ -55148,7 +55148,6 @@
         "C0824DesktopLegacyReleaseSwitchTests",
         "ExpectationObservationAdapterTests",
         "LandingGitTests",
-        "OwnedProcessTreeTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
         "RepositoryFenceObserverTests",
@@ -55165,6 +55164,7 @@
       "classes": [
         "ExpectationObservationAdapterTests",
         "RepositoryChildJournalInspectorTests",
+        "RepositoryChildRecoveryTests",
         "RepositoryMutationLeaseInvariantTests",
         "RunnerAlarmCoordinatorTests",
         "RunnerAlarmCoordinatorUnitTests",
@@ -57429,6 +57429,7 @@
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "OutputCleanupContractTests",
+        "RepositoryChildJournalInspectorTests",
         "RunSchedulerTests",
         "SafeDeleteTrackedPathDifferentialTests",
         "ScriptsLaneRepairTests",
@@ -59533,7 +59534,8 @@
         "Card1619LinuxStopIntentTests",
         "HerdrAdoptionSweepTests",
         "HerdrPaneChildKillTests",
-        "LinuxRunnerCustodyLifecycleTests"
+        "LinuxRunnerCustodyLifecycleTests",
+        "RepositoryChildJournalInspectorTests"
       ]
     },
     {
@@ -59606,6 +59608,12 @@
         "RunnerCapacityEndpointTests",
         "RunnerWorkspaceBindingTests",
         "TerminalSeatReleaseTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Contracts/ProcessStartIdentity.cs",
+      "classes": [
+        "RepositoryChildJournalInspectorTests"
       ]
     },
     {
@@ -72045,8 +72053,10 @@
       "path": "tests/Antiphon.Tests/TestHelpers/RepositoryRecoveryCommand.cs",
       "classes": [
         "LandingGitTests",
+        "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
-        "RepositoryMutationLeaseTests"
+        "RepositoryMutationLeaseTests",
+        "RunnerAlarmCoordinatorTests"
       ]
     },
     {
