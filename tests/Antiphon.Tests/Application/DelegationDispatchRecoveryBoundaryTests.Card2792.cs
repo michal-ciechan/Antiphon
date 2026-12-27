@@ -220,13 +220,13 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     public async Task C2792_An_answer_ends_the_silence_even_when_the_task_stays_open()
     {
         await using var world = await OwnerWorld.OpenAsync();
-        // This reason keeps the task open while the runner still lists the session, also as exited.
+        // This reason keeps the task open while the runner lists the session, except for the exit of this very process.
         var task = await world.SeedAsync("runner-a", SessionReconciliationService.RunnerUnknownSessionReason);
         world.Directory.Silent("runner-a", "unavailable", world.Clock);
         await world.PassGraceAsync();
         (await world.AttentionAsync(task)).Headline.ShouldContain("does not answer");
 
-        world.Directory.Lists("runner-a", Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt));
+        world.Directory.Lists("runner-a", Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt.AddMinutes(5)));
         for (var i = 0; i < 5; i++)
             await world.PassGraceAsync();
         (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Dispatched);
@@ -476,7 +476,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         {
             _schema = schema;
             _host = OpenSweep(schema.ConnectionString, Runner, Stopper, Clock, _state, RefuseNotes,
-                directory: Directory, replies: true, configure: services =>
+                directory: Directory, replies: true, transcriptState: true, configure: services =>
                 {
                     services.AddSingleton(Options.Create(
                         new SessionReconciliationSettings { Enabled = true, LaunchResumeEnabled = true }));
@@ -526,6 +526,21 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         {
             await using var db = Db();
             return await db.AgentTasks.SingleAsync(t => t.Id == seeded.TaskId);
+        }
+
+        /// <summary>What the session's own runner lists, the local one when it has none.</summary>
+        public void OwnerLists(string? runnerId, params SessionRunnerSessionDto[] sessions)
+        {
+            if (runnerId is null)
+                Runner.Sessions.AddRange(sessions);
+            else
+                Directory.Lists(runnerId, sessions);
+        }
+
+        public async Task<List<SessionQueuedMessage>> BriefsAsync(SeededAbsent seeded)
+        {
+            await using var db = Db();
+            return await db.SessionQueuedMessages.Where(m => m.AgentSessionId == seeded.SessionId).ToListAsync();
         }
 
         public async Task<List<string>> NotesAsync(SeededAbsent seeded)
