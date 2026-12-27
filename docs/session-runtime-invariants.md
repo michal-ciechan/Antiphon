@@ -2321,10 +2321,19 @@ the conversation's start, unless the runner was retired while disconnected. A re
 
 A task follows the same rule (CARD-2798): a retry or an escalation of a task whose session row is Stopped or Failed on
 a remote runner is refused with the same codes before anything changes, for every caller. Nobody is asked when the end
-is recorded, when the seat was released with a confirmed receipt, for a session on the desktop, or while the row is
-live, because the requeue stops that session. `acceptUnverifiedRunner:true` in the body works as above. The automatic
-escalation of stalled tasks leaves a task with a dead session row to the dead-session sweep. A reroute after a usage
-wall is not asked: it stops the session itself, and owes the stop to a runner that is away.
+is recorded, when the seat was released with a confirmed receipt, or for a session on the desktop.
+`acceptUnverifiedRunner:true` in the body works as above.
+While the row is live, also as Stopping after a cancel, its runner must answer first, with the same codes and the same
+override. The request then stops the session, and the task goes on only if the row has ended or the runner lists that
+process as exited. Otherwise the answer is 503 `standing_resume_runner_unavailable`: the stop is on its way, and the
+same request is to be sent again. The task is unchanged then, but its session is being stopped, so without a new
+request the dead-session sweep closes the task.
+A retry that is blocked as a repeat of a launch failure takes the session from the task too. It therefore asks and
+stops first by the same rule, and an accepted process is owed its stop.
+The automatic escalation of stalled tasks leaves a task with a dead session row to the dead-session sweep, and tries
+again on the next tick when the guard refuses.
+Known gap: the reroute after a usage wall (`RequeueOnWallAsync`, `BlockOnWallAsync`) does not ask. Its stop is
+best-effort and is only owed to a runner that is away, so the next attempt can run beside the old process until then.
 Pinned by `AgentTaskRetryLivingSessionTests` and `AgentTaskStallEscalationTests`.
 
 An older conversation than the current one refuses only when a runner lists it alive. The pointer moves on only with

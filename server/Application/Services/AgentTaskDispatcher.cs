@@ -2484,11 +2484,12 @@ public sealed partial class AgentTaskDispatcher
                     task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(_store.Tasks.ModelAlias, task, policy.EscalateTo!.Value, ct), ct))
                 continue;
 
+            AgentTask? tracked = null;
             try
             {
                 // The handoff (BuildBrief) carries FailureReason into the next attempt — say WHY
                 // this escalated so the bigger model starts from the stall, not from zero.
-                var tracked = await _store.RequireTrackedTaskAsync(task.Id, ct);
+                tracked = await _store.RequireTrackedTaskAsync(task.Id, ct);
                 tracked.FailureReason =
                     $"Stalled: no transcript progress for {(int)(now - stalledSince).TotalMinutes} minutes "
                     + $"at {ModelLevelAliases.For(task.AgentKind, task.ModelLevel)}.";
@@ -2503,6 +2504,9 @@ public sealed partial class AgentTaskDispatcher
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // A concurrent settle or cancel beat us to the row — that IS progress; move on.
+                // Or its runner cannot confirm the stop (CARD-2798). The next save of the tick must not keep half of it.
+                if (tracked is not null)
+                    await _store.ReloadAsync(tracked, ct);
                 _logger.LogDebug(ex, "Auto-escalation of task {ShortId} skipped",
                     DelegationReportFormatter.Short(task.Id));
             }
