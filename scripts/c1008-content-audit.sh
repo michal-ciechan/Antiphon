@@ -164,10 +164,14 @@ c1609_inventory_git_file() {
     printf '%s\0%s\0' "${file#"$top/"}" "$value" >> "$c1609_metadata_roster"
 }
 
-# Ordinary names share one stat and one sha256sum. sha256sum escapes a newline or
-# backslash in the name, and a leading dash is an option, so those stay one by one.
+# Ordinary names share one stat and one sha256sum. sha256sum escapes a newline,
+# carriage return or backslash anywhere in the path, and a leading dash is an
+# option, so those stay one by one.
 c1609_metadata_ordinary() {
     local rel="${1#"$top"/}" bs=$'\\'
+    case "$1" in
+        *$'\n'*|*$'\r'*|*"$bs"*) return 1 ;;
+    esac
     case "$rel" in
         *$'\n'*|*$'\r'*|*"$bs"*|-*|*/-*) return 1 ;;
     esac
@@ -196,6 +200,8 @@ c1609_inventory_consider() {
 c1609_inventory_ordinary_fallback() {
     local path
     for path in "${c1609_ordinary[@]}"; do
+        # c1609_inventory_git_file returns success when the path is already gone.
+        [ -e "$path" ] || return 2
         c1609_inventory_git_file "$path" || return 2
     done
     c1609_ordinary=()
