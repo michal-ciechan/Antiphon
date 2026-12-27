@@ -86,7 +86,7 @@ public sealed class LandVerificationWindowTests
             await provider.DescribeUnavailableAsync(fixture.Repository, CancellationToken.None);
 
         var healthy = (await DescribeAsync(leases)).ShouldNotBeNull();
-        healthy.ShouldStartWith($"the landing of task {DelegationReportFormatter.Short(fixture.TaskId)} is building and testing the commit to land, since ");
+        healthy.ShouldStartWith($"the landing of task {DelegationReportFormatter.Short(fixture.TaskId)} is running its verification build or waiting for a build slot, since ");
         healthy.ShouldContain(token);
         healthy.ShouldNotContain("inspect ");
         (await DescribeAsync(leases)).ShouldBe(healthy, "the text is the dedupe key of the hold");
@@ -97,6 +97,14 @@ public sealed class LandVerificationWindowTests
 
         var advice = token + "; inspect " + Path.Combine(common, "antiphon", "verification-window.json");
         (await DescribeAsync(new RepositoryMutationLease(fixture.Git))).ShouldBe(advice, "a copy cannot vouch for the window");
+
+        // A running build journals its own live child under this window. That child is the build, not a fence.
+        var build = await RepositoryChildJournal.BeginAsync(fixture.Repository,
+            new RepositoryChildTag(fixture.TaskId, "land-verifier", window.Id), CancellationToken.None);
+        using (var live = System.Diagnostics.Process.GetCurrentProcess())
+            await build.StartedAsync(live, CancellationToken.None);
+        (await DescribeAsync(leases)).ShouldBe(healthy, "the window's own live verifier needs no recovery");
+        build.StreamsClosed();
 
         var child = Path.Combine(common, "antiphon", "children", "c0743.json");
         Directory.CreateDirectory(Path.GetDirectoryName(child)!);
