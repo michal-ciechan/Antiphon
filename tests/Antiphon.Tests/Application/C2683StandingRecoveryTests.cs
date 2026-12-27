@@ -135,6 +135,46 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
     }
 
     [Test]
+    public async Task Queued_caller_gets_the_withholding_session_once()
+    {
+        await using var f = await Scenario.CreateAsync(receiver);
+        var caller = f.Session(f.Add(AgentStatus.Running), SessionStatus.Running);
+        var seat = f.Add(AgentStatus.Idle);
+        var live = f.Session(seat, SessionStatus.Running);
+        var busy = Waiter(f, seat, null);
+        busy.Status = AgentTaskStatus.Dispatched;
+        busy.AgentSessionId = live.Id;
+        busy.DispatchedAt = f.Now;
+        var task = Waiter(f, seat, caller);
+        Hold(f, task, DispatchHoldDetails.StandingAgentBusy(seat.Name, DelegationReportFormatter.Short(busy.Id), busy.Status));
+        f.Db.SessionQueuedMessages.Add(new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(), AgentSessionId = live.Id, ExecutionTaskId = busy.Id,
+            Status = QueuedMessageStatus.Pending, Origin = QueuedMessageOrigin.Delegation,
+            Body = Canary, Sequence = 1, CreatedAt = f.Now, WithholdCount = 1, FirstWithheldAt = f.Now,
+        });
+        f.Db.TranscriptEntries.Add(new TranscriptEntry
+        {
+            Id = Guid.NewGuid(), AgentSessionId = caller.Id, Sequence = 1, Kind = "UserPrompt",
+            Text = "operator prompt", Timestamp = f.Now.AddMinutes(-1),
+        });
+        await f.Db.SaveChangesAsync(Ct);
+        f.Clock.Advance(TimeSpan.FromMinutes(5));
+        await f.TickAsync();
+        var notice = await f.Db.TaskSupervisionNotices.AsNoTracking().SingleAsync(Ct);
+        var queue = f.Harness.Provider.GetRequiredService<SessionMessageQueueService>();
+        for (var i = 0; i < 2; i++)
+            await queue.EnqueueSupervisionNoticeAsync(notice, _ => { }, Ct);
+        var message = await f.Db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == caller.Id, Ct);
+        message.SourceTaskSupervisionNoticeId.ShouldBe(notice.Id);
+        message.Body.ShouldContain($"/api/sessions/{live.Id:D}/messages");
+        message.Body.ShouldNotContain(Canary);
+        var rows = (await f.FeedAsync()).Items.Where(i => i.Kind == AttentionKind.DispatchHeld).ToList();
+        rows.Single(i => i.TaskId == task.Id).HoldingTaskId.ShouldBe(busy.Id);
+        rows.Single(i => i.TaskId == busy.Id).HoldingTaskId.ShouldBeNull();
+    }
+
+    [Test]
     public async Task Held_agent_pages_when_a_check_waits_then_daily_until_cleared()
     {
         await using var f = await Scenario.CreateAsync(receiver);
@@ -150,7 +190,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         await f.TickAsync();
         var waiting = await f.ErrorsAsync(agent);
         waiting.Count.ShouldBe(2);
-        waiting.Single(a => a.Detail!.Contains(DelegationReportFormatter.Short(check.Id))).Detail.ShouldContain("/start");
+        waiting.Single(a => a.Detail!.Contains(DelegationReportFormatter.Short(check.Id))).Detail!.ShouldContain("/start");
         f.Clock.Advance(TimeSpan.FromSeconds(86399));
         await f.TickAsync();
         (await f.ErrorsAsync(agent)).Count.ShouldBe(2);
@@ -164,7 +204,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         await f.TickAsync();
         var dayOne = await f.ErrorsAsync(agent);
         dayOne.Count.ShouldBe(3);
-        dayOne.Single(a => a.CreatedAt == f.Now).Detail.ShouldContain("fresh");
+        dayOne.Single(a => a.CreatedAt == f.Now).Detail!.ShouldContain("fresh");
         f.Clock.Advance(TimeSpan.FromDays(1));
         await f.TickAsync();
         (await f.ErrorsAsync(agent)).Count.ShouldBe(4);

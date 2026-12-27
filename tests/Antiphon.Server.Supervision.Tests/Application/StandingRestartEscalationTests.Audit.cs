@@ -316,7 +316,17 @@ public partial class StandingRestartEscalationTests
         incident.Message.ShouldNotContain(body);
         incident.Message.ShouldNotContain("recovered");
         var alerts = await verify.Alerts.Where(a => a.AgentId == agentId && a.Severity == AlertSeverity.Error).ToListAsync();
-        var alert = alerts.ShouldHaveSingleItem();
+        alerts.Count.ShouldBe(4);
+        var alert = alerts.Where(a => a.DedupKey.StartsWith("supervisor:StandingAutomaticFreshRefused:",
+            StringComparison.Ordinal)).ShouldHaveSingleItem();
+        for (var day = 1; day <= 3; day++)
+        {
+            var key = $"supervisor:standing-hold:{agentId:N}:{held.ContinuityHeldAt.Value.Ticks}:day:{day}";
+            var reminder = alerts.Single(a => a.DedupKey == key);
+            reminder.CreatedAt.ShouldBe(held.ContinuityHeldAt.Value.AddDays(day));
+            reminder.Detail!.ShouldContain("retryContinuity");
+            reminder.Detail!.ShouldNotContain(body);
+        }
         alert.Source.ShouldBe("supervisor");
         alert.Detail.ShouldContain(agentId.ToString("D"));
         alert.Detail.ShouldContain(oldId.ToString("D"));
