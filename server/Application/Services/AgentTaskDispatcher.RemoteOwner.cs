@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -59,6 +60,25 @@ public sealed partial class AgentTaskDispatcher
             // A disconnected runner is retired on silence alone, which says nothing about its processes.
             || _runners?.DrainState(row.RunnerId) is { RetiredAt: { } retired, RetireReason: not RunnerRetireService.IdleDisconnected }
                 && retired.UtcDateTime >= row.StartedAt);
+
+    /// <summary>CARD-2796: the runner lists exactly this process, and as ended. Another generation says nothing about it.</summary>
+    private static bool ReportsExit(IReadOnlyList<SessionRunnerSessionDto>? answer, DeadSessionSnapshotRow row) =>
+        answer?.Any(s => s.SessionId == row.Id && !EarlierSessionGuard.Lives(s)
+            && s.AcceptedStartedAt is { } generation && SessionGeneration.Equal(generation, row.StartedAt)) == true;
+
+    private async Task PullLastRecordsAsync(Guid sessionId, CancellationToken ct)
+    {
+        using var limit = new CancellationTokenSource(OwnerAnswerLimit, _timeProvider);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        try
+        {
+            await CatchUpTranscriptAsync(sessionId, bounded.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogDebug("The runner did not deliver the last records of session {SessionId} in time", sessionId);
+        }
+    }
 
     /// <summary>
     /// The task stays open and its grace starts again. The caller is told once: at once when waiting cannot help (the
