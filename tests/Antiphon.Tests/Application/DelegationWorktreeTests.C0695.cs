@@ -773,6 +773,7 @@ public partial class DelegationWorktreeTests
             return;
         }
 
+        if (Environment.UserName == "root") Skip.Test("root reads a mode-000 directory");
         var mode = File.GetUnixFileMode(parent.Path);
         File.SetUnixFileMode(parent.Path, UnixFileMode.None);
         try { WorktreeManager.DescribeUnusablePath(path).ShouldNotBeNull().ShouldContain("could not be read"); }
