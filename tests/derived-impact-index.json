@@ -22943,10 +22943,10 @@
       "reason": "cap",
       "owed": 66,
       "first": [
+        "DispatchBaseNotificationTests",
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
         "PhoneHomeLaunchTransportTests",
-        "RepositoryChildAdmissionTests",
         "RunnerSettlementSyncTests",
         "AgentTaskLandVerifierTests",
         "AgentTaskReplyIntegrationTests",
@@ -22980,6 +22980,7 @@
         "CodexSubscriptionUsageProbeTests",
         "DelegateScriptWorktreeBaseTests",
         "DerivedImpactIndexTests",
+        "DispatchBaseNotificationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "DockerStackDocumentationTests",
         "GitPushUrlCacheTests",
@@ -23002,7 +23003,6 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PipelineSpeedIntegrationTests",
         "RepairSourceDispatchTests",
-        "RepositoryChildAdmissionTests",
         "RepositoryMutationLeaseDescribeTests",
         "RepositoryMutationLeaseTests",
         "ReviewEvidenceResettlementTests",
@@ -55282,13 +55282,13 @@
         "CardReviewServiceIntegrationTests",
         "DefaultRunnerPinTests",
         "DelegationWorktreeTests",
-        "DispatchBaseNotificationTests",
         "DispatchSiblingInspectionTests",
         "GatedCommitServiceTests",
         "LandingGitProcessSavingTests",
         "LandingGitTests",
         "LandingSourceFreshnessTests",
         "LandingSourceOptionalLockTests",
+        "RepositoryChildAdmissionTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
         "RepositoryFenceObserverTests",
@@ -55356,7 +55356,6 @@
     {
       "path": "server/Infrastructure/Git/RepositoryChildCustody.cs",
       "classes": [
-        "LinuxOwnedGitProcessTests",
         "RepositoryChildAdmissionTests"
       ]
     },
