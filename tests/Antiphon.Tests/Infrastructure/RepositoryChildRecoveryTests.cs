@@ -71,7 +71,7 @@ public sealed class RepositoryChildRecoveryTests
                 .InspectCommonAsync(common, TimeSpan.Zero, DateTimeOffset.UtcNow, CancellationToken.None)).Findings.Single();
             finding.State.ShouldBe(JournalRecordState.Unknown);
         }
-        finally { directory.Delete(recursive: true); }
+        finally { ReadOnlyDirectory.Delete(directory.FullName); }
     }
 
     [Test]
@@ -100,7 +100,7 @@ public sealed class RepositoryChildRecoveryTests
                 .InspectCommonAsync(common, TimeSpan.Zero, DateTimeOffset.UtcNow, CancellationToken.None)).Findings.Single();
             finding.State.ShouldBe(OperatingSystem.IsLinux() ? JournalRecordState.Unknown : JournalRecordState.Alive);
         }
-        finally { directory.Delete(recursive: true); }
+        finally { ReadOnlyDirectory.Delete(directory.FullName); }
     }
 
     [Test]
