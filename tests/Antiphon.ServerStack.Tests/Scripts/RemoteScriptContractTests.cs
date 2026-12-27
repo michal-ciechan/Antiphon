@@ -2668,7 +2668,7 @@ public sealed class RemoteScriptContractTests
         }
     }
 
-    private static C1008HostFixture MainHost(string? root = null) => new(root: root) { FastVolumeReads = true };
+    private static C1008HostFixture MainHost(string? root = null) => new(root: root) { FastDockerReads = true };
 
     // The real compose digest binds absolute paths. The cases for a given save point
     // run serially, restoring into a clean directory at that exact path. Each save point
@@ -4733,18 +4733,20 @@ public sealed class RemoteScriptContractTests
                     from converted in new[] { "/fixture/converted", "", "relative/path" }
                     select (variable, status, converted, missing: false);
         var inputs = cases.Concat(new[] { ("root", 127, "", true), ("repo", 127, "", true) }).ToArray();
-        var batch = new StringBuilder();
+        var probes = new List<string>();
         foreach (var (variable, status, converted, missing) in inputs)
         {
             var setup = missing
                 ? "unset -f wslpath; PATH=/c980-no-commands\n"
                 : $"wslpath() {{ printf '%s' '{converted}'; return {status}; }}\n";
             var program = PrepareLinuxShellScript("echo C980_BODY_RAN\n", variable, @"Q:\fixture\repo", true);
-            batch.Append("(\n" + setup + program + ") 2>&1\nprintf 'C980_EXIT=%s\\nC980_END\\n' \"$?\"\n");
+            probes.Add("(\n" + setup + program + ") 2>&1\nprintf 'C980_EXIT=%s\\n' \"$?\"\n");
         }
 
-        var results = LinuxShell(batch.ToString()).Split("C980_END\n");
-        results.Length.ShouldBe(inputs.Length + 1);
+        var results = OperatingSystem.IsLinux()
+            ? LinuxShell(string.Join("printf 'C980_END\\n'\n", probes)).Split("C980_END\n")
+            : probes.Select(probe => LinuxShell(probe)).ToArray();
+        results.Length.ShouldBe(inputs.Length);
         for (var i = 0; i < inputs.Length; i++)
         {
             var (variable, status, converted, missing) = inputs[i];

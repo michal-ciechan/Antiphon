@@ -44,7 +44,7 @@ internal sealed class C1008HostFixture : IDisposable
     internal JsonObject TaskScopes { get; } = new();
     internal JsonObject TaskDetails { get; } = new();
     internal JsonObject HttpFaults { get; } = new();
-    internal bool FastVolumeReads { get; init; }
+    internal bool FastDockerReads { get; init; }
     internal bool ExerciseHttpClassifier { get; set; }
 
     internal C1008HostFixture(bool main = true, string? root = null)
@@ -175,21 +175,39 @@ internal sealed class C1008HostFixture : IDisposable
     // current file for every query, including after removal or recreation. Keep the Node
     // model for fault injection, mutations, and any other argv. Names outside the literal
     // alphabet also go through Node so the JSONL trace always contains the original argv.
-    private const string VolumeReads = """
+    private string DockerReads()
+    {
+        if (!FastDockerReads || Docker["fault"]!.GetValue<string>() is
+            "volume-ls-error" or "volume-inspect-error" or "generation-after-stop")
+            return """docker() { c1008_fixture_docker "$@"; }""";
+
+        // ps can inject attachments and inspect can write diagnostics. Delegate all
+        // container requests in those scenarios, even if the initial inventory looks normal.
+        var plain = Docker["fault"]!.GetValue<string>() == "" && Docker["dockerStderr"] is null;
+        return $$"""
         docker() {
             if [[ $# == 3 && $1 == volume && $2 == ls && $3 == -q ]]; then
                 printf '%s\n' '["volume","ls","-q"]' >> "$C1008_FIXTURE_ROOT/docker-trace.jsonl"
-                jq -r '.volumes | keys_unsorted[]' "$C1008_FIXTURE_ROOT/docker.json"
+                jq -r '.volumes | keys_unsorted | join("\n")' "$C1008_FIXTURE_ROOT/docker.json"
             elif [[ $# == 3 && $1 == volume && $2 == inspect && $3 =~ ^[a-zA-Z0-9_.-]+$ ]]; then
                 printf '["volume","inspect","%s"]\n' "$3" >> "$C1008_FIXTURE_ROOT/docker-trace.jsonl"
                 jq -cj --arg name "$3" '
                     if .volumes[$name] then [.volumes[$name]]
                     else "No such volume\n" | halt_error(1) end' "$C1008_FIXTURE_ROOT/docker.json"
+            elif [[ {{(plain ? 1 : 0)}} == 1 && $# == 3 && $1 == ps && $2 == -aq && $3 == --no-trunc ]]; then
+                printf '%s\n' '["ps","-aq","--no-trunc"]' >> "$C1008_FIXTURE_ROOT/docker-trace.jsonl"
+                jq -r '.containers[].Id' "$C1008_FIXTURE_ROOT/docker.json"
+            elif [[ {{(plain ? 1 : 0)}} == 1 && $# == 2 && $1 == inspect && $2 =~ ^[0-9a-f]{64}$ ]]; then
+                printf '["inspect","%s"]\n' "$2" >> "$C1008_FIXTURE_ROOT/docker-trace.jsonl"
+                jq -cj --arg id "$2" '
+                    [first(.containers[] | select(.Id == $id or .Name == $id))]
+                    | if length == 1 then . else "Error: No such object: \($id)\n" | halt_error(1) end' "$C1008_FIXTURE_ROOT/docker.json"
             else
                 c1008_fixture_docker "$@"
             fi
         }
         """;
+    }
 
     internal async Task<(int Exit, string Output)> Run(string hostCase = "deploy-parent", string extra = "", bool dryRun = false,
         Func<string, string>? sourceTransform = null, Func<string, Task<string?>>? control = null)
@@ -213,9 +231,6 @@ internal sealed class C1008HostFixture : IDisposable
         var source = RemoteScript;
         // A caller-local defect witness may transform only this fixture's disposable copy.
         if (sourceTransform is not null) source = sourceTransform(source);
-        var reads = FastVolumeReads && Docker["fault"]!.GetValue<string>() is not
-            ("volume-ls-error" or "volume-inspect-error" or "generation-after-stop")
-            ? VolumeReads : """docker() { c1008_fixture_docker "$@"; }""";
         var injection = $$"""
             C1008_FIXTURE_ROOT='{{Root}}'; export C1008_FIXTURE_ROOT
             C1609_CONTENT_AUDIT_FILE='{{DockerStackDocuments.RepoRoot}}/scripts/c1008-content-audit.sh'; export C1609_CONTENT_AUDIT_FILE
@@ -232,7 +247,7 @@ internal sealed class C1008HostFixture : IDisposable
             C994_PROJECT_ID=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1; C994_RETIRED_AT=2026-10-03T09:30:00Z; C994_DRY_RUN={{(dryRun ? "1" : "0")}}
             C1008_DRY_RUN={{(dryRun && hostCase != "retire-temp-containers" ? "1" : "0")}}; C590_TEMP_RETIRED_AT=2026-10-03T09:30:00Z
             c1008_fixture_docker() { bash '{{DockerStackDocuments.RepoRoot}}/scripts/fixtures/c1008-fake-docker.sh' "$@"; }
-            {{reads}}
+            {{DockerReads()}}
             SERVER2_COMPOSE='{{Root}}/target-compose.yml'
             SERVER2_TEMP_COMPOSE='{{Root}}/target-compose.temp.yml'
             cp -f -- '{{runnerCompose}}' "$SERVER2_COMPOSE"
