@@ -1010,7 +1010,14 @@ public class LandingGit : ILandingGit
     public Task<LandSourceInspection> InspectAsync(LandSourceCoordinates coordinates, CancellationToken ct)
         => InspectAsync(coordinates, LandInspectionScope.Full, ct);
 
-    public async Task<LandSourceInspection> InspectAsync(LandSourceCoordinates coordinates, LandInspectionScope scope, CancellationToken ct)
+    public Task<LandSourceInspection> InspectAsync(LandSourceCoordinates coordinates, LandInspectionScope scope, CancellationToken ct)
+        => InspectAsync(coordinates, scope, null, ct);
+
+    public Task<LandSourceInspection> InspectReviewedSourceAsync(LandSourceCoordinates coordinates, string reviewedSha,
+        CancellationToken ct) => InspectAsync(coordinates, LandInspectionScope.IdentityAndStatus, reviewedSha, ct);
+
+    private async Task<LandSourceInspection> InspectAsync(LandSourceCoordinates coordinates, LandInspectionScope scope,
+        string? reviewedSha, CancellationToken ct)
     {
         Scope?.Profile.Inspection();
         try
@@ -1018,7 +1025,7 @@ public class LandingGit : ILandingGit
             await ValidateBranchAsync(coordinates.RepositoryPath, coordinates.SourceFullRef, ct);
             await ValidateBranchAsync(coordinates.RepositoryPath, coordinates.TargetFullRef, ct);
             if (coordinates.SourceFullRef == coordinates.TargetFullRef) return new(null, "source_equals_target");
-            var before = await IdentityAsync(coordinates, ct);
+            var before = await IdentityAsync(coordinates, reviewedSha, ct);
             if (before.Reason is not null) return before;
             var snapshot = before.Snapshot!;
             if (HasSequencerAt(snapshot.GitDirectory)) return new(null, "active_sequencer");
@@ -1040,7 +1047,7 @@ public class LandingGit : ILandingGit
                     return new(null, "ignored_status_error", LandCommandDiagnostic.FromCommand(ignoredArgs, ignored.ExitCode));
                 ignoredPaths = ignored.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToImmutableArray();
             }
-            var after = await IdentityAsync(coordinates, ct);
+            var after = await IdentityAsync(coordinates, reviewedSha, ct);
             if (after.Reason is not null || after.Snapshot != snapshot) return new(null, "source_changed");
             if (status.Output.Length != 0) return new(null, "source_dirty");
             if (status.WroteStandardError)
@@ -1441,7 +1448,7 @@ public class LandingGit : ILandingGit
         }
     }
 
-    private async Task<LandSourceInspection> IdentityAsync(LandSourceCoordinates coordinates, CancellationToken ct)
+    private async Task<LandSourceInspection> IdentityAsync(LandSourceCoordinates coordinates, string? reviewedSha, CancellationToken ct)
     {
         var common = await CommonDirectoryAsync(coordinates.RepositoryPath, ct);
         var path = await CanonicalDirectoryAsync(coordinates.WorktreePath, ct);
@@ -1461,10 +1468,23 @@ public class LandingGit : ILandingGit
         var registered = matching[0];
         if (registered.Locked || registered.Prunable) return new(null, "registration_unavailable");
         var symbolic = await RunAsync(path, ["symbolic-ref", "-q", "HEAD"], ct);
-        if (symbolic.ExitCode == 1) return new(null, "detached_head");
-        if (!symbolic.Succeeded) return new(null, "symbolic_head_error");
-        if (symbolic.Output.Trim() != coordinates.SourceFullRef || registered.Branch != coordinates.SourceFullRef)
-            return new(null, "source_branch_mismatch");
+        if (symbolic.ExitCode == 1)
+        {
+            // No checkout or ref write. Keep SymbolicHead empty and prove the registered tip against
+            // HEAD and the branch below. A symbolic branch could alias another checkout's ref.
+            if (reviewedSha is null || registered.Branch is not null || registered.Head != reviewedSha)
+                return new(null, "detached_head");
+            if (registrations.Any(r => r.Branch == coordinates.SourceFullRef)) return new(null, "source_checked_out");
+            var alias = await RunAsync(path, ["symbolic-ref", "-q", coordinates.SourceFullRef], ct);
+            if (alias.Succeeded) return new(null, "source_branch_mismatch");
+            if (alias.ExitCode != 1) return new(null, "source_ref_error");
+        }
+        else
+        {
+            if (!symbolic.Succeeded) return new(null, "symbolic_head_error");
+            if (symbolic.Output.Trim() != coordinates.SourceFullRef || registered.Branch != coordinates.SourceFullRef)
+                return new(null, "source_branch_mismatch");
+        }
         var exists = await RunAsync(path, ["show-ref", "--exists", coordinates.SourceFullRef], ct);
         if (!exists.Succeeded) return new(null, exists.ExitCode == 2 ? "source_ref_missing" : "source_ref_error");
         var branch = await RunAsync(path, ["show-ref", "--verify", "--hash", coordinates.SourceFullRef], ct);

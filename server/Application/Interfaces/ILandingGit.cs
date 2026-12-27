@@ -44,6 +44,10 @@ public interface ILandingGit : Antiphon.GitApi.IGitCommandRunner
     /// returns empty <see cref="LandSourceSnapshot.IgnoredPaths"/>; the dirty check is unchanged.</summary>
     Task<LandSourceInspection> InspectAsync(LandSourceCoordinates coordinates, LandInspectionScope scope, CancellationToken ct)
         => InspectAsync(coordinates, ct);
+    /// <summary>Initial reviewed recovery only. A clean detached checkout may match the reviewed tip
+    /// without granting authority to reset or remove it. Other implementations keep the stricter check.</summary>
+    Task<LandSourceInspection> InspectReviewedSourceAsync(LandSourceCoordinates coordinates, string reviewedSha,
+        CancellationToken ct) => InspectAsync(coordinates, LandInspectionScope.IdentityAndStatus, ct);
     /// <summary>Fail closed for doubles that do not implement recovery inspection.</summary>
     Task<LandRecoveryCheckoutInspection> InspectRecoveryCheckoutAsync(LandSourceCoordinates coordinates,
         string oldSha, string expectedSha, CancellationToken ct)

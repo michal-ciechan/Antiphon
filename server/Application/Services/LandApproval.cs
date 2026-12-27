@@ -17,9 +17,9 @@ internal static class LandApproval
     public const string ScopeIneligibleCode = "review_verification_scope_ineligible";
 
     public static string ReviewedOwnerRecoveryGuidance(Guid ownerId) =>
-        $"If the original owner is Failed or Blocked, commission a Clean Final/Full Review of its current pushed tip " +
-        $"with the owner {ownerId:D} as subjectTaskId (--worktree --start-ref <full-sha> --review-subject {ownerId:D}, " +
-        "or a same-card Review), then run " +
+        "A Failed or Blocked owner can use reviewed owner recovery. You can reuse an unsuperseded Clean Final/Full Review of the exact pushed tip " +
+        $"with the owner {ownerId:D} as subjectTaskId. If needed, commission one with " +
+        $"--worktree --start-ref <full-sha> --review-subject {ownerId:D} or a same-card Review. Then run " +
         $"scripts/antiphon delegate land {ownerId:D} " +
         "--expected-source-sha <full-sha> --review-evidence-id <review-evidence-id> --recover-reviewed-source.";
 
