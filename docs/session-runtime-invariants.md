@@ -108,8 +108,10 @@ repeats a busy compaction stop with the same attempt, for as long as the configu
 and then asks for a decision (CARD-2786). A custody read records its reservation and its seal
 under the mutation gate, or answers `Unknown` with `custody_session_busy` and records nothing.
 Then it waits for the session's host without the mutation gate, but with the session's gate and
-custody lease, for at most 40 seconds or until a stop of the session. No answer is no proof that the
-host is gone: a sealed Linux execution whose host still runs answers `custody_host_still_present`.
+custody lease, for at most 40 seconds or until a stop of the session. That limit does not cover the
+helper that ends what a dead host left, which has 45 seconds of its own. A receipt that the host has
+saved counts without its answer. No answer is no proof that the host is gone: a sealed Linux
+execution whose host still runs answers `custody_host_still_present`.
 A reservation gets its directory in the custody store in one rename, with its binding in it,
 because every launch reads all reservations and takes a directory without one for a corrupt
 store. It is prepared in `verification-custody.staging`, which nothing reads (CARD-2791).
