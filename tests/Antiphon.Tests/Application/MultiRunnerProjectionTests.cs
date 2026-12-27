@@ -63,6 +63,34 @@ public sealed class MultiRunnerProjectionTests
         policy.BoundRunnerId(pinned).ShouldBe("runner-a");
     }
 
+    /// <summary>
+    /// CARD-0744. A pinned agent's host root is the root of the runner it is pinned to; neither the
+    /// flat keys nor another runner's root stands in for it, and a stale runner id does not move it.
+    /// </summary>
+    [Test]
+    [Arguments(null)]
+    [Arguments("removed-runner")]
+    public void C0744_Pinned_agent_uses_the_host_root_and_projection_of_its_own_runner(string? recordedRunnerId)
+    {
+        var settings = Pair("a", "b");
+        settings.Runners["runner-a"].HostWorkspaceRoot = "/host/a";
+        settings.Runners["runner-b"].HostWorkspaceRoot = "/host/b";
+        var pinned = Agent("runner-b");
+        pinned.RunnerId = recordedRunnerId;
+        pinned.WorkingDirectory = "/host/b";
+        settings.Runners["runner-b"].StandingAgentId = pinned.Id;
+        var policy = new PhoneHomeLaunchPolicy(Options.Create(settings));
+
+        policy.RefuseUnsupportedStart(pinned, false, false, false, false, false, SessionBackend.PtyHost, AgentKind.Grok, null);
+        var projected = policy.Project(Spec(), pinned);
+        projected.Cwd.ShouldBe("/work/b");
+        projected.Env["GROK_HOME"].ShouldBe("/state/runner-b/grok");
+
+        pinned.WorkingDirectory = "/host/a";
+        Should.Throw<Antiphon.Server.Application.Exceptions.ConflictException>(() => policy.Project(Spec(), pinned))
+            .Code.ShouldBe("phone_home_cwd_refused");
+    }
+
     [Test]
     public async Task Verification_workspace_uses_its_entry()
     {

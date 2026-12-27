@@ -5357,7 +5357,7 @@ public sealed class AgentTaskService
             }
 
             if (answer?.LoggedIn == false)
-                throw new ProviderSignInRequiredException(_phoneHome?.ChildGrokHome ?? "/state/grok", runnerId);
+                throw new ProviderSignInRequiredException(_phoneHome?.ChildGrokHomeFor(runnerId) ?? "/state/grok", runnerId);
             return;
         }
 
@@ -5405,7 +5405,9 @@ public sealed class AgentTaskService
     /// whose runner reports no login. Only the selected runner is asked, only a definite
     /// provider-attributed "no" refuses, and a desktop task is never probed: no desktop store
     /// stands in for the runner's. Unknown, unavailable and timed-out answers admit (the
-    /// runner launch backstop remains); the caller's own cancellation propagates.
+    /// runner launch backstop remains); the caller's own cancellation propagates. Placement is
+    /// already decided when this runs, so <paramref name="runnerId"/> is the runner the task is
+    /// stored with, and that runner's own entry says whether to ask and which home to name (CARD-0744).
     /// </summary>
     private async Task RefuseUnauthenticatedRunnerSignInAsync(
         AgentKind agentKind,
@@ -5417,8 +5419,8 @@ public sealed class AgentTaskService
         if (allowUnauthenticated
             || integration.RunnerAuthProvider is not { } provider
             || string.IsNullOrWhiteSpace(runnerId)
-            || _phoneHome is null
-            || !integration.RunnerAuthProbeEnabled(_phoneHome.DefaultRunnerEntry))
+            || _phoneHome?.RunnerEntryFor(runnerId) is not { } entry
+            || !integration.RunnerAuthProbeEnabled(entry))
             return;
 
         if (_runners is null)
@@ -5446,7 +5448,7 @@ public sealed class AgentTaskService
 
         if (answer is { LoggedIn: false }
             && string.Equals(answer.Provider, provider, StringComparison.OrdinalIgnoreCase)
-            && integration.RunnerSignInRequired(_phoneHome.DefaultRunnerEntry, runnerId) is { } refusal)
+            && integration.RunnerSignInRequired(entry, runnerId) is { } refusal)
             throw refusal;
     }
 
