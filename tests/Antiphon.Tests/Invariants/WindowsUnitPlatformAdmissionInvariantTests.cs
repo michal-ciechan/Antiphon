@@ -223,4 +223,18 @@ public sealed class WindowsUnitPlatformAdmissionInvariantTests
             nameof(SessionRunnerRuntimeTests.StartAsync_that_fails_after_the_host_exists_leaves_no_pty_host),
         });
     }
+
+    // C1210 reads NativeLinuxGate and C1008HostFixture under tests/Antiphon.Tests only.
+    // ExpectedPlatformSkipClosure reads skips that fire on Windows and drops a condition it cannot decide.
+    // Neither sees NativeWindowsGate, a property that hides IsOSPlatform, an argument-dependent skip, or another project.
+    [Test]
+    public void C2766_Os_conditioned_tests_are_rostered()
+    {
+        var root = DelegateScriptRunner.RepoRoot;
+        var found = OsConditionedSkipCensus.Read(root);
+        var problems = OsConditionedSkipCensus.Compare(root, found);
+        var text = string.Join('\n', problems);
+        File.WriteAllText("/tmp/card-2766-census.txt", text);
+        text.ShouldBe("");
+    }
 }
