@@ -137,10 +137,11 @@ public sealed partial class AttentionStore(AppDbContext db) : IAttentionStore
         db.TaskSupervisionNotices.AsNoTracking().Where(n => ownerIds.Contains(n.TaskId)
             && n.Purpose == TaskSupervisionNoticePurpose.FailureDelegate).ToListAsync(ct);
 
-    public Task<List<AgentIncident>> ListPooledWorkingPastTtlIncidentsAsync(CancellationToken ct) =>
+    public Task<List<AgentIncident>> ListPoolHoldIncidentsAsync(CancellationToken ct) =>
         db.AgentIncidents.AsNoTracking()
-            .Where(incident => incident.Kind == AgentIncidentKind.PooledSessionWorkingPastTtl
-                && incident.SessionId != null)
+            .Where(i => i.SessionId != null && (i.Kind == AgentIncidentKind.PooledSessionWorkingPastTtl
+                || i.Kind == AgentIncidentKind.DelegateReleaseUnresolved
+                    && i.FailureReason == IAgentTaskDispatcherStore.UnpublishedSeat))
             .ToListAsync(ct);
 
     public Task<List<Guid>> ListSessionsWithOpenTasksAsync(List<Guid> sessionIds, CancellationToken ct) =>

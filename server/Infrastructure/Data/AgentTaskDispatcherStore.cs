@@ -296,6 +296,20 @@ public sealed partial class AgentTaskDispatcherStore(
                 || t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
                 || t.Status == AgentTaskStatus.Blocked), ct);
 
+    public Task<bool> HasOtherSeatOwnerAsync(Guid agentId, Guid sessionId, Guid taskId, CancellationToken ct) =>
+        db.AgentSessions.AnyAsync(s => s.Id == sessionId && (
+            db.Agents.Any(a => a.Id != agentId && a.PersistentSessionId == sessionId.ToString())
+            || db.AgentTasks.Any(t => t.Id != taskId && (t.AgentSessionId == s.Id || t.AgentId == agentId))
+            || db.Cards.Any(c => c.OwnerSessionId == s.Id)
+            || db.SessionQueuedMessages.Any(m => m.AgentSessionId == s.Id && m.Status != QueuedMessageStatus.Canceled
+                && (m.Origin == QueuedMessageOrigin.Ui || m.Origin == QueuedMessageOrigin.Channel
+                    || m.Status == QueuedMessageStatus.Pending && m.ExecutionTaskId != taskId))), ct);
+
+    public Task<bool> HasUnpublishedSeatIncidentAsync(Guid sessionId, DateTime startedAt, CancellationToken ct) =>
+        db.AgentIncidents.AnyAsync(i => i.SessionId == sessionId && i.CreatedAt >= startedAt
+            && i.Kind == AgentIncidentKind.DelegateReleaseUnresolved
+            && i.FailureReason == IAgentTaskDispatcherStore.UnpublishedSeat, ct);
+
     public Task<GhostSeatActivity?> ReadGhostSeatActivityAsync(
         Guid sessionId, DateTime startedAt, string? runnerId, Guid? runnerStoreId, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking()
