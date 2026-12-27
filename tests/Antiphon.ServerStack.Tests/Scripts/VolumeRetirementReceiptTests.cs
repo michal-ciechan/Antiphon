@@ -1620,4 +1620,50 @@ public sealed class VolumeRetirementReceiptTests
             c1609_phase_begin
             """);
     }
+
+    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Arguments(0)]
+    [Arguments(11500)]
+    public async Task C2783_Ready_reports_binding_exchange_and_publication_time(int extraHeads)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var f = await VolumeRetirementPublicationFixture.Create(preview: true);
+        var proof = await f.WriteProof();
+        proof.Exit.ShouldBe(0, proof.Output);
+        var packed = Path.Combine(f.Root, "fleet");
+        await File.WriteAllLinesAsync(packed, Enumerable.Range(0, extraHeads).Select(i => $"{f.A} refs/heads/task-{i:D5}"));
+        // Red measurement only. Observe the actual host window before the host itself reports it.
+        var module = await WriteFenceModule(f, """
+            eval "$(declare -f c1609_recheck_origin_bindings | sed '1s/c1609_recheck_origin_bindings/baseline_bind/')"
+            c1609_recheck_origin_bindings() {
+                baseline_bind "$@" || return 1
+                [ "${1:-}" != effect ] || printf 'C2783 start=%s bound=%s\n' "$C1609_CONTROL_STARTED" "$(c1609_monotonic_ms)" >&2
+            }
+            eval "$(declare -f c1609_persist | sed '1s/c1609_persist/baseline_persist/')"
+            c1609_persist() {
+                if [[ "$1" == */control-*.json ]]; then printf 'C2783 replied=%s\n' "$(c1609_monotonic_ms)" >&2; fi
+                baseline_persist "$@"
+            }
+            eval "$(declare -f c1609_effect_publication_fresh | sed '1s/c1609_effect_publication_fresh/baseline_fresh/')"
+            c1609_effect_publication_fresh() {
+                printf 'C2783 %s=%s\n' "$1" "$(c1609_monotonic_ms)" >&2
+                baseline_fresh "$@"
+            }
+            """);
+        var run = await f.Preview(proof, extra: "export C1609_RETIREMENT_FILE=" + VolumeRetirementFixture.Q(module), beforeControl: () =>
+        {
+            if (extraHeads > 0) File.Move(packed, Path.Combine(f.Bare, "packed-refs"));
+            return Task.CompletedTask;
+        });
+        run.Exit.ShouldBe(0, VolumeRetirementFixture.Truncate(run.Output));
+        Console.WriteLine($"C2783 extraHeads={extraHeads} load={File.ReadAllText("/proc/loadavg").Split(' ')[0]} live=" +
+            File.ReadAllText(Path.Combine(f.Root, "live-controls.jsonl")));
+        foreach (var line in run.Output.Split('\n').Where(l => l.StartsWith("C2783 "))) Console.WriteLine(line);
+        var log = Path.Combine(f.Root, "evidence/retire-temp-runner/c1609-window.log");
+        File.Exists(log).ShouldBeTrue("the host must report successful window steps too");
+        var times = await File.ReadAllLinesAsync(log);
+        foreach (var line in times) Console.WriteLine(line);
+        times.Select(l => l.Split(' ')[2]).ShouldBe(["step=bindings", "step=exchange", "step=control", "step=ready-published"]);
+        foreach (var line in times) line.ShouldMatch(@"^C1609_WINDOW nonce=[0-9a-f]{32} step=[a-z-]+ ms=[0-9]+ elapsed=[0-9]+ load=[0-9.]+$");
+    }
 }
