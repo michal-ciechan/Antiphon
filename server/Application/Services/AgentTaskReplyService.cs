@@ -3241,8 +3241,9 @@ public sealed partial class AgentTaskReplyService
         IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, BoundaryFacts? boundary,
         DateTime now, CancellationToken ct)
     {
-        if (task.AgentSessionId is not Guid session) return null;
-        var gate = services.GetRequiredService<SessionMessageQueueService>().GetLock(session);
+        if (task.AgentSessionId is not Guid session
+            || services.GetService<SessionMessageQueueService>() is not { } queue) return null;
+        var gate = queue.GetLock(session);
         await gate.WaitAsync(ct);
         var keep = false;
         try
