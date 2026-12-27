@@ -104,6 +104,7 @@ public class HerdrSupervisionBackoffTests
         await using var f = await Fixture.CreateAsync([adapter]);
         await NameTabAsync(f);
         OccupyTab(f, checks: 12);
+        ToNextUtcMorning(f);
         await f.TickAsync();
 
         for (var attempt = 1; attempt <= 12; attempt++)
@@ -123,6 +124,32 @@ public class HerdrSupervisionBackoffTests
 
         await NextAttemptAsync(f);
         adapter.Started.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task A_tab_that_stays_occupied_makes_one_incident_a_day()
+    {
+        await using var f = await Fixture.CreateAsync([]);
+        await NameTabAsync(f);
+        OccupyTab(f, checks: int.MaxValue);
+        ToNextUtcMorning(f);
+        await f.TickAsync();
+
+        for (var day = 1; day <= 3; day++)
+        {
+            await NextAttemptAsync(f);
+            await NextAttemptAsync(f);
+            await using var db = f.Db();
+            (await db.AgentIncidents.CountAsync(i => i.AgentId == f.AgentId && i.Kind == AgentIncidentKind.StartFailure)).ShouldBe(day);
+            ToNextUtcMorning(f);
+        }
+    }
+
+    /// <summary>One o'clock, so that the tries of a test do not cross midnight by chance.</summary>
+    private static void ToNextUtcMorning(Fixture f)
+    {
+        var now = f.Harness.Clock.GetUtcNow().UtcDateTime;
+        f.Harness.Clock.Advance(now.Date.AddDays(1).AddHours(1) - now);
     }
 
     [Test]
@@ -150,7 +177,8 @@ public class HerdrSupervisionBackoffTests
     private static async Task NextAttemptAsync(Fixture f)
     {
         var due = (await f.StateAsync()).NextRestartAt!.Value;
-        f.Harness.Clock.Advance(due - f.Harness.Clock.GetUtcNow().UtcDateTime + TimeSpan.FromSeconds(1));
+        var wait = due - f.Harness.Clock.GetUtcNow().UtcDateTime;
+        f.Harness.Clock.Advance((wait > TimeSpan.Zero ? wait : TimeSpan.Zero) + TimeSpan.FromSeconds(1));
         await f.TickAsync();
         await f.IdleAsync();
     }

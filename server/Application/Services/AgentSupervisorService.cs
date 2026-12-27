@@ -638,13 +638,13 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             refreshed.NextRestartAt = UtcNow() + delay;
             refreshed.LastAttemptAt = now;
             refreshed.UpdatedAt = UtcNow();
-            // The quick tries at an occupied tab make one incident together, until another session has started.
-            var episode = occupied ? $"pane occupied after {beforeId:D} {beforeStartedAt:O}" : null;
+            // The quick tries at an occupied tab make one incident a day, or a new one when another session has started.
+            var episode = occupied ? $"pane occupied on {UtcNow():yyyy-MM-dd} after {beforeId:D} {beforeStartedAt:O}" : null;
             if (episode is null || !await _store.HasStartFailureAsync(agent.Id, episode, ct))
                 await RecordIncidentAsync(
                     agent.Id, null, AgentIncidentKind.StartFailure, AlertSeverity.Error,
                     $"Start attempt {attemptNumber} failed: {ex.Message} — next retry {refreshed.NextRestartAt:u} (backing off {Describe(delay)})."
-                        + (occupied ? $" It is tried again at least every {Describe(Backoff(OccupiedTabBackoffFailures))} without another incident." : ""),
+                        + (occupied ? $" It is tried again at least every {Describe(Backoff(OccupiedTabBackoffFailures))} without another incident today (UTC)." : ""),
                     failureReason: episode, ct: ct);
             if (!await TryHoldRepeatedResumeFailureAsync(
                     agent, refreshed, incarnation?.Id ?? beforeId, incarnation?.Status, incarnation?.RestartFailureKind ?? kind, ct))
