@@ -23,7 +23,8 @@ public sealed class RepositoryChildAdmissionTests
         var git = new LandingGit();
         var common = await git.CommonDirectoryAsync(repo.Path, ct);
         var clock = new FakeTimeProvider();
-        var leases = new RepositoryMutationLease(git, clock: clock);
+        var log = new ListLogger<RepositoryMutationLease>();
+        var leases = new RepositoryMutationLease(git, clock: clock, logger: log);
         var children = Path.Combine(common, "antiphon", "children");
         var indexLock = Path.Combine(common, "index.lock");
         await File.WriteAllTextAsync(indexLock, "unrelated", ct);
@@ -40,6 +41,17 @@ public sealed class RepositoryChildAdmissionTests
         var files = Directory.GetFiles(children);
         var original = files.Select(File.ReadAllText).ToArray();
         original.Count(json => JsonNode.Parse(json)!["ProcessId"] is null).ShouldBe(1);
+        if (OperatingSystem.IsWindows())
+        {
+            (await leases.TryAcquireAsync(repo.Path, ct)).ShouldBeNull();
+            var reports = log.Entries.Where(e => e.Message.Contains("would release")).ToArray();
+            clock.Advance(TimeSpan.FromSeconds(30));
+            await leases.RecoverAtStartupAsync([repo.Path], ct);
+            files.Select(File.ReadAllText).ShouldBe(original);
+            log.Entries.Count(e => e.Message.Contains("would release")).ShouldBe(reports.Length);
+            reports.Select(e => e.Message).Distinct().Count().ShouldBe(reports.Length);
+            return;
+        }
         await using (var acquired = await leases.TryAcquireAsync(repo.Path, ct))
             acquired.ShouldNotBeNull("the worker and its whole process group exited");
         Directory.GetFiles(children).ShouldBeEmpty();
@@ -139,24 +151,24 @@ public sealed class RepositoryChildAdmissionTests
     }
 
     [Test]
-    public void C648_Denied_environment_requires_exit_or_an_intact_older_tree()
+    public async Task C648_Only_a_changed_init_in_the_same_namespace_supersedes_an_occupied_group()
     {
-        var custody = new RepositoryChildCustody("local", 12, 30, 12, "unit");
-        var candidate = new LinuxProcIdentity(21, 20, 42, 'R');
-        var table = new Dictionary<int, LinuxProcIdentity> { [21] = candidate };
-        bool Outside() => custody.OutsideTree(candidate, pid => table.GetValueOrDefault(pid));
-        Outside().ShouldBeFalse("missing parent");
-        table[20] = new(20, 1, 41, 'R');
-        Outside().ShouldBeFalse("adopted by init");
-        table[20] = new(20, 0, 41, 'R');
-        Outside().ShouldBeTrue("container exec with a parent outside the PID namespace");
-        table[20] = new(20, 18, 41, 'R');
-        table[18] = new(18, 1, 19, 'S');
-        Outside().ShouldBeTrue("unrelated older tree");
-        table[20] = new(20, 18, 43, 'R');
-        Outside().ShouldBeFalse("reused parent PID");
-        table.Remove(21);
-        Outside().ShouldBeTrue("candidate exited");
+        if (!OperatingSystem.IsLinux()) return;
+        var custody = RepositoryChildCustody.Capture(Guid.NewGuid().ToString("N")).ShouldNotBeNull();
+        var init = LinuxProcOperations.ReadIdentityFile(1).ShouldNotBeNull();
+        var json = JsonSerializer.SerializeToNode(custody)!.AsObject();
+        var prior = init.StartTicks - 1;
+        prior.ShouldBeGreaterThan(0);
+        json["InitStartTicks"] = prior;
+        var restarted = json.Deserialize<RepositoryChildCustody>()!;
+        var completed = new RepositoryChildJournal.ChildRecord(1, "/repo", Environment.ProcessId, null, Completed: true);
+        (await restarted.GoneAsync(completed, null, default)).ShouldBeTrue("PID and group numbers can repeat on restart");
+        (await custody.GoneAsync(completed, null, default)).ShouldBeFalse();
+        JsonSerializer.SerializeToNode(custody)!["InitStartTicks"]!.GetValue<long>().ShouldBe(init.StartTicks);
+        var foreign = restarted with { Scope = restarted.Scope.Replace("/pid:[", "/pid:[9", StringComparison.Ordinal) };
+        (await foreign.GoneAsync(completed, null, default)).ShouldBeFalse();
+        json.Remove("InitStartTicks");
+        (await json.Deserialize<RepositoryChildCustody>()!.GoneAsync(completed, null, default)).ShouldBeFalse();
     }
 
     [Test]

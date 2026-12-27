@@ -484,11 +484,116 @@ public sealed class LinuxOwnedGitProcessTests
             EnvironmentRead = _ => throw new UnauthorizedAccessException(),
             DisjointUserIds = _ => disjoint
         };
-        var custody = new RepositoryChildCustody("local", 40, 40, 40, "mine");
+        (await RecoveryEmptyAsync(io)).ShouldBe(expected == nameof(OwnedGitMembershipState.Empty));
+    }
+
+    private static async Task<bool> RecoveryEmptyAsync(FakeProc io, int owner = 40, long generation = 40)
+    {
+        var custody = new RepositoryChildCustody("local", owner, generation, owner, "mine");
         using var members = new LinuxOwnedGitMembers(io, candidate => custody.OutsideTree(candidate, io.ReadIdentity));
         members.SetMarker(custody.Marker);
-        var result = await members.ProbeAsync(new OwnedGitRoot(40, null, 40), Deadline(), default);
-        result.State.ToString().ShouldBe(expected);
+        var result = await members.ProbeAsync(new OwnedGitRoot(owner, null, generation), Deadline(), default);
+        return result.State == OwnedGitMembershipState.Empty;
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C648_Recovery_rescans_an_empty_or_denied_environment(bool denied)
+    {
+        var io = new FakeProc { EnvironmentRead = _ => denied ? throw new UnauthorizedAccessException() : [] };
+        (await RecoveryEmptyAsync(io)).ShouldBeFalse();
+        io.EnvironmentReads.ShouldBeGreaterThan(1);
+        io.EnvironmentRead = _ => Encoding.UTF8.GetBytes("OTHER=1\0");
+        (await RecoveryEmptyAsync(io)).ShouldBeTrue();
+    }
+
+    [Test]
+    [Arguments("subreaper")]
+    [Arguments("handover")]
+    [Timeout(15_000)]
+    public async Task C648_Recovery_retains_a_detached_live_helper(string scenario, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        // The older subreaper joins every orphan, including the last helper on stdin EOF.
+        // Pause at the listing/stat boundary to make three stale listings deterministic.
+        var start = new ProcessStartInfo("perl")
+        {
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true
+        };
+        start.ArgumentList.Add("-e");
+        start.ArgumentList.Add("""
+            use POSIX qw(setsid);
+            $| = 1;
+            my ($prctl, $mode) = @ARGV;
+            my $reaper = $$;
+            syscall($prctl, 36, 1, 0, 0, 0) == 0 or die "PR_SET_CHILD_SUBREAPER: $!";
+            select undef, undef, undef, 0.05;
+            if (fork) { 1 while wait() > 0; exit }
+            setsid() > 0 or die $!;
+            print "$$\n";
+            exit unless <STDIN>;
+            exit if fork;
+            setsid() > 0 or die $!;
+            if ($mode eq "subreaper") {
+                syscall($prctl, 4, 0, 0, 0, 0) == 0 or die "PR_SET_DUMPABLE: $!";
+            }
+            while (1) {
+                select undef, undef, undef, 0.001 until getppid() == $reaper;
+                print "$$\n";
+                exit unless <STDIN>;
+                select undef, undef, undef, 0.020;
+                exit if fork;
+            }
+            """);
+        start.ArgumentList.Add(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
+        {
+            System.Runtime.InteropServices.Architecture.X64 => "157",
+            System.Runtime.InteropServices.Architecture.Arm64 => "167",
+            _ => throw new PlatformNotSupportedException("prctl syscall number")
+        });
+        start.ArgumentList.Add(scenario);
+        start.Environment[OwnedChildMarker.Variable] = "mine";
+        using var reaper = Process.Start(start)!;
+        try
+        {
+            int ReadPid() => int.Parse(reaper.StandardOutput.ReadLineAsync(ct).AsTask().GetAwaiter().GetResult()!,
+                CultureInfo.InvariantCulture);
+            var writer = LinuxProcOperations.ReadIdentityFile(ReadPid()).ShouldNotBeNull();
+            LinuxProcOperations.ReadIdentityFile(reaper.Id).ShouldNotBeNull().StartTicks.ShouldBeLessThan(writer.StartTicks);
+            reaper.StandardInput.WriteLine();
+            var pid = ReadPid();
+            LinuxProcOperations.ReadIdentityFile(pid).ShouldNotBeNull().ParentPid.ShouldBe(reaper.Id);
+            byte[] ReadEnvironment() => File.ReadAllBytes($"/proc/{pid}/environ");
+            if (scenario == "subreaper") Should.Throw<UnauthorizedAccessException>(() => ReadEnvironment());
+            var passes = 0;
+            IEnumerable<string> Listing()
+            {
+                var listed = pid;
+                if (++passes <= 3 && scenario == "handover")
+                {
+                    reaper.StandardInput.WriteLine();
+                    pid = ReadPid();
+                    pid.ShouldNotBe(listed);
+                }
+                yield return listed.ToString(CultureInfo.InvariantCulture);
+            }
+            var io = new FakeProc
+            {
+                Entries = Listing(), Stat = LinuxProcOperations.ReadIdentityFile, EnvironmentRead = _ => ReadEnvironment()
+            };
+            var empty = await RecoveryEmptyAsync(io, writer.Pid, writer.StartTicks);
+            LinuxProcOperations.ReadIdentityFile(pid).ShouldNotBeNull().Alive.ShouldBeTrue();
+            if (scenario == "handover")
+                Encoding.UTF8.GetString(ReadEnvironment()).ShouldContain(OwnedChildMarker.Variable + "=mine\0");
+            empty.ShouldBeFalse("the helper is still running under an older subreaper");
+            passes.ShouldBeGreaterThan(1);
+        }
+        finally
+        {
+            reaper.StandardInput.Close();
+            await reaper.WaitForExitAsync(ct);
+        }
     }
 
     [Test]
