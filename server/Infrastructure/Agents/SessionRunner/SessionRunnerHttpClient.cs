@@ -1606,37 +1606,36 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     {
         if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
         {
-            var type = await TryReadProblemTypeAsync(response, ct);
+            var (type, detail) = await TryReadProblemAsync(response, ct);
             if (type is null
                 || string.Equals(type, HerdrProblemTypes.Unreachable, StringComparison.OrdinalIgnoreCase))
             {
                 throw new ServiceUnavailableException(
-                    "Herdr is unreachable.", HerdrProblemTypes.Unreachable);
+                    detail ?? "Herdr is unreachable.", HerdrProblemTypes.Unreachable);
             }
         }
 
         response.EnsureSuccessStatusCode();
     }
 
-    private static async Task<string?> TryReadProblemTypeAsync(
+    private static async Task<(string? Type, string? Detail)> TryReadProblemAsync(
         HttpResponseMessage response, CancellationToken ct)
     {
         try
         {
             var json = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions, ct);
-            if (json.ValueKind == JsonValueKind.Object
-                && json.TryGetProperty("type", out var type)
-                && type.ValueKind == JsonValueKind.String)
-            {
-                return type.GetString();
-            }
+            if (json.ValueKind == JsonValueKind.Object)
+                return (Text("type"), Text("detail"));
+
+            string? Text(string name) =>
+                json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
             // Body is not problem+json; treat as a bare 503.
         }
 
-        return null;
+        return (null, null);
     }
 
     private static SessionRunnerSessionDto Map(RunnerSessionDto dto) =>
