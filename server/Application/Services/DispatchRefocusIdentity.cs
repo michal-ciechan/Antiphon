@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 
@@ -10,6 +11,22 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 internal static class DispatchRefocusIdentity
 {
+    // CARD-0041: echo, manual boundary, continuation, command wrapper and output.
+    // Arrival order can vary. One more entry rules out this exception to the prompt gate.
+    public const int CompletedRowCount = 5;
+
+    public static bool IsCompletedRefocusOnly(
+        IReadOnlyList<RefocusTranscriptRow> rows, string body, AgentKind kind) =>
+        rows.Count == CompletedRowCount
+        && ProviderContractCatalog.For(kind).RefocusCompact.Command is { } command
+        && rows.All(r => r.Timestamp is not null)
+        && rows.Any(r => r.Kind == TranscriptKinds.UserPrompt && r.Text == body)
+        && rows.Any(r => TranscriptKinds.IsManualCompactBoundary(r.Kind, r.Text))
+        && rows.Any(r => TranscriptKinds.IsCompactionContinuationPrompt(r.Kind, r.Text))
+        && rows.Any(r => TranscriptKinds.TryReadLocalCommandName(r.Kind, r.Text) == command)
+        && rows.Any(r => r.Kind == TranscriptKinds.UserPrompt
+            && r.Text?.TrimStart().StartsWith(TranscriptKinds.LocalCommandStdoutPrefix, StringComparison.Ordinal) == true);
+
     public static string Key(DispatchBriefEnsureRequest request, AgentKind kind) =>
         FormattableString.Invariant($"refocus-compact:v1:{request.TaskId:D}:{request.Attempt}:{request.SessionId:D}:{SessionGeneration.Normalize(request.DispatchedAt).Ticks}:{SessionGeneration.Normalize(request.SessionStartedAt).Ticks}:{kind}");
 

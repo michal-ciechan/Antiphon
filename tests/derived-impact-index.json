@@ -3046,9 +3046,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 154,
+      "classes": 155,
       "reason": "cap",
-      "owed": 129,
+      "owed": 130,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -3135,6 +3135,7 @@
         "PostLandMutationDeliveryTests",
         "PtyDeliveryCeilingsTests",
         "ReadyGateFailureNoticeDeliveryTests",
+        "RefocusBriefIdentityTests",
         "RemoteControlMaintenanceQueueTests",
         "RemoteControlModalWatchServiceUnitTests",
         "RemoteControlModalWatchTests",

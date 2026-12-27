@@ -97,6 +97,8 @@ public sealed class RefocusBriefIdentityTests
     [Arguments("other-prompt")]
     [Arguments("queued")]
     [Arguments("no-wrapper")]
+    [Arguments("other-echo")]
+    [Arguments("wrong-key")]
     [Arguments("missing-generation")]
     [Arguments("wrong-generation")]
     public async Task C1529_Running_recovery_after_manual_compaction(string shape)
@@ -107,6 +109,7 @@ public sealed class RefocusBriefIdentityTests
         compact.Status = QueuedMessageStatus.Sent;
         compact.SentAt = f.Task.DispatchedAt;
         compact.DeliveryAttempts = 1;
+        if (shape == "wrong-key") compact.ConversationKey += ":stale";
         db.SessionQueuedMessages.Add(compact);
         await db.SaveChangesAsync();
 
@@ -115,7 +118,7 @@ public sealed class RefocusBriefIdentityTests
         void Add(string kind, string text) => entries.Add(new(f.Harness.SessionId, entries.Count + 1,
             kind, Guid.NewGuid().ToString(), null, f.Task.DispatchedAt!.Value.AddMilliseconds(entries.Count + 1),
             null, text, null, null, null, null, null));
-        Add(TranscriptKinds.UserPrompt, compact.Body);
+        Add(TranscriptKinds.UserPrompt, shape == "other-echo" ? "/compact a different task" : compact.Body);
         Add(TranscriptKinds.CompactBoundary, "Context compacted (manual)");
         Add(TranscriptKinds.UserPrompt, TranscriptKinds.CompactionContinuationPromptPrefix + " Summary.");
         if (shape != "no-wrapper")

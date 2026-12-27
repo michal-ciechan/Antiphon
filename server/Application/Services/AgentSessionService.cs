@@ -1536,13 +1536,25 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             DateTime? since = SessionGeneration.Equal(session.StartedAt, dispatchedAt) ? null : dispatchedAt;
-            if (await _store.HasDispatchPromptAsync(session.Id, since, ct))
+            var hasPrompt = await _store.HasDispatchPromptAsync(session.Id, since, ct);
+            if (hasPrompt && since is null)
                 return RunningBriefObligation.NotThis;
 
             var rows = await _store.DelegationRowsSinceAsync(session.Id, task.Id, dispatchedAt, ct);
             var request = new DispatchBriefEnsureRequest(task.Id, task.Attempt, session.Id, dispatchedAt, session.StartedAt);
-            rows.RemoveAll(m => DispatchRefocusIdentity.Matches(
-                SessionMessageQueueService.ToBriefEvidence(m), request, session.AgentKind, task.Goal));
+            bool IsRefocus(SessionQueuedMessage m) => DispatchRefocusIdentity.Matches(
+                SessionMessageQueueService.ToBriefEvidence(m), request, session.AgentKind, task.Goal);
+            if (hasPrompt)
+            {
+                // A completed manual /compact writes its own UserPrompts before the brief exists.
+                if (rows is not [{ Status: QueuedMessageStatus.Sent } compact] || !IsRefocus(compact))
+                    return RunningBriefObligation.NotThis;
+                var transcript = await _store.ReadRefocusTranscriptAsync(session.Id, dispatchedAt,
+                    DispatchRefocusIdentity.CompletedRowCount + 1, ct);
+                return DispatchRefocusIdentity.IsCompletedRefocusOnly(transcript, compact.Body, session.AgentKind)
+                    ? RunningBriefObligation.Absent : RunningBriefObligation.NotThis;
+            }
+            rows.RemoveAll(IsRefocus);
             if (rows.Count == 0)
                 return RunningBriefObligation.Absent;
             if (rows.Count == 1
