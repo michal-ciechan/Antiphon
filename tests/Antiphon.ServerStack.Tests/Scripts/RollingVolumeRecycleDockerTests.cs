@@ -13,7 +13,8 @@ namespace Antiphon.Tests.Scripts;
 public sealed class RollingVolumeRecycleDockerTests(RecycleDockerEnvironment environment)
 {
     [Test, ParallelLimiter<ProcessSpawnLimit>]
-    public Task C1008_Real_docker_comparison(CancellationToken token) => RunShard(1, token);
+    public Task C1008_Real_docker_comparison() =>
+        RunShard(1, TestContext.Current!.Execution.CancellationToken);
 
     [Test, ParallelLimiter<ProcessSpawnLimit>]
     public Task C1008_Real_docker_comparison_part_2(CancellationToken token) => RunShard(2, token);
