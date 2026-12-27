@@ -16,6 +16,34 @@ namespace Antiphon.SessionRunner.Tests;
 [Category("Unit")]
 public sealed class RunnerCustodyReleaseTests
 {
+    /// <summary>CARD-2786. The read holds the session's gate, which a kill needs while it holds the runner's lock.</summary>
+    [Test]
+    [Arguments("stop")]
+    [Arguments("limit")]
+    public async Task C2786_A_read_that_waits_for_its_host_gives_the_session_back(string end)
+    {
+        await using var world = await ReleaseWorld.Open();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.Session!.CustodyObserveOverride = async (_, wait) =>
+        {
+            asked.TrySetResult();
+            await Task.Delay(Timeout.Infinite, wait);
+            return world.Draining();
+        };
+        if (end == "limit")
+            world.Runtime.CustodyReadLimit = TimeSpan.FromMilliseconds(200);
+        var id = world.Binding.Generation.SessionId;
+
+        var read = world.Runtime.ReadCustodyAsync(world.Binding, seal: false, CancellationToken.None);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var stop = end == "stop" ? world.Runtime.BeginStop(id) : null;
+
+        var status = await read.WaitAsync(TimeSpan.FromSeconds(5));
+        status.State.ShouldBe(VerificationCustodyState.Unknown);
+        status.Receipt.ShouldBeNull();
+        world.Runtime.LaunchGateForTest(id).CurrentCount.ShouldBe(1);
+    }
+
     [Test]
     public async Task C1614_Draining_age_reports_without_releasing()
     {

@@ -399,7 +399,7 @@
     },
     {
       "platform": "windows",
-      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_A_stop_gets_past_an_operation_that_waits_for_the_stuck_session",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_A_stop_ends_what_waits_for_the_stuck_host_before_it_has_the_runners_lock",
       "reasonPrefix": "The paused agent is a Unix shell script."
     },
     {
@@ -410,6 +410,21 @@
     {
       "platform": "windows",
       "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_An_input_refused_by_a_stop_leaves_the_input_history_known",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2786_A_stop_is_never_refused_for_the_number_of_requests",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2786_An_operation_on_a_stuck_session_holds_up_no_other_session",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2786_Resizes_of_a_stuck_session_do_not_use_up_the_runners_requests",
       "reasonPrefix": "The paused agent is a Unix shell script."
     },
     {

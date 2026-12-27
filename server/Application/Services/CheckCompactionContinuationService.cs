@@ -371,6 +371,13 @@ public sealed class CheckCompactionContinuationService
             return;
         }
 
+        // CARD-2786: the runner did not look at the session, because another command of it was under way. That
+        // is no failed stop: the next pass asks again with this attempt, until the wait is as long as the
+        // silence that led here.
+        if (result.Outcome == CompactionStopOutcomes.Busy && !result.ConfirmsExit
+            && UtcNow() - episode.StopRequestedAt < TimeSpan.FromMinutes(episode.ConfiguredThresholdMinutes))
+            return;
+
         if (!result.ConfirmsExit
             || !SessionGeneration.Equal(result.AcceptedStartedAt, episode.AcceptedStartedAt))
         {

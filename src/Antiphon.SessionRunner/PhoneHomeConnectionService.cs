@@ -439,10 +439,11 @@ public sealed class PhoneHomeConnectionService : BackgroundService
             if (frame.Kind != PhoneHomeFrameKind.Request)
                 continue;
 
+            // CARD-2786: never a stop. It frees the requests that wait for a stuck session.
             if (Volatile.Read(ref _inFlight) >= _settings.Limits.MaxInFlightRequests
                 && frame.Operation is PhoneHomeOperation.Launch or PhoneHomeOperation.LaunchPlatformConstrained or PhoneHomeOperation.Input
                     or PhoneHomeOperation.ConditionalInput or PhoneHomeOperation.ClearBuffer
-                    or PhoneHomeOperation.Resize or PhoneHomeOperation.KillGeneration)
+                    or PhoneHomeOperation.Resize)
             {
                 await SendRequestLimitAsync(writer, epoch, frame, ct);
                 continue;

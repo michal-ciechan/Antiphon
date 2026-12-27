@@ -146,9 +146,9 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         CompletedCardWorkspaceCommand command, CancellationToken ct) =>
         _runtime.RemoveCompletedCardWorkspaceAsync(command, ct);
     public Task<RunnerAbsenceOutcome<RunnerAbsencePrepared>> PrepareAbsenceEvidenceAsync(RunnerAbsenceRequest request, CancellationToken ct) =>
-        _runtime.PrepareAbsenceEvidenceAsync(request, ct);
+        _runtime.PrepareAbsenceEvidenceAsync(request, ct, refuseWhenBusy: true);
     public Task<RunnerAbsenceOutcome<RunnerAbsenceCertificate>> CertifyAbsenceAsync(RunnerAbsenceRequest request, CancellationToken ct) =>
-        _runtime.CertifyAbsenceAsync(request, ct);
+        _runtime.CertifyAbsenceAsync(request, ct, refuseWhenBusy: true);
 
     public Task<VerificationCustodyStatus> ReadCustodyAsync(
         VerificationExecutionBinding binding, bool seal, CancellationToken ct) =>
@@ -190,14 +190,14 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
     public IDisposable? BeginStop(Guid sessionId, DateTime? generation = null) => _runtime.BeginStop(sessionId, generation);
     public Task<RunnerKillGenerationResult> KillGenerationAsync(
         Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
-        _runtime.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, TimeSpan.FromSeconds(15), ct);
+        _runtime.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, TimeSpan.FromSeconds(15), ct, refuseWhenBusy: true);
 
     public Task<RunnerSessionDto> ReleaseSlotAsync(Guid sessionId, string reason, CancellationToken ct) =>
         _runtime.ReleaseSlotAsync(sessionId, reason, TimeSpan.FromSeconds(5), ct);
 
     public Task<CompactionContinuationStopResult> StopCompactionContinuationAsync(
         Guid sessionId, CompactionContinuationStopRequest request, CancellationToken ct) =>
-        _runtime.StopCompactionContinuationAsync(sessionId, request, TimeSpan.FromSeconds(5), ct);
+        _runtime.StopCompactionContinuationAsync(sessionId, request, TimeSpan.FromSeconds(5), ct, refuseWhenBusy: true);
 
     public Task<CompactionTailObservation> ObserveCompactionAsync(Guid sessionId, CancellationToken ct) =>
         _runtime.ObserveCompactionAsync(sessionId, ct);
@@ -208,10 +208,10 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
 
     public Task<TerminalSeatReleaseResult> ReleaseTerminalSeatAsync(
         Guid sessionId, TerminalSeatReleaseRequest request, CancellationToken ct) =>
-        _runtime.ReleaseTerminalSeatAsync(sessionId, request, TimeSpan.FromSeconds(5), ct);
+        _runtime.ReleaseTerminalSeatAsync(sessionId, request, TimeSpan.FromSeconds(5), ct, refuseWhenBusy: true);
 
     public Task<WorkspaceParkResult> ParkWorkspaceAsync(WorkspaceParkCommand request, CancellationToken ct) =>
-        _runtime.ParkWorkspaceAsync(request, ct);
+        _runtime.ParkWorkspaceAsync(request, ct, refuseWhenBusy: true);
 
     public Task<WorkspaceRepositoryIdentityResult> ReadWorkspaceRepositoryIdentityAsync(WorkspaceRepositoryIdentityRequest request, CancellationToken ct) =>
         _runtime.ReadWorkspaceRepositoryIdentityAsync(request, ct);

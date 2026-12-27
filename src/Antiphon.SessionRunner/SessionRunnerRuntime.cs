@@ -138,6 +138,20 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     internal SemaphoreSlim LaunchGateForTest(Guid sessionId) =>
         _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
 
+    /// <summary>
+    /// CARD-2786: false when <paramref name="refuseWhenBusy"/> is set and another command holds the
+    /// session's gate. A caller that holds the runner's lock must set it: an input to a host that does not
+    /// read holds the gate for as long as its agent does not read, and every other session's launch and
+    /// stop needs that lock. A kill or a release may wait instead, because it ends such an input.
+    /// </summary>
+    private static async Task<bool> EnterSessionAsync(SemaphoreSlim gate, bool refuseWhenBusy, CancellationToken ct)
+    {
+        if (refuseWhenBusy)
+            return gate.Wait(0, ct);
+        await gate.WaitAsync(ct);
+        return true;
+    }
+
     internal enum InputAuthorization { Allowed, ReleaseInProgress, Exited }
 
     internal sealed class InputRefusedException(InputAuthorization outcome)
@@ -316,12 +330,13 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
     /// <summary>CARD-1153 D-1: prepare a freshly allocated id, under the per-session launch gate.</summary>
     public async Task<RunnerAbsenceOutcome<RunnerAbsencePrepared>> PrepareAbsenceEvidenceAsync(
-        RunnerAbsenceRequest request, CancellationToken ct)
+        RunnerAbsenceRequest request, CancellationToken ct, bool refuseWhenBusy = false)
     {
         if (_absence is null)
             return RunnerAbsenceOutcome<RunnerAbsencePrepared>.Refuse(RunnerAbsenceRefusalCodes.Unavailable, 503, "evidence store unavailable");
         var gate = _launchLocks.GetOrAdd(request.SessionId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        if (!await EnterSessionAsync(gate, refuseWhenBusy, ct))
+            return RunnerAbsenceOutcome<RunnerAbsencePrepared>.Refuse(RunnerAbsenceRefusalCodes.Unavailable, 503, "session busy");
         try
         {
             if (AbsenceDecisionUnderGateForTest is { } hook) await hook(request.SessionId);
@@ -335,12 +350,13 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// path holds, so a certificate and a creation can never both succeed.
     /// </summary>
     public async Task<RunnerAbsenceOutcome<RunnerAbsenceCertificate>> CertifyAbsenceAsync(
-        RunnerAbsenceRequest request, CancellationToken ct)
+        RunnerAbsenceRequest request, CancellationToken ct, bool refuseWhenBusy = false)
     {
         if (_absence is null)
             return RunnerAbsenceOutcome<RunnerAbsenceCertificate>.Refuse(RunnerAbsenceRefusalCodes.Unavailable, 503, "evidence store unavailable");
         var gate = _launchLocks.GetOrAdd(request.SessionId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        if (!await EnterSessionAsync(gate, refuseWhenBusy, ct))
+            return RunnerAbsenceOutcome<RunnerAbsenceCertificate>.Refuse(RunnerAbsenceRefusalCodes.Unavailable, 503, "session busy");
         try
         {
             if (AbsenceDecisionUnderGateForTest is { } hook) await hook(request.SessionId);
@@ -521,6 +537,9 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         finally { gate.Release(); }
     }
 
+    /// <summary>A request's whole time for its session's gate and the host's answer; the server waits longer.</summary>
+    internal TimeSpan CustodyReadLimit { get; set; } = TimeSpan.FromSeconds(30);
+
     public Task<VerificationCustodyStatus> ReadCustodyAsync(VerificationExecutionBinding binding,
         bool seal, CancellationToken ct) => ReadCustodyAsync(binding, seal, deadHostOnly: false, ct);
 
@@ -528,10 +547,20 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         ReadCustodyAsync(binding, seal: false, deadHostOnly: true, ct);
 
     private async Task<VerificationCustodyStatus> ReadCustodyAsync(VerificationExecutionBinding binding,
-        bool seal, bool deadHostOnly, CancellationToken ct)
+        bool seal, bool deadHostOnly, CancellationToken caller)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(caller);
+        limit.CancelAfter(CustodyReadLimit);
+        var ct = limit.Token;
         var gate = _launchLocks.GetOrAdd(binding.Generation.SessionId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        try
+        {
+            await gate.WaitAsync(ct);
+        }
+        catch (OperationCanceledException) when (!caller.IsCancellationRequested)
+        {
+            return new(binding, VerificationCustodyState.Unknown, "custody_session_busy");
+        }
         try
         {
             using var custodyLease = _custody.Value.AcquireSession(binding.Generation.SessionId);
@@ -549,7 +578,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             if (_sessions.TryGetValue(binding.Generation.SessionId, out var session)
                 && session.VerificationBinding == binding)
             {
-                var status = await session.CollectCustodyAsync(seal, ct);
+                var status = await session.ReadCustodyAsync(seal, ct);
                 if (status.Reason != "custody_observer_unavailable" ||
                     binding.Backend != VerificationCustodyBackends.LinuxCgroup)
                     return NoteUnresolved(status);
@@ -1073,9 +1102,14 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             ? session.BeginStop() : null;
 
     public async Task<RunnerKillGenerationResult> KillGenerationAsync(
-        Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct)
+        Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct, bool refuseWhenBusy = false)
     {
         using var stop = BeginStop(sessionId, expectedAcceptedStartedAt);
+        // CARD-2786: a kill of another generation ends no input, so it could wait for the gate without limit.
+        // Under the runner's lock no launch can replace the session meanwhile, so the answer is known now.
+        if (refuseWhenBusy && stop is null && _sessions.TryGetValue(sessionId, out var other))
+            return new RunnerKillGenerationResult(
+                sessionId, false, KillGenerationOutcomes.Mismatch, other.AcceptedStartedAt, other.ToDto().ExitReason);
         var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
@@ -1108,10 +1142,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     }
 
     public async Task<CompactionContinuationStopResult> StopCompactionContinuationAsync(
-        Guid sessionId, CompactionContinuationStopRequest request, TimeSpan timeout, CancellationToken ct)
+        Guid sessionId, CompactionContinuationStopRequest request, TimeSpan timeout, CancellationToken ct,
+        bool refuseWhenBusy = false)
     {
         var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        if (!await EnterSessionAsync(gate, refuseWhenBusy, ct))
+            return new CompactionContinuationStopResult(sessionId, request.AttemptId, false, CompactionStopOutcomes.Busy);
         try
         {
             if (_compactionStops.TryGetValue(request.AttemptId, out var prior))
@@ -1219,7 +1255,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
     // Publication and input share the generation gate. Preparing evidence never signals a
     // child; a later release must revalidate both this source and its fresh idle proof.
-    internal async Task<WorkspaceParkResult> ParkWorkspaceAsync(WorkspaceParkCommand request, CancellationToken ct)
+    internal async Task<WorkspaceParkResult> ParkWorkspaceAsync(
+        WorkspaceParkCommand request, CancellationToken ct, bool refuseWhenBusy = false)
     {
         if (_workspacePark is null || request.Version != 1)
             return new(WorkspaceParkOutcome.Held, "park_unsupported");
@@ -1228,7 +1265,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         var source = request.Prepare ?? request.Verify!.Request;
         if (source?.Binding is null) return new(WorkspaceParkOutcome.Held, "park_invalid_binding");
         var gate = _launchLocks.GetOrAdd(request.SessionId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        if (!await EnterSessionAsync(gate, refuseWhenBusy, ct))
+            return new(WorkspaceParkOutcome.Held, "park_session_busy");
         try
         {
             if (!_sessions.TryGetValue(request.SessionId, out var session)
@@ -1315,10 +1353,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     // Dormant until S2c exposes the wire protocol. Both input entry points share this gate.
     // Never call either public lock-taking release/observation method from inside this gate.
     internal async Task<TerminalSeatReleaseResult> ReleaseTerminalSeatAsync(
-        Guid sessionId, TerminalSeatReleaseRequest request, TimeSpan timeout, CancellationToken ct)
+        Guid sessionId, TerminalSeatReleaseRequest request, TimeSpan timeout, CancellationToken ct,
+        bool refuseWhenBusy = false)
     {
         var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        if (!await EnterSessionAsync(gate, refuseWhenBusy, ct))
+            return new(sessionId, request.ActionId, TerminalSeatReleaseOutcome.PendingDelivery, null);
         RunnerSession? session = null;
         TerminalSeatReleaseResult Result(TerminalSeatReleaseOutcome outcome) =>
             new(sessionId, request.ActionId, outcome, session?.AcceptedStartedAt);
