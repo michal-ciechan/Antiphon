@@ -6,6 +6,8 @@ export interface Suggestion {
   title: string
   /** What the reviewer asked for, in their words or close to them. */
   asked: string
+  /** An agent proposed it; `asked` then gives the reason. */
+  proposed?: boolean
   /** What is different, one short line each. */
   changed: string[]
   /** Said out loud when it needs work outside the screen, such as data the server does not send yet. */

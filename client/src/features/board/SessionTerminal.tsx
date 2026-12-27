@@ -41,7 +41,7 @@ export function SessionTerminal({ session, fill = false }: SessionTerminalProps)
     sent.then(
       // Only a key pressed after the hint takes it away, not an answer that was already on its way.
       () => setFailed((shown) => (shown && shown.at > at ? shown : null)),
-      (error: unknown) => setFailed({ sessionId, at: Date.now(), message: getApiErrorMessage(error, 'The key was not sent') }),
+      (error: unknown) => setFailed({ sessionId, at: Date.now(), message: getApiErrorMessage(error, 'The key may not have arrived') }),
     )
   }, [deliveryErrors, sessionId])
 

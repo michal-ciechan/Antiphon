@@ -21,7 +21,7 @@ export function SuggestionPage({ id }: { id: string }) {
       <Group justify="space-between" align="flex-start">
         <Stack gap={4} maw={760}>
           <Title order={2} size="h3">{s.title}</Title>
-          <Text size="sm" c="dimmed">You asked: {s.asked}</Text>
+          <Text size="sm" c="dimmed">{s.proposed ? 'An agent proposed this' : 'You asked'}: {s.asked}</Text>
           <List size="sm">{s.changed.map((c) => <List.Item key={c}>{c}</List.Item>)}</List>
           {s.needs && <Text size="sm" c="yellow.4">Before it can go live: {s.needs}</Text>}
         </Stack>
