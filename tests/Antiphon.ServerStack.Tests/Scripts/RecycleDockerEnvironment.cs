@@ -9,12 +9,12 @@ namespace Antiphon.Tests.Scripts;
 
 // Only immutable inputs and a stateless nsenter helper outlive a world. The strict
 // spawn slot owns and joins the whole shard, including failure cleanup. No IO on discovery.
-public sealed class RecycleDockerEnvironment : IAsyncDisposable
+public sealed partial class RecycleDockerEnvironment : IAsyncDisposable
 {
     private const string Driver = "scripts/fixtures/c1008-recycle-real-cases.mjs";
     private string? _session;
 
-    public async Task<JsonNode[]> RunAsync(int shard, string driver, string[] worlds, CancellationToken token)
+    private async Task<string> PrepareAsync(CancellationToken token)
     {
         if (_session is null)
         {
@@ -22,7 +22,12 @@ public sealed class RecycleDockerEnvironment : IAsyncDisposable
             var result = await RunOwnedAsync(Driver, ["--prepare"], "image and Git seed", 120, token);
             _session = result.Root;
         }
+        return _session;
+    }
 
+    public async Task<JsonNode[]> RunAsync(int shard, string driver, string[] worlds, CancellationToken token)
+    {
+        var session = await PrepareAsync(token);
         // Start the long worlds first. Task.WhenAll returns in roster order.
         using var slots = new SemaphoreSlim(5);
         async Task<JsonNode[]> World(string world)
@@ -31,7 +36,7 @@ public sealed class RecycleDockerEnvironment : IAsyncDisposable
             try
             {
                 var part = shard.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                var (root, output) = await RunOwnedAsync(driver, ["--shard", part, "--session", _session, "--world", world],
+                var (root, output) = await RunOwnedAsync(driver, ["--shard", part, "--session", session, "--world", world],
                     world, world == "RD-2" ? 210 : 165, token);
                 try
                 {
@@ -58,7 +63,8 @@ public sealed class RecycleDockerEnvironment : IAsyncDisposable
     {
         if (_session is null) return;
         using var teardown = TestTiming.BeginPhase(TestPhaseKind.FixtureTeardown, "cleanup");
-        await CleanupAsync(_session);
+        try { await CleanupNativeAsync(); }
+        finally { await CleanupAsync(_session); }
     }
 
     private static async Task CleanupAsync(string root)
