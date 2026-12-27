@@ -475,6 +475,114 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
             .GetRawText().ShouldContain("the build host was full");
     }
 
+    /// <summary>
+    /// CARD-2805. The session went on without the task: a person resumed the standing agent, or another task works in it.
+    /// The new attempt leaves it alone, also when its runner cannot answer, and starts by the usual rules.
+    /// </summary>
+    [Test]
+    [Arguments("standing", "resumed", A)]
+    [Arguments("standing", "resumed", null)]
+    [Arguments("standing", "kept", A)]
+    [Arguments("standing", "kept", null)]
+    [Arguments("standing", "task", A)]
+    [Arguments("standing", "task", null)]
+    [Arguments("pool", "task", A)]
+    [Arguments("pool", "task", null)]
+    public async Task A_new_attempt_leaves_a_session_that_others_use(string agent, string use, string? runner)
+    {
+        foreach (var verb in new[] { "retry", "escalate" })
+        {
+            factory.Directory.Reset();
+            var (task, agentId) = await SeedUsedAsync(agent, use, runner, AgentTaskStatus.Failed);
+            if (verb == "escalate")
+                factory.Directory.Silent(A);
+
+            var sent = await PostAsync(task, verb, "{}");
+
+            sent.Status.ShouldBe(HttpStatusCode.OK, sent.Text);
+            await ShouldStillRunAsync(task);
+            var again = await TaskAsync(task);
+            (again.Status, again.Attempt, again.AgentSessionId).ShouldBe((AgentTaskStatus.Queued, 2, (Guid?)null));
+            again.AgentId.ShouldBe(agent == "pool" ? null : agentId, "a standing agent keeps its task, a pool task gets a new delegate");
+            await using var scope = factory.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<AppDbContext>().Agents.AnyAsync(a => a.Id == agentId)).ShouldBeTrue();
+        }
+    }
+
+    /// <summary>A question can stay open while a person resumes the agent. Its cancel, and its retry, are not about that session.</summary>
+    [Test]
+    [Arguments("cancel", A)]
+    [Arguments("cancel", null)]
+    [Arguments("retry", A)]
+    public async Task An_open_task_does_not_stop_a_newer_generation_of_its_standing_agent(string verb, string? runner)
+    {
+        var (task, _) = await SeedUsedAsync("standing", "resumed", runner, AgentTaskStatus.Blocked);
+
+        (await PostAsync(task, verb, "{}")).Status.ShouldBe(HttpStatusCode.OK);
+
+        await ShouldStillRunAsync(task);
+        (await TaskAsync(task)).Status.ShouldBe(verb == "cancel" ? AgentTaskStatus.Canceled : AgentTaskStatus.Queued);
+    }
+
+    /// <summary>What the task itself still occupies is stopped as before.</summary>
+    [Test]
+    [Arguments("standing", AgentTaskStatus.Working)]
+    [Arguments("pool", AgentTaskStatus.Working)]
+    [Arguments("pool", AgentTaskStatus.Failed)]
+    public async Task A_new_attempt_stops_the_session_of_the_task_itself(string agent, AgentTaskStatus status)
+    {
+        var (task, _) = await SeedUsedAsync(agent, "kept", A, status);
+
+        (await PostAsync(task, "retry", "{}")).Status.ShouldBe(HttpStatusCode.OK);
+
+        factory.Directory.Kills.ShouldBe([task.SessionId]);
+    }
+
+    private async Task ShouldStillRunAsync(Seeded task)
+    {
+        factory.Directory.Kills.ShouldBeEmpty();
+        await using var scope = factory.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentSessions.AsNoTracking()
+            .SingleAsync(s => s.Id == task.SessionId)).Status.ShouldBe(SessionStatus.Running);
+    }
+
+    private async Task<(Seeded Task, Guid AgentId)> SeedUsedAsync(string agent, string use, string? runner, AgentTaskStatus status)
+    {
+        var id = Guid.NewGuid();
+        var name = "used-" + id.ToString("N")[..8];
+        var started = default(DateTime);
+        var task = await SeedAsync(runner, status, (row, session) =>
+        {
+            (row.AgentId, row.Ephemeral, row.Goal) = (id, agent == "pool", name);
+            (session.Status, session.FailureReason) = (SessionStatus.Running, null);
+            if (use == "resumed")
+                session.StartedAt = session.StartedAt.AddMinutes(6);
+            started = session.StartedAt;
+        });
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Agents.Add(new Agent
+        {
+            Id = id, Name = name, Slug = name, WorkingDirectory = Path.GetTempPath(), Details = "", IsPoolDelegate = agent == "pool",
+            Kind = AgentKind.ClaudeCode, PersistentSessionId = task.SessionId.ToString("D"), CreatedAt = started, UpdatedAt = started,
+        });
+        if (use == "task")
+        {
+            var other = Guid.NewGuid();
+            db.AgentTasks.Add(new AgentTask
+            {
+                Id = other, RootTaskId = other, Title = "other", Goal = "other " + name, Role = AgentTaskRole.Code, Kind = AgentTaskKind.Worker,
+                AgentKind = AgentKind.ClaudeCode, ModelLevel = AgentModelLevel.Medium, Workspace = WorkspaceMode.Shared,
+                WorkingDirectory = Path.GetTempPath(), RunnerId = runner, Status = AgentTaskStatus.Working, Attempt = 1, MaxAttempts = 3,
+                AgentSessionId = task.SessionId, AgentId = id, DispatchedAt = started.AddMinutes(6), CreatedAt = started,
+            });
+        }
+        await db.SaveChangesAsync();
+        if (runner is not null)
+            factory.Directory.Lists(runner, task.SessionId, started);
+        return (task, id);
+    }
+
     private Task<Seeded> SeedLiveAsync(SessionStatus row, Action<AgentTask>? edit = null) =>
         SeedAsync(A, AgentTaskStatus.Working, (task, session) =>
         {

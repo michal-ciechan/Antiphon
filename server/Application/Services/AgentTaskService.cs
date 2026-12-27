@@ -4176,7 +4176,8 @@ public sealed class AgentTaskService
         AgentTask task, string verb, string body, bool acceptUnverifiedRunner, CancellationToken ct)
     {
         if (_earlierSessions is null || task.AgentSessionId is not Guid sessionId
-            || await _store.FindConfirmedAttemptReleaseAsync(task, ct) is not null)
+            || await _store.FindConfirmedAttemptReleaseAsync(task, ct) is not null
+            || await IsUsedByOthersAsync(task, sessionId, ct))
             return null;
         var call = new EarlierSessionCall($"POST /api/agent-tasks/{task.Id:D}/{verb}", body, acceptUnverifiedRunner);
         return await _earlierSessions.RequireSessionGoneAsync(sessionId, call, ct) ? call : null;
@@ -4896,6 +4897,12 @@ public sealed class AgentTaskService
     {
         if (task.AgentSessionId is not Guid sessionId)
             return;
+        if (await IsUsedByOthersAsync(task, sessionId, ct))
+        {
+            _logger.LogInformation("Session {SessionId} of task {ShortId} is used by others now; not stopped",
+                sessionId, DelegationReportFormatter.Short(task.Id));
+            return;
+        }
 
         try
         {
@@ -4907,6 +4914,24 @@ public sealed class AgentTaskService
                 ex, "Could not stop session {SessionId} for task {ShortId}",
                 sessionId, DelegationReportFormatter.Short(task.Id));
         }
+    }
+
+    /// <summary>
+    /// CARD-2805: whether a live session goes on without this task. Another open task works in it, or it belongs to a
+    /// standing agent and the task has settled or was dispatched to an older generation. The process of the old attempt
+    /// is gone then, or serves somebody else. A row that is not live says nothing, so its process is still asked about.
+    /// </summary>
+    private async Task<bool> IsUsedByOthersAsync(AgentTask task, Guid sessionId, CancellationToken ct)
+    {
+        if (await _store.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct)
+            is not { Status: SessionStatus.Starting or SessionStatus.Running } session)
+            return false;
+        if (await _store.SessionHasOtherOpenTaskAsync(sessionId, task.Id, ct))
+            return true;
+        return task.AgentId is Guid agentId
+            && await _store.FindAgentUntrackedAsync(agentId, ct) is { IsPoolDelegate: false }
+            && (IsSettled(task.Status) || task.DispatchedAt is { } dispatched && session.StartedAt > dispatched
+                && !SessionGeneration.Equal(session.StartedAt, dispatched));
     }
 
     /// <summary>
