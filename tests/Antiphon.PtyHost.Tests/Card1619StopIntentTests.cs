@@ -8,6 +8,7 @@ using System.Threading.Channels;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -18,6 +19,9 @@ namespace Antiphon.PtyHost.Tests;
 [ParallelLimiter<ProcessSpawnLimit>]
 public class Card1619StopIntentTests
 {
+    // Ends a hung test. No assertion is about real time: on a loaded host only the order of events is certain.
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
     [Test]
     public async Task Signal_precedes_durable_record_when_storage_works()
     {
@@ -27,10 +31,10 @@ public class Card1619StopIntentTests
             signalReturned.ShouldBeTrue("writer entry must follow the actual successful signal syscall");
             var write = typeof(ProcessStopIntentStore).GetMethod("WriteDiagnosticAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
             return (Task<bool>)write.Invoke(fixture!.Store, [intent, ct])!;
-        });
+        }, clock: new FakeTimeProvider()); // the record's 100 ms do not run out here
         await using var f = fixture;
         f.Store.Attempt(f.Request(9), () => { Kill(f.Child.Id, 9).ShouldBe(0); signalReturned = true; return true; });
-        var stopped = await f.Exit.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var stopped = await f.Exit.Task.WaitAsync(Patience);
         stopped.ExitSignal.ShouldBe(9);
         var intent = stopped.ExitStopIntent;
         intent.ShouldNotBeNull();
@@ -49,24 +53,26 @@ public class Card1619StopIntentTests
         foreach (var synchronousBlock in new[] { false, true })
         {
             using var release = new ManualResetEventSlim();
+            var clock = new FakeTimeProvider();
             var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await using var f = await Fixture.StartAsync((_, _) => { entered.TrySetResult(); if (synchronousBlock) release.Wait(); return pending.Task; });
+            await using var f = await Fixture.StartAsync((_, _) => { entered.TrySetResult(); if (synchronousBlock) release.Wait(); return pending.Task; }, clock: clock);
             try
             {
-                var timer = Stopwatch.StartNew();
-                var stop = f.Host.KillAsync(TimeSpan.FromSeconds(5));
-                await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
-                (await stop.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue();
-                timer.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
-                var exit = await f.Exit.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                // Neither the writer nor its deadline can end while the stop runs, so a stop that waited for either
+                // of them would not finish. It runs on a thread of its own, or it would then hold the test too.
+                var stop = Task.Run(() => f.Host.KillAsync(Patience));
+                await entered.Task.WaitAsync(Patience);
+                (await stop.WaitAsync(Patience)).ShouldBeTrue();
+                var exit = await f.Exit.Task.WaitAsync(Patience);
                 exit.ExitSignal.ShouldBe(9);
                 exit.ExitStopIntent.ShouldNotBeNull();
                 exit.ExitStopIntent.Provenance.ShouldBe(ProcessStopProvenance.LiveIssuer);
-                (await f.Store.LastRecord.WaitAsync(TimeSpan.FromSeconds(1))).ShouldBeFalse();
+                f.Store.LastRecord.IsCompleted.ShouldBeFalse("the record is still being written after the stop");
+                clock.Advance(TimeSpan.FromSeconds(1));
+                (await f.Store.LastRecord.WaitAsync(Patience)).ShouldBeFalse();
                 pending.Task.IsCompleted.ShouldBeFalse("deadline must contain a writer that never finishes");
                 f.Store.Snapshot(f.Id, f.Generation, 9)!.Durable.ShouldBeFalse();
-                f.SignalLatency.ShouldBeLessThan(TimeSpan.FromMilliseconds(250));
             }
             finally { release.Set(); pending.TrySetResult(false); }
         }
@@ -98,7 +104,7 @@ public class Card1619StopIntentTests
             Kill(f.Child.Id, 9).ShouldBe(0);
             return true;
         });
-        var exit = await f.Exit.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var exit = await f.Exit.Task.WaitAsync(Patience);
         exit.ExitSignal.ShouldBe(9);
         during.ShouldNotBeNull();
         during.Outcome.ShouldBe(ProcessStopOutcome.Requested);
@@ -114,27 +120,23 @@ public class Card1619StopIntentTests
         var other = f.Request(9) with { RequestId = Guid.NewGuid(), SessionId = Guid.NewGuid(), Target = ProcessStopTarget.Custody };
         var helper = Task.Run(() => f.Store.Attempt(other, () => {
             entered.Set();
-            release.Wait(TimeSpan.FromSeconds(3));
+            release.Wait(Patience);
             return true;
         }));
         try
         {
-            entered.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue();
-            var timer = Stopwatch.StartNew();
+            entered.Wait(Patience).ShouldBeTrue();
             var stopped = f.Store.StopProcess(f.Child, f.Id, f.Generation, ProcessStopTarget.Child, ProcessStopPath.ProcessTree);
-            var latency = timer.Elapsed;
             var during = f.Store.Snapshot(other.SessionId, f.Generation);
             release.Set();
-            var completed = await helper.WaitAsync(TimeSpan.FromSeconds(5));
-            (await f.Exit.Task.WaitAsync(TimeSpan.FromSeconds(5))).ExitSignal.ShouldBe(9);
+            var completed = await helper.WaitAsync(Patience);
+            (await f.Exit.Task.WaitAsync(Patience)).ExitSignal.ShouldBe(9);
             stopped.Outcome.ShouldBe(ProcessStopOutcome.Issued);
             completed.Outcome.ShouldBe(ProcessStopOutcome.Issued);
-            Console.WriteLine($"unrelated stop latency ms={latency.TotalMilliseconds}");
-            latency.ShouldBeLessThan(TimeSpan.FromMilliseconds(500), "unrelated SIGKILL must not wait for the helper");
             during.ShouldNotBeNull();
-            during.Outcome.ShouldBe(ProcessStopOutcome.Requested);
+            during.Outcome.ShouldBe(ProcessStopOutcome.Requested, "unrelated SIGKILL must not wait for the helper");
         }
-        finally { release.Set(); await helper.WaitAsync(TimeSpan.FromSeconds(5)); }
+        finally { release.Set(); await helper.WaitAsync(Patience); }
     }
 
     [Test]
@@ -167,7 +169,7 @@ public class Card1619StopIntentTests
     {
         await using var f = await Fixture.StartAsync();
         var result = f.Store.Attempt(f.Request(9), () => { Kill(f.Child.Id, 9).ShouldBe(0); return null; });
-        var exit = await f.Exit.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var exit = await f.Exit.Task.WaitAsync(Patience);
         exit.ExitSignal.ShouldBe(9);
         result.Outcome.ShouldBe(ProcessStopOutcome.Requested);
         var snapshot = f.Store.Snapshot(f.Id, f.Generation, 9);
@@ -188,7 +190,7 @@ public class Card1619StopIntentTests
         f.Store.Snapshot(f.Id, f.Generation, 9)!.Outcome.ShouldBe(ProcessStopOutcome.Failed);
         await using var disposal = await Fixture.StartAsync();
         await disposal.DisposeHostAsync();
-        (await disposal.Exit.Task.WaitAsync(TimeSpan.FromSeconds(5))).ExitSignal.ShouldBe(1);
+        (await disposal.Exit.Task.WaitAsync(Patience)).ExitSignal.ShouldBe(1);
         var hangup = disposal.Store.Snapshot(disposal.Id, disposal.Generation, 1);
         hangup.ShouldNotBeNull();
         hangup.Path.ShouldBe(ProcessStopPath.Disposal);
@@ -201,8 +203,8 @@ public class Card1619StopIntentTests
     {
         await using var f = await Fixture.StartAsync();
         await f.Host.SendLineAsync("exit", default);
-        (await f.Exit.Task.WaitAsync(TimeSpan.FromSeconds(5))).ExitSignal.ShouldBe(0);
-        await f.Host.KillAsync(TimeSpan.FromSeconds(5));
+        (await f.Exit.Task.WaitAsync(Patience)).ExitSignal.ShouldBe(0);
+        await f.Host.KillAsync(Patience);
         f.Store.Snapshot(f.Id, f.Generation, 9).ShouldBeNull();
     }
 
@@ -233,7 +235,7 @@ public class Card1619StopIntentTests
                     try
                     {
                         if (!process.HasExited && process.MainModule?.FileName is { } path && path.StartsWith(launcher.CurrentShadowDir + Path.DirectorySeparatorChar))
-                        { process.Kill(true); await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
+                        { process.Kill(true); await process.WaitForExitAsync().WaitAsync(Patience); }
                     }
                     catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
                 }
@@ -254,7 +256,7 @@ public class Card1619StopIntentTests
         File.WriteAllText(Path.Combine(f.RecordRoot, ProcessStopIntentStore.FileNameFor(planted)),
             JsonSerializer.Serialize(planted, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         await f.Host.SendLineAsync("self", default);
-        var exit = await f.Exit.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var exit = await f.Exit.Task.WaitAsync(Patience);
         exit.ExitSignal.ShouldBe(9);
         // The live observer publishes immediately; recovery reads diagnostics separately and
         // must strip even a planted LiveIssuer claim. CP-11 carries this through actual adoption.
@@ -287,9 +289,8 @@ public class Card1619StopIntentTests
         private Task? _reader;
         private Task? _hostDispose;
         private Channel<PtyHostMessage>? _messages;
-        private readonly Stopwatch _signalClock = new();
-        public TimeSpan SignalLatency { get; private set; }
-        public static async Task<Fixture> StartAsync(Func<ProcessStopIntentDto, CancellationToken, Task<bool>>? writer = null, bool unwritable = false)
+        public static async Task<Fixture> StartAsync(Func<ProcessStopIntentDto, CancellationToken, Task<bool>>? writer = null, bool unwritable = false,
+            TimeProvider? clock = null)
         {
             using var phase = new Phase("card1619-host-stop-readiness");
             var f = new Fixture();
@@ -297,7 +298,7 @@ public class Card1619StopIntentTests
             {
                 Directory.CreateDirectory(f.Root);
                 f.RecordRoot = unwritable ? "/proc/card1619-unwritable-" + f.Id.ToString("N") : Path.Combine(f.Root, "stop-intents");
-                f.Store = new(f.RecordRoot, writer);
+                f.Store = new(f.RecordRoot, writer, clock);
                 f.Host = new(new PtyHostOptions { SessionId = f.Id, PipeName = "unused", ManifestDir = Path.Combine(f.Root, "manifests"), LingerTtl = TimeSpan.FromSeconds(1) }, new HostLog(null)) { StopIntents = f.Store };
                 var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var channel = Channel.CreateUnbounded<PtyHostMessage>();
@@ -307,15 +308,14 @@ public class Card1619StopIntentTests
                     await foreach (var value in channel.Reader.ReadAllAsync())
                     {
                         if (value is OutputMessage output && output.Chunk.Contains("ready")) ready.TrySetResult();
-                        if (value is ExitedMessage exit) { f.SignalLatency = f._signalClock.Elapsed; f.Exit.TrySetResult(exit); return; }
+                        if (value is ExitedMessage exit) { f.Exit.TrySetResult(exit); return; }
                     }
                 });
                 var launched = (LaunchedMessage)await f.Host.LaunchAsync(new LaunchMessage("/bin/sh",
                     ["-c", "printf 'ready\n'; read line; if [ \"$line\" = self ]; then kill -9 $$; fi; exit 0"],
                     new Dictionary<string, string>(), f.Root, 80, 24, 0, false, null, AcceptedStartedAt: f.Generation), default);
                 f.Child = Process.GetProcessById(launched.ChildPid);
-                await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                f._signalClock.Start();
+                await ready.Task.WaitAsync(Patience);
                 return f;
             }
             catch { await f.DisposeAsync(); throw; }
@@ -327,15 +327,14 @@ public class Card1619StopIntentTests
         public async Task<ExitedMessage> StopAsync()
         {
             using var phase = new Phase("card1619-host-stop-exit");
-            _signalClock.Restart();
-            (await Host.KillAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue();
-            return await Exit.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            (await Host.KillAsync(Patience)).ShouldBeTrue();
+            return await Exit.Task.WaitAsync(Patience);
         }
         public async Task DisposeHostAsync()
         {
             if (Host is null) return;
             _hostDispose ??= Host.DisposeAsync().AsTask();
-            await _hostDispose.WaitAsync(TimeSpan.FromSeconds(5));
+            await _hostDispose.WaitAsync(Patience);
         }
         public async ValueTask DisposeAsync()
         {
@@ -343,16 +342,16 @@ public class Card1619StopIntentTests
             if (Child is not null)
             {
                 if (!Child.HasExited) Child.Kill(true);
-                await Child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                await Child.WaitForExitAsync().WaitAsync(Patience);
                 Child.Dispose();
             }
             await DisposeHostAsync();
             _messages?.Writer.TryComplete();
-            if (_reader is not null) await _reader.WaitAsync(TimeSpan.FromSeconds(5));
+            if (_reader is not null) await _reader.WaitAsync(Patience);
             if (Store is not null)
             {
                 Store.Dispose();
-                await Store.WorkerCompletion.WaitAsync(TimeSpan.FromSeconds(5));
+                await Store.WorkerCompletion.WaitAsync(Patience);
             }
             if (Directory.Exists(Root)) Directory.Delete(Root, true);
         }
