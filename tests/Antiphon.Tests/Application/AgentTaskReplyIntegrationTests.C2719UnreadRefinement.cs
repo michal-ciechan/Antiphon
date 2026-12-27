@@ -190,6 +190,39 @@ public partial class AgentTaskReplyIntegrationTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C0731_worktree_progress_keeps_a_previous_miss_without_a_queue_row(bool anotherSeen)
+    {
+        using var workspace = new TempWorkspace();
+        using var factory = new TestScopeFactory(freshScopes: true);
+        var service = CreateService(factory);
+        var missed = DateTime.UtcNow.AddMinutes(-1);
+        var (task, session) = await SeedDispatchedTaskAsync(workspace.Path, configure: t =>
+        {
+            t.Workspace = WorkspaceMode.Worktree;
+            t.WorktreePath = Path.Combine(workspace.Path, "missing-worktree");
+            t.DispatchedAt = missed.AddMinutes(-1);
+            t.CompletionProgressEvidenceJson = TaskProgressJson.RecordRefinements(null, t.Attempt, [missed]);
+        });
+        var prompt = DelegationReportFormatter.TaskMarker(task.Id);
+        if (anotherSeen)
+        {
+            await SeedEntryAsync(session, TranscriptKinds.UserPrompt, prompt, DateTime.UtcNow);
+            await service.RefineAsync(task.Id, "Use separate paths.", default);
+            prompt = DelegationReportFormatter.BuildRefinement(task, "Use separate paths.");
+        }
+        await SeedTurnAsync(session, prompt, "Plan written.");
+        await service.OnTurnEndAsync(session, default);
+
+        await using var db = CreateContext();
+        var done = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        done.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        TaskProgressJson.TryReadEvidence(done.CompletionProgressEvidenceJson).ShouldNotBeNull()
+            .Refinements.ShouldNotBeNull().UndeliveredAt.ShouldHaveSingleItem().ShouldBe(missed);
+    }
+
+    [Test]
     [Arguments(1)]
     [Arguments(2)]
     public async Task C0731_one_prompt_joined_with_a_draft_confirms_only_one_correction(int submissions)
