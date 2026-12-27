@@ -19,11 +19,13 @@ public sealed class PlatformSkipGuardTests
     {
         ["Antiphon.Agents.Codex.Tests"] = 7,
         ["Antiphon.Agents.Pty.Tests"] = 43,
+        ["Antiphon.Desktop.Tests"] = 7,
         ["Antiphon.E2E"] = 3,
         ["Antiphon.GitInProcess.Tests"] = 1,
         ["Antiphon.Herdr.Tests"] = 6,
         ["Antiphon.LiveClaude.Tests"] = 1,
         ["Antiphon.MarkdownPdf.Tests"] = 1,
+        ["Antiphon.OperatorCli.Tests"] = 2,
         ["Antiphon.PtyHost.Tests"] = 26,
         ["Antiphon.Review.Extensions.Scripts.Tests"] = 2,
         ["Antiphon.Server.AgentInstructions.Tests"] = 1,
@@ -34,10 +36,12 @@ public sealed class PlatformSkipGuardTests
         ["Antiphon.Server.Runners.Tests"] = 1,
         ["Antiphon.Server.Settings.Tests"] = 1,
         ["Antiphon.Server.WorkspacePaths.Tests"] = 1,
+        ["Antiphon.ServerStack.Tests"] = 3,
         ["Antiphon.SessionRunner.Tests"] = 27,
-        ["Antiphon.Tests"] = 162,
+        ["Antiphon.Tests"] = 148,
         ["Antiphon.Tests.Checkpoints.Contracts"] = 37,
         ["Antiphon.Tests.Scripts"] = 5,
+        ["Antiphon.Tests.Support.Scripts"] = 2,
         ["Antiphon.Tests.Tui"] = 2,
     };
 
@@ -93,7 +97,7 @@ public sealed class PlatformSkipGuardTests
         or "Antiphon.Tests/Checkpoints/RowRunnerTests.cs"
         or "Antiphon.Tests/Invariants/ExpectedPlatformSkipRosterInvariantTests.cs"
         or "Antiphon.Tests/Invariants/NativeWindowsFixtureGateTests.cs"
-        or "Antiphon.Tests/Scripts/C1008PlatformContractTests.cs"
+        or "Antiphon.ServerStack.Tests/Scripts/C1008PlatformContractTests.cs"
         or "Antiphon.Tests/Scripts/NativeLinuxPolicyExecutionTests.cs"
         or "Antiphon.Tests/Scripts/WindowsUnitPlatformAdmissionTests.cs";
 
