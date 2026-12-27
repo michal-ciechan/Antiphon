@@ -1608,9 +1608,14 @@ public sealed partial class AgentTaskDispatcher
                 var detail = runnerLimit?.Configured is null
                     ? DispatchHoldDetails.RunnerAtCapacity(runnerId, occupied, capacity)
                     : DispatchHoldDetails.HostBudget(runnerId, occupied, capacity, runnerLimit.Configured, runnerLimit.Declared);
-                var unowned = seats.Where(s => !s.HasOpenTask).Select(s => s.SessionId).Order().ToList();
+                var unowned = seats.Where(s => s.ShowInCapacityHold).Select(s => s.SessionId).Order().ToList();
                 if (unowned.Count > 0)
-                    detail += $" Sessions with no open task: {string.Join(", ", unowned)}.";
+                {
+                    const int limit = 3;
+                    var ids = unowned.Take(limit).Select(DelegationReportFormatter.Short);
+                    var more = unowned.Count > limit ? $" (+{unowned.Count - limit} more)" : "";
+                    detail += $" Sessions with no open task: {string.Join(", ", ids)}{more}.";
+                }
                 return (HoldKind.RunnerCapacity, detail);
             }
         }

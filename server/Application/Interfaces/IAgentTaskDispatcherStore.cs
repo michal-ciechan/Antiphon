@@ -119,7 +119,7 @@ public sealed record PoolReleaseTaskRow(
 public sealed record UnfinishedSessionRow(
     Guid Id, SessionStatus Status, DateTime StartedAt, string? RunnerId);
 
-public sealed record RunnerSeatRow(Guid SessionId, bool HasOpenTask);
+public sealed record RunnerSeatRow(Guid SessionId, bool ShowInCapacityHold);
 
 /// <summary>
 /// CARD-1729 Phase 9, round (d): what <c>AgentTaskDispatcher</c> reads and writes. The caller's store is the scoped
