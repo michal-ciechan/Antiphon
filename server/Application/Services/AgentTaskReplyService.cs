@@ -302,7 +302,7 @@ public sealed partial class AgentTaskReplyService
                 // thinking record followed by "API Error: Connection lost mid-response". A
                 // Succeeded with an empty report would be a lie, and leaving it Dispatched hides
                 // it until the 10-minute watchdog; failing says what happened (CARD-0046 slice 3).
-                await FailUnreportedTurnAsync(services, db, task, sessionId, ct);
+                await FailUnreportedTurnAsync(services, db, task, sessionId, turn.Boundary, ct);
                 return turn;
             }
 
@@ -726,9 +726,8 @@ public sealed partial class AgentTaskReplyService
     /// A still-Queued task has no session to speak to, so its refinement amends the BRIEF instead —
     /// the goal is what the dispatcher types at dispatch, so the amendment rides the brief itself.
     /// A Blocked task is redirected to the reply verb (a refinement would not unblock it), and a
-    /// settled one is refused: nothing may correlate to a settled task and reopen it. If the task
-    /// settles AFTER the enqueue, the queued note still cannot reopen anything —
-    /// <see cref="OnTurnEndAsync"/> only settles tasks that are Dispatched or Working.</para>
+    /// settled one is refused. The settle gate orders the enqueue against report settlement,
+    /// which retires the attempt's remaining inputs before releasing the session.</para>
     /// </summary>
     public async Task<AgentTaskSummaryDto> RefineAsync(
         Guid taskId, string message, CancellationToken ct,
@@ -758,6 +757,8 @@ public sealed partial class AgentTaskReplyService
         var admitted = await AdmitWorkspaceAsync(scope.ServiceProvider, task, ct, admissionWait);
 
         var saved = false;
+        SemaphoreSlim? refineGate = null;
+        var recipient = task.AgentSessionId;
         string? interruptWritten = null;
         string? refinementDelivered = null;
         try
@@ -791,6 +792,14 @@ public sealed partial class AgentTaskReplyService
                 case AgentTaskStatus.Working:
                     if (task.AgentSessionId is not Guid sessionId)
                         throw new ConflictException("The delegate's session is no longer available.");
+
+                    // A request may have read Working before the report won the gate.
+                    refineGate = await EnterSettleAsync(sessionId, "refine", ct);
+                    var attempt = task.Attempt;
+                    await db.ReloadAsync(task, ct);
+                    if (task.Attempt != attempt || task.AgentSessionId != sessionId
+                        || task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working))
+                        throw new ConflictException("The delegate settled or changed attempts before the refinement was queued.");
 
                     // The event is saved BEFORE the enqueue: if delivery fails the timeline still shows
                     // what the caller tried to say, which is the record a diverging report is judged by.
@@ -856,6 +865,10 @@ public sealed partial class AgentTaskReplyService
             // CARD-0664 D-5: a refinement refused after admission must not leave its Launch row behind.
             await ReleaseAdmittedAsync(scope.ServiceProvider, admitted);
             throw;
+        }
+        finally
+        {
+            if (refineGate is not null) ExitSettle(recipient!.Value, refineGate);
         }
 
         await PublishAsync(task, ct);
@@ -1526,6 +1539,7 @@ public sealed partial class AgentTaskReplyService
         // Snapshot the final successor observation before composing the caller's header.
         // Child reservation rechecks under the existing card/handoff admission locks.
         await db.ApplySuccessorFenceAsync(task, now, ct);
+        using var refinements = await SettleRefinementsAsync(services, db, task, turn.Boundary, now, ct);
         if ((!retainedTokenOnly && !retainedUnmarked)
             || TaskProgressJson.TryReadReportSettlement(previousCompletionEvidence)?.Attempt == task.Attempt)
         {
@@ -1607,6 +1621,7 @@ public sealed partial class AgentTaskReplyService
             resolvedOwner: resolvedOwner,
             afterPersist: async token =>
             {
+                refinements?.Dispose();
                 // CARD-1474: before the parent hears the report and before the turn-end flush.
                 await RetireObsoleteClosingNudgeAsync(services, db, task, token);
 
@@ -1811,6 +1826,7 @@ public sealed partial class AgentTaskReplyService
 
         // CARD-0544 D-9: a profile-v1 caller's completion is an obligation committed WITH this
         // settlement — added before the incident below flushes the tracker.
+        using var refinements = await SettleRefinementsAsync(scope.ServiceProvider, db, task, null, now, ct);
         var completion = TaskCompletionNotification.AppliesToRunnerSyncBlock(task)
             ? await AddCompletionObligationAsync(scope.ServiceProvider, db, task, settlementEvent, note, now,
                 workspaceNote, warning, drift: null, git: null, ct)
@@ -1841,6 +1857,7 @@ public sealed partial class AgentTaskReplyService
             completion: completion,
             afterPersist: _ =>
             {
+                refinements?.Dispose();
                 _logger.LogWarning(
                     "Task {ShortId} {Phrase} ({Evidence}); settled {Status}. Session not killed.",
                     DelegationReportFormatter.Short(task.Id),
@@ -1894,7 +1911,7 @@ public sealed partial class AgentTaskReplyService
     /// Skipping the release would leak the agent Busy forever, since only settlement frees it.</para>
     /// </summary>
     private async Task FailUnreportedTurnAsync(
-        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId, CancellationToken ct)
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId, BoundaryFacts? boundary, CancellationToken ct)
     {
         var now = UtcNow();
         var reason =
@@ -1911,10 +1928,12 @@ public sealed partial class AgentTaskReplyService
         db.AddEvent(failed);
         await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, failed, now, ct);
 
+        using var refinements = await SettleRefinementsAsync(services, db, task, boundary, now, ct);
         await PersistDeliverThenReleaseAsync(
             services, db, task, now, reason, ct,
             afterPersist: async token =>
             {
+                refinements?.Dispose();
                 await RecordFinalMessageMissingAsync(
                     services, db, task, sessionId,
                     $"Task {DelegationReportFormatter.Short(task.Id)} failed with no report: its turn-ending "
@@ -2041,7 +2060,8 @@ public sealed partial class AgentTaskReplyService
             if (services.GetService<CapacityRecoveryService>() is { } capacity)
                 await capacity.SupersedeTaskWaitsOnAsync(db.CapacityRecovery, task.Id, "subscription-quota-blocked", ct);
             db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Blocked, quotaReason, now));
-            await db.SaveAsync(ct);
+            using (await SettleRefinementsAsync(services, db, task, null, now, ct))
+                await db.SaveAsync(ct);
             await DeliverToParentAsync(task, quotaReason, ct);
             await PublishAsync(task, ct);
             return;
@@ -2173,10 +2193,12 @@ public sealed partial class AgentTaskReplyService
         db.AddEvent(failed);
         await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, failed, now, ct);
 
+        using var refinements = await SettleRefinementsAsync(services, db, task, null, now, ct);
         await PersistDeliverThenReleaseAsync(
             services, db, task, now, reason, ct,
             afterPersist: async token =>
             {
+                refinements?.Dispose();
                 // Severity is the CARD-0055/0067 rule: Critical when the agent is channel-bound (a human is
                 // waiting on a line this death just went silent on) — and for NeedsHuman, where no retry
                 // will ever exist and a human is the ONLY recovery.
@@ -3152,11 +3174,6 @@ public sealed partial class AgentTaskReplyService
 
         await using var factsScope = _scopeFactory.CreateAsyncScope();
         var factsDb = factsScope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
-        // CARD-2719 item 3: a refinement still queued to the delegate at settlement was never read.
-        if (task.AgentSessionId is Guid delegateSession
-            && DelegationReportFormatter.UnreadRefinementWarning(
-                await UnreadRefinementTimesAsync(factsDb, task.Id, delegateSession, ct)) is { } unread)
-            warning = string.IsNullOrWhiteSpace(warning) ? unread : unread + "\n\n" + warning.Trim();
         var sessionLiveness = task.Status is AgentTaskStatus.Failed or AgentTaskStatus.Blocked
             && task.AgentSessionId is Guid sessionId
             ? await SessionLivenessAsync(factsDb, sessionId, ct)
@@ -3202,10 +3219,83 @@ public sealed partial class AgentTaskReplyService
         var interrupt = MidTurnInterruptPolicy.ConversationKeyPrefix + taskId.ToString("N") + ":";
         var rows = await db.ListUnconfirmedByKeyPrefixAsync(sessionId, interrupt, AgentTaskInputService.ConversationKeyPrefix(taskId), ct);
         if (rows.Count == 0) return [];
-        var refined = await db.ListRefinedEventIdsAsync(taskId, ct);
-        return rows.Where(r => r.ConversationKey!.StartsWith(interrupt, StringComparison.Ordinal)
-                || AgentTaskInputService.TryParseConversationKey(r.ConversationKey, out _, out var eventId) && refined.Contains(eventId))
-            .Select(r => r.CreatedAt).ToList();
+        var refined = (await db.ListRefinedEventIdsAsync(taskId, ct)).ToHashSet();
+        return rows.Where(r => IsRefinement(r, refined)).Select(r => r.CreatedAt).ToList();
+    }
+
+    private static bool IsRefinement(SessionQueuedMessage row, HashSet<Guid> refined) =>
+        MidTurnInterruptPolicy.IsRefinementKey(row.ConversationKey)
+        || AgentTaskInputService.TryParseConversationKey(row.ConversationKey, out _, out var id) && refined.Contains(id);
+
+    // Release just after the settlement save, before any caller delivery or nudge cancellation.
+    // The enclosing using also releases on exceptions and discarded Review transactions.
+    private sealed class RefinementHold(SemaphoreSlim gate) : IDisposable
+    {
+        private SemaphoreSlim? _gate = gate;
+        public void Dispose() => Interlocked.Exchange(ref _gate, null)?.Release();
+    }
+
+    // CARD-0731. The queue's verdict can lag the transcript or confirm a later turn. Freeze
+    // the result against the selected report and retire retryable rows in the same commit.
+    private static async Task<RefinementHold?> SettleRefinementsAsync(
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, BoundaryFacts? boundary,
+        DateTime now, CancellationToken ct)
+    {
+        if (task.AgentSessionId is not Guid session) return null;
+        var gate = services.GetRequiredService<SessionMessageQueueService>().GetLock(session);
+        await gate.WaitAsync(ct);
+        var keep = false;
+        try
+        {
+            var interrupt = MidTurnInterruptPolicy.ConversationKeyPrefix + task.Id.ToString("N") + ":";
+            var input = AgentTaskInputService.ConversationKeyPrefix(task.Id);
+            var rows = await db.QueueOnSameContext().ListTrackedForSessionAsync(session,
+                m => m.Origin == QueuedMessageOrigin.Delegation && m.Status != QueuedMessageStatus.Canceled
+                    && (task.DispatchedAt == null || m.CreatedAt >= task.DispatchedAt)
+                    && m.ConversationKey != null && (m.ConversationKey.StartsWith(interrupt) || m.ConversationKey.StartsWith(input)),
+                orderBySequence: true, ct);
+            if (rows.Count == 0) return null;
+            var refined = (await db.ListRefinedEventIdsAsync(task.Id, ct)).ToHashSet();
+            rows.RemoveAll(row => !IsRefinement(row, refined));
+            if (rows.Count == 0) return null;
+
+            var prompts = boundary?.Prompts ?? (await LoadPromptsInSpanAsync(db, session, task.DispatchedAt, ct)).TurnPrompts;
+            var before = boundary?.Sequence ?? long.MaxValue;
+            // One complete prompt can satisfy only one submission, even for identical corrections.
+            var receipts = prompts.Where(p => p.Sequence < before && p.Text is not null)
+                .GroupBy(p => SpecialistInputPolicy.NormalizePrompt(p.Text!), StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => new Queue<long>(g.Select(p => p.Sequence)), StringComparer.Ordinal);
+            var missed = new List<DateTime>();
+            foreach (var row in rows)
+            {
+                receipts.TryGetValue(SpecialistInputPolicy.NormalizePrompt(row.Body), out var matches);
+                while (matches?.TryPeek(out var seq) == true && seq <= row.LastDeliveryBaselineSequence)
+                    matches.Dequeue();
+                var seen = matches?.TryDequeue(out _) == true;
+                if (!seen) missed.Add(row.CreatedAt);
+                if (row.Status == QueuedMessageStatus.Sent && row.DeliveryVerdict != null) continue;
+                if (seen)
+                {
+                    row.Status = QueuedMessageStatus.Sent;
+                    row.SentAt ??= now;
+                    row.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
+                    row.DeliveryVerdictAt = now;
+                }
+                else
+                {
+                    row.Status = QueuedMessageStatus.Canceled;
+                    row.CanceledAt = now;
+                }
+            }
+            task.CompletionProgressEvidenceJson = TaskProgressJson.RecordRefinements(
+                task.CompletionProgressEvidenceJson, task.Attempt, missed);
+            keep = true;
+            return new RefinementHold(gate);
+        }
+        finally
+        {
+            if (!keep) gate.Release();
+        }
     }
 
     /// <summary>
@@ -3424,7 +3514,8 @@ public sealed partial class AgentTaskReplyService
     /// The TurnEnd ExtractMarkedTurnAsync resolved (CARD-0248). Sequence is the settle-anyway
     /// identity; CreatedAt is the store time, never the record's backdated Timestamp.
     /// </summary>
-    private readonly record struct BoundaryFacts(long Sequence, DateTime CreatedAt);
+    private readonly record struct BoundaryFacts(long Sequence, DateTime CreatedAt,
+        IReadOnlyList<TranscriptPromptSpan.PromptRow> Prompts);
 
     /// <summary>
     /// What a finished turn was: our task's report, nothing yet, or — the dangerous one — a real
@@ -3559,6 +3650,7 @@ public sealed partial class AgentTaskReplyService
                 null, false, Interrupted: new InterruptedFacts(end.Sequence, end.Uuid, end.StopReason));
 
         var span = await LoadPromptsInSpanAsync(db, sessionId, task.DispatchedAt, ct);
+        var boundary = new BoundaryFacts(end.Sequence, end.CreatedAt, span.TurnPrompts);
         // Identity text may arrive after housekeeping, up to the next real prompt.
         // Joined fallback stops at the next raw prompt, including a reminder, so the
         // acknowledgement cannot satisfy a missing final message.
@@ -3658,10 +3750,10 @@ public sealed partial class AgentTaskReplyService
                 return joined.Length == 0
                     ? new TurnOutcome(
                         null, false, FinalMessageMissing: true,
-                        Boundary: new BoundaryFacts(end.Sequence, end.CreatedAt))
+                        Boundary: boundary)
                     : new TurnOutcome(
                         joined, false, FinalMessageMissing: true, AbandonedSubagents: abandonedSubagents,
-                        Boundary: new BoundaryFacts(end.Sequence, end.CreatedAt));
+                        Boundary: boundary);
         }
 
         // THE REPORT IS THE FINAL MESSAGE, not a join of everything the delegate happened to say
@@ -3679,14 +3771,14 @@ public sealed partial class AgentTaskReplyService
                 finalMessage, false,
                 NarrationDiscardedChars: narration.Length,
                 AbandonedSubagents: abandonedSubagents,
-                Boundary: new BoundaryFacts(end.Sequence, end.CreatedAt));
+                Boundary: boundary);
         }
 
         return joined.Length == 0
             ? TurnOutcome.Nothing
             : new TurnOutcome(
                 joined, false, AbandonedSubagents: abandonedSubagents,
-                Boundary: new BoundaryFacts(end.Sequence, end.CreatedAt));
+                Boundary: boundary);
     }
 
     /// <summary>
@@ -4773,7 +4865,8 @@ public sealed partial class AgentTaskReplyService
         if (!keepRetained)
             task.CompletionProgressEvidenceJson = TaskProgressJson.RecordReportSettlement(task.CompletionProgressEvidenceJson,
                 new(task.Attempt, settlementEvent.Id, null, null, AgentTaskReportEvidence.UnmarkedWaiting));
-        await db.SaveAsync(ct);
+        using (await SettleRefinementsAsync(services, db, task, turn.Boundary, now, ct))
+            await db.SaveAsync(ct);
 
         if (task.ReportNudgeMessageId is Guid nudgeId)
         {

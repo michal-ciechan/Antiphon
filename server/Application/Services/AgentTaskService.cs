@@ -5115,7 +5115,12 @@ public sealed class AgentTaskService
             task.RunnerDefaultsRevision,
             task.RunnerSelectionSource,
             EffectiveModelId: effectiveModelId,
-            RequestedModelAlias: task.RequestedModelAlias) { OwnerLogin = task.OwnerLogin };
+            RequestedModelAlias: task.RequestedModelAlias)
+        {
+            OwnerLogin = task.OwnerLogin,
+            UndeliveredRefinements = task.Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Blocked
+                ? TaskProgressJson.UndeliveredRefinements(task.CompletionProgressEvidenceJson, task.Attempt)?.Count : null,
+        };
     }
 
     private static string FormatComplexityCreatedDetail(ComplexityRoutingService.Walk walk)
