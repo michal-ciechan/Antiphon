@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Services;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -212,9 +213,8 @@ public sealed class LandVerifyFolderReleaseTests
     [Test]
     public async Task C0669_ALockedFileOnWindowsDoesNotFailTheVerification()
     {
-        if (!OperatingSystem.IsWindows())
-            throw new TUnit.Core.Exceptions.SkipTestException(
-                "A sharing violation that keeps the folder is a Windows file lock. Linux unlinks an open file.");
+        NativeWindowsGate.Require(
+            "A sharing violation that keeps the folder is a Windows file lock. Linux unlinks an open file.");
 
         string? folder = null;
         FileStream? locked = null;
