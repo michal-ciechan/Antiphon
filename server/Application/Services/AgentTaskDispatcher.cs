@@ -3502,6 +3502,8 @@ public sealed partial class AgentTaskDispatcher
                 else if (owned.Any(s => s.SessionId == task.AgentSessionId && EarlierSessionGuard.Lives(s)))
                     heldLiving = true;
             }
+            if (heldLiving is null)
+                _deadSessions.EndHold(task.Id);
 
             // CARD-0085: same gate as FailNeverStartedAsync, and ONLY when this session also has
             // zero TranscriptEntries. A dead session that ingested turns is CARD-0021's "no report

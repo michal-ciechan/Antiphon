@@ -97,20 +97,20 @@ public sealed partial class AgentTaskDispatcher
                     + $"so nobody can confirm whether the process of session {sessionId:D} still runs. "
                     + "The task was not failed, because the delegate may still be working there. It stays open until the runner answers. "
                     + $"If the runner does not come back, make sure on that host that the process is gone, then {cancel}."),
-                MessageSendMode.WhenIdle, ct, QueuedMessageOrigin.System, noteHeader: header);
+                MessageSendMode.WhenIdle, ct, QueuedMessageOrigin.System, noteHeader: header,
+                // The queue asks the caller's own runner only after it stored the note, and that question can fail.
+                onCreated: _ => _deadSessions.MarkCallerTold(sessionId, living));
         }
         catch (NotFoundException ex) when (ex.EntityName == nameof(AgentSession))
         {
             _logger.LogDebug(ex, "Task {ShortId} has no caller session left to tell", shortId);
+            _deadSessions.MarkCallerTold(sessionId, living);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Could not tell session {SessionId} that task {ShortId} waits for runner {RunnerId}; it is tried again",
-                parent, shortId, runnerId);
-            return;
+            _logger.LogWarning(ex, "Could not {What} session {SessionId} the note that task {ShortId} waits for runner {RunnerId}",
+                _deadSessions.CallerTold(sessionId, living) ? "deliver yet to" : "store for", parent, shortId, runnerId);
         }
-
-        _deadSessions.MarkCallerTold(sessionId, living);
     }
 
     /// <summary>CARD-1161: monotonic time since the first pass that saw the task dead. A negative age withholds.</summary>

@@ -770,6 +770,14 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         public Exception? ThrowOnList { get; set; }
 
+        /// <summary>CARD-2792: nobody answers at the runner's address.</summary>
+        public bool Down { get; set; }
+        private void RequireUp()
+        {
+            if (Down)
+                throw new HttpRequestException("connection refused");
+        }
+
         /// <summary>CARD-2790: the name under which this runner reports that it cannot read any transcript.</summary>
         public string? Blind { get; set; }
         public Task<RunnerCapabilityMismatch?> GetTranscriptCapabilityMismatchAsync(AgentKind kind, CancellationToken ct) =>
@@ -778,6 +786,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
         {
             Lists++;
+            RequireUp();
             if (ThrowOnList is { } fault)
                 throw fault;
             return Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>(Sessions.ToList());
@@ -785,6 +794,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct)
         {
+            RequireUp();
             var match = Sessions.FirstOrDefault(s => s.SessionId == sessionId)
                 ?? throw new KeyNotFoundException($"session {sessionId} is not listed");
             return Task.FromResult(match);
