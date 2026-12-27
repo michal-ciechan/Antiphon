@@ -378,6 +378,46 @@
       "reasonPrefix": "CARD-1981 the SDK temp leak was observed on Linux only"
     },
     {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_A_command_that_waits_for_the_host_holds_up_neither_another_session_nor_a_stop",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_A_runner_that_stops_leaves_a_host_that_does_not_read_to_the_next_runner",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_A_session_takes_input_again_after_a_stop_that_did_not_happen",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_A_stop_ends_an_agent_that_does_not_read",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_A_stop_ends_an_agent_whose_host_lives_behind_a_closed_pipe",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_A_stop_gets_past_an_operation_that_waits_for_the_stuck_session",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_An_agent_that_pauses_its_reading_gets_every_input_once",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostSlowReaderTests.C2780_An_input_refused_by_a_stop_leaves_the_input_history_known",
+      "reasonPrefix": "The paused agent is a Unix shell script."
+    },
+    {
       "platform": "linux",
       "test": "Antiphon.Tests.Scripts.Nightly.NightlyTestsRunTests.C487_G044",
       "reasonPrefix": "C487 G044 launches through the owned launcher, which requires Windows native custody."
