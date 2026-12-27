@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -8,7 +9,9 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -88,10 +91,116 @@ public class QueuedInputWatchdogTests
         (await scenario.IncidentsAsync()).ShouldAllBe(i => i.Kind == AgentIncidentKind.QueuedInputNeverConverted);
     }
 
-    private static QueuedInputWatchdogService CreateWatchdog(Action<SupervisionSettings>? configure = null)
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task accepted_prompt_silence_requires_fresh_proof_and_clears_on_reply(bool standing)
+    {
+        var clock = new FakeTimeProvider();
+        var runner = new ListedInventoryRunner();
+        var watchdog = CreateWatchdog(runner, clock);
+        await using var scenario = new Scenario();
+        var at = clock.GetUtcNow().UtcDateTime;
+        await scenario.SeedEntryAsync(TranscriptKinds.TurnEnd, null, at.AddMinutes(-1));
+        if (standing)
+        {
+            await using var setup = CreateContext();
+            await setup.Agents.Where(a => a.Id == scenario.AgentId).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.AlwaysOn, true).SetProperty(a => a.IsPoolDelegate, false));
+            await scenario.SeedEntryAsync(TranscriptKinds.QueueEnqueue, "notification", at);
+            await scenario.SeedEntryAsync(TranscriptKinds.QueueDequeue, null, at);
+        }
+        await scenario.SeedEntryAsync(TranscriptKinds.UserPrompt, standing ? "<task-notification>" : "ordinary", at);
+        await scenario.SeedEntryAsync(TranscriptKinds.TurnTitle, "title", at.AddSeconds(1));
+        await using var view = CreateContext();
+        var attention = new AttentionService(new AttentionStore(view), runner, Options.Create(new SupervisionSettings()),
+            Options.Create(new DelegationSettings()), clock, NullLogger<AttentionService>.Instance);
+        async Task<List<AttentionItemDto>> Notices() => (await attention.GetAsync(default)).Items
+            .Where(i => i.SessionId == scenario.SessionId && i.Kind == AttentionKind.LivenessProbeFailed).ToList();
+        var snapshot = await ConfirmedTranscript.SnapshotAsync(view, scenario.SessionId);
+        runner.Transcript = _ => snapshot;
+        clock.Advance(TimeSpan.FromSeconds(479));
+        await watchdog.SweepAsync(default);
+        runner.TranscriptPulls.ShouldBe(0);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        runner.TranscriptFault = new HttpRequestException("runner offline");
+        await watchdog.SweepAsync(default);
+        (await Notices()).ShouldBeEmpty();
+        runner.TranscriptFault = null;
+        await watchdog.SweepAsync(default);
+        await watchdog.SweepAsync(default);
+        var notice = (await Notices()).ShouldHaveSingleItem();
+        notice.AgentId.ShouldBe(scenario.AgentId);
+        notice.Headline.ShouldContain("prompt accepted 8 minutes ago, no answer");
+        runner.TranscriptPulls.ShouldBe(2, "one failed read, one confirmed read, no repeat");
+        (await scenario.SilencesAsync()).ShouldBe(1);
+
+        await scenario.SeedEntryAsync(TranscriptKinds.Thinking, "answer", clock.GetUtcNow().UtcDateTime);
+        (await Notices()).ShouldBeEmpty("attention must clear without another sweep");
+        await scenario.SeedEntryAsync(TranscriptKinds.UserPrompt, "next", clock.GetUtcNow().UtcDateTime);
+        snapshot = await ConfirmedTranscript.SnapshotAsync(view, scenario.SessionId);
+        clock.Advance(TimeSpan.FromMinutes(9));
+        await watchdog.SweepAsync(default);
+        (await Notices()).ShouldHaveSingleItem().Headline.ShouldContain("9 minutes ago");
+        (await scenario.SilencesAsync()).ShouldBe(2);
+        runner.Inputs.ShouldBe(0);
+        runner.Kills.ShouldBe(0);
+        runner.Starts.ShouldBe(0);
+        runner.Releases.ShouldBe(0);
+        runner.CompactionStops.ShouldBe(0);
+        (await view.AgentSessions.SingleAsync(s => s.Id == scenario.SessionId)).Status.ShouldBe(SessionStatus.Running);
+        (await view.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == scenario.SessionId)).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("automatic")]
+    [Arguments("parallel")]
+    [Arguments("queued")]
+    [Arguments("codex")]
+    [Arguments("grok")]
+    [Arguments("boot")]
+    [Arguments("reply-on-pull")]
+    public async Task silence_guard_excludes_non_candidates_and_late_answers(string shape)
+    {
+        var clock = new FakeTimeProvider();
+        var runner = new ListedInventoryRunner();
+        var watchdog = CreateWatchdog(runner, clock);
+        await using var scenario = new Scenario();
+        var at = clock.GetUtcNow().UtcDateTime;
+        if (shape != "boot")
+            await scenario.SeedEntryAsync(TranscriptKinds.TurnEnd, null, at.AddMinutes(-1));
+        if (shape == "automatic")
+            await scenario.SeedEntryAsync(TranscriptKinds.CompactBoundary, "Context compacted (auto)", at);
+        if (shape == "parallel")
+        {
+            await scenario.SeedEntryAsync(TranscriptKinds.ToolCall, null, at, "a");
+            await scenario.SeedEntryAsync(TranscriptKinds.ToolCall, null, at, "b");
+            await scenario.SeedEntryAsync(TranscriptKinds.ToolResult, null, at, "b");
+        }
+        await scenario.SeedEntryAsync(shape == "queued" ? TranscriptKinds.QueuedUserPrompt : TranscriptKinds.UserPrompt,
+            shape == "automatic" ? new string('x', 208) + TranscriptKinds.CompactionContinuationPromptPrefix : "hello", at);
+        await using var db = CreateContext();
+        if (shape is "codex" or "grok")
+            await db.AgentSessions.Where(s => s.Id == scenario.SessionId).ExecuteUpdateAsync(u =>
+                u.SetProperty(s => s.AgentKind, shape == "codex" ? AgentKind.Codex : AgentKind.Grok));
+        var snapshot = await ConfirmedTranscript.SnapshotAsync(db, scenario.SessionId);
+        if (shape == "reply-on-pull")
+        {
+            var reply = new SessionRunnerTranscriptEvent(scenario.SessionId, snapshot.LastSequence + 1,
+                TranscriptKinds.AssistantText, "reply", null, at.AddSeconds(2), "assistant", "done", null, null, null, null, null);
+            snapshot = snapshot with { Entries = [..snapshot.Entries, reply], LastSequence = reply.Sequence };
+        }
+        runner.Transcript = _ => snapshot;
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await watchdog.SweepAsync(default);
+        (await scenario.SilencesAsync()).ShouldBe(0);
+        if (shape == "reply-on-pull")
+            (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == scenario.SessionId && t.Uuid == "reply")).ShouldBeTrue();
+    }
+
+    private static QueuedInputWatchdogService CreateWatchdog(ISessionRunnerClient? runner = null, TimeProvider? clock = null)
     {
         var settings = new SupervisionSettings();
-        configure?.Invoke(settings);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
@@ -99,7 +208,16 @@ public class QueuedInputWatchdogTests
             npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
             npgsql.SetPostgresVersion(16, 0);
         }));
-        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(clock ?? TimeProvider.System);
+        if (runner is not null)
+        {
+            services.AddSingleton(runner);
+            services.AddSingleton<IEventBus, MockEventBus>();
+            services.AddOptions<AgentSessionSettings>();
+            services.AddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.AddSingleton<AgentSessionRuntime>();
+            ConfirmedTranscript.AddIngestion(services);
+        }
         services.AddSingleton(Options.Create(settings));
         services.AddScoped<IQueuedInputWatchdogStore, QueuedInputWatchdogStore>();
         services.AddScoped<ISessionOwnerLookupStore, SessionOwnerLookupStore>();
@@ -141,10 +259,10 @@ public class QueuedInputWatchdogTests
             await db.SaveChangesAsync();
         }
 
-        public async Task SeedEntryAsync(string kind, string? text)
+        public async Task SeedEntryAsync(string kind, string? text, DateTime? at = null, string? toolId = null)
         {
             await using var db = CreateContext();
-            await EnsureLiveSessionAsync(db, DateTime.UtcNow.AddMinutes(-10), channelBound: false);
+            await EnsureLiveSessionAsync(db, (at ?? DateTime.UtcNow).AddMinutes(-10), channelBound: false);
             _seq++;
             db.TranscriptEntries.Add(new TranscriptEntry
             {
@@ -152,9 +270,11 @@ public class QueuedInputWatchdogTests
                 AgentSessionId = SessionId,
                 Sequence = _seq,
                 Kind = kind,
+                Uuid = Guid.NewGuid().ToString("N"),
+                ToolUseId = toolId,
                 Text = text,
-                Timestamp = DateTime.UtcNow,
-                CreatedAt = DateTime.UtcNow,
+                Timestamp = at ?? DateTime.UtcNow,
+                CreatedAt = at ?? DateTime.UtcNow,
             });
             await db.SaveChangesAsync();
         }
@@ -219,9 +339,16 @@ public class QueuedInputWatchdogTests
                 .ToListAsync();
         }
 
+        public async Task<int> SilencesAsync()
+        {
+            await using var db = CreateContext();
+            return await db.AgentIncidents.CountAsync(i => i.SessionId == SessionId && i.Kind == AgentIncidentKind.LivenessProbeFailed);
+        }
+
         public async ValueTask DisposeAsync()
         {
             await using var db = CreateContext();
+            await db.SessionRuntimeActions.Where(a => a.AgentSessionId == SessionId).ExecuteDeleteAsync();
             await db.AgentIncidents.Where(i => i.SessionId == SessionId).ExecuteDeleteAsync();
             await db.TranscriptEntries.Where(e => e.AgentSessionId == SessionId).ExecuteDeleteAsync();
             if (_channels.Count > 0)
