@@ -1990,8 +1990,11 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         {
             await h.InsertTranscriptEntryAsync(TranscriptKinds.CompactBoundary, "Context compacted (manual)", timestamp: h.Now);
         }
-        for (var pass = 0; pass < 4; pass++)
-            await h.Queue.FlushIfIdleAsync(h.SessionId, ct);
+        await h.Queue.FlushIfIdleAsync(h.SessionId, ct);
+        original.Adapter.SubmittedBodies.Concat(restarted?.Adapter.SubmittedBodies ?? [])
+            .ShouldBe([compact, brief], "the boundary or timeout flush releases the brief without another turn");
+        await h.Queue.FlushIfIdleAsync(h.SessionId, ct);
+        await h.Queue.FlushIfIdleAsync(h.SessionId, ct);
         var row = await Row();
         row.LastDeliveryStartedAt.ShouldBe(write);
         if (shape == "timeout")
