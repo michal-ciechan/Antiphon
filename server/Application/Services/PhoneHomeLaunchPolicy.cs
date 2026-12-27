@@ -52,6 +52,26 @@ public sealed class PhoneHomeLaunchPolicy
             .FirstOrDefault(runner => runner.Entry.StandingAgentId == agent.Id && agent.Id != Guid.Empty)?.Id;
     }
 
+    /// <summary>
+    /// CARD-2781. Why <paramref name="agent"/> cannot resume <paramref name="session"/>: the session is
+    /// routed to the runner it recorded, while the launch carries the settings of the runner the agent is
+    /// bound to now, and the conversation's transcript and provider state exist only on the first. Null
+    /// when both are the same place, and for a recorded id that is not configured (that launch reaches no runner).
+    /// </summary>
+    public string? RunnerMoveRefusal(Agent agent, AgentSession session)
+    {
+        var recorded = string.IsNullOrWhiteSpace(session.RunnerId) ? null : session.RunnerId.Trim();
+        if (recorded is not null && !IsRunnerBound(recorded))
+            return null;
+        var current = BoundRunnerId(agent);
+        if (string.Equals(recorded, current, StringComparison.Ordinal))
+            return null;
+        var from = recorded ?? RunnerPlatformWire.DesktopId;
+        var to = current ?? RunnerPlatformWire.DesktopId;
+        return $"Conversation {session.Id:D} is on runner '{from}', but the agent now launches on runner '{to}'. "
+            + $"It was not resumed and is kept. Move the agent back to '{from}' and retry, or start fresh on '{to}'.";
+    }
+
     public bool AllowsDelegatedTasks(string? runnerId) =>
         IsRunnerBound(runnerId) && EntryFor(runnerId).AllowDelegatedTasks;
 

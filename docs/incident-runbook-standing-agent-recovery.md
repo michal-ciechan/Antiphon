@@ -70,6 +70,7 @@ Other refusals on the same POST, each leaving the hold in place because the comm
 | `standing_resume_owner_unproven` | Ownership is missing or contradictory. |
 | `standing_resume_not_owned` | The row is stamped to another standing agent. |
 | `standing_resume_incompatible` | Kind or working directory does not match. |
+| `standing_resume_runner_changed` | The conversation is on another runner than the one the agent launches on now (CARD-2781). An unselected resume stores this as `TargetIncompatible`, and the evidence names both runners. Move the agent back and retry, or start fresh on the new runner. |
 | `standing_resume_target_active` | The row is not Stopped or Failed, or a launch still owns it. |
 | `standing_resume_ineligible` | Pool delegate, or the session has a card or a worktree. |
 | `standing_resume_unsupported` | The launch kind is not Claude Code or Grok. |
