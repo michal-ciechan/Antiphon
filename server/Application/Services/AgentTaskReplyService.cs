@@ -2,6 +2,7 @@ using Antiphon.Agents.Pty;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -239,7 +240,8 @@ public sealed partial class AgentTaskReplyService
                 return TurnOutcome.Nothing;
             db.EnsureRuntimeActionFence(task.Id, task.Attempt, heldSession, heldGeneration);
         }
-        var turn = await ExtractMarkedTurnAsync(services, db, sessionId, task, ct, boundaryCeiling);
+        using var expiry = new AnswerExpiry();
+        var turn = await ExtractMarkedTurnAsync(services, db, sessionId, task, expiry, ct, boundaryCeiling);
 
         if (turn.Interrupted is { } interrupted)
         {
@@ -249,6 +251,7 @@ public sealed partial class AgentTaskReplyService
 
         if (turn.ApiErrorStub is { } stub)
         {
+            expiry.Dispose(); // Recovery may enqueue a resume or requeue the task.
             // CARD-0071 S3 / CARD-0072 S5a-3: the marked turn was killed by the API itself.
             // The error text is NOT a report. A retryable class defers (task stays Working,
             // resume scheduled); NeedsHuman / exhausted / wall-parked still Fail.
@@ -2067,7 +2070,7 @@ public sealed partial class AgentTaskReplyService
             if (services.GetService<CapacityRecoveryService>() is { } capacity)
                 await capacity.SupersedeTaskWaitsOnAsync(db.CapacityRecovery, task.Id, "subscription-quota-blocked", ct);
             db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Blocked, quotaReason, now));
-            using (await SettleRefinementsAsync(services, db, task, null, now, ct))
+            using (await SettleRefinementsAsync(services, db, task, stub.ExpiredBoundary, now, ct))
                 await db.SaveAsync(ct);
             await DeliverToParentAsync(task, quotaReason, ct);
             await PublishAsync(task, ct);
@@ -2200,7 +2203,7 @@ public sealed partial class AgentTaskReplyService
         db.AddEvent(failed);
         await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, failed, now, ct);
 
-        using var refinements = await SettleRefinementsAsync(services, db, task, null, now, ct);
+        using var refinements = await SettleRefinementsAsync(services, db, task, stub.ExpiredBoundary, now, ct);
         await PersistDeliverThenReleaseAsync(
             services, db, task, now, reason, ct,
             afterPersist: async token =>
@@ -3298,6 +3301,19 @@ public sealed partial class AgentTaskReplyService
         return true;
     }
 
+    // Only an expired answer needs the recipient gate across the decision. A deferred turn
+    // drops the hold unchanged. A settlement hands it to the same save as the corrections.
+    private sealed class AnswerExpiry : IDisposable
+    {
+        public SessionQueuedMessage? Answer { get; set; }
+        public RefinementHold? Hold { get; set; }
+        public void Dispose()
+        {
+            Hold?.Dispose();
+            Hold = null;
+        }
+    }
+
     // CARD-0731. The queue's verdict can lag the transcript or confirm a later turn.
     // A Blocked report warns the caller but leaves unseen corrections deliverable.
     private static async Task<RefinementHold?> SettleRefinementsAsync(
@@ -3306,19 +3322,35 @@ public sealed partial class AgentTaskReplyService
     {
         if (task.AgentSessionId is not Guid session
             || services.GetService<SessionMessageQueueService>() is not { } queue) return null;
-        var gate = queue.GetLock(session);
-        await gate.WaitAsync(ct);
+        var expiry = boundary?.Expiry;
+        var hold = expiry?.Hold;
+        if (hold is null)
+        {
+            var gate = queue.GetLock(session);
+            await gate.WaitAsync(ct);
+            hold = new RefinementHold(() => gate.Release());
+        }
         var keep = false;
         try
         {
+            if (expiry?.Answer is { } answer)
+            {
+                // Recovery can release the gate and allow delivery before deciding to fail.
+                if (expiry.Hold is null)
+                {
+                    expiry.Hold = hold;
+                    await db.ReloadAsync(answer, ct);
+                }
+                keep = SettleInput(answer, seen: false, now);
+            }
             var rows = await TaskInputsAsync(db, task, session, ct);
-            if (rows.Count == 0) return null;
+            if (rows.Count == 0) return keep ? hold : null;
             var refined = (await db.ListRefinedEventIdsAsync(task.Id, ct)).ToHashSet();
             var previous = TaskProgressJson.UndeliveredRefinements(task.CompletionProgressEvidenceJson, task.Attempt)?.ToList() ?? [];
             // Older Blocked settlements canceled the very rows they counted. Ignore other withdrawals.
             rows.RemoveAll(row => !IsRefinement(row, refined)
                 || row.Status == QueuedMessageStatus.Canceled && !previous.Contains(row.CreatedAt));
-            if (rows.Count == 0) return null;
+            if (rows.Count == 0) return keep ? hold : null;
 
             var prompts = boundary?.Span.TurnPrompts ?? (await LoadPromptsInSpanAsync(db, session, task.DispatchedAt, ct)).TurnPrompts;
             var before = boundary?.Sequence ?? long.MaxValue;
@@ -3341,11 +3373,11 @@ public sealed partial class AgentTaskReplyService
             task.CompletionProgressEvidenceJson = TaskProgressJson.RecordRefinements(
                 task.CompletionProgressEvidenceJson, task.Attempt, missed);
             keep = true;
-            return new RefinementHold(() => gate.Release());
+            return hold;
         }
         finally
         {
-            if (!keep) gate.Release();
+            if (!keep) hold.Dispose();
         }
     }
 
@@ -3580,7 +3612,7 @@ public sealed partial class AgentTaskReplyService
     /// identity; CreatedAt is the store time, never the record's backdated Timestamp.
     /// </summary>
     private readonly record struct BoundaryFacts(long Sequence, DateTime CreatedAt,
-        TranscriptPromptSpan.Result Span, bool AnswerUnconfirmed = false);
+        TranscriptPromptSpan.Result Span, bool AnswerUnconfirmed = false, AnswerExpiry? Expiry = null);
 
     /// <summary>
     /// What a finished turn was: our task's report, nothing yet, or — the dangerous one — a real
@@ -3655,13 +3687,13 @@ public sealed partial class AgentTaskReplyService
     /// fail arm needs to classify and to name the death, straight off the turn-ending row.
     /// </summary>
     private readonly record struct ApiErrorStubFacts(
-        string? ErrorClass, int? ErrorStatus, string? ErrorText, long Sequence, string? Uuid);
+        string? ErrorClass, int? ErrorStatus, string? ErrorText, long Sequence, string? Uuid, BoundaryFacts? ExpiredBoundary);
 
     // CARD-2802. A correction can start a marked turn after acceptance but before the answer
     // is typed. Serialize the transcript decision and retirement with the queue's next flush.
     private async Task<BoundaryFacts?> ReadBoundaryAsync(
         IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId,
-        TranscriptEntry end, CancellationToken ct)
+        TranscriptEntry end, AnswerExpiry expiry, CancellationToken ct)
     {
         var gate = task.RepliedAtSequence.HasValue
             ? services.GetRequiredService<SessionMessageQueueService>().GetLock(sessionId) : null;
@@ -3681,18 +3713,29 @@ public sealed partial class AgentTaskReplyService
                 && PromptSubmissionMatch.IsCompleteIn(answer.Body, p.Text));
             if (receipt is not null && receipt.Sequence >= end.Sequence) return null;
 
-            // Give the answer a full delivery window after the competing turn ends. The
-            // deferred-report sweep re-hands the marked boundary even across a restart.
             var now = UtcNow();
-            if (receipt is null && answer.Status != QueuedMessageStatus.Canceled
-                && now - end.CreatedAt < TimeSpan.FromMinutes(_settings.DeliveryFailTimeoutMinutes))
+            if (receipt is not null)
+            {
+                if (SettleInput(answer, seen: true, now)) await db.SaveAsync(ct);
+                return boundary;
+            }
+            if (answer.Status == QueuedMessageStatus.Canceled) return boundary with { AnswerUnconfirmed = true };
+
+            // A sweep can replay the previous report during a later turn. Only idle time
+            // after that report and the latest server start can exhaust delivery grace.
+            var start = end.CreatedAt;
+            if (services.GetService<ServerBootClock>() is { } boot && boot.StartedAtUtc > start)
+                start = boot.StartedAtUtc;
+            if (now - start < TimeSpan.FromMinutes(_settings.DeliveryFailTimeoutMinutes)
+                || span.TurnPrompts.Any(p => p.Sequence > end.Sequence)
+                || await db.IsWorkingAsync(sessionId, ct))
                 return null;
 
-            if (SettleInput(answer, receipt is not null, now))
-                await db.SaveAsync(ct);
-            return boundary with { AnswerUnconfirmed = receipt is null };
+            expiry.Answer = answer;
+            expiry.Hold = new RefinementHold(() => gate!.Release());
+            return boundary with { AnswerUnconfirmed = true, Expiry = expiry };
         }
-        finally { gate?.Release(); }
+        finally { if (expiry.Hold is null) gate?.Release(); }
     }
 
     /// <summary>
@@ -3700,7 +3743,8 @@ public sealed partial class AgentTaskReplyService
     /// carry this task's marker AND the response that ended the turn must have written its own text.
     /// </summary>
     private async Task<TurnOutcome> ExtractMarkedTurnAsync(
-        IServiceProvider services, IAgentTaskReplyStore db, Guid sessionId, AgentTask task, CancellationToken ct, long? boundaryCeiling = null)
+        IServiceProvider services, IAgentTaskReplyStore db, Guid sessionId, AgentTask task, AnswerExpiry expiry,
+        CancellationToken ct, long? boundaryCeiling = null)
     {
         var taskId = task.Id;
         var selection = await TaskReportTurnSelector.SelectAsync(db.ReportTurns, sessionId, task, ct, boundaryCeiling);
@@ -3752,7 +3796,7 @@ public sealed partial class AgentTaskReplyService
             return new TurnOutcome(
                 null, false, Interrupted: new InterruptedFacts(end.Sequence, end.Uuid, end.StopReason));
 
-        if (await ReadBoundaryAsync(services, db, task, sessionId, end, ct) is not { } boundary)
+        if (await ReadBoundaryAsync(services, db, task, sessionId, end, expiry, ct) is not { } boundary)
             return new TurnOutcome(null, false, PreReplyBoundary: true);
         // Identity text may arrive after housekeeping, up to the next real prompt.
         // Joined fallback stops at the next raw prompt, including a reminder, so the
@@ -3796,7 +3840,7 @@ public sealed partial class AgentTaskReplyService
                 ApiErrorStub: new ApiErrorStubFacts(
                     end.ApiErrorClass, end.ApiErrorStatus,
                     stubText.Length > 0 ? stubText : null,
-                    end.Sequence, end.Uuid));
+                    end.Sequence, end.Uuid, boundary.Expiry is null ? null : boundary));
         }
 
         // CARD-0046 slice 4. The turn is ours and it ended — but a turn that handed its work to
@@ -4757,6 +4801,7 @@ public sealed partial class AgentTaskReplyService
               + $"If the work is finished, send the report now, ending with `{done}` (or `blocked` / `failed`). "
               + "If it is not finished, continue.";
 
+        turn.Boundary?.Expiry?.Dispose(); // The nudge enqueues on this same recipient.
         task.ReportNudgedAt = now;
         // Record the boundary first, before enqueue: if enqueue throws, the recorded nudge still
         // prevents a 5 s re-nudge storm. ReportNudgeMessageId stays null in that case, which
@@ -4928,7 +4973,8 @@ public sealed partial class AgentTaskReplyService
                 && !AddsNothingToRetainedReport(task, text)))
             return;
 
-        var turn = await ExtractMarkedTurnAsync(services, db, sessionId, task, ct);
+        using var expiry = new AnswerExpiry();
+        var turn = await ExtractMarkedTurnAsync(services, db, sessionId, task, expiry, ct);
         if (turn.Interrupted is not null
             || turn.ApiErrorStub is not null
             || turn.DeferredForFinalMessage
