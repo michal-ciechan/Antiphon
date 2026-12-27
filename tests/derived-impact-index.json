@@ -27762,8 +27762,8 @@
       "reason": "cap",
       "owed": 43,
       "first": [
+        "TimingJournalTests",
         "ProjectReportTests",
-        "RowRedirectTests",
         "CheckpointCleanSourceTests",
         "PlanCoverageCommandTests",
         "RowStreamingTests",
@@ -27808,11 +27808,11 @@
         "ProcessSpawnLimitTests",
         "ProjectReportTests",
         "RerunFilterHostTests",
-        "RowRedirectTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
         "ScriptModelSpawnLaneTests",
         "ScriptsLaneRepairTests",
+        "TimingJournalTests",
         "TrxReportTests",
         "WaitCommandTests"
       ]
@@ -69003,12 +69003,12 @@
         "OutputCleanupTests",
         "PhaseJournalKillDiagnosticTests",
         "RerunPolicyTests",
+        "RowRedirectTests",
         "RowRunnerTests",
         "RowVerbTests",
         "RunSchedulerTests",
         "TestSetTimingTests",
         "TimeoutTests",
-        "TimingJournalTests",
         "WorktreeOutputLockTests"
       ]
     },
