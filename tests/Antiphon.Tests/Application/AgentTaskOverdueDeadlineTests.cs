@@ -990,11 +990,59 @@ public class AgentTaskOverdueDeadlineTests
         stopper.Killed.ShouldBeEmpty();
     }
 
+    [Test]
+    [Arguments(TranscriptKinds.ToolResult)]
+    [Arguments(TranscriptKinds.ToolCall)]
+    public async Task phase_failure_requires_a_confirmed_pull_in_this_sweep(string tail)
+    {
+        var clock = new FixedClock(new DateTime(2000, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var now = clock.GetUtcNow().UtcDateTime;
+        var runner = new TokenCountRunner();
+        var built = OverdueSweepHarness.Create(s =>
+        {
+            s.ModelWaitDeadlineMinutes = 20;
+            s.LocalExecutionDeadlineMinutes = 90;
+        }, clock: clock, runner: runner);
+        await using var provider = built.Provider;
+        await using var scenario = new Scenario { Clock = now };
+        var id = await scenario.SeedTaskAsync(100);
+        await scenario.SeedEntriesAsync((TranscriptKinds.AssistantText, "started", 99), (tail, "work", 95));
+        var snapshot = await scenario.SnapshotAsync();
+
+        // An unreachable runner, a previous generation and a reader still catching up.
+        foreach (var unavailable in new SessionRunnerTranscriptDto?[]
+        {
+            null, snapshot with { AcceptedStartedAt = now.AddDays(-1) },
+            snapshot with { Readiness = new("Ready", "file", 1, 2) },
+        })
+        {
+            runner.Transcript = unavailable;
+            (await built.Dispatcher.FailOverdueTasksAsync(default)).ShouldBe(0);
+            await using var db = CreateContext();
+            (await db.AgentTasks.SingleAsync(t => t.Id == id)).Status.ShouldBe(AgentTaskStatus.Working);
+            (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == id && e.Type == AgentTaskEventType.Failed))
+                .ShouldBeFalse();
+        }
+        await using var view = CreateContext();
+        var attention = new AttentionService(new AttentionStore(view), runner, Options.Create(new SupervisionSettings()),
+            provider.GetRequiredService<IOptions<DelegationSettings>>(), clock, NullLogger<AttentionService>.Instance);
+        var item = (await attention.GetAsync(default)).Items.Single(i => i.TaskId == id);
+        item.Headline.ShouldContain("held");
+        item.Headline.ShouldContain("transcript");
+
+        // A complete observation with no new rows is still proof of the overdue phase.
+        runner.Transcript = snapshot;
+        (await built.Dispatcher.FailOverdueTasksAsync(default)).ShouldBe(1);
+        runner.Pulls.ShouldBe(4);
+        (await view.AgentTasks.SingleAsync(t => t.Id == id)).Status.ShouldBe(AgentTaskStatus.Failed);
+        built.Stopper.Killed.ShouldBeEmpty();
+    }
+
     /// <summary>
     /// CARD-1604 D-1. The stored heartbeat is already past 20 minutes, so the sweep's first
     /// pass is breached and gate 2 pulls. A fresh <c>token_count</c> on that pull keeps the
     /// task Dispatched; an older or empty follow-up pull does not move the column backwards;
-    /// no pull still fails the model wait. The clock is year 2000 so every other open task
+    /// a confirmed silent snapshot still fails the model wait. The clock is year 2000 so every other open task
     /// has zero elapsed against it.
     /// </summary>
     [Test]
@@ -1020,6 +1068,7 @@ public class AgentTaskOverdueDeadlineTests
             (TranscriptKinds.AssistantText, "earlier", 28),
             (TranscriptKinds.AssistantText, "still reasoning", 25));
         await held.SetCodexTokenCountAsync(25);
+        runner.Transcript = (await held.SnapshotAsync()) with { Readiness = null };
 
         await harness.FailOverdueTasksAsync(CancellationToken.None);
 
@@ -1053,6 +1102,7 @@ public class AgentTaskOverdueDeadlineTests
             (TranscriptKinds.AssistantText, "earlier", 28),
             (TranscriptKinds.AssistantText, "silent", 25));
         await silent.SetCodexTokenCountAsync(25);
+        runner.Transcript = (await silent.SnapshotAsync()) with { Readiness = null };
         var pullsBeforeSilence = runner.Pulls;
 
         await harness.FailOverdueTasksAsync(CancellationToken.None);
@@ -1155,6 +1205,7 @@ public class AgentTaskOverdueDeadlineTests
         private int _pulls;
 
         public DateTime? CodexTokenCountAt { get; set; }
+        public SessionRunnerTranscriptDto? Transcript { get; set; }
 
         public int Pulls => Volatile.Read(ref _pulls);
 
@@ -1176,8 +1227,8 @@ public class AgentTaskOverdueDeadlineTests
         public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct)
         {
             Interlocked.Increment(ref _pulls);
-            return Task.FromResult(new SessionRunnerTranscriptDto(
-                sessionId, [], 0, CodexTokenCountAt: CodexTokenCountAt));
+            if (Transcript is null) throw new HttpRequestException("runner offline");
+            return Task.FromResult(Transcript with { CodexTokenCountAt = CodexTokenCountAt });
         }
 
         public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) => Task.CompletedTask;
@@ -1313,6 +1364,18 @@ public class AgentTaskOverdueDeadlineTests
         }
 
         /// <summary>CARD-0547: a hand-seeded type-34 row, production-shaped (64-hex digest, At = start).</summary>
+        public async Task<SessionRunnerTranscriptDto> SnapshotAsync()
+        {
+            await using var db = CreateContext();
+            var session = await db.AgentSessions.SingleAsync(s => s.Id == SessionId);
+            var stored = await db.TranscriptEntries.Where(e => e.AgentSessionId == SessionId)
+                .OrderBy(e => e.Sequence).ToListAsync();
+            var entries = stored.Select(e => new SessionRunnerTranscriptEvent(SessionId, e.Sequence, e.Kind,
+                e.Uuid, null, e.Timestamp, e.Role, e.Text, null, null, null, null, e.StopReason)).ToArray();
+            return new(SessionId, entries, entries[^1].Sequence, AcceptedStartedAt: session.StartedAt,
+                Readiness: new("Ready", "file", entries.Length, entries.Length));
+        }
+
         public async Task<(Guid Id, string Digest)> SeedCommitRecoveryObligationAsync(Guid taskId, int minutesAgo)
         {
             var id = Guid.NewGuid();
