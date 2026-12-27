@@ -57,10 +57,12 @@ public sealed class PhoneHomeLaunchPolicy
     /// routed to the runner it recorded, while the launch carries the settings of the runner the agent is
     /// bound to now, and the conversation's transcript and provider state exist only on the first. Null
     /// when both are the same place, and for a recorded id that is not configured (that launch reaches no runner).
+    /// An agent's runner changes only through configuration, so the text says that and not "move the agent".
+    /// <paramref name="earlierOnCurrent"/>: the agent has another conversation that can be resumed where it is now.
     /// </summary>
-    public string? RunnerMoveRefusal(Agent agent, AgentSession session)
+    public string? RunnerMoveRefusal(Agent agent, AgentSession session, bool earlierOnCurrent = false)
     {
-        var recorded = string.IsNullOrWhiteSpace(session.RunnerId) ? null : session.RunnerId.Trim();
+        var recorded = RecordedRunnerId(session);
         if (recorded is not null && !IsRunnerBound(recorded))
             return null;
         var current = BoundRunnerId(agent);
@@ -69,8 +71,16 @@ public sealed class PhoneHomeLaunchPolicy
         var from = recorded ?? RunnerPlatformWire.DesktopId;
         var to = current ?? RunnerPlatformWire.DesktopId;
         return $"Conversation {session.Id:D} is on runner '{from}', but the agent now launches on runner '{to}'. "
-            + $"It was not resumed and is kept. Move the agent back to '{from}' and retry, or start fresh on '{to}'.";
+            + $"It was not resumed and is kept. Start fresh on '{to}'"
+            + (earlierOnCurrent ? $", or select an earlier conversation from '{to}'. " : ". ")
+            + $"To use this one again, restore the agent's runner configuration (pin or runner entry) to '{from}', then retry.";
     }
+
+    public bool RecordedOnCurrentRunner(Agent agent, AgentSession session) =>
+        string.Equals(RecordedRunnerId(session), BoundRunnerId(agent), StringComparison.Ordinal);
+
+    private static string? RecordedRunnerId(AgentSession session) =>
+        string.IsNullOrWhiteSpace(session.RunnerId) ? null : session.RunnerId.Trim();
 
     public bool AllowsDelegatedTasks(string? runnerId) =>
         IsRunnerBound(runnerId) && EntryFor(runnerId).AllowDelegatedTasks;

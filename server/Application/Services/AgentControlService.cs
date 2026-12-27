@@ -686,7 +686,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 await ownership.RequireAsync(agent, captured, ct);
                 if (ownership.Refusal(agent, captured, spec.Kind, cwd) is { } sourceRefusal)
                     throw new ConflictException("The supervised conversation is incompatible.", sourceRefusal);
-                RequireSameRunner(agent, captured);
+                await RequireSameRunnerAsync(agent, captured, spec.Kind, cwd, ct);
                 if (_landBoundary is not null)
                     await _landBoundary.ReachedAsync("capacity-start-before-precheck", agent.Id, supervisedFresh.SessionId, ct);
                 var wait = await _store.FindOpenCapacityWaitAsync(agent.Id, ct);
@@ -717,7 +717,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 await new StandingSessionOwnership(_ownership).RequireAsync(agent, previous, ct);
                 if (new StandingSessionOwnership(_ownership).Refusal(agent, previous, spec.Kind, cwd) is { } refusal)
                     throw new ConflictException("The selected conversation cannot be resumed.", refusal);
-                RequireSameRunner(agent, previous);
+                await RequireSameRunnerAsync(agent, previous, spec.Kind, cwd, ct);
             }
             var switching = sourceId is not null && sourceId != chosenSessionId;
             var pending = new List<SessionQueuedMessage>();
@@ -1206,7 +1206,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             await new StandingSessionOwnership(_ownership).RequireAsync(agent, previous!, ct);
             if (new StandingSessionOwnership(_ownership).Refusal(agent, previous!, kind, cwd) is { } refusal)
                 throw new ConflictException("The selected conversation is incompatible or active.", refusal);
-            RequireSameRunner(agent, previous!);
+            await RequireSameRunnerAsync(agent, previous!, kind, cwd, ct);
         }
         catch (ConflictException ex) when (selected is null)
         {
@@ -1225,10 +1225,29 @@ public sealed class AgentControlService : ICompactionContinuationResume
     }
 
     // CARD-2781: a resume is routed to the session's recorded runner with the settings of the agent's current one.
-    private void RequireSameRunner(Agent agent, AgentSession session)
+    private async Task RequireSameRunnerAsync(Agent agent, AgentSession session, AgentKind kind, string cwd, CancellationToken ct)
     {
-        if (_phoneHome?.RunnerMoveRefusal(agent, session) is { } moved)
-            throw new ConflictException(moved, StandingSessionOwnership.RunnerChangedCode);
+        if (_phoneHome?.RunnerMoveRefusal(agent, session) is null)
+            return;
+        var earlier = await HasConversationOnCurrentRunnerAsync(agent, kind, cwd, ct);
+        throw new ConflictException(
+            _phoneHome.RunnerMoveRefusal(agent, session, earlier)!, StandingSessionOwnership.RunnerChangedCode);
+    }
+
+    // Only wording depends on this, so one bounded batch of recent history is enough.
+    private async Task<bool> HasConversationOnCurrentRunnerAsync(Agent agent, AgentKind kind, string cwd, CancellationToken ct)
+    {
+        var ownership = new StandingSessionOwnership(_ownership);
+        foreach (var session in await _store.ListHistoryAsync(agent.Id, agent.PersistentSessionId, null, null, 101, ct))
+        {
+            if (_phoneHome!.RecordedOnCurrentRunner(agent, session)
+                && ownership.Refusal(agent, session, kind, cwd) is null
+                && !_launchQueue.Owns(session.Id)
+                && (await ownership.ResolveAsync(session, ct)).Owner == agent.Id)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

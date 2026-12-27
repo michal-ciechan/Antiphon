@@ -399,6 +399,35 @@ public class PolicyRefreshServiceTests
         stopped.TerminationSource.ShouldBe(SessionTerminationSource.PolicyRefresh);
     }
 
+    /// <summary>CARD-2781: a relaunch would be refused, so the live conversation must not be stopped for it.</summary>
+    [Test]
+    public async Task A_session_on_another_runner_than_the_agent_is_refused_before_the_kill()
+    {
+        var phoneHome = new PhoneHomeRunnerSettings
+        {
+            Enabled = true,
+            Runners = new Dictionary<string, PhoneHomeRunnerEntry> { ["runner-b"] = new() { Enabled = true } },
+        };
+        await using var h = await CreateHarnessAsync(configure: services => services.AddSingleton(
+            new PhoneHomeLaunchPolicy(Options.Create(phoneHome))));
+        await SeedRelaunchReadyAsync(h);
+        phoneHome.Runners["runner-b"].StandingAgentId = h.AgentId;
+
+        (await SweepAsync(h)).ShouldBe(0);
+        using var scope = h.Provider.CreateScope();
+        var refused = await Should.ThrowAsync<ConflictException>(() =>
+            scope.ServiceProvider.GetRequiredService<AgentControlService>()
+                .RefreshPolicyAsync(h.AgentId, force: true, CancellationToken.None));
+
+        h.Adapter.Killed.ShouldBeFalse();
+        refused.Code.ShouldBe(PolicyRefreshService.NotResumableCode);
+        refused.Message.ShouldContain("'desktop'");
+        refused.Message.ShouldContain("'runner-b'");
+        await using var db = CreateContext();
+        (await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId)).Status.ShouldBe(SessionStatus.Running);
+        (await db.AgentIncidents.CountAsync(i => i.AgentId == h.AgentId)).ShouldBe(0);
+    }
+
     [Test]
     public async Task A_server_restart_mid_relaunch_leaves_a_Starting_row_that_CARD_0340_resume_handles()
     {
@@ -619,7 +648,8 @@ public class PolicyRefreshServiceTests
         ex.Code.ShouldBe(PolicyRefreshService.NotResumableCode);
     }
 
-    private static Task<BridgeQueueHarness> CreateHarnessAsync(string kind = "ClaudeCode") =>
+    private static Task<BridgeQueueHarness> CreateHarnessAsync(
+        string kind = "ClaudeCode", Action<IServiceCollection>? configure = null) =>
         ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = true,
@@ -642,6 +672,7 @@ public class PolicyRefreshServiceTests
                     }));
                 services.AddSingleton<IAgentProtocolAdapterFactory>(sp =>
                     new RegisteringAdapterFactory(sp.GetRequiredService<AgentSessionRuntime>()));
+                configure?.Invoke(services);
             },
         });
 

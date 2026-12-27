@@ -2179,7 +2179,10 @@ A conversation stays on the runner that recorded it (CARD-2781). A resume is rou
 `RunnerId` but carries the settings of the runner the agent is bound to now, so a stopped session on another
 configured runner, or on the desktop when the agent is now on a runner and the reverse, is an incompatible target:
 code `standing_resume_runner_changed`, hold reason `TargetIncompatible`, both runners named in the evidence. Nothing is
-launched and the old row is kept. Move the agent back and retry, or start fresh on the new runner. A recorded id
+launched and the old row is kept. Start fresh on the current runner, or select an earlier conversation from it if there is one.
+To use this one again, restore the agent's runner configuration (the `StandingAgentId` pin or the runner entry) and
+retry; no API changes the runner of an existing agent. Policy refresh leaves such a live session running, since the
+start after its kill would be refused. A recorded id
 that is not configured any more is not judged here: its launch reaches no runner. Reattach follows the recorded
 runner and sends no launch settings.
 
