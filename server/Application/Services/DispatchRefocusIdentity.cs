@@ -1,4 +1,3 @@
-using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 
@@ -11,21 +10,18 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 internal static class DispatchRefocusIdentity
 {
-    // CARD-0041: echo, manual boundary, continuation, command wrapper and output.
-    // Arrival order can vary. One more entry rules out this exception to the prompt gate.
-    public const int CompletedRowCount = 5;
-
-    public static bool IsCompletedRefocusOnly(
-        IReadOnlyList<RefocusTranscriptRow> rows, string body, AgentKind kind) =>
-        rows.Count == CompletedRowCount
-        && ProviderContractCatalog.For(kind).RefocusCompact.Command is { } command
-        && rows.All(r => r.Timestamp is not null)
-        && rows.Any(r => r.Kind == TranscriptKinds.UserPrompt && r.Text == body)
-        && rows.Any(r => TranscriptKinds.IsManualCompactBoundary(r.Kind, r.Text))
-        && rows.Any(r => TranscriptKinds.IsCompactionContinuationPrompt(r.Kind, r.Text))
-        && rows.Any(r => TranscriptKinds.TryReadLocalCommandName(r.Kind, r.Text) == command)
-        && rows.Any(r => r.Kind == TranscriptKinds.UserPrompt
-            && r.Text?.TrimStart().StartsWith(TranscriptKinds.LocalCommandStdoutPrefix, StringComparison.Ordinal) == true);
+    // The command wrapper identifies the invocation. A raw echo is optional, but if
+    // present it must agree with the queued command even though the span skips it.
+    public static bool HasOnlyRefocusPrompts(
+        TranscriptPromptSpan.Result span, DateTime since, string body, AgentKind kind)
+    {
+        if (span.TurnPrompts.Count != 0 || ProviderContractCatalog.For(kind).RefocusCompact.Command is not { } command)
+            return false;
+        var prompts = span.RawPrompts.Where(p => p.Timestamp == null || p.Timestamp >= since);
+        return prompts.Any(p => TranscriptKinds.TryReadLocalCommandName(p.Kind, p.Text) == command)
+            && prompts.All(p => p.Timestamp > since && p.Kind == TranscriptKinds.UserPrompt
+                && (p.Text == body || !TranscriptKinds.IsRawLocalCommandEcho(p.Kind, p.Text, [command])));
+    }
 
     public static string Key(DispatchBriefEnsureRequest request, AgentKind kind) =>
         FormattableString.Invariant($"refocus-compact:v1:{request.TaskId:D}:{request.Attempt}:{request.SessionId:D}:{SessionGeneration.Normalize(request.DispatchedAt).Ticks}:{SessionGeneration.Normalize(request.SessionStartedAt).Ticks}:{kind}");

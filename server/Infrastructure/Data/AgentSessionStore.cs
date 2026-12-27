@@ -280,14 +280,16 @@ public sealed class AgentSessionStore : IAgentSessionStore, IDisposable
     public Task<bool> HasDispatchPromptAsync(Guid sessionId, DateTime? since, CancellationToken ct) =>
         AgentTaskStore.HasDispatchPromptAsync(db, sessionId, since, ct);
 
-    public Task<List<RefocusTranscriptRow>> ReadRefocusTranscriptAsync(
-        Guid sessionId, DateTime since, int take, CancellationToken ct) =>
-        db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId
-                && (t.Timestamp == null || t.Timestamp >= since)
-                && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt
-                    || t.Kind == TranscriptKinds.CompactBoundary))
-            .OrderBy(t => t.Sequence).Take(take)
-            .Select(t => new RefocusTranscriptRow(t.Kind, t.Text, t.Timestamp)).ToListAsync(ct);
+    public ITranscriptPromptSpanStore PromptSpans => new TranscriptPromptSpanStore(db);
+
+    public async Task<bool> HasSingleManualBoundaryAsync(Guid sessionId, DateTime since, long floor, CancellationToken ct)
+    {
+        var boundaries = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId
+                && (t.Timestamp == null || t.Timestamp >= since) && t.Kind == TranscriptKinds.CompactBoundary)
+            .Select(t => new { t.Sequence, t.Timestamp, t.Text }).Take(2).ToListAsync(ct);
+        return boundaries is [{ Timestamp: not null } boundary] && boundary.Sequence > floor
+            && TranscriptKinds.IsManualCompactBoundary(TranscriptKinds.CompactBoundary, boundary.Text);
+    }
 
     public Task<List<SessionQueuedMessage>> DelegationRowsSinceAsync(
         Guid sessionId, Guid taskId, DateTime since, CancellationToken ct) =>

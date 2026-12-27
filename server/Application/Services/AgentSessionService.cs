@@ -1549,9 +1549,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 // A completed manual /compact writes its own UserPrompts before the brief exists.
                 if (rows is not [{ Status: QueuedMessageStatus.Sent } compact] || !IsRefocus(compact))
                     return RunningBriefObligation.NotThis;
-                var transcript = await _store.ReadRefocusTranscriptAsync(session.Id, dispatchedAt,
-                    DispatchRefocusIdentity.CompletedRowCount + 1, ct);
-                return DispatchRefocusIdentity.IsCompletedRefocusOnly(transcript, compact.Body, session.AgentKind)
+                var span = await TranscriptPromptSpan.LoadAsync(
+                    _store.PromptSpans, _store.UnitOfWork, session.Id, dispatchedAt, ct);
+                return DispatchRefocusIdentity.HasOnlyRefocusPrompts(span, dispatchedAt, compact.Body, session.AgentKind)
+                    && await _store.HasSingleManualBoundaryAsync(session.Id,
+                        compact.LastDeliveryStartedAt ?? dispatchedAt, compact.LastDeliveryBaselineSequence ?? 0, ct)
                     ? RunningBriefObligation.Absent : RunningBriefObligation.NotThis;
             }
             rows.RemoveAll(IsRefocus);
