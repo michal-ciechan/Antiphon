@@ -17,7 +17,6 @@ tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj	CopyOwnedPtyHostAppHo
 src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj	/Project[1]/ItemGroup[3]	B40EE8C9DC819DE93CDE78353973D87B9A80E4F8F9E9FF9152192ABB2A0EEC4D
 src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj	/Project[1]/ItemGroup[3]/Content[1]	FE70503E7348B8EE6493F2E3819DF5482CA4D8962BA580371CD8215CEA703CEA
 src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj	/Project[1]/ItemGroup[3]/Content[2]	1182C9D158E278A1CCBD966516473D35F422961F2196CB5AE76017CF355082D9
-tests/Shared/OwnedPtyHost.targets	CopyOwnedPtyHostAppHost	A0F9D2C1ACD010AA4DBBF2EFF47E9EB76E0F3BC7531F9B3C69E70E0748265455
 Directory.Build.props	/Project[1]/PropertyGroup[1]/DefaultItemExcludes[1]	EDC32FAF2F90B009565EFDD16B5F57F9B717CBC2FD970734F0A3A2AFB20D0994
 Directory.Build.props	/Project[1]/PropertyGroup[1]/SourceRevisionId[1]	1DAE2FEBB682B05E7DBE003BD87DCF6C7B60DA13C3F841B0F125C42CF598D747
 Directory.Build.props	/Project[1]/PropertyGroup[2]/AntiphonNativePlatforms[1]	1E8BCFFCF1C6BAF2EB8E9C49B68665362728263031323EA7F69D69450E1BE33B
@@ -38,3 +37,4 @@ tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj	/Project[1]/ItemGroup
 tests/Antiphon.Tests/Antiphon.Tests.csproj	KeepNativeLinuxPolicyFixturesInMainAssembly	6D9A062D0FD97CCE58DAA045F09C62E8D281BD97022F0FA9138A255B078A6B61
 tests/Shared/FakeProviderOutput.targets	ExcludeRootFakeProviderAppHosts	86B41E26D960ECEB55A8E697F22E8A6A4560391041245CD20C0A907C902A3E84
 tests/Shared/TestHelpers.targets	RecordTestHelpers	E53F02ECBC44758EDFD720951F7626AC89BE9FF37659BA91068E75465F19613E
+tests/Shared/OwnedPtyHost.targets	CopyOwnedPtyHostAppHost	F5D53D37A8E9190690992DCF4A1E3CCEB91CD1618775AB66F4EBDBAED911D562
