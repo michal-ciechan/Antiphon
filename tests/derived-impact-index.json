@@ -46307,6 +46307,7 @@
         "C2696BuildOutputPruneTests",
         "CardWorktreeMirrorCleanupTests",
         "CompletedCardWorktreeRemovalTests",
+        "ReportedWorktreeReleaseTests",
         "RetirementLeaseTests",
         "TaskWorktreeRetirementPolicyTests",
         "TaskWorktreeRetirementTests",
