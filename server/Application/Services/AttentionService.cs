@@ -1006,6 +1006,7 @@ public sealed partial class AttentionService
                         + (_deadSessions?.HoldOf(task.Id) is { } hold && hold.SessionId == task.AgentSessionId
                             ? $" Not failed: {hold.Why}. " + (hold.Living
                                 ? "Cancel the task to stop the process, or wait for its report."
+                                : hold.Records ? "Its process has ended. Cancel the task if you do not want to wait for a report among them."
                                 : "Cancel the task only when the process is gone on that host.")
                             : ""),
                     Evidence(detail, digest),

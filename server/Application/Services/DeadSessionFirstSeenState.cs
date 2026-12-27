@@ -45,19 +45,23 @@ public sealed class DeadSessionFirstSeenState
     /// CARD-2792. The task stays open for this reason, and its grace starts again. <see cref="DeadSessionHold.Since"/>
     /// stays with the first hold for the same reason, so it measures the whole wait. True when the hold is a new one.
     /// </summary>
-    public bool Hold(Guid taskId, Guid sessionId, string runnerId, bool living, long timestamp, out DeadSessionHold hold)
+    public bool Hold(Guid taskId, Guid sessionId, string runnerId, bool living, long timestamp, out DeadSessionHold hold,
+        bool records = false)
     {
         _firstSeen.TryRemove(taskId, out _);
         if (_holds.TryGetValue(taskId, out var before)
-            && before.SessionId == sessionId && before.RunnerId == runnerId && before.Living == living)
+            && before.SessionId == sessionId && before.RunnerId == runnerId && before.Living == living && before.Records == records)
         {
             hold = before;
             return false;
         }
 
-        _holds[taskId] = hold = new(sessionId, runnerId, living, timestamp);
+        _holds[taskId] = hold = new(sessionId, runnerId, living, timestamp, records);
         return true;
     }
+
+    /// <summary>The task is looked at again one grace later. A hold and its start stay.</summary>
+    public void RestartGrace(Guid taskId) => _firstSeen.TryRemove(taskId, out _);
 
     public DeadSessionHold? HoldOf(Guid taskId) => _holds.GetValueOrDefault(taskId);
 
@@ -79,10 +83,12 @@ public sealed class DeadSessionFirstSeenState
 
 /// <summary>
 /// CARD-2792. Why a task with a dead session row is not failed: its runner still runs the process
-/// (<paramref name="Living"/>) or does not answer. <paramref name="Since"/> is a <see cref="TimeProvider"/> timestamp.
+/// (<paramref name="Living"/>), does not answer, or reported the end but not the last records (<paramref name="Records"/>,
+/// CARD-2796). <paramref name="Since"/> is a <see cref="TimeProvider"/> timestamp.
 /// </summary>
-public sealed record DeadSessionHold(Guid SessionId, string RunnerId, bool Living, long Since)
+public sealed record DeadSessionHold(Guid SessionId, string RunnerId, bool Living, long Since, bool Records = false)
 {
     /// <summary>For the caller's note and the attention row.</summary>
-    public string Why => Living ? $"runner '{RunnerId}' still runs its process" : $"runner '{RunnerId}' does not answer";
+    public string Why => Records ? $"runner '{RunnerId}' has not delivered the last records of the session"
+        : Living ? $"runner '{RunnerId}' still runs its process" : $"runner '{RunnerId}' does not answer";
 }
