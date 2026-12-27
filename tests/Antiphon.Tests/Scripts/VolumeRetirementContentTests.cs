@@ -80,6 +80,7 @@ public sealed class VolumeRetirementContentTests
 
     // CARD-2764 D-1. consider_gitdir does not open these admin directories, and a
     // HEAD under the registered bare repository was treated as its own pseudoref.
+    // D-1b: HEAD plus commondir is that store too, except exactly <bare>/worktrees/<id>.
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Tmp_published_bare_repository_refuses_a_hidden_store()
@@ -152,6 +153,81 @@ public sealed class VolumeRetirementContentTests
         headOnly.Exit.ShouldBe(0, headOnly.Output);
         headOnly.Output.ShouldContain(VolumeRetirementFixture.ReadyMarker);
         headOnly.Output.ShouldNotContain("check=git-dir-shape");
+        host.Removed.ShouldBeEmpty();
+
+        var wt = Path.Combine(VolumeRetirementFixture.TmpMount(host), "wt");
+        var registered = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            b={{q(tmp)}}
+            wt={{q(wt)}}
+            rm -f -- "$b/hooks/HEAD"
+            rm -rf -- "$wt" "$b/worktrees"
+            git --git-dir="$b" worktree add -q --detach "$wt" main
+            test -d "$b/worktrees/wt"
+            test -f "$b/worktrees/wt/commondir"
+            printf '%s\n' '/tmp/wt/.git' > "$b/worktrees/wt/gitdir"
+            printf '%s\n' 'gitdir: /tmp/b/worktrees/wt' > "$wt/.git"
+            test "$(git --git-dir="$b/worktrees/wt" rev-parse HEAD)" = "$(git --git-dir="$b" rev-parse HEAD)"
+            """);
+        registered.Exit.ShouldBe(0, registered.Output);
+        var registeredRun = await fixture.Preview(proof);
+        registeredRun.Exit.ShouldBe(0, registeredRun.Output);
+        registeredRun.Output.ShouldContain(VolumeRetirementFixture.ReadyMarker);
+        registeredRun.Output.ShouldNotContain("check=git-dir-shape");
+        host.Removed.ShouldBeEmpty();
+
+        var movedAdmin = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            b={{q(tmp)}}
+            wt={{q(wt)}}
+            git -C "$wt" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --allow-empty -qm 'hidden worktree'
+            oid=$(git --git-dir="$b/worktrees/wt" rev-parse HEAD)
+            main=$(git --git-dir="$b" rev-parse refs/heads/main)
+            test "$oid" != "$main"
+            if git --git-dir="$b" merge-base --is-ancestor "$oid" "$main"; then
+                printf 'hidden worktree commit is already published\n'
+                exit 1
+            fi
+            rm -rf -- "$wt"
+            mkdir -p -- "$b/hooks"
+            mv -- "$b/worktrees/wt" "$b/hooks/adm"
+            printf '%s\n' "$b" > "$b/hooks/adm/commondir"
+            test "$(git --git-dir="$b/hooks/adm" rev-parse HEAD)" = "$oid"
+            printf '%s\n' '/tmp/b' > "$b/hooks/adm/commondir"
+            """);
+        movedAdmin.Exit.ShouldBe(0, movedAdmin.Output);
+        var movedRun = await fixture.Preview(proof);
+        movedRun.Exit.ShouldBe(2, movedRun.Output);
+        movedRun.Output.ShouldContain("audit check=git-dir-shape status=0 repo=/tmp/b/hooks/adm", customMessage: movedRun.Output);
+        movedRun.Output.ShouldContain("RecycleGitAuditUnknown");
+        movedRun.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+        host.Removed.ShouldBeEmpty();
+
+        var split = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            b={{q(tmp)}}
+            rm -rf -- "$b/hooks/adm" "$b/hooks/store" "$b/hooks/real" "$b/worktrees"
+            mkdir -p -- "$b/hooks/store" "$b/hooks/real"
+            cp -a -- {{q(Path.Combine(donor, ".git", "objects"))}} "$b/hooks/real/objects"
+            cp -a -- {{q(Path.Combine(donor, ".git", "refs"))}} "$b/hooks/real/refs"
+            cp -a -- {{q(Path.Combine(donor, ".git", "config"))}} "$b/hooks/real/config"
+            test ! -e "$b/hooks/real/HEAD"
+            cp -a -- {{q(Path.Combine(donor, ".git", "HEAD"))}} "$b/hooks/store/HEAD"
+            cp -a -- {{q(Path.Combine(donor, ".git", "index"))}} "$b/hooks/store/index"
+            printf '../real\n' > "$b/hooks/store/common-path"
+            ln -s common-path "$b/hooks/store/commondir"
+            oid=$(git --git-dir="$b/hooks/store" rev-parse HEAD)
+            if git --git-dir="$b" cat-file -e "$oid^{commit}" 2>/dev/null; then
+                printf 'split store commit is already in the bare repository\n'
+                exit 1
+            fi
+            """);
+        split.Exit.ShouldBe(0, split.Output);
+        var splitRun = await fixture.Preview(proof);
+        splitRun.Exit.ShouldBe(2, splitRun.Output);
+        splitRun.Output.ShouldContain("audit check=git-dir-shape status=0 repo=/tmp/b/hooks/store", customMessage: splitRun.Output);
+        splitRun.Output.ShouldContain("RecycleGitAuditUnknown");
+        splitRun.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
         host.Removed.ShouldBeEmpty();
     }
 
