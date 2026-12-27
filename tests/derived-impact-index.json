@@ -22592,9 +22592,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 551,
+      "classes": 550,
       "reason": "cap",
-      "owed": 526,
+      "owed": 525,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -22697,7 +22697,6 @@
         "C2626ReleaseAcksExitedHostTests",
         "C2639DesktopDiskFloorTests",
         "C2682PendingSlotReleaseTests",
-        "C2683StandingRecoveryTests",
         "C2742OverflowRecoveryTests",
         "C2742RefundedTypingTests",
         "C2742SwallowedEnterTests",
@@ -24369,9 +24368,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
-      "classes": 168,
+      "classes": 167,
       "reason": "cap",
-      "owed": 143,
+      "owed": 142,
       "first": [
         "BootLivenessProbeScopeTests",
         "C2719CallerNoteCollectTests",
@@ -24417,7 +24416,6 @@
         "C1964RecoveryPumpStallTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
-        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "C2742OverflowRecoveryTests",
         "C2742RefundedTypingTests",
@@ -44953,7 +44951,6 @@
     {
       "path": "server/Application/Services/TaskSupervisionNoticeService.cs",
       "classes": [
-        "C2683StandingRecoveryTests",
         "TaskSupervisionNoticeServiceUnitTests"
       ]
     },
@@ -49119,7 +49116,6 @@
       "path": "server/Domain/Entities/TaskSupervisionNotice.cs",
       "classes": [
         "AttentionServiceStoreUnitTests",
-        "C2683StandingRecoveryTests",
         "DataRetentionServiceTests",
         "LateFailedReportForwarderUnitTests",
         "Phase9LateFailedReportStoreTests",
@@ -53359,7 +53355,6 @@
     {
       "path": "server/Infrastructure/Data/TaskSupervisionNoticeStore.cs",
       "classes": [
-        "C2683StandingRecoveryTests",
         "Phase9TaskSupervisionNoticeStoreTests"
       ]
     },
@@ -67185,7 +67180,6 @@
     {
       "path": "tests/Antiphon.Tests/Application/TaskSupervisionReceiptTests.C1709.cs",
       "classes": [
-        "C2683StandingRecoveryTests",
         "ProcessSpawnLimitTests"
       ]
     },
@@ -67193,7 +67187,6 @@
       "path": "tests/Antiphon.Tests/Application/TaskSupervisionReceiptTests.cs",
       "classes": [
         "C1081BlockedCeilingTests",
-        "C2683StandingRecoveryTests",
         "ProcessSpawnLimitTests"
       ]
     },
