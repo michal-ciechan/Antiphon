@@ -191,7 +191,7 @@ public sealed class ProcessStopIntentStore : IDisposable
             File.Move(temporary, final); // never overwrite another attempt
             if (OperatingSystem.IsLinux())
             {
-                var fd = Open(_root, 0x10000 /* O_DIRECTORY */);
+                var fd = Open(_root, RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x4000 : 0x10000 /* O_DIRECTORY */);
                 if (fd < 0) throw new IOException("Stop diagnostic directory open failed.");
                 try { if (Fsync(fd) != 0) throw new IOException("Stop diagnostic directory fsync failed."); }
                 finally { Close(fd); }

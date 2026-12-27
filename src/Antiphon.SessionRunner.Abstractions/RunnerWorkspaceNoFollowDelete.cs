@@ -586,7 +586,7 @@ internal static class RunnerWorkspaceNoFollowDelete
 
     private static SafeFileHandle OpenLinuxPath(string path)
     {
-        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
+        if (!OperatingSystem.IsLinux() || !LinuxOpenFlags.Known)
             throw new PlatformNotSupportedException("S5 descriptor layout is qualified for Linux x64 and arm64; Windows uses handles");
         var directory = LinuxOpenFlags.Directory | LinuxOpenFlags.NoFollow | LinuxOpenFlags.CloseOnExec;
         var current = new SafeFileHandle((IntPtr)openat(-100, "/", directory), true);
