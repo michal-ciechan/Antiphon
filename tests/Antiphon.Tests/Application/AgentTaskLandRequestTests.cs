@@ -65,6 +65,7 @@ public class AgentTaskLandRequestTests
                 error.Message.ShouldContain("scripts/antiphon delegate land " + owner.Id.ToString("D"));
                 error.Message.ShouldContain("subjectTaskId");
                 error.Message.ShouldContain("Clean Final/Full Review");
+                error.Message.ShouldContain("reuse an unsuperseded Clean Final/Full Review of the exact pushed tip");
                 error.Message.ShouldContain("--expected-source-sha <full-sha>");
                 error.Message.ShouldContain("--review-evidence-id <review-evidence-id>");
                 error.Message.ShouldContain("--recover-reviewed-source");
