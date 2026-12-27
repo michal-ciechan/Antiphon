@@ -78,6 +78,50 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         (await world.NotesAsync(task)).ShouldHaveSingleItem().ShouldContain("Shipped the work");
     }
 
+    [Test]
+    [Arguments("Stopping", null, AgentTaskStatus.Dispatched)]
+    [Arguments("Running", 0, AgentTaskStatus.Failed)]
+    public async Task C2792_Only_an_exit_ends_a_listed_process(string listed, int? exitCode, AgentTaskStatus expected)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", DeadRow);
+        world.Directory.Lists("runner-a",
+            Listed(task.SessionId, listed, task.StartedAt, null, task.StartedAt) with { ExitCode = exitCode });
+
+        await world.PassGraceAsync();
+
+        (await world.TaskAsync(task)).Status.ShouldBe(expected);
+    }
+
+    [Test]
+    public async Task C2792_A_retirement_before_the_session_started_proves_nothing_about_it()
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", DeadRow);
+        world.Directory.Lists("runner-a", Listed(task.SessionId, "Running", task.StartedAt, null, task.StartedAt));
+        world.Directory.Retired["runner-a"] = (task.StartedAt.AddMinutes(-5), "forced:replaced");
+
+        await world.PassGraceAsync();
+
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Dispatched);
+        world.Directory.Asked.ShouldBe(["runner-a"]);
+    }
+
+    [Test]
+    public async Task C2792_A_runner_that_refuses_quickly_is_asked_again_on_the_next_tick()
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", null, session: SessionStatus.Starting);
+        world.Directory.Silent("runner-a", "unavailable", world.Clock);
+        await world.TickAsync();
+
+        // No time passes: only a runner that let the time limit pass gets a rest.
+        world.Directory.Lists("runner-a");
+        await world.TickAsync();
+
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Failed);
+    }
+
     /// <summary>The runner alarm knows neither a slow runner nor one whose outages are shorter than its own grace.</summary>
     [Test]
     [Arguments("unavailable", SessionStatus.Failed)]
