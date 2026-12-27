@@ -91,7 +91,7 @@ public sealed class LandVerificationWindowTests
         healthy.ShouldNotContain("inspect ");
         (await DescribeAsync(leases)).ShouldBe(healthy, "the text is the dedupe key of the hold");
         var held = DispatchHoldDetails.LeaseFenced(healthy);
-        DispatchHoldDetails.Classify(held).Class.ShouldBe(ExpectationHoldClass.RepositoryFenced);
+        DispatchHoldDetails.Classify(held).Class.ShouldBe(ExpectationHoldClass.RepositoryVerification);
         DispatchHoldDetails.ClassOf(held).ShouldBe(DispatchHoldClass.Lease);
         DispatchHoldDetails.LandHolder(held).ShouldBeNull();
 
