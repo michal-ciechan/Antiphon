@@ -536,6 +536,13 @@ public sealed class RowRunner
             held[WorktreeOutputLock.Variable] = request.OutputLock;
             environment = held;
         }
+        // The child runs under this row's slot, so a build inside it takes no second one (BuildSlotBroker.LeaseVariable).
+        if (request.Slot is not ("" or "skipped"))
+        {
+            var leased = environment?.ToDictionary(pair => pair.Key, pair => pair.Value) ?? [];
+            leased["ANTIPHON_BUILD_SLOT_LEASE"] = request.Slot;
+            environment = leased;
+        }
         return new(fileName, arguments, request.WorkingDirectory, Path.Combine(request.ResultsDirectory, log), request.ChildOutput, environment)
         {
             ClearedEnvironmentPrefixes = request.ClearedEnvironmentPrefixes,

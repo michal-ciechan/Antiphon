@@ -181,6 +181,19 @@ public sealed class RowVerbTests : CheckpointTestBase
         return row.Text;
     }
 
+    [Test]
+    public async Task A_rows_test_host_knows_that_the_row_holds_its_build_slot()
+    {
+        const string variable = "ANTIPHON_BUILD_SLOT_LEASE"; // BuildSlotBroker.LeaseVariable
+        var fixture = New();
+        fixture.Broker.Enqueue("granted");
+        var leased = await Row(fixture);
+        leased.Driver.Calls.Last().Environment!.GetValueOrDefault(variable).ShouldBe("granted", leased.Text);
+
+        var skipped = await Row(New(), "--no-slot");
+        (skipped.Driver.Calls.Last().Environment?.ContainsKey(variable) ?? false).ShouldBeFalse("--no-slot holds nothing");
+    }
+
     // ---- CARD-0585 V-5..V-13 ----
 
     [Test]

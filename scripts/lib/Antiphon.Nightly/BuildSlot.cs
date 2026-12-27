@@ -600,6 +600,13 @@ namespace Antiphon.Nightly
         /// <summary>The node count of an unleased run.</summary>
         public const int UnleasedMaxCpuCount = 4;
 
+        /// <summary>
+        /// Set for every command that runs under a slot: the lease id, or how it runs without one (unlimited, unleased). A
+        /// build that such a command starts (the E2E page build in a test run) belongs to that slot and must not wait for a
+        /// second one. A checkpoint row sets the same name for its children.
+        /// </summary>
+        public const string LeaseVariable = "ANTIPHON_BUILD_SLOT_LEASE";
+
         /// <summary>Each request's deadline.</summary>
         public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
@@ -979,6 +986,7 @@ namespace Antiphon.Nightly
                 if (string.Equals(command[0], "dotnet", StringComparison.OrdinalIgnoreCase)) temp = host.LeaseTemp?.Invoke();
                 var environment = new Dictionary<string, string>(host.Windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
                 foreach (var pair in options.Environment ?? new Dictionary<string, string>()) environment[pair.Key] = pair.Value;
+                if (lease != null) environment[BuildSlotBroker.LeaseVariable] = lease.LeaseId ?? lease.Outcome.ToString().ToLowerInvariant();
                 // CARD-1627: the grant for a non-dotnet command.
                 if (exported != null) environment["ANTIPHON_BUILD_SLOT_MAXCPUCOUNT"] = exported;
                 // CARD-1981: the SDK's scratch directory lands under the lease's own TMPDIR and goes with it.
