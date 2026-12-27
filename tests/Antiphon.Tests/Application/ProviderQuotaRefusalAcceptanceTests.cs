@@ -255,12 +255,12 @@ public class ProviderQuotaRefusalAcceptanceTests
         await s.SettleAsync();
         (await s.ReadAsync()).Task.Status.ShouldBe(AgentTaskStatus.Blocked);
         var now = s.Clock.GetUtcNow().UtcDateTime;
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             s.ConnectionString, s.H.TempRoot, now);
-        var queued = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var queued = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             s.ConnectionString, s.H.TempRoot, agentId, AgentModelLevel.Frontier,
             "quota-held fable task", now);
-        var dispatcher = ModelAvailabilityDispatcherTests.CreateDispatcher(s.ConnectionString, s.Clock);
+        var dispatcher = WarmAgentDispatchFixture.CreateDispatcher(s.ConnectionString, s.Clock);
         (await dispatcher.TickAsync(CancellationToken.None)).SkippedModelAvailability.ShouldBeGreaterThanOrEqualTo(1);
         await using var verify = s.Db();
         (await verify.AgentTasks.SingleAsync(t => t.Id == queued.Id)).Status.ShouldBe(AgentTaskStatus.Queued);

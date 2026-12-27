@@ -59,7 +59,7 @@ public class WallRerouteDispatchTests
             (await afterReply.AgentTasks.SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Queued);
         }
         var (agentId, _) = await SeedWarmOpusAsync(schema, workspace.Path);
-        var result = await CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
+        var result = await CapacityDispatcherFixture.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
         result.Dispatched.ShouldBe(1);
         result.Failures.ShouldBe(0);
         result.SkippedCapacityWait.ShouldBe(0);
@@ -81,7 +81,7 @@ public class WallRerouteDispatchTests
         using var workspace = new TempWorkspace();
         var task = await SeedQueuedOpusAsync(schema, workspace.Path);
         var wait = await SeedWaitAsync(schema, task.Id, AgentKind.Grok, "grok-4.7", liveSession: true);
-        var result = await CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
+        var result = await CapacityDispatcherFixture.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
         result.Dispatched.ShouldBe(1);
         await using var verify = CreateContext(schema);
         (await verify.AgentTasks.SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Dispatched);
@@ -106,7 +106,7 @@ public class WallRerouteDispatchTests
         }
         await SeedHoldAsync(schema, AgentKind.ClaudeCode, "fable");
         var wait = await SeedWaitAsync(schema, task.Id, AgentKind.ClaudeCode, "fable", ready: false);
-        var result = await CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
+        var result = await CapacityDispatcherFixture.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
         result.Dispatched.ShouldBe(1);
         await using var verify = CreateContext(schema);
         (await verify.AgentTasks.SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Dispatched);
@@ -138,7 +138,7 @@ public class WallRerouteDispatchTests
         }
         var wait = await SeedWaitAsync(schema, task.Id,
             alreadyChosen ? AgentKind.ClaudeCode : AgentKind.Grok, alreadyChosen ? "opus" : "grok-4.7");
-        var result = await CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
+        var result = await CapacityDispatcherFixture.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
         result.ResumedRoutingBlocked.ShouldBe(1);
         await using var verify = CreateContext(schema);
         (await verify.AgentTasks.SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Queued);
@@ -205,7 +205,7 @@ public class WallRerouteDispatchTests
                 });
             await db.SaveChangesAsync();
         }
-        var dispatcher = CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString);
+        var dispatcher = CapacityDispatcherFixture.CreateDispatcher(schema.ConnectionString);
         for (var tick = 0; tick < (priorLease ? 4 : 3); tick++)
         {
             var result = await dispatcher.TickAsync(CancellationToken.None);
@@ -237,7 +237,7 @@ public class WallRerouteDispatchTests
                 row.Scope = "server/Application/Services";
             await db.SaveChangesAsync();
         }
-        var dispatcher = CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString);
+        var dispatcher = CapacityDispatcherFixture.CreateDispatcher(schema.ConnectionString);
         for (var tick = 0; tick < 2; tick++)
         {
             var result = await dispatcher.TickAsync(CancellationToken.None);
@@ -264,7 +264,7 @@ public class WallRerouteDispatchTests
             });
             await db.SaveChangesAsync();
         }
-        var result = await CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
+        var result = await CapacityDispatcherFixture.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
         result.SkippedModelAvailability.ShouldBe(1);
         await using var verify = CreateContext(schema);
         (await verify.CapacityRecoveryWaits.SingleAsync(w => w.TaskId == task.Id)).State.ShouldBe(CapacityRecoveryWaitState.WaitingForHold);
@@ -335,7 +335,7 @@ public class WallRerouteDispatchTests
             holdAlreadyCleared: true), CancellationToken.None);
         (await service.GrantReadyAsync(CancellationToken.None)).ShouldBe(1);
         var fault = new ThrowOnReceiptSave("40P01");
-        var result = await CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString, fault)
+        var result = await CapacityDispatcherFixture.CreateDispatcher(schema.ConnectionString, fault)
             .TickAsync(CancellationToken.None);
         fault.Throws.ShouldBe(1);
         result.Dispatched.ShouldBe(0);
@@ -387,7 +387,7 @@ public class WallRerouteDispatchTests
             holdAlreadyCleared: true), CancellationToken.None) : null;
         if (withWait)
             (await service.GrantReadyAsync(CancellationToken.None)).ShouldBe(1);
-        var result = await CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
+        var result = await CapacityDispatcherFixture.CreateDispatcher(schema.ConnectionString).TickAsync(CancellationToken.None);
         result.Dispatched.ShouldBe(1);
         result.Failures.ShouldBe(0);
         Guid sessionId;
@@ -438,7 +438,7 @@ public class WallRerouteDispatchTests
     // interval, so stepping past a database-fault backoff never expires the grant on wall time.
     private static AgentTaskDispatcher CreateGrantClockDispatcher(
         IsolatedTestSchema schema, FakeTimeProvider time, IInterceptor? interceptor = null) =>
-        CapacityRecoveryTaskTests.CreateDispatcherProvider(schema.ConnectionString, interceptor, time,
+        CapacityDispatcherFixture.CreateDispatcherProvider(schema.ConnectionString, interceptor, time,
                 configure: services => services.AddSingleton(Options.Create(new SupervisionSettings
                 {
                     CapacityRecovery = new CapacityRecoverySettings
@@ -480,14 +480,14 @@ public class WallRerouteDispatchTests
 
     private static async Task<(Guid AgentId, Guid SessionId)> SeedWarmOpusAsync(IsolatedTestSchema schema, string directory)
     {
-        return await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        return await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, directory, level: AgentModelLevel.High);
     }
 
     private static async Task<AgentTask> SeedQueuedOpusAsync(IsolatedTestSchema schema, string directory)
     {
         var (agentId, _) = await SeedWarmOpusAsync(schema, directory);
-        return await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        return await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, directory, agentId, AgentModelLevel.High, "capacity dispatch");
     }
 

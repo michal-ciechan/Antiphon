@@ -33,7 +33,7 @@ public sealed partial class DispatchHoldVisibilityTests
             Owner = new(RepositoryLeaseOwnerState.Known, null, "verification-create", Guid.NewGuid(), since),
         };
         await using var world = CreateWorld(schema.ConnectionString, clock, lease);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(schema.ConnectionString, workspace.Path);
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(schema.ConnectionString, workspace.Path);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, repoPath: workspace.Path);
         await world.Dispatcher.TickAsync(default);
         clock.Advance(TimeSpan.FromSeconds(301));
@@ -57,7 +57,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         var lease = new FakeLease { Held = true };
         await using var world = CreateWorld(schema.ConnectionString, clock, lease);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, repoPath: workspace.Path);
         var holderH = await SeedSucceededAsync(schema, workspace.Path, t0, "holder H land");
@@ -114,7 +114,7 @@ public sealed partial class DispatchHoldVisibilityTests
             UnavailableReason = "unfinished repository child journal under C:\\tmp\\antiphon\\children; run scripts/antiphon recover-repository-children",
         };
         await using var world = CreateWorld(schema.ConnectionString, clock, lease);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, repoPath: workspace.Path);
 
@@ -137,7 +137,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         var lease = new FakeLease { Held = true };
         await using var world = CreateWorld(schema.ConnectionString, clock, lease);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, repoPath: workspace.Path);
 
@@ -159,7 +159,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         var lease = new FakeLease();
         await using var world = CreateWorld(schema.ConnectionString, clock, lease, maxConcurrent: 1);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         var active = await SeedDispatchedAsync(schema, workspace.Path, t0);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0);
@@ -197,7 +197,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var t0 = UtcMs();
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         await using var world = CreateWorld(schema.ConnectionString, clock, new FakeLease(), maxConcurrent: 1);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         var remoteDir = Path.Combine(workspace.Path, "remote-seat");
         Directory.CreateDirectory(remoteDir);
@@ -220,7 +220,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var t0 = UtcMs();
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         await using var world = CreateWorld(schema.ConnectionString, clock, new FakeLease(), maxConcurrent: 1);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         await SeedDispatchedAsync(schema, workspace.Path, t0);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, runnerId: "server2");
@@ -242,7 +242,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var t0 = UtcMs();
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         await using var world = CreateWorld(schema.ConnectionString, clock, new FakeLease(), maxConcurrent: 1);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         await SeedDispatchedAsync(schema, workspace.Path, t0);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0);
@@ -292,7 +292,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var lease = new FakeLease();
         await using (var world = CreateWorld(schema.ConnectionString, clock, lease, maxConcurrent: 1))
         {
-            var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+            var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
                 schema.ConnectionString, workspace.Path);
             await SeedDispatchedAsync(schema, workspace.Path, t0);
             await SeedQueuedAsync(schema, workspace.Path, agentId, t0);
@@ -318,7 +318,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var t0 = UtcMs();
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         await using var world = CreateWorld(schema.ConnectionString, clock, new FakeLease(), maxConcurrent: 1);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         await SeedDispatchedAsync(schema, workspace.Path, t0);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0);
@@ -343,7 +343,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var t0 = UtcMs();
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         await using var world = CreateWorld(schema.ConnectionString, clock, new FakeLease(), maxConcurrent: 1);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         await SeedDispatchedAsync(schema, workspace.Path, t0);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0);
@@ -392,7 +392,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var t0 = UtcMs();
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         await using var world = CreateWorld(schema.ConnectionString, clock, new FakeLease(), maxConcurrent: 1);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         await SeedDispatchedAsync(schema, workspace.Path, t0);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0);
@@ -445,7 +445,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var t0 = UtcMs();
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         await using var world = CreateWorld(schema.ConnectionString, clock, new FakeLease(), maxConcurrent: 1);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         await SeedDispatchedAsync(schema, workspace.Path, t0);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0);
@@ -493,7 +493,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var t0 = UtcMs();
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         await using var world = CreateWorld(schema.ConnectionString, clock, new FakeLease(), maxConcurrent: 1);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         await SeedDispatchedAsync(schema, workspace.Path, t0);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0);
@@ -535,7 +535,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var t0 = UtcMs();
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         await using var world = CreateWorld(schema.ConnectionString, clock, new FakeLease());
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, role: AgentTaskRole.Plan);
         await using (var db = CreateContext(schema))
@@ -576,7 +576,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         var lease = new FakeLease { Held = true };
         await using var world = CreateWorld(schema.ConnectionString, clock, lease);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         var kept = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, repoPath: workspace.Path);
         var canceled = await SeedQueuedAsync(schema, workspace.Path, agentId, t0.AddMilliseconds(1), repoPath: workspace.Path);
@@ -621,7 +621,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var clock = new FakeTimeProvider(new DateTimeOffset(t0.AddSeconds(350), TimeSpan.Zero));
         var lease = new FakeLease { Held = true };
         await using var world = CreateWorld(schema.ConnectionString, clock, lease);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0.AddSeconds(-10), repoPath: workspace.Path);
         await using (var db = CreateContext(schema))

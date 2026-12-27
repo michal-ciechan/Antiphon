@@ -33,8 +33,8 @@ public class OutputDistillationDispatchTests
         await using var provider = Build(schema.ConnectionString, clock, probe);
         try
         {
-            var (agent, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(schema.ConnectionString, scratch);
-            var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(schema.ConnectionString, scratch,
+            var (agent, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(schema.ConnectionString, scratch);
+            var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(schema.ConnectionString, scratch,
                 agent, AgentModelLevel.Low, "optional deadline");
             probe.TaskId = task.Id;
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));

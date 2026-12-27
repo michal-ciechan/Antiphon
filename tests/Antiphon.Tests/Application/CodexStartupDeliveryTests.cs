@@ -396,11 +396,11 @@ public sealed class CodexStartupDeliveryTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var workspace = Directory.CreateTempSubdirectory("c574-r58").FullName;
-        var (agentId, sessionId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, sessionId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace);
-        var (_, callerId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (_, callerId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace);
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace, agentId, AgentModelLevel.High, "lost Codex startup brief");
         var dispatchedAt = DateTime.UtcNow.AddMinutes(-12);
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
@@ -731,11 +731,11 @@ public sealed class CodexStartupDeliveryTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var workspace = Directory.CreateTempSubdirectory("c574-v7").FullName;
-        var (agentId, sessionId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, sessionId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace);
-        var (_, callerId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (_, callerId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace);
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace, agentId, AgentModelLevel.High, "readiness failure notice");
         var dispatchedAt = DateTime.UtcNow.AddMinutes(-12);
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
@@ -960,7 +960,7 @@ public sealed class CodexStartupDeliveryTests
 
     private static ServiceProvider CreateFailureProvider(
         string connection, IInterceptor? fault, TimeProvider clock) =>
-        CapacityRecoveryTaskTests.CreateDispatcherProvider(connection, fault, clock,
+        CapacityDispatcherFixture.CreateDispatcherProvider(connection, fault, clock,
             new DeliveryVerificationSettings
             {
                 EvidenceTimeoutSeconds = 1,

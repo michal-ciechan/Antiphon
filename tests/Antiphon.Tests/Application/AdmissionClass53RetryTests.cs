@@ -232,7 +232,7 @@ public class AdmissionClass53RetryTests
         }
 
         private ServiceProvider CreateDispatcherProvider(IInterceptor? interceptor) =>
-            CapacityRecoveryTaskTests.CreateDispatcherProvider(_schema.ConnectionString, interceptor, Time,
+            CapacityDispatcherFixture.CreateDispatcherProvider(_schema.ConnectionString, interceptor, Time,
                 configure: services => services.AddSingleton(Options.Create(new SupervisionSettings
                 {
                     CapacityRecovery = new CapacityRecoverySettings
@@ -330,9 +330,9 @@ public class AdmissionClass53RetryTests
 
     private static async Task<AgentTask> SeedQueuedOpusAsync(IsolatedTestSchema schema, string directory)
     {
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, directory, level: AgentModelLevel.High);
-        return await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        return await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, directory, agentId, AgentModelLevel.High, "capacity dispatch");
     }
 }
