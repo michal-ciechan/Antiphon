@@ -134,12 +134,17 @@ public static class ExpectationWatchdogPolicy
         if (allExplicit && !anyUnknown && !anyOrdinaryOrOpen && AllRepositoryFence(queued))
         {
             var scope = queued[0].RepositoryScope;
+            var allVerification = queued.All(task => task.HoldClass == ExpectationHoldClass.RepositoryVerification);
             var ownerUnknown = queued.All(task => task.HoldClass == ExpectationHoldClass.RepositoryOwnerUnknown);
             var examples = Examples(queued.OrderBy(task => task.TaskId).Select(task => task.TaskId));
-            var reason = ownerUnknown ? "repository-owner-unknown" : "repository-fenced";
-            var action = ownerUnknown
-                ? "Inspect who holds the repository lease. Do not unlock it from this signal."
-                : "Inspect the recorded fence read-only; journal recovery stays a human decision.";
+            var reason = allVerification
+                ? "verification-running"
+                : ownerUnknown ? "repository-owner-unknown" : "repository-fenced";
+            var action = allVerification
+                ? VerificationRunningAction(queued)
+                : ownerUnknown
+                    ? "Inspect who holds the repository lease. Do not unlock it from this signal."
+                    : "Inspect the recorded fence read-only; journal recovery stays a human decision.";
             global = new ExpectationCondition
             {
                 Kind = ExpectationEpisodeKind.DispatchFence,
@@ -170,22 +175,30 @@ public static class ExpectationWatchdogPolicy
             foreach (var group in queued.GroupBy(task => ExpectationSubjects.RunnerKey(task.RunnerId), StringComparer.Ordinal))
             {
                 var runner = group.Key;
-                if (group.All(task => (task.HoldClass is ExpectationHoldClass.RepositoryFenced
-                    or ExpectationHoldClass.RepositoryOwnerUnknown) && !task.RemotePrepared))
+                if (group.All(task => IsRepositoryFenceClass(task.HoldClass) && !task.RemotePrepared))
                 {
                     var repo = group.First().RepositoryScope;
                     if (group.All(task => task.RepositoryScope == repo))
                     {
                         var repoExamples = Examples(group.OrderBy(task => task.TaskId).Select(task => task.TaskId));
+                        var allVerification = group.All(task =>
+                            task.HoldClass == ExpectationHoldClass.RepositoryVerification);
+                        var reason = allVerification ? "verification-running" : "repository-fenced";
+                        var tail = allVerification
+                            ? VerificationRunningAction(group)
+                            : "inspect the recorded fence read-only";
+                        var lead = allVerification
+                            ? "verification-running on runner "
+                            : "repository fence on runner ";
                         scoped.Add(new ExpectationCondition
                         {
                             Kind = ExpectationEpisodeKind.DispatchFence,
                             SubjectKey = ExpectationSubjects.Fence(directive.Id, "runner:" + runner),
                             Scope = "runner:" + runner,
-                            ReasonCode = "repository-fenced",
-                            Evidence = Clip("repository fence on runner " + runner + " at " + repo
+                            ReasonCode = reason,
+                            Evidence = Clip(lead + runner + " at " + repo
                                 + "; not an all-board fence; tasks " + FormatIds(repoExamples)
-                                + "; inspect the recorded fence read-only"),
+                                + "; " + tail),
                             IsDue = true, Immediate = true,
                             ExampleTaskIds = repoExamples,
                             AffectedTaskIds = group.Select(task => task.TaskId).Distinct().ToList(),
@@ -492,10 +505,14 @@ public static class ExpectationWatchdogPolicy
             occupant.SessionState == ExpectationSessionState.Live
             && string.IsNullOrWhiteSpace(occupant.ProgressStall));
 
-    private static bool IsExplicitFence(ExpectationQueuedTask task) =>
-        task.HoldClass is ExpectationHoldClass.RepositoryFenced
+    private static bool IsRepositoryFenceClass(ExpectationHoldClass? holdClass) =>
+        holdClass is ExpectationHoldClass.RepositoryFenced
             or ExpectationHoldClass.RepositoryOwnerUnknown
-            or ExpectationHoldClass.RunnerUnavailable
+            or ExpectationHoldClass.RepositoryVerification;
+
+    private static bool IsExplicitFence(ExpectationQueuedTask task) =>
+        IsRepositoryFenceClass(task.HoldClass)
+        || task.HoldClass is ExpectationHoldClass.RunnerUnavailable
             or ExpectationHoldClass.ModelHeld;
 
     private static bool AllRepositoryFence(IReadOnlyList<ExpectationQueuedTask> queued)
@@ -504,8 +521,18 @@ public static class ExpectationWatchdogPolicy
         return queued.All(task =>
             task.RepositoryScope == scope
             && !(task.RemotePrepared && !string.IsNullOrWhiteSpace(task.RunnerId))
-            && task.HoldClass is ExpectationHoldClass.RepositoryFenced
-                or ExpectationHoldClass.RepositoryOwnerUnknown);
+            && IsRepositoryFenceClass(task.HoldClass));
+    }
+
+    private static string VerificationRunningAction(IEnumerable<ExpectationQueuedTask> queued)
+    {
+        foreach (var task in queued)
+        {
+            if (DispatchHoldDetails.TryVerificationRunningSentence(task.HoldDetail, out var sentence))
+                return sentence;
+        }
+
+        return "a verification build is running or waiting for a build slot";
     }
 
     private static IReadOnlyList<Guid> Examples(IEnumerable<Guid> ids) =>

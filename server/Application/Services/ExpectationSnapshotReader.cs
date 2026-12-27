@@ -152,7 +152,7 @@ public sealed class ExpectationSnapshotReader
                 .FirstOrDefault();
             ExpectationHoldClass? holdClass = hold is null
                 ? null
-                : DispatchHoldDetails.Classify(hold.Detail).Class;
+                : DispatchHoldDetails.Classify(hold.Detail, asOf).Class;
             if (holdClass is null
                 && probes.Runners.TryGetValue(ExpectationSubjects.RunnerKey(task.Row.RunnerId), out var runnerProbe))
             {

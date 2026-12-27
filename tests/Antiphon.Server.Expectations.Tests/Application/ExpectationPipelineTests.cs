@@ -120,7 +120,7 @@ public sealed class ExpectationPipelineTests
     public async Task C2779_Healthy_verification_names_the_landing_and_the_others_stay_fenced()
     {
         var healthySince = Now.AddMinutes(-2);
-        var healthy = Held(LocalTaskId, HealthyVerification(healthySince));
+        var healthy = Held(LocalTaskId, DispatchHoldDetails.LeaseFenced(HealthyVerification(healthySince)));
         healthy.HoldClass.ShouldBe(ExpectationHoldClass.RepositoryVerification);
         DispatchHoldDetails.ClassOf(healthy.HoldDetail!).ShouldBe(DispatchHoldClass.Lease);
 
@@ -145,7 +145,8 @@ public sealed class ExpectationPipelineTests
         realFence.HoldClass.ShouldBe(ExpectationHoldClass.RepositoryFenced);
         AsksToInspect(ExpectationWatchdogPolicy.Evaluate(Snap(Now, [realFence]), Directive()).DispatchFence);
 
-        var tooLong = Held(RemoteTaskId, HealthyVerification(Now - DispatchHoldDetails.HealthyVerificationMaxAge));
+        var tooLong = Held(RemoteTaskId, DispatchHoldDetails.LeaseFenced(
+            HealthyVerification(Now - DispatchHoldDetails.HealthyVerificationMaxAge)));
         tooLong.HoldClass.ShouldBe(ExpectationHoldClass.RepositoryFenced);
         AsksToInspect(ExpectationWatchdogPolicy.Evaluate(Snap(Now, [tooLong]), Directive()).DispatchFence);
 

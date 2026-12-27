@@ -1510,6 +1510,13 @@ public sealed partial class AttentionService
             var severity = age >= _delegation.DispatchHeldErrorSeconds
                 ? AlertSeverity.Error
                 : AlertSeverity.Warning;
+            var heldDetail = RemoteWorkspaceReadiness.CurrentDetail(
+                task.Status, task.RemoteWorktreePath, lastHeld.Detail);
+            var classified = DispatchHoldDetails.Classify(lastHeld.Detail, now);
+            var headline = classified.Class == ExpectationHoldClass.RepositoryVerification
+                && DispatchHoldDetails.TryVerificationRunningSentence(classified.Evidence, out var running)
+                ? running
+                : $"Queued and held for {(int)age}s; {heldDetail}";
             items.Add(new AttentionItemDto(
                 AttentionKind.DispatchHeld,
                 severity,
@@ -1518,7 +1525,7 @@ public sealed partial class AttentionService
                 task.AgentId,
                 null,
                 task.Title,
-                $"Queued and held for {(int)age}s; {RemoteWorkspaceReadiness.CurrentDetail(task.Status, task.RemoteWorktreePath, lastHeld.Detail)}",
+                headline,
                 $"task={task.Id:N}; created={task.CreatedAt:O}; heldSince={heldSince:O}; escalations={agedCount}; {ledger.Describe()}",
                 heldSince,
                 null,

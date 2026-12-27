@@ -189,17 +189,47 @@ public static class DispatchHoldDetails
     }
 
     /// <summary>
+    /// CARD-2779. The landing sentence from <see cref="VerificationRunningLead"/> through
+    /// <see cref="VerificationNoRecovery"/>, or false when those words are missing.
+    /// </summary>
+    public static bool TryVerificationRunningSentence(string? detail, out string sentence)
+    {
+        sentence = string.Empty;
+        var reason = Reason(detail);
+        var lead = reason.IndexOf(VerificationRunningLead, StringComparison.Ordinal);
+        if (lead < 0)
+            return false;
+        var recovery = reason.IndexOf(VerificationNoRecovery, lead, StringComparison.Ordinal);
+        if (recovery < 0)
+            return false;
+        var slice = reason[lead..(recovery + VerificationNoRecovery.Length)];
+        if (slice.IndexOf(VerificationRunningMarker, StringComparison.Ordinal) < 0)
+            return false;
+        sentence = slice;
+        return true;
+    }
+
+    /// <summary>
     /// Maps a stored hold sentence onto a diagnostic class. The original text stays the evidence.
     /// This does not acquire a lease, delete a journal, or change dispatch.
     /// </summary>
     public static ExpectationHoldClassification Classify(string? detail, DateTime? asOf = null)
     {
-        _ = asOf;
         var evidence = detail ?? string.Empty;
         if (string.IsNullOrWhiteSpace(evidence))
             return new ExpectationHoldClassification(ExpectationHoldClass.Unknown, evidence);
 
         var reason = ExtractEscalationReason(evidence) ?? evidence;
+        if (TryVerificationRunningSentence(reason, out _))
+        {
+            // Under 48 hours this sentence is a running verification. At or past that age,
+            // or when the since timestamp cannot be read, it stays a fence.
+            var klass = IsCurrentHealthyVerification(reason, AsUtc(asOf ?? DateTime.UtcNow))
+                ? ExpectationHoldClass.RepositoryVerification
+                : ExpectationHoldClass.RepositoryFenced;
+            return new ExpectationHoldClassification(klass, evidence);
+        }
+
         if (reason.Contains("repository mutation lease is fenced", StringComparison.Ordinal))
             return new ExpectationHoldClassification(ExpectationHoldClass.RepositoryFenced, evidence);
         if (reason.Contains("repository mutation lease is occupied by another process", StringComparison.Ordinal)
@@ -214,6 +244,43 @@ public static class DispatchHoldDetails
             return new ExpectationHoldClassification(ExpectationHoldClass.OrdinaryWait, evidence);
         return new ExpectationHoldClassification(ExpectationHoldClass.Unknown, evidence);
     }
+
+    private static bool IsCurrentHealthyVerification(string reason, DateTime observed)
+    {
+        if (!TryVerificationSince(reason, out var since))
+            return false;
+        var age = observed - since;
+        return age >= TimeSpan.Zero && age < HealthyVerificationMaxAge;
+    }
+
+    private static bool TryVerificationSince(string reason, out DateTime since)
+    {
+        since = default;
+        var markerAt = reason.IndexOf(VerificationRunningMarker, StringComparison.Ordinal);
+        if (markerAt < 0)
+            return false;
+        var start = markerAt + VerificationRunningMarker.Length;
+        if (start >= reason.Length)
+            return false;
+        var end = reason.IndexOf(' ', start);
+        if (end < 0)
+            end = reason.Length;
+        if (!DateTime.TryParse(
+                reason[start..end],
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var parsed))
+            return false;
+        since = AsUtc(parsed);
+        return true;
+    }
+
+    private static DateTime AsUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
 
     /// <summary>
     /// CARD-0672 D-3: the ledger class of a stored hold sentence (an escalation row is unwrapped
