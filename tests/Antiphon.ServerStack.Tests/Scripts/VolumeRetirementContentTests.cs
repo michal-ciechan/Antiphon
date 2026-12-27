@@ -338,6 +338,130 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
         Console.WriteLine(run.Output);
     }
 
+    // CARD-2794. A private store under refs/ or logs/refs/ of a selector-evidence
+    // repository is another store. Both audit versions refuse it.
+    [Test]
+    [Arguments("refs/x", false)]
+    [Arguments("logs/refs/x", false)]
+    [Arguments("refs/x", true)]
+    [Arguments("logs/refs/x", true)]
+    public async Task Selector_evidence_store_under_refs_or_logs_refuses(string location, bool main)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (origin, outer) = await repositories.CopyInto(host);
+        var nested = Path.Combine(outer, ".antiphon", "selector-evidence", "f");
+        var donor = Path.Combine(host.Root, "donor");
+        var store = Path.Combine(nested, ".git", location);
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, "repos/outer", origin);
+        var q = VolumeRetirementFixture.Quote;
+        var setup = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            git init -q -b main {{q(nested)}}
+            git -C {{q(nested)}} -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --allow-empty -qm fixture
+            git init -q -b main {{q(donor)}}
+            git -C {{q(donor)}} config user.name Fixture
+            git -C {{q(donor)}} config user.email fixture@example.invalid
+            printf 'private\n' > {{q(Path.Combine(donor, "private.txt"))}}
+            git -C {{q(donor)}} add private.txt
+            git -C {{q(donor)}} -c commit.gpgsign=false commit -qm private
+            mkdir -p -- {{q(store)}}
+            cp -a -- {{q(Path.Combine(donor, ".git", "HEAD"))}} {{q(Path.Combine(donor, ".git", "objects"))}} {{q(Path.Combine(donor, ".git", "refs"))}} {{q(Path.Combine(donor, ".git", "config"))}} {{q(store)}}/
+            oid=$(git --git-dir={{q(store)}} commit-tree 'HEAD^{tree}' -p HEAD -m private)
+            git --git-dir={{q(store)}} update-ref HEAD "$oid"
+            test -d {{q(Path.Combine(store, "objects"))}}
+            test -f {{q(Path.Combine(store, "HEAD"))}}
+            if git --git-dir={{q(origin)}} cat-file -e "$oid^{commit}" 2>/dev/null; then exit 1; fi
+            if git -C {{q(outer)}} cat-file -e "$oid^{commit}" 2>/dev/null; then exit 1; fi
+            """);
+        setup.Exit.ShouldBe(0, setup.Output);
+        var run = await fixture.Audit(new(0, "", "", ""), inventory: true,
+            beforeInventoryClock: main ? "unset C1609_CONTENT_V2" : null);
+        run.Exit.ShouldBe(2, run.Output);
+        run.Output.ShouldContain(
+            $"audit check=git-dir-shape status=0 repo=repos/outer/.antiphon/selector-evidence/f/.git/{location} reason=layout",
+            customMessage: run.Output);
+        run.Output.ShouldContain("RecycleGitAuditUnknown");
+    }
+
+    // CARD-2801. Main's search for HEAD inside a registered tmp checkout must
+    // see a symlink. An ignored bare store there refuses git-dir-shape.
+    [Test]
+    public async Task V1_tmp_checkout_refuses_a_linked_head_in_an_ignored_store()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (origin, outer) = await repositories.CopyInto(host);
+        var tmp = VolumeRetirementFixture.TmpMount(host);
+        var checkout = Path.Combine(tmp, "w");
+        var store = Path.Combine(checkout, ".antiphon", "linked");
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, "repos/outer", origin);
+        var q = VolumeRetirementFixture.Quote;
+        var planted = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            canon=$(readlink -e -- {{q(tmp)}})
+            test "$canon" = {{q(tmp)}}
+            git -C {{q(outer)}} worktree add -q --detach {{q(checkout)}}
+            test "$(tr -d '\n' < {{q(Path.Combine(outer, ".git", "worktrees", "w", "gitdir"))}})" = {{q(checkout + "/.git")}}
+            git clone -q --bare {{q(origin)}} {{q(store)}}
+            rm -f -- {{q(Path.Combine(store, "HEAD"))}}
+            ln -s refs/heads/main {{q(Path.Combine(store, "HEAD"))}}
+            oid=$(git --git-dir={{q(store)}} -c user.name=Fixture -c user.email=fixture@example.invalid commit-tree 'HEAD^{tree}' -m private)
+            git --git-dir={{q(store)}} update-ref HEAD "$oid"
+            test -L {{q(Path.Combine(store, "HEAD"))}}
+            test "$(git --git-dir={{q(store)}} rev-parse --is-bare-repository)" = true
+            if git --git-dir={{q(origin)}} cat-file -e "$oid^{commit}" 2>/dev/null; then exit 1; fi
+            """);
+        planted.Exit.ShouldBe(0, planted.Output);
+        var run = await fixture.Audit(new(0, "", "", ""), beforeInventoryClock:
+            "unset C1609_CONTENT_V2\nrunner_tmp=" + q(tmp) + "\nC1008_TMP_MOUNT=\"$runner_tmp\"");
+        run.Exit.ShouldBe(2, run.Output);
+        run.Output.ShouldContain("audit check=git-dir-shape status=0 repo=/tmp/w/.antiphon/linked", customMessage: run.Output);
+        run.Output.ShouldContain("RecycleGitAuditUnknown");
+        run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+    }
+
+    // CARD-2794. Parentheses hide a token from the component check. The
+    // diagnosis still prints REDACTED after the safe-character reduction.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Unreadable_parenthesized_token_directory_is_redacted(bool main)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (origin, outer) = await repositories.CopyInto(host);
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, "repos/outer", origin);
+        var hidden = Path.Combine(outer, "(ghp_abcdef)");
+        var q = VolumeRetirementFixture.Quote;
+        try
+        {
+            var setup = await VolumeRetirementFixture.Bash($"""
+                set -euo pipefail
+                mkdir -p -- {q(hidden)}
+                chmod 000 -- {q(hidden)}
+                """);
+            setup.Exit.ShouldBe(0, setup.Output);
+            var run = await fixture.Audit(new(0, "", "", ""), inventory: true,
+                beforeInventoryClock: main ? "unset C1609_CONTENT_V2" : null);
+            run.Exit.ShouldBe(2, run.Output);
+            run.Output.ShouldContain("audit check=find-repositories status=1 repo=repos/outer/REDACTED reason=unreadable-1", customMessage: run.Output);
+            run.Output.ShouldNotContain("ghp_");
+            run.Output.ShouldContain("RecycleGitAuditUnknown");
+        }
+        finally
+        {
+            if (Directory.Exists(hidden))
+            {
+                var restored = await VolumeRetirementFixture.Bash($"""
+                    set -euo pipefail
+                    chmod 755 -- {q(hidden)}
+                    """);
+                restored.Exit.ShouldBe(0, restored.Output);
+            }
+        }
+    }
+
     [Test]
     public async Task Tmp_orphan_with_uncommitted_content_refuses_retirement()
     {
