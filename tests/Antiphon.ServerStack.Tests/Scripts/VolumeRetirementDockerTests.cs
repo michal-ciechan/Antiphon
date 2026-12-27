@@ -50,7 +50,7 @@ public sealed class VolumeRetirementDockerTests(VolumeRetirementDockerEnvironmen
 // TUnit owns/disposes this shared source after the selected native methods.
 public sealed class VolumeRetirementDockerEnvironment : IAsyncDisposable
 {
-    private const string Driver = "c1609-retirement-real-cases.mjs";
+    private const string Driver = "scripts/fixtures/c1609-retirement-real-cases.mjs";
     private string? _root;
 
     public async Task RunAsync(string nativeCase, CancellationToken cancellationToken)
