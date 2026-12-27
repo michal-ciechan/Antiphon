@@ -130,11 +130,12 @@ internal sealed class DesktopLegacyWorld : IAsyncDisposable
     public DateTime Now => Clock.GetUtcNow().UtcDateTime;
 
     public async Task<DesktopLegacyReleasePolicyService.TickResult> TickAsync(bool preview = false,
-        Action<Guid>? onRow = null)
+        Action<Guid>? onRow = null, Func<string, CancellationToken, Task>? beforeAbsentCursorInsert = null)
     {
         await using var scope = Host.Services.CreateAsyncScope();
         var policy = scope.ServiceProvider.GetRequiredService<DesktopLegacyReleasePolicyService>();
         policy.OnRow = onRow;
+        policy.BeforeAbsentCursorInsertAsync = beforeAbsentCursorInsert;
         return await policy.RunTickAsync(CancellationToken.None, preview);
     }
 
