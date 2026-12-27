@@ -49,7 +49,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             payload.ShouldContain("--- runner branch contract ---", Case.Sensitive, label + "-contract");
             var contract = payload.Split("--- runner branch contract ---")[1].Split("\n\n")[0];
             contract.ShouldContain("fast-forward-only from " + baseSha + ": "
-                + DelegationReportFormatterTests.BranchProtections, Case.Sensitive, label + "-protections");
+                + DelegateBriefText.BranchProtections, Case.Sensitive, label + "-protections");
             contract.ShouldContain("git push origin HEAD:refs/heads/" + branch + "`", Case.Sensitive, label + "-push");
 
             if (await UserPromptCountAsync(schema.ConnectionString, seeded.SessionId) == 0)
