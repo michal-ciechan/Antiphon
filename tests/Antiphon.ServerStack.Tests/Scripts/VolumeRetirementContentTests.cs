@@ -286,7 +286,12 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
             beforeInventoryClock: main ? "unset C1609_CONTENT_V2" : null);
         run.Exit.ShouldBe(0, run.Output);
         run.Output.ShouldNotContain("RecycleGitAuditUnknown");
-        run.Output.ShouldContain("C1008_PRIVATE_ORIGIN repo=repos/outer ");
+        run.Output.ShouldNotContain("git-dir-shape");
+        // v2 reports every origin as private without calling ls-remote. v1 calls
+        // ls-remote, and this checkout's local origin answers, so it records the
+        // classified entry and does not print C1008_PRIVATE_ORIGIN.
+        run.Output.ShouldContain("entry repo=");
+        if (!main) run.Output.ShouldContain("C1008_PRIVATE_ORIGIN repo=repos/outer ");
     }
 
     // CARD-2801. The repository walk stays the one find it already is.
