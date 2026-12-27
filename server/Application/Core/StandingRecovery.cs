@@ -72,7 +72,7 @@ public sealed record StandingRecovery(
         {
             StandingContinuityReason.NativeSessionMissing => "Restore and verify the original history, then choose Retry after repair.",
             StandingContinuityReason.TargetMissing => "Use Resume previous conversation to select verified history owned by this agent.",
-            StandingContinuityReason.TargetIncompatible => "Check agent kind and working directory against the original, then retry after repair.",
+            StandingContinuityReason.TargetIncompatible => "Compare runner, agent kind and working directory with the original; repair, then retry.",
             StandingContinuityReason.OwnershipUnproven => "Verify ownership before selecting a previous conversation.",
             StandingContinuityReason.RepeatedResumeFailure => "Inspect Incidents, repair the repeated failure and retry after repair.",
             StandingContinuityReason.AutomaticFreshRefused => "Inspect outstanding work and deliveries, fix blockers and review agent recovery.",
@@ -93,7 +93,7 @@ public sealed record StandingRecovery(
         {
             StandingContinuityReason.NativeSessionMissing => "Native conversation history missing. Fix Herdr. Restore & verify." + retry,
             StandingContinuityReason.TargetMissing => "TargetMissing. Fix Herdr. Select verified history." + select,
-            StandingContinuityReason.TargetIncompatible => "TargetIncompatible. Fix Herdr, agent kind and working directory." + retry,
+            StandingContinuityReason.TargetIncompatible => "TargetIncompatible. Fix Herdr, runner, kind and working directory." + retry,
             StandingContinuityReason.OwnershipUnproven => "OwnershipUnproven. Fix Herdr. Verify history ownership." + select,
             StandingContinuityReason.RepeatedResumeFailure => "RepeatedResumeFailure. Repair Herdr and the repeated failure." + retry,
             StandingContinuityReason.AutomaticFreshRefused => "AutomaticFreshRefused. Fix Herdr. Resolve work and deliveries." + retry,

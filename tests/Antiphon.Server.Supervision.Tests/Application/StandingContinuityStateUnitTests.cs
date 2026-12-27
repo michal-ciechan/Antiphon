@@ -17,6 +17,24 @@ namespace Antiphon.Tests.Application;
 [Category("Unit")]
 public sealed class StandingContinuityStateUnitTests
 {
+    /// <summary>CARD-2781: the short text names every thing to compare and still fits the 199-character digest with its link.</summary>
+    [Test]
+    [Arguments(false, "runner, agent kind and working directory")]
+    [Arguments(true, "runner, kind and working directory")]
+    public void Incompatible_target_guidance_names_the_runner_within_the_digest(bool herdrHeld, string compared)
+    {
+        var state = new AgentSupervisionState
+        {
+            ContinuityHeldAt = DateTime.UnixEpoch, ContinuityReason = StandingContinuityReason.TargetIncompatible,
+            HerdrFailureHeldAt = herdrHeld ? DateTime.UnixEpoch : null,
+        };
+
+        var guidance = Antiphon.Server.Application.Core.StandingRecovery.ContinuityGuidance(state);
+
+        guidance.ShouldContain(compared);
+        Antiphon.Server.Application.Core.StandingRecovery.AlertDetail(Guid.NewGuid(), guidance).Length.ShouldBeLessThan(200);
+    }
+
     [Test]
     public async Task C561_hold_detail_is_clipped_to_the_evidence_column()
     {

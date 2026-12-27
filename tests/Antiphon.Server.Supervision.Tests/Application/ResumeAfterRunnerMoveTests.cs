@@ -58,8 +58,7 @@ public sealed class ResumeAfterRunnerMoveTests
         w.Launches.ShouldBeEmpty();
         var conflict = refusal.ShouldBeOfType<ConflictException>();
         conflict.Code.ShouldBe(entry == "select" ? RunnerChanged : StandingContinuityState.HeldCode);
-        conflict.Message.ShouldContain($"'{from}'");
-        conflict.Message.ShouldContain($"'{to}'");
+        conflict.Message.ShouldBe(Guidance(w.SessionId, from, to, earlier: false));
         await using var db = w.Db();
         var session = await db.AgentSessions.SingleAsync();
         session.Status.ShouldBe(SessionStatus.Stopped);
@@ -158,8 +157,68 @@ public sealed class ResumeAfterRunnerMoveTests
         (await db.AgentSupervisionStates.SingleAsync()).ContinuityHeldAt.ShouldBeNull();
     }
 
+    /// <summary>
+    /// An agent created for runner-b falls back to the desktop while that entry is disabled, and returns when it
+    /// is enabled again. The hold on the desktop conversation names the ways out, and each of them works.
+    /// </summary>
     [Test]
-    public async Task Moving_the_agent_back_and_retrying_resumes_the_held_conversation_on_its_runner()
+    [Arguments("fresh")]
+    [Arguments("earlier")]
+    [Arguments("restore")]
+    public async Task A_disabled_and_enabled_runner_entry_gives_ways_out_that_work(string way)
+    {
+        await using var w = await World.CreateAsync(pinned: false, recorded: B, current: B);
+        w.EnableRunner(B, false);
+        (await w.TryStartAsync(new(Fresh: true))).ShouldBeNull();
+        w.Launches.ShouldBe([w.Expected(Desktop)]);
+        var desktop = await w.StopCurrentAsync();
+        w.EnableRunner(B, true);
+        w.Launches.Clear();
+
+        var held = (await w.TryStartAsync(new())).ShouldBeOfType<ConflictException>();
+
+        held.Code.ShouldBe(StandingContinuityState.HeldCode);
+        held.Message.ShouldBe(Guidance(desktop, Desktop, B, earlier: true));
+        w.Launches.ShouldBeEmpty();
+        if (way == "restore")
+            w.EnableRunner(B, false);
+        (await w.TryStartAsync(way switch
+        {
+            "fresh" => new(Fresh: true),
+            "earlier" => new(ResumeSessionId: w.SessionId),
+            _ => new(RetryContinuity: true),
+        })).ShouldBeNull();
+        w.Launches.ShouldBe([w.Expected(way == "restore" ? Desktop : B)]);
+        await using var db = w.Db();
+        var current = Guid.Parse((await db.Agents.SingleAsync()).PersistentSessionId!);
+        (current == w.SessionId).ShouldBe(way == "earlier");
+        (current == desktop).ShouldBe(way == "restore");
+        (await db.AgentSessions.SingleAsync(s => s.Status == SessionStatus.Running)).Id.ShouldBe(current);
+        (await db.AgentSupervisionStates.SingleAsync()).ContinuityHeldAt.ShouldBeNull();
+    }
+
+    /// <summary>Only a conversation that can be resumed on the current runner is offered.</summary>
+    [Test]
+    [Arguments("removed-runner", SessionStatus.Stopped)]
+    [Arguments(A, SessionStatus.Stopped)]
+    [Arguments(B, SessionStatus.Running)]
+    public async Task An_earlier_conversation_that_cannot_be_resumed_here_is_not_offered(string runner, SessionStatus status)
+    {
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: B);
+        await w.AddEarlierAsync(runner, status);
+
+        (await w.TryStartAsync(new())).ShouldBeOfType<ConflictException>()
+            .Message.ShouldBe(Guidance(w.SessionId, A, B, earlier: false));
+    }
+
+    private static string Guidance(Guid session, string from, string to, bool earlier) =>
+        $"Conversation {session:D} is on runner '{from}', but the agent now launches on runner '{to}'. "
+        + $"It was not resumed and is kept. Start fresh on '{to}'"
+        + (earlier ? $", or select an earlier conversation from '{to}'. " : ". ")
+        + $"To use this one again, restore the agent's runner configuration (pin or runner entry) to '{from}', then retry.";
+
+    [Test]
+    public async Task Restoring_the_runner_and_retrying_resumes_the_held_conversation_there()
     {
         await using var w = await World.CreateAsync(pinned: false, recorded: A, current: B);
         await w.TryStartAsync(new());
@@ -253,6 +312,8 @@ public sealed class ResumeAfterRunnerMoveTests
         private readonly string _root;
         private readonly string _exe;
 
+        private PhoneHomeRunnerSettings _settings = null!;
+
         private World(IsolatedTestSchema schema, bool pinned)
         {
             _schema = schema;
@@ -338,6 +399,25 @@ public sealed class ResumeAfterRunnerMoveTests
             await db.Agents.ExecuteUpdateAsync(u => u.SetProperty(a => a.RunnerId, runner));
         }
 
+        /// <summary>The policy reads the entry on every call, so this stands for the edit and the server restart.</summary>
+        public void EnableRunner(string runner, bool enabled) => _settings.Runners[runner].Enabled = enabled;
+
+        public async Task<Guid> StopCurrentAsync()
+        {
+            await using var db = Db();
+            var id = Guid.Parse((await db.Agents.SingleAsync()).PersistentSessionId!);
+            await db.AgentSessions.Where(s => s.Id == id).ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.Status, SessionStatus.Stopped).SetProperty(s => s.EndedAt, DateTime.UtcNow));
+            return id;
+        }
+
+        public async Task AddEarlierAsync(string runner, SessionStatus status)
+        {
+            await using var db = Db();
+            db.AgentSessions.Add(Session(Guid.NewGuid(), runner, status, SessionGeneration.Normalize(DateTime.UtcNow.AddHours(-2))));
+            await db.SaveChangesAsync();
+        }
+
         /// <summary>The one launch that runner <paramref name="runner"/> may see: its own directory, program and homes.</summary>
         public string Expected(string runner) => runner == Desktop
             ? Describe(Desktop, _root, _exe, null, null)
@@ -382,15 +462,7 @@ public sealed class ResumeAfterRunnerMoveTests
                 AlwaysOn = alwaysOn, RunnerId = agentRunner, PersistentSessionId = SessionId.ToString("D"),
                 CreatedAt = at, UpdatedAt = at,
             });
-            db.AgentSessions.Add(new AgentSession
-            {
-                Id = SessionId, StandingAgentId = AgentId, DefinitionName = "fake", AgentKind = Kind,
-                SessionBackend = SessionBackend.PtyHost, Status = status, Cwd = _root, Cols = 120, Rows = 30,
-                CreatedAt = at, StartedAt = at, LastSeenAt = at, EndedAt = ended ? at.AddMinutes(1) : null,
-                RunnerId = recorded == Desktop ? null : recorded,
-                RunnerStoreId = recorded == Desktop ? null : Guid.NewGuid(),
-                RunnerCwd = recorded == Desktop ? null : Workspace(recorded),
-            });
+            db.AgentSessions.Add(Session(SessionId, recorded, status, at));
             if (resumeFailures > 0)
                 db.AgentSupervisionStates.Add(new AgentSupervisionState
                 {
@@ -400,8 +472,19 @@ public sealed class ResumeAfterRunnerMoveTests
             await db.SaveChangesAsync();
         }
 
+        private AgentSession Session(Guid id, string recorded, SessionStatus status, DateTime at) => new()
+        {
+            Id = id, StandingAgentId = AgentId, DefinitionName = "fake", AgentKind = Kind,
+            SessionBackend = SessionBackend.PtyHost, Status = status, Cwd = _root, Cols = 120, Rows = 30,
+            CreatedAt = at, StartedAt = at, LastSeenAt = at, EndedAt = status is SessionStatus.Stopped ? at.AddMinutes(1) : null,
+            RunnerId = recorded == Desktop ? null : recorded,
+            RunnerStoreId = recorded == Desktop ? null : Guid.NewGuid(),
+            RunnerCwd = recorded == Desktop ? null : Workspace(recorded),
+        };
+
         private void Build(PhoneHomeRunnerSettings settings)
         {
+            _settings = settings;
             var directory = new TwoRunnerDirectory(Db, Launches);
             var router = new RoutingSessionRunnerClient(directory);
             Harness = AgentSupervisionHarness.BuildHarness(_root, [], definitionKind: Kind.ToString(),

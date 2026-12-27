@@ -232,6 +232,13 @@ public sealed class PolicyRefreshService
                 scope, store, work, agent, session, composed.StampLine, files.StampLine, ct);
         }
 
+        // CARD-2781: the start after the kill would refuse this session, so leave it running.
+        if (scope.ServiceProvider.GetService<PhoneHomeLaunchPolicy>()?.RunnerMoveRefusal(agent, session) is { } moved)
+        {
+            _logger.LogDebug("Policy refresh skipped for agent {AgentId}: {Reason}", agent.Id, moved);
+            return Refuse(throwOnBlock, moved);
+        }
+
         return await RelaunchAsync(
             scope, work, agent, session, composed.StampLine, files.StampLine, ct);
     }
