@@ -123,6 +123,84 @@ public sealed class ReportedWorktreeReleaseTests
     }
 
     [Test]
+    [Arguments(AgentTaskRole.Review)]
+    [Arguments(AgentTaskRole.Plan)]
+    public async Task Early_landing_holds_end_at_the_legacy_threshold_after_activation(AgentTaskRole role)
+    {
+        await using var w = await WorldAsync();
+        var task = await w.AddTaskAsync(t =>
+        {
+            t.Role = role;
+            if (role == AgentTaskRole.Plan) t.NextStage = PipelineHandoffKind.Land;
+        }, shape: role == AgentTaskRole.Plan ? "base-only" : "pushed", ageHours: 47.5);
+        if (role == AgentTaskRole.Review)
+        {
+            // The patch landed, but the original commit is only on the task branch.
+            await w.Fixture.RequiredAsync(w.Fixture.Repository, "cherry-pick", "-x", task.FullRef);
+            await w.Fixture.RequiredAsync(w.Fixture.Repository, "push", "origin", w.Fixture.TargetRef);
+        }
+        var origin = await w.OriginRefsAsync();
+        (await w.RowAsync((await w.TickAsync()).RunId, task)).ReasonCode.ShouldBe("land_pending");
+        w.Clock.Advance(TimeSpan.FromMinutes(30));
+        var tick = await w.TickAsync();
+        (tick.Filed, tick.Retired).ShouldBe((1, 1));
+        await w.AssertRetiredAsync(task, origin);
+    }
+
+    [Test]
+    [Arguments("remote_unverified")]
+    [Arguments("source_dirty")]
+    public async Task Early_backoff_until_hour_67_does_not_delay_the_shipped_48_hour_release(string reason, CancellationToken ct)
+    {
+        await using var w = await WorldAsync(activate: false);
+        var task = await w.AddTaskAsync(ageHours: 12);
+        var untracked = Path.Combine(task.Path, "untracked.txt");
+        if (reason == "source_dirty") await File.WriteAllTextAsync(untracked, "keep", ct);
+        var completed = w.Now.AddHours(-12);
+        foreach (var age in new[] { 12, 13, 15, 19, 27, 43 })
+        {
+            w.Clock.Advance(completed.AddHours(age) - w.Now);
+            if (age == 43 && reason == "remote_unverified") await w.Fixture.PushIndependentAsync("unfetched");
+            await w.TickAsync();
+        }
+        var check = (await w.CheckCursorAsync(task)).ShouldNotBeNull();
+        check.LastOutcomeKey.ShouldEndWith("|" + reason);
+        (check.NotBefore - check.LastEvaluatedAt).ShouldBe(TimeSpan.FromHours(24));
+        w.Clock.Advance(TimeSpan.FromHours(1));
+        if (reason == "source_dirty") File.Delete(untracked);
+        var origin = await w.OriginRefsAsync();
+        w.Clock.Advance(TimeSpan.FromHours(4));
+        var tick = await w.TickAsync();
+        (tick.Filed, tick.Retired).ShouldBe((1, 1));
+        await w.AssertRetiredAsync(task, origin);
+    }
+
+    [Test]
+    public async Task Five_early_exceptions_leave_the_legacy_retry_budget_intact(CancellationToken ct)
+    {
+        await using var w = await WorldAsync(activate: false);
+        var task = await w.AddTaskAsync(ageHours: 12);
+        var origin = await w.OriginRefsAsync();
+        var completed = w.Now.AddHours(-12);
+        foreach (var age in new[] { 12, 13, 15, 19, 27, 48 })
+        {
+            w.Clock.Advance(completed.AddHours(age) - w.Now);
+            await using var scope = w.Host.Services.CreateAsyncScope();
+            var policy = scope.ServiceProvider.GetRequiredService<DesktopLegacyReleasePolicyService>();
+            policy.DesktopBoundaryAsync = (stage, _, _) => stage == "before:legacy-precheck"
+                ? throw new InvalidOperationException("injected pre-check failure") : Task.CompletedTask;
+            var tick = await policy.RunTickAsync(ct);
+            (await w.RowAsync(tick.RunId, task)).ReasonCode.ShouldBe("release_failed", $"hour {age}");
+            var retry = (await w.RetryCursorAsync(task)).ShouldNotBeNull();
+            if (age == 27) retry.LastOutcomeKey.ShouldBe("retry|5|release_failed");
+            if (age == 48) retry.LastOutcomeKey.ShouldBe("retry|1|release_failed");
+        }
+        w.Clock.Advance(TimeSpan.FromHours(1));
+        (await w.TickAsync()).Retired.ShouldBe(1);
+        await w.AssertRetiredAsync(task, origin);
+    }
+
+    [Test]
     public async Task Missing_report_still_uses_the_legacy_release_at_48_hours_after_activation()
     {
         await using var w = await WorldAsync();
@@ -179,7 +257,7 @@ public sealed class ReportedWorktreeReleaseTests
             Cwd = Path.Combine(w.Fixture.Root, "elsewhere"), Cols = 80, Rows = 24, CreatedAt = w.Now, StartedAt = w.Now, LastSeenAt = w.Now,
         });
         await db.SaveChangesAsync();
-        var followed = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Investigate, "base-only", ageHours: 54);
+        var followed = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Investigate, "base-only", ageHours: 13);
         var followUp = await w.AddTaskAsync(t =>
         {
             t.FollowUpOfTaskId = followed.Id;
@@ -219,8 +297,8 @@ public sealed class ReportedWorktreeReleaseTests
     public async Task Repeated_dirty_and_unpublished_checks_log_the_reason_once_per_folder()
     {
         await using var w = await WorldAsync();
-        var dirty = await w.AddTaskAsync(ageHours: 54);
-        var local = await w.AddTaskAsync(shape: "pushed-then-commit", ageHours: 54);
+        var dirty = await w.AddTaskAsync(ageHours: 13);
+        var local = await w.AddTaskAsync(shape: "pushed-then-commit", ageHours: 13);
         await File.WriteAllTextAsync(Path.Combine(dirty.Path, "new.txt"), "keep");
         var first = await w.TickAsync();
         w.Clock.Advance(TimeSpan.FromHours(2));
@@ -244,7 +322,7 @@ public sealed class ReportedWorktreeReleaseTests
     public async Task Continuation_queued_after_filing_blocks_the_guarded_removal()
     {
         await using var w = await WorldAsync();
-        var task = await w.AddTaskAsync(shape: "base-only", ageHours: 54);
+        var task = await w.AddTaskAsync(shape: "base-only", ageHours: 13);
         var continuation = await w.AddTaskAsync(t =>
         {
             t.FollowUpOfTaskId = task.Id;
