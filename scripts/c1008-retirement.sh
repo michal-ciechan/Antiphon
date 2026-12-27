@@ -555,6 +555,18 @@ c1609_recheck_origin_bindings() {
     fi
 }
 
+# Compare exchange time with the same nonce in coordinator-controls.jsonl.
+# Record before the final fence so observation overhead is charged too.
+c1609_window_step() {
+    [ -n "${C1609_WINDOW_NONCE:-}" ] && [ -n "${C1008_HOST_PROOF:-}" ] || return 0
+    local now load ignored
+    now="$(c1609_monotonic_ms)" || return 1
+    read -r load ignored < /proc/loadavg || load=unknown
+    printf 'C1609_WINDOW nonce=%s step=%s ms=%s elapsed=%s load=%s\n' "$C1609_WINDOW_NONCE" "$1" \
+        "$((now - C1609_WINDOW_LAST))" "$((now - C1609_CONTROL_STARTED))" "$load" >> "$CASE_DIR/c1609-window.log" || return 1
+    C1609_WINDOW_LAST="$now"
+}
+
 c1609_publication_gate() {
     local purpose="${1:-apply}" source directory objects before nonce marker reply returned_proof returned_objects returned_purpose extra attempt
     if [ "${C1609_EXCHANGE:-0}" != 1 ]; then
@@ -604,8 +616,11 @@ c1609_publication_gate() {
     if [ "$purpose" = ready ]; then c1609_prepare_ready_receipt || return 1; fi
     C1609_CONTROL_STARTED="$(c1609_monotonic_ms)" || return 1
     c1609_recheck_origin_bindings effect || return 1
+    C1609_WINDOW_NONCE="$nonce"; C1609_WINDOW_LAST="$C1609_CONTROL_STARTED"
+    c1609_window_step bindings || return 1
     printf 'C1609_CONTROL_REQUEST %s %s %s %s\n' "$nonce" "$purpose" "$C1609_BOUND_PROOF_DIGEST" "$objects"
-    IFS=' ' read -r -t 10 marker reply returned_purpose returned_proof returned_objects extra || return 1
+    IFS=' ' read -r -t 10 marker reply returned_purpose returned_proof returned_objects extra || { c1609_window_step exchange; return 1; }
+    c1609_window_step exchange || return 1
     [ "$marker" = C1609_CONTROL_RESPONSE ] && [ "$reply" = "$nonce" ] && [ "$returned_purpose" = "$purpose" ] &&
       [ "$returned_proof" = "$C1609_BOUND_PROOF_DIGEST" ] && [ "$returned_objects" = "$objects" ] && [ -z "$extra" ] || return 1
     jq -cnS --arg phase "$C1609_PHASE_NONCE" --arg nonce "$nonce" --arg purpose "$purpose" --arg proof "$returned_proof" --arg objects "$objects" \
@@ -640,6 +655,7 @@ c1609_effect_publication_fresh() {
     local now elapsed stage="${1:-effect}"
     [[ "${C1609_CONTROL_STARTED:-}" =~ ^[0-9]+$ ]] || return 1
     [[ "${C1609_EFFECT_WINDOW_MS:-}" =~ ^[1-9][0-9]{0,5}$ ]] || return 1
+    c1609_window_step "$stage" || return 1
     now="$(c1609_monotonic_ms)" || return 1
     elapsed=$((now-C1609_CONTROL_STARTED))
     if [ "$elapsed" -lt 0 ] || [ "$elapsed" -gt "$C1609_EFFECT_WINDOW_MS" ]; then
