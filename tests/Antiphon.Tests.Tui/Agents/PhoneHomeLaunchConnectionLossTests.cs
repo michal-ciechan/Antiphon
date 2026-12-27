@@ -142,7 +142,10 @@ public sealed class PhoneHomeLaunchConnectionLossTests
         gate.Release();
 
         (await stopping.WaitAsync(Wait)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
-        (await launch.WaitAsync(Wait)).Kind.ShouldBe(PhoneHomeFrameKind.Error, "the server that still listens is told");
+        var told = await launch.WaitAsync(Wait);
+        told.Kind.ShouldBe(PhoneHomeFrameKind.Error, "the server that still listens is told");
+        told.ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted);
+        told.ErrorDetail.ShouldNotBeNull().ShouldContain("was stopped before");
         runner.Runtime.List().ShouldBeEmpty();
         (await runner.LaunchAsync(CancellationToken.None).WaitAsync(Wait))
             .ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted, "stopped, so not started again");
@@ -199,7 +202,7 @@ public sealed class PhoneHomeLaunchConnectionLossTests
         connection.Cancel();
         await ShouldEndWithItsConnectionAsync(launch);
 
-        runner.Clock.Advance(TimeSpan.FromMinutes(2));
+        runner.Clock.Advance(PhoneHomeProtocol.LaunchTimeout);
         gate.Release();
 
         var resend = await runner.LaunchAsync(CancellationToken.None).WaitAsync(Wait);
@@ -291,6 +294,91 @@ public sealed class PhoneHomeLaunchConnectionLossTests
         resend.Kind.ShouldBe(PhoneHomeFrameKind.Result, resend.ErrorDetail);
     }
 
+    [Test]
+    public async Task C0683_A_queued_kill_lost_with_its_connection_works_when_it_is_sent_again()
+    {
+        await using var runner = new PhoneHomeLaunchRunner();
+        var gate = runner.HoldAfterHostStarted();
+        var launch = runner.LaunchAsync(CancellationToken.None);
+        await gate.Entered.WaitAsync(Wait);
+        var hostPid = (await runner.GetAsync()).HostPid.ShouldNotBeNull();
+        using var connection = new CancellationTokenSource();
+        var kill = Task.Run(() => runner.Dispatcher.DispatchAsync(StopFrame(runner, "kill-generation"), connection.Token));
+
+        connection.Cancel();
+        // No answer, so the server keeps its kill intent and sends it again.
+        await ShouldEndWithItsConnectionAsync(kill);
+        var again = runner.Dispatcher.DispatchAsync(StopFrame(runner, "kill-generation"), CancellationToken.None);
+        gate.Release();
+
+        (await again.WaitAsync(Wait)).Payload!.Value.Deserialize<RunnerKillGenerationResult>(PhoneHomeFraming.Json)!
+            .Outcome.ShouldBe(KillGenerationOutcomes.Missing);
+        (await launch.WaitAsync(Wait)).Kind.ShouldBe(PhoneHomeFrameKind.Error);
+        await runner.ShouldHoldNothingAsync(hostPid);
+        (await runner.LaunchAsync(CancellationToken.None).WaitAsync(Wait))
+            .ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted);
+    }
+
+    [Test]
+    public async Task C0683_A_forced_retire_ends_the_launch_under_way_and_counts_it()
+    {
+        await using var runner = new PhoneHomeLaunchRunner();
+        var gate = runner.HoldAfterHostStarted();
+        var launch = runner.LaunchAsync(CancellationToken.None);
+        await gate.Entered.WaitAsync(Wait);
+        var hostPid = (await runner.GetAsync()).HostPid.ShouldNotBeNull();
+
+        var retire = runner.Dispatcher.DispatchAsync(PhoneHomeLaunchRunner.Frame(PhoneHomeOperation.Retire,
+            new RunnerRetireRequest(Force: true, "upgrade")), CancellationToken.None);
+        gate.Release();
+
+        (await retire.WaitAsync(Wait)).Payload!.Value.Deserialize<RunnerRetireResult>(PhoneHomeFraming.Json)!
+            .KilledSessions.ShouldBe(1);
+        (await launch.WaitAsync(Wait)).ErrorDetail.ShouldNotBeNull().ShouldContain("the runner's own stop");
+        await runner.ShouldHoldNothingAsync(hostPid);
+    }
+
+    [Test]
+    public async Task C0683_A_launch_ended_by_its_time_limit_says_so()
+    {
+        await using var runner = new PhoneHomeLaunchRunner();
+        var gate = await runner.HoldAtTheSessionGateAsync();
+        var launch = runner.LaunchAsync(CancellationToken.None);
+        await runner.AcceptedAsync();
+        try
+        {
+            // The record precedes the clock's start by a few instructions, so advance until it has run.
+            await PhoneHomeLaunchRunner.UntilAsync(() => { runner.Clock.Advance(PhoneHomeProtocol.LaunchTimeout); return launch.IsCompleted; },
+                "the launch ended");
+        }
+        finally { gate.Release(); }
+
+        var told = await launch;
+        told.ErrorCode.ShouldBe(PhoneHomeProblemTypes.UnsupportedTarget);
+        told.ErrorDetail.ShouldNotBeNull().ShouldContain("took longer than 120 s");
+    }
+
+    /// <summary>A stop can end a launch while its host already runs the agent, and an agent may ignore the hangup.</summary>
+    [Test]
+    public async Task C0683_The_clean_up_of_a_launch_ends_an_agent_that_ignores_the_hangup()
+    {
+        await using var runner = new PhoneHomeLaunchRunner(OperatingSystem.IsWindows()
+            ? ["/d", "/q", "/k"] : ["-c", "trap '' HUP; echo armed; while :; do sleep 1; done"]);
+        (await runner.LaunchAsync(CancellationToken.None).WaitAsync(Wait)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        var session = await runner.GetAsync();
+        if (!OperatingSystem.IsWindows())
+            await PhoneHomeLaunchRunner.UntilAsync(
+                () => runner.Runtime.GetBuffer(runner.SessionId).Buffer.Contains("armed", StringComparison.Ordinal), "the agent set its trap");
+
+        runner.Runtime.SessionForTests(runner.SessionId).TearDownFailedLaunch();
+
+        var probe = new SystemProcessLivenessProbe();
+        await PhoneHomeLaunchRunner.UntilAsync(() => probe.TryGetStartTimeUtc(session.HostPid!.Value) is null, "the host ended");
+        await PhoneHomeLaunchRunner.UntilAsync(() => probe.TryGetStartTimeUtc(session.Pid!.Value) is null, "the agent ended");
+        // No exit was reported for it, and a release refuses a session that may still run.
+        runner.Runtime.SessionForTests(runner.SessionId).MarkVanishedIfDead(probe).ShouldBeTrue();
+    }
+
     // A server stops a remote session with either: its deferred kill, or the slot release behind Stop.
     private static PhoneHomeFrame StopFrame(PhoneHomeLaunchRunner runner, string stop) => stop == "kill-generation"
         ? PhoneHomeLaunchRunner.Frame(PhoneHomeOperation.KillGeneration,
@@ -345,11 +433,13 @@ internal sealed class PhoneHomeLaunchRunner : IAsyncDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("c683-").FullName;
     private readonly PhoneHomeSettings _settings;
     private readonly PhoneHomeRuntimeAdapter _adapter;
+    private readonly IProviderAuthProbe? _probe;
     private readonly CancellationTokenSource _events = new();
     private readonly List<LaunchGate> _gates = [];
 
-    public PhoneHomeLaunchRunner()
+    public PhoneHomeLaunchRunner(string[]? agent = null, IProviderAuthProbe? probe = null)
     {
+        _probe = probe;
         var work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
         Runtime = new SessionRunnerRuntime(
             Options.Create(new SessionRunnerSettings { SessionLogPath = _root, PtyHostLingerHours = 0.02, CpuWatchdogEnabled = false }),
@@ -365,7 +455,7 @@ internal sealed class PhoneHomeLaunchRunner : IAsyncDisposable
         };
         _adapter = new PhoneHomeRuntimeAdapter(Runtime, RunnerBuildIdentity.Resolve());
         Dispatcher = NewDispatcher();
-        Request = new RunnerLaunchRequest(Guid.NewGuid(), Shell, OperatingSystem.IsWindows() ? ["/d", "/q", "/k"] : ["-c", "sleep 300"],
+        Request = new RunnerLaunchRequest(Guid.NewGuid(), Shell, agent ?? (OperatingSystem.IsWindows() ? ["/d", "/q", "/k"] : ["-c", "sleep 300"]),
             new Dictionary<string, string>(), work, 80, 24,
             AcceptedStartedAt: SessionGeneration.Normalize(DateTime.UtcNow));
     }
@@ -403,7 +493,7 @@ internal sealed class PhoneHomeLaunchRunner : IAsyncDisposable
         new(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), operation,
             JsonSerializer.SerializeToElement(payload, PhoneHomeFraming.Json));
 
-    public PhoneHomeCommandDispatcher NewDispatcher() => new(_adapter, _settings, time: Clock);
+    public PhoneHomeCommandDispatcher NewDispatcher() => new(_adapter, _settings, _probe, time: Clock);
 
     public LaunchGate HoldBeforeProcess(Exception? failure = null)
     {
@@ -445,13 +535,34 @@ internal sealed class PhoneHomeLaunchRunner : IAsyncDisposable
         Runtime.List().ShouldBeEmpty();
         Runtime.LiveSessionCount.ShouldBe(0);
         // The kill is a signal; the process table forgets the host a moment later.
+        await UntilAsync(() => new SystemProcessLivenessProbe().TryGetStartTimeUtc(hostPid) is null, $"pty-host {hostPid} ended");
+    }
+
+    public static async Task UntilAsync(Func<bool> reached, string what)
+    {
         var deadline = DateTime.UtcNow + Wait;
-        while (new SystemProcessLivenessProbe().TryGetStartTimeUtc(hostPid) is not null)
+        while (!reached())
         {
-            DateTime.UtcNow.ShouldBeLessThan(deadline, $"pty-host {hostPid} still runs");
+            DateTime.UtcNow.ShouldBeLessThan(deadline, $"never true: {what}");
             await Task.Delay(20);
         }
     }
+
+    /// <summary>
+    /// Holds the launch at a wait its own stop can end: the session gate, after its generation was
+    /// accepted and before any process. Release the returned gate once.
+    /// </summary>
+    public async Task<SemaphoreSlim> HoldAtTheSessionGateAsync()
+    {
+        var gate = Runtime.LaunchGateForTest(SessionId);
+        await gate.WaitAsync(Wait);
+        return gate;
+    }
+
+    public Task AcceptedAsync() => UntilAsync(() => GenerationIsRecorded, "the launch was accepted");
+
+    public bool GenerationIsRecorded =>
+        File.Exists(Path.Combine(_settings.LaunchGenerationsPath!, SessionId.ToString("N") + ".generation"));
 
     private LaunchGate NewGate(Exception? failure)
     {
@@ -465,10 +576,19 @@ internal sealed class PhoneHomeLaunchRunner : IAsyncDisposable
         PtyHostPeerPolicy.ConnectPolicyObserver.Value = null;
         foreach (var gate in _gates) gate.Release();
         _events.Cancel();
-        await Runtime.KillAllAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        // Not KillAll: a release also waits until the host is gone, which would otherwise linger and
+        // write its log into a root that no longer exists.
+        foreach (var session in Runtime.List())
+            await Runtime.ReleaseSlotAsync(session.SessionId, "test-cleanup", TimeSpan.FromSeconds(5), CancellationToken.None);
         await Runtime.DisposeAsync();
+        await UntilAsync(Deleted, $"{_root} was deleted");
+    }
+
+    private bool Deleted()
+    {
         try { Directory.Delete(_root, recursive: true); }
-        catch (IOException) { /* A host that is still closing its log must not mask the outcome. */ }
-        catch (UnauthorizedAccessException) { /* As above. */ }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        return !Directory.Exists(_root);
     }
 }

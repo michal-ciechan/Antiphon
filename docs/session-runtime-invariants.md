@@ -1504,16 +1504,22 @@ isolates each item and reports errors after processing the remaining batch.
   the runner has accepted a Launch, the end of its phone-home connection ends only the wait for the
   answer: the launch goes on, the reconnect does not wait for it, `Get` shows it as `Starting`, and a
   re-send of the same generation waits for it and is answered with its session. A connection that ends
-  before that leaves the launch unaccepted. Only these end an accepted launch: `KillGeneration` for its
-  generation or `ReleaseSlot` for its session, on any connection; the runner's own stop, which waits
-  until the launch has cleaned up; and `PhoneHomeProtocol.LaunchTimeout` (two minutes, also the
-  server's wait for the answer). A Linux custody placement is the exception to the first: a stop waits
-  for it and then ends the session. The accepted generation is recorded before the process and is
-  withdrawn only when the launch failed before any process could exist, so that launch may be sent
-  again; in every other case a re-send of a generation whose session the runner no longer holds is a
-  typed 409, `phone_home_session_generation_already_accepted`. From the moment a session is published
-  as `Running`, cancelling its caller does not end it, over HTTP as well.
-  Pinned by `PhoneHomeLaunchConnectionLossTests` and `PhoneHomeSessionReconnectTests`.
+  before that leaves the launch unaccepted. The launch holds the runner's mutation lock (a Linux custody
+  placement its place in the order), so a request that waits for its turn behind it leaves with its connection,
+  not executed and not answered: the server sees a transport loss, and a lost `KillGeneration` stays
+  owed by its intent and is sent again. Only these end an accepted
+  launch: `KillGeneration` for its generation or `ReleaseSlot` for its session, on any connection, from
+  the launch's arrival on, so also during its sign-in probes; the runner's own stop or a forced
+  `Retire`, which wait until the launch has cleaned up; and `PhoneHomeProtocol.LaunchTimeout` (two
+  minutes, also the server's wait for the answer). A Linux custody placement is the exception to the
+  first: once it is under way, a stop waits for it and then ends the session. The accepted generation is
+  recorded before the process and is withdrawn only when the launch failed before any process could
+  exist, so that launch may be sent again; in every other case a re-send of a generation whose session
+  the runner no longer holds is a typed 409, `phone_home_session_generation_already_accepted`, which is
+  also the answer to a launch that a stop ended. From the moment a session is published as `Running`,
+  cancelling its caller does not end it, over HTTP as well.
+  Pinned by `PhoneHomeLaunchConnectionLossTests`, `PhoneHomeSessionReconnectTests` and the `C0683_`
+  cases of `PhoneHomeCommandDispatcherTests`.
 
 - **No runner RPC inside a claim transaction (CARD-0633).** Branch push and the runner mirror run
   on `RemoteWorkspacePreparer` after the claim commits with the task still Queued, so a silent

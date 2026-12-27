@@ -189,6 +189,132 @@ public sealed class PhoneHomeSessionReconnectTests
         }
     }
 
+    [Test]
+    [Timeout(120_000)]
+    public async Task C0683_A_request_queued_behind_a_launch_does_not_hold_up_the_reconnect(CancellationToken ct)
+    {
+        var line = new ConnectRequests();
+        await using var host = await PhoneHomeTestHost.StartAsync(
+            configureServices: services => services.AddSingleton<IStartupFilter>(line));
+        await using var runner = new PhoneHomeLaunchRunner();
+        var gate = await runner.HoldAtTheSessionGateAsync();
+        using var service = runner.ConnectTo(host);
+        try
+        {
+            var (first, launch, resize) = await LaunchWithAQueuedResizeAsync(host, runner, service, ct);
+
+            line.DropLatest();
+
+            await Should.ThrowAsync<PhoneHomeTransportException>(() => launch);
+            await Should.ThrowAsync<PhoneHomeTransportException>(() => resize);
+            // The launch is still held, and the resize still behind it.
+            await ReconnectedAsync(host, first, ct).WaitAsync(TimeSpan.FromSeconds(15), ct);
+            var resend = host.Directory.Resolve(host.AllowedRunnerId).StartAsync(runner.SessionId, runner.Spec, ct);
+            gate.Release();
+            gate = null;
+            (await resend).Status.ShouldBe("Running");
+            runner.Runtime.StartCoreSessionRegistrations.ShouldBe(1);
+        }
+        finally
+        {
+            gate?.Release();
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task C0683_A_request_queued_behind_a_launch_does_not_hold_up_the_runners_stop(CancellationToken ct)
+    {
+        await using var host = await PhoneHomeTestHost.StartAsync();
+        await using var runner = new PhoneHomeLaunchRunner();
+        var gate = await runner.HoldAtTheSessionGateAsync();
+        using var service = runner.ConnectTo(host);
+        try
+        {
+            var (_, launch, resize) = await LaunchWithAQueuedResizeAsync(host, runner, service, ct);
+
+            // Nobody releases the launch: only the stop itself can end it.
+            await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15), ct);
+
+            runner.Runtime.List().ShouldBeEmpty();
+            runner.GenerationIsRecorded.ShouldBeFalse("no process existed, so the next runner may start it");
+            await Should.ThrowAsync<PhoneHomeTransportException>(() => launch);
+            await Should.ThrowAsync<PhoneHomeTransportException>(() => resize);
+        }
+        finally
+        {
+            gate.Release();
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>The last connection joins its requests, so a launch must not wait for that to hear of the stop.</summary>
+    [Test]
+    [Timeout(120_000)]
+    public async Task C0683_The_runners_stop_ends_a_launch_before_the_last_connection_has_ended(CancellationToken ct)
+    {
+        await using var host = await PhoneHomeTestHost.StartAsync();
+        var probe = new DeafProbe();
+        await using var runner = new PhoneHomeLaunchRunner(probe: probe);
+        var gate = await runner.HoldAtTheSessionGateAsync();
+        using var service = runner.ConnectTo(host);
+        try
+        {
+            await service.StartAsync(ct);
+            host.Directory.MarkRecovered(await host.WaitLiveAsync());
+            var client = host.Directory.Resolve(host.AllowedRunnerId);
+            var launch = client.StartAsync(runner.SessionId, runner.Spec, ct);
+            await runner.AcceptedAsync();
+            var asked = client.GetProviderAuthAsync("claude", ct);
+            await probe.Entered.Task.WaitAsync(ct);
+
+            var stop = service.StopAsync(CancellationToken.None);
+
+            await PhoneHomeLaunchRunner.UntilAsync(() => !runner.GenerationIsRecorded, "the launch ended");
+            stop.IsCompleted.ShouldBeFalse("the connection still waits for the probe");
+            probe.Answer.SetResult();
+            await stop.WaitAsync(ct);
+            await Should.ThrowAsync<PhoneHomeTransportException>(() => launch);
+            await Should.ThrowAsync<PhoneHomeTransportException>(() => asked);
+        }
+        finally
+        {
+            probe.Answer.TrySetResult();
+            gate.Release();
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>A request that does not hear the end of its connection.</summary>
+    private sealed class DeafProbe : IProviderAuthProbe
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<RunnerProviderAuthDto> ProbeAsync(string provider, CancellationToken ct)
+        {
+            Entered.TrySetResult();
+            await Answer.Task;
+            return new RunnerProviderAuthDto(provider, true, "test", null, DateTimeOffset.UtcNow, null);
+        }
+    }
+
+    /// <summary>A launch that holds the runner's mutation lock, and a resize of another session behind it.</summary>
+    private static async Task<(PhoneHomeLiveConnection Connection, Task Launch, Task Resize)> LaunchWithAQueuedResizeAsync(
+        PhoneHomeTestHost host, PhoneHomeLaunchRunner runner, PhoneHomeConnectionService service, CancellationToken ct)
+    {
+        await service.StartAsync(ct);
+        var connection = await host.WaitLiveAsync();
+        host.Directory.MarkRecovered(connection);
+        var client = host.Directory.Resolve(host.AllowedRunnerId);
+        var launch = client.StartAsync(runner.SessionId, runner.Spec, ct);
+        await runner.AcceptedAsync();
+        var resize = client.ResizeAsync(Guid.NewGuid(), 100, 30, ct);
+        await PhoneHomeLaunchRunner.UntilAsync(() => service.InFlight == 2, "the resize reached the runner");
+        return (connection, launch, resize);
+    }
+
     /// <summary>The runner reconnects by itself; the server gives each registration a higher epoch.</summary>
     private static async Task ReconnectedAsync(PhoneHomeTestHost host, PhoneHomeLiveConnection before, CancellationToken ct)
     {
