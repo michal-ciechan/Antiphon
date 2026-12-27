@@ -1,5 +1,7 @@
 using Antiphon.Tests.Infrastructure;
 using static Antiphon.Tests.TestHelpers.RemoteScriptContractSupport;
+using System.Reflection;
+using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Tests.Scripts;
 using Antiphon.Tests.TestHelpers;
@@ -102,18 +104,53 @@ public sealed class GrokRunnerImageContractTests
     [ParallelLimiter<RepositoryReaderSpawnLimit>]
     public void Image_version_row_accepts_only_the_successful_qualified_version(string versionOutput, int exitCode, string outcome)
     {
-        // Execute the committed row with only the CLI and uid substituted. No image, provider,
-        // auth or network: env is a shell stub returning the candidate version and exit code.
+        // Every candidate shares one shell: the first case to get here runs all of them, the rest read their own
+        // verdict. Starting wsl.exe took 1-3 s a case, so 25 shells cost about 34 s on Windows.
+        VersionRowVerdicts.Value[(versionOutput, exitCode)].ShouldContain("C660_ROW grok-version " + outcome + " ");
+    }
+
+    private static readonly Lazy<IReadOnlyDictionary<(string Output, int Exit), string>> VersionRowVerdicts = new(RunVersionRows);
+
+    // Execute the committed row with only the CLI and uid substituted. No image, provider, auth or network: env is
+    // a shell stub returning the candidate version and exit code. Each candidate runs in its own subshell, so the
+    // row's exit ends only that candidate, and its output sits between its own begin and end markers.
+    private static IReadOnlyDictionary<(string Output, int Exit), string> RunVersionRows()
+    {
+        var cases = typeof(GrokRunnerImageContractTests)
+            .GetMethod(nameof(Image_version_row_accepts_only_the_successful_qualified_version))!
+            .GetCustomAttributes<ArgumentsAttribute>()
+            .Select(arguments => ((string)arguments.Values[0]!, (int)arguments.Values[1]!))
+            .ToArray();
         var row = GrokRow(Read("docker/session-runner-grok/verify-codex-image.sh"));
-        var script = "GROK_VERSION=" + Version + "\n" + "candidate='" + versionOutput + "'\n" + "candidate_exit=" + exitCode + "\n" + """
-            PROBE_HOME=$(mktemp -d /tmp/c986-version-XXXXXX) || exit 2
-            printf 'owned root=%s\n' "$PROBE_HOME"
-            trap 'rm -f "$PROBE_HOME/grok-version.err"; rmdir "$PROBE_HOME/grok" "$PROBE_HOME"' EXIT
+        var script = new StringBuilder("GROK_VERSION=" + Version + "\n" + """
             env() { printf '%s\n' "$candidate"; return "$candidate_exit"; }
             need_uid() { [ "$1" = 1654 ] || exit 2; }
             result() { printf 'C660_ROW grok-version %s %s\n' "$1" "$2"; [ "$1" = ok ] && exit 0; exit 1; }
-            """ + "\n" + row;
-        LinuxShell(script).ShouldContain("C660_ROW grok-version " + outcome + " ");
+            """ + "\n");
+        for (var i = 0; i < cases.Length; i++)
+        {
+            script.Append("printf 'C986_CASE_BEGIN %d\\n' " + i + "\n(\n");
+            script.Append("candidate='" + cases[i].Item1.Replace("'", "'\\''") + "'\n");
+            script.Append("candidate_exit=" + cases[i].Item2 + "\n");
+            script.Append("""
+                PROBE_HOME=$(mktemp -d /tmp/c986-version-XXXXXX) || exit 2
+                printf 'owned root=%s\n' "$PROBE_HOME"
+                trap 'rm -f "$PROBE_HOME/grok-version.err"; rmdir "$PROBE_HOME/grok" "$PROBE_HOME"' EXIT
+                """ + "\n");
+            script.Append(row);
+            script.Append(")\nprintf 'C986_CASE_END %d exit=%d\\n' " + i + " $?\n");
+        }
+
+        var output = LinuxShell(script.ToString()).Replace("\r\n", "\n");
+        var verdicts = new Dictionary<(string Output, int Exit), string>();
+        for (var i = 0; i < cases.Length; i++)
+        {
+            var verdict = Regex.Match(output, $@"(?ms)^C986_CASE_BEGIN {i}\n.*?^C986_CASE_END {i} exit=\d+$");
+            verdict.Success.ShouldBeTrue($"version candidate {i} reached its end marker:\n{output}");
+            verdicts.Add(cases[i], verdict.Value);
+        }
+
+        return verdicts;
     }
 
     private static string GrokRow(string probe)
