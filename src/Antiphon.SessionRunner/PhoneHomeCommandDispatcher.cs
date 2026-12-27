@@ -622,7 +622,14 @@ public sealed class PhoneHomeCommandDispatcher
                 }, ct),
                 // CARD-0604 D-19 (Cut B). Custody and the verification snapshot for a Mutation
                 // bound to this runner. Each is a typed body; nothing here takes a shell string.
-                PhoneHomeOperation.ReadCustody => await ReadCustodyAsync(request, ct),
+                PhoneHomeOperation.ReadCustody => await MutateAsync(request, async () =>
+                {
+                    var body = request.Payload?.Deserialize<PhoneHomeReadCustodyRequest>(PhoneHomeFraming.Json)
+                        ?? throw new ArgumentException("Read-custody body is required.");
+                    return Result(request, body.DeadHostOnly
+                        ? await _runtime.RecoverDeadCustodyAsync(body.Binding, ct)
+                        : await _runtime.ReadCustodyAsync(body.Binding, body.Seal, ct));
+                }, ct),
                 PhoneHomeOperation.VerificationWorkspaceCreate => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeVerificationCreateRequest>(PhoneHomeFraming.Json)
@@ -1130,7 +1137,7 @@ public sealed class PhoneHomeCommandDispatcher
             ?? throw new ArgumentException("Kill-generation body is required.");
         var sessionId = ReadSessionId(request);
         await StopLaunchesAsync(sessionId, body.ExpectedAcceptedStartedAt);
-        // Before the lock, which another operation may hold for minutes: what waits for this session's host ends now.
+        // Before the lock: its holder may wait for this session's gate, behind an input that waits for the host.
         using var stop = _runtime.BeginStop(sessionId, body.ExpectedAcceptedStartedAt);
         return await MutateAsync(request, async () =>
         {
@@ -1615,16 +1622,6 @@ public sealed class PhoneHomeCommandDispatcher
             ?? throw new ArgumentException("Resize body is required.");
         await _runtime.ResizeAsync(ReadSessionId(request), body.Cols, body.Rows, ct);
         return Result(request, new { ok = true });
-    }
-
-    // CARD-2786: ordered by its session's gate and custody lease, and it waits for the session's host.
-    private async Task<PhoneHomeFrame> ReadCustodyAsync(PhoneHomeFrame request, CancellationToken ct)
-    {
-        var body = request.Payload?.Deserialize<PhoneHomeReadCustodyRequest>(PhoneHomeFraming.Json)
-            ?? throw new ArgumentException("Read-custody body is required.");
-        return Result(request, body.DeadHostOnly
-            ? await _runtime.RecoverDeadCustodyAsync(body.Binding, ct)
-            : await _runtime.ReadCustodyAsync(body.Binding, body.Seal, ct));
     }
 
     // Strict version 1 body (the HTTP route's parser) bound to this runner's store; a foreign store

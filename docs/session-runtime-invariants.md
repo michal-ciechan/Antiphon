@@ -71,13 +71,16 @@ knowledge of the session's input stays valid when the stop does not happen.
 Input and ConditionalInput use the runtime's per-session gate, independently of
 the workspace mutation gate. Resize and ClearBuffer take neither (CARD-2780). A newer
 Resize of a session replaces the one that still waits for its host.
-An operation that holds the workspace mutation gate never waits for a session's gate that such
-an input can hold: a compaction stop answers `busy`, a park `park_session_busy`, a terminal seat
-release `PendingDelivery` and absence evidence `absence_evidence_unavailable`, each without a
-change, and the server asks again. A custody read does not take the mutation gate; it answers
-`custody_session_busy` after 30 seconds. A kill of the session's own generation and a release
-do wait, because they end the input. The server repeats a busy compaction stop with the same
-attempt, for as long as the configured silence, and then asks for a decision (CARD-2786).
+An operation that holds the workspace mutation gate waits at most two seconds for a session's
+gate, which such an input can hold much longer. Then a compaction stop answers `busy`, a park
+`park_session_busy`, a terminal seat release `PendingDelivery` and absence evidence
+`absence_evidence_unavailable`, each without a change to the session. So the mutation gate is
+held for at most those two seconds plus the operation's own time. A refused seat release also
+ends its qualification: the server repeats a release only with a new observation token. A kill
+of the session's own generation and a release do wait, because they end the input. The server
+repeats a busy compaction stop with the same attempt, for as long as the configured silence,
+and then asks for a decision. A custody read still waits for the session's gate and its host
+under the mutation gate, because a launch must not read a half-written reservation (CARD-2786).
 Retention remains serialized with Launch/Mirror and
 keeps its live/recent-use and holder checks. Slow workspace gate owners log their
 operation, request identity, wait and hold milliseconds after releasing the gate.

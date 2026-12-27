@@ -2480,25 +2480,6 @@ public sealed partial class SessionRunnerRuntime
             }
         }
 
-        /// <summary>
-        /// A request's read. It holds the session's gate, so a stop ends its wait for the host; the
-        /// observer below goes on.
-        /// </summary>
-        internal async Task<VerificationCustodyStatus> ReadCustodyAsync(bool explicitSeal, CancellationToken ct)
-        {
-            CancellationToken stopping;
-            lock (_gate) stopping = _hostWaits.Token;
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, stopping);
-            try
-            {
-                return await CollectCustodyAsync(explicitSeal, wait.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                return new(VerificationBinding!, VerificationCustodyState.Unknown, "observation_canceled");
-            }
-        }
-
         internal async Task<VerificationCustodyStatus> CollectCustodyAsync(bool explicitSeal, CancellationToken ct)
         {
             var binding = VerificationBinding

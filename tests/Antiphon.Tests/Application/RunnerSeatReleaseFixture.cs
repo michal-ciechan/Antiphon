@@ -761,6 +761,7 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
         public NativeChild Child { get; } = new();
         public List<TerminalSeatObservationRequest> Observations { get; } = [];
         public int ConditionalCommands { get; private set; }
+        public Func<Task>? BeforeConditionalCommand { get; set; }
         public int ForceCommands { get; private set; }
         public string? ResponseFault { get; set; }
         public Func<DecisionPathInspectionResult, DecisionPathInspectionResult>? DecisionPathRewrite { get; set; }
@@ -967,7 +968,11 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                         Observations.Add(frame.Payload!.Value.Deserialize<PhoneHomeTerminalSeatObservationRequest>(PhoneHomeFraming.Json)!.Observation);
                         if (ResponseFault == "lost") { _socket!.Abort(); return; }
                     }
-                    if (frame.Operation == PhoneHomeOperation.ReleaseTerminalSeat) ConditionalCommands++;
+                    if (frame.Operation == PhoneHomeOperation.ReleaseTerminalSeat)
+                    {
+                        ConditionalCommands++;
+                        if (BeforeConditionalCommand is { } before) await before();
+                    }
                     if (frame.Operation is PhoneHomeOperation.ReleaseSlot or PhoneHomeOperation.KillGeneration)
                     { ForceCommands++; throw new InvalidOperationException("Unexpected destructive fallback"); }
                     var reply = await dispatcher.DispatchAsync(frame, ct);

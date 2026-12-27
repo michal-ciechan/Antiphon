@@ -138,16 +138,21 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     internal SemaphoreSlim LaunchGateForTest(Guid sessionId) =>
         _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
 
+    // Most commands hold a session's gate for less. An older server asks for a decision when a compaction
+    // stop is refused, so a refusal must mean a session that is really stuck.
+    private static readonly TimeSpan BusySessionWait = TimeSpan.FromSeconds(2);
+
     /// <summary>
-    /// CARD-2786: false when <paramref name="refuseWhenBusy"/> is set and another command holds the
+    /// CARD-2786: false when <paramref name="refuseWhenBusy"/> is set and another command keeps the
     /// session's gate. A caller that holds the runner's lock must set it: an input to a host that does not
     /// read holds the gate for as long as its agent does not read, and every other session's launch and
-    /// stop needs that lock. A kill or a release may wait instead, because it ends such an input.
+    /// stop needs that lock. Such a caller holds the lock for this wait at most, and then for the time of
+    /// its own work. A kill or a release may wait instead, because it ends such an input.
     /// </summary>
     private static async Task<bool> EnterSessionAsync(SemaphoreSlim gate, bool refuseWhenBusy, CancellationToken ct)
     {
         if (refuseWhenBusy)
-            return gate.Wait(0, ct);
+            return await gate.WaitAsync(BusySessionWait, ct);
         await gate.WaitAsync(ct);
         return true;
     }
@@ -537,9 +542,6 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         finally { gate.Release(); }
     }
 
-    /// <summary>A request's whole time for its session's gate and the host's answer; the server waits longer.</summary>
-    internal TimeSpan CustodyReadLimit { get; set; } = TimeSpan.FromSeconds(30);
-
     public Task<VerificationCustodyStatus> ReadCustodyAsync(VerificationExecutionBinding binding,
         bool seal, CancellationToken ct) => ReadCustodyAsync(binding, seal, deadHostOnly: false, ct);
 
@@ -547,20 +549,10 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         ReadCustodyAsync(binding, seal: false, deadHostOnly: true, ct);
 
     private async Task<VerificationCustodyStatus> ReadCustodyAsync(VerificationExecutionBinding binding,
-        bool seal, bool deadHostOnly, CancellationToken caller)
+        bool seal, bool deadHostOnly, CancellationToken ct)
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(caller);
-        limit.CancelAfter(CustodyReadLimit);
-        var ct = limit.Token;
         var gate = _launchLocks.GetOrAdd(binding.Generation.SessionId, _ => new SemaphoreSlim(1, 1));
-        try
-        {
-            await gate.WaitAsync(ct);
-        }
-        catch (OperationCanceledException) when (!caller.IsCancellationRequested)
-        {
-            return new(binding, VerificationCustodyState.Unknown, "custody_session_busy");
-        }
+        await gate.WaitAsync(ct);
         try
         {
             using var custodyLease = _custody.Value.AcquireSession(binding.Generation.SessionId);
@@ -578,7 +570,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             if (_sessions.TryGetValue(binding.Generation.SessionId, out var session)
                 && session.VerificationBinding == binding)
             {
-                var status = await session.ReadCustodyAsync(seal, ct);
+                var status = await session.CollectCustodyAsync(seal, ct);
                 if (status.Reason != "custody_observer_unavailable" ||
                     binding.Backend != VerificationCustodyBackends.LinuxCgroup)
                     return NoteUnresolved(status);
@@ -1107,7 +1099,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         using var stop = BeginStop(sessionId, expectedAcceptedStartedAt);
         // CARD-2786: a kill of another generation ends no input, so it could wait for the gate without limit.
         // Under the runner's lock no launch can replace the session meanwhile, so the answer is known now.
-        if (refuseWhenBusy && stop is null && _sessions.TryGetValue(sessionId, out var other))
+        if (refuseWhenBusy && _sessions.TryGetValue(sessionId, out var other)
+            && !SessionGeneration.Equal(other.AcceptedStartedAt, expectedAcceptedStartedAt))
             return new RunnerKillGenerationResult(
                 sessionId, false, KillGenerationOutcomes.Mismatch, other.AcceptedStartedAt, other.ToDto().ExitReason);
         var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
@@ -1358,7 +1351,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     {
         var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
         if (!await EnterSessionAsync(gate, refuseWhenBusy, ct))
-            return new(sessionId, request.ActionId, TerminalSeatReleaseOutcome.PendingDelivery, null);
+        {
+            // The server repeats a release only for its own generation and only with a new token.
+            if (_terminalSeatQualifications.TryGetValue(sessionId, out var spent)) spent.Spend();
+            return new(sessionId, request.ActionId, TerminalSeatReleaseOutcome.PendingDelivery,
+                _sessions.TryGetValue(sessionId, out var busy) ? busy.AcceptedStartedAt : null);
+        }
         RunnerSession? session = null;
         TerminalSeatReleaseResult Result(TerminalSeatReleaseOutcome outcome) =>
             new(sessionId, request.ActionId, outcome, session?.AcceptedStartedAt);

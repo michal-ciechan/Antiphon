@@ -22,13 +22,19 @@ internal sealed class TerminalSeatQualification
     internal static readonly TimeSpan SafetyMargin = TimeSpan.FromSeconds(120);
     internal TerminalSeatProof? Proof { get; private set; }
 
+    private int _spent;
+
     internal void Discard() => Proof = null;
+
+    /// <summary>CARD-2786: the next observation starts a new proof. For a caller without the launch gate, which Discard needs.</summary>
+    internal void Spend() => Volatile.Write(ref _spent, 1);
 
     internal TerminalSeatObservation Observe(
         Guid epoch, object session, TerminalSeatObservationRequest request,
         TerminalTranscriptObservation transcript, long inputRevision, long outputRevision,
         TimeProvider clock, Guid? captureId = null)
     {
+        if (Interlocked.Exchange(ref _spent, 0) != 0) Discard();
         var evidence = CheckEvidence(request, transcript);
         if (evidence != TerminalSeatQualificationStatus.Qualified)
         {

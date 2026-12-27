@@ -457,7 +457,8 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
             or PhoneHomeOperation.ConditionalInput or PhoneHomeOperation.KillGeneration
             or PhoneHomeOperation.ClearBuffer or PhoneHomeOperation.Resize)
             throw new InvalidOperationException(Antiphon.Server.Application.Services.PhoneHomeTransportLoss.NotDispatchEligibleMessage);
-        if (Volatile.Read(ref _inFlight) >= _limits.MaxInFlightRequests)
+        // CARD-2786: never a kill. It ends the requests that wait for a stuck session.
+        if (Volatile.Read(ref _inFlight) >= _limits.MaxInFlightRequests && operation != PhoneHomeOperation.KillGeneration)
             throw new PhoneHomeTransportException(PhoneHomeProblemTypes.RequestLimit, "In-flight request limit reached.");
 
         var id = Guid.NewGuid();
