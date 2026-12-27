@@ -146,7 +146,7 @@ public class PhoneHomeStandingLaunchTests
         var outOfRootAccepted = true;
         try
         {
-            policy.EnsureExactHostRoot(@"C:\work\sibling");
+            policy.EnsureExactHostRoot(@"C:\work\sibling", runnerId: null);
         }
         catch (ConflictException)
         {
@@ -156,7 +156,7 @@ public class PhoneHomeStandingLaunchTests
         outOfRootAccepted.ShouldBeFalse();
         try
         {
-            policy.EnsureExactHostRoot(@"C:\work-other");
+            policy.EnsureExactHostRoot(@"C:\work-other", runnerId: null);
             outOfRootAccepted = true;
         }
         catch (ConflictException)
@@ -165,7 +165,7 @@ public class PhoneHomeStandingLaunchTests
         }
 
         outOfRootAccepted.ShouldBeFalse();
-        policy.EnsureExactHostRoot(@"C:\work");
+        policy.EnsureExactHostRoot(@"C:\work", runnerId: null);
         await Task.CompletedTask;
     }
 
