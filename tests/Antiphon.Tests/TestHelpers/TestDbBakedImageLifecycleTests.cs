@@ -9,7 +9,8 @@ namespace Antiphon.Tests.TestHelpers;
 /// The bootstrap branch over baked Postgres images, driven by fake operations, a fake image store
 /// and a temp-root schema cache. No Docker, no database.
 /// </summary>
-[Category("Unit")]
+// Integration: these fakes call EnsureReadyAsync, which the shared-store walk treats as the real fixture, so Unit would start PostgreSQL.
+[Category("Integration")]
 [NotInParallel]
 public sealed class TestDbBakedImageLifecycleTests
 {

@@ -71422,7 +71422,8 @@
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointLaneCensus.cs",
       "classes": [
         "CensusAssembliesTests",
-        "CheckpointAssemblyGuardTests"
+        "CheckpointAssemblyGuardTests",
+        "TestLaneCategoryGuardTests"
       ]
     },
     {
@@ -72829,7 +72830,8 @@
       "path": "tests/Antiphon.Tests/TestHelpers/SharedStoreWarmup.cs",
       "classes": [
         "TestDbFixtureLazyInitializationInvariantTests",
-        "TestDbFixtureLifecycleTests"
+        "TestDbFixtureLifecycleTests",
+        "TestLaneCategoryGuardTests"
       ]
     },
     {

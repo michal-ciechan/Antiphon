@@ -15,7 +15,8 @@ namespace Antiphon.Tests.TestHelpers;
 /// harness clone goes red the way eight of them did when <see cref="GitWorkspaceService"/> became
 /// a constructor dependency.
 /// </summary>
-[Category("Unit")]
+// Integration: CreateGitGraph's null-connection lambda still names TestDbFixture.CreateDbContextOptions, so Unit would start PostgreSQL.
+[Category("Integration")]
 public sealed class DelegationTestServicesTests
 {
     [Test]
