@@ -9,6 +9,8 @@ Code task `44c57db5` starts at `8b30e71d5a7dbf615c1d37a16e4278f2f922af09`. The b
 
 Use the existing isolated PostgreSQL fixture, a two-entry completed turn, in-process runner and fake time. No per-case child starts or sleeps. Expect seconds per case on a busy host. Keep one build per green project. Keep the full Antiphon.Tests invariant namespace for guards over all tracked files and discovery, including partial classes. Its provisional estimate is eight minutes.
 
+Reopened selection (CP-17 through CP-20). V-4 checks Codex and Grok Failed seats, fresh and reused. A successful pull with no reader progress permits CARD-1719 release after the draft clears. V-2 also covers an explicit runner refusal. R-4 covers the changed ghost class, AgentTaskPoolTests and the parallel invariant row. The caller assigned the three CP-6 failures to a separate master check and requested no repeat of the full batch.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
@@ -29,3 +31,7 @@ Use the existing isolated PostgreSQL fixture, a two-entry completed turn, in-pro
 | CP-14 | green | tests/Antiphon.Server.ReceiptScan.Tests | receiptscan | `/*/*/(LandNotificationDestinationUnitTests*)\|(LandReceiptScanCacheTests*)/*` | R-3 | pass | 2 | 3 |
 | CP-15 | green | tests/Antiphon.Tests.Invariants | invariants | `/*/*/(DelegationHarnessCensusTests*)\|(TestFixtureCleanupGuardTests*)/*` | R-3 | pass | 2 | 3 |
 | CP-16 | green | tests/Antiphon.Tests.Scripts | scripts | `/*/*/(QualificationRestartTests*)\|(RcInputManifestTests*)\|(RcProjectSelectionTests*)\|(RebaseOntoTests*)\|(SolutionImpactTests*)/*` | R-3 | pass | 5 | 6 |
+| CP-17 | provider-red | tests/Antiphon.Server.RunnerCapacity.Tests | provider-red | `/*/*/GhostSeatReleaseTests/C2773_Provider*` | V-4 | missing release after draft clears | 4 | 3 |
+| CP-18 | provider-green | tests/Antiphon.Server.RunnerCapacity.Tests | provider-pool | `/*/*/GhostSeatReleaseTests/*` | V-1, V-2, V-3, V-4, R-4 | pass | 40 | 3 |
+| CP-19 | provider-green | tests/Antiphon.Tests | agent-pool | `/*/*/AgentTaskPoolTests/*` | R-4 | pass | 76 | 8 |
+| CP-20 | provider-green | CP-19 | parallel-invariants | `/*/*.Invariants/*/*` | R-4 | pass | 50 | 8 |
