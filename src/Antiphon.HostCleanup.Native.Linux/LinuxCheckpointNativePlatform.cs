@@ -15,21 +15,9 @@ public sealed partial class LinuxCheckpointNativePlatform : CheckpointNativePlat
     public override CheckpointPlatform Platform => CheckpointPlatform.Linux;
 
     public override (long Token, char State) StartToken(int pid, Process process)
-    {
-        // /proc starttime is a kernel generation in clock ticks since boot. Unlike
-        // Process.StartTime's UTC conversion it is byte-stable across observers.
-        var stat = LinuxProcFile.ReadAllText($"/proc/{pid}/stat");
-        var endName = stat.LastIndexOf(')');
-        if (endName < 0 || endName + 2 >= stat.Length)
-            throw new IOException("invalid proc stat");
-        var fields = stat[(endName + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (fields.Length <= 19 || fields[0].Length != 1
-            || !long.TryParse(fields[19], NumberStyles.None, CultureInfo.InvariantCulture, out var start))
-            throw new IOException("invalid proc starttime");
-        return (start, fields[0][0]);
-    }
+        => LinuxProcStat.Read(pid, static path => LinuxProcFile.ReadAllText(path));
 
-    public override string BootId() => File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim();
+    public override string BootId() => LinuxProcStat.BootId(File.ReadAllText);
 
     public override string PidNamespace() => new FileInfo("/proc/self/ns/pid").LinkTarget ?? "unknown";
 

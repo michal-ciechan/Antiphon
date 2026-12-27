@@ -259,6 +259,8 @@ internal sealed class LandHalfResetFixture : IAsyncDisposable
     {
         public bool? ChildAlive { get; set; }
         public int LivenessReads { get; private set; }
+        public override Task<bool?> IsJournalChildAliveAsync(int pid, long ticks, string? kernelIdentity, CancellationToken ct)
+            => ((Antiphon.Server.Application.Interfaces.ILandingGit)this).IsProcessAliveAsync(pid, ticks, ct);
         Task<bool?> Antiphon.Server.Application.Interfaces.ILandingGit.IsProcessAliveAsync(int pid, long ticks, CancellationToken ct)
         {
             if (pid != 883939 || ticks != 883939) throw new InvalidOperationException("unexpected fixture child identity");

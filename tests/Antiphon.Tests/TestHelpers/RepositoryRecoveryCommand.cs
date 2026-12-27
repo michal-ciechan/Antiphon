@@ -1,4 +1,7 @@
+using System.Diagnostics;
+using System.Text.Json;
 using Antiphon.Nightly;
+using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.Scripts.Nightly;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -6,8 +9,7 @@ namespace Antiphon.Tests.TestHelpers;
 /// <summary>
 /// The recover-repository-children command (Antiphon.Nightly.RepositoryChildRecovery, which replaced
 /// scripts/recover-repository-children.ps1 in unit 23 of the 2026-11-22 plan) run in this process as the CLI runs it: real git,
-/// the real file system and the process identity read now. A test may replace git (the Linux alias case). Nothing launches a
-/// script; the recovery reads process start times in this process, so a record seeded here compares against the same reader.
+/// the real file system and the process identity read now. A test may replace git. Nothing launches a script.
 /// </summary>
 internal static class RepositoryRecoveryCommand
 {
@@ -36,10 +38,34 @@ internal static class RepositoryRecoveryCommand
         return result;
     }
 
+    internal static string KernelIdentity(int pid, bool reused = false)
+    {
+        var platform = new Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo();
+        var tick = platform.Process(pid).StartToken;
+        return FormattableString.Invariant($"{platform.BootId}/{tick + (reused ? 1 : 0)}");
+    }
+
+    internal static RepositoryChildJournal.ChildRecord CurrentChild(string common, bool reused = false)
+    {
+        var pid = Environment.ProcessId;
+        var ticks = StartTicks(pid);
+        return new(1, common, pid, !OperatingSystem.IsLinux() && reused ? ticks + 1 : ticks,
+            KernelIdentity: OperatingSystem.IsLinux() ? KernelIdentity(pid, reused) : null);
+    }
+
+    internal static async Task SimulateReuseAsync(string path)
+    {
+        var record = await RepositoryChildJournalReader.ReadAsync(path) ?? throw new InvalidDataException();
+        var reused = OperatingSystem.IsLinux()
+            ? record with { KernelIdentity = KernelIdentity(record.ProcessId!.Value, reused: true) }
+            : record with { StartTicks = record.StartTicks + 1 };
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(reused));
+    }
+
     /// <summary>A process's start identity as the recovery reads it (in this process).</summary>
     internal static long StartTicks(int processId)
     {
-        using var process = System.Diagnostics.Process.GetProcessById(processId);
+        using var process = Process.GetProcessById(processId);
         return process.StartTime.ToUniversalTime().Ticks;
     }
 }
