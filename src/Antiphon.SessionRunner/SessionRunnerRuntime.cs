@@ -467,7 +467,15 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     internal void RequireSupportedCodexModel(RunnerLaunchRequest request) =>
         _codex.RequireSupportedModel(request);
 
-    public async Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, CancellationToken ct)
+    public Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, CancellationToken ct) =>
+        StartAsync(request, processMayExist: null, ct);
+
+    /// <param name="processMayExist">
+    /// CARD-0683: called once, before the first step that can create a process or a custody record.
+    /// A start that throws without calling it left nothing behind and may be repeated.
+    /// </param>
+    internal async Task<RunnerSessionDto> StartAsync(
+        RunnerLaunchRequest request, Action? processMayExist, CancellationToken ct)
     {
         // Before the launch lock's session work, and before custody: a mismatched OS must not
         // create a session, mutate custody, materialize Grok files or start a child.
@@ -487,10 +495,11 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             if (request.VerificationBinding is null)
             {
                 if (HasCustodyLedger) _custody.Value.RequireUntrackedSession(request.SessionId);
-                var result = await StartCoreAsync(request, ct);
+                var result = await StartCoreAsync(request, processMayExist, ct);
                 RetainWorkspaceOwner(request.Cwd, request.SessionId);
                 return result;
             }
+            processMayExist?.Invoke();
             RecordCreationAttemptUnderGate(request.SessionId, request.AcceptedStartedAt);
             using var custodyLease = _custody.Value.AcquireSession(request.SessionId);
             if (!_custody.Value.PrepareStart(request, BackendDecision.Requested, VerificationCustodyBackend))
@@ -500,7 +509,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     return existing.ToDto();
                 throw new VerificationCustodyException("verification_custody_attempt_already_recorded");
             }
-            var started = await StartCoreAsync(request, ct);
+            var started = await StartCoreAsync(request, processMayExist: null, ct);
             RetainWorkspaceOwner(request.Cwd, request.SessionId);
             return started;
         }
@@ -628,7 +637,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
     internal RunnerSession SessionForTests(Guid sessionId) => _sessions[sessionId];
 
-    private async Task<RunnerSessionDto> StartCoreAsync(RunnerLaunchRequest request, CancellationToken ct)
+    private async Task<RunnerSessionDto> StartCoreAsync(
+        RunnerLaunchRequest request, Action? processMayExist, CancellationToken ct)
     {
         if (request.SessionId == Guid.Empty)
             throw new ArgumentException("SessionId must not be empty.", nameof(request));
@@ -765,6 +775,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             {
                 // The Herdr lane: the Grok rules sidecar, the creation effect, the pane launch and
                 // the pane-set change, in that order (IHerdrRunnerBackend.LaunchAsync).
+                processMayExist?.Invoke();
                 await _herdr.LaunchAsync(session, request, ct);
             }
             else
@@ -794,6 +805,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     }.SaveAtomic(PtyHostManifest.PathFor(_settings.PtyHostManifestDir, request.SessionId));
                 await CreationEffectAsync(request.SessionId, "start");
                 request = session.WithPwshCache(request);
+                ct.ThrowIfCancellationRequested();
+                processMayExist?.Invoke();
                 await session.StartAsync(request, _launcher, BackendDecision.Requested, pipeName, ct);
             }
 

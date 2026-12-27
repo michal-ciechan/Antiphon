@@ -98,6 +98,13 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         _settings.Validate();
         await _adoption.WaitAsync(stoppingToken);
         _dispatcher.SeedWorkspaceSlotTransitions();
+        try { await RunConnectionsAsync(stoppingToken); }
+        // CARD-0683: no connection's end stops a launch, so the runner's own stop must.
+        finally { await _dispatcher.EndLaunchesAsync(); }
+    }
+
+    private async Task RunConnectionsAsync(CancellationToken stoppingToken)
+    {
         var backoff = _settings.ReconnectBackoffMs;
         while (!stoppingToken.IsCancellationRequested)
         {

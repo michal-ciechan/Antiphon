@@ -16,10 +16,11 @@ namespace Antiphon.Tests.Agents;
 /// <summary>
 /// CARD-0683. The server2 runner once answered 404 for sessions it had reported as running. A
 /// runner's sessions belong to its process, not to its phone-home connection, so a dropped socket
-/// must leave them in place for the next connection. The real registration, sockets, command
-/// dispatcher and session table run here; only the child process is a fake.
+/// must leave them in place for the next connection, and so must it leave a launch that is still
+/// under way. The real registration, sockets, command dispatcher and session table run here.
 /// </summary>
 [Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public sealed class PhoneHomeSessionReconnectTests
 {
     [Test]
@@ -79,15 +80,7 @@ public sealed class PhoneHomeSessionReconnectTests
 
                 line.DropLatest();
 
-                // The runner reconnects by itself; the server gives each registration a higher epoch.
-                PhoneHomeLiveConnection? second = first;
-                while (second is not { SocketOpen: true } || second.Epoch <= first.Epoch)
-                {
-                    await Task.Delay(20, ct);
-                    second = host.Directory.SnapshotLive();
-                }
-
-                host.Directory.MarkRecovered(second);
+                await ReconnectedAsync(host, first, ct);
 
                 var after = await host.Directory.Resolve(host.AllowedRunnerId).GetAsync(sessionId, ct);
                 after.SessionId.ShouldBe(sessionId);
@@ -110,6 +103,105 @@ public sealed class PhoneHomeSessionReconnectTests
         }
     }
 
+    [Test]
+    [Timeout(120_000)]
+    public async Task C0683_A_launch_under_way_survives_the_socket_and_the_server_can_still_stop_it(CancellationToken ct)
+    {
+        var line = new ConnectRequests();
+        await using var host = await PhoneHomeTestHost.StartAsync(
+            configureServices: services => services.AddSingleton<IStartupFilter>(line));
+        await using var runner = new PhoneHomeLaunchRunner();
+        var gate = runner.HoldAfterHostStarted();
+        using var service = runner.ConnectTo(host);
+        await service.StartAsync(ct);
+        try
+        {
+            var first = await host.WaitLiveAsync();
+            host.Directory.MarkRecovered(first);
+            var launch = host.Directory.Resolve(host.AllowedRunnerId).StartAsync(runner.SessionId, runner.Spec, ct);
+            await gate.Entered.WaitAsync(ct);
+
+            line.DropLatest();
+
+            (await Should.ThrowAsync<PhoneHomeTransportException>(() => launch))
+                .Code.ShouldBe(PhoneHomeProblemTypes.ConnectionClosedInFlight);
+            // The launch is still held, so the reconnect did not wait for it.
+            await ReconnectedAsync(host, first, ct);
+            var client = host.Directory.Resolve(host.AllowedRunnerId);
+            var starting = await client.GetAsync(runner.SessionId, ct);
+            starting.Status.ShouldBe("Starting");
+            starting.AcceptedStartedAt.ShouldBe(runner.Generation);
+
+            var resend = client.StartAsync(runner.SessionId, runner.Spec, ct);
+            gate.Release();
+
+            var acked = await resend;
+            acked.Status.ShouldBe("Running");
+            acked.HostPid.ShouldBe(starting.HostPid, "the first launch answers; no second one starts");
+            runner.Runtime.StartCoreSessionRegistrations.ShouldBe(1);
+
+            // What the server's deferred kill intent sends when it gave up on the launch meanwhile.
+            var killed = await client.KillGenerationAsync(runner.SessionId, runner.Generation, ct);
+            killed.Outcome.ShouldBe(KillGenerationOutcomes.Killed);
+            (await client.GetAsync(runner.SessionId, ct)).Status.ShouldBe("Exited");
+        }
+        finally
+        {
+            gate.Release();
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task C0683_The_runners_stop_ends_a_launch_whose_connection_is_gone(CancellationToken ct)
+    {
+        var line = new ConnectRequests();
+        await using var host = await PhoneHomeTestHost.StartAsync(
+            configureServices: services => services.AddSingleton<IStartupFilter>(line));
+        await using var runner = new PhoneHomeLaunchRunner();
+        var gate = runner.HoldAfterHostStarted();
+        using var service = runner.ConnectTo(host);
+        await service.StartAsync(ct);
+        try
+        {
+            var first = await host.WaitLiveAsync();
+            host.Directory.MarkRecovered(first);
+            var launch = host.Directory.Resolve(host.AllowedRunnerId).StartAsync(runner.SessionId, runner.Spec, ct);
+            await gate.Entered.WaitAsync(ct);
+            var hostPid = (await runner.GetAsync()).HostPid.ShouldNotBeNull();
+            line.DropLatest();
+            await Should.ThrowAsync<PhoneHomeTransportException>(() => launch);
+            await ReconnectedAsync(host, first, ct);
+
+            var stop = service.StopAsync(CancellationToken.None);
+            gate.Release();
+            await stop.WaitAsync(ct);
+
+            // Nothing is awaited here: the stop itself returned after the launch had cleaned up.
+            runner.Runtime.List().ShouldBeEmpty();
+            await runner.ShouldHoldNothingAsync(hostPid);
+        }
+        finally
+        {
+            gate.Release();
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>The runner reconnects by itself; the server gives each registration a higher epoch.</summary>
+    private static async Task ReconnectedAsync(PhoneHomeTestHost host, PhoneHomeLiveConnection before, CancellationToken ct)
+    {
+        PhoneHomeLiveConnection? next = before;
+        while (next is not { SocketOpen: true } || next.Epoch <= before.Epoch)
+        {
+            await Task.Delay(20, ct);
+            next = host.Directory.SnapshotLive();
+        }
+
+        host.Directory.MarkRecovered(next);
+    }
+
     /// <summary>Holds the runner's connect request, so the test can cut its TCP connection with no close frame.</summary>
     private sealed class ConnectRequests : IStartupFilter
     {
@@ -129,7 +221,7 @@ public sealed class PhoneHomeSessionReconnectTests
         };
     }
 
-    private sealed class PlainHttpFactory : IHttpClientFactory
+    internal sealed class PlainHttpFactory : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new();
     }

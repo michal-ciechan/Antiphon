@@ -1498,6 +1498,22 @@ isolates each item and reports errors after processing the remaining batch.
   before anything is typed. Exhausted, the session fails with a transport `FailureReason` naming the
   runner, phase, attempts and wait (never "A task was canceled."), and a post-ack failure records the
   generation-conditional kill intent above. Until R5 lands, such a launch still fails at once.
+  A loss before the ack records that intent too when the Launch frame had left.
+
+- **A remote launch belongs to the runner, not to the connection that asked for it (CARD-0683).** Once
+  the runner has accepted a Launch, the end of its phone-home connection ends only the wait for the
+  answer: the launch goes on, the reconnect does not wait for it, `Get` shows it as `Starting`, and a
+  re-send of the same generation waits for it and is answered with its session. A connection that ends
+  before that leaves the launch unaccepted. Only these end an accepted launch: `KillGeneration` for its
+  generation or `ReleaseSlot` for its session, on any connection; the runner's own stop, which waits
+  until the launch has cleaned up; and `PhoneHomeProtocol.LaunchTimeout` (two minutes, also the
+  server's wait for the answer). A Linux custody placement is the exception to the first: a stop waits
+  for it and then ends the session. The accepted generation is recorded before the process and is
+  withdrawn only when the launch failed before any process could exist, so that launch may be sent
+  again; in every other case a re-send of a generation whose session the runner no longer holds is a
+  typed 409, `phone_home_session_generation_already_accepted`. From the moment a session is published
+  as `Running`, cancelling its caller does not end it, over HTTP as well.
+  Pinned by `PhoneHomeLaunchConnectionLossTests` and `PhoneHomeSessionReconnectTests`.
 
 - **No runner RPC inside a claim transaction (CARD-0633).** Branch push and the runner mirror run
   on `RemoteWorkspacePreparer` after the claim commits with the task still Queued, so a silent

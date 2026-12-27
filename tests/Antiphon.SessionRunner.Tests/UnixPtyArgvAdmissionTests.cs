@@ -198,7 +198,9 @@ public sealed class UnixPtyArgvAdmissionTests
         reply.StatusCode.ShouldBe(409, "phone-home-nul-status");
         runtime.StartCoreSessionRegistrations.ShouldBe(0);
         new PhoneHomeLaunchGenerationStore(settings.LaunchGenerationsPath).Read(request.SessionId)
-            .ShouldBe(generation, "phone-home-retains-watermark");
+            .ShouldBeNull("phone-home-withdraws-watermark: no process existed, so a re-send meets the same named refusal (CARD-0683)");
+        var resend = await dispatcher.DispatchAsync(frame with { RequestId = Guid.NewGuid() }, CancellationToken.None);
+        resend.ErrorCode.ShouldBe("pty_argv_nul", "phone-home-nul-resend-code");
     }
 
     [Test]
