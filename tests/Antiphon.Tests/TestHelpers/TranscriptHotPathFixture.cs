@@ -22,20 +22,28 @@ using Shouldly;
 namespace Antiphon.Tests.TestHelpers;
 
 // Each consumer owns a cloned database: ANALYZE, DDL and statistics never touch the shared store.
+// CARD-0736: the 377,000-row table is inserted once per class. A large consumer clones that
+// seed, so its own rows and the index drops stay off the seed.
 internal sealed class TranscriptHotPathFixture : IAsyncDisposable
 {
+    private static readonly SemaphoreSlim LargeSeedGate = new(1, 1);
+    private static IsolatedTestSchema? _largeSeed;
+    private static Guid[]? _largeSeedSessions;
+
     private readonly IsolatedTestSchema _schema;
     private readonly ServiceProvider _provider;
+    private bool _connectionsReleased;
     private readonly string _logPath = Path.Combine(Path.GetTempPath(), $"antiphon-c698-{Guid.NewGuid():N}");
     public TranscriptCommandCapture Capture { get; } = new();
-    public Guid[] SessionIds { get; } = Enumerable.Range(0, 130).Select(_ => Guid.NewGuid()).ToArray();
+    public Guid[] SessionIds { get; }
     public string ConnectionString => _schema.ConnectionString;
     public AgentSessionRuntime Runtime { get; }
     public RecordingLogger<AgentSessionRuntime> Log { get; } = new();
 
-    private TranscriptHotPathFixture(IsolatedTestSchema schema)
+    private TranscriptHotPathFixture(IsolatedTestSchema schema, Guid[]? sessionIds = null)
     {
         _schema = schema;
+        SessionIds = sessionIds ?? Enumerable.Range(0, 130).Select(_ => Guid.NewGuid()).ToArray();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
@@ -57,21 +65,16 @@ internal sealed class TranscriptHotPathFixture : IAsyncDisposable
             Log, states: _provider.GetRequiredService<SessionStateStore>());
     }
 
-    public static async Task<TranscriptHotPathFixture> CreateAsync(bool large = false)
+    public static Task<TranscriptHotPathFixture> CreateAsync(bool large = false) =>
+        large ? CreateFromClassSeedAsync() : CreateFreshAsync();
+
+    private static async Task<TranscriptHotPathFixture> CreateFreshAsync()
     {
         var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var f = new TranscriptHotPathFixture(schema);
         try
         {
-            await using var db = f.CreateDb();
-            db.AgentSessions.AddRange(f.SessionIds.Select(id => new AgentSession
-            {
-                Id = id, DefinitionName = "c698-synthetic", AgentKind = AgentKind.ClaudeCode,
-                Status = SessionStatus.Running, Cwd = Path.GetTempPath(), Cols = 120, Rows = 30,
-                CreatedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow
-            }));
-            await db.SaveChangesAsync();
-            if (large) await f.SeedLargeAsync();
+            await f.SeedSessionsAsync();
             f.Capture.Clear();
             return f;
         }
@@ -80,6 +83,116 @@ internal sealed class TranscriptHotPathFixture : IAsyncDisposable
             await f.DisposeAsync();
             throw;
         }
+    }
+
+    internal static async Task EnsureLargeSeedAsync()
+    {
+        if (_largeSeed is not null) return;
+        await LargeSeedGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_largeSeed is not null) return;
+            var schema = await TestDbFixture.CreateIsolatedSchemaAsync().ConfigureAwait(false);
+            var seeder = new TranscriptHotPathFixture(schema);
+            try
+            {
+                await seeder.SeedSessionsAsync().ConfigureAwait(false);
+                await seeder.SeedLargeAsync().ConfigureAwait(false);
+                await seeder.ReleaseConnectionsAsync().ConfigureAwait(false);
+                await PostLandWorldSnapshot.FreezeDatabaseAsync(schema.ConnectionString).ConfigureAwait(false);
+                _largeSeedSessions = seeder.SessionIds;
+                _largeSeed = schema;
+            }
+            catch
+            {
+                await seeder.ReleaseConnectionsAsync().ConfigureAwait(false);
+                await schema.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            LargeSeedGate.Release();
+        }
+    }
+
+    internal static async Task DropLargeSeedAsync()
+    {
+        IsolatedTestSchema? schema;
+        await LargeSeedGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            schema = _largeSeed;
+            _largeSeed = null;
+            _largeSeedSessions = null;
+        }
+        finally
+        {
+            LargeSeedGate.Release();
+        }
+
+        if (schema is not null)
+            await schema.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<TranscriptHotPathFixture> CreateFromClassSeedAsync()
+    {
+        await EnsureLargeSeedAsync().ConfigureAwait(false);
+        var seed = _largeSeed ?? throw new InvalidOperationException("the large transcript seed is missing");
+        var sessions = _largeSeedSessions ?? throw new InvalidOperationException("the large transcript seed has no sessions");
+        var database = new NpgsqlConnectionStringBuilder(seed.ConnectionString).Database
+            ?? throw new InvalidOperationException("the large transcript seed has no database name");
+        var clone = await CloneLargeSeedAsync(database, seed.ConnectionString).ConfigureAwait(false);
+        var f = new TranscriptHotPathFixture(clone, sessions);
+        f.Capture.Clear();
+        return f;
+    }
+
+    private static async Task<IsolatedTestSchema> CloneLargeSeedAsync(string database, string connectionString)
+    {
+        var name = "test_" + Guid.NewGuid().ToString("N");
+        await using var maintenance = new NpgsqlConnection(TestDbFixture.MaintenanceConnectionString);
+        await maintenance.OpenAsync().ConfigureAwait(false);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await using var command = new NpgsqlCommand(
+                    $"CREATE DATABASE {name} TEMPLATE {database} STRATEGY FILE_COPY", maintenance)
+                { CommandTimeout = 120 };
+                await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+                break;
+            }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ObjectInUse && attempt < 5)
+            {
+                await TestDbFixtureLifecycle.TerminateBackendsAsync(maintenance, database).ConfigureAwait(false);
+                await Task.Delay(50 * attempt).ConfigureAwait(false);
+            }
+        }
+
+        var connection = new NpgsqlConnectionStringBuilder(connectionString) { Database = name }.ConnectionString;
+        return new IsolatedTestSchema(name, connection);
+    }
+
+    private async Task SeedSessionsAsync()
+    {
+        await using var db = CreateDb();
+        db.AgentSessions.AddRange(SessionIds.Select(id => new AgentSession
+        {
+            Id = id, DefinitionName = "c698-synthetic", AgentKind = AgentKind.ClaudeCode,
+            Status = SessionStatus.Running, Cwd = Path.GetTempPath(), Cols = 120, Rows = 30,
+            CreatedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow
+        }));
+        await db.SaveChangesAsync();
+    }
+
+    private async ValueTask ReleaseConnectionsAsync()
+    {
+        if (_connectionsReleased) return;
+        _connectionsReleased = true;
+        await _provider.DisposeAsync().ConfigureAwait(false);
+        NpgsqlConnection.ClearPool(new NpgsqlConnection(ConnectionString));
+        if (Directory.Exists(_logPath)) Directory.Delete(_logPath, true);
     }
 
     private void Configure(DbContextOptionsBuilder b) => b.UseNpgsql(ConnectionString,
