@@ -3039,9 +3039,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -3104,6 +3104,7 @@
         "DesktopCapabilitiesSnapshotTests",
         "DiagnosticsBundleServiceTests",
         "DockerDeliveryBarrierTests",
+        "GhostSeatReleaseTests",
         "GrokAdapterTests",
         "GrokRulesCompactionRecoveryTests",
         "GrokRulesReadyOrderingTests",
@@ -10038,9 +10039,9 @@
     },
     {
       "path": "server/Application/Services/SessionRuntimeActionCoordinator.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "CapacityRecoveryTranscriptTests",
         "ChannelBridgeTests",
@@ -10062,6 +10063,7 @@
         "CodexCliObservationGapTests",
         "CompactionRecoveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "GhostSeatReleaseTests",
         "GrokRulesCompactionRecoveryTests",
         "PostLandMutationDeliveryTests",
         "QueueTestClockGuardTests",
@@ -10071,15 +10073,17 @@
     },
     {
       "path": "server/Application/Services/SessionStateStore.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "GrokDelegateEndToEndTests",
         "SessionRuntimeActionDeferralTests",
         "SessionStateProjectionTests",
         "WorkingTranscriptRecoveryTests"
       ],
       "owedClasses": [
+        "GrokDelegateEndToEndTests",
         "SessionRuntimeActionDeferralTests",
         "SessionStateProjectionTests",
         "WorkingTranscriptRecoveryTests"
@@ -45845,7 +45849,7 @@
         "CodexBootPointerCanaryTests",
         "DelegationCapabilityTests",
         "DelegationDispatchRecoveryBoundaryTests",
-        "GrokDelegateEndToEndTests",
+        "GhostSeatReleaseTests",
         "MatrixChildReceiptTests",
         "SessionRunnerEventPumpTests",
         "SessionRuntimeActionRoutingTests",
@@ -48091,6 +48095,7 @@
         "CodexBootPointerCanaryTests",
         "DelegationCapabilityTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "GhostSeatReleaseTests",
         "GrokDelegateEndToEndTests",
         "ReviewLayerReviewerCountTests",
         "SessionRunnerEventPumpTests",
@@ -54470,6 +54475,7 @@
         "ChannelOutboundRecoveryTests",
         "CodexBootPointerCanaryTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "GhostSeatReleaseTests",
         "GrokDelegateEndToEndTests",
         "Phase9SessionRuntimeActionStoreTests",
         "QueueTestClockGuardTests",
@@ -54511,6 +54517,7 @@
         "ChannelOutboundRetentionTests",
         "CodexBootPointerCanaryTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "GhostSeatReleaseTests",
         "GrokDelegateEndToEndTests",
         "SessionRunnerEventPumpTests",
         "StaleWorkingTranscriptWatchdogTests"
@@ -65937,7 +65944,8 @@
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/ListedInventoryRunner.cs",
       "classes": [
-        "DelegationDispatchRecoveryBoundaryTests"
+        "DelegationDispatchRecoveryBoundaryTests",
+        "GhostSeatReleaseTests"
       ]
     },
     {
