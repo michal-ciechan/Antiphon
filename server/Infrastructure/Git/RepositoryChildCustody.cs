@@ -39,19 +39,21 @@ internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long G
             || !Guid.TryParseExact(Marker, "N", out _)) return false;
         var intent = record is { ProcessId: null, StartTicks: null, Completed: false, KernelIdentity: null };
         var completed = record is { ProcessId: > 0, StartTicks: null, Completed: true, KernelIdentity: null };
-        if (!intent && !completed && !(record is { ProcessId: > 0, StartTicks: > 0, Completed: false } && alive == false))
-            return false;
+        var started = record is { ProcessId: > 0, StartTicks: > 0, Completed: false };
+        if (alive == true || !intent && !completed && !started) return false;
 
         if (OperatingSystem.IsWindows())
-            return record.KernelIdentity is null && WindowsRepositoryChildren.Gone(this, completed ? record.ProcessId : null);
+            return (!started || alive == false) && record.KernelIdentity is null
+                && WindowsRepositoryChildren.Gone(this, completed ? record.ProcessId : null);
         if (!OperatingSystem.IsLinux() || Group <= 1 || InitStartTicks is not > 0 || InitStartTicks > Generation
             || LinuxProcessIdentity.TryRead(1) is not { StartTicks: > 0 } here || LocalScope(here) != Scope) return false;
-        if (!intent && !completed && record.KernelIdentity is { } key && !key.StartsWith(here.BootId + "/", StringComparison.Ordinal))
+        if (record.KernelIdentity is { } key && (alive != false || !key.StartsWith(here.BootId + "/", StringComparison.Ordinal)))
             return false;
 
         // Namespace numbers can be recycled on this boot. A different init proves that
-        // every process in the prior namespace exited, even if its PIDs and group recur.
+        // every process in the prior namespace exited, even for a UTC-only PID now in use.
         if (InitStartTicks != here.StartTicks) return true;
+        if (started && alive != false) return false;
         if (completed && LinuxProcessIdentity.ObserveJournal(record.ProcessId!.Value, null) != LinuxChildState.Dead)
             return false;
         if (LinuxProcessIdentity.ObserveJournal(OwnerPid, new LinuxProcessIdentity(here.BootId, Generation).ToJournalIdentity())
