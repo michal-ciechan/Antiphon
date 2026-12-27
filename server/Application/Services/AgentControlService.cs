@@ -774,6 +774,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             if (switching)
             {
                 pending = await _store.ListPendingSwitchMessagesAsync(sourceId!.Value, ct);
+                pending.RemoveAll(LaunchNote.IsNote); // CARD-2800: neither blocks nor moves; canceled when the start is accepted.
                 // A lost Input reply leaves a charged attempt Sent without a verdict.
                 // Keep it on the source conversation until recovery resolves it.
                 var unresolvedSentIds = await _store.ListUnresolvedSentIdsAsync(sourceId.Value, ct);
@@ -1039,6 +1040,17 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     intent.CapacityRecoveryActionKey = acceptedAdmission.ActionKey;
                 if (unverified is not null)
                     await _agentSessionService.OweStopAsync(unverified, ct);
+                if (switching)
+                {
+                    // CARD-2800: the launch note of the conversation that is left. Its verdict stays as it is.
+                    var canceled = await _sets.UpdateAsync(LaunchNote.IsOpenOn(sourceId!.Value),
+                        [ColumnValue<SessionQueuedMessage>.Of(m => m.Status, QueuedMessageStatus.Canceled),
+                            ColumnValue<SessionQueuedMessage>.Of(m => m.CanceledAt, (DateTime?)UtcNow())], ct);
+                    if (canceled > 0)
+                        _logger.LogInformation(
+                            "Agent {AgentName}: canceled the open launch note of session {Previous}; session {New} gets its own",
+                            agent.Name, sourceId, accepted.Id);
+                }
                 if (pending.Count > 0)
                 {
                     var sequence = await _store.MaxMessageSequenceAsync(accepted.Id, ct);

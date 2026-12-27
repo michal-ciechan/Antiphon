@@ -4056,7 +4056,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             var queue = await _messageQueue.EnqueueAsync(sessionId, body, MessageSendMode.WhenIdle, ct,
-                origin: QueuedMessageOrigin.System, onCreated: id => noteId = id, deliverIfIdle: yieldToChannel);
+                origin: QueuedMessageOrigin.System, onCreated: id => noteId = id, deliverIfIdle: yieldToChannel,
+                runtimeActionKey: LaunchNote.NewKey());
             if (!yieldToChannel)
                 queue = await _messageQueue.SendNowAsync(sessionId, noteId!.Value, ct);
             if (yieldToChannel || queue.LastDelivery is not null)
@@ -4073,17 +4074,21 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         return true;
     }
 
-    /// <summary>CARD-2800: says so where a person sees it, unless the note is known to be still waiting in the queue.</summary>
+    /// <summary>
+    /// CARD-2800: says so where a person sees it, unless the note is known to be still waiting in the queue or to have
+    /// arrived. Another flush can deliver it first, and its record can come late.
+    /// </summary>
     private async Task WarnOfUnconfirmedLaunchNoteAsync(Guid sessionId, Guid agentId, Guid? noteId, CancellationToken ct)
     {
         try
         {
-            var queue = await _messageQueue.GetQueueAsync(sessionId, ct);
-            if (queue.Messages.Any(m => m.Id == noteId && !m.DeliveryUnconfirmed))
-                return;
-
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<IAgentSessionStore>();
+            if (noteId is { } id && await store.FindQueuedMessageUntrackedAsync(id, ct) is
+                { Status: QueuedMessageStatus.Pending }
+                or { Status: QueuedMessageStatus.Sent, DeliveryVerdict: DeliveryVerdict.Delivered or DeliveryVerdict.LateConfirmed })
+                return;
+
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
                 agentId, sessionId, AgentIncidentKind.DeliveryTransportFailed, AlertSeverity.Warning,
                 $"The launch note of session {sessionId:D} has no confirmed delivery, so it may be missing from the "
