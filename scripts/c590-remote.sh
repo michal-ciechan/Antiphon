@@ -9757,9 +9757,9 @@ c1008_recycle() {
         printf 'C1008_PREVIEW preserve=%s_runner-state,antiphon-runner-cache-nuget-packages,antiphon-runner-cache-nuget-scratch,antiphon-runner-cache-npm-content auditPending=%s\n' "$HOST_PROJECT" "$pending"
         if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ] && [ "${C1609_CONTENT_READY:-}" = 1 ]; then
             c1008_status_proof; c1008_references "$C1008_CENSUS" '[]'
-            c1609_publication_gate ready || c1008_refuse 'RecycleGitAuditUnknown reason=proof-stale'
+            c1609_publication_gate ready || c1008_refuse "${C1609_WINDOW_REFUSAL:-RecycleGitAuditUnknown reason=proof-stale}"
             c1609_write_ready_receipt || c1008_refuse RecycleReceiptUnavailable
-            c1609_effect_publication_fresh ready-published || c1008_refuse 'RecycleGitAuditUnknown reason=proof-stale'
+            c1609_effect_publication_fresh ready-published || c1008_refuse "${C1609_WINDOW_REFUSAL:-RecycleGitAuditUnknown reason=proof-stale}"
             printf 'C1609_RETIREMENT state=Ready operation=%s\n' "$C1008_OPERATION"
             if [ -n "${C1008_HOST_PROOF:-}" ]; then
                 printf 'audit check=origin-present status=0\n'
@@ -9910,7 +9910,7 @@ c1008_recycle() {
     # removed, the first full audit is already this phase's content observation.
     # Main and temp container effects retain the post-removal audit/comparison.
     if [ "$C1008_PROJECT" != "$TEMP_PROJECT" ] || [ "$(printf '%s' "$owned" | jq length)" != 0 ]; then
-        if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ]; then c1609_publication_gate audit || c1008_refuse RecycleGitAuditUnknown; fi
+        if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ]; then c1609_publication_gate audit || c1008_refuse "${C1609_WINDOW_REFUSAL:-RecycleGitAuditUnknown}"; fi
         c1008_audit_checked; after="$C1008_AUDIT"
         [ "$after" = "$audit" ] || c1008_refuse RecycleGitAuditUnknown
     fi
@@ -9928,7 +9928,7 @@ c1008_recycle() {
             c1008_refuse RecycleGitAuditUnknown
         fi
         # Resume continues a journal that already passed this gate. A fresh apply does not.
-        c1609_publication_gate apply || c1008_refuse 'RecycleGitAuditUnknown reason=proof-stale'
+        c1609_publication_gate apply || c1008_refuse "${C1609_WINDOW_REFUSAL:-RecycleGitAuditUnknown reason=proof-stale}"
         if [ "${C1008_RESUME:-0}" != 1 ]; then
             c1609_require_ready_preview || c1008_refuse 'RecycleGitAuditUnknown reason=preview-required'
         fi
@@ -9946,12 +9946,12 @@ c1008_recycle() {
             [ "$(printf '%s' "$facts" | jq -Sc .)" = "$(printf '%s' "$C1008_RECORD" | jq -Sc --arg name "$name" '.volumes[$name].original')" ] \
                 || c1008_refuse RecycleResumeMismatch
             if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ]; then
-                c1609_publication_gate "$name" || c1008_refuse 'RecycleGitAuditUnknown reason=proof-stale'
+                c1609_publication_gate "$name" || c1008_refuse "${C1609_WINDOW_REFUSAL:-RecycleGitAuditUnknown reason=proof-stale}"
                 c1609_recheck_target "$name" || c1008_refuse RecycleResumeMismatch
                 c1609_target_intent "$name" || c1008_refuse RecycleReceiptUnavailable
             fi
             if [ "$C1008_PROJECT" = "$TEMP_PROJECT" ]; then
-                c1609_effect_publication_fresh || c1008_refuse 'RecycleGitAuditUnknown reason=proof-stale'
+                c1609_effect_publication_fresh || c1008_refuse "${C1609_WINDOW_REFUSAL:-RecycleGitAuditUnknown reason=proof-stale}"
             fi
             docker volume rm -- "$name" >/dev/null 2>&1 || c1008_refuse RecycleVolumeInUse
             [ "$(c1008_volume "$name")" = null ] || c1008_refuse RecycleRemoveFailed

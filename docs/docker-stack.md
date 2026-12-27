@@ -579,8 +579,11 @@ proof completion age independently (−60 through 900 seconds) and checks the
 A v2 offline scan with a supplied bundle is provisional (exit 6/Unknown). The
 enclosing coordinator must complete it with live origin renewal in that same
 invocation before Ready or any volume removal. It rechecks repository/origin
-bindings and the approved-origin registry, fetches a fresh graph and requires
-every previously advertised ref to remain at its exact OID. A final live
+bindings and the approved-origin registry. The initial graph is provisional.
+The manifest and bundle describe the same fetched refs. Renewal selects the
+roots covering the audited objects in that graph, seeds Git from the previous
+bundle and fetches just those refs. A branch can advance only with proven
+ancestry. Tags and salvage refs must retain their exact object. A final live
 advertisement after staging closes the transfer/census interval. The final
 helper observation phase, control request, custody writes and effect have an
 11-second monotonic bound on the host (`C1609_EFFECT_WINDOW_MS` in
@@ -818,7 +821,11 @@ compares the bound digest with the repository's v2 header. The desktop checks
 file identity, length and UTC write time for both the proof and bundle without
 re-hashing the bundle. A missing or changed binding stops the reply. Each
 control reads the live refs once per exact origin URL and checks every
-repository's required refs. Keep the evidence directory private to the run.
+repository's required refs. The query names the union of up to 128 unpeeled
+refs within 8,192 characters, otherwise it requests all three namespaces.
+Keep the evidence directory and the host's private staged records under
+sole ownership. A concurrent rewrite there could invalidate the prepared
+records or proof lifetime bounds.
 An [unsupported outside writer](project-context.md#threat-model-operator-decision-2026-11-29)
 could rewrite a file in place while preserving all three metadata values.
 
@@ -833,6 +840,14 @@ stops Apply or Resume with `RecycleGitAuditUnknown reason=proof-stale` before
 that volume's intent. Inspect the consumed receipt and journal for `Refused`
 with no intents or `PartialRefused` with earlier intents retained. The final
 host fence can still stop a removal after its intent is durable.
+
+Exhausted snapshot retries report `GitHub changed during every attempt` with
+attempts and seconds. A proof deadline reports `deadline` with the same counts.
+For host timing, open the case's `c1609-window.log`. Each line gives the control
+nonce, step duration, elapsed milliseconds since the helper observed bindings
+and one-minute host load. Subtract the matching desktop control's elapsed and
+cleanup milliseconds from the exchange to estimate transport and scheduling.
+A fence refusal includes `took X of 11000 ms, load Y`.
 
 On a host fence refusal, `c1609_publication_diagnostic` appends fixed-field records to
 `/home/mc/antiphon-server2/retirement/<operation-id>/publication-diagnostics.jsonl`.

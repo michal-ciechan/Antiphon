@@ -392,6 +392,7 @@ namespace Antiphon.Nightly
             if (string.IsNullOrEmpty(diagnosis)) return false;
             if (diagnosis.IndexOf('@') >= 0 || diagnosis.IndexOf("://", StringComparison.Ordinal) >= 0) return false;
             if (AuditMoved.IsMatch(diagnosis) || ProofLimit.IsMatch(diagnosis)) return true;
+            if (Regex.IsMatch(diagnosis, @"\ARecycleGitAuditUnknown reason=proof-stale took -?[0-9]{1,16} of 11000 ms, load (?:[0-9]+\.[0-9]+|unknown)\z")) return true;
             var status = AuditStatus.Match(diagnosis);
             if (status.Success) return !AuditSecret.IsMatch(status.Groups[1].Value);
             return AuditGeneric.IsMatch(diagnosis);
