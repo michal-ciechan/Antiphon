@@ -157,6 +157,20 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         return actions;
     }
 
+    private async Task<List<StandingAgentWait>> ReadStandingWaitsAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await _store.ListStandingWaitsAsync(ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // A failed waiter lookup must not suppress the original incident or daily reminders.
+            _logger.LogWarning("Standing wait observation failed ({Failure})", ex.GetType().Name);
+            return [];
+        }
+    }
+
     // The hosted loop serializes ticks. Intake is durable even when routing has no eligible destinations.
     private async Task ObserveStandingRecoveryAsync(CancellationToken ct)
     {
@@ -164,10 +178,29 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         {
             var candidates = await _store.ListStandingRecoveryCandidatesAsync(ct);
             var episodes = new Dictionary<string, (Agent, StandingRecovery)>();
+            ILookup<Guid, StandingAgentWait>? waiting = null;
+            var now = UtcNow();
             foreach (var (agent, state) in candidates)
             {
-                if (StandingRecovery.Current(agent, state, _settings) is { AlertKey: { } key } problem)
-                    episodes.Add(key, (agent, problem));
+                if (StandingRecovery.Current(agent, state, _settings) is not { } problem) continue;
+                if (problem.AlertKey is { } key) episodes.Add(key, (agent, problem));
+                if (state == null || state.ContinuityHeldAt == null && state.HerdrFailureHeldAt == null
+                    && state.LivenessLatchedAt == null) continue;
+
+                var action = state.ContinuityHeldAt != null || state.HerdrFailureHeldAt != null
+                    ? StandingAgentWait.RecoveryAction(agent.Id, state)
+                    : $"Boot hold. Verify the session before POST /api/agents/{agent.Id:D}/start {{}}.";
+                waiting ??= (await ReadStandingWaitsAsync(ct)).OrderBy(w => w.Since).ThenBy(w => w.TaskId)
+                    .ToLookup(w => w.AgentId);
+                if (waiting[agent.Id].FirstOrDefault() is { } wait)
+                    episodes.Add(problem.HoldAlertKey(agent.Id, "wait"), (agent, problem with
+                    {
+                        Guidance = $"Task {DelegationReportFormatter.Short(wait.TaskId)} waiting. {action}"
+                    }));
+                // A late tick emits just the current day, never a backlog of missed reminders.
+                var days = (now - problem.Since).Days;
+                if (days > 0)
+                    episodes.Add(problem.HoldAlertKey(agent.Id, $"day:{days}"), (agent, problem with { Guidance = $"Day {days}. {action}" }));
             }
             if (episodes.Count == 0)
                 return;

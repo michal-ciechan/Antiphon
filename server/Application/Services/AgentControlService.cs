@@ -222,8 +222,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         else if (supervisedFresh is null && (automatic || request.CapacityRecovery) && (request.Fresh || request.ResumeSessionId is not null || request.RetryContinuity))
             throw new ConflictException("Automatic recovery cannot select or discard history.", "standing_recovery_operator_required");
         var agent = await LockAgentAsync(agentId, ct);
-        if (supervisedFresh is not null && (!agent.AlwaysOn || agent.IsPoolDelegate
-            || agent.StandingSpecialistRole is not null || StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings)))
+        if (supervisedFresh is not null && !_restartEscalation.EligibleAgent(agent))
             throw new ConflictException("This agent is not eligible for automatic fresh recovery.", "standing_automatic_fresh_ineligible");
 
         if (await StandingSpecialistSeatPolicy.StartRefusalAsync(_seats, agent, _delegationSettings, automatic || request.CapacityRecovery, ct) is { } specialistRefusal)
@@ -1044,9 +1043,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     await ClearSupervisionLatchAsync(agent, ct);
                 }
                 else if (previous is not null && accepted.Id == sourceId
-                    && accepted.StandingAgentId == agent.Id && agent.AlwaysOn && !agent.IsPoolDelegate
-                    && agent.StandingSpecialistRole is null
-                    && !StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings)
+                    && accepted.StandingAgentId == agent.Id && _restartEscalation.EligibleAgent(agent)
                     && compactionRecoveryId is null && spec.Kind is AgentKind.ClaudeCode or AgentKind.Grok)
                 {
                     // The marker commits with the accepted generation, never during preflight.

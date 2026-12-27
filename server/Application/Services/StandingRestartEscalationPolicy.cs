@@ -9,13 +9,18 @@ public sealed class StandingRestartEscalationPolicy(SupervisionSettings settings
 {
     public int AutomaticFreshAfterResumeFailures => settings.AutomaticFreshAfterResumeFailures;
 
+    public bool EligibleAgent(Agent agent) =>
+        agent.AlwaysOn && !agent.IsPoolDelegate
+        && (agent.StandingSpecialistRole is null && !StandingSpecialistSeatPolicy.IsCheck(agent, delegation)
+            || StandingSpecialistSeatPolicy.IsCheck(agent, delegation)
+                && !StandingSpecialistSeatPolicy.IsAlternate(agent) && settings.FixedInstructionAgentIds.Contains(agent.Id));
+
     public bool CanReserve(Agent agent, AgentSupervisionState state, AgentSession? current, AgentKind kind) =>
         settings.Enabled && settings.AutomaticFreshAfterResumeFailures > 0
         && state.AutomaticResumeFailures >= settings.AutomaticFreshAfterResumeFailures
         && !state.AutomaticFreshConsumed && !state.Suspended && state.LivenessLatchedAt is null
         && state.HerdrFailureHeldAt is null && state.ActiveCompactionRecoveryId is null
-        && agent.AlwaysOn && !agent.IsPoolDelegate && agent.StandingSpecialistRole is null
-        && !StandingSpecialistSeatPolicy.IsCheck(agent, delegation)
+        && EligibleAgent(agent)
         && kind is AgentKind.ClaudeCode or AgentKind.Grok
         && current is not null && current.AgentKind == kind
         && current.CardId is null && current.WorktreeId is null

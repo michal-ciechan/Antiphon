@@ -17,6 +17,9 @@ public sealed class AgentSupervisorStore(AppDbContext db) : IAgentSupervisorStor
     public Task<List<StandingRecoveryCandidate>> ListStandingRecoveryCandidatesAsync(CancellationToken ct) =>
         StandingRecoveryQuery.ListAsync(db, ct);
 
+    public Task<List<StandingAgentWait>> ListStandingWaitsAsync(CancellationToken ct) =>
+        StandingAgentWaitQuery.ListAsync(db, ct);
+
     public Task<HashSet<string>> ExistingAlertKeysAsync(string[] keys, CancellationToken ct) =>
         db.Alerts.Where(a => keys.Contains(a.DedupKey)).Select(a => a.DedupKey).ToHashSetAsync(ct);
 
