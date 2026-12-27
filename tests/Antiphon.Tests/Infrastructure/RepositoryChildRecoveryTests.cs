@@ -23,6 +23,49 @@ public sealed class RepositoryChildRecoveryTests
     private const string Confirm = "--confirm-descendants-exited";
 
     [Test]
+    public async Task C668_ConfirmedRecoveryKeepsLiveChildAcrossUtcDrift()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var repo = new ScratchGitRepo("c668-live");
+        var common = await new LandingGit().CommonDirectoryAsync(repo.Path, CancellationToken.None);
+        var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
+        using var child = StartSleeper();
+        try
+        {
+            await journal.StartedAsync(child, CancellationToken.None);
+            var path = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children")).Single();
+            var record = JsonSerializer.Deserialize<RepositoryChildJournal.ChildRecord>(
+                await File.ReadAllBytesAsync(path)).ShouldNotBeNull();
+            // Reproduce the 1.7 us difference between Linux readers without relying on clock drift.
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(record with
+            {
+                StartTicks = RepositoryRecoveryCommand.StartTicks(child.Id) + 17
+            });
+            await File.WriteAllBytesAsync(path, bytes);
+
+            var run = Recover(repo.Path, Execute, Confirm);
+            child.HasExited.ShouldBeFalse();
+            run.Exit.ShouldBe(3, run.Output + run.Error);
+            run.Output.ShouldContain("retained (alive): " + path);
+            (await File.ReadAllBytesAsync(path)).ShouldBe(bytes);
+            var finding = (await new RepositoryChildJournalInspector(new LandingGit())
+                .InspectCommonAsync(common, TimeSpan.Zero, DateTimeOffset.UtcNow, CancellationToken.None)).Findings.Single();
+            finding.State.ShouldBe(JournalRecordState.Alive);
+            await using var lease = await new RepositoryMutationLease(new LandingGit())
+                .TryAcquireAsync(repo.Path, CancellationToken.None);
+            lease.ShouldBeNull();
+        }
+        finally
+        {
+            if (!child.HasExited) child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync();
+        }
+        var recovered = Recover(repo.Path, Execute, Confirm);
+        recovered.Exit.ShouldBe(0, recovered.Output + recovered.Error);
+        recovered.Output.ShouldContain("recovered (dead)");
+    }
+
+    [Test]
     public async Task C452_R3_FirstSaveCrashLeavesNoAdmissionFence()
     {
         using var repo = new ScratchGitRepo("antiphon-c452-first");
