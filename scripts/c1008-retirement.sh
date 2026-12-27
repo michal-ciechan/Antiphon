@@ -394,8 +394,14 @@ c1609_request_host_proof() {
     nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || return 1
     printf 'C1609_PROOF_REQUEST %s %s %s %s %s\n' "$nonce" "$C1609_PHASE_NONCE" "$kind" "$previous" "$objects"
     C1609_PROOF_STAGE=response
-    IFS=' ' read -r -t 600 marker reply name started proof_nonce inventory produced returned_previous returned_objects extra || return 1
+    local response
+    IFS= read -r -t 600 response || return 1
     C1609_PROOF_STAGE=binding
+    if [[ "$response" == "C1609_PROOF_REFUSED $nonce "* ]]; then
+        c1609_proof_refused "${response#C1609_PROOF_REFUSED "$nonce" }"
+        return 1
+    fi
+    IFS=' ' read -r marker reply name started proof_nonce inventory produced returned_previous returned_objects extra <<< "$response" || return 1
     [ "$marker" = C1609_PROOF_RESPONSE ] && [ "$reply" = "$nonce" ] && [ -z "$extra" ] &&
       [ "$returned_previous" = "$previous" ] && [ "$returned_objects" = "$objects" ] &&
       [[ "$started" =~ ^[0-9]{1,12}$ && "$proof_nonce" =~ ^[0-9a-f]{32}$ && "$inventory" =~ ^[0-9a-f]{64}$ && "$produced" =~ ^[0-9a-f]{64}$ ]] &&

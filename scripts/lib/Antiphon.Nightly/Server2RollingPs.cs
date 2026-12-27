@@ -381,6 +381,7 @@ namespace Antiphon.Nightly
         // ---- scripts/c1008-host-proof.ps1 ----
 
         private static readonly Regex AuditMoved = new Regex(@"^RecycleOriginMoved reason=withdrawn-ref repo=[A-Za-z0-9._/-]+ ref=refs/[A-Za-z0-9._/-]+ old=[0-9a-f]{40} new=([0-9a-f]{40}|deleted)$");
+        internal static readonly Regex ProofLimit = new Regex(@"\ARecycleGitAuditUnknown reason=(?:GitHub changed during every attempt: 5 attempts|deadline: (?:1 attempt|[2-5] attempts)), [0-9]{1,6} seconds\z");
         private static readonly Regex AuditStatus = new Regex(@"\ARecycleGitAuditUnknown audit check=worktree-status status=[0-9]+ repo=[A-Za-z0-9._/-]+ stderr=(?:redacted|missing-executable:([A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}))\z");
         private static readonly Regex AuditSecret = new Regex(@"credential|token|secret|password|^(?:gh[pousr]_|github_pat_|glpat-|xox|sk-|akia|eyj)", RegexOptions.IgnoreCase);
         private static readonly Regex AuditGeneric = new Regex(@"^Recycle[A-Za-z0-9]+( audit check=[A-Za-z0-9_-]+ status=[0-9]* repo=[A-Za-z0-9._/-]+( reason=[A-Za-z0-9_-]+)?)?$");
@@ -390,7 +391,7 @@ namespace Antiphon.Nightly
         {
             if (string.IsNullOrEmpty(diagnosis)) return false;
             if (diagnosis.IndexOf('@') >= 0 || diagnosis.IndexOf("://", StringComparison.Ordinal) >= 0) return false;
-            if (AuditMoved.IsMatch(diagnosis)) return true;
+            if (AuditMoved.IsMatch(diagnosis) || ProofLimit.IsMatch(diagnosis)) return true;
             var status = AuditStatus.Match(diagnosis);
             if (status.Success) return !AuditSecret.IsMatch(status.Groups[1].Value);
             return AuditGeneric.IsMatch(diagnosis);

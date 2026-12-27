@@ -6177,6 +6177,13 @@ c1008_summary() {
         "$C1008_PROJECT" "$C1008_OPERATION" "$removed" "$absent" "$before" "$after" "$delta" "$outcome" "$C1008_JOURNAL"
 }
 
+# Only a nonce-bound refusal can supply a proof limit. Never forward free-form bridge text.
+c1609_proof_refused() {
+    local pattern='^RecycleGitAuditUnknown reason=(GitHub changed during every attempt: 5 attempts|deadline: (1 attempt|[2-5] attempts)), [0-9]{1,6} seconds$'
+    [[ "$1" =~ $pattern ]] || return 1
+    c1008_refuse "$1"
+}
+
 c1008_refuse() {
     local reason="$1" count
     if [ "${C1609_APPLY_ACTIVE:-0}" = 1 ]; then
