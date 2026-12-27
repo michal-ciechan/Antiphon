@@ -238,8 +238,7 @@ internal sealed class BootStallWorld : IAsyncDisposable
         services.AddSingleton<ISessionRunnerClient>(runner);
         if (directory is not null)
             services.AddSingleton<ISessionRunnerDirectory>(directory);
-        // The queue constructor requires the runtime. An empty runner transcript persists
-        // nothing, so the seeded rows stay the boot clock.
+        if (options.AssistantAfterPrompt) ConfirmedTranscript.AddIngestion(services);
         services.AddSingleton<AgentSessionRuntime>();
         services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         // Running-brief recovery resolves this service even when it never launches a process.

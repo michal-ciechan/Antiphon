@@ -150,6 +150,12 @@ public class BootStallDetectionTests
 
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var world = await BootStallWorld.CreateAsync(schema.ConnectionString, options);
+        if (options.AssistantAfterPrompt)
+        {
+            await using var db = world.Read();
+            var snapshot = await ConfirmedTranscript.SnapshotAsync(db, world.SessionId);
+            world.Runner.Transcript = _ => snapshot;
+        }
         if (clock == "workspace-progress")
         {
             world.WorkspaceProbe = new StubWorkspaceProgressProbe(new WorkspaceProgressArm(

@@ -956,7 +956,7 @@ public sealed partial class AgentSessionRuntime
     public async Task<bool> CatchUpTranscriptAsync(Guid sessionId, CancellationToken ct) =>
         (await PullAndPersistAsync(sessionId, ct)).Persisted.LastStoredSeq is not null;
 
-    /// <summary>A complete read for a ceiling. Only initial brief recovery can admit an unbound tailer.</summary>
+    /// <summary>A complete read for supervision. Only initial brief recovery can admit an unbound tailer.</summary>
     internal async Task<bool> CatchUpForCeilingAsync(
         Guid sessionId, DateTime generation, CancellationToken ct, bool allowUnbound = false,
         bool allowHistoryWithoutReadiness = false)
@@ -984,12 +984,13 @@ public sealed partial class AgentSessionRuntime
             }
             await StampCodexTokenCountAsync(sessionId, snapshot.CodexTokenCountAt, budget.Token);
             var persisted = await PersistTranscriptAsync(sessionId, snapshot.Entries, budget.Token);
-            return !persisted.NeedsReload && persisted.RecoveryFenceRejection is null
+            return !persisted.NeedsReload && !persisted.HasUnverifiedRows && persisted.RecoveryFenceRejection is null
+                && (snapshot.Entries.Count == 0 || SessionGeneration.Equal(persisted.AcceptedGeneration, generation))
                 && !TryGetTranscriptPersistFailure(sessionId, out _);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogDebug(ex, "Ceiling transcript observation is unknown for session {SessionId}", sessionId);
+            _logger.LogDebug(ex, "Transcript observation is unknown for session {SessionId}", sessionId);
             return false;
         }
     }
