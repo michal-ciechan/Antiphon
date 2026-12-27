@@ -771,7 +771,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // Channel-facing agents get the bootstrap note for explicit creation and the cheaper
             // restart note for strict resume. Missing history never falls through to creation.
             await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
-            var typedSomething = await DeliverLaunchNoteAsync(session.Id, resumeMode, notes, ct);
+            var typedSomething = await DeliverLaunchNoteAsync(session.Id, agentId, resumeMode, notes, ct);
 
             // LAST, and only on a genuine --resume (a fresh conversation has nothing to continue):
             // queue the auto-continue for the interrupted turn. WhenIdle deliberately serialises it
@@ -3902,14 +3902,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     }
 
     // Delivers the launch note (bootstrap on fresh/effective-fresh, restart note on resume) through
-    // the queue's verified path. Now-mode, NOT WhenIdle: the session just reached Running and is
+    // the queue's verified path. Sent at once, NOT WhenIdle: the session just reached Running and is
     // idle by construction, but on the resume paths the reused session row can carry a
     // stale mid-turn transcript that makes IsWorkingAsync read true — a WhenIdle enqueue would skip
     // the idle fast-path, no turn-end is coming, and the stranded watchdog only covers always-on
     // agents. CARD-0233: if a Channel-origin row is still owed a reply (Pending, or Sent with
     // ChannelReplySettledAt null), yield to it — WhenIdle / Origin=System — instead of typing
-    // Mode.Now into a composer that is already answering a chat. Failure falls back to a WhenIdle
-    // enqueue (watchdog / next turn-end recovery) and must never fail the launch. No reply
+    // into a composer that is already answering a chat. After a failure the queue keeps the note's row
+    // (watchdog / next turn-end recovery); it must never fail the launch. No reply
     // correlation is tracked — notes never route to a chat.
     /// <summary>
     /// CARD-0312 S2: the synthetic boot probe, for exactly one launch shape — an UNATTENDED launch
@@ -3923,8 +3923,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// for a body enqueued BEFORE the launch (the delegate brief, queued at dispatch) — which is
     /// why POOL DELEGATES ARE STRUCTURALLY EXCLUDED and pay nothing, the direct answer to the
     /// card's cost worry. Inferring "typed nothing" from the queue ALONE would be wrong and was:
-    /// a launch note goes out at <see cref="MessageSendMode.Now"/>, which leaves no queue row at
-    /// all, so a channel-bound agent that received its whole bootstrap read as silent
+    /// a launch note left no queue row at all until CARD-2800, so a channel-bound agent that
+    /// received its whole bootstrap read as silent
     /// (<c>AgentSystemPromptLaunchTests</c> caught it).</para>
     ///
     /// <para><b>Unattended</b> is <c>AlwaysOn</c>, channel-bound, or the standing check
@@ -4007,12 +4007,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
     /// <summary>
     /// Returns whether this launch actually put a body into the session — CARD-0312 S2's
-    /// "did this launch type anything" signal. It cannot be inferred from the queue: a
-    /// <see cref="MessageSendMode.Now"/> delivery leaves NO <c>SessionQueuedMessages</c> row, so a
-    /// channel-bound agent that received its whole bootstrap would have looked silent.
+    /// "did this launch type anything" signal.
     /// </summary>
     private async Task<bool> DeliverLaunchNoteAsync(
-        Guid sessionId, AgentSessionResumeMode? resumeMode, LaunchNotes? notes, CancellationToken ct)
+        Guid sessionId, Guid agentId, AgentSessionResumeMode? resumeMode, LaunchNotes? notes, CancellationToken ct)
     {
         if (notes is null)
             return false;
@@ -4051,35 +4049,52 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         body = ChannelPreamble.WithSessionTag(body, sessionId);
         var yieldToChannel = await _store.HasUnsettledChannelMessageAsync(sessionId, ct);
-        var mode = yieldToChannel ? MessageSendMode.WhenIdle : MessageSendMode.Now;
-
+        // CARD-2800: the note is one durable row, also when it is typed at once. After a failure the row says what is
+        // known (still pending, typed but not submitted, unknown), and the queue goes on from there. The exception does
+        // not say it: a refused Enter also follows a typed body. So nothing here ever queues the note a second time.
+        Guid? noteId = null;
         try
         {
-            await _messageQueue.EnqueueAsync(
-                sessionId, body, mode, ct,
-                origin: yieldToChannel ? QueuedMessageOrigin.System : QueuedMessageOrigin.Ui);
-            return true;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex,
-                "Launch note delivery failed for session {SessionId}; queueing for idle instead", sessionId);
-            try
-            {
-                await _messageQueue.EnqueueAsync(
-                    sessionId, body, MessageSendMode.WhenIdle, ct, origin: QueuedMessageOrigin.System);
+            var queue = await _messageQueue.EnqueueAsync(sessionId, body, MessageSendMode.WhenIdle, ct,
+                origin: QueuedMessageOrigin.System, onCreated: id => noteId = id, deliverIfIdle: yieldToChannel);
+            if (!yieldToChannel)
+                queue = await _messageQueue.SendNowAsync(sessionId, noteId!.Value, ct);
+            if (yieldToChannel || queue.LastDelivery is not null)
                 return true;
-            }
-            catch (Exception fallbackEx) when (fallbackEx is not OperationCanceledException)
-            {
-                _logger.LogWarning(fallbackEx,
-                    "Launch note fallback enqueue failed for session {SessionId}; giving up (note lost)", sessionId);
-            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Launch note delivery failed for session {SessionId}; the queue keeps row {MessageId}",
+                sessionId, noteId);
         }
 
-        // The note was composed for this launch and could not be put anywhere. The launch is not
-        // silent by design, so it is not the probe's population either.
+        await WarnOfUnconfirmedLaunchNoteAsync(sessionId, agentId, noteId, ct);
+        // The launch is not silent by design, so it is not the probe's population either.
         return true;
+    }
+
+    /// <summary>CARD-2800: says so where a person sees it, unless the note is known to be still waiting in the queue.</summary>
+    private async Task WarnOfUnconfirmedLaunchNoteAsync(Guid sessionId, Guid agentId, Guid? noteId, CancellationToken ct)
+    {
+        try
+        {
+            var queue = await _messageQueue.GetQueueAsync(sessionId, ct);
+            if (queue.Messages.Any(m => m.Id == noteId && !m.DeliveryUnconfirmed))
+                return;
+
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IAgentSessionStore>();
+            await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
+                agentId, sessionId, AgentIncidentKind.DeliveryTransportFailed, AlertSeverity.Warning,
+                $"The launch note of session {sessionId:D} has no confirmed delivery, so it may be missing from the "
+                + "conversation. Check the session before you send it again.",
+                failureReason: "launch-note-unconfirmed", ct: ct);
+            await store.SaveAsync(ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Could not record the unconfirmed launch note of session {SessionId}", sessionId);
+        }
     }
 
     /// <summary>
