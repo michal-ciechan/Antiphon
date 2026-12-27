@@ -8568,28 +8568,28 @@ work_roster=(
     , -type l -fprint0 "$scratch/links"
 )
 check_work_admin() {
-    local path admin rel dir marker
+    local path admin dir
     while IFS= read -r -d '' path; do
         admin="${path%%/.git/*}/.git"
-        rel="${path#"$admin"/}"
-        case "$rel" in
+        case "${path#"$admin"/}" in
             antiphon-evidence/*|review-evidence/*)
                 audit_repo="${admin%/.git}"
                 refuse_evidence_entry "$admin" "$path" ;;
             .git|*/.git) refuse_unknown git-dir-shape 0 "$path" reason=layout ;;
         esac
-        dir="${path%/HEAD}"
         # The common pass owns module roots and linked admins, never a
         # second store below them. A linked admin borrows its objects.
-        if [ "${dir%/*}" = "$admin/modules" ]; then continue; fi
-        for marker in objects commondir packed-refs refs; do
-            # logs/HEAD beside logs/refs is a normal reflog.
-            if [ "$marker" = refs ] && [ "${dir##*/}" = logs ]; then continue; fi
-            if [ "$marker" != objects ] && [ "${dir%/*}" = "$admin/worktrees" ]; then continue; fi
-            if [ -e "$dir/$marker" ] || [ -L "$dir/$marker" ]; then
-                refuse_unknown git-dir-shape 0 "$dir" reason=layout
-            fi
-        done
+        dir="${path%/HEAD}"
+        if [[ ${dir%/*} == "$admin/modules" ]]; then continue; fi
+        if [[ -e $dir/objects || -L $dir/objects ]]; then
+            refuse_unknown git-dir-shape 0 "$dir" reason=layout
+        fi
+        if [[ ${dir%/*} == "$admin/worktrees" ]]; then continue; fi
+        # logs/HEAD beside logs/refs is an ordinary reflog.
+        if [[ -e $dir/commondir || -L $dir/commondir || -e $dir/packed-refs || -L $dir/packed-refs ||
+              ( $dir != */logs && ( -e $dir/refs || -L $dir/refs ) ) ]]; then
+            refuse_unknown git-dir-shape 0 "$dir" reason=layout
+        fi
     done < "$scratch/admin-candidates"
 }
 audit_check=find-repositories
