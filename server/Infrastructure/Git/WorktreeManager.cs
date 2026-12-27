@@ -1495,7 +1495,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
             workingDirectory,
             budget.TotalSeconds);
 
-        var journal = mutating ? await RepositoryChildJournal.BeginAsync(workingDirectory, ct) : null;
+        var journal = mutating ? await RepositoryChildJournal.BeginGitAsync(workingDirectory, null, psi, null, ct) : null;
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start git process.");
 

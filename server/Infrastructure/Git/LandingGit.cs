@@ -456,7 +456,8 @@ public class LandingGit : ILandingGit
             start.ArgumentList.Add("core.abbrev=no");
         }
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        var journal = IsMutating(arguments) ? await RepositoryChildJournal.BeginAsync(repository, options.Child, ct) : null;
+        using var owned = IsMutating(arguments) ? CreateOwnedMarker(WriteChildLog) : null;
+        var journal = owned is null ? null : await RepositoryChildJournal.BeginGitAsync(repository, options.Child, start, owned, ct);
         // CARD-0824 S4a round 3 Review B-1: writing the journal awaits. A caller's switch is read here, last before the
         // child starts; a refusal starts nothing and clears the unstarted journal.
         if (journal is not null)
@@ -466,8 +467,6 @@ public class LandingGit : ILandingGit
             catch { journal.NotStarted(); throw; }
             if (refused is not null) { journal.NotStarted(); return new(1, "", refused); }
         }
-        using var owned = journal is null ? null : CreateOwnedMarker(WriteChildLog);
-        owned?.Apply(start);
         // After configuration: a ConfigureProcess that clears GIT_OPTIONAL_LOCKS must not win (CARD-1453).
         ServerGitProcess.SuppressOptionalLocks(start);
         // CARD-2772: GIT_EDITOR outranks -c core.editor. Git for Windows runs that value through sh
@@ -1479,9 +1478,8 @@ public class LandingGit : ILandingGit
         // every other update-ref, so it carries the same standing journal record (begin, started,
         // exited, not-started) as ExecuteProcessAsync. A server death mid-batch then stays visible
         // to the lease fence and the recover-repository-children command.
-        var journal = IsMutating(arguments) ? await RepositoryChildJournal.BeginAsync(path, tag: null, ct) : null;
-        using var owned = journal is null ? null : CreateOwnedMarker(WriteChildLog);
-        owned?.Apply(start);
+        using var owned = IsMutating(arguments) ? CreateOwnedMarker(WriteChildLog) : null;
+        var journal = owned is null ? null : await RepositoryChildJournal.BeginGitAsync(path, tag: null, start, owned, ct);
         ServerGitProcess.SuppressOptionalLocks(start);
         Process? started;
         try { started = StartProcess(start); }

@@ -308,6 +308,20 @@ try
         // CARD-0664 D-8: one-time backfill of the orphaned workspace-use Launch backlog, repeated
         // harmlessly on every start. Best-effort: a failed reconcile never blocks startup.
         await WorkspaceReservationStartupReconcile.RunAsync(scope.ServiceProvider, app.Logger, CancellationToken.None);
+        // Use the same project, open-task and pending-land inventory as the journal alarms.
+        try
+        {
+            if (scope.ServiceProvider.GetRequiredService<IRepositoryMutationLease>() is RepositoryMutationLease leases)
+            {
+                var stopping = app.Lifetime.ApplicationStopping;
+                var paths = await scope.ServiceProvider.GetRequiredService<IRunnerAlarmStore>().ListRepositoryPathsAsync(stopping);
+                await leases.RecoverAtStartupAsync(paths, stopping);
+            }
+        }
+        catch (Exception ex) when (!app.Lifetime.ApplicationStopping.IsCancellationRequested)
+        {
+            app.Logger.LogWarning("Startup repository child recovery deferred to admission ({Reason})", ex.GetType().Name);
+        }
         var agentTuiMetrics = scope.ServiceProvider.GetRequiredService<AgentTuiMetrics>();
         var profileImport = new Antiphon.Server.Application.Dtos.AgentTuiImportResultDto(0, 0);
         if (scope.ServiceProvider.GetRequiredService<IOptions<AgentTuiSettings>>()

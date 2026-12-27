@@ -56,13 +56,24 @@ public sealed class RepositoryChildAdmissionTests
         await using (var acquired = await leases.TryAcquireAsync(repo.Path, ct))
             acquired.ShouldNotBeNull();
 
+        if (OperatingSystem.IsLinux())
+        {
+            // The PID has been reused by this test host. Only the old generation owned the command.
+            var reused = RepositoryRecoveryCommand.CurrentChild(common, reused: true);
+            var prior = JsonSerializer.Deserialize<RepositoryChildJournal.ChildRecord>(started)!;
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(reused with { Custody = prior.Custody }), ct);
+            clock.Advance(TimeSpan.FromSeconds(30));
+            await leases.RecoverAtStartupAsync([repo.Path], ct);
+            File.Exists(path).ShouldBeFalse();
+        }
+
         var record = JsonNode.Parse(started)!.AsObject();
         var live = RepositoryRecoveryCommand.CurrentChild(common);
         record["ProcessId"] = live.ProcessId;
         record["StartTicks"] = live.StartTicks;
         record["KernelIdentity"] = live.KernelIdentity;
         await RetainedAsync(record);
-        (await leases.DescribeUnavailableAsync(repo.Path, ct)).ShouldContain("wait");
+        (await leases.DescribeUnavailableAsync(repo.Path, ct)).ShouldNotBeNull().ShouldContain("wait");
         if (OperatingSystem.IsLinux())
         {
             record["KernelIdentity"] = "unreadable";
@@ -73,7 +84,7 @@ public sealed class RepositoryChildAdmissionTests
         await RetainedAsync(foreign);
         foreign.Remove("Custody");
         await RetainedAsync(foreign);
-        (await leases.DescribeUnavailableAsync(repo.Path, ct)).ShouldContain("recover-repository-children");
+        (await leases.DescribeUnavailableAsync(repo.Path, ct)).ShouldNotBeNull().ShouldContain("recover-repository-children");
 
         async Task RetainedAsync(JsonObject entry)
         {
@@ -83,6 +94,57 @@ public sealed class RepositoryChildAdmissionTests
             (await leases.TryAcquireAsync(repo.Path, ct)).ShouldBeNull();
             File.ReadAllText(path).ShouldBe(bytes);
         }
+    }
+
+    [Test]
+    public async Task C648_A_survivor_outside_the_group_keeps_the_intent_until_it_exits()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var repo = new ScratchGitRepo("antiphon-c452-survivor");
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = budget.Token;
+        var git = new LandingGit();
+        var common = await git.CommonDirectoryAsync(repo.Path, ct);
+        await LeaveJournalsAsync(repo, ct);
+        var directory = Path.Combine(common, "antiphon", "children");
+        var intent = Directory.GetFiles(directory).Single(path => JsonNode.Parse(File.ReadAllText(path))!["ProcessId"] is null);
+        var bytes = File.ReadAllText(intent);
+        var marker = JsonNode.Parse(bytes)!["Custody"]!["Marker"]!.GetValue<string>();
+        var start = new ProcessStartInfo("cat") { UseShellExecute = false, RedirectStandardInput = true };
+        start.Environment[OwnedChildMarker.Variable] = marker;
+        using var survivor = Process.Start(start)!;
+        var leases = new RepositoryMutationLease(git);
+        try
+        {
+            await leases.RecoverAtStartupAsync([repo.Path], ct);
+            survivor.HasExited.ShouldBeFalse();
+            File.ReadAllText(intent).ShouldBe(bytes);
+            Directory.GetFiles(directory).ShouldBe([intent], "startup still clears the separate dead child");
+            (await leases.TryAcquireAsync(repo.Path, ct)).ShouldBeNull();
+        }
+        finally
+        {
+            survivor.StandardInput.Close();
+            await survivor.WaitForExitAsync(ct);
+        }
+        await using var after = await new RepositoryMutationLease(git).TryAcquireAsync(repo.Path, ct);
+        after.ShouldNotBeNull();
+    }
+
+    [Test]
+    public void C648_Windows_creator_chain_must_reach_an_older_process()
+    {
+        var table = new Dictionary<int, WindowsRepositoryChildren.Entry>
+        {
+            [1] = new(0, 1), [9] = new(1, 10), [10] = new(9, 11)
+        };
+        WindowsRepositoryChildren.NoPossibleSurvivor(table, 9, 10).ShouldBeFalse("writer still present");
+        table.Remove(9);
+        WindowsRepositoryChildren.NoPossibleSurvivor(table, 9, 10).ShouldBeFalse("orphaned git");
+        table[9] = new(1, 12);
+        WindowsRepositoryChildren.NoPossibleSurvivor(table, 9, 10).ShouldBeFalse("parent PID reused after child birth");
+        table.Remove(10);
+        WindowsRepositoryChildren.NoPossibleSurvivor(table, 9, 10).ShouldBeTrue("only an unrelated tree remains");
     }
 
     // A real isolated journal writer exercises the same pre-start and started saves as git.

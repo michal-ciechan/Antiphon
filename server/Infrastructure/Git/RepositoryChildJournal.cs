@@ -27,14 +27,27 @@ internal sealed class RepositoryChildJournal
     internal static Task<RepositoryChildJournal> BeginAsync(string repository, RepositoryChildTag? tag, CancellationToken ct)
         => BeginAsync(repository, tag, File.Delete, ct);
 
+    internal static Task<RepositoryChildJournal> BeginGitAsync(string repository, RepositoryChildTag? tag,
+        ProcessStartInfo start, OwnedChildMarker? owned, CancellationToken ct)
+    {
+        var marker = owned?.Value ?? Guid.NewGuid().ToString("N");
+        start.Environment[OwnedChildMarker.Variable] = marker;
+        return BeginAsync(repository, tag, File.Delete, static (source, destination) => File.Move(source, destination, true),
+            RepositoryChildCustody.Capture(marker), ct);
+    }
+
     // Instance-scoped filesystem seam: deletion sharing failures are Windows-only on real handles.
     internal static Task<RepositoryChildJournal> BeginAsync(string repository, RepositoryChildTag? tag,
         Action<string> deleteRecord, CancellationToken ct)
         => BeginAsync(repository, tag, deleteRecord, static (source, destination) => File.Move(source, destination, true), ct);
 
     // Replacement seam: a reader holding the journal denies the replace on real Windows handles only.
-    internal static async Task<RepositoryChildJournal> BeginAsync(string repository, RepositoryChildTag? tag,
+    internal static Task<RepositoryChildJournal> BeginAsync(string repository, RepositoryChildTag? tag,
         Action<string> deleteRecord, Action<string, string> replaceRecord, CancellationToken ct)
+        => BeginAsync(repository, tag, deleteRecord, replaceRecord, null, ct);
+
+    private static async Task<RepositoryChildJournal> BeginAsync(string repository, RepositoryChildTag? tag,
+        Action<string> deleteRecord, Action<string, string> replaceRecord, RepositoryChildCustody? custody, CancellationToken ct)
     {
         // git's own answer, reused while the checkout's .git layout is unchanged (GitCommonDirectory).
         var common = await GitCommonDirectory.ResolveAsync(repository,
@@ -42,7 +55,8 @@ internal sealed class RepositoryChildJournal
         var directory = Path.Combine(common, "antiphon", "children");
         Directory.CreateDirectory(directory);
         var journal = new RepositoryChildJournal(Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json"),
-            new ChildRecord(1, common, null, null, Purpose: tag?.Purpose, TaskId: tag?.TaskId, WindowId: tag?.WindowId),
+            new ChildRecord(1, common, null, null, Purpose: tag?.Purpose, TaskId: tag?.TaskId, WindowId: tag?.WindowId,
+                Custody: custody),
             deleteRecord, replaceRecord);
         await journal.SaveAsync(ct); // Unknown/start intent is durable before Process.Start.
         return journal;
@@ -242,7 +256,7 @@ internal sealed class RepositoryChildJournal
 
     /// <summary>The first record that still fences, or null when every record is a live non-fencing push.</summary>
     internal static async Task<FencingRecord?> FirstFencingAsync(string common, ILandingGit git, CancellationToken ct,
-        Guid? windowId = null, Guid? taskId = null)
+        Guid? windowId = null, Guid? taskId = null, Func<bool>? beginRecovery = null, Action<string>? recovered = null)
     {
         var directory = Path.Combine(common, "antiphon", "children");
         try
@@ -253,39 +267,59 @@ internal sealed class RepositoryChildJournal
             }
             catch (FileNotFoundException) { return null; }
             catch (DirectoryNotFoundException) { return null; }
+            FencingRecord? first = null;
+            var recovering = false;
             foreach (var path in Directory.EnumerateFiles(directory))
             {
-                // A torn/unacknowledged start or PID save is ambiguous and fences admission too.
-                // So does a Completed record (CARD-0661): its root exited, but a crash before the
-                // streams drained leaves descendants unproven. There is no startup auto-clear; the
-                // explicit script recovers it after descendant inspection, as for a dead root.
-                // CARD-1076: a well-formed live remote-prep-push does not fence. Dead, reused,
-                // unknown and unreadable records still do.
-                if (!path.EndsWith(".json", StringComparison.Ordinal)) return FencingRecord.Untagged;
-                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-                var record = await JsonSerializer.DeserializeAsync<ChildRecord>(stream, cancellationToken: ct);
-                if (record is { SchemaVersion: 1, CommonDirectory.Length: > 0 }
-                    && LandingGit.PathsEqual(record.CommonDirectory, common))
+                ct.ThrowIfCancellationRequested();
+                ChildRecord? record = null;
+                bool? alive = null;
+                try
                 {
-                    var alive = await record.IsAliveAsync(git, ct);
-                    if (alive == true && !record.Completed && windowId is not null
-                        && record.WindowId == windowId && record.TaskId == taskId && record.Purpose == "land-verifier")
-                        continue;
-                    if (alive == true && record.Purpose is string purpose && LiveNonFencingPurposes.Contains(purpose))
-                        continue;
+                    if (path.EndsWith(".json", StringComparison.Ordinal))
+                    {
+                        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                        record = await JsonSerializer.DeserializeAsync<ChildRecord>(stream, cancellationToken: ct);
+                    }
+                    if (record is { SchemaVersion: 1, CommonDirectory.Length: > 0 }
+                        && LandingGit.PathsEqual(record.CommonDirectory, common))
+                    {
+                        alive = await record.IsAliveAsync(git, ct);
+                        if (alive == true && !record.Completed && windowId is not null
+                            && record.WindowId == windowId && record.TaskId == taskId && record.Purpose == "land-verifier")
+                            continue;
+                        if (alive == true && record.Purpose is string purpose && LiveNonFencingPurposes.Contains(purpose))
+                            continue;
+                        // Only lease admission (including startup) supplies this capability while
+                        // holding landing.lock. Descriptions and other readers remain read-only.
+                        if (record.Custody is not null && alive != true && beginRecovery is not null)
+                        {
+                            recovering = beginRecovery();
+                            beginRecovery = null;
+                        }
+                        if (recovering && record.Custody is { } custody && await custody.GoneAsync(record, alive, ct))
+                        {
+                            LandArtifactPaths.RequireNoLinks(path);
+                            File.Delete(path);
+                            recovered?.Invoke(path);
+                            continue;
+                        }
+                    }
                 }
-                // A dead/reused root PID is not an acknowledged exit of its process tree.
-                // Only the owning invocation removes its journal after awaiting its child.
-                // The recover-repository-children command provides explicit recovery after descendant inspection.
-                return new FencingRecord(record?.Purpose, record?.TaskId);
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or System.Security.SecurityException)
+                {
+                    // Unreadable, malformed and undeletable entries remain fences.
+                }
+                first ??= new FencingRecord(record?.Purpose, record?.TaskId, alive == true);
+                if (!recovering && beginRecovery is null) break;
             }
-            return null;
+            return first;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { return FencingRecord.Untagged; }
     }
 
-    internal sealed record FencingRecord(string? Purpose, Guid? TaskId)
+    internal sealed record FencingRecord(string? Purpose, Guid? TaskId, bool Alive = false)
     {
         public static readonly FencingRecord Untagged = new(null, null);
     }
@@ -293,7 +327,8 @@ internal sealed class RepositoryChildJournal
     internal sealed record ChildRecord(int SchemaVersion, string CommonDirectory, int? ProcessId, long? StartTicks,
         bool Completed = false, string? Purpose = null, Guid? TaskId = null, Guid? WindowId = null,
         string? CleanupFailure = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? KernelIdentity = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? KernelIdentity = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RepositoryChildCustody? Custody = null)
     {
         internal Task<bool?> IsAliveAsync(ILandingGit git, CancellationToken ct) =>
             ProcessId is int pid && StartTicks is long ticks

@@ -25,9 +25,10 @@ internal static class RepositoryJournalCrashWorker
 
         if (request.Cut == "admit")
         {
-            await RepositoryChildJournal.BeginAsync(repository, CancellationToken.None);
-            var started = await RepositoryChildJournal.BeginAsync(repository, CancellationToken.None);
-            using var child = Process.Start(new ProcessStartInfo("git", "--version") { UseShellExecute = false })!;
+            var start = new ProcessStartInfo("git", "--version") { UseShellExecute = false };
+            await RepositoryChildJournal.BeginGitAsync(repository, null, start, null, CancellationToken.None);
+            var started = await RepositoryChildJournal.BeginGitAsync(repository, null, start, null, CancellationToken.None);
+            using var child = Process.Start(start)!;
             await started.StartedAsync(child, CancellationToken.None);
             await child.WaitForExitAsync();
             return;
