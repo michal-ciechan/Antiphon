@@ -21,6 +21,10 @@ internal sealed class C1008HostFixture : IDisposable
         NativeLinuxGate.Require("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.");
     }
 
+    // This checkout is fixed for the run. Only immutable input is shared, never a transformed copy.
+    internal static string RemoteScript => SharedDataSources.GetOrCreate(SharedType.PerTestSession,
+        typeof(C1008HostFixture), "c590-remote", () => File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh")));
+
     internal string Root { get; }
     internal JsonObject Docker { get; }
     internal JsonObject Statuses { get; }
@@ -40,6 +44,7 @@ internal sealed class C1008HostFixture : IDisposable
     internal JsonObject TaskScopes { get; } = new();
     internal JsonObject TaskDetails { get; } = new();
     internal JsonObject HttpFaults { get; } = new();
+    internal bool FastVolumeReads { get; init; }
     internal bool ExerciseHttpClassifier { get; set; }
 
     internal C1008HostFixture(bool main = true, string? root = null)
@@ -166,6 +171,26 @@ internal sealed class C1008HostFixture : IDisposable
         return JsonNode.Parse(text)!.AsObject();
     }
 
+    // A normal recycle asks for the volume list and identity over forty times. Read the
+    // current file for every query, including after removal or recreation. Keep the Node
+    // model for fault injection, mutations, and any other argv. Names outside the literal
+    // alphabet also go through Node so the JSONL trace always contains the original argv.
+    private const string VolumeReads = """
+        docker() {
+            if [[ $# == 3 && $1 == volume && $2 == ls && $3 == -q ]]; then
+                printf '%s\n' '["volume","ls","-q"]' >> "$C1008_FIXTURE_ROOT/docker-trace.jsonl"
+                jq -r '.volumes | keys_unsorted[]' "$C1008_FIXTURE_ROOT/docker.json"
+            elif [[ $# == 3 && $1 == volume && $2 == inspect && $3 =~ ^[a-zA-Z0-9_.-]+$ ]]; then
+                printf '["volume","inspect","%s"]\n' "$3" >> "$C1008_FIXTURE_ROOT/docker-trace.jsonl"
+                jq -cj --arg name "$3" '
+                    if .volumes[$name] then [.volumes[$name]]
+                    else "No such volume\n" | halt_error(1) end' "$C1008_FIXTURE_ROOT/docker.json"
+            else
+                c1008_fixture_docker "$@"
+            fi
+        }
+        """;
+
     internal async Task<(int Exit, string Output)> Run(string hostCase = "deploy-parent", string extra = "", bool dryRun = false,
         Func<string, string>? sourceTransform = null, Func<string, Task<string?>>? control = null)
     {
@@ -185,9 +210,12 @@ internal sealed class C1008HostFixture : IDisposable
             { ["scopes"] = TaskScopes.DeepClone(), ["details"] = TaskDetails.DeepClone(), ["faults"] = HttpFaults.DeepClone() }.ToJsonString());
         var runnerCompose = Path.Combine(DockerStackDocuments.RepoRoot, "docker-compose.server2-runner.yml");
         var tempCompose = Path.Combine(DockerStackDocuments.RepoRoot, "docker-compose.server2-runner.temp.yml");
-        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c590-remote.sh"));
+        var source = RemoteScript;
         // A caller-local defect witness may transform only this fixture's disposable copy.
         if (sourceTransform is not null) source = sourceTransform(source);
+        var reads = FastVolumeReads && Docker["fault"]!.GetValue<string>() is not
+            ("volume-ls-error" or "volume-inspect-error" or "generation-after-stop")
+            ? VolumeReads : """docker() { c1008_fixture_docker "$@"; }""";
         var injection = $$"""
             C1008_FIXTURE_ROOT='{{Root}}'; export C1008_FIXTURE_ROOT
             C1609_CONTENT_AUDIT_FILE='{{DockerStackDocuments.RepoRoot}}/scripts/c1008-content-audit.sh'; export C1609_CONTENT_AUDIT_FILE
@@ -203,7 +231,8 @@ internal sealed class C1008HostFixture : IDisposable
             C994_VERSION=1; C994_OPERATION=c99400000000000000000000000000000001; C994_PROJECT=antiphon-runner-temp
             C994_PROJECT_ID=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1; C994_RETIRED_AT=2026-10-03T09:30:00Z; C994_DRY_RUN={{(dryRun ? "1" : "0")}}
             C1008_DRY_RUN={{(dryRun && hostCase != "retire-temp-containers" ? "1" : "0")}}; C590_TEMP_RETIRED_AT=2026-10-03T09:30:00Z
-            docker() { bash '{{DockerStackDocuments.RepoRoot}}/scripts/fixtures/c1008-fake-docker.sh' "$@"; }
+            c1008_fixture_docker() { bash '{{DockerStackDocuments.RepoRoot}}/scripts/fixtures/c1008-fake-docker.sh' "$@"; }
+            {{reads}}
             SERVER2_COMPOSE='{{Root}}/target-compose.yml'
             SERVER2_TEMP_COMPOSE='{{Root}}/target-compose.temp.yml'
             cp -f -- '{{runnerCompose}}' "$SERVER2_COMPOSE"

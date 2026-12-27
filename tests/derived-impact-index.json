@@ -31151,6 +31151,7 @@
     {
       "path": "scripts/fixtures/c913-seed-contract.sh",
       "classes": [
+        "RemoteScriptContractTests",
         "ShellFixtureLineEndingContractTests"
       ]
     },
