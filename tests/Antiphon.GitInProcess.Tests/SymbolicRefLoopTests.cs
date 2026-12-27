@@ -30,6 +30,8 @@ public sealed class SymbolicRefLoopTests
     internal static void AnswerAsChild()
     {
         if (Environment.GetEnvironmentVariable(ChildVariable) is not { Length: > 0 } file) return;
+        // The assembly hook that keeps the machine's own git config out has not run: the child leaves before the platform starts.
+        LibGit2ConfigIsolation.IsolateLibGit2Config();
         foreach (var request in JsonSerializer.Deserialize<Request[]>(File.ReadAllText(file))!)
         {
             Console.Out.WriteLine("> " + string.Join(' ', request.Arguments));

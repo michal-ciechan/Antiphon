@@ -206,6 +206,9 @@ internal static class WorktreeNoFollowDelete
     {
         /// <summary>One call that opens or stats a single path for its attributes.</summary>
         public int PathReads;
+        /// <summary>One question whether a repository marker has appeared in a directory, asked before each entry of it is
+        /// deleted. Not counted on Linux, which asks a held descriptor.</summary>
+        public int MarkerReads;
         /// <summary>One listing of a directory that only looks for a repository marker.</summary>
         public int MarkerListings;
         /// <summary>One file read to its end for a digest.</summary>
@@ -219,6 +222,13 @@ internal static class WorktreeNoFollowDelete
     {
         if (Tally.Value is not { } tally) return;
         Interlocked.Increment(ref tally.PathReads);
+        tally.Reading(path);
+    }
+
+    internal static void CountMarkerRead(string path)
+    {
+        if (Tally.Value is not { } tally) return;
+        Interlocked.Increment(ref tally.MarkerReads);
         tally.Reading(path);
     }
 
@@ -348,6 +358,18 @@ internal static class WorktreeNoFollowDelete
     internal static FileAttributes? ReadPathAttributes(string path)
     {
         CountPathRead(path);
+        return PathAttributes(path);
+    }
+
+    /// <summary><see cref="ReadPathAttributes"/> for a repository marker's name, tallied as that question.</summary>
+    internal static FileAttributes? ReadMarkerAttributes(string path)
+    {
+        CountMarkerRead(path);
+        return PathAttributes(path);
+    }
+
+    private static FileAttributes? PathAttributes(string path)
+    {
         var info = new FileInfo(path);
         var attributes = info.Attributes;
         if (attributes != (FileAttributes)(-1)) return attributes;

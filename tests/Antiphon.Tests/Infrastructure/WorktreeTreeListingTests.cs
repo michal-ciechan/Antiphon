@@ -127,6 +127,8 @@ public sealed class WorktreeTreeListingTests
         var tally = Tallied(() => WorktreeNoFollowDelete.Delete(Path.Combine(tree.Root), preserveNestedRepositories: true));
 
         tally.MarkerListings.ShouldBe(2);
+        tally.MarkerReads.ShouldBe(2 * 30, "both names, before each file");
+        tally.PathReads.ShouldBeLessThan(30, "no read per file but the marker question");
         System.IO.Directory.Exists(tree.Root).ShouldBeFalse();
         System.IO.Directory.CreateDirectory(tree.Root);
     }

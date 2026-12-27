@@ -74,7 +74,8 @@ public sealed class C0824WorkspaceSlotColdResetTests
         PlantNative(a.Path);
         Plant(a.Path, "bin-launcher/antiphon-scripts/current", "the CLI cache a warm reset keeps");
         await Release(pool, a, TaskA);
-        File.Exists(Path.Combine(a.Path, "bin-launcher/antiphon-scripts/current")).ShouldBeTrue("kept by the warm release");
+        // The Windows launchers do not check a kept build before they run it, so there a warm reset removes it too.
+        File.Exists(Path.Combine(a.Path, "bin-launcher/antiphon-scripts/current")).ShouldBe(!OperatingSystem.IsWindows(), "kept by the warm release, except on Windows");
         var b = await pool.LeaseAsync(scratch.RequestB(cold: true), ct);
         b.Path.ShouldBe(a.Path);
         NativeAbsent(b.Path);

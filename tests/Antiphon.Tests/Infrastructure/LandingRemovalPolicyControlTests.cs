@@ -1357,6 +1357,8 @@ public sealed class LandingRemovalPolicyControlTests
 
     // The desktop traces of 2026-12-26: a quarter of a removal's CPU was one attribute read per path, repeated by every
     // walk. Build output is named by its directory's listing, so more of it in the same folders costs no more reads.
+    // What stays per file is the delete's own guard: has a repository appeared in this folder since it was listed? That
+    // asks for two names before each file goes (the Linux delete asks a held descriptor, which is not counted).
     [Test]
     public async Task A_removal_reads_no_attributes_per_build_output_file()
     {
@@ -1365,7 +1367,9 @@ public sealed class LandingRemovalPolicyControlTests
         using var large = new RemovalFixture();
         large.AddTree(trackedDirectories: 2, filesPerDirectory: 3, outputDirectories: 4, outputPerDirectory: 50, trackedBytes: 10);
 
-        (await TalliedRemovalAsync(large)).PathReads.ShouldBe((await TalliedRemovalAsync(small)).PathReads);
+        var (many, few) = (await TalliedRemovalAsync(large), await TalliedRemovalAsync(small));
+        many.PathReads.ShouldBe(few.PathReads);
+        (many.MarkerReads - few.MarkerReads).ShouldBe(OperatingSystem.IsLinux() ? 0 : 2 * 4 * (50 - 1));
     }
 
     // Each full reading of a tracked file, and what it guards: the receipt before the move, custody while the tree can

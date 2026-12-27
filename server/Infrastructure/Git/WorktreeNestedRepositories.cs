@@ -101,8 +101,9 @@ internal static class WorktreeNestedRepositories
     public static void ThrowIfMarkerAppeared(string directory, string? root)
     {
         if (root is not null && !LandingGit.PathsEqual(directory, root)
-            && (HasGitMarker(directory) || Attributes(Path.Combine(directory, "HEAD")) is not null))
+            && (Appeared(".git") || Appeared("HEAD")))
             throw new NestedRepositoryPreservedException([Relative(root, directory)]);
+        bool Appeared(string marker) => WorktreeNoFollowDelete.ReadMarkerAttributes(Path.Combine(directory, marker)) is not null;
     }
 
     private static string Relative(string root, string directory) =>
