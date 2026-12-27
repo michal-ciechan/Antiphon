@@ -469,11 +469,10 @@ public sealed partial class LandGraphEvaluationTests
             var update = await RunScriptAsync(moved, "-Update");
             update.ExitCode.ShouldBe(0, update.Text);
             Directory.GetFileSystemEntries(parent).OrderBy(path => path, StringComparer.Ordinal).ToArray().ShouldBe(before, update.Text);
-            // The evaluator blocks in read until this test signals. A fast machine cannot finish the
+            // The evaluator waits until this test signals. A fast machine cannot finish the
             // tiny graph inside the one-second budget. The command still has to exit 1 and leave no canary.
-            using var hold = ShellHold.Create();
             var sdk = (await File.ReadAllLinesAsync(Path.Combine(moved, EvaluationFile)))[1];
-            var check = await RunCheckHeldUntilSignalAsync(moved, sdk, hold, budgetSeconds: 1);
+            var check = await RunCheckHeldUntilSignalAsync(moved, sdk, budgetSeconds: 1);
             check.ExitCode.ShouldBe(1, check.Text);
             check.Text.ShouldContain("evaluation-failed: evaluating Antiphon.sln exceeded 1 s", Case.Sensitive);
             check.Text.ShouldContain("audit refused", Case.Sensitive);
@@ -567,27 +566,40 @@ public sealed partial class LandGraphEvaluationTests
         return (Read("pass"), Read("copy"), Read("total"), Read("grace"), Read("ceiling"));
     }
 
-    // --check only. dotnet --version and the audit/precheck launches forward to the real host.
-    // The evaluator launch blocks in read on the test's fifo, then would exec the real tool.
-    // The one-second budget kills that launch. Signaling the fifo is what lets the real tool run.
-    private static async Task<ToolRun> RunCheckHeldUntilSignalAsync(string root, string sdk, ShellHold hold, int budgetSeconds)
+    // Hold only the evaluator launch. The audit must kill it when the budget expires.
+    private static async Task<ToolRun> RunCheckHeldUntilSignalAsync(string root, string sdk, int budgetSeconds)
     {
+        string[] arguments = ["--check", "--evaluation-budget-seconds", budgetSeconds.ToString(CultureInfo.InvariantCulture)];
+        if (OperatingSystem.IsWindows())
+        {
+            // ProcessStartInfo launches dotnet.exe directly, bypassing any dotnet.cmd on PATH.
+            var name = "c1483-" + Guid.NewGuid().ToString("N");
+            using var release = new EventWaitHandle(false, EventResetMode.ManualReset, name);
+            try
+            {
+                return await RunGraphScriptAsync(root, arguments, new Dictionary<string, string?>
+                {
+                    [StartupHook.Variable] = typeof(StartupHook).Assembly.Location,
+                    [StartupHook.EvaluatorGate] = name,
+                }, timeoutSeconds: 120);
+            }
+            finally { release.Set(); }
+        }
+
+        using var hold = ShellHold.Create();
         if (sdk.Contains('\'') || sdk.Contains('\n') || sdk.Contains('\r'))
             throw new InvalidOperationException("recorded SDK cannot be embedded in the dotnet shim");
         var shimDir = Path.Combine(Path.GetTempPath(), "c1483-dotnet-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(shimDir);
-        var shim = Path.Combine(shimDir, OperatingSystem.IsWindows() ? "dotnet.cmd" : "dotnet");
-        var shimBody = OperatingSystem.IsWindows()
-            ? WindowsHeldDotnetShim(sdk, hold)
-            : UnixHeldDotnetShim(sdk, hold);
+        var shim = Path.Combine(shimDir, "dotnet");
+        var shimBody = UnixHeldDotnetShim(sdk, hold);
         shimBody.ShouldNotContain("approved", Case.Sensitive);
         await File.WriteAllTextAsync(shim, shimBody);
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(shim, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.SetUnixFileMode(shim, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         try
         {
             var path = shimDir + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
-            return await RunGraphScriptAsync(root, ["--check", "--evaluation-budget-seconds", budgetSeconds.ToString(CultureInfo.InvariantCulture)],
+            return await RunGraphScriptAsync(root, arguments,
                 new Dictionary<string, string?> { ["PATH"] = path }, timeoutSeconds: 120);
         }
         finally
@@ -631,42 +643,6 @@ public sealed partial class LandGraphEvaluationTests
         real=$(real_dotnet) || { printf 'real dotnet missing\n'; exit 127; }
         exec "$real" "$@"
         """.Replace("SDK_VERSION", sdk, StringComparison.Ordinal).Replace("READ_COMMAND", hold.ReadCommand, StringComparison.Ordinal);
-
-    private static string WindowsHeldDotnetShim(string sdk, ShellHold hold)
-    {
-        var sh = ShellHold.FindGitTool("sh.exe");
-        // cmd.exe finds dotnet.cmd ahead of dotnet.exe. --canary-record is the evaluator launch; every other
-        // launch (audit, precheck, --version) forwards. The wait is Git sh's read builtin, not sleep.
-        return """
-            @echo off
-            setlocal EnableExtensions
-            if "%~1"=="--version" (
-              echo SDK_VERSION
-              exit /b 0
-            )
-            set "SELF=%~dp0"
-            set "REAL="
-            for %%D in ("%PATH:;=" "%") do (
-              if /I not "%%~fD\"=="%SELF%" (
-                if exist "%%~fD\dotnet.exe" (
-                  set "REAL=%%~fD\dotnet.exe"
-                  goto :have
-                )
-              )
-            )
-            echo real dotnet missing 1>&2
-            exit /b 127
-            :have
-            echo %* | findstr /c:"--canary-record" >nul
-            if errorlevel 1 goto :run
-            "GIT_SH" -c "READ_COMMAND"
-            :run
-            "%REAL%" %*
-            exit /b %ERRORLEVEL%
-            """.Replace("SDK_VERSION", sdk, StringComparison.Ordinal)
-            .Replace("GIT_SH", sh, StringComparison.Ordinal)
-            .Replace("READ_COMMAND", hold.ReadCommand, StringComparison.Ordinal);
-    }
 
     private static async Task<ToolRun> RunCheckWithFakeDotnetAsync(string root, string sdk, int sleepSeconds, int budgetSeconds)
     {

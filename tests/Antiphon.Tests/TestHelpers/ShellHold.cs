@@ -66,44 +66,7 @@ internal sealed class ShellHold : IDisposable
         catch (UnauthorizedAccessException) { }
     }
 
-    internal static string FindGitTool(string fileName)
-    {
-        var git = FindOnPath("git.exe") ?? FindOnPath("git");
-        if (git is not null)
-        {
-            var root = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(git));
-            if (root is not null)
-            {
-                foreach (var relative in new[] { System.IO.Path.Combine("usr", "bin", fileName), System.IO.Path.Combine("bin", fileName) })
-                {
-                    var candidate = System.IO.Path.Combine(root, relative);
-                    if (File.Exists(candidate)) return candidate;
-                }
-            }
-        }
-
-        throw new FileNotFoundException("Git for Windows " + fileName + " was not found beside git.");
-    }
-
-    private static string? FindOnPath(string name)
-    {
-        var path = Environment.GetEnvironmentVariable("PATH");
-        if (string.IsNullOrEmpty(path)) return null;
-        foreach (var dir in path.Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            var candidate = System.IO.Path.Combine(dir, name);
-            if (File.Exists(candidate)) return candidate;
-        }
-
-        return null;
-    }
-
-    private static string Quote(string path)
-    {
-        if (path.Contains('\'', StringComparison.Ordinal))
-            throw new InvalidOperationException("fifo path must not contain a single quote");
-        return "'" + path + "'";
-    }
+    private static string Quote(string path) => "'" + path.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
     private static extern int MkFifo(string path, uint mode);

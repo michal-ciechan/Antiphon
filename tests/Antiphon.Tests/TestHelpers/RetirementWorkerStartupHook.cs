@@ -1,15 +1,26 @@
 using Antiphon.Tests.TestHelpers;
 
-// The .NET host calls StartupHook.Initialize before it enters Microsoft.Testing.Platform.
-// Only fixture-owned crash workers install this hook.
+// Fixture-owned workers and the Windows land-graph evaluator can opt in before Main.
 internal static class StartupHook
 {
     internal const string Variable = "DOTNET_STARTUP_HOOKS";
+    internal const string EvaluatorGate = "ANTIPHON_TEST_EVALUATOR_GATE";
 
     public static void Initialize()
     {
         if (Environment.GetEnvironmentVariable(Variable) != typeof(StartupHook).Assembly.Location)
             return;
+
+        if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable(EvaluatorGate) is { } gate)
+        {
+            // The audit and SDK query inherit the hook too. Hold only the evaluator.
+            if (Environment.GetCommandLineArgs().Contains("--canary-record"))
+            {
+                using var release = EventWaitHandle.OpenExisting(gate);
+                release.WaitOne();
+            }
+            return;
+        }
 
         if (Environment.GetEnvironmentVariable(WorktreeRetirementCrashWorker.Marker) is not null)
         {
