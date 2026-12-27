@@ -11,7 +11,11 @@ public enum TaskSessionUser
     /// <summary>The data does not decide it. Whoever wants to stop something leaves the session alone.</summary>
     Unknown,
 
-    /// <summary>Nobody but this task. It can be stopped for it.</summary>
+    /// <summary>
+    /// Nobody but this task, as far as open tasks and the generation say. A new attempt or a cancel of this task may
+    /// stop it. It is not a permission to clean up: pending messages, open child tasks, a later task that ended in the
+    /// same session and the release rules of the agent are not looked at here.
+    /// </summary>
     Owner,
 
     /// <summary>It goes on without this task.</summary>
