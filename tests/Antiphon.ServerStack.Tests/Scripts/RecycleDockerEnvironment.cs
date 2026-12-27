@@ -11,10 +11,10 @@ namespace Antiphon.Tests.Scripts;
 // spawn slot owns and joins the whole shard, including failure cleanup. No IO on discovery.
 public sealed class RecycleDockerEnvironment : IAsyncDisposable
 {
-    private const string Driver = "c1008-recycle-real-cases.mjs";
+    private const string Driver = "scripts/fixtures/c1008-recycle-real-cases.mjs";
     private string? _session;
 
-    public async Task<JsonNode[]> RunAsync(int shard, bool retired, string[] worlds, CancellationToken token)
+    public async Task<JsonNode[]> RunAsync(int shard, string driver, string[] worlds, CancellationToken token)
     {
         if (_session is null)
         {
@@ -24,13 +24,12 @@ public sealed class RecycleDockerEnvironment : IAsyncDisposable
         }
 
         // Start the long worlds first. Task.WhenAll returns in roster order.
-        using var slots = new SemaphoreSlim(4);
+        using var slots = new SemaphoreSlim(5);
         async Task<JsonNode[]> World(string world)
         {
             await slots.WaitAsync(token);
             try
             {
-                var driver = retired ? "c994-retired-temp-real-cases.mjs" : Driver;
                 var part = shard.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var (root, output) = await RunOwnedAsync(driver, ["--shard", part, "--session", _session, "--world", world],
                     world, world == "RD-2" ? 210 : 165, token);
@@ -42,7 +41,7 @@ public sealed class RecycleDockerEnvironment : IAsyncDisposable
                     evidence["failure"].ShouldBeNull();
                     evidence["realDf"]!.GetValue<string>().ShouldContain("Filesystem");
                     var baseline = rows.Count(row => row["version"]!.GetValue<string>() == "B");
-                    var key = retired ? "C994_REAL" : "C1008_REAL";
+                    var key = world.StartsWith("RD-", StringComparison.Ordinal) ? "C994_REAL" : "C1008_REAL";
                     output.ShouldContain($"{key} cases={rows.Length} base={baseline} changed={rows.Length-baseline} failures=0 cleanup=absent evidence={root}/evidence.json");
                     return rows;
                 }
@@ -64,7 +63,7 @@ public sealed class RecycleDockerEnvironment : IAsyncDisposable
 
     private static async Task CleanupAsync(string root)
     {
-        var result = await DockerFixtureProcess.RunAsync("c1008-recycle-cleanup.mjs", [root], "cleanup", 60, CancellationToken.None);
+        var result = await DockerFixtureProcess.RunAsync("scripts/fixtures/c1008-recycle-cleanup.mjs", [root], "cleanup", 60, CancellationToken.None);
         result.Exit.ShouldBe(0, "owned Docker cleanup: " + result.Output);
         result.Output.ShouldContain(" absent");
         Directory.Delete(root, recursive: true);
@@ -91,7 +90,7 @@ internal static class DockerFixtureProcess
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = DockerStackDocuments.RepoRoot
         };
-        psi.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures", driver));
+        psi.ArgumentList.Add(driver);
         foreach (var arg in args) psi.ArgumentList.Add(arg);
         using var span = TestTiming.BeginProcess("node", psi.ArgumentList.Count, "cli");
         using var child = Process.Start(psi)!;

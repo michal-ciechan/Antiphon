@@ -38,14 +38,19 @@ const d = (...args) => call(cli, args).stdout.trim();
 const json = (...args) => JSON.parse(d(...args));
 function save() { fs.writeFileSync(scope.root + '/ownership.json', JSON.stringify(scope), {mode:0o644}); }
 function load(root) {
-  assert.match(root || '', /^\/tmp\/c1609-real-[A-Za-z0-9]+(?:\/w[0-9a-f]{8})?$/);
+  const world=argv[0]==='--docker-shim';
+  assert.match(root || '', world ? /^\/tmp\/c1609-real-[A-Za-z0-9]+\/w[0-9a-f]{8}$/ : /^\/tmp\/c1609-real-[A-Za-z0-9]+$/);
   assert.equal(fs.realpathSync(root), root);
   const info = fs.lstatSync(root + '/ownership.json');
   assert(info.isFile() && !info.isSymbolicLink() && info.nlink === 1);
   const value = JSON.parse(fs.readFileSync(root + '/ownership.json'));
-  assert.equal(value.schema, 1); assert.equal(value.root, root); assert.match(value.prefix, /^c1609rd[0-9a-f]{16}(?:w[0-9a-f]{8})?$/);
+  assert.equal(value.schema, 1); assert.equal(value.root, root);
+  const parent=value.prefix.slice(0,23);
+  assert.match(parent,/^c1609rd[0-9a-f]{16}$/);
+  assert.equal(value.prefix,world?parent+path.basename(root):parent);
   assert.match(value.source, /^[0-9a-f]{40}$/);
-  assert.equal(value.hostRoot, '/tmp/' + value.prefix.split('w')[0] + '-host');
+  assert.equal(value.hostRoot, '/tmp/' + parent + '-host');
+  assert.equal(value.image,parent+':audit');
   scope = value;
   const identity=d('info','--format','{{.Name}}\t{{.ID}}').split('\t');
   assert.equal(identity.length,2);
@@ -174,12 +179,13 @@ async function prepare() {
   scope.helper=d('run','-d','--privileged','--pid','host','--network','none','--name',prefix+'-metadata',
     '--label',label+'='+prefix,scope.image,'sleep','infinity');
   save();
-  rootRun('umask 077; mkdir ' + q(scope.hostRoot) + '; chmod 0755 ' + q(scope.hostRoot));
-  rootRun('chown ' + applyUid + ':' + applyGid + ' ' + q(scope.hostRoot));
+  fs.mkdirSync(scope.hostRoot);
+  scope.ownsHostRoot=true;
+  save();
+  rootRun('chmod 0755 ' + q(scope.hostRoot) + '; chown ' + applyUid + ':' + applyGid + ' ' + q(scope.hostRoot));
   // Leave /var/lib/docker at its production mode. The shared runner data root
   // is 0710 root:root; widening it hides the mountpoint scan this fixture
   // exists to witness. The applier reaches it only through the sudo shim.
-  save();
   const origin=root+'/origin.git', seed=root+'/seed';
   seedRepositories(origin,seed,root);
 }
@@ -402,7 +408,7 @@ async function liveChild(f,args){
   child.stderr.on('data',chunk=>stderr+=chunk);
   const timer=setTimeout(()=>{failure=Error(f.stem+' '+config.suffix+' exceeded 105s');try{process.kill(-child.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}},105000);
   try{const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
-    if(failure)stderr+='\n'+failure.stack;
+    if(failure)throw failure;
     stdout+='\nNATIVE_PROTOCOL proofs='+proofs+' controls='+controls+'\n';
     if(process.env.ANTIPHON_TEST_PHASE_ROOT){
       fs.appendFileSync(process.env.ANTIPHON_TEST_PHASE_ROOT+'/native-stages.jsonl',JSON.stringify({source:scope.source,case:argv[1],operation:f.op,call:config.suffix,exit:failure?2:code,proofs,controls,stages:stderr.split('\n').filter(l=>/^NATIVE_(FENCE|RENDER|GATE) /.test(l))})+'\n');
@@ -598,7 +604,9 @@ async function n3(f, cut) {
       (cut==='no-intent'?'command '+q(cli)+' volume rm -- '+q(g.targets[0])+'; exit 0':effectBody());
     const first=await shell(g,body,'crash');
     fs.writeFileSync(scope.root+'/fault.json','{}');
-    if(cut!=='no-intent')assert.notEqual(first.code,0,'N3 crash occurred after real rm');
+    if(cut==='no-intent')assert.equal(first.code,0,'N3 unattributed removal reached the cut');
+    else assert.notEqual(first.code,0,'N3 crash occurred after real rm');
+    assert(!d('volume','ls','-q').split('\n').includes(g.targets[0]),'N3 target absent at the interruption');
     if(cut==='replacement')createVolume(g.targets[0],g.project,g.roles[0]);
     const resumeBody='c1008_lock; c1008_audit_readonly > "$CASE_DIR/preview-audit.out" || exit 2; c1609_load_volume_metadata; c1609_role_metadata || exit 2; c1609_state_credential_scan || exit 2; c1609_prepare_resume || exit 2; C1609_RESUME_VALIDATED=1\n'+
       'C1008_JOURNAL="$SERVER2_ROOT/recycle/$C1008_OPERATION.json"; C1008_RECORD="$(cat "$C1008_JOURNAL")"; C1008_ACTIVE=1; C1609_APPLY_ACTIVE=1\n'+effectBody();
@@ -682,7 +690,7 @@ else {
     scope.prefix=parent;
     const mark=['--filter','label='+label+'='+parent];
     const ids=d('ps','-aq','--no-trunc',...mark).split('\n').filter(Boolean);
-    if(ids.includes(scope.helper))rootRun('if [ -d '+q(scope.hostRoot)+' ]; then find '+q(scope.hostRoot)+' -xdev -depth -delete; fi');
+    if(scope.ownsHostRoot)rootRun('find '+q(scope.hostRoot)+' -xdev -depth -delete');
     if(ids.length)d('rm','-f','--',...ids);
     const images=()=>d('image','ls','--format','{{.Repository}}:{{.Tag}}',...mark).split('\n');
     if(images().includes(scope.image)){
