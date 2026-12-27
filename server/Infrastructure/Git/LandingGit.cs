@@ -170,6 +170,9 @@ public class LandingGit : ILandingGit
             if (!forward.TryGetValue(commit, out var patch) || !inverse.TryGetValue(commit, out var undo))
                 return null;
             if (IsUndone(sourceLatest, patch, undo)) continue;
+            // This patch's inverse is an older commit of the same source. Replaying it
+            // would remove a later reapplication that this source does not contain.
+            if (sourceLatest.ContainsKey(undo)) continue;
             var reverse = await RunAsync(repository,
                 ["merge-tree", "--write-tree", "--merge-base=" + commit, target, commit + "^"], ct);
             if (reverse.ExitCode == 1)
