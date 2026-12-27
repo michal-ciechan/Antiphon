@@ -475,6 +475,23 @@ public sealed class LinuxOwnedGitProcessTests
     }
 
     [Test]
+    [Arguments(true, nameof(OwnedGitMembershipState.Empty))]
+    [Arguments(false, nameof(OwnedGitMembershipState.Unknown))]
+    public async Task C648_Denied_orphan_requires_separate_credentials_at_recovery(bool disjoint, string expected)
+    {
+        var io = new FakeProc
+        {
+            EnvironmentRead = _ => throw new UnauthorizedAccessException(),
+            DisjointUserIds = _ => disjoint
+        };
+        var custody = new RepositoryChildCustody("local", 40, 40, 40, "mine");
+        using var members = new LinuxOwnedGitMembers(io, candidate => custody.OutsideTree(candidate, io.ReadIdentity));
+        members.SetMarker(custody.Marker);
+        var result = await members.ProbeAsync(new OwnedGitRoot(40, null, 40), Deadline(), default);
+        result.State.ToString().ShouldBe(expected);
+    }
+
+    [Test]
     [Arguments("unrelated", nameof(OwnedGitMembershipState.Empty))]
     [Arguments("descendant", nameof(OwnedGitMembershipState.Live))]
     [Arguments("shared-uid", nameof(OwnedGitMembershipState.Unknown))]
