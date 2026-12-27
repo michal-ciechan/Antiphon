@@ -29,4 +29,12 @@ public static class PhoneHomeTransportLoss
     /// </summary>
     public static bool IsRequestRefusedBeforeSend(Exception ex) =>
         ex is PhoneHomeTransportException { Code: PhoneHomeProblemTypes.RequestLimit };
+
+    /// <summary>
+    /// CARD-2807: the connection gave this up before its frame was written, and a later try can succeed.
+    /// </summary>
+    public static bool IsBeforeSend(Exception ex) =>
+        IsRequestRefusedBeforeSend(ex)
+        || ex is PhoneHomeTransportException { Code: PhoneHomeProblemTypes.ConnectionClosedBeforeSend }
+        || ex is InvalidOperationException { Message: NotDispatchEligibleMessage };
 }

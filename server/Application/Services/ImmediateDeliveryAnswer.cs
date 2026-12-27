@@ -27,7 +27,7 @@ internal static class ImmediateDeliveryAnswer
         {
             return await deliver();
         }
-        catch (Exception ex) when (InputDeliveryUncertainException.Is(ex))
+        catch (Exception ex) when (InputDeliveryUncertainException.Is(ex) || PhoneHomeTransportLoss.IsBeforeSend(ex))
         {
             if (!trace.MayHaveLeft && ex is not InputDeliveryUncertainException)
                 throw new ServiceUnavailableException(

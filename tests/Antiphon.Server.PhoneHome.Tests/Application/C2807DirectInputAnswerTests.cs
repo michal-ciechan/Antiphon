@@ -31,6 +31,7 @@ public class C2807DirectInputAnswerTests
     [Arguments("comment", Text, "enter-refused")] // The text before it stays in the composer.
     [Arguments("comment", Text, "enter-withheld")]
     [Arguments("comment", Text, "enter-unreachable")]
+    [Arguments("comment", Text, "enter-closed")] // Only the Enter did not leave.
     public async Task C2807_An_unknown_delivery_says_do_not_send_it_again(string route, string text, string cause)
     {
         await using var h = await CreateAsync();
@@ -48,13 +49,19 @@ public class C2807DirectInputAnswerTests
     }
 
     [Test]
-    [Arguments("input")]
-    [Arguments("comment")]
-    public async Task C2807_A_delivery_that_never_left_says_that_nothing_was_sent(string route)
+    [Arguments("input", "text-refused")]
+    [Arguments("input", "text-closed")]
+    [Arguments("input", "text-limit")]
+    [Arguments("input", "text-ineligible")]
+    [Arguments("comment", "text-refused")]
+    [Arguments("comment", "text-closed")]
+    [Arguments("comment", "text-limit")]
+    [Arguments("comment", "text-ineligible")]
+    public async Task C2807_A_delivery_that_never_left_says_that_nothing_was_sent(string route, string cause)
     {
         await using var h = await CreateAsync();
         using var http = h.Http;
-        h.Bridge.Adapter.BeforeInput = (_, _) => Task.FromException(Failure("text-refused"));
+        h.Bridge.Adapter.BeforeInput = (_, _) => Task.FromException(Failure(cause));
 
         var (status, code, detail) = await PostAsync(h, http, route, Text);
 
@@ -101,6 +108,9 @@ public class C2807DirectInputAnswerTests
         "timeout" => new TimeoutException("no answer to Input"),
         "lost" => new PhoneHomeTransportException(PhoneHomeProblemTypes.ConnectionClosedInFlight, "closed while Input was in flight"),
         "refused" => new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused"),
+        "closed" => new PhoneHomeTransportException(PhoneHomeProblemTypes.ConnectionClosedBeforeSend, "closed before Input was sent"),
+        "limit" => new PhoneHomeTransportException(PhoneHomeProblemTypes.RequestLimit, "In-flight request limit reached."),
+        "ineligible" => new InvalidOperationException(Antiphon.Server.Application.Services.PhoneHomeTransportLoss.NotDispatchEligibleMessage),
         "withheld" => new Antiphon.Server.Application.Services.ProviderDialogInputRefusedException(ConditionalInputOutcomes.ModalBlocked),
         "unreachable" => new ServiceUnavailableException(
             "The runner has lost its connection to the terminal host. Nothing was sent.", HerdrProblemTypes.Unreachable),
