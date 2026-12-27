@@ -1,36 +1,47 @@
 import fs from 'node:fs';
 import cp from 'node:child_process';
 import os from 'node:os';
-const root=process.argv[2];
-if(!/^\/tmp\/(?:c1008|c994)-real-[A-Za-z0-9]+$/.test(root||'')||fs.lstatSync(root).isSymbolicLink())throw Error('FixtureRootRefused');
-const ledger=JSON.parse(fs.readFileSync(root+'/ownership.json','utf8'));
-const prefix=ledger.prefix,label=prefix.startsWith('c994rd')?'io.antiphon.c994-real':'io.antiphon.c1008-real';
-if(ledger.schema!==1||!/^(?:c1008|c994)rd[0-9a-f]{16}$/.test(prefix)||! /^[0-9a-f]{40}$/.test(ledger.source))throw Error('FixtureLedgerRefused');
-const d=(...args)=>cp.execFileSync('docker',args,{encoding:'utf8',timeout:30000}).trim();
-if(!fs.existsSync('/.dockerenv')||d('info','--format','{{.Name}}')!==os.hostname())throw Error('SiblingDaemonRefused');
-const ids=d('ps','-aq','--no-trunc','--filter','label='+label+'='+prefix).split('\n').filter(Boolean);
-const containers=ids.length?JSON.parse(d('inspect',...ids)):[];
-if(containers.some(c=>c.Config.Labels[label]!==prefix))throw Error('ContainerOwnership');
-const names=d('volume','ls','-q','--filter','label='+label+'='+prefix).split('\n').filter(Boolean);
-const volumes=names.length?JSON.parse(d('volume','inspect',...names)):[];
-if(volumes.some(v=>!v.Name.startsWith(prefix)||v.Labels[label]!==prefix))throw Error('VolumeOwnership');
-const projects=new Set(fs.readdirSync(root).filter(n=>n.startsWith(prefix)&&/^(?:c1008|c994)rd[0-9a-f]{16}c[0-9a-f]{8}$/.test(n)).flatMap(n=>[n+'main',n+'temp']));
-const networkIds=d('network','ls','-q','--no-trunc','--filter','label='+label+'='+prefix).split('\n').filter(Boolean);
-const networks=networkIds.length?JSON.parse(d('network','inspect',...networkIds)):[];
-if(networks.some(n=>n.Labels[label]!==prefix||!projects.has(n.Labels['com.docker.compose.project'])))throw Error('NetworkOwnership');
-const imageCheck=cp.spawnSync('docker',['image','inspect',prefix+':fixture'],{encoding:'utf8',timeout:30000});
-let image;
-if(imageCheck.status===0){image=JSON.parse(imageCheck.stdout)[0];if(image.Config.Labels?.[label]!==prefix)throw Error('ImageOwnership');}
-else if(imageCheck.status!==1||!imageCheck.stderr.toLowerCase().includes('no such image'))throw Error('ImageCensusUnknown');
-const evidence={...ledger,containers:containers.map(c=>c.Id),volumes:volumes.map(v=>v.Name),networks:networks.map(n=>n.Id),image:image?.Id,phase:'before'};
-fs.writeFileSync(root+'/recovery.json',JSON.stringify(evidence,null,2));
-if(containers.length)d('rm','-f','--',...containers.map(c=>c.Id));
-if(volumes.length)d('volume','rm','--',...volumes.map(v=>v.Name));
-for(const n of networks)d('network','rm',n.Id);
-if(image)d('image','rm',prefix+':fixture');
-if(d('ps','-aq','--filter','label='+label+'='+prefix)||d('volume','ls','-q','--filter','label='+label+'='+prefix))throw Error('FixtureResidue');
-if(image&&cp.spawnSync('docker',['image','inspect',prefix+':fixture'],{encoding:'utf8'}).status===0)throw Error('ImageResidue');
-const currentNetworks=new Set(d('network','ls','-q','--no-trunc').split('\n'));
-if(networks.some(n=>currentNetworks.has(n.Id)))throw Error('NetworkResidue');
-fs.writeFileSync(root+'/recovery.json',JSON.stringify({...evidence,phase:'absence-verified'},null,2));
-console.log('C1008_RECOVERY containers='+containers.length+' volumes='+volumes.length+' networks='+networks.length+' image='+(image?1:0)+' absent');
+import {fileURLToPath} from 'node:url';
+import {ownedDaemon} from './c994-real-custody.mjs';
+
+// The same census recovers an interrupted world. Compose can recreate a volume
+// without our label. Accept only its exact recorded project/role pair in that case.
+export function cleanup(root,d) {
+  if(!/^\/tmp\/(?:c1008|c994)-real-[A-Za-z0-9]+$/.test(root||'')||fs.realpathSync(root)!==root)throw Error('FixtureRootRefused');
+  const ledger=JSON.parse(fs.readFileSync(root+'/ownership.json','utf8'));
+  const prefix=ledger.prefix,label=prefix.startsWith('c994rd')?'io.antiphon.c994-real':'io.antiphon.c1008-real';
+  if(ledger.schema!==1||!/^(?:c1008|c994)rd[0-9a-f]{16}$/.test(prefix)||! /^[0-9a-f]{40}$/.test(ledger.source))throw Error('FixtureLedgerRefused');
+  if(!d) {
+    d=(...args)=>cp.execFileSync('docker',args,{encoding:'utf8',timeout:30000}).trim();
+    const [name,id]=d('info','--format','{{.Name}} {{.ID}}').split(' ');
+    ownedDaemon(name,os.hostname(),fs.existsSync('/.dockerenv'));
+    if(id!==ledger.daemon)throw Error('FixtureDaemonMismatch');
+  }
+  const projects=new Set(fs.readdirSync(root).filter(n=>n.startsWith(prefix)&&/^(?:c1008|c994)rd[0-9a-f]{16}c[0-9a-f]{8}$/.test(n)).flatMap(n=>[n+'main',n+'temp']));
+  const mark=['--filter','label='+label+'='+prefix];
+  const list=(...args)=>d(...args).split('\n').filter(Boolean);
+  const containers=()=>list('ps','-aq','--no-trunc',...mark);
+  const volumes=()=>list('volume','ls','-q').filter(name=>name.startsWith(prefix));
+  const networks=()=>list('network','ls','-q','--no-trunc',...mark);
+  const images=()=>list('image','ls','--format','{{.Repository}}:{{.Tag}}',...mark).filter(tag=>tag===prefix+':server'||tag===prefix+':fixture');
+  const ids=containers(),names=volumes(),nets=networks(),tags=images();
+  if(names.length)for(const v of JSON.parse(d('volume','inspect',...names))) {
+    if(v.Labels?.[label]===prefix)continue;
+    const project=v.Labels?.['com.docker.compose.project'],role=v.Labels?.['com.docker.compose.volume'];
+    if(!projects.has(project)||!['work','runner-tmp','dind-data','runner-state'].includes(role)||v.Name!==project+'_'+role)throw Error('VolumeOwnership');
+  }
+  if(nets.length)for(const net of JSON.parse(d('network','inspect',...nets))) {
+    if(!projects.has(net.Labels['com.docker.compose.project']))throw Error('NetworkOwnership');
+  }
+  if(ids.length)d('rm','-f','--',...ids);
+  if(names.length)d('volume','rm','--',...names);
+  if(nets.length)d('network','rm',...nets);
+  if(tags.length)d('image','rm',...tags.sort().reverse());
+  if(containers().length||volumes().length||networks().length||images().length)throw Error('FixtureResidue');
+  return {containers:ids,volumes:names,networks:nets,images:tags};
+}
+
+if(process.argv[1]===fileURLToPath(import.meta.url)) {
+  const removed=cleanup(process.argv[2]);
+  console.log('C1008_RECOVERY '+JSON.stringify(removed)+' absent');
+}

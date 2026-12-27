@@ -1,10 +1,10 @@
 import fs from 'node:fs';
+import {cleanup} from './c1008-recycle-cleanup.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import cp from 'node:child_process';
 import crypto from 'node:crypto';
 import http from 'node:http';
-import util from 'node:util';
 import {materialize,mountSignature} from './c994-production-compose-model.mjs';
 import {ownedRoot,ownedObject,ownedDaemon,boundedChild} from './c994-real-custody.mjs';
 
@@ -24,29 +24,36 @@ if (process.env.C1008_EMIT_CENSUS_PS === '1') {
 }
 
 const c994=process.env.C994_REAL==='1';
-const shardArgs=process.argv.slice(2);
+const preparing=process.argv[2]==='--prepare';
+const shardArgs=preparing?[]:process.argv.slice(2,4);
+const session=process.argv[4]==='--session'?process.argv[5]:null;
+const world=process.argv[6]==='--world'?process.argv[7]:null;
+if(session && (!/^\/tmp\/c1008-real-[a-zA-Z0-9]+$/.test(session)||fs.realpathSync(session)!==session||!world))throw Error('FixtureSessionInvalid');
+const selected=name=>!world||world===name;
 if(shardArgs.length && (shardArgs.length!==2||shardArgs[0]!=='--shard'||!/^[1-4]$/.test(shardArgs[1])||c994&&Number(shardArgs[1])>2))throw Error('FixtureShardInvalid');
 const shard=shardArgs.length?Number(shardArgs[1]):0;
 
 // Ordinary RD evidence only. This fixture never runs from a SourceLanding snapshot.
-const exec = util.promisify(cp.execFile);
 const commandTimings = [], startedAt = performance.now();
 const docker = (...args) => {
   const start = performance.now();
   try { return cp.execFileSync('docker', args, {encoding:'utf8', timeout:90000}).trim(); }
   finally { commandTimings.push({args, milliseconds:performance.now()-start}); }
 };
-if (!fs.existsSync('/.dockerenv') || docker('info','--format','{{.Name}}') !== os.hostname()) throw Error('SiblingDaemonRefused');
+const [daemonName,daemon]=docker('info','--format','{{.Name}} {{.ID}}').split(' ');
+ownedDaemon(daemonName,os.hostname(),fs.existsSync('/.dockerenv'));
+const shared=session?JSON.parse(fs.readFileSync(session+'/session.json')):null;
+if(session && (shared.daemon!==daemon || !/^c1008rd[0-9a-f]{16}$/.test(shared.prefix)||!(/^[0-9a-f]{64}$/.test(shared.helper))))throw Error('FixtureSessionMismatch');
 const root = fs.mkdtempSync(c994?'/tmp/c994-real-':'/tmp/c1008-real-');
 console.log((c994?'C994_REAL_ROOT=':'C1008_REAL_ROOT=') + root);
 const prefix = (c994?'c994rd':'c1008rd') + crypto.randomBytes(8).toString('hex');
 const label = c994?'io.antiphon.c994-real':'io.antiphon.c1008-real';
-const source = cp.execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+const source = shared?.source ?? cp.execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const previousSha = 'b'.repeat(40);
-fs.writeFileSync(root+'/ownership.json',JSON.stringify({schema:1,prefix,source}));
-if(c994){ownedRoot(root);ownedDaemon(docker('info','--format','{{.Name}}'),os.hostname(),fs.existsSync('/.dockerenv'));}
+fs.writeFileSync(root+'/ownership.json',JSON.stringify({schema:1,prefix,source,daemon}));
+if(c994)ownedRoot(root);
 const base = c994?'157dd95ad3468cfb641647ccd26504347cb38a92':'c6d5d56b5b4c565d36157e21de9c85029cc45b53';
-const scripts = {D:cp.execFileSync('git',['show','157dd95:scripts/c590-remote.sh'],{encoding:'utf8'}),B:cp.execFileSync('git',['show','c6d5d56b5b4c565d36157e21de9c85029cc45b53:scripts/c590-remote.sh'],{encoding:'utf8'}), C:fs.readFileSync('scripts/c590-remote.sh','utf8')};
+const scripts = shared?.scripts ?? {D:cp.execFileSync('git',['show','157dd95:scripts/c590-remote.sh'],{encoding:'utf8'}),B:cp.execFileSync('git',['show','c6d5d56b5b4c565d36157e21de9c85029cc45b53:scripts/c590-remote.sh'],{encoding:'utf8'}), C:fs.readFileSync('scripts/c590-remote.sh','utf8')};
 const roles = ['work','runner-tmp','dind-data','runner-state'];
 const cacheRoles = ['nuget-packages','nuget-scratch','npm-content'];
 const mounts = ['/work','/tmp','/var/lib/docker','/state','/home/app/.nuget/packages','/var/cache/antiphon/nuget-scratch','/home/app/.npm/_cacache'];
@@ -60,13 +67,19 @@ for (const name of ['antiphon-runner','antiphon-runner-temp','antiphon-runner_wo
   let refused=false; try {guard(name);} catch {refused=true;} if (!refused) throw Error('NameFirewallMissing');
 }
 const runDocker = (...args) => {commands.push(args); return docker(...args);};
-const image = guard(prefix + ':fixture');
-const serverImage = guard(prefix + ':server');
+const image = (shared?.prefix ?? prefix) + ':fixture';
+const serverImage = (shared?.prefix ?? prefix) + ':server';
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 const volumeFacts = name => JSON.parse(runDocker('volume','inspect',guard(name)))[0];
-const allVolumes = () => runDocker('volume','ls','-q').split('\n').filter(Boolean);
+const allVolumes = () => runDocker('volume','ls','-q').split('\n').filter(n=>n.startsWith(prefix));
 const containers = project => runDocker('ps','-aq','--no-trunc','--filter','label=com.docker.compose.project='+guard(project)).split('\n').filter(Boolean);
-let helper, active, failure, realDf;
+let helper=shared?.helper, active, failure, realDf=shared?.realDf;
+const stages=[];
+function measured(step,started) {
+  const row={world,step,milliseconds:Math.round(performance.now()-started)};
+  stages.push(row);
+  if(process.env.ANTIPHON_TEST_PHASE_ROOT)fs.appendFileSync(process.env.ANTIPHON_TEST_PHASE_ROOT+'/recycle.jsonl',JSON.stringify({source,shard,prefix,...row})+'\n');
+}
 const vectors = JSON.parse(fs.readFileSync('scripts/fixtures/c1008-recycle-cases.json','utf8'));
 const endpoint = http.createServer(async (req,res) => {
   const u=new URL(req.url,'http://fixture.invalid'); res.setHeader('Content-Type','application/json');
@@ -181,6 +194,7 @@ function addForeignBind(f) {
 }
 function fixture(mainReplacement=true, previousMain=false) {
   cleanupCase(active);
+  const setupStart=performance.now();
   const p=prefix+'c'+crypto.randomBytes(4).toString('hex');
   const f={prefix:p,main:p+'main',temp:p+'temp',root:path.join(root,p),mainReplacement,previousMain,op:'c1008'+crypto.randomBytes(16).toString('hex'),cleanupOp:'c994'+crypto.randomBytes(16).toString('hex')};
   f.caches=cacheRoles.map(r=>p+'cache-'+r);
@@ -221,23 +235,23 @@ function fixture(mainReplacement=true, previousMain=false) {
   f.originalRunner=containers(f.main).find(id=>JSON.parse(docker('inspect',id))[0].Config.Labels['com.docker.compose.service']==='session-runner');
   f.broker=createContainer(f,'build-slots',true,[]);
   f.mainStarted=JSON.parse(docker('inspect',f.originalRunner))[0].State.StartedAt;
-  f.imageDigest=docker('image','inspect','--format','{{.Id}}',image);
+  f.imageDigest=shared?.digest ?? docker('image','inspect','--format','{{.Id}}',image);
   fs.writeFileSync(f.root+'/server/audit-current.json',JSON.stringify({image:f.imageDigest,policyVersion:1,protocol:2,schema:1}),{mode:0o600});
   if(c994){f.foreign=createContainer(f,'foreign',true,[f.names[11]],f.temp+'-neighbour');f.foreignStarted=JSON.parse(docker('inspect',f.foreign))[0].State.StartedAt;}
-  active=f; return f;
+  active=f; measured('setup',setupStart); return f;
 }
-function payload(f,name,expected=true) {
-  const args=['run','--rm','--network','none','--label',label+'='+prefix,'--user','1654:1654','--mount','type=volume,source='+guard(name)+',target=/data,readonly',image,'bash','-c',expected?'cat /data/sentinel':'test ! -e /data/sentinel'];
-  const value=runDocker(...args); if (expected && value!==`sentinel:${name}:old`) throw Error('PayloadChanged:'+name);
+function payload(f,names,expected=true) {
+  const args=['run','--rm','--network','none','--label',label+'='+prefix,'--user','1654:1654',
+    ...names.flatMap((name,i)=>['--mount','type=volume,source='+guard(name)+',target=/v'+i+',readonly']),image,'bash','-ceu',
+    names.map((_,i)=>expected?'cat /v'+i+'/sentinel':'test ! -e /v'+i+'/sentinel').join('; ')];
+  const values=runDocker(...args).split('\n');
+  if(expected&&(values.length!==names.length||names.some((n,i)=>values[i]!=='sentinel:'+n+':old')))throw Error('PayloadChanged:'+names);
 }
 function preservation(f) {
   const retained=[...(c994?roles.map(r=>f.main+'_'+r):[f.main+'_runner-state']),...f.caches,...f.names.slice(11)];
   const observed=JSON.parse(runDocker('volume','inspect',...retained.map(guard)));
   for (const n of retained) {if (JSON.stringify(observed.find(v=>v.Name===n))!==JSON.stringify(f.before[n])) throw Error('GenerationChanged:'+n);}
-  const values=runDocker('run','--rm','--network','none','--label',label+'='+prefix,'--user','1654:1654',
-    ...retained.flatMap((n,i)=>['--mount','type=volume,source='+guard(n)+',target=/v'+i+',readonly']),image,'bash','-c',
-    retained.map((n,i)=>'cat /v'+i+'/sentinel').join('; ')).split('\n');
-  if (values.length!==retained.length || values.some((v,i)=>v!==`sentinel:${retained[i]}:old`)) throw Error('PreservedPayloadChanged');
+  payload(f,retained);
   for(const [name,digest] of Object.entries(f.bindHashes))if(hash(fs.readFileSync(f.root+'/'+name))!==digest)throw Error('BindPayloadChanged:'+name);
   if (fs.readFileSync(f.root+'/server/cache/seed-accepted','utf8')!==f.marker) throw Error('MarkerChanged');
   if (!JSON.parse(runDocker('inspect',f.broker))[0].State.Running) throw Error('BrokerStopped');
@@ -283,12 +297,12 @@ cp -f -- '${f.root}/${f.temp}.json' "\$SERVER2_TEMP_COMPOSE"
 c1008_compose_source() { mkdir -p -- "\$2" || return 2; if [ "\$1" = '${previousSha}' ] && [ '${f.previousMain?1:0}' = 1 ]; then cp -f -- '${f.root}/${f.main}.previous.json' "\$2/docker-compose.server2-runner.yml" && cp -f -- '${f.root}/${f.temp}.previous.json' "\$2/docker-compose.server2-runner.temp.yml"; else cp -f -- "\$SERVER2_COMPOSE" "\$2/docker-compose.server2-runner.yml" && cp -f -- "\$SERVER2_TEMP_COMPOSE" "\$2/docker-compose.server2-runner.temp.yml"; fi; }
 compose_host() { ${compose(f.main,'docker-compose.server2-runner.yml')}; }; compose_temp() { ${compose(f.temp,'docker-compose.server2-runner.temp.yml')}; }
 c849_lock() { :; }; c849_prepare() { :; }; c849_require_ready() { :; }
-sudo() { [ "$1" = -n ] && shift; if [ "$1" = install ]; then mkdir -p "\${@: -1}"; elif [ "$1" = df ] && [ '${options.lowDisk?1:0}' = 1 ]; then printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfixture 10000000 1 1000 99%% /fixture\\n'; else command docker exec '${helper}' nsenter -t 1 -m -r -w -- "$@"; fi; }
+sudo() { [ "$1" = -n ] && shift; if [ "$1" = install ]; then mkdir -p "\${@: -1}"; elif [ "$1" = readlink ] && [[ "\${@: -1}" = '${f.root}/'* ]]; then command "$@"; elif [ "$1" = df ] && [ '${options.lowDisk?1:0}' = 1 ]; then printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfixture 10000000 1 1000 99%% /fixture\\n'; else command docker exec '${helper}' nsenter -t 1 -m -r -w -- "$@"; fi; }
 df() { if [ '${options.lowDisk?1:0}' = 1 ]; then printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfixture 10000000 1 1000 99%% /fixture\\n'; else command docker exec '${helper}' nsenter -t 1 -m -r -w -- df "$@"; fi; }
 docker() {
   for argument in "$@"; do if [[ "$argument" == *antiphon-runner* ]]; then return 97; fi; done
   if [ "$1:$2" = image:inspect ]; then
-    case "$*" in *antiphon-server2/session-testing:*) printf '%s\n' '${docker('image','inspect','--format','{{.Id}}',image)}' ;; *) command docker "$@" ;; esac
+    case "$*" in *antiphon-server2/session-testing:*) printf '%s\n' '${f.imageDigest}' ;; *) command docker "$@" ;; esac
   elif [ "$1" = ps ] && [ '${options.censusError?1:0}' = 1 ]; then return 77
   elif [ "$1" = ps ]; then command docker "$@" --filter '${renderDockerPsFilterValue(label, prefix)}'
   elif [ "$1:$2" = volume:rm ]; then
@@ -326,7 +340,9 @@ build_server2_images() {
   const script=f.root+'/'+name+'.sh'; fs.writeFileSync(script,transformed.replace(anchor,injected+'\n'+anchor));
   if(options.prepareOnly)return script;
   const env={...process.env,C590_CASE:hostCase,C590_SHA:source,C590_RUN:'c1008real',C590_REEXEC:'1',C604_SERVER_ORIGIN:originUrl};
-  let outcome; try {outcome=await boundedChild('bash',[script],{env},90000);} catch(e){outcome=e;}
+  const start=performance.now();
+  const outcome=await boundedChild('bash',[script],{env},90000,name);
+  measured(name,start);
   fs.writeFileSync(f.root+'/'+name+'.log',(outcome.stdout||'')+(outcome.stderr||''));
   const result=JSON.parse(fs.readFileSync(dest+'/c590-result.json','utf8'));
   const journalPath=f.root+'/server/recycle/'+f.op+'.json';
@@ -339,7 +355,7 @@ function record(result,check) {
   const fact={name:result.name,version:result.version,exit:result.exit,diagnosis:result.diagnosis,accepted:result.accepted,operation:result.f.op,journal:result.journal};
   results.push(fact); console.log('C1008_REAL '+JSON.stringify({...fact,journal:undefined,elapsedMilliseconds:performance.now()-startedAt}));
 }
-const refused = r => {if(r.exit!==2||r.accepted!==false)throw Error('ExpectedRefusal:'+r.name); for(const n of roles.slice(0,3).map(x=>(r.f.mainReplacement?r.f.main:r.f.temp)+'_'+x)) payload(r.f,n);};
+const refused = r => {if(r.exit!==2||r.accepted!==false)throw Error('ExpectedRefusal:'+r.name); payload(r.f,roles.slice(0,3).map(x=>(r.f.mainReplacement?r.f.main:r.f.temp)+'_'+x));};
 // c1008_audit_checked refuses as "<code> audit check=..."; the leading code is the verdict.
 function gitRefusal(r) {
   refused(r);
@@ -352,8 +368,9 @@ function assertRemovals(r,count) {if(Object.values(r.journal.volumes).filter(v=>
 function gitGraph(f,variant,project=f.main) {
   const work=project+'_work';
   const args=['run','--rm','--network','none','--user','0:0','--label',label+'='+prefix,'--mount','type=volume,source='+work+',target=/work','--mount','type=volume,source='+f.origin+',target=/origin',image,'bash','-c'];
+  args.splice(args.indexOf(image),0,'--mount','type=bind,source='+(session??root)+'/git,target=/seed,readonly');
   runDocker(...args,'chown 1654:1654 /work /origin');
-  const graph=`set -e; export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; git init -q --bare /origin; git init -q -b master /work/repo; git -C /work/repo config user.name Fixture; git -C /work/repo config user.email fixture@example.invalid; git -C /work/repo remote add origin /origin; echo A > /work/repo/file; git -C /work/repo add file; git -C /work/repo commit -qm A; git -C /work/repo push -q origin master; `;
+
   let fault='';
   if (['linked','detached','branch','bare','tag'].includes(variant)) {
     fault='git -C /work/repo commit --allow-empty -qm B; ';
@@ -363,7 +380,7 @@ function gitGraph(f,variant,project=f.main) {
     if (variant==='bare') fault+='git clone -q --mirror /work/repo /work/bare.git; git -C /work/bare.git remote set-url origin /origin; git -C /work/bare.git branch unpublished HEAD; git -C /work/bare.git update-ref refs/heads/master HEAD~1; git -C /work/repo reset -q --hard HEAD~1; ';
   } else if (variant==='dirty') fault='echo dirty >> /work/repo/file; ';
   else fault="git -C /work/repo worktree add -q --detach '/work/linked clean' HEAD; git clone -q /origin /work/standalone; git clone -q --mirror /origin /work/bare.git; ";
-  args[args.indexOf('0:0')]='1654:1654'; runDocker(...args,graph+fault);
+  args[args.indexOf('0:0')]='1654:1654'; runDocker(...args,'set -e; export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; cp -a /seed/work/repo /work/; cp -a /seed/origin/. /origin/; '+fault);
 }
 async function c994Wrapper(f,phase) {
   const cleanupScript=await host(f,phase+'-cleanup-template','C',{hostCase:'retire-temp-containers',prepareOnly:true});
@@ -464,7 +481,12 @@ main().then(code=>process.exit(code),e=>{process.stderr.write(String(e?.stack??e
   const env={...process.env,ANTIPHON_API:originUrl,ANTIPHON_TASK_TOKEN:'',ANTIPHON_OPERATOR_TOKEN_FILE:f.root+'/operator-token',
     C727_TEST_VERIFY_STUB:bridge,C727_TEST_STATE:wrapperState,C727_TEST_POLL_MS:'5'};
   delete env.C727_TEST_HTTP_STUB;delete env.C727_TEST_WAIT_MS;
-  const result=await boundedChild(process.cwd()+'/scripts/antiphon',['deploy-server2','--rolling','--sha',source,'--phase',phase,'--wait-idle-minutes','1'],{env},90000);
+  // CARD-2788: on loaded server2 RD-3 took 56s here and exceeded 90s
+  // before CARD-2783. Budget preview and apply together, only on this step.
+  const step={'drain-temp':'RD-2','retire-temp':'RD-3','deploy-temp':'RD-4'}[phase]+' '+phase;
+  const start=performance.now();
+  const result=await boundedChild(process.cwd()+'/scripts/antiphon',['deploy-server2','--rolling','--sha',source,'--phase',phase,'--wait-idle-minutes','1'],{env},phase==='retire-temp'?115000:60000,step);
+  measured(step,start);
   fs.writeFileSync(f.root+'/wrapper-'+phase+'.log',result.stdout+result.stderr);
   if(result.code!==0)throw Error('WrapperFailed:'+phase+':'+result.stdout+result.stderr);
   return result;
@@ -473,7 +495,7 @@ async function c994Cases() {
   function capture(name,r,check){check(r);preservation(r.f);results.push({name,version:name==='RD-1'?'B':'C',exit:r.exit,diagnosis:r.diagnosis,accepted:r.accepted,cleanup:r.cleanup,journal:r.journal,cleanupAttempts:r.cleanupAttempts,retirementSequence:r.retirementSequence});}
   const tempPrivate=f=>roles.map(role=>f.temp+'_'+role);
   const absent=f=>{if(containers(f.temp).length)throw Error('TempContainersRemain');};
-  const stillVolumes=f=>{for(const name of tempPrivate(f))payload(f,name);};
+  const stillVolumes=f=>payload(f,tempPrivate(f));
   const sameMain=f=>{const c=JSON.parse(docker('inspect',f.originalRunner))[0];if(c.State.StartedAt!==f.mainStarted)throw Error('MainRestarted');};
   function exitedFixture() {
     const f=fixture(false);f.mainStarted=JSON.parse(docker('inspect',f.originalRunner))[0].State.StartedAt;
@@ -481,11 +503,11 @@ async function c994Cases() {
     return f;
   }
   if(shard===0||shard===1){
-  {
+  if(selected('RD-1')){
     const f=exitedFixture();const r=await host(f,'RD-1','D');
     capture('RD-1',r,r=>{refused(r);if(r.diagnosis!=='RecycleComposeMismatch')throw Error('BaselineFirstRefusal:'+r.diagnosis);if(containers(f.temp).length!==2)throw Error('BaselineContainerEffect');stillVolumes(f);sameMain(f);});
   }
-  {
+  if(selected('RD-2')){
     const f=fixture(false);createContainer(f,'session-runner',true,[],f.temp);createContainer(f,'state-init',false,[],f.temp);
     f.statuses['server2-temp']={...structuredClone(vectors.tempAccepting),buildVersion:previousSha};f.retirementSequence=true;
     await c994Wrapper(f,'drain-temp');absent(f);stillVolumes(f);sameMain(f);
@@ -498,7 +520,7 @@ async function c994Cases() {
     const completedCleanup=completed[0];
     capture('RD-2',{f,exit:0,accepted:true,cleanup:completedCleanup,cleanupAttempts:receipts,retirementSequence:f.sequenceEvidence},()=>{});
     await c994Wrapper(f,'retire-temp');absent(f);sameMain(f);
-    if(tempPrivate(f).some(n=>allVolumes().includes(n)))throw Error('PrivateVolumesRetained');
+    const present=new Set(allVolumes());if(tempPrivate(f).some(n=>present.has(n)))throw Error('PrivateVolumesRetained');
     const journals=fs.readdirSync(f.root+'/server/recycle').filter(n=>n.endsWith('.json')).map(n=>JSON.parse(fs.readFileSync(f.root+'/server/recycle/'+n)));
     if(journals.length!==1||!journals[0].cleanupOperationId||journals[0].image!==completedCleanup.image)throw Error('CrossRunImageBindingMissing');
     capture('RD-3',{f,exit:0,accepted:true,journal:journals[0]},()=>{});
@@ -508,93 +530,113 @@ async function c994Cases() {
   }
   }
   if(shard===0||shard===2){
-  {
+  if(selected('RD-5')){
     const f=fixture(false);f.mainStarted=JSON.parse(docker('inspect',f.originalRunner))[0].State.StartedAt;
     const r=await host(f,'RD-5');capture('RD-5',r,r=>{reclaimed(r);assertRemovals(r,4);absent(f);sameMain(f);});
   }
-  {
+  if(selected('RD-6')){
     const f=fixture(false),id=createContainer(f,'session-runner',true,[],f.temp);const before=JSON.parse(docker('inspect',id))[0];
     const r=await host(f,'RD-6','C',{hostCase:'retire-temp-containers'});
     capture('RD-6',r,r=>{refused(r);if(r.diagnosis!=='TempContainerStillRunning')throw Error('LiveContainerAdmitted');const after=JSON.parse(docker('inspect',id))[0];if(!after.State.Running||after.State.StartedAt!==before.State.StartedAt)throw Error('LiveContainerEffect');});
   }
-  {
+  if(selected('RD-7')){
     const f=exitedFixture();gitGraph(f,'dirty',f.temp);
     reclaimed(await host(f,'RD-7-cleanup','C',{hostCase:'retire-temp-containers'}));
     const r=await host(f,'RD-7','C',{cleanupOperation:f.cleanupOp});
     capture('RD-7',r,r=>{gitRefusal(r);if(!r.diagnosis.startsWith('RecycleWorktreeDirty audit check='))throw Error('DirtyAuditBypassed');absent(f);stillVolumes(f);});
   }
-  {
+  if(selected('RD-8')){
     const f=exitedFixture();const first=await host(f,'RD-8-partial','C',{hostCase:'retire-temp-containers',containerFailAt:2});
     if(first.exit!==2||first.cleanup.removals.filter(r=>r.outcome==='removed').length!==1||containers(f.temp).length!==1)throw Error('PartialProgressDishonest');
     const remaining=containers(f.temp);f.cleanupOp='c994'+crypto.randomBytes(16).toString('hex');
     const r=await host(f,'RD-8','C',{hostCase:'retire-temp-containers'});
     capture('RD-8',r,r=>{reclaimed(r);if(r.cleanup.removals.map(r=>r.id).join(',')!==remaining.join(','))throw Error('RetrySweptGeneration');absent(f);stillVolumes(f);});
   }
-  {
+  if(selected('RD-9')){
     const f=exitedFixture();const first=await host(f,'RD-9-replacement','C',{hostCase:'retire-temp-containers',replaceAfterRm:true});
     if(first.exit!==2||!containers(f.temp).length)throw Error('ReplacementNotRefused');
     const before=containers(f.temp).join(',');const r=await host(f,'RD-9','C',{resume:true});
     capture('RD-9',r,r=>{refused(r);if(containers(f.temp).join(',')!==before)throw Error('ResumeRemovedReplacement');stillVolumes(f);});
   }
-  {
+  if(selected('RD-10')){
     const f=exitedFixture();const before=containers(f.temp).join(',');const r=await host(f,'RD-10','C',{hostCase:'retire-temp-containers',dryRun:true});
     capture('RD-10',r,r=>{reclaimed(r);if(r.cleanup.outcome!=='preview'||containers(f.temp).join(',')!==before)throw Error('PreviewEffect');stillVolumes(f);sameMain(f);});
   }
   }
-  const first=shard===2?5:1,count=shard===1?4:shard===2?6:10;
+  const first=world?Number(world.slice(3)):shard===2?5:1,count=world?(world==='RD-2'?3:1):shard===1?4:shard===2?6:10;
   if(results.map(r=>r.name).join(',')!==Array.from({length:count},(_,i)=>'RD-'+(i+first)).join(','))throw Error('C994OutcomeCensusWrong');
 }
 
 try {
-  fs.writeFileSync(root+'/Dockerfile','FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends bash git coreutils findutils util-linux ca-certificates jq && rm -r /var/lib/apt/lists/* && mkdir -p /tmp/antiphon-pty-hosts && chmod 1777 /tmp && printf image-asset > /tmp/antiphon-pty-hosts/fixture\nLABEL '+label+'='+prefix+'\n');
-  objects.images.add(serverImage); objects.images.add(image); runDocker('build','-t',image,root);
-  fs.writeFileSync(root+'/Dockerfile.server','FROM '+image+'\nLABEL '+label+'='+prefix+'\nLABEL io.antiphon.role=server\n');
-  runDocker('build','-f',root+'/Dockerfile.server','-t',serverImage,root);
-  helper=runDocker('run','-d','--privileged','--pid','host','--network','none','--name',guard(prefix+'-root'),'--label',label+'='+prefix,image,'sleep','infinity'); objects.containers.add(helper);
-  shellRoot('test','-d',root);
-  realDf=shellRoot('df','-Pk',docker('info','--format','{{.DockerRootDir}}'));
+  if(!shared){
+    fs.writeFileSync(root+'/Dockerfile','FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends bash git coreutils findutils util-linux ca-certificates jq && rm -r /var/lib/apt/lists/* && mkdir -p /tmp/antiphon-pty-hosts && chmod 1777 /tmp && printf image-asset > /tmp/antiphon-pty-hosts/fixture\nLABEL '+label+'='+prefix+'\n');
+    objects.images.add(serverImage); objects.images.add(image); runDocker('build','-t',image,root);
+    fs.writeFileSync(root+'/Dockerfile.server','FROM '+image+'\nLABEL '+label+'='+prefix+'\nLABEL io.antiphon.role=server\n');
+    runDocker('build','-f',root+'/Dockerfile.server','-t',serverImage,root);
+    helper=runDocker('run','-d','--privileged','--pid','host','--network','none','--name',guard(prefix+'-root'),'--label',label+'='+prefix,image,'sleep','infinity'); objects.containers.add(helper);
+    shellRoot('test','-d',root);
+    realDf=shellRoot('df','-Pk',docker('info','--format','{{.DockerRootDir}}'));
+    const graph=`set -e; export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; git init -q --bare /origin; git init -q -b master /work/repo; git -C /work/repo config user.name Fixture; git -C /work/repo config user.email fixture@example.invalid; git -C /work/repo remote add origin /origin; echo A > /work/repo/file; git -C /work/repo add file; git -C /work/repo commit -qm A; git -C /work/repo push -q origin master; `;
+    for(const dir of ['work','origin'])fs.mkdirSync(root+'/git/'+dir,{recursive:true});
+    runDocker('run','--rm','--network','none','--label',label+'='+prefix,'--user','1654:1654',
+      ...['work','origin'].flatMap(dir=>['--mount','type=bind,source='+root+'/git/'+dir+',target=/'+dir]),image,'bash','-c',graph);
+    if(preparing){
+      const digest=docker('image','inspect','--format','{{.Id}}',image);
+      fs.writeFileSync(root+'/session.json',JSON.stringify({prefix,source,daemon,helper,realDf,scripts,digest}));
+      measured('prepare',startedAt);
+      await new Promise(resolve=>endpoint.close(resolve));
+      process.exit(0);
+    }
+  }
   if(c994) {await c994Cases();} else {
   if(shard===0||shard===1){
   for (const version of ['B','C']) {
+    if(!selected(version+'-default'))continue;
     const f=fixture(); const r=await host(f,version+'-default',version);
-    record(r,r=>{reclaimed(r); if(version==='B'){roles.slice(0,3).forEach(x=>payload(f,f.main+'_'+x));}else{assertRemovals(r,3);roles.slice(0,3).forEach(x=>payload(f,f.main+'_'+x,false)); const runner=containers(f.main).find(id=>JSON.parse(docker('inspect',id))[0].Config.Labels['com.docker.compose.service']==='session-runner'); if(runDocker('exec','-u','1654:1654',runner,'cat','/tmp/antiphon-pty-hosts/fixture')!=='image-asset')throw Error('TmpCopyupMissing'); if(runDocker('exec',runner,'stat','-c','%a','/tmp')!=='1777')throw Error('TmpModeWrong');}});
+    record(r,r=>{reclaimed(r); if(version==='B'){payload(f,roles.slice(0,3).map(x=>f.main+'_'+x));}else{assertRemovals(r,3);payload(f,roles.slice(0,3).map(x=>f.main+'_'+x),false); const runner=containers(f.main).find(id=>JSON.parse(docker('inspect',id))[0].Config.Labels['com.docker.compose.service']==='session-runner'); if(runDocker('exec','-u','1654:1654',runner,'cat','/tmp/antiphon-pty-hosts/fixture')!=='image-asset')throw Error('TmpCopyupMissing'); if(runDocker('exec',runner,'stat','-c','%a','/tmp')!=='1777')throw Error('TmpModeWrong');}});
   }
   for(const service of ['session-runner','state-init']) for(const version of ['B','C']) {
+    if(!selected(version+'-null-'+service))continue;
     const f=fixture(false); createContainer(f,service,service==='session-runner',[f.temp+'_work'],f.temp);
     record(await host(f,version+'-null-'+service,version),refused);
   }
   for(const version of ['B','C']) {
+    if(!selected(version+'-absent-null'))continue;
     const f=fixture(false); const r=await host(f,version+'-absent-null',version);
     record(r,version==='B'?refused:r=>{reclaimed(r);assertRemovals(r,4);if(roles.some(x=>allVolumes().includes(f.temp+'_'+x)))throw Error('TempVolumeRetained');});
   }
-  {
+  if(selected('C-four-alreadyAbsent')){
     const f=fixture(false); for(const r of roles)runDocker('volume','rm','--',f.temp+'_'+r);
     record(await host(f,'C-four-alreadyAbsent'),r=>{reclaimed(r);if(Object.values(r.journal.volumes).filter(v=>v.outcome==='alreadyAbsent').length!==4||roles.some(x=>allVolumes().includes(f.temp+'_'+x)))throw Error('AlreadyAbsentWrong');});
   }
   for(const running of [true,false]) {
+    if(!selected('C-foreign-'+(running?'running':'stopped')))continue;
     const f=fixture();createContainer(f,'foreign',running,[f.main+'_work'],f.prefix+'foreign');
     record(await host(f,'C-foreign-'+(running?'running':'stopped')),refused);
   }
-  {const f=fixture();record(await host(f,'C-prefix-neighbours'),reclaimed);}
+  if(selected('C-prefix-neighbours')){const f=fixture();record(await host(f,'C-prefix-neighbours'),reclaimed);}
   }
   if(shard===0||shard===2){
   for(const variant of ['linked','detached','branch','bare','tag','dirty','uid0','published']) {
+    if(!selected('C-git-'+variant))continue;
     const f=fixture();gitGraph(f,variant);
     record(await host(f,'C-git-'+variant,'C',{rootAudit:variant==='uid0'}),variant==='published'?reclaimed:gitRefusal);
   }
   }
   if(shard===0||shard===3){
   for(const failAt of [2,3]) {
+    if(!selected('C-partial-'+(failAt-1)))continue;
     const f=fixture();
     record(await host(f,'C-partial-'+(failAt-1),'C',{failAt}),r=>{if(r.exit!==2||!r.journal)throw Error('PartialMissing');assertRemovals(r,failAt-1);if(r.journal.outcome!=='partial')throw Error('PartialDishonest');});
     const before=Number(fs.readFileSync(f.root+'/rm-count','utf8'));
     record(await host(f,'C-resume-'+(failAt-1),'C',{resume:true}),r=>{reclaimed(r);assertRemovals(r,3);if(Number(fs.readFileSync(f.root+'/rm-count','utf8'))-before!==4-failAt)throw Error('ResumeRedelDeleted');});
   }
-  {
+  if(selected('C-recreated-volume-intrusion')){
     const f=fixture();await host(f,'prepare-intrusion','C',{failAt:2});createVolume(f.main+'_work',['com.docker.compose.project='+f.main,'com.docker.compose.volume=work']);
     record(await host(f,'C-recreated-volume-intrusion','C',{resume:true}),r=>{if(r.exit!==2||r.diagnosis!=='RecycleResumeMismatch'||Number(fs.readFileSync(f.root+'/rm-count'))!==1)throw Error('GenerationIntrusionAdmitted');});
   }
   for(const foreign of [false,true]) {
+    if(!selected(foreign?'C-foreign-recreated-container':'C-recorded-partial-up'))continue;
     const f=fixture();const partial=await host(f,'prepare-partial-up','C',{partialUp:true});if(partial.exit!==2||partial.journal.phase!=='recreating')throw Error('PartialUpNotRecorded');
     if(foreign) {
       const runner=containers(f.main).find(id=>JSON.parse(docker('inspect',id))[0].Config.Labels['com.docker.compose.service']==='session-runner');
@@ -604,14 +646,15 @@ try {
   }
   }
   if(shard===0||shard===4){
-  {const f=fixture(false);if(containers(f.temp).length!==0)throw Error('WrapperCensusNotAbsent');fs.writeFileSync(f.root+'/wrapper-absence.json',JSON.stringify({containers:[],retiredAt:f.statuses['server2-temp'].retiredAt}));createContainer(f,'session-runner',true,[f.temp+'_work'],f.temp);record(await host(f,'C-wrapper-absent-host-present'),refused);}
-  {const f=fixture(false);record(await host(f,'C-census-error-empty','C',{censusError:true}),refused);}
+  if(selected('C-wrapper-absent-host-present')){const f=fixture(false);if(containers(f.temp).length!==0)throw Error('WrapperCensusNotAbsent');fs.writeFileSync(f.root+'/wrapper-absence.json',JSON.stringify({containers:[],retiredAt:f.statuses['server2-temp'].retiredAt}));createContainer(f,'session-runner',true,[f.temp+'_work'],f.temp);record(await host(f,'C-wrapper-absent-host-present'),refused);}
+  if(selected('C-census-error-empty')){const f=fixture(false);record(await host(f,'C-census-error-empty','C',{censusError:true}),refused);}
   for(const version of ['B','C']) {
+    if(!selected(version+'-low-disk-retire'))continue;
     const f=fixture(false);f.statuses['server2-temp'].runnerSessions=0;
     record(await host(f,version+'-low-disk-retire',version,{lowDisk:true}),version==='B'?refused:r=>{reclaimed(r);assertRemovals(r,4);});
   }
-  {const f=fixture();record(await host(f,'C-main-reclaim-low-budget','C',{lowDisk:true}),r=>{if(r.exit!==2||r.diagnosis!=='CacheDiskLow')throw Error('AllocationGateOrderWrong');assertRemovals(r,3);if(containers(f.main).some(id=>JSON.parse(docker('inspect',id))[0].Config.Labels['com.docker.compose.service']==='session-runner'))throw Error('AllocatedAfterLowBudget');});}
-  {
+  if(selected('C-main-reclaim-low-budget')){const f=fixture();record(await host(f,'C-main-reclaim-low-budget','C',{lowDisk:true}),r=>{if(r.exit!==2||r.diagnosis!=='CacheDiskLow')throw Error('AllocationGateOrderWrong');assertRemovals(r,3);if(containers(f.main).some(id=>JSON.parse(docker('inspect',id))[0].Config.Labels['com.docker.compose.service']==='session-runner'))throw Error('AllocatedAfterLowBudget');});}
+  if(selected('C-previous-generation-main')){
     const f=fixture(true,true);
     record(await host(f,'C-previous-generation-main'),r=>{
       reclaimed(r);assertRemovals(r,3);
@@ -623,7 +666,7 @@ try {
       if(!token||token.Type!=='bind'||token.RW!==false)throw Error('TokenBindMissing');
     });
   }
-  {
+  if(selected('C-previous-generation-foreign-mount')){
     const f=fixture(true,true);
     const id=addForeignBind(f);
     record(await host(f,'C-previous-generation-foreign-mount'),r=>{
@@ -639,35 +682,17 @@ try {
     });
   }
   }
-  const expected=shard?[[0,0],[12,4],[8,0],[7,0],[7,1]][shard]:[34,5];
+  const expected=world?[world.startsWith('C-partial-')?2:1,world.startsWith('B-')?1:0]:shard?[[0,0],[12,4],[8,0],[7,0],[7,1]][shard]:[34,5];
   if(results.length!==expected[0]||results.filter(r=>r.version==='B').length!==expected[1]||results.filter(r=>r.version==='C').length!==expected[0]-expected[1]||new Set(results.map(r=>r.name)).size!==expected[0])throw Error('OutcomeCensusWrong');
   }
 } catch(e) {failure=e;console.error(e.stack);}
 finally {
-  // Discover Compose-created objects through the fixture's exact ownership label.
-  const ownedIds=runDocker('ps','-aq','--no-trunc','--filter','label='+label+'='+prefix).split('\n').filter(Boolean);
-  if(ownedIds.length) for(const c of JSON.parse(runDocker('inspect',...ownedIds))) {
-    if(c.Config.Labels[label]!==prefix)throw Error('CleanupOwnershipMismatch');objects.containers.add(c.Id);
-  }
-  const presentContainers=new Set(runDocker('ps','-aq','--no-trunc').split('\n'));
-  const removeIds=[...objects.containers].filter(id=>presentContainers.has(id));
-  if(removeIds.length)runDocker('rm','-f','--',...removeIds);
-  const presentVolumes=new Set(allVolumes());
-  const removeNames=[...objects.volumes].filter(n=>presentVolumes.has(n)).map(guard);
-  if(removeNames.length)runDocker('volume','rm','--',...removeNames);
-  for(const id of runDocker('network','ls','-q','--no-trunc','--filter','label='+label+'='+prefix).split('\n').filter(Boolean)) {
-    const facts=JSON.parse(runDocker('network','inspect',id))[0];
-    if(facts.Labels?.[label]!==prefix || !facts.Labels?.['com.docker.compose.project']?.startsWith(prefix))throw Error('CleanupOwnershipMismatch');
-    objects.networks.add(id);runDocker('network','rm',id);
-  }
-  for(const n of objects.images)if(cp.spawnSync('docker',['image','inspect',guard(n)],{encoding:'utf8'}).status===0)runDocker('image','rm',guard(n));
-  const remaining=runDocker('ps','-aq','--no-trunc','--filter','label='+label+'='+prefix);
-  const finalVolumes=new Set(allVolumes());
-  if(remaining||[...objects.volumes].some(n=>finalVolumes.has(n))||[...objects.images].some(n=>cp.spawnSync('docker',['image','inspect',n],{encoding:'utf8'}).status===0))throw Error('FixtureResidue');
-  const finalNetworks=new Set(runDocker('network','ls','-q','--no-trunc').split('\n'));
-  if([...objects.networks].some(id=>finalNetworks.has(id)))throw Error('FixtureNetworkResidue');
+  const cleanupStart=performance.now();
+  const removed=cleanup(root,runDocker);
+  for(const [kind,values] of Object.entries(removed))for(const value of values)objects[kind].add(value);
   await new Promise(resolve=>endpoint.close(resolve));
-  fs.writeFileSync(root+'/evidence.json',JSON.stringify({source,base,shard,scriptDigests:{base:hash(c994?scripts.D:scripts.B),changed:hash(scripts.C)},docker:docker('version','--format','{{.Server.Version}}'),compose:docker('compose','version','--short'),prefix,results,failure:failure?.message||null,cleanup:'all recorded containers, volumes, networks and fixture image absent',objects:Object.fromEntries(Object.entries(objects).map(([k,v])=>[k,[...v]])),commands,commandTimings,elapsedMilliseconds:performance.now()-startedAt,shims:['lane/root relocation','private HTTP status/task endpoint','sudo through owned nested-root namespace helper','fixture deployment tag relocation; digest image inspection remains real; origin fixture mount','expensive build/provider startup boundary with real Compose up','controlled rm/ps faults','df capacity only for RD-12'],realDf},null,2));
+  measured('cleanup',cleanupStart);
+  fs.writeFileSync(root+'/evidence.json',JSON.stringify({source,base,shard,world,stages,scriptDigests:{base:hash(c994?scripts.D:scripts.B),changed:hash(scripts.C)},docker:docker('version','--format','{{.Server.Version}}'),compose:docker('compose','version','--short'),prefix,results,failure:failure?.message||null,cleanup:'all recorded containers, volumes, networks and fixture image absent',objects:Object.fromEntries(Object.entries(objects).map(([k,v])=>[k,[...v]])),commands,commandTimings,elapsedMilliseconds:performance.now()-startedAt,shims:['lane/root relocation','private HTTP status/task endpoint','sudo through owned nested-root namespace helper','fixture deployment tag relocation; digest image inspection remains real; origin fixture mount','expensive build/provider startup boundary with real Compose up','controlled rm/ps faults','df capacity only for RD-12'],realDf},null,2));
   console.log((c994?'C994_REAL cases=':'C1008_REAL cases=')+results.length+' base='+results.filter(r=>r.version==='B').length+' changed='+results.filter(r=>r.version==='C').length+' failures='+(failure?1:0)+' cleanup=absent evidence='+root+'/evidence.json');
 }
 if(failure)process.exit(1);
