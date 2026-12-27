@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -252,7 +253,7 @@ public sealed partial class AgentTaskDispatcherStore(
         db.AgentSessions.AsNoTracking().AnyAsync(
             s => s.Id == sessionId
                 && (expectedModelId == null || s.EffectiveModelId == expectedModelId)
-                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running), ct);
+                && StandingAgentWait.LiveSessionStatuses.Contains(s.Status), ct);
 
     public async Task<long> MaxTranscriptSequenceAsync(Guid sessionId, CancellationToken ct) =>
         await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).MaxAsync(t => (long?)t.Sequence, ct) ?? 0;

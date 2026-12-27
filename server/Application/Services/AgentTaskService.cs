@@ -1944,7 +1944,9 @@ public sealed class AgentTaskService
         if (pinnedStandingAgent is not null)
         {
             var supervision = await _store.FindSupervisionStateUntrackedAsync(pinnedStandingAgent.Id, ct);
-            if (StandingAgentWait.HeldCreateWarning(pinnedStandingAgent, supervision) is { } heldWarning)
+            var live = Guid.TryParse(pinnedStandingAgent.PersistentSessionId, out var sessionId)
+                && await _store.SessionIsLiveAsync(sessionId, ct);
+            if (StandingAgentWait.HeldCreateWarning(pinnedStandingAgent, supervision, live) is { } heldWarning)
                 warning = warning is null ? heldWarning : warning + " " + heldWarning;
         }
         if (warning is not null && ((repeatOf is null && !routingExhausted) || warning != task.FailureReason))

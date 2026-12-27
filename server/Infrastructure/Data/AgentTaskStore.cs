@@ -155,7 +155,7 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
     public Task<bool> SessionIsLiveAsync(Guid blockedSessionId, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking().AnyAsync(
             s => s.Id == blockedSessionId
-                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running), ct);
+                && StandingAgentWait.LiveSessionStatuses.Contains(s.Status), ct);
 
     public Task<int> CountOnRootAsync(Guid root, CancellationToken ct) =>
         db.AgentTasks.CountAsync(t => t.RootTaskId == root, ct);
