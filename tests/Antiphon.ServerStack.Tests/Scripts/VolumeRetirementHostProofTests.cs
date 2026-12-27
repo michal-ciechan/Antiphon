@@ -752,6 +752,9 @@ public sealed class VolumeRetirementHostProofTests
             var run = await ChurningProof(root, churnEveryFetch: true);
             run.Result.Exit.ShouldNotBe(0, "C1693 a moving origin must refuse; " + run.Result.Output);
             run.Result.Output.ShouldContain("RecycleGitAuditUnknown");
+            run.Result.Output.Trim().ShouldMatch(@"GitHub changed during every attempt: 5 attempts, [0-9]+ seconds$");
+            C1609HostProof.SafeAuditDiagnosis(run.Result.Output.Trim()).ShouldBeTrue();
+            C1609HostProof.SafeAuditDiagnosis(run.Result.Output.Trim() + " extra").ShouldBeFalse();
             var attempts = run.Log.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             attempts.ShouldNotBeEmpty();
             attempts.ShouldAllBe(l => l.EndsWith(" reason=snapshot", StringComparison.Ordinal), run.Log);
@@ -795,7 +798,9 @@ public sealed class VolumeRetirementHostProofTests
                 churn++;
                 var main = Git(root, "--git-dir", origin, "rev-parse", "refs/heads/main").GetAwaiter().GetResult().Output.Trim();
                 Git(root, "--git-dir", origin, "update-ref", "refs/heads/fleet-" + churn, main).GetAwaiter().GetResult();
-                Git(root, "--git-dir", origin, "update-ref", "-d", "refs/heads/landed").GetAwaiter().GetResult();
+                // Withdraw a bundled root every time, even once landed is gone. An addition alone is benign.
+                var removed = churn == 1 ? "landed" : "fleet-" + (churn - 1);
+                Git(root, "--git-dir", origin, "update-ref", "-d", "refs/heads/" + removed).GetAwaiter().GetResult().Exit.ShouldBe(0);
             }
             return result;
         });
