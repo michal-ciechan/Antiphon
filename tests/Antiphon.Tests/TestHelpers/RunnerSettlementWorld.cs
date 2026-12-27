@@ -426,14 +426,24 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
     public async Task SettleAsync(string report, string? prompt = null, bool closingVerdict = true)
     {
         await TurnSeeding.SeedTurnAsync(
-            CreateContext, SessionId, prompt ?? DelegationReportFormatter.TaskMarker(TaskId), report, closingVerdict);
+            CreateContext, SessionId, prompt ?? await OwningPromptAsync(), report, closingVerdict);
         await Services.GetRequiredService<AgentTaskReplyService>().OnTurnEndAsync(SessionId, CancellationToken.None);
         await ReloadAsync();
     }
 
     /// <summary>The owning prompt, the marked report and a TurnEnd, left for a sweep to hand off.</summary>
-    public Task SeedReportAsync(string report) =>
-        TurnSeeding.SeedTurnAsync(CreateContext, SessionId, DelegationReportFormatter.TaskMarker(TaskId), report);
+    public async Task SeedReportAsync(string report) =>
+        await TurnSeeding.SeedTurnAsync(CreateContext, SessionId, await OwningPromptAsync(), report);
+
+    private async Task<string> OwningPromptAsync()
+    {
+        if (Task.RepliedAtSequence is null) return DelegationReportFormatter.TaskMarker(TaskId);
+        await using var db = CreateContext();
+        var prefix = AgentTaskInputService.ConversationKeyPrefix(TaskId);
+        return await db.SessionQueuedMessages.Where(m => m.AgentSessionId == SessionId
+                && m.ConversationKey != null && m.ConversationKey.StartsWith(prefix))
+            .OrderByDescending(m => m.Sequence).Select(m => m.Body).FirstAsync();
+    }
 
     /// <summary>
     /// A second, local ReadOnly task on its own delegate session with its marked report already in

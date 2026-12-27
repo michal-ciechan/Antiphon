@@ -177,6 +177,8 @@ public interface IAgentTaskReplyStore
 
     Task<SessionQueuedMessage?> FindQueuedByConversationKeyAsync(string conversationKey, CancellationToken ct);
 
+    Task<SessionQueuedMessage?> LatestBlockedReplyTrackedAsync(Guid taskId, Guid sessionId, string inputPrefix, CancellationToken ct);
+
     /// <summary>CARD-2719: the session's Pending rows whose conversation key starts with either prefix, oldest first, untracked.</summary>
     Task<List<SessionQueuedMessage>> ListUnconfirmedByKeyPrefixAsync(Guid sessionId, string first, string second, CancellationToken ct);
 
