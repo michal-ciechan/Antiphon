@@ -24,7 +24,7 @@ namespace Antiphon.Tests.Application;
 /// <c>SessionRunner:VerifyExecutablesOnServer</c> is true, and is handed to the runner unchanged
 /// when the setting is false. A runner-bound agent never reaches that check.
 /// </summary>
-[Category("Unit")]
+[Category("Integration")]
 [NotInParallel("RemoteExecutableLaunch")]
 public class RemoteExecutableLaunchTests
 {

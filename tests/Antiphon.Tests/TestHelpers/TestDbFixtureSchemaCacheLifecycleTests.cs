@@ -8,7 +8,8 @@ namespace Antiphon.Tests.TestHelpers;
 /// CARD-1420 S2: the bootstrap branch over the schema cache, driven by fake operations and a
 /// temp-root cache. No container, no database.
 /// </summary>
-[Category("Unit")]
+// Integration: these fakes call EnsureReadyAsync, which the shared-store walk treats as the real fixture, so Unit would start PostgreSQL.
+[Category("Integration")]
 [NotInParallel]
 public sealed class TestDbFixtureSchemaCacheLifecycleTests
 {

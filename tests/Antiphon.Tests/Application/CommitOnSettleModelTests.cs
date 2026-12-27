@@ -10,7 +10,7 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Migrations;
 
-[Category("Unit")]
+[Category("Integration")]
 public sealed class CommitOnSettleModelTests
 {
     [Test]

@@ -7,7 +7,8 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.TestHelpers;
 
-[Category("Unit")]
+// Integration: the transcript-pump lambda names TestDbFixture.CreateDbContextOptions, so Unit would start PostgreSQL.
+[Category("Integration")]
 public sealed class LiveFixtureTextTests
 {
     [Test]
