@@ -23,6 +23,37 @@ public sealed class RepositoryChildRecoveryTests
     private const string Confirm = "--confirm-descendants-exited";
 
     [Test]
+    public async Task C668_ConfirmedRecoveryRetainsLiveChildDespiteUtcDrift()
+    {
+        using var repo = new ScratchGitRepo("c668-drift");
+        var git = new LandingGit();
+        var common = await git.CommonDirectoryAsync(repo.Path, CancellationToken.None);
+        var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
+        using var child = StartSleeper();
+        try
+        {
+            // Reproduce the 1.7 microsecond difference between Linux readers deterministically.
+            var readerTicks = RepositoryRecoveryCommand.StartTicks(child.Id);
+            await journal.StartedAsync(child.Id, readerTicks + (OperatingSystem.IsLinux() ? 17 : 0), CancellationToken.None);
+            var path = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children")).Single();
+            var bytes = await File.ReadAllBytesAsync(path);
+            var result = Recover(repo.Path, Execute, Confirm);
+            child.HasExited.ShouldBeFalse();
+            File.Exists(path).ShouldBeTrue(result.Output + result.Error);
+            result.Exit.ShouldBe(3);
+            result.Output.ShouldContain("retained (alive)");
+            (await File.ReadAllBytesAsync(path)).ShouldBe(bytes);
+            await using var lease = await new RepositoryMutationLease(git).TryAcquireAsync(repo.Path, CancellationToken.None);
+            lease.ShouldBeNull();
+        }
+        finally
+        {
+            if (!child.HasExited) child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync();
+        }
+    }
+
+    [Test]
     public async Task C452_R3_FirstSaveCrashLeavesNoAdmissionFence()
     {
         using var repo = new ScratchGitRepo("antiphon-c452-first");
