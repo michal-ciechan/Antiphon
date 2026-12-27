@@ -7260,6 +7260,36 @@ fail() {
     printf 'RecycleGitAuditUnknown\n'
     exit 2
 }
+# Find still refuses when it cannot read a directory. Name the first one in the
+# allow-listed diagnosis and how many there are. Do not skip them.
+refuse_unreadable() {
+    local status="$1" line path safe count=0 first=''
+    while IFS= read -r line || [ -n "$line" ]; do
+        [[ "$line" =~ ^find:\ \'(.+)\':\ Permission\ denied$ ]] || continue
+        path="${BASH_REMATCH[1]}"
+        [ -d "$path" ] || continue
+        count=$((count + 1))
+        if [ -z "$first" ]; then first="$path"; fi
+    done < "$scratch/find-err"
+    if [ "$count" -eq 0 ]; then
+        fail "$status"
+    fi
+    safe="$(rel_repo "$first")"
+    if [[ ! "$safe" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+        safe="$(printf '%s' "$safe" | tr -cd 'A-Za-z0-9._/-')"
+        [ -n "$safe" ] || safe='.'
+    fi
+    trap - ERR
+    printf 'audit check=find-repositories status=1 repo=%s reason=unreadable-%s\n' "$safe" "$count"
+    printf 'RecycleGitAuditUnknown\n'
+    exit 2
+}
+find_repositories() {
+    local status=0
+    : > "$scratch/find-err" || fail 2
+    find -P "$@" 2>"$scratch/find-err" || status=$?
+    [ "$status" -eq 0 ] || refuse_unreadable "$status"
+}
 refuse_unknown() {
     trap - ERR
     printf 'audit check=%s status=%s repo=%s%s\n' "$1" "$2" "$(rel_repo "$3")" "${4:+ $4}"
@@ -8564,11 +8594,35 @@ tmp_pointers=()
 work_roster=(
     \( -name .git -o -name HEAD ! -path '*/.git/HEAD' \( -type f -o -type l \) \)
     \( -path '*/.git/*' -fprint0 "$scratch/admin-candidates" -o
-       \( -name .git -o -type f \) -fprint0 "$scratch/repositories" \)
+       \( -name .git -o -type f -o -type l \) -fprint0 "$scratch/repositories" \)
     , -type l -fprint0 "$scratch/links"
 )
+# Branch reflogs live under refs/ and logs/refs/. A name such as refs or
+# objects/x is still a branch. A HEAD beside objects, commondir, packed-refs
+# or refs anywhere else is another store. Work and temp share this test.
+admin_head_blocked() {
+    local path="$1" admin dir rel
+    admin="${path%%/.git/*}/.git"
+    rel="${path#"$admin"/}"
+    case "$rel" in
+        refs/*|logs/refs/*) return 0 ;;
+    esac
+    # The common pass owns module roots and linked admins, never a
+    # second store below them. A linked admin borrows its objects.
+    dir="${path%/HEAD}"
+    if [[ ${dir%/*} == "$admin/modules" ]]; then return 0; fi
+    if [[ -e $dir/objects || -L $dir/objects ]]; then
+        refuse_unknown git-dir-shape 0 "$dir" reason=layout
+    fi
+    if [[ ${dir%/*} == "$admin/worktrees" ]]; then return 0; fi
+    # logs/HEAD beside logs/refs is an ordinary reflog.
+    if [[ -e $dir/commondir || -L $dir/commondir || -e $dir/packed-refs || -L $dir/packed-refs ||
+          ( $dir != */logs && ( -e $dir/refs || -L $dir/refs ) ) ]]; then
+        refuse_unknown git-dir-shape 0 "$dir" reason=layout
+    fi
+}
 check_work_admin() {
-    local path admin dir
+    local path admin
     while IFS= read -r -d '' path; do
         admin="${path%%/.git/*}/.git"
         case "${path#"$admin"/}" in
@@ -8577,26 +8631,14 @@ check_work_admin() {
                 refuse_evidence_entry "$admin" "$path" ;;
             .git|*/.git) refuse_unknown git-dir-shape 0 "$path" reason=layout ;;
         esac
-        # The common pass owns module roots and linked admins, never a
-        # second store below them. A linked admin borrows its objects.
-        dir="${path%/HEAD}"
-        if [[ ${dir%/*} == "$admin/modules" ]]; then continue; fi
-        if [[ -e $dir/objects || -L $dir/objects ]]; then
-            refuse_unknown git-dir-shape 0 "$dir" reason=layout
-        fi
-        if [[ ${dir%/*} == "$admin/worktrees" ]]; then continue; fi
-        # logs/HEAD beside logs/refs is an ordinary reflog.
-        if [[ -e $dir/commondir || -L $dir/commondir || -e $dir/packed-refs || -L $dir/packed-refs ||
-              ( $dir != */logs && ( -e $dir/refs || -L $dir/refs ) ) ]]; then
-            refuse_unknown git-dir-shape 0 "$dir" reason=layout
-        fi
+        admin_head_blocked "$path"
     done < "$scratch/admin-candidates"
 }
 audit_check=find-repositories
 if [ "${C1609_CONTENT_V2:-}" = 1 ]; then
     c1609_list_offenders || fail $?
 else
-    find -P "$root" -xdev "${work_roster[@]}" 2>/dev/null || fail $?
+    find_repositories "$root" -xdev "${work_roster[@]}"
     check_work_admin || fail $?
 fi
 # Per entry: its own Git directory and checkout. Common directories are audited
