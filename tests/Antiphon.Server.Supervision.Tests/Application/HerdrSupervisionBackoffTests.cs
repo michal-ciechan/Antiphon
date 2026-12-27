@@ -71,40 +71,96 @@ public class HerdrSupervisionBackoffTests
 
     // CARD-2790: right after a stop the old process can still sit in the named tab for a moment.
     [Test]
-    public async Task An_automatic_start_waits_a_moment_for_the_old_process_to_leave_its_tab()
+    public async Task A_single_automatic_start_waits_a_moment_for_the_old_process_to_leave_its_tab()
     {
         var adapter = new FakeAgentProtocolAdapter();
         await using var f = await Fixture.CreateAsync([adapter]);
         await NameTabAsync(f);
-        var refusals = 2;
-        f.Harness.Runner.PlacementCheck = _ =>
-            refusals-- > 0 ? throw new ConflictException("the old process", HerdrProblemTypes.PaneOccupied)
-                : Task.FromResult(new HerdrPlacementCheckResult("create"));
+        OccupyTab(f, checks: 2);
 
-        await f.TickAsync();
-        await f.DueAsync();
+        await StartAutomaticallyAsync(f);
 
         adapter.Started.ShouldBeTrue();
         f.Harness.Runner.CheckCalls.Count.ShouldBe(3);
-        var state = await f.StateAsync();
-        state.RestartBackoffFailures.ShouldBe(0);
-        state.ContinuityResumeFailures.ShouldBe(0);
-        await using var db = f.Db();
-        (await db.AgentIncidents.CountAsync(i => i.AgentId == f.AgentId && i.Kind == AgentIncidentKind.StartFailure)).ShouldBe(0);
     }
 
     [Test]
-    public async Task An_automatic_start_does_not_wait_when_another_placement_rule_refuses_it()
+    public async Task A_single_automatic_start_does_not_wait_when_another_placement_rule_refuses_it()
     {
         await using var f = await Fixture.CreateAsync([]);
         await NameTabAsync(f);
         f.Harness.Runner.PlacementCheck = _ => throw new ConflictException("not possible here", "herdr_refused");
 
-        await f.TickAsync();
-        await f.DueAsync();
+        (await Should.ThrowAsync<ConflictException>(() => StartAutomaticallyAsync(f))).Code.ShouldBe("herdr_refused");
 
         f.Harness.Runner.CheckCalls.Count.ShouldBe(1);
-        (await f.StateAsync()).ContinuityResumeFailures.ShouldBe(1);
+    }
+
+    /// <summary>One tick restarts all agents in turn, so a wait for each of them would add up.</summary>
+    [Test]
+    public async Task A_supervised_restart_does_not_wait_in_the_tick_and_starts_soon_after_the_tab_is_free()
+    {
+        var adapter = new FakeAgentProtocolAdapter();
+        await using var f = await Fixture.CreateAsync([adapter]);
+        await NameTabAsync(f);
+        OccupyTab(f, checks: 12);
+        await f.TickAsync();
+
+        for (var attempt = 1; attempt <= 12; attempt++)
+        {
+            await NextAttemptAsync(f);
+            f.Harness.Runner.CheckCalls.Count.ShouldBe(attempt);
+            var state = await f.StateAsync();
+            (state.NextRestartAt!.Value - f.Harness.Clock.GetUtcNow().UtcDateTime).ShouldBeLessThan(TimeSpan.FromMinutes(6));
+            state.ContinuityResumeFailures.ShouldBe(0);
+        }
+
+        // A tab that stays occupied is one incident, not one per try, and no escalation.
+        await using var db = f.Db();
+        (await db.AgentIncidents.CountAsync(i => i.AgentId == f.AgentId && i.Kind == AgentIncidentKind.StartFailure)).ShouldBe(1);
+        (await db.AgentIncidents.CountAsync(i => i.AgentId == f.AgentId && i.Kind == AgentIncidentKind.BackoffEscalated)).ShouldBe(0);
+        adapter.Started.ShouldBeFalse();
+
+        await NextAttemptAsync(f);
+        adapter.Started.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task An_occupied_tab_neither_raises_nor_lowers_a_backoff_that_other_failures_built_up()
+    {
+        await using var f = await Fixture.CreateAsync([]);
+        await NameTabAsync(f);
+        OccupyTab(f, checks: 1);
+        await f.TickAsync();
+        await using (var db = f.Db())
+            await db.AgentSupervisionStates.Where(s => s.AgentId == f.AgentId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.RestartBackoffFailures, 11));
+
+        await NextAttemptAsync(f);
+
+        var state = await f.StateAsync();
+        state.RestartBackoffFailures.ShouldBe(11);
+        (state.NextRestartAt!.Value - f.Harness.Clock.GetUtcNow().UtcDateTime).ShouldBeLessThan(TimeSpan.FromMinutes(6));
+    }
+
+    private static void OccupyTab(Fixture f, int checks) => f.Harness.Runner.PlacementCheck = _ =>
+        checks-- > 0 ? throw new ConflictException("the old process", HerdrProblemTypes.PaneOccupied)
+            : Task.FromResult(new HerdrPlacementCheckResult("create"));
+
+    private static async Task NextAttemptAsync(Fixture f)
+    {
+        var due = (await f.StateAsync()).NextRestartAt!.Value;
+        f.Harness.Clock.Advance(due - f.Harness.Clock.GetUtcNow().UtcDateTime + TimeSpan.FromSeconds(1));
+        await f.TickAsync();
+        await f.IdleAsync();
+    }
+
+    private static async Task StartAutomaticallyAsync(Fixture f)
+    {
+        await using var scope = f.Harness.Provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AgentControlService>()
+            .StartAsync(f.AgentId, new StartAgentRequest(), CancellationToken.None, automatic: true);
+        await f.IdleAsync();
     }
 
     private static async Task NameTabAsync(Fixture f)

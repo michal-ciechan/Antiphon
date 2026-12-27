@@ -789,9 +789,11 @@ and maps occupancy/ambiguity/invalid to 409 with the runner's code **before** an
 queue mutation. A later occupant that arrives after an allowed preflight is a runner 409 and an
 asynchronous Failed row — the HTTP response already returned cannot become 409. The runner
 list is read first, so a silent runner answers `standing_resume_runner_unavailable`. Right after a stop
-the old process can still hold the tab: a person's start is refused at once with `pane_occupied`, an
-automatic one asks again for up to five seconds. If the tab stays occupied, supervision records the failed
-start and backs off, but does not count it towards the continuity hold (CARD-2790). The check, pane
+the old process can still hold the tab: a person's start is refused at once with `pane_occupied`, a single
+automatic one (channel, compaction, provisioning) asks again for up to five seconds. A supervised restart does
+not wait, because one tick restarts all agents: it is tried again after at most about five minutes, however long
+the tab stays occupied. All those tries make one `StartFailure` incident and do not count towards the continuity
+hold (CARD-2790). The check, pane
 inspect, attach and pane disposal go to the desktop runner: `RoutingSessionRunnerClient` passes every
 member on, pinned by `RoutingSessionRunnerClientForwardingTests` (CARD-2790). Workspace matching
 stays token-first: a matching `antiphon-ws` token wins even if the override names another workspace.
