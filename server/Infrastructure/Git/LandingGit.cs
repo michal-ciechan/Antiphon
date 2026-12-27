@@ -334,12 +334,14 @@ public class LandingGit : ILandingGit
         ConfigureProcess(start);
         ApplyIdentity(start);
         ServerGitProcess.DisableAutoMaintenance(start);
-        // Use Git's own patch-ID decisions. The pinned Git reports skips even when
+        // Use Git's own patch-ID decisions. The merge backend reports skips even when
         // advice.skippedCherryPicks is off. Only full object IDs may leave this boundary.
         var trackSkips = arguments is [.., "rebase", var target] && GitObjectId.IsFull(target);
         if (trackSkips)
         {
             start.Environment["LC_ALL"] = "C";
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add("rebase.backend=merge");
             start.ArgumentList.Add("-c");
             start.ArgumentList.Add("core.abbrev=no");
         }

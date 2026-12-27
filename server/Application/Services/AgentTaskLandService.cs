@@ -819,10 +819,10 @@ public sealed class AgentTaskLandService
                     ? "Landing rebase conflicted."
                     : $"Landing could not regenerate {DerivedImpactIndexRegen.RelativePath} ({regenDetail}).";
             }
-            // CARD-2448 D-3: the land picks the goal. A merge-carrying branch is merged from the target tip;
-            // a linear conflict is rebased from the reviewed SHA. The child runs on the owner runner (D-2).
+            // A plain rebase would flatten a merge branch or skip the reverted patch again.
             var landing = result.Operation;
-            var landGoal = result.Reason == AgentTaskLandingProtocol.MergeRoleReason ? LandResolverGoal.MergeReviewedTip : LandResolverGoal.RebaseOntoTarget;
+            var landGoal = result.IsReapplyConflict || result.Reason == AgentTaskLandingProtocol.MergeRoleReason
+                ? LandResolverGoal.MergeReviewedTip : LandResolverGoal.RebaseOntoTarget;
             var reviewedSha = GitObjectId.IsFull(landing?.ReviewedSourceSha) ? landing!.ReviewedSourceSha : landing?.OriginalSourceSha;
             var helper = await _tasks.CreateMergeTaskAsync(task, result.Conflicts, ct,
                 task.MergeTargetRef ?? "master", landing?.SourceRemoteSha, landGoal,

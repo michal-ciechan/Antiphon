@@ -290,6 +290,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                             op.Publication = LandPublicationOutcome.Refused;
                             return RefuseRebaseConflict(op, files) with
                             {
+                                IsReapplyConflict = true,
                                 Detail = $"Landing conflicted in {ConflictFileSummary(files)} while restoring a reverted patch. "
                                     + "Use a Merge-role task to integrate the reviewed source at the target tip.",
                             };
@@ -1623,6 +1624,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
 
 public sealed record LandingProtocolResult(AgentTaskLanding? Operation, string? Reason, IReadOnlyList<string> Conflicts)
 {
+    internal bool IsReapplyConflict { get; init; }
     public PreparedLandingVerification? Verification { get; init; }
     public bool Published => Operation is not null && new AgentTaskLandingState().HasPublication(Operation);
     public string? Detail { get; init; }
