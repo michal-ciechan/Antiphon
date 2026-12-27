@@ -533,12 +533,12 @@ public sealed partial class AgentTaskDispatcherStore
             .Select(s => new
             {
                 s.Id, s.Status, s.EndedAt, s.FailureReason, s.TerminationSource,
-                s.ExitCode, s.LaunchBlock, s.ExitSignal, s.ExitStopIntentJson,
+                s.ExitCode, s.LaunchBlock, s.ExitSignal, s.ExitStopIntentJson, s.RunnerId, s.StartedAt,
             })
             .ToListAsync(ct);
         return rows.Select(s => new DeadSessionSnapshotRow(
             s.Id, s.Status, s.EndedAt, s.FailureReason, s.TerminationSource,
-            s.ExitCode, s.LaunchBlock, s.ExitSignal, s.ExitStopIntentJson)).ToList();
+            s.ExitCode, s.LaunchBlock, s.ExitSignal, s.ExitStopIntentJson, s.RunnerId, s.StartedAt)).ToList();
     }
 
     public Task<bool> SessionHasTranscriptAsync(Guid sessionId, CancellationToken ct) =>

@@ -74,7 +74,7 @@ public sealed record SessionClockRow(SessionStatus Status, DateTime? StartedAt);
 public sealed record DeadSessionSnapshotRow(
     Guid Id, SessionStatus Status, DateTime? EndedAt, string? FailureReason,
     SessionTerminationSource TerminationSource, int? ExitCode, SessionLaunchBlock? LaunchBlock,
-    int? ExitSignal, string? ExitStopIntentJson);
+    int? ExitSignal, string? ExitStopIntentJson, string? RunnerId, DateTime StartedAt);
 
 /// <summary>An existing caller-note stamp. Untracked.</summary>
 public sealed record LostCompletionNoteRow(DateTime CreatedAt, string? ContentDigest);

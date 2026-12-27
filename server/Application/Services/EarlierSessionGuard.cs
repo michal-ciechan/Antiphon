@@ -38,14 +38,14 @@ internal sealed class EarlierSessionGuard(
 
         using var deadline = new CancellationTokenSource(timeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
-        var answers = await Task.WhenAll(byRunner.Select(group => AskAsync(group.Key, linked.Token, ct)));
+        var answers = await Task.WhenAll(byRunner.Select(group => AskAsync(directory, group.Key, linked.Token, ct)));
 
         EarlierSession? unknown = null;
         var answered = false;
         for (var i = 0; i < byRunner.Length; i++)
         {
             foreach (var process in answers[i] ?? [])
-                if (process.Status != "Exited" && process.ExitCode is null && process.ExitSignal is not > 0
+                if (Lives(process)
                     && byRunner[i].FirstOrDefault(s => s.Id == process.SessionId) is { } alive)
                     throw Alive(alive, process);
             if (byRunner[i].FirstOrDefault(s => s.Id == pointer) is { } current)
@@ -64,7 +64,12 @@ internal sealed class EarlierSessionGuard(
         return call.Accept ? unknown : throw Unverified(unknown, answered, retirement is not null, call);
     }
 
-    private async Task<IReadOnlyList<SessionRunnerSessionDto>?> AskAsync(string runnerId, CancellationToken bounded, CancellationToken ct)
+    internal static bool Lives(SessionRunnerSessionDto process) =>
+        process.Status != "Exited" && process.ExitCode is null && process.ExitSignal is not > 0;
+
+    /// <summary>What the runner lists, or null when it does not answer before <paramref name="bounded"/> ends.</summary>
+    internal static async Task<IReadOnlyList<SessionRunnerSessionDto>?> AskAsync(
+        ISessionRunnerDirectory? directory, string runnerId, CancellationToken bounded, CancellationToken ct)
     {
         try
         {
