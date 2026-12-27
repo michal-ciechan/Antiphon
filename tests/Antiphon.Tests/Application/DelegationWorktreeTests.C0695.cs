@@ -263,6 +263,9 @@ public partial class DelegationWorktreeTests
     [Arguments("interrupted-detached-commit", "names commit")]
     [Arguments("interrupted-unreadable-index", "could not be compared")]
     [Arguments("interrupted-files-without-git", "holds files but no .git")]
+    [Arguments("interrupted-other-repository", "is not this creation's .git file")]
+    [Arguments("interrupted-other-worktree", "is not this creation's .git file")]
+    [Arguments("interrupted-folder-is-a-link", "is a link")]
     [Arguments("interrupted-no-head-with-files", "its HEAD is not on")]
     [Arguments("interrupted-moved-branch", "not at its starting commit")]
     [Arguments("interrupted-unlocked-without-index", "not a complete checkout")]
@@ -306,7 +309,6 @@ public partial class DelegationWorktreeTests
     [Arguments("interrupted-other-start-with-commits", 1)]
     [Arguments("moved-folder", 0)]
     [Arguments("moved-folder-elsewhere", 0)]
-    [Arguments("moved-folder-elsewhere", 1)]
     [Arguments("folder-with-files", 0)]
     [Arguments("moved-registration", 0)]
     [Arguments("half-made-registration-with-index", 0)]
@@ -325,6 +327,8 @@ public partial class DelegationWorktreeTests
     [Arguments("interrupted-detached-commit", 0)]
     [Arguments("interrupted-unreadable-index", 0)]
     [Arguments("interrupted-files-without-git", 0)]
+    [Arguments("interrupted-other-repository", 0)]
+    [Arguments("interrupted-other-worktree", 0)]
     [Arguments("interrupted-no-head-with-files", 0)]
     [Arguments("interrupted-moved-branch", 0)]
     [Arguments("interrupted-unlocked-without-index", 0)]
@@ -374,6 +378,8 @@ public partial class DelegationWorktreeTests
         }
         var reachable = (await repo.GitReadAsync("rev-list", "--all")).Split('\n').ToHashSet();
         commits.Where(commit => !reachable.Contains(commit)).ShouldBeEmpty("no commit is lost: " + context);
+        if (scenario.StartsWith("interrupted-other-", StringComparison.Ordinal) && !scenario.Contains("start"))
+            Directory.EnumerateFiles(repo.WorktreeRoot, "mine.md", SearchOption.AllDirectories).Count().ShouldBe(1, context);
     }
 
     private static string[] CommandsIn(string text) => text.Split('\n')
@@ -387,9 +393,8 @@ public partial class DelegationWorktreeTests
             words.Add(word.Value.Replace("\"", ""));
         if (words[0] == "git")
         {
-            // Diagnostics may name a damaged index; every command that changes something must succeed.
             var ran = await ScratchGitRepo.GitInAsync(Path.GetTempPath(), words.Skip(1).ToArray());
-            if (!words.Contains("diff")) ran.Ok.ShouldBeTrue($"{command}: {ran.StdErr}");
+            ran.Ok.ShouldBeTrue($"{command}: {ran.StdErr}");
             return;
         }
         words.Count.ShouldBe(3, command);
@@ -398,19 +403,174 @@ public partial class DelegationWorktreeTests
         else Directory.Move(words[1], words[2]);
     }
 
+    // The folder is looked at once more after its rename: what was put there in between is given back.
     [Test]
-    public async Task C0695_git_wins_over_a_record_that_names_another_branch()
+    public async Task C0695_a_folder_swapped_before_its_removal_is_given_back()
     {
-        using var repo = new ScratchGitRepo("c0695-record-branch");
+        using var repo = new ScratchGitRepo("c0695-swap");
+        var (_, first, _) = await PreparedAsync(repo);
+        var path = first.WorktreePath!;
+        InterruptedWorktreeCreation.Simulate(repo.WorktreeRoot, path);
+
+        var refused = await Should.ThrowAsync<ConflictException>(() => ServiceWith(repo, renames: WorktreeRenames.System with
+        {
+            MoveDirectory = (source, destination) =>
+            {
+                if (source == path)
+                {
+                    DeleteTree(source);
+                    Directory.CreateDirectory(Path.Combine(source, ".git"));
+                    File.WriteAllText(Path.Combine(source, "mine.md"), "mine");
+                }
+                Directory.Move(source, destination);
+            },
+        }).CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None));
+
+        refused.Message.ShouldContain("is not this creation's .git file");
+        refused.Message.ShouldContain("nothing removed");
+        File.ReadAllText(Path.Combine(path, "mine.md")).ShouldBe("mine");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C0695_a_foreign_folder_under_the_private_name_is_never_deleted(bool rebuild)
+    {
+        using var repo = new ScratchGitRepo("c0695-aside");
+        var (service, first, _) = await PreparedAsync(repo);
+        var path = first.WorktreePath!;
+        string? aside = null;
+        void Arrange()
+        {
+            InterruptedWorktreeCreation.Simulate(repo.WorktreeRoot, path);
+        }
+        Arrange();
+        await Should.ThrowAsync<OperationCanceledException>(() => ServiceWith(repo, renames: WorktreeRenames.System with
+        {
+            MoveDirectory = (_, destination) => { aside = destination; throw new OperationCanceledException(); },
+        }).CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None));
+        await service.CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None);
+        if (rebuild) DeleteTree(path);
+        else Arrange();
+        Directory.CreateDirectory(aside.ShouldNotBeNull());
+        await File.WriteAllTextAsync(Path.Combine(aside, "mine.md"), "mine");
+
+        var refused = await Should.ThrowAsync<ConflictException>(
+            () => service.CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None));
+
+        refused.Message.ShouldContain("nothing removed");
+        File.ReadAllText(Path.Combine(aside, "mine.md")).ShouldBe("mine");
+        foreach (var command in CommandsIn(refused.Message)) await RunAdvisedAsync(command);
+        await service.CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None);
+        Directory.EnumerateFiles(repo.WorktreeRoot, "mine.md", SearchOption.AllDirectories).Count().ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C0695_a_long_history_in_the_registration_still_gives_a_refusal(bool unreadable)
+    {
+        using var repo = new ScratchGitRepo("c0695-long");
         var (service, first, head) = await PreparedAsync(repo);
-        await ArrangeAsync("record-of-another-branch", repo, first, RetryOf(repo, first), head);
-        await repo.GitAsync("worktree", "add", first.WorktreePath!, first.WorktreeBranch!);
+        var admin = InterruptedWorktreeCreation.AdminDirectory(first.WorktreePath!);
+        var older = (await repo.GitReadAsync("commit-tree", "HEAD^{tree}", "-p", head, "-m", "older")).Trim();
+        var only = (await repo.GitReadAsync("commit-tree", "HEAD^{tree}", "-p", older, "-m", "only here")).Trim();
+        await File.AppendAllTextAsync(Path.Combine(admin, "logs", "HEAD"), string.Concat(Enumerable.Range(1, 30000)
+            .Select(i => i.ToString("x40")).Append(older).Append(only)
+            .Select(id => new string('0', 40) + " " + id + " a <a@a> 1 +0000\tx\n")));
+        await repo.GitAsync("worktree", "lock", "--reason", "operator hold", first.WorktreePath!);
+        DeleteTree(first.WorktreePath!);
+        if (unreadable)
+        {
+            var file = Path.Combine(repo.Path, ".git", "objects", older[..2], older[2..]);
+            File.SetAttributes(file, FileAttributes.Normal);
+            File.Delete(file);
+        }
 
+        var refused = await Should.ThrowAsync<ConflictException>(
+            () => service.CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None));
+
+        refused.Message.ShouldContain("is locked (operator hold)");
+        refused.Message.ShouldContain("then retry the task");
+        var named = CommandsIn(refused.Message).Where(command => command.StartsWith("git ", StringComparison.Ordinal)).ToArray();
+        if (unreadable) named.ShouldBeEmpty();
+        else named.ShouldHaveSingleItem().ShouldEndWith(only, customMessage: "one branch keeps both commits");
+    }
+
+    [Test]
+    [Arguments("published")]
+    [Arguments("attached-before")]
+    public async Task C0695_a_branch_at_its_start_that_may_be_in_use_is_not_made_again(string reason)
+    {
+        using var repo = new ScratchGitRepo("c0695-in-use");
+        var (service, first, head) = await PreparedAsync(repo);
+        if (reason == "published")
+        {
+            await repo.GitAsync("update-ref", "refs/remotes/origin/" + first.WorktreeBranch, head);
+        }
+        else
+        {
+            InterruptedWorktreeCreation.LoseRegistrationAndDirectory(first.WorktreePath!);
+            await service.CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None);
+        }
+        InterruptedWorktreeCreation.DiedBeforeRegistration(repo.WorktreeRoot, first.WorktreePath!);
+        await repo.CommitFileAsync("later.md", "later\n");
         var retry = RetryOf(repo, first);
-        await service.CreateForTaskAsync(retry, CancellationToken.None);
+        retry.WorktreeBaseRequestedRef = (await repo.GitReadAsync("rev-parse", "HEAD")).Trim();
 
-        retry.WorktreeBranch.ShouldBe(first.WorktreeBranch);
-        retry.WorktreeBaseSha.ShouldBeNull();
+        (await Should.ThrowAsync<ConflictException>(() => service.CreateForTaskAsync(retry, CancellationToken.None)))
+            .Message.ShouldContain("must start at");
+        (await repo.GitReadAsync("rev-parse", "refs/heads/" + first.WorktreeBranch)).Trim().ShouldBe(head);
+    }
+
+    [Test]
+    [Arguments("never-got-further")]
+    [Arguments("not-locked")]
+    [Arguments("operator-lock")]
+    [Arguments("has-head")]
+    [Arguments("has-index")]
+    public async Task C0695_an_empty_commondir_is_finished_only_for_an_add_that_never_got_further(string fact)
+    {
+        using var repo = new ScratchGitRepo("c0695-commondir");
+        var (_, first, _) = await PreparedAsync(repo);
+        var (_, manager) = CreateService(repo);
+        var admin = InterruptedWorktreeCreation.Simulate(repo.WorktreeRoot, first.WorktreePath!);
+        if (fact == "not-locked") File.Delete(Path.Combine(admin, "locked"));
+        if (fact == "operator-lock") await File.WriteAllTextAsync(Path.Combine(admin, "locked"), "operator hold");
+        if (fact != "has-head") File.Delete(Path.Combine(admin, "HEAD"));
+        if (fact != "has-index") File.Delete(Path.Combine(admin, "index"));
+        await File.WriteAllTextAsync(Path.Combine(admin, "commondir"), "");
+
+        (await manager.FinishCommondirAsync(repo.Path, CancellationToken.None)).ShouldBe(fact == "never-got-further");
+
+        (await File.ReadAllTextAsync(Path.Combine(admin, "commondir"))).ShouldBe(fact == "never-got-further" ? "../..\n" : "");
+    }
+
+    [Test]
+    public async Task C0695_an_empty_commondir_that_cannot_be_written_is_a_refusal()
+    {
+        using var repo = new ScratchGitRepo("c0695-commondir-ro");
+        var (service, first, _) = await PreparedAsync(repo);
+        var admin = InterruptedWorktreeCreation.Simulate(repo.WorktreeRoot, first.WorktreePath!);
+        File.Delete(Path.Combine(admin, "HEAD"));
+        File.Delete(Path.Combine(admin, "index"));
+        var commondir = Path.Combine(admin, "commondir");
+        await File.WriteAllTextAsync(commondir, "");
+        File.SetAttributes(commondir, FileAttributes.ReadOnly);
+        try
+        {
+            File.Open(commondir, FileMode.Open, FileAccess.Write).Dispose();
+            return; // The superuser writes read-only files.
+        }
+        catch (UnauthorizedAccessException) { }
+
+        var refused = await Should.ThrowAsync<ConflictException>(
+            () => service.CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None));
+        refused.Message.ShouldContain("nothing removed");
+        refused.Message.ShouldContain("then retry the task");
+
+        File.SetAttributes(commondir, FileAttributes.Normal);
+        await service.CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None);
     }
 
     [Test]
@@ -488,6 +648,7 @@ public partial class DelegationWorktreeTests
     {
         using var repo = new ScratchGitRepo("c0695-stale-copy");
         var (_, first, _) = await PreparedAsync(repo);
+        var admin = InterruptedWorktreeCreation.AdminDirectory(first.WorktreePath!);
         DeleteTree(first.WorktreePath!);
         string? copy = null;
         await Should.ThrowAsync<ConflictException>(() => ServiceWith(repo, renames: WorktreeRenames.System with
@@ -495,6 +656,7 @@ public partial class DelegationWorktreeTests
             MoveDirectory = (source, _) => { copy = source; throw new IOException("stopped"); },
         }).CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None));
         Directory.CreateDirectory(copy.ShouldNotBeNull());
+        await File.WriteAllTextAsync(Path.Combine(copy, ".git"), "gitdir: " + admin + "\n");
         await File.WriteAllTextAsync(Path.Combine(copy, "left-over.md"), "from the earlier attempt");
 
         var retry = RetryOf(repo, first);
@@ -711,6 +873,29 @@ public partial class DelegationWorktreeTests
                 File.Delete(Path.Combine(path, ".git"));
                 await File.WriteAllTextAsync(Path.Combine(path, "README.md"), "base\n");
                 break;
+            case "interrupted-other-repository":
+                InterruptedWorktreeCreation.Simulate(repo.WorktreeRoot, path);
+                DeleteTree(path);
+                Directory.CreateDirectory(path);
+                await RequiredGitAsync(path, "init", "-q", "-b", "mine");
+                await RequiredGitAsync(path, "config", "user.name", "a");
+                await RequiredGitAsync(path, "config", "user.email", "a@a");
+                await CommitWorkAsync(path, "mine.md");
+                break;
+            case "interrupted-other-worktree":
+                InterruptedWorktreeCreation.Simulate(repo.WorktreeRoot, path);
+                DeleteTree(path);
+                var elsewhere = Path.Combine(repo.Path, ".git", "elsewhere");
+                await repo.GitAsync("worktree", "add", "-b", "other", elsewhere);
+                await File.WriteAllTextAsync(Path.Combine(elsewhere, "mine.md"), "uncommitted");
+                Directory.Move(elsewhere, path);
+                break;
+            case "interrupted-folder-is-a-link":
+                InterruptedWorktreeCreation.Simulate(repo.WorktreeRoot, path);
+                Directory.Move(path, path + ".real");
+                if (OperatingSystem.IsWindows()) DirectoryLink.TryCreate(path, path + ".real").ShouldNotBeNull();
+                else Directory.CreateSymbolicLink(path, path + ".real");
+                break;
             case "interrupted-no-head-with-files":
                 InterruptedWorktreeCreation.Simulate(repo.WorktreeRoot, path);
                 File.Delete(Path.Combine(admin, "HEAD"));
@@ -835,6 +1020,9 @@ public partial class DelegationWorktreeTests
         foreach (var folder in new[] { Path.Combine(repo.Path, ".git", "worktrees"), RecordFolder(repo) }.Where(Directory.Exists))
             foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
                 text.AppendLine(file + " " + Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(file))));
+        if (Directory.Exists(worktreePath))
+            foreach (var file in Directory.EnumerateFiles(worktreePath, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+                text.AppendLine(file + " " + new FileInfo(file).Length);
         text.AppendLine($"file={File.Exists(worktreePath)} directory={Directory.Exists(worktreePath)}");
         return text.ToString();
     }

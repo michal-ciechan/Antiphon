@@ -93,11 +93,7 @@ public sealed partial class WorktreeManager
             var commits = new List<string>();
             foreach (var each in admins)
                 commits.AddRange(await FindCommitsOnlyInAsync(repoPath, each, ct));
-            var look = admins.Where(each => new[] { "HEAD", "index", "commondir" }.All(name => File.Exists(Path.Combine(each, name))))
-                .Select(each => $"git --git-dir=\"{each}\" diff --cached --stat HEAD").ToArray();
             return (folder ? "" : $"If the disk that held the folder is only detached, attach it, {Retry}\n")
-                + (look.Length == 0 ? "" : "To see what is staged there (git may drop it about two weeks after the next step), run:\n"
-                    + string.Join('\n', look) + "\n")
                 + Run(folder ? "To move the folder and its registration away" : "To move the registration away",
                     [
                         .. commits.Distinct().Select(commit => $"git -C \"{repoPath}\" branch \"kept/{branch}-{commit[..12]}\" {commit}"),
@@ -105,9 +101,9 @@ public sealed partial class WorktreeManager
                         .. admins.Select(each => $"mv \"{each}\" \"{Path.Combine(common, "kept-worktree-" + Path.GetFileName(each))}.{KeptSuffix()}\""),
                     ]);
         }
-        catch (Exception ex) when (IsUnreadable(ex))
+        catch (Exception ex) when (ex is InvalidOperationException || IsUnreadable(ex))
         {
-            return $"The registrations of {repoPath} could not be read ({FirstLine(ex.Message)}): make them readable, {Retry}";
+            return $"The registrations of {repoPath}, or the commits they name, could not be read ({FirstLine(ex.Message)}): correct that, {Retry}";
         }
     }
 
@@ -122,13 +118,13 @@ public sealed partial class WorktreeManager
                         named.Add(match.Value);
         if (named.Count == 0)
             return [];
-        var only = await RunGitAsync(repoPath,
-            ["rev-list", "--ignore-missing", .. named, "--not", "--branches", "--tags", "--remotes"], ct, useInProcess: false);
-        named.IntersectWith(only.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        if (named.Count < 2)
-            return [.. named];
-        var tips = await RunGitAsync(repoPath, ["merge-base", "--independent", .. named], ct, useInProcess: false);
-        return tips.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // By stdin: a long history does not fit on a command line. A commit that is no other's parent here keeps them all.
+        var only = (await RunGitAsync(repoPath,
+                ["rev-list", "--ignore-missing", "--parents", "--stdin", "--not", "--branches", "--tags", "--remotes"], ct,
+                useInProcess: false, input: string.Join('\n', named) + "\n")).Stdout
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split(' ')).ToArray();
+        return only.Select(line => line[0]).Except(only.SelectMany(line => line.Skip(1))).ToArray();
     }
 
     [GeneratedRegex("(?<![0-9a-f])(?:[0-9a-f]{64}|[0-9a-f]{40})(?![0-9a-f])")]
@@ -154,7 +150,7 @@ public sealed partial class WorktreeManager
     /// listing of the repository, for all tasks. Writes what git writes there, and only for an add that has neither
     /// HEAD nor index yet. The usual recovery then decides about that creation. False when there was none.
     /// </summary>
-    private async Task<bool> FinishCommondirAsync(string repoPath, CancellationToken ct)
+    internal async Task<bool> FinishCommondirAsync(string repoPath, CancellationToken ct)
     {
         var worktrees = Path.Combine(CanonicalGitPath(await Open(repoPath).CommonDirectoryAsync(ct)), "worktrees");
         var finished = false;
@@ -165,7 +161,17 @@ public sealed partial class WorktreeManager
                 || ReadLockReason(admin) != "initializing"
                 || Path.Exists(Path.Combine(admin, "HEAD")) || Path.Exists(Path.Combine(admin, "index")))
                 continue;
-            await File.WriteAllTextAsync(commondir.FullName, "../..\n", ct);
+            try
+            {
+                // Without truncating it: a git that is still alive writes the same bytes to the same place.
+                await using var file = new FileStream(commondir.FullName, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                await file.WriteAsync("../..\n"u8.ToArray(), ct);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw RefuseRecovery($"{commondir.FullName} is empty and stops git from listing worktrees, and it could not be written ({FirstLine(ex.Message)})",
+                    $"Make it writable, {Retry}");
+            }
             _logger.LogWarning("Finished the empty {Path} of an interrupted git worktree add", commondir.FullName);
             finished = true;
         }
@@ -226,11 +232,17 @@ public sealed partial class WorktreeManager
     private void DeleteInterruptedCreation(string worktreeRoot, string worktreePath, string admin)
     {
         var aside = AsidePath(worktreeRoot, worktreePath);
-        DeleteAside(aside);
+        DeleteAside(aside, admin);
         if (Directory.Exists(worktreePath))
         {
             WorktreeNoFollowDelete.MoveAside(worktreePath, aside, Renames);
-            DeleteAside(aside);
+            // Whatever took the path since it was checked is given back.
+            if (DescribeForeignFolder(aside, admin) is { } foreign)
+            {
+                var now = WorktreeNoFollowDelete.Restore(aside, worktreePath) ? worktreePath : aside;
+                throw RefuseRecovery($"The folder at {worktreePath} changed during the recovery: {foreign}", Run("To move the folder away", MoveFolderAway(now)));
+            }
+            DeleteAside(aside, admin);
         }
         string[] last = ["gitdir", "commondir", "locked"];
         foreach (var name in new[] { "index", "HEAD" })
@@ -242,14 +254,48 @@ public sealed partial class WorktreeManager
         Directory.Delete(admin, recursive: true);
     }
 
-    // The caller holds the path's creation lock, so what is found under this name is left from an earlier restart.
+    /// <summary>
+    /// Why the folder is not proven to be the checkout of <paramref name="admin"/>, or null. An absent or empty folder
+    /// passes, and one that holds only the empty <c>.git</c> file an add was stopped at.
+    /// </summary>
+    private static string? DescribeForeignFolder(string folder, string admin)
+    {
+        const string notOurs = "the .git in it is not this creation's .git file";
+        try
+        {
+            if (WorktreeNoFollowDelete.ReadPathAttributes(folder) is not { } attributes) return null;
+            if ((attributes & FileAttributes.ReparsePoint) != 0) return $"{folder} is a link";
+            var entries = FolderEntries(folder);
+            if (entries.Length == 0) return null;
+            var file = Path.Combine(folder, ".git");
+            if (WorktreeNoFollowDelete.ReadPathAttributes(file) is not { } git)
+                return "the folder holds files but no .git, so they are not proven to be this creation's";
+            if ((git & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return notOurs;
+            var text = File.ReadAllText(file).Trim();
+            if (text.Length == 0) return entries is [".git"] ? null : notOurs;
+            const string prefix = "gitdir:";
+            return text.StartsWith(prefix, StringComparison.Ordinal)
+                && PathsEqual(Path.GetFullPath(text[prefix.Length..].Trim(), folder), admin) ? null : notOurs;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return $"{folder} could not be read ({FirstLine(ex.Message)})";
+        }
+    }
+
+    // The caller holds the path's creation lock, so what is found under this name should be left from an earlier restart.
     private static string AsidePath(string worktreeRoot, string worktreePath) =>
         Path.Combine(worktreeRoot, ".r-" + HashPath(worktreePath)[..12]);
 
-    private void DeleteAside(string aside)
+    /// <summary>Deletes our own copy, its <c>.git</c> file last: the rest of a deletion that is stopped still proves itself.</summary>
+    private void DeleteAside(string aside, string admin)
     {
-        if (Directory.Exists(aside))
-            WorktreeNoFollowDelete.DeleteSettled(aside, preserveNestedRepositories: false, Renames);
+        if (DescribeForeignFolder(aside, admin) is { } foreign)
+            throw RefuseRecovery($"{aside} is in the way: {foreign}", Run("To move it away", MoveFolderAway(aside)));
+        if (!Directory.Exists(aside)) return;
+        foreach (var entry in Directory.EnumerateFileSystemEntries(aside).Where(entry => Path.GetFileName(entry) != ".git").ToArray())
+            WorktreeNoFollowDelete.DeleteSettled(entry, preserveNestedRepositories: false, Renames);
+        WorktreeNoFollowDelete.DeleteSettled(aside, preserveNestedRepositories: false, Renames);
     }
 
     /// <summary>
@@ -334,14 +380,8 @@ public sealed partial class WorktreeManager
             if (Directory.Exists(admin)
                 && (record.GitDirectory is not null
                     || !File.Exists(gitdir) && new[] { "index", "HEAD", "logs" }.Any(name => Path.Exists(Path.Combine(admin, name)))))
-            {
-                var present = File.Exists(gitdir)
-                    ? Path.GetDirectoryName(Path.GetFullPath((await File.ReadAllTextAsync(gitdir, ct)).Trim(), admin)) : null;
                 throw Refuse($"its registration {admin} still exists but does not point at {worktreePath}",
-                    !Directory.Exists(present) ? await SetRegistrationAsideAsync(repoPath, worktreePath, branch, ct, admin)
-                    : holder is null ? null
-                    : Run("The folder was moved. To move it back", $"git -C \"{repoPath}\" worktree move \"{present}\" \"{worktreePath}\""));
-            }
+                    await SetRegistrationAsideAsync(repoPath, worktreePath, branch, ct, admin));
             if (holder is not null)
                 throw Refuse($"it is checked out in {holder.Path}", FreeBranch(holder.Path));
 
@@ -391,24 +431,25 @@ public sealed partial class WorktreeManager
         string repoPath, string worktreeRoot, string worktreePath, string admin, CancellationToken ct)
     {
         var staging = AsidePath(worktreeRoot, worktreePath);
-        DeleteAside(staging);
+        DeleteAside(staging, admin);
         Directory.CreateDirectory(staging);
         try
         {
-            // The admin directory is named explicitly: through a .git file git could re-point its gitdir at staging.
-            await RunGitAsync(repoPath, ["checkout-index", "--all"], ct, gitDirectory: admin, workTree: staging);
+            // First, so that a copy left by a restart proves itself.
             using (var marker = new FileStream(Path.Combine(staging, ".git"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 await marker.WriteAsync(Encoding.UTF8.GetBytes("gitdir: " + admin + "\n"), ct);
                 marker.Flush(true);
             }
+            // The admin directory is named explicitly: through the .git file git could re-point its gitdir at staging.
+            await RunGitAsync(repoPath, ["checkout-index", "--all"], ct, gitDirectory: admin, workTree: staging);
             WorktreeNoFollowDelete.MoveAside(staging, worktreePath, Renames);
         }
         catch
         {
             // Only this call's own copy of indexed content.
-            try { DeleteAside(staging); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            try { DeleteAside(staging, admin); }
+            catch (Exception ex) when (ex is ConflictException or IOException or UnauthorizedAccessException)
             {
                 _logger.LogWarning(ex, "Could not remove the unfinished rebuild {Path}", staging);
             }
