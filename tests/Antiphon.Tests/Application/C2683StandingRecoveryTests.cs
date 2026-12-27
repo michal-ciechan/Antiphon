@@ -41,6 +41,254 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
     private const string Canary = "CANARY-private-evidence";
 
     [Test]
+    [Arguments("continuity", "RepeatedResumeFailure", "fresh")]
+    [Arguments("suspended", "suspended", "/start")]
+    [Arguments("blocked", "Blocked", "delegate reply")]
+    [Arguments("working", "Working", "delegate status")]
+    [Arguments("adopted", "adopted", "/stop")]
+    public async Task Standing_wait_shows_in_attention_without_notifying_the_caller_and_clears_on_release(string cause, string state, string remedy)
+    {
+        await using var f = await Scenario.CreateAsync(receiver);
+        var start = f.Now;
+        var caller = f.Session(f.Add(AgentStatus.Running), SessionStatus.Running);
+        var seat = f.Add(AgentStatus.Idle);
+        var live = f.Session(seat, cause is "continuity" or "suspended" ? SessionStatus.Stopped : SessionStatus.Running);
+        var task = Waiter(f, seat, caller);
+        var blocker = cause is "working" or "blocked" ? Waiter(f, seat, null) : null;
+        SessionQueuedMessage? input = null;
+        if (blocker != null)
+        {
+            blocker.AgentSessionId = live.Id;
+            blocker.DispatchedAt = start.AddMinutes(-1);
+            blocker.Status = cause == "blocked" ? AgentTaskStatus.Blocked : AgentTaskStatus.Working;
+        }
+        if (cause == "suspended") f.State(seat).Suspended = true;
+        if (cause == "adopted")
+        {
+            task.Status = AgentTaskStatus.Dispatched;
+            task.AgentSessionId = live.Id;
+            task.DispatchedAt = start;
+            input = f.Db.SessionQueuedMessages.Add(new SessionQueuedMessage
+            {
+                Id = Guid.NewGuid(), AgentSessionId = live.Id, ExecutionTaskId = task.Id,
+                Status = QueuedMessageStatus.Pending, Origin = QueuedMessageOrigin.Delegation,
+                Body = Canary, Sequence = 1, CreatedAt = start, WithholdCount = 1, FirstWithheldAt = start,
+            }).Entity;
+            f.Db.Alerts.Add(new Alert { Id = Guid.NewGuid(), AgentId = seat.Id, SessionId = live.Id,
+                CreatedAt = start, DedupKey = "supervisor:session-deaf:fixture" });
+        }
+        else
+        {
+            f.Db.AgentTaskEvents.Add(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = task.Id,
+                Type = AgentTaskEventType.Held, At = start.AddHours(-1), Detail = DispatchHoldDetails.ConcurrencyCap(1) });
+            Hold(f, task, blocker == null ? DispatchHoldDetails.StandingAgentNoSession(seat.Name)
+                : DispatchHoldDetails.StandingAgentBusy(seat.Name, DelegationReportFormatter.Short(blocker.Id), blocker.Status));
+        }
+        await f.Db.SaveChangesAsync(Ct);
+        if (cause == "continuity") await f.HoldAsync(seat, live.Id, Reason.RepeatedResumeFailure);
+
+        f.Clock.Advance(TimeSpan.FromSeconds(299));
+        await f.TickAsync();
+        await AssertGenericOnlyAsync();
+        (await f.Db.TaskSupervisionNotices.CountAsync(Ct)).ShouldBe(0);
+        f.Clock.Advance(TimeSpan.FromSeconds(1));
+        await f.TickAsync();
+        (await f.Db.TaskSupervisionNotices.CountAsync(Ct)).ShouldBe(0);
+        var item = (await FeedAsync()).ShouldHaveSingleItem();
+        item.SinceUtc.ShouldBe(start);
+        item.AgentId.ShouldBe(seat.Id);
+        item.Headline.ShouldContain(seat.Name);
+        item.Headline.ShouldContain(state);
+        item.Headline.ShouldContain(remedy);
+        item.Headline.ShouldNotContain(Canary);
+        if (blocker != null) item.Headline.ShouldContain(DelegationReportFormatter.Short(blocker.Id));
+        await f.RestartAsync();
+        f.Clock.Advance(TimeSpan.FromMinutes(15));
+        await f.TickAsync();
+        (await f.Db.TaskSupervisionNotices.CountAsync(Ct)).ShouldBe(0);
+        (await FeedAsync()).ShouldHaveSingleItem().ConditionKey.ShouldBe(item.ConditionKey);
+        if (cause != "continuity") (await f.ErrorsAsync(seat)).ShouldBeEmpty();
+        (await f.Db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id, Ct)).Status.ShouldBe(task.Status);
+
+        if (blocker != null) blocker.Status = AgentTaskStatus.Succeeded;
+        if (input != null) input.Status = QueuedMessageStatus.Sent;
+        if (cause == "continuity") StandingContinuityState.Clear((await f.Db.AgentSupervisionStates.FindAsync(seat.Id))!);
+        if (cause == "suspended") (await f.Db.AgentSupervisionStates.FindAsync(seat.Id))!.Suspended = false;
+        live.Status = SessionStatus.Running;
+        await f.Db.SaveChangesAsync(Ct);
+        await AssertGenericOnlyAsync();
+        task.Status = AgentTaskStatus.Dispatched;
+        await f.Db.SaveChangesAsync(Ct);
+        (await FeedAsync()).ShouldBeEmpty();
+
+        async Task AssertGenericOnlyAsync()
+        {
+            // Only the queued cases have an older cap wait. It remains visible until dispatch,
+            // without charging its age to the standing wait or suggesting standing recovery.
+            var items = await FeedAsync();
+            if (cause == "adopted") items.ShouldBeEmpty();
+            else
+            {
+                var generic = items.ShouldHaveSingleItem();
+                generic.SinceUtc.ShouldBe(start.AddHours(-1));
+                generic.Headline.ShouldStartWith("Queued and held");
+                generic.Actions.ShouldBe([AttentionAction.OpenDrawer]);
+            }
+        }
+
+        async Task<AttentionItemDto[]> FeedAsync() => (await f.FeedAsync()).Items
+            .Where(i => i.Kind == AttentionKind.DispatchHeld && i.TaskId == task.Id).ToArray();
+    }
+
+    [Test]
+    public async Task Interleaved_cap_keeps_the_first_standing_hold_since_dispatch()
+    {
+        await using var f = await Scenario.CreateAsync(receiver);
+        var caller = f.Session(f.Add(AgentStatus.Running), SessionStatus.Running);
+        var seat = f.Add(AgentStatus.Idle);
+        var task = Waiter(f, seat, caller);
+        var standing = DispatchHoldDetails.StandingAgentNoSession(seat.Name);
+        Hold(f, task, standing);
+        f.Clock.Advance(TimeSpan.FromMinutes(1));
+        f.Db.AgentTaskEvents.Add(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = task.Id,
+            Type = AgentTaskEventType.Dispatched, At = f.Now });
+        f.Clock.Advance(TimeSpan.FromMinutes(1));
+        Hold(f, task, DispatchHoldDetails.ConcurrencyCap(1));
+        f.Clock.Advance(TimeSpan.FromMinutes(1));
+        var first = Hold(f, task, standing);
+        f.Clock.Advance(TimeSpan.FromMinutes(4));
+        Hold(f, task, DispatchHoldDetails.ConcurrencyCap(1));
+        await f.Db.SaveChangesAsync(Ct);
+        var store = new AgentSupervisorStore(f.Db);
+        (await store.ListStandingWaitsAsync(Ct)).ShouldBeEmpty();
+        f.Clock.Advance(TimeSpan.FromSeconds(10));
+        Hold(f, task, standing);
+        await f.Db.SaveChangesAsync(Ct);
+        f.Clock.Advance(TimeSpan.FromSeconds(50));
+        await f.TickAsync();
+        var item = (await f.FeedAsync()).Items.Where(i => i.Kind == AttentionKind.DispatchHeld
+            && i.TaskId == task.Id).ShouldHaveSingleItem();
+        item.SinceUtc.ShouldBe(first.At);
+        item.Headline.ShouldContain(seat.Name);
+    }
+
+    [Test]
+    public async Task Withheld_input_points_to_the_blocking_session_in_attention()
+    {
+        await using var f = await Scenario.CreateAsync(receiver);
+        var caller = f.Session(f.Add(AgentStatus.Running), SessionStatus.Running);
+        var seat = f.Add(AgentStatus.Idle);
+        var live = f.Session(seat, SessionStatus.Running);
+        var busy = Waiter(f, seat, null);
+        busy.Status = AgentTaskStatus.Dispatched;
+        busy.AgentSessionId = live.Id;
+        busy.DispatchedAt = f.Now;
+        var task = Waiter(f, seat, caller);
+        Hold(f, task, DispatchHoldDetails.StandingAgentBusy(seat.Name, DelegationReportFormatter.Short(busy.Id), busy.Status));
+        f.Db.SessionQueuedMessages.Add(new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(), AgentSessionId = live.Id, ExecutionTaskId = busy.Id,
+            Status = QueuedMessageStatus.Pending, Origin = QueuedMessageOrigin.Delegation,
+            Body = Canary, Sequence = 1, CreatedAt = f.Now, WithholdCount = 1, FirstWithheldAt = f.Now,
+        });
+        await f.Db.SaveChangesAsync(Ct);
+        f.Clock.Advance(TimeSpan.FromMinutes(5));
+        await f.TickAsync();
+        var rows = (await f.FeedAsync()).Items.Where(i => i.Kind == AttentionKind.DispatchHeld).ToList();
+        var waiting = rows.Single(i => i.TaskId == task.Id);
+        waiting.HoldingTaskId.ShouldBe(busy.Id);
+        waiting.Headline.ShouldContain($"/api/sessions/{live.Id:D}/messages");
+        waiting.Headline.ShouldNotContain(Canary);
+        rows.Single(i => i.TaskId == busy.Id).HoldingTaskId.ShouldBeNull();
+        (await f.Db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == caller.Id, Ct)).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Short_lived_checks_page_once_for_the_whole_hold()
+    {
+        await using var f = await Scenario.CreateAsync(receiver);
+        var agent = f.Add(AgentStatus.Idle);
+        await f.Db.SaveChangesAsync(Ct);
+        await f.HoldAsync(agent, null, Reason.RepeatedResumeFailure);
+        await f.TickAsync();
+        var original = (await f.ErrorsAsync(agent)).ShouldHaveSingleItem();
+        for (var i = 0; i < 3; i++)
+        {
+            var check = Waiter(f, agent, null);
+            Hold(f, check, DispatchHoldDetails.StandingAgentNoSession(agent.Name));
+            await f.Db.SaveChangesAsync(Ct);
+            await f.TickAsync();
+            f.Clock.Advance(TimeSpan.FromMinutes(1));
+            check.Status = AgentTaskStatus.Canceled;
+            await f.Db.SaveChangesAsync(Ct);
+        }
+        var page = (await f.ErrorsAsync(agent)).Where(a => a.Id != original.Id).ShouldHaveSingleItem();
+        page.Detail.ShouldContain("waiting");
+        f.Clock.Advance(TimeSpan.FromDays(31));
+        await f.PruneAsync();
+        await f.RestartAsync();
+        Hold(f, Waiter(f, agent, null), DispatchHoldDetails.StandingAgentNoSession(agent.Name));
+        await f.Db.SaveChangesAsync(Ct);
+        await f.TickAsync();
+        var after = await f.ErrorsAsync(agent);
+        after.Single(a => a.Detail!.Contains("waiting")).Id.ShouldBe(page.Id);
+        after.Single(a => a.CreatedAt == f.Now).DedupKey.ShouldEndWith(":day:31");
+    }
+
+    [Test]
+    public async Task Held_agent_pages_when_a_check_waits_then_daily_until_cleared()
+    {
+        await using var f = await Scenario.CreateAsync(receiver);
+        var agent = f.Add(AgentStatus.Idle);
+        await f.Db.SaveChangesAsync(Ct);
+        await f.HoldAsync(agent, null, Reason.RepeatedResumeFailure);
+        await f.TickAsync();
+        (await f.ErrorsAsync(agent)).Count.ShouldBe(1);
+        var check = Waiter(f, agent, null);
+        Hold(f, check, DispatchHoldDetails.StandingAgentNoSession(agent.Name));
+        await f.Db.SaveChangesAsync(Ct);
+        await f.TickAsync();
+        await f.TickAsync();
+        var waiting = await f.ErrorsAsync(agent);
+        waiting.Count.ShouldBe(2);
+        waiting.Single(a => a.Detail!.Contains(DelegationReportFormatter.Short(check.Id))).Detail!.ShouldContain("/start");
+        f.Clock.Advance(TimeSpan.FromSeconds(86399));
+        await f.TickAsync();
+        (await f.ErrorsAsync(agent)).Count.ShouldBe(2);
+        (await f.FeedAsync()).Items.ShouldContain(i => i.TaskId == check.Id && i.Headline.Contains(agent.Name));
+        (await f.Db.TaskSupervisionNotices.CountAsync(Ct)).ShouldBe(0, "ReplyTo=None has no session recipient");
+        check.Status = AgentTaskStatus.Canceled;
+        await f.Db.SaveChangesAsync(Ct);
+        f.Clock.Advance(TimeSpan.FromSeconds(1));
+        await f.TickAsync();
+        await f.RestartAsync();
+        await f.TickAsync();
+        var dayOne = await f.ErrorsAsync(agent);
+        dayOne.Count.ShouldBe(3);
+        dayOne.Single(a => a.CreatedAt == f.Now).Detail!.ShouldContain("fresh");
+        f.Clock.Advance(TimeSpan.FromDays(1));
+        await f.TickAsync();
+        (await f.ErrorsAsync(agent)).Count.ShouldBe(4);
+        StandingContinuityState.Clear((await f.Db.AgentSupervisionStates.FindAsync(agent.Id))!);
+        await f.Db.SaveChangesAsync(Ct);
+        f.Clock.Advance(TimeSpan.FromDays(1));
+        await f.TickAsync();
+        (await f.ErrorsAsync(agent)).Count.ShouldBe(4);
+    }
+
+    private static AgentTask Waiter(Scenario f, Agent seat, AgentSession? parent)
+    {
+        var id = Guid.NewGuid();
+        return f.Db.AgentTasks.Add(new AgentTask { Id = id, RootTaskId = id, AgentId = seat.Id,
+            Title = "queued", Goal = "work", CreatedAt = f.Now, WorkingDirectory = f.Root,
+            Role = parent == null ? AgentTaskRole.Check : AgentTaskRole.Code,
+            ParentSessionId = parent?.Id, ReplyTo = parent == null ? AgentTaskReplyTo.None : AgentTaskReplyTo.Session }).Entity;
+    }
+
+    private static AgentTaskEvent Hold(Scenario f, AgentTask task, string detail) => f.Db.AgentTaskEvents.Add(
+        new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = task.Id, Type = AgentTaskEventType.Held, At = f.Now, Detail = detail }).Entity;
+
+    [Test]
     public async Task FailedWithoutState()
     {
         await using var f = await Scenario.CreateAsync(receiver);
@@ -494,7 +742,9 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         await f.TickAsync();
         f.CheckSweep();
         f.Events(failed).ShouldBe([first.Id]);
-        f.Events(held).ShouldBe([h.Id]);
+        var reminder = (await f.ErrorsAsync(held)).Single(a => a.Id != h.Id);
+        reminder.DedupKey.ShouldEndWith(":day:31");
+        f.Events(held).ShouldBe([h.Id, reminder.Id]);
         failed.Status = AgentStatus.Running;
         var session = f.Session(failed, SessionStatus.Running);
         await f.Db.SaveChangesAsync(Ct);
@@ -535,7 +785,9 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             await f.HoldAsync(held, target, reason);
             await f.TickAsync();
             await f.TickAsync();
-            var errors = await f.ErrorsAsync(held);
+            var all = await f.ErrorsAsync(held);
+            all.Count.ShouldBe(expected + 1);
+            var errors = all.Where(a => a.Id != reminder.Id).ToList();
             errors.Count.ShouldBe(expected);
             errors.Select(a => a.DedupKey).Distinct().Count().ShouldBe(expected);
             errors.ShouldAllBe(a => a.DedupKey.Length <= Alert.DedupKeyMaxLength);
