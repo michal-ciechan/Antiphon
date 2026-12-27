@@ -13,7 +13,8 @@ namespace Antiphon.Tests.Scripts;
 public sealed class RetiredTempContainerDockerTests(RecycleDockerEnvironment environment)
 {
     [Test, ParallelLimiter<ProcessSpawnLimit>]
-    public Task C994_Real_retired_temp_lifecycle(CancellationToken token) => RunShard(1, token);
+    public Task C994_Real_retired_temp_lifecycle() =>
+        RunShard(1, TestContext.Current!.Execution.CancellationToken);
 
     [Test, ParallelLimiter<ProcessSpawnLimit>]
     public Task C994_Real_retired_temp_lifecycle_part_2(CancellationToken token) => RunShard(2, token);

@@ -23,6 +23,7 @@ const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const argv = process.argv.slice(2);
 const rootArg = () => argv[argv.indexOf('--root') + 1];
 let scope;
+let caseFolder = null;
 function call(file, args, allowFailure = false, timeout = 90000, env = undefined) {
   const started = performance.now();
   const r = cp.spawnSync(file, args, {encoding:'utf8', timeout, maxBuffer:8 * 1024 * 1024, env});
@@ -64,6 +65,21 @@ function known(name) {
 function rootRun(text, allowFailure = false) {
   return call(cli, ['exec',scope.helper,'nsenter','-t','1','-m','-u','-r','-w','--','bash','-ceu',text],allowFailure);
 }
+const hostTreeRe = /^\/tmp\/c1609rd[0-9a-f]{16}-host(\/[A-Za-z0-9._-]+)*$/;
+function removeHostTree(target) {
+  // Parallel cases share scope.hostRoot. A stopped case deletes only its own folder.
+  if (caseFolder && target === scope.hostRoot) target = caseFolder;
+  assert.match(target, hostTreeRe, 'HostTreeRefused');
+  assert.equal(path.resolve(target), target, 'HostTreeRefused');
+  rootRun(
+    't=' + q(target) + '; ' +
+    '[[ "$t" =~ ^/tmp/c1609rd[0-9a-f]{16}-host(/[A-Za-z0-9._-]+)*$ ]] || exit 2; ' +
+    'if [ ! -e "$t" ]; then exit 0; fi; ' +
+    '[ -d "$t" ] && [ ! -L "$t" ] || exit 2; ' +
+    'resolved=$(readlink -e -- "$t") || exit 2; ' +
+    '[[ "$resolved" =~ ^/tmp/c1609rd[0-9a-f]{16}-host(/[A-Za-z0-9._-]+)*$ ]] || exit 2; ' +
+    'rm -rf -- "$t"');
+}
 function rootRead(file) {
   assert(file.startsWith(scope.hostRoot + '/'));
   return rootRun('cat -- ' + q(file)).stdout;
@@ -101,8 +117,8 @@ function cleanupObjects(names, ids) {
   for(const name of names)assert(!after.has(name),'FixtureVolumeResidue');
 }
 // CARD-2788: cancelling during create can leave a Created helper that was
-// never running. For N1, wait for Docker's start acknowledgement, withhold
-// the CID and time out a real Docker client that cannot signal the helper.
+// never running. Wait for Docker's start acknowledgement, withhold the CID,
+// then block in docker wait. The production audit timeout is the only deadline.
 function writeDockerShim() {
   const mark = label + '=' + scope.prefix;
   const lines = [
@@ -132,7 +148,7 @@ function writeDockerShim() {
     '  id=$("$REAL" run --detach "${args[@]:1}") || exit 2',
     '  [[ "$id" =~ ^[0-9a-f]{64}$ ]] || exit 2',
     '  "$JQ" -nc --arg id "$id" \'{args:["native-cid-cut"],withheldCid:true,started:$id}\' >> "$ROOT/docker-calls.jsonl" || exit 2',
-    '  exec timeout --kill-after=2s 1s "$REAL" wait "$id"',
+    '  exec "$REAL" wait "$id"',
     'fi',
     'cid=""',
     'if [ "${args[0]:-}" = run ]; then',
@@ -526,7 +542,7 @@ async function n1(f) {
   const foreignNonce=crypto.randomBytes(8).toString('hex');
   const foreign=d('run','-d','--network','none','--label',label+'='+scope.prefix,'--label','io.antiphon.preview-audit='+f.op+':'+foreignNonce,'--name','c1008-preview-'+f.op+'-'+foreignNonce,scope.image,'sleep','infinity');f.ids.push(foreign);
   const cancelOffset=fs.statSync(scope.root+'/docker-calls.jsonl').size;
-  const timed=await shell(f,'c1008_git_program() { printf "exec sleep 30\\n"; }\nC1008_AUDIT_TIMEOUT_SECONDS=40\nif c1008_audit_readonly; then exit 71; fi','cancel');
+  const timed=await shell(f,'c1008_git_program() { printf "exec sleep 30\\n"; }\nC1008_AUDIT_TIMEOUT_SECONDS=20\nif c1008_audit_readonly; then exit 71; fi','cancel');
   assert.equal(timed.code,0,'owned helper timeout refuses and joins: '+timed.stdout+timed.stderr);
   assert.match(timed.stdout,/audit check=preview-helper status=124 /,'N1 real client timed out after start');
   const cancelCalls=fs.readFileSync(scope.root+'/docker-calls.jsonl','utf8').slice(cancelOffset).trim().split('\n').filter(Boolean).map(JSON.parse);
@@ -689,8 +705,18 @@ async function shim() {
   clearInterval(timer);process.exit(code ?? 2);
 }
 if(argv[0]==='--docker-shim')await shim();
-else if(argv[0]==='--prepare')await prepare();
 else {
+  for (const signal of ['SIGTERM','SIGINT','SIGHUP']) process.on(signal, () => {
+    if (scope?.hostRoot && scope?.helper) { try { removeHostTree(scope.hostRoot); } catch {} }
+    process.exit(143);
+  });
+  if(argv[0]==='--prepare'){
+    try { await prepare(); }
+    catch (e) {
+      if (scope?.hostRoot && scope?.helper) { try { removeHostTree(scope.hostRoot); } catch {} }
+      throw e;
+    }
+  } else {
   load(rootArg());
   if(argv[0]==='--cleanup'){
     scope.phase='teardown';
@@ -724,6 +750,7 @@ else {
     startWorld();
     scope.imageSource=scope.source;
     const f=fixture(id);let failure;
+    caseFolder = f.host;
     // Update the shim's operation binding for every exact real source invocation.
     try {await cases[id](f);}
     catch(e){failure=e;console.error(e.stack);}
@@ -734,5 +761,6 @@ else {
     }
     fs.writeFileSync(scope.root+'/'+id+'-'+scope.source.slice(0,12)+'-'+f.stem+'.json',JSON.stringify({source:scope.source,imageSource:scope.imageSource,pc:process.env.C1609_NATIVE_PC||null,id,failure:failure?.message||null,phase:'case',cleanup:'absent',shims:['private project names','fixture-scoped complete Docker census','deterministic live status; Docker references real','owned root metadata namespace']},null,2));
     if(failure)process.exitCode=1;else console.log('C1609_NATIVE '+id+' passed cleanup=absent evidence='+scope.root+'/'+id+'-'+scope.source.slice(0,12)+'-'+f.stem+'.json');
+  }
   }
 }
