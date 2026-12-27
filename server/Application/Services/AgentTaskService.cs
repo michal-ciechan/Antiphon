@@ -3801,7 +3801,7 @@ public sealed class AgentTaskService
         task.ModelLevel = chosen.Level;
         task.RequestedModelAlias = null; // a kind/level move launches the new ladder slug
         task.FailureReason = detail;
-        await RequeueAsync(task, AgentTaskEventType.Rerouted, chosen.Level, detail, ct);
+        await RequeueAsync(task, AgentTaskEventType.Rerouted, chosen.Level, detail, ct, atWall: true);
         _logger.LogInformation(
             "Task {ShortId} rerouted on wall: {From} → {To} as attempt {Attempt}",
             DelegationReportFormatter.Short(task.Id), walledAlias, chosen.Alias, task.Attempt);
@@ -3849,9 +3849,10 @@ public sealed class AgentTaskService
             : walk.ExhaustedSentence(pin) + " A human must choose; do not pick a kind yourself.");
         task.Status = AgentTaskStatus.Blocked;
         task.FailureReason = reason;
+        var walledSession = await FindOwnSessionAsync(task, ct);
         task.AgentSessionId = null;
         task.ConcurrencyToken = Guid.NewGuid();
-        AddEvent(task.Id, AgentTaskEventType.Blocked, null, reason, now);
+        AddEvent(task.Id, AgentTaskEventType.Blocked, null, reason, now, walledSession);
         await EnqueueBlockedParentNoteAsync(task, reason, ct);
         await _store.SaveAsync(ct);
         await _eventBus.PublishToAllAsync(
@@ -4229,7 +4230,7 @@ public sealed class AgentTaskService
     private async Task RequeueAsync(
         AgentTask task, AgentTaskEventType type, AgentModelLevel level, string detail, CancellationToken ct,
         bool abandonCommitRecovery = false, WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background,
-        EarlierSessionCall? confirmStop = null)
+        EarlierSessionCall? confirmStop = null, bool atWall = false)
     {
         var sourceSession = task.ReleasedSeatAnswerId is not null
             ? await _store.FindSeatReleaseSessionAsync(task.ReleasedSeatAnswerReleaseId, ct)
@@ -4244,7 +4245,8 @@ public sealed class AgentTaskService
             var release = await _store.FindAttemptReleaseAsync(current, ct);
             if (release?.State == RunnerSeatReleaseState.Unresolved)
                 throw new ConflictException("The seat release is awaiting reconciliation.", "runner_seat_release_pending");
-            await RequeueCoreAsync(task, type, level, detail, ct, abandonCommitRecovery, admissionWait: admissionWait, confirmStop: confirmStop);
+            await RequeueCoreAsync(task, type, level, detail, ct, abandonCommitRecovery, admissionWait: admissionWait, confirmStop: confirmStop,
+                atWall: atWall);
         }
         finally { gate?.Release(); }
     }
@@ -4253,7 +4255,7 @@ public sealed class AgentTaskService
         AgentTask task, AgentTaskEventType type, AgentModelLevel level, string detail, CancellationToken ct,
         bool abandonCommitRecovery = false, Guid? acceptedAnswerId = null, bool workspaceAdmitted = false,
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background,
-        EarlierSessionCall? confirmStop = null)
+        EarlierSessionCall? confirmStop = null, bool atWall = false)
     {
         // CARD-0547 D-4: every requeue nulls the session and dispatch time the settlement digest is
         // built from, so an unresolved commit-recovery obligation could never be recovered after it.
@@ -4310,6 +4312,7 @@ public sealed class AgentTaskService
         if (task.Attempt > task.MaxAttempts)
             task.MaxAttempts = task.Attempt;
         task.Status = AgentTaskStatus.Queued;
+        var walledSession = atWall ? await FindOwnSessionAsync(task, ct) : null;
         // --model is a LAUNCH argument, so a new tier needs a new process. An ephemeral delegate is
         // discarded — row included, or every retry leaks a dead agent; a pinned agent is the
         // caller's explicit choice and stays. CARD-0537 R2 treats a null AgentSessionId as never-ran,
@@ -4357,7 +4360,7 @@ public sealed class AgentTaskService
             await _store.MarkParkResumedAsync(continuation, resumedAttempt, resumeAnswerId, now, ct);
         }
 
-        AddEvent(task.Id, type, level, detail, now);
+        AddEvent(task.Id, type, level, detail, now, walledSession);
         foreach (var obligation in pending)
             _store.AddTaskEvent(CommitRecoveryObligations.Abandon(obligation, $"requeue:{type}", detail, now));
         await _store.SaveAsync(ct);
@@ -4895,14 +4898,8 @@ public sealed class AgentTaskService
     /// </summary>
     private async Task StopDelegateAsync(AgentTask task, CancellationToken ct)
     {
-        if (task.AgentSessionId is not Guid sessionId)
+        if (await FindOwnSessionAsync(task, ct) is not Guid sessionId)
             return;
-        if (await IsUsedByOthersAsync(task, sessionId, ct))
-        {
-            _logger.LogInformation("Session {SessionId} of task {ShortId} is used by others now; not stopped",
-                sessionId, DelegationReportFormatter.Short(task.Id));
-            return;
-        }
 
         try
         {
@@ -4933,6 +4930,10 @@ public sealed class AgentTaskService
             && (IsSettled(task.Status) || task.DispatchedAt is { } dispatched && session.StartedAt > dispatched
                 && !SessionGeneration.Equal(session.StartedAt, dispatched));
     }
+
+    /// <summary>What <see cref="StopDelegateAsync"/> stops. A session that others use has no end to wait for.</summary>
+    private async Task<Guid?> FindOwnSessionAsync(AgentTask task, CancellationToken ct) =>
+        task.AgentSessionId is Guid sessionId && !await IsUsedByOthersAsync(task, sessionId, ct) ? sessionId : null;
 
     /// <summary>
     /// Resolve the tier. The role policy is the mechanism; an explicit override wins but is recorded.
@@ -5750,11 +5751,14 @@ public sealed class AgentTaskService
                 .ToList());
     }
 
-    private void AddEvent(Guid taskId, AgentTaskEventType type, AgentModelLevel? level, string detail, DateTime at) =>
+    /// <param name="walledSession">CARD-2806: the session a usage wall ended. The next dispatch waits for its end.</param>
+    private void AddEvent(Guid taskId, AgentTaskEventType type, AgentModelLevel? level, string detail, DateTime at,
+        Guid? walledSession = null) =>
         _store.AddTaskEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = taskId,
+            AgentSessionId = walledSession,
             Type = type,
             ModelLevel = level,
             Detail = Clamp(detail, 4000),

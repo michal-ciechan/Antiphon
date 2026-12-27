@@ -106,6 +106,13 @@ public static class DispatchHoldDetails
     public static string RunnerUnavailable(string runnerId, string reason) =>
         $"Held: RunnerUnavailable: runner '{runnerId}' is not dispatch-eligible ({reason}); the task stays Queued.";
 
+    internal const string WalledSessionPrefix = "Held: RunnerUnavailable: the end of session ";
+
+    /// <summary>CARD-2806: a usage wall ended the previous attempt, and its stop is not confirmed.</summary>
+    public static string WalledSession(Guid sessionId, string? runnerId, TimeSpan limit) =>
+        $"{WalledSessionPrefix}{sessionId:D} on runner '{runnerId ?? "desktop"}' is not confirmed after a usage wall. The next "
+        + $"attempt starts when it is. After {limit.TotalMinutes:0} minutes the task fails instead.";
+
     /// <summary>
     /// CARD-0727 D-8. A queued task whose runner is draining and has no eligible redirect.
     /// The redirect clause stays in the sentence so a later eligibility change dedupes on new text.

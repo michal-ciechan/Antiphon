@@ -958,6 +958,19 @@ public sealed partial class AgentTaskDispatcherStore
             .Select(t => (Guid?)t.RootTaskId)
             .FirstOrDefaultAsync(ct);
 
+    public Task<UnendedWalledSession?> FindUnendedWalledSessionAsync(Guid taskId, CancellationToken ct) =>
+        (from wall in db.AgentTaskEvents.AsNoTracking()
+         join s in db.AgentSessions on wall.AgentSessionId equals s.Id
+         where wall.AgentTaskId == taskId
+            && (wall.Type == AgentTaskEventType.Rerouted || wall.Type == AgentTaskEventType.Blocked)
+            && !db.AgentTaskEvents.Any(later => later.AgentTaskId == taskId && later.At > wall.At
+                && (later.Type == AgentTaskEventType.Dispatched || later.Type == AgentTaskEventType.Failed))
+            && s.StartedAt <= wall.At
+            && (s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed
+                || db.AgentIncidents.Any(i => i.SessionId == s.Id && i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent
+                    && i.FailureReason!.StartsWith(RunnerSlotIntentMarkers.KillGeneration)))
+         select new UnendedWalledSession(s.Id, s.RunnerId)).FirstOrDefaultAsync(ct);
+
     public async Task<ReuseSessionColumns?> ReadReuseSessionColumnsAsync(Guid sessionId, CancellationToken ct)
     {
         var row = await db.AgentSessions.AsNoTracking()

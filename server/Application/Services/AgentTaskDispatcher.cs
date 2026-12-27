@@ -824,6 +824,12 @@ public sealed partial class AgentTaskDispatcher
                 return;
             }
 
+            if (await HoldForWalledSessionAsync(task, holdIndex, ct))
+            {
+                heldThisTick.Add((task.Id, HoldKind.RunnerUnavailable));
+                return;
+            }
+
             // Old rows can retain the public desktop aliases. Use the canonical null binding
             // before capacity, platform and preparation checks. Persist it before the
             // separate claim context reads the queued row.
@@ -1686,6 +1692,36 @@ public sealed partial class AgentTaskDispatcher
         await _store.SaveAsync(ct);
         if (readinessLock is not null) await readinessLock.CommitAsync(ct);
         lastHeld[task.Id] = detail;
+        return true;
+    }
+
+    /// <summary>The deferred kill is tried every two minutes, so this outlasts a restart of the runner.</summary>
+    private static readonly TimeSpan WalledSessionLimit = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// CARD-2806: the stop at a usage wall is best-effort and nobody reads a refusal there. So the next attempt waits here
+    /// until the end of the old process is proven, by the row or by its owed stop, and no runner is asked. After the
+    /// limit the task fails with its old session, so that a retry asks about it and the operator can accept the risk.
+    /// </summary>
+    private async Task<bool> HoldForWalledSessionAsync(AgentTask task, QueuedHoldIndex index, CancellationToken ct)
+    {
+        if (task.Attempt < 2 || await _store.FindUnendedWalledSessionAsync(task.Id, ct) is not { } old)
+            return false;
+        var since = index.HeldRows.GetValueOrDefault(task.Id)?
+            .Where(row => row.Detail.StartsWith(DispatchHoldDetails.WalledSessionPrefix, StringComparison.Ordinal))
+            .Select(row => (DateTime?)row.At).Min();
+        if (since is { } start && UtcNow() - start >= WalledSessionLimit)
+        {
+            task.AgentSessionId = old.SessionId;
+            await FailAndNotifyAsync(task,
+                $"The next attempt was not started: the end of session {old.SessionId:D} on runner '{old.RunnerId ?? "desktop"}' "
+                + $"was not confirmed within {WalledSessionLimit.TotalMinutes:0} minutes after a usage wall, so its process may "
+                + "still run. A retry asks about that session first.", "walled-session", ct);
+            return true;
+        }
+        var detail = DispatchHoldDetails.WalledSession(old.SessionId, old.RunnerId, WalledSessionLimit);
+        if (await TraceHeldAsync(task, detail, index.LastHeld, ct))
+            _logger.LogInformation("Task {ShortId} held: {Detail}", DelegationReportFormatter.Short(task.Id), detail);
         return true;
     }
 
