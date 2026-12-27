@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -128,7 +129,6 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
     [Arguments("seat-release")]
     [Arguments("never-ran")]
     [Arguments("desktop")]
-    [Arguments("live-row")]
     public async Task An_ordinary_retry_asks_no_runner(string how)
     {
         var task = await SeedAsync(how == "desktop" ? null : A, edit: (row, session) =>
@@ -136,7 +136,6 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
             if (how == "exit-code") session.ExitCode = 0;
             if (how == "signal") session.ExitSignal = 9;
             if (how == "never-ran") row.AgentSessionId = null;
-            if (how == "live-row") session.Status = SessionStatus.Running;
         }, released: how == "seat-release");
         factory.Directory.Silent(A);
 
@@ -162,6 +161,241 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
 
         sent.Status.ShouldBe(HttpStatusCode.OK, sent.Text);
         factory.Directory.Asked.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments("retry", SessionStatus.Running)]
+    [Arguments("retry", SessionStatus.Stopping)]
+    [Arguments("escalate", SessionStatus.Running)]
+    public async Task A_task_that_still_runs_is_retried_in_one_request(string verb, SessionStatus row)
+    {
+        var task = await SeedLiveAsync(row);
+        factory.Directory.Lists(A, task.SessionId, task.StartedAt);
+
+        var sent = await PostAsync(task, verb, "{}");
+
+        sent.Status.ShouldBe(HttpStatusCode.OK, sent.Text);
+        factory.Directory.Kills.ShouldBe([task.SessionId]);
+        factory.Directory.Asked.Count.ShouldBe(1);
+        var again = await TaskAsync(task);
+        (again.Status, again.Attempt).ShouldBe((AgentTaskStatus.Queued, 2));
+        again.ModelLevel.ShouldBe(verb == "escalate" ? AgentModelLevel.High : AgentModelLevel.Medium);
+        again.EscalatedFrom.ShouldBe(verb == "escalate" ? AgentModelLevel.Medium : null);
+    }
+
+    /// <summary>The stop cannot reach the process, so a second one would work beside it.</summary>
+    [Test]
+    [Arguments("retry", SessionStatus.Running, false, false)]
+    [Arguments("retry", SessionStatus.Running, false, true)]
+    [Arguments("retry", SessionStatus.Running, true, false)]
+    [Arguments("retry", SessionStatus.Running, true, true)]
+    [Arguments("retry", SessionStatus.Stopping, false, false)]
+    [Arguments("retry", SessionStatus.Starting, false, true)]
+    [Arguments("escalate", SessionStatus.Running, false, false)]
+    [Arguments("escalate", SessionStatus.Running, false, true)]
+    public async Task A_task_that_still_runs_on_a_silent_runner_waits_for_it(
+        string verb, SessionStatus row, bool canceled, bool accept)
+    {
+        var task = await SeedLiveAsync(row);
+        factory.Directory.Lists(A, task.SessionId, task.StartedAt);
+        factory.Directory.Silent(A);
+        if (canceled)
+        {
+            (await PostAsync(task, "cancel", "{}")).Status.ShouldBe(HttpStatusCode.OK);
+            task = task with { Status = AgentTaskStatus.Canceled };
+        }
+
+        var refused = await PostAsync(task, verb, "{}");
+
+        refused.Status.ShouldBe(HttpStatusCode.ServiceUnavailable, refused.Text);
+        refused.Code.ShouldBe("standing_resume_runner_unavailable");
+        refused.Text.ShouldContain($"POST /api/agent-tasks/{task.Id:D}/{verb}");
+        await ShouldBeUntouchedAsync(task);
+
+        if (accept)
+        {
+            var body = Regex.Matches(refused.Detail, "[{][^}]*[}]")[1].Value;
+            (await PostAsync(task, verb, body)).Code.ShouldBe("operator_token_required");
+            var accepted = await PostAsync(task, verb, body, OperatorToken);
+            accepted.Status.ShouldBe(HttpStatusCode.OK, accepted.Text);
+            (await OwesStopAsync(task)).ShouldBeTrue();
+        }
+        else
+        {
+            factory.Directory.Answers(A);
+            var sent = await PostAsync(task, verb, "{}");
+            sent.Status.ShouldBe(HttpStatusCode.OK, sent.Text);
+            (await factory.Directory.Remote.ListAsync(default)).ShouldBeEmpty();
+        }
+        (await TaskAsync(task)).Attempt.ShouldBe(2);
+    }
+
+    /// <summary>The runner answered and got the stop, but the process has not ended yet.</summary>
+    [Test]
+    [Arguments("retry")]
+    [Arguments("escalate")]
+    public async Task A_stop_that_is_not_confirmed_holds_the_task_until_the_process_ended(string verb)
+    {
+        var task = await SeedLiveAsync(SessionStatus.Running);
+        factory.Directory.Lists(A, task.SessionId, task.StartedAt);
+        factory.Directory.StopsSlowly = true;
+
+        foreach (var body in new[] { "{}", "{\"acceptUnverifiedRunner\":true}" })
+        {
+            var refused = await PostAsync(task, verb, body, OperatorToken);
+
+            refused.Status.ShouldBe(HttpStatusCode.ServiceUnavailable, refused.Text);
+            refused.Code.ShouldBe("standing_resume_runner_unavailable");
+            refused.Detail.ShouldContain("stop of conversation");
+            refused.Detail.ShouldContain("is on its way");
+            refused.Detail.ShouldContain($"then send POST /api/agent-tasks/{task.Id:D}/{verb}");
+            await ShouldBeUntouchedAsync(task, stopped: true);
+        }
+
+        factory.Directory.Ends(task.SessionId, task.StartedAt);
+        var sent = await PostAsync(task, verb, "{}");
+        sent.Status.ShouldBe(HttpStatusCode.OK, sent.Text);
+        (await TaskAsync(task)).Attempt.ShouldBe(2);
+    }
+
+    /// <summary>The runner lists no process of a launch that is still in its sign-in probes.</summary>
+    [Test]
+    public async Task A_launch_that_its_runner_does_not_fence_holds_the_task()
+    {
+        var task = await SeedLiveAsync(SessionStatus.Starting);
+
+        var refused = await PostAsync(task, "retry", "{}");
+
+        refused.Status.ShouldBe(HttpStatusCode.ServiceUnavailable, refused.Text);
+        refused.Detail.ShouldContain("is on its way");
+        await ShouldBeUntouchedAsync(task);
+    }
+
+    [Test]
+    public async Task Another_generation_of_a_live_row_is_not_reached_by_the_stop()
+    {
+        var task = await SeedLiveAsync(SessionStatus.Running);
+        factory.Directory.Lists(A, task.SessionId, task.StartedAt.AddMinutes(-5));
+
+        var refused = await PostAsync(task, "retry", "{}");
+
+        refused.Code.ShouldBe("standing_resume_target_active", refused.Text);
+        refused.Text.ShouldContain($"POST /api/session-runners/{A}/slots/{task.SessionId:D}/release");
+        await ShouldBeUntouchedAsync(task);
+    }
+
+    /// <summary>The block takes the session from the task, so the next escalation has nobody left to ask.</summary>
+    [Test]
+    [Arguments(SessionStatus.Failed)]
+    [Arguments(SessionStatus.Running)]
+    public async Task A_blocked_repeat_leaves_no_process_behind(SessionStatus row)
+    {
+        var task = await SeedRepeatAsync(row);
+        factory.Directory.Lists(A, task.SessionId, task.StartedAt);
+
+        var retried = await PostAsync(task, "retry", "{}");
+
+        if (row == SessionStatus.Failed)
+        {
+            retried.Code.ShouldBe("standing_resume_target_active", retried.Text);
+            await ShouldBeUntouchedAsync(task);
+            (await PostAsync(task, "escalate", "{}")).Code.ShouldBe("standing_resume_target_active");
+            return;
+        }
+        retried.Status.ShouldBe(HttpStatusCode.OK, retried.Text);
+        (await TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Blocked);
+        factory.Directory.Kills.ShouldBe([task.SessionId]);
+        (await PostAsync(task, "escalate", "{}")).Status.ShouldBe(HttpStatusCode.OK);
+        (await factory.Directory.Remote.ListAsync(default)).ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments(SessionStatus.Failed)]
+    [Arguments(SessionStatus.Running)]
+    public async Task A_blocked_repeat_owes_the_accepted_process_its_stop(SessionStatus row)
+    {
+        var task = await SeedRepeatAsync(row);
+        factory.Directory.Silent(A);
+        (await PostAsync(task, "retry", "{}")).Code.ShouldBe("standing_resume_runner_unavailable");
+        await ShouldBeUntouchedAsync(task);
+
+        var accepted = await PostAsync(task, "retry", "{\"acceptUnverifiedRunner\":true}", OperatorToken);
+
+        accepted.Status.ShouldBe(HttpStatusCode.OK, accepted.Text);
+        (await TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Blocked);
+        (await OwesStopAsync(task)).ShouldBeTrue();
+    }
+
+    /// <summary>The sweep shares one context for the whole tick, so half a change would be saved by the next task.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_refused_automatic_escalation_leaves_nothing_behind(bool silent)
+    {
+        var task = await SeedLiveAsync(SessionStatus.Running, row =>
+            (row.Role, row.DispatchedAt) = (AgentTaskRole.Debug, DateTime.UtcNow.AddMinutes(-60)));
+        factory.Directory.Lists(A, task.SessionId, task.StartedAt);
+        factory.Directory.StopsSlowly = true;
+        if (silent)
+            factory.Directory.Silent(A);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().AutoEscalateStalledAsync(default);
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().SaveChangesAsync();
+        }
+
+        factory.Directory.Asked.ShouldNotBeEmpty();
+        await ShouldBeUntouchedAsync(task, stopped: !silent);
+        (await TaskAsync(task)).FailureReason.ShouldBeNull();
+    }
+
+    /// <summary>A confirmed end names no cause, so it does not take the place of what the task says.</summary>
+    [Test]
+    [Arguments(null)]
+    [Arguments(SessionEndProof.Runner)]
+    [Arguments(SessionEndProof.Operator)]
+    public async Task The_attention_feed_keeps_the_reason_of_the_task(string? sessionReason)
+    {
+        var task = await SeedAsync(A, AgentTaskStatus.Working, (row, session) =>
+        {
+            row.FailureReason = "the build host was full";
+            (session.Status, session.EndedAt, session.FailureReason) =
+                (SessionStatus.Stopped, DateTime.UtcNow.AddMinutes(-5), sessionReason);
+        });
+
+        using var client = factory.CreateClient();
+        using var feed = JsonDocument.Parse(await client.GetStringAsync("/api/attention"));
+
+        feed.RootElement.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("taskId").ValueKind == JsonValueKind.String && item.GetProperty("taskId").GetGuid() == task.Id)
+            .GetRawText().ShouldContain("the build host was full");
+    }
+
+    private Task<Seeded> SeedLiveAsync(SessionStatus row, Action<AgentTask>? edit = null) =>
+        SeedAsync(A, AgentTaskStatus.Working, (task, session) =>
+        {
+            (session.Status, session.FailureReason) = (row, null);
+            edit?.Invoke(task);
+        });
+
+    /// <summary>A task whose goal failed the same way before, so that its retry is blocked.</summary>
+    private async Task<Seeded> SeedRepeatAsync(SessionStatus row)
+    {
+        var goal = "repeat " + Guid.NewGuid();
+        await SeedAsync(A, edit: (prior, session) =>
+            (prior.Goal, prior.FailureCode, session.ExitCode) = (goal, AgentTaskFailureCode.AuthenticationRequired, 1));
+        return await SeedAsync(A, row == SessionStatus.Failed ? AgentTaskStatus.Failed : AgentTaskStatus.Working,
+            (task, session) => (task.Goal, session.Status) = (goal, row));
+    }
+
+    private async Task<bool> OwesStopAsync(Seeded task)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await RunnerSlotService.HasDeferredKillAsync(new RunnerSlotStore(db), A, task.SessionId, task.StartedAt, default)
+            // A launch is stopped by its fence instead.
+            || DirectResumeCancellation.IsPending(await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == task.SessionId));
     }
 
     private string OperatorToken => OperatorTokenFile.ReadOrCreate(factory.OperatorTokenPath);
@@ -194,12 +428,13 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
         return await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
     }
 
-    private async Task ShouldBeUntouchedAsync(Seeded task)
+    private async Task ShouldBeUntouchedAsync(Seeded task, bool stopped = false)
     {
         var row = await TaskAsync(task);
         (row.Status, row.Attempt, row.AgentSessionId, row.ModelLevel, row.EscalatedFrom)
             .ShouldBe((task.Status, 1, (Guid?)task.SessionId, AgentModelLevel.Medium, (AgentModelLevel?)null));
-        factory.Directory.Kills.ShouldBeEmpty();
+        if (!stopped)
+            factory.Directory.Kills.ShouldBeEmpty();
     }
 
     private async Task<Seeded> SeedAsync(string? runner, AgentTaskStatus status = AgentTaskStatus.Failed,
@@ -250,6 +485,7 @@ public sealed class RetryLivingSessionWebAppFactory : AntiphonWebAppFactory
         services.AddSingleton<ISessionRunnerDirectory>(Directory);
         services.RemoveAll<ISessionRunnerClient>();
         services.AddSingleton(Directory.Remote);
+        services.PostConfigure<DelegationSettings>(settings => settings.RolePolicy["Debug"].EscalateAfterMinutes = 25);
         services.PostConfigure<PhoneHomeRunnerSettings>(settings =>
         {
             settings.Enabled = true;
@@ -278,9 +514,19 @@ public sealed class RetryLivingSessionWebAppFactory : AntiphonWebAppFactory
             Asked.Clear();
             Kills.Clear();
             _remote.Sessions = [];
+            StopsSlowly = false;
         }
 
         public void Silent(string runner) => _silent[runner] = true;
+        public void Answers(string runner) => _silent.TryRemove(runner, out _);
+        public bool StopsSlowly { set => _remote.StopsSlowly = value; }
+
+        /// <summary>The runner keeps the entry of a process that ended after the stop had given up on it.</summary>
+        public void Ends(Guid session, DateTime generation)
+        {
+            Lists("", session, generation);
+            _remote.Sessions = [_remote.Sessions[0] with { Status = "Exited", ExitCode = 0 }];
+        }
 
         public void Lists(string runner, Guid session, DateTime generation) => _remote.Sessions =
             [new(session, 1, generation, "Running", null, AgentExitReason.Unknown, 0) { AcceptedStartedAt = generation }];
@@ -307,6 +553,7 @@ public sealed class RetryLivingSessionWebAppFactory : AntiphonWebAppFactory
     {
         public IReadOnlyList<SessionRunnerSessionDto> Sessions { get; set; } = [];
         public ConcurrentQueue<Guid> Kills { get; } = new();
+        public bool StopsSlowly { get; set; }
 
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expected, CancellationToken ct)
         {
@@ -316,6 +563,8 @@ public sealed class RetryLivingSessionWebAppFactory : AntiphonWebAppFactory
                 return Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing));
             if (!SessionGeneration.Equal(held.AcceptedStartedAt!.Value, expected))
                 return Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Mismatch));
+            if (StopsSlowly)
+                return Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.ExitUnconfirmed, expected));
             Sessions = [];
             return Task.FromResult(new RunnerKillGenerationResult(sessionId, true, KillGenerationOutcomes.Killed, expected));
         }
