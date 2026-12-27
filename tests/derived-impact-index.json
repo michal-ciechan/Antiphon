@@ -14939,9 +14939,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 983,
+      "classes": 984,
       "reason": "cap",
-      "owed": 958,
+      "owed": 959,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15310,6 +15310,7 @@
         "ExpectationResponsePostgresTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
+        "ExpectationWatchdogScenarioTests",
         "ExternalTrackerSyncIdentifierTests",
         "FlowApiTests",
         "FlowSchemaTests",
@@ -16007,9 +16008,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 981,
+      "classes": 982,
       "reason": "cap",
-      "owed": 956,
+      "owed": 957,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -16377,6 +16378,7 @@
         "ExpectationResponsePostgresTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
+        "ExpectationWatchdogScenarioTests",
         "ExternalTrackerSyncIdentifierTests",
         "FlowApiTests",
         "FlowSchemaTests",
@@ -17005,9 +17007,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 981,
+      "classes": 982,
       "reason": "cap",
-      "owed": 956,
+      "owed": 957,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -17375,6 +17377,7 @@
         "ExpectationResponsePostgresTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
+        "ExpectationWatchdogScenarioTests",
         "ExternalTrackerSyncIdentifierTests",
         "FlowApiTests",
         "FlowSchemaTests",
@@ -18439,9 +18442,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 983,
+      "classes": 984,
       "reason": "cap",
-      "owed": 958,
+      "owed": 959,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18810,6 +18813,7 @@
         "ExpectationResponsePostgresTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
+        "ExpectationWatchdogScenarioTests",
         "ExternalTrackerSyncIdentifierTests",
         "FlowApiTests",
         "FlowSchemaTests",
@@ -19461,9 +19465,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 982,
+      "classes": 983,
       "reason": "cap",
-      "owed": 957,
+      "owed": 958,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -19831,6 +19835,7 @@
         "ExpectationResponsePostgresTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
+        "ExpectationWatchdogScenarioTests",
         "ExternalTrackerSyncIdentifierTests",
         "FlowApiTests",
         "FlowSchemaTests",
@@ -20436,9 +20441,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 981,
+      "classes": 982,
       "reason": "cap",
-      "owed": 956,
+      "owed": 957,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20806,6 +20811,7 @@
         "ExpectationResponsePostgresTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
+        "ExpectationWatchdogScenarioTests",
         "ExternalTrackerSyncIdentifierTests",
         "FlowApiTests",
         "FlowSchemaTests",
@@ -21739,9 +21745,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 981,
+      "classes": 982,
       "reason": "cap",
-      "owed": 956,
+      "owed": 957,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -22109,6 +22115,7 @@
         "ExpectationResponsePostgresTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
+        "ExpectationWatchdogScenarioTests",
         "ExternalTrackerSyncIdentifierTests",
         "FlowApiTests",
         "FlowSchemaTests",
@@ -43201,6 +43208,7 @@
         "ExpectationObservationAdapterTests",
         "ExpectationSnapshotReaderUnitTests",
         "ExpectationSnapshotTests",
+        "ExpectationWatchdogScenarioTests",
         "PermissionWaitTests"
       ]
     },
@@ -47298,6 +47306,8 @@
       "path": "server/Application/Settings/LandingSettings.cs",
       "classes": [
         "C0824PublishedBranchDeletionTests",
+        "DispatchHeldAttentionTests",
+        "ExpectationWatchdogScenarioTests",
         "LandNonCodeSkipTests",
         "LandVerificationBuildSlotTests",
         "LandWarmArtifactsTests",
@@ -52819,6 +52829,7 @@
         "ExpectationNoteDebtTests",
         "ExpectationObservationAdapterTests",
         "ExpectationSnapshotTests",
+        "ExpectationWatchdogScenarioTests",
         "PermissionWaitTests",
         "Phase9ExpectationSnapshotStoreTests"
       ]
