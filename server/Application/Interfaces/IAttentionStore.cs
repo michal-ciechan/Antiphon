@@ -100,8 +100,8 @@ public interface IAttentionStore
     /// <summary>The FailureDelegate notices of the given tasks.</summary>
     Task<List<TaskSupervisionNotice>> ListFailureDelegateNoticesAsync(List<Guid> ownerIds, CancellationToken ct);
 
-    /// <summary>Every PooledSessionWorkingPastTtl incident with a session.</summary>
-    Task<List<AgentIncident>> ListPooledWorkingPastTtlIncidentsAsync(CancellationToken ct);
+    /// <summary>Working beyond the TTL or held for unpublished work.</summary>
+    Task<List<AgentIncident>> ListPoolHoldIncidentsAsync(CancellationToken ct);
 
     /// <summary>The sessions among <paramref name="sessionIds"/> with an open (Queued to Blocked) task, one row per task.</summary>
     Task<List<Guid>> ListSessionsWithOpenTasksAsync(List<Guid> sessionIds, CancellationToken ct);

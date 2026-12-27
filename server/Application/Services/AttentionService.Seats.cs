@@ -205,7 +205,7 @@ public sealed partial class AttentionService
     {
         var items = new List<AttentionItemDto>();
         items.AddRange(await BuildFailedTaskSessionHeldItemsAsync(now, snapshot, ct));
-        items.AddRange(await BuildPooledWorkingPastTtlItemsAsync(now, ct));
+        await AddPoolHoldItemsAsync(items, now, ct);
         return items;
     }
 
@@ -272,12 +272,11 @@ public sealed partial class AttentionService
         return items;
     }
 
-    private async Task<List<AttentionItemDto>> BuildPooledWorkingPastTtlItemsAsync(
-        DateTime now, CancellationToken ct)
+    private async Task AddPoolHoldItemsAsync(List<AttentionItemDto> items, DateTime now, CancellationToken ct)
     {
-        var incidents = await _store.ListPooledWorkingPastTtlIncidentsAsync(ct);
+        var incidents = await _store.ListPoolHoldIncidentsAsync(ct);
         if (incidents.Count == 0)
-            return [];
+            return;
 
         var sessionIds = incidents.Select(incident => incident.SessionId!.Value).Distinct().ToList();
         var sessions = await _store.LoadSessionsAsync(sessionIds, ct);
@@ -290,7 +289,6 @@ public sealed partial class AttentionService
         var failed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.FailedOwnership, failedCandidates, ct))
             .Keys.ToHashSet();
         var ttl = TimeSpan.FromMinutes(Math.Max(1, _delegation.PoolIdleRetireMinutes));
-        var items = new List<AttentionItemDto>();
         foreach (var incident in incidents)
         {
             var sessionId = incident.SessionId!.Value;
@@ -299,6 +297,18 @@ public sealed partial class AttentionService
             if (session.Status is not (SessionStatus.Created or SessionStatus.Starting
                 or SessionStatus.Running or SessionStatus.Stopping))
                 continue;
+            if (incident.Kind == AgentIncidentKind.DelegateReleaseUnresolved)
+            {
+                if (open.Contains(sessionId) || session.StartedAt > incident.CreatedAt) continue;
+                var index = items.FindIndex(i => i.SessionId == sessionId);
+                if (index >= 0)
+                    items[index] = items[index] with { Evidence = incident.Message };
+                else
+                    items.Add(new(AttentionKind.PoolDelegateUnreleased, AlertSeverity.Warning, null, sessionId,
+                        incident.AgentId, null, "Unpublished delegate work", "Session retained", incident.Message,
+                        incident.CreatedAt, null, [AttentionAction.OpenAgent]));
+                continue;
+            }
             if (!PooledGenerationStillMatches(incident.FailureReason, session))
                 continue;
             if (open.Contains(sessionId) || failed.Contains(sessionId))
@@ -325,8 +335,6 @@ public sealed partial class AttentionService
                 null,
                 actions));
         }
-
-        return items;
     }
 
     private static bool PooledGenerationStillMatches(string? failureReason, AgentSession session)

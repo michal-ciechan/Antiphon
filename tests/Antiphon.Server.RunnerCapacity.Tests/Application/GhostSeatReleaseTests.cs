@@ -828,7 +828,6 @@ public sealed class GhostSeatReleaseTests
             task.RepoPath = _root.FullName;
             task.WorktreePath = session.Cwd = agent.WorkingDirectory = path;
             task.DispatchedAt = session.StartedAt;
-            task.MergeTargetRef = "master";
             if (scenario == "4cb7da54")
                 task.RepliedAt = task.CompletedAt!.Value.AddSeconds(-5);
             if (scenario == "7438fe05")

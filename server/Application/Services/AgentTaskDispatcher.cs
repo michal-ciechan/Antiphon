@@ -9695,7 +9695,8 @@ public sealed partial class AgentTaskDispatcher
 
             // An interrupted settlement can leave the agent outside the idle pool. Give it
             // the same guarded retirement as RemoveEphemeralAgentAsync, never a raw stop.
-            if (newest.Status is AgentTaskStatus.Failed or AgentTaskStatus.Canceled)
+            if (newest.Status is AgentTaskStatus.Failed or AgentTaskStatus.Canceled
+                || newest.Workspace == WorkspaceMode.Worktree && newest.CompletedAt <= now - FinishedIdleLimit)
             {
                 PoolDelegateRelease.MarkIdleForJanitor(agent, now);
                 acted++;
@@ -9838,9 +9839,8 @@ public sealed partial class AgentTaskDispatcher
         foreach (var sid in unfinishedSessionIds)
             ownerSessions[sid] = (sessionStatus[sid], sessionStartedAt[sid]);
         var terminalOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(
-            _store.Tasks.FailedOwnership, ownerSessions, includeCanceled: true, ct);
-        // Canceled seats can qualify for unused-generation release, but only Failed
-        // owners have a TTL hold and a separate FailedTaskSessionHeld attention item.
+            _store.Tasks.FailedOwnership, ownerSessions, includeSettled: true, ct);
+        // Only Failed owners have the unconditional TTL hold and FailedTaskSessionHeld item.
         var failedLiveSessionIds = terminalOwners.Where(pair => pair.Value.Status == AgentTaskStatus.Failed)
             .Select(pair => pair.Key).ToHashSet();
 
@@ -9856,7 +9856,8 @@ public sealed partial class AgentTaskDispatcher
             ? new Dictionary<Guid, DateTime>()
             : await _store.LatestTranscriptAtBySessionAsync(warmSessions, ct);
         var protectedAgents = parsed.Where(p => p.SessionId is Guid sid
-                && ((liveSessionIds.Contains(sid) && workingSessions.GetValueOrDefault(sid))
+                && (busyAgentIds.Contains(p.Agent.Id)
+                    || (liveSessionIds.Contains(sid) && workingSessions.GetValueOrDefault(sid))
                     || uncertainSessionIds.Contains(sid)
                     || failedLiveSessionIds.Contains(sid)
                     || missingTurnBoundary.Contains(sid)))
@@ -9867,7 +9868,7 @@ public sealed partial class AgentTaskDispatcher
         // 60 minutes). AutomaticEnabled off does not own these seats; OwnsAutomaticPath does.
         acted += await ReleaseTerminalPoolSeatsAsync(
             parsed, terminalOwners, sessionStatus, sessionRunnerIds, sessionStartedAt, uncertainSessionIds,
-            missingTurnBoundary, workingSessions, busyAgentIds, sourcedOwnerIds, retire, now, ct);
+            missingTurnBoundary, workingSessions, busyAgentIds, sourcedOwnerIds, retire, protectedAgents, now, ct);
         warm.RemoveAll(a => a.Status == AgentStatus.Stopped);
         foreach (var agent in retire.Where(protectedAgents.Contains).ToList())
         {
