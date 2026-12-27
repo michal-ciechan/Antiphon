@@ -247,14 +247,19 @@ internal sealed class PermissionWaitFixture : IAsyncDisposable
             Attempt = 1, DispatchedAt = DispatchedAt, CreatedAt = DispatchedAt,
         });
         // Deliberately sparse: one unresolved call, no synthetic receipt or tool result.
-        db.TranscriptEntries.Add(new TranscriptEntry
+        var call = new TranscriptEntry
         {
             Id = Guid.NewGuid(), AgentSessionId = SessionId, Sequence = 1,
             Uuid = "c1518-call-" + TaskId.ToString("N"), Kind = TranscriptKinds.ToolCall,
             ToolUseId = "toolu_01HErjZiaozvAqGVotStUFGv", ToolName = "Bash",
             ToolInput = "{\"command\":\"incident fixture; never executed\",\"timeout\":600000}",
             Timestamp = DispatchedAt, CreatedAt = DispatchedAt,
-        });
+        };
+        db.TranscriptEntries.Add(call);
+        Harness.Runner.SetTranscript(new(SessionId,
+            [new(SessionId, 1, call.Kind, call.Uuid, null, DispatchedAt, null, null,
+                call.ToolName, call.ToolInput, call.ToolUseId, null, null)],
+            1, AcceptedStartedAt: Generation, Readiness: new("Ready", "permission", 1, 1)));
         // A busy caller keeps failure/decision delivery in the real WhenIdle queue.
         db.TranscriptEntries.Add(new TranscriptEntry
         {
