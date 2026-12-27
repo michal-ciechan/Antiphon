@@ -18,6 +18,196 @@ namespace Antiphon.Tests.Application;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed partial class AgentTaskLandPublicationTests
 {
+    private static async Task CommitTextAsync(LandingGitFixture f, string checkout, string path, string text, string message)
+    {
+        await File.WriteAllTextAsync(Path.Combine(checkout, path), text);
+        await f.RequiredAsync(checkout, "add", ".");
+        await f.RequiredAsync(checkout, "commit", "-m", message);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2762_LandsAfterTwoStackedPatchesAlreadyOnMaster(bool hasNewCommit)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        // 850a92b1 and baccbeee. Reapplying the first addition would conflict with the second edit.
+        foreach (var path in new[] { f.Repository, f.Source })
+        {
+            var branch = path == f.Repository ? "master" : "source";
+            await CommitTextAsync(f, path, "stack.txt", "first\n", branch + " adds");
+            await CommitTextAsync(f, path, "stack.txt", "second\n", branch + " edits");
+        }
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        if (hasNewCommit) await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.Publication.ShouldBe(hasNewCommit ? LandPublicationOutcome.Landed : LandPublicationOutcome.AlreadyPresent);
+        (await f.RequiredAsync(f.Remote, "show", "master:stack.txt")).ShouldBe("second\n");
+        if (hasNewCommit)
+            (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).ShouldBe("valuable feature\n");
+        else
+        {
+            op.PushStartedAt.ShouldBeNull();
+            (await f.RequiredAsync(f.Remote, "rev-parse", "master")).Trim().ShouldBe(op.TargetBeforeSha);
+        }
+    }
+
+    [Test]
+    public async Task C2762_KeepsNewerGeneratedIndexAfterSkippingAnOlderVersion()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        const string index = DerivedImpactIndexRegen.RelativePath;
+        foreach (var path in new[] { f.Repository, f.Source })
+        {
+            Directory.CreateDirectory(Path.Combine(path, "tests"));
+            await CommitTextAsync(f, path, index, "original\n", path == f.Repository ? "master" : "source");
+        }
+        await CommitTextAsync(f, f.Repository, index, "newer\n", "regenerate");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        // Modifying this tracked text file leaves the index inputs unchanged.
+        await CommitTextAsync(f, f.Source, "keep.txt", "valuable feature\n", "feature");
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        (await h.OperationAsync()).ShouldNotBeNull().Publication.ShouldBe(LandPublicationOutcome.Landed);
+        (await f.RequiredAsync(f.Remote, "show", "master:" + index)).ShouldBe("newer\n");
+        (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).ShouldBe("valuable feature\n");
+    }
+
+    [Test]
+    [Arguments("edited")]
+    [Arguments("moved")]
+    [Arguments("partial")]
+    public async Task C2762_KeepsMasterChangesToASkippedPatch(string change)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        // d6e31ffd and 206053cc. The target changed an earlier addition after it landed.
+        foreach (var path in new[] { f.Repository, f.Source })
+        {
+            if (change == "partial")
+                await File.WriteAllTextAsync(Path.Combine(path, "keep.txt"), "changed together\n");
+            await CommitTextAsync(f, path, "original.txt", "original\n", path == f.Source ? "c1" : "landed");
+        }
+        if (change == "moved")
+        {
+            await f.RequiredAsync(f.Repository, "mv", "original.txt", "moved.txt");
+            await f.RequiredAsync(f.Repository, "commit", "-m", "move on master");
+        }
+        else if (change == "edited")
+            await CommitTextAsync(f, f.Repository, "original.txt", "later\n", "edit on master");
+        else
+            await CommitTextAsync(f, f.Repository, "keep.txt", "seed\n", "undo only one file");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.Publication.ShouldBe(LandPublicationOutcome.Landed);
+        (await f.RequiredAsync(f.Remote, "diff", "--name-only", op.TargetBeforeSha, "master")).ShouldBe("feature.txt\n");
+        (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).ShouldBe("valuable feature\n");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2762_RevertedAndStillPresentPatchesLandUnlessRetryConflicts(bool laterEdit)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        foreach (var path in new[] { f.Repository, f.Source })
+        {
+            var branch = path == f.Repository ? "master" : "source";
+            await CommitTextAsync(f, path, "added.txt", "restore me\n", branch + " adds");
+            await CommitTextAsync(f, path, "keep.txt", "reviewed\n", branch + " edits");
+        }
+        await f.RequiredAsync(f.Repository, "revert", "--no-edit", "HEAD^");
+        if (laterEdit)
+            await CommitTextAsync(f, f.Repository, "keep.txt", "later\n", "edit after landing");
+        else
+            await f.RequiredAsync(f.Repository, "config", "rebase.backend", "apply");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        var reviewedSha = await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        if (!laterEdit)
+        {
+            op.Publication.ShouldBe(LandPublicationOutcome.Landed);
+            (await f.RequiredAsync(f.Remote, "show", "master:added.txt")).ShouldBe("restore me\n");
+            (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).ShouldBe("reviewed\n");
+            (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).ShouldBe("valuable feature\n");
+            return;
+        }
+        op.LastReason.ShouldBe("rebase_conflict");
+        op.Publication.ShouldBe(LandPublicationOutcome.Refused);
+        op.PushStartedAt.ShouldBeNull();
+        h.Verifier.Calls.ShouldBe(0);
+        (await f.RequiredAsync(f.Remote, "rev-parse", "master")).Trim().ShouldBe(op.TargetBeforeSha);
+        await using var db = h.CreateContext();
+        var conflict = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == f.TaskId && e.Type == AgentTaskEventType.Conflicted);
+        conflict.Detail.ShouldContain("keep.txt");
+        conflict.Detail.ShouldContain("Merge-role");
+        conflict.Detail.ShouldContain("landing", Case.Insensitive);
+        conflict.Detail.ShouldNotContain("carrier", Case.Insensitive);
+        var helper = await db.AgentTasks.SingleAsync(t => t.ParentTaskId == f.TaskId);
+        helper.Goal.ShouldContain($"git merge {reviewedSha}");
+        helper.WorktreeBaseRequestedRef.ShouldBe(op.TargetBeforeSha);
+    }
+
+    [Test]
+    public async Task C2762_LandsAdjacentEditsWhenMergingTheReviewedSourceAgainWouldConflict()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        // 83ebabaf in miniature. Master inserts a copy above the key, the source replaces the original below.
+        await CommitTextAsync(f, f.Repository, "keep.txt", "key\n1\n2\n3\n", "base");
+        await f.RequiredAsync(f.Source, "merge", "--ff-only", "master");
+        await CommitTextAsync(f, f.Repository, "keep.txt", "1\n2\n3\nkey\n1\n2\n3\n", "insert");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await CommitTextAsync(f, f.Source, "keep.txt", "key\nsource\n", "replace");
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        (await h.OperationAsync()).ShouldNotBeNull().Publication.ShouldBe(LandPublicationOutcome.Landed);
+        (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).ShouldBe("1\n2\n3\nkey\nsource\n");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2762_LandKeepsBothReviewedChangesWhenMasterHasSeenTheFirstPatch(bool reverted)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        // Different commit messages keep the patch identical without sharing the commit.
+        foreach (var path in new[] { f.Repository, f.Source })
+            await CommitTextAsync(f, path, "keep.txt", "reviewed\n", path == f.Source ? "c1" : "original on master");
+        if (reverted)
+            await f.RequiredAsync(f.Repository, "revert", "--no-edit", "HEAD");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        (await h.OperationAsync()).ShouldNotBeNull().Publication.ShouldBe(LandPublicationOutcome.Landed);
+        (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).Trim().ShouldBe("valuable feature");
+        (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).Trim().ShouldBe("reviewed");
+    }
+
     [Test]
     public async Task C494_LostPushAckReconcilesRealTargetBeforeSourceChecks()
     {
