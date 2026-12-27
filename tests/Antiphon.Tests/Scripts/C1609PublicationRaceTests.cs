@@ -48,7 +48,7 @@ public sealed class C1609PublicationRaceTests
         using var f = await VolumeRetirementPublicationFixture.Create();
         var run = await f.WriteProof(shim: (_, _, _) => throw new C1609Refusal("deadline"));
         run.Exit.ShouldBe(2);
-        run.Output.Trim().ShouldMatch(@"reason=deadline: 1 attempts, [0-9]+ seconds$");
+        run.Output.Trim().ShouldMatch(@"reason=deadline: 1 attempt, [0-9]+ seconds$");
         C1609HostProof.SafeAuditDiagnosis(run.Output.Trim()).ShouldBeTrue();
     }
 
