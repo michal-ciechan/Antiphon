@@ -2078,10 +2078,16 @@ public sealed partial class SessionMessageQueueService
     /// </summary>
     public async Task<int> FlushStrandedQueuesAsync(CancellationToken ct)
     {
-        var flushed = await FlushStrandedQueuesCoreAsync(ct);
-        await PageLostDeliveriesAsync(null, ct);
-        await RecoverDeliveryIncidentsAsync(ct);
-        return flushed;
+        try
+        {
+            var flushed = await FlushStrandedQueuesCoreAsync(ct);
+            await PageLostDeliveriesAsync(null, ct);
+            return flushed;
+        }
+        finally
+        {
+            await RecoverDeliveryIncidentsAsync(ct);
+        }
     }
 
     private async Task<int> FlushStrandedQueuesCoreAsync(CancellationToken ct)
