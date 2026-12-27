@@ -475,8 +475,12 @@ public partial class DelegationWorktreeTests
         var admin = InterruptedWorktreeCreation.AdminDirectory(first.WorktreePath!);
         var older = (await repo.GitReadAsync("commit-tree", "HEAD^{tree}", "-p", head, "-m", "older")).Trim();
         var only = (await repo.GitReadAsync("commit-tree", "HEAD^{tree}", "-p", older, "-m", "only here")).Trim();
+        // Keep the commits at the end of a long log. Even after deduplication, 1,024 IDs need
+        // over 40,000 characters on Windows (limit 32,767). Looking up 30,000 missing objects
+        // can exhaust the 30 s git budget before rev-list reaches the two real commits.
+        var distinctIds = OperatingSystem.IsWindows() ? 1024 : 30000;
         await File.AppendAllTextAsync(Path.Combine(admin, "logs", "HEAD"), string.Concat(Enumerable.Range(1, 30000)
-            .Select(i => i.ToString("x40")).Append(older).Append(only)
+            .Select(i => ((i - 1) % distinctIds + 1).ToString("x40")).Append(older).Append(only)
             .Select(id => new string('0', 40) + " " + id + " a <a@a> 1 +0000\tx\n")));
         await repo.GitAsync("worktree", "lock", "--reason", "operator hold", first.WorktreePath!);
         DeleteTree(first.WorktreePath!);
