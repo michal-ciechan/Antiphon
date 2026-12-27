@@ -25,7 +25,7 @@ public sealed class ReportedWorktreeReleaseTests
             .GetRequiredSection(WorktreeLegacyReleaseSettings.SectionName).Bind(settings);
         settings.PauseBetweenSeconds = 0;
         settings.PruneBuildOutput = false;
-    });
+    }, configure: DesktopDisk.Configure);
 
     [Test]
     public async Task Review_waits_for_retention_then_preview_and_dry_tick_leave_both_refs_and_checkout_intact()
@@ -103,8 +103,8 @@ public sealed class ReportedWorktreeReleaseTests
     public async Task Repeated_dirty_and_unpublished_checks_log_the_reason_once_per_folder()
     {
         await using var w = await WorldAsync();
-        var dirty = await w.AddTaskAsync(ageHours: 13);
-        var local = await w.AddTaskAsync(shape: "pushed-then-commit", ageHours: 13);
+        var dirty = await w.AddTaskAsync(ageHours: 54);
+        var local = await w.AddTaskAsync(shape: "pushed-then-commit", ageHours: 54);
         await File.WriteAllTextAsync(Path.Combine(dirty.Path, "new.txt"), "keep");
         var first = await w.TickAsync();
         w.Clock.Advance(TimeSpan.FromHours(2));
@@ -122,6 +122,31 @@ public sealed class ReportedWorktreeReleaseTests
             Directory.Exists(task.Path).ShouldBeTrue();
             (await w.ReleasesAsync(task)).ShouldBeEmpty();
         }
+    }
+
+    [Test]
+    public async Task Continuation_queued_after_filing_blocks_the_guarded_removal()
+    {
+        await using var w = await WorldAsync();
+        var task = await w.AddTaskAsync(ageHours: 54);
+        w.Host.RetirementCut.Cut = "release-after";
+        w.Host.RetirementCut.Pause = async () =>
+        {
+            w.Host.RetirementCut.Cut = null;
+            await w.AddTaskAsync(t =>
+            {
+                t.FollowUpOfTaskId = task.Id;
+                t.Workspace = WorkspaceMode.Shared;
+                t.Status = AgentTaskStatus.Queued;
+                t.CompletedAt = null;
+            }, shape: "none");
+        };
+        var tick = await w.TickAsync();
+        tick.Filed.ShouldBe(1);
+        Directory.Exists(task.Path).ShouldBeTrue();
+        (await w.RegisteredAsync(task.Path)).ShouldBeTrue();
+        (await w.BranchExistsAsync(task)).ShouldBeTrue();
+        (await w.RowAsync(tick.RunId, task)).ReasonCode.ShouldBe("dependent_open");
     }
 
     [Test]
