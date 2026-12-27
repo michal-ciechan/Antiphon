@@ -183,6 +183,16 @@ public sealed class RepositoryChildAdmissionTests
         WindowsRepositoryChildren.NoPossibleSurvivor(table, 9, 10).ShouldBeFalse("parent PID reused after child birth");
         table.Remove(10);
         WindowsRepositoryChildren.NoPossibleSurvivor(table, 9, 10).ShouldBeTrue("only an unrelated tree remains");
+
+        var log = new ListLogger<RepositoryMutationLease>();
+        var leases = new RepositoryMutationLease(new LandingGit(), logger: log);
+        leases.ReportWindowsCandidate("first.json");
+        leases.ReportWindowsCandidate("first.json");
+        leases.ReportWindowsCandidate("second.json");
+        log.Entries.Count.ShouldBe(2);
+        log.Entries[0].Message.ShouldContain("would release repository child journal first.json");
+        log.Entries[1].Message.ShouldContain("would release repository child journal second.json");
+        log.Entries.ShouldAllBe(e => e.Message.Contains("no possible descendant"));
     }
 
     // A real isolated journal writer exercises the same pre-start and started saves as git.

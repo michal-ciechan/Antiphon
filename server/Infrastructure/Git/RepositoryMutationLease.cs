@@ -147,15 +147,20 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
         LandArtifactPaths.RequireNoLinks(path);
         if (OperatingSystem.IsWindows())
         {
-            lock (_ownersGate)
-                if (!_reportedWindowsJournals.Add(path)) return false;
-            logger?.LogInformation("Windows would release repository child journal {Journal} because the writer exited and no possible descendant remains", path);
+            ReportWindowsCandidate(path);
             return false;
         }
 
         File.Delete(path);
         logger?.LogInformation("Recovered repository child journal {Journal} after process tree exit", path);
         return true;
+    }
+
+    internal void ReportWindowsCandidate(string path)
+    {
+        lock (_ownersGate)
+            if (!_reportedWindowsJournals.Add(path)) return;
+        logger?.LogInformation("Windows would release repository child journal {Journal} because the writer exited and no possible descendant remains", path);
     }
 
     private bool HasPriorityOwner(string common)
