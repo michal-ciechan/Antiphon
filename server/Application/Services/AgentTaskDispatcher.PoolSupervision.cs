@@ -213,14 +213,19 @@ public sealed partial class AgentTaskDispatcher
         DateTime now,
         CancellationToken ct)
     {
-        if (owners.Count == 0 || _runners is null && _runnerClient is null)
+        if (owners.Count == 0)
             return 0;
 
         var ownerIds = owners.Values.Select(owner => owner.Id).ToList();
         var tasks = await _store.ListTasksByIdsAsync(ownerIds, ct);
         var released = 0;
         var attempts = 0;
-        foreach (var row in parsed)
+        // Give the oldest unprobed seats priority. Five unavailable runners or dirty
+        // worktrees must not monopolize every pass.
+        IEnumerable<(Agent Agent, Guid? SessionId)> candidates = parsed;
+        if (parsed.Count > GhostSeatRelease.MaxReleaseAttemptsPerSweep && _runtime is not null)
+            candidates = parsed.OrderBy(p => _runtime.TerminalProbes.GetValueOrDefault(p.SessionId ?? Guid.Empty).LastProbe);
+        foreach (var row in candidates)
         {
             if (row.SessionId is not Guid sessionId || !owners.TryGetValue(sessionId, out var owner))
                 continue;
@@ -231,7 +236,8 @@ public sealed partial class AgentTaskDispatcher
                 && generation <= now - FinishedIdleLimit;
             // A hold here also vetoes the ordinary TTL/cap path, including cap replacements.
             if (aged) protectedAgents.Add(row.Agent);
-            if (task.Status != owner.Status || !aged && task.Status == AgentTaskStatus.Succeeded)
+            if (_runners is null && _runnerClient is null || task.Status != owner.Status
+                || !aged && task.Status == AgentTaskStatus.Succeeded)
                 continue;
             if (busyAgentIds.Contains(row.Agent.Id) || sourcedOwnerIds.Contains(row.Agent.Id))
                 continue;
@@ -246,7 +252,9 @@ public sealed partial class AgentTaskDispatcher
 
             if (aged)
             {
-                if (missingTurnBoundary.Contains(sessionId) || attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep)
+                if (missingTurnBoundary.Contains(sessionId) || attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep
+                    || task.CompletedAt is not DateTime completed || completed >= now - FinishedIdleLimit
+                    || task.RepliedAt >= now - FinishedIdleLimit || row.Agent.PoolReservedForRootTaskId is not null)
                     continue;
                 attempts++;
                 try
@@ -382,17 +390,19 @@ public sealed partial class AgentTaskDispatcher
         AgentTask task, Agent agent, Guid id, DateTime generation, DateTime now, CancellationToken ct)
     {
         var cutoff = now - FinishedIdleLimit;
-        if (_runtime is null || _runners is null || _progressGit is null || !task.Ephemeral
+        if (_runtime is null || _runners is null || _progressGit is null) return false;
+        var hint = _runtime.TerminalProbes.GetValueOrDefault(id).Binding;
+        _runtime.TerminalProbes[id] = (now, hint);
+        if (!task.Ephemeral
             || !RunnerRequestIntent.IsDesktopBinding(task.RunnerId) || task.Kind != AgentTaskKind.Worker
             || task.AgentSessionId != id || task.AgentId != agent.Id || task.DispatchedAt != generation
-            || task.CompletedAt is not DateTime completed || completed >= cutoff
-            || task.WorktreePath is null || task.RepoPath is null || task.WorktreeBranch is null
-            || agent.PoolReservedForRootTaskId is not null)
+            || task.WorktreePath is null || task.RepoPath is null || task.WorktreeBranch is null)
             return false;
 
         var runner = _runners.Resolve(null);
         var live = await runner.GetAsync(id, ct);
         if (live.SessionId != id || live.Status != "Running" || live.Pending is not null
+            || live.ExitCode is not null || live.ExitSignal is > 0 || live.ExitStopIntent is not null
             || live.VerificationBinding is not null || live.TranscriptBound != true
             || !SessionGeneration.Equal(live.AcceptedStartedAt, generation)
             || live.TaskConversations is not [.., var owner] || owner.TaskId != task.Id
@@ -406,14 +416,14 @@ public sealed partial class AgentTaskDispatcher
         // the first pass. The runner requires two stable reads of that binding and rechecks
         // input, output and the transcript under its launch gate at the signal.
         var request = new TerminalSeatObservationRequest(store, generation,
-            _runtime.TerminalBindings.GetValueOrDefault(id, ""), 0);
+            hint ?? "", 0);
         var observed = await runner.ObserveTerminalSeatAsync(id, request, ct);
         if (observed.Transcript is not { Status: TerminalTranscriptReadStatus.Success,
                 Verdict: TerminalTranscriptVerdict.Idle, BindingIdentity: { Length: > 0 } binding })
             return false;
         if (binding != request.PromptBindingIdentity)
         {
-            _runtime.TerminalBindings[id] = binding;
+            _runtime.TerminalProbes[id] = (now, binding);
             return false;
         }
         if (observed.Status != TerminalSeatQualificationStatus.Qualified || string.IsNullOrEmpty(observed.Token)
@@ -445,7 +455,7 @@ public sealed partial class AgentTaskDispatcher
             if (session is not { Status: SessionStatus.Running, EndedAt: null, StandingAgentId: null,
                     CardId: null, WorktreeId: null, RunnerId: null, RunnerCwd: null, SessionBackend: SessionBackend.PtyHost }
                 || session.StartedAt != generation || session.Cwd != task.WorktreePath || session.AgentKind != task.AgentKind
-                || session.LastSeenAt >= cutoff || session.CodexTokenCountAt >= cutoff
+                || session.LastSeenAt == default || session.LastSeenAt >= cutoff || session.CodexTokenCountAt >= cutoff
                 || await _store.Tasks.LatestTranscriptAtAsync(id, ct) is not DateTime last || last >= cutoff
                 || await _store.IsWorkingAsync(id, ct) || await AgentTaskReplyService.HasOpenQuestionToolAsync(_store.Replies, id, ct)
                 || _runtime.HasPendingTerminalInput(id) || _launchQueue.Owns(id))
