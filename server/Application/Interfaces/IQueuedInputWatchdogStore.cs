@@ -12,6 +12,10 @@ public interface IQueuedInputWatchdogStore
     /// <summary>Ids of the Starting, Running and Stopping sessions.</summary>
     Task<List<Guid>> ListLiveSessionIdsAsync(CancellationToken ct);
 
+    /// <summary>Current post-boot Claude prompts, partitioned by whether their notice exists.</summary>
+    Task<List<SilentPrompt>> ListSilentPromptsAsync(
+        DateTime cutoff, bool notified, Guid? sessionId, CancellationToken ct);
+
     /// <summary>The highest <c>QueueEnqueue</c> sequence of each of the sessions that has one.</summary>
     Task<List<QueuedInputEnqueueHead>> ListLatestEnqueuesAsync(List<Guid> sessionIds, CancellationToken ct);
 
@@ -37,3 +41,10 @@ public interface IQueuedInputWatchdogStore
 public sealed record QueuedInputEnqueueHead(Guid SessionId, long Sequence);
 
 public sealed record QueuedInputEnqueue(DateTime? Timestamp, DateTime CreatedAt, string? Text);
+
+public sealed record SilentPrompt(Guid Id, Guid SessionId, DateTime Generation, long Sequence,
+    DateTime AcceptedAt, Guid? AgentId)
+{
+    public string Message(DateTime now) =>
+        $"Claude prompt accepted {(int)(now - AcceptedAt).TotalMinutes} minutes ago, no answer.";
+}

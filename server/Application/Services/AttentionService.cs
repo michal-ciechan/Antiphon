@@ -288,6 +288,16 @@ public sealed partial class AttentionService
         items.AddRange(await BuildOrchestratorWorkspaceItemsAsync(since, ct));
         items.AddRange(await BuildRemoteControlModalItemsAsync(ct));
         items.AddRange(await BuildQueuedInputStuckItemsAsync(since, ct));
+        foreach (var prompt in await _store.QueuedInput.ListSilentPromptsAsync(
+            now - QueuedInputWatchdogService.AnswerWait, true, null, ct))
+        {
+            items.Add(new AttentionItemDto(AttentionKind.LivenessProbeFailed, AlertSeverity.Warning,
+                null, prompt.SessionId, prompt.AgentId, null, $"Session {DelegationReportFormatter.Short(prompt.SessionId)}",
+                prompt.Message(now), $"No model reply after prompt {prompt.Sequence}. No input or restart was attempted.",
+                prompt.AcceptedAt, null, prompt.AgentId is null ? [AttentionAction.OpenDrawer]
+                    : [AttentionAction.OpenAgent, AttentionAction.OpenDrawer],
+                ConditionKey: $"silent-prompt:{prompt.Id:N}"));
+        }
         items.AddRange(await BuildStandingRecoveryItemsAsync(ct));
         items.AddRange(await BuildChannelOutboundDeliveryItemsAsync(ct));
         items.AddRange(await BuildAgentOutlivedTaskItemsAsync(now, ct));
