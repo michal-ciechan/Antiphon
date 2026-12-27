@@ -3408,16 +3408,21 @@ public sealed class AgentTaskService
                 await _modelAvailability.RequireAsync(task.AgentKind, agentModel, ct);
         }
 
+        // Before the repeat check, because the block takes the session from the task too.
+        var confirmStop = await RequireOldSessionGoneAsync(task, "retry",
+            $"\"abandonCommitRecovery\":{(abandonCommitRecovery ? "true" : "false")}", acceptUnverifiedRunner, ct);
+
         var repeatOf = await FindLaunchFailureRepeatAsync(
             task.CardId, task.Goal, task.Kind, task.Role, task.AgentKind, ct);
         if (repeatOf is not null)
         {
+            await StopOldSessionAsync(task, confirmStop, ct);
+            var current = await _store.RequireTaskUntrackedSingleAsync(task.Id, ct);
+            if (current.ConcurrencyToken != task.ConcurrencyToken || current.Attempt != task.Attempt)
+                throw new ConflictException("The task changed before it was blocked.");
             await BlockRepeatAsync(task, repeatOf, ct);
             return await SummaryOfAsync(task, ct);
         }
-
-        await RequireOldSessionGoneAsync(task, "retry",
-            $"\"abandonCommitRecovery\":{(abandonCommitRecovery ? "true" : "false")}", acceptUnverifiedRunner, ct);
 
         await RefuseUnauthenticatedGrokAsync(
             task.AgentKind, task.AgentId,
@@ -3428,7 +3433,7 @@ public sealed class AgentTaskService
             task.AgentKind, allowUnauthenticated: false, task.RunnerId, ct);
         await RequeueAsync(
             task, AgentTaskEventType.Retried, task.ModelLevel,
-            $"Retried at {ModelLevelAliases.For(task.AgentKind, task.ModelLevel)}.", ct, abandonCommitRecovery, admissionWait: admissionWait);
+            $"Retried at {ModelLevelAliases.For(task.AgentKind, task.ModelLevel)}.", ct, abandonCommitRecovery, admissionWait, confirmStop);
         return await SummaryOfAsync(task, ct);
     }
 
@@ -3632,7 +3637,7 @@ public sealed class AgentTaskService
             await _modelAvailability.RequireAsync(
                 task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(_store.ModelAlias, task, target.Value, ct), ct);
 
-        await RequireOldSessionGoneAsync(task, "escalate",
+        var confirmStop = await RequireOldSessionGoneAsync(task, "escalate",
             $"\"modelLevel\":{(to is null ? "null" : $"\"{to}\"")}", acceptUnverifiedRunner, ct);
 
         task.EscalatedFrom = from;
@@ -3654,7 +3659,7 @@ public sealed class AgentTaskService
             return await SummaryOfAsync(task, ct);
         }
 
-        await RequeueAsync(task, AgentTaskEventType.Escalated, target.Value, detail, ct, admissionWait: admissionWait);
+        await RequeueAsync(task, AgentTaskEventType.Escalated, target.Value, detail, ct, admissionWait: admissionWait, confirmStop: confirmStop);
         return await SummaryOfAsync(task, ct);
     }
 
@@ -4169,15 +4174,25 @@ public sealed class AgentTaskService
     /// CARD-2798: a dead row is no proof that its remote process ended, and the kill in the requeue is best-effort. So a
     /// new attempt waits for that proof, by the rule of CARD-2787, before anything changes. A process that was released
     /// with its seat is proved gone. An accepted risk owes the old process its stop, which that kill records.
+    /// The result is for <see cref="StopOldSessionAsync"/>: not null when the end is known only after the stop.
     /// </summary>
-    private async Task RequireOldSessionGoneAsync(
+    private async Task<EarlierSessionCall?> RequireOldSessionGoneAsync(
         AgentTask task, string verb, string body, bool acceptUnverifiedRunner, CancellationToken ct)
     {
         if (_earlierSessions is null || task.AgentSessionId is not Guid sessionId
             || await _store.FindConfirmedAttemptReleaseAsync(task, ct) is not null)
+            return null;
+        var call = new EarlierSessionCall($"POST /api/agent-tasks/{task.Id:D}/{verb}", body, acceptUnverifiedRunner);
+        return await _earlierSessions.RequireSessionGoneAsync(sessionId, call, ct) ? call : null;
+    }
+
+    private async Task StopOldSessionAsync(AgentTask task, EarlierSessionCall? confirm, CancellationToken ct)
+    {
+        if (TerminalRunnerSeatReleaseService.IsConfirmed(await _store.FindAttemptReleaseAsync(task, ct)))
             return;
-        await _earlierSessions.RequireSessionGoneAsync(
-            sessionId, new($"POST /api/agent-tasks/{task.Id:D}/{verb}", body, acceptUnverifiedRunner), ct);
+        await StopDelegateAsync(task, ct);
+        if (confirm is { } call)
+            await _earlierSessions!.RequireStoppedAsync(task.AgentSessionId!.Value, call, ct);
     }
 
     /// <summary>
@@ -4186,7 +4201,8 @@ public sealed class AgentTaskService
     /// </summary>
     private async Task RequeueAsync(
         AgentTask task, AgentTaskEventType type, AgentModelLevel level, string detail, CancellationToken ct,
-        bool abandonCommitRecovery = false, WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
+        bool abandonCommitRecovery = false, WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background,
+        EarlierSessionCall? confirmStop = null)
     {
         var sourceSession = task.ReleasedSeatAnswerId is not null
             ? await _store.FindSeatReleaseSessionAsync(task.ReleasedSeatAnswerReleaseId, ct)
@@ -4201,7 +4217,7 @@ public sealed class AgentTaskService
             var release = await _store.FindAttemptReleaseAsync(current, ct);
             if (release?.State == RunnerSeatReleaseState.Unresolved)
                 throw new ConflictException("The seat release is awaiting reconciliation.", "runner_seat_release_pending");
-            await RequeueCoreAsync(task, type, level, detail, ct, abandonCommitRecovery, admissionWait: admissionWait);
+            await RequeueCoreAsync(task, type, level, detail, ct, abandonCommitRecovery, admissionWait: admissionWait, confirmStop: confirmStop);
         }
         finally { gate?.Release(); }
     }
@@ -4209,7 +4225,8 @@ public sealed class AgentTaskService
     private async Task RequeueCoreAsync(
         AgentTask task, AgentTaskEventType type, AgentModelLevel level, string detail, CancellationToken ct,
         bool abandonCommitRecovery = false, Guid? acceptedAnswerId = null, bool workspaceAdmitted = false,
-        WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
+        WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background,
+        EarlierSessionCall? confirmStop = null)
     {
         // CARD-0547 D-4: every requeue nulls the session and dispatch time the settlement digest is
         // built from, so an unresolved commit-recovery obligation could never be recovered after it.
@@ -4236,9 +4253,7 @@ public sealed class AgentTaskService
         // CARD-2140 S3b-1 (d): a released direct slot is gone; the new attempt leases a new one from its pushed branch.
         if (WindowsSlotCheckout.IsDirectSlot(task) && task.RemoteWorkspaceSlotReleasedAt is not null)
             WindowsSlotCheckout.RearmPending(task);
-        var release = await _store.FindAttemptReleaseAsync(task, ct);
-        if (!TerminalRunnerSeatReleaseService.IsConfirmed(release))
-            await StopDelegateAsync(task, ct);
+        await StopOldSessionAsync(task, confirmStop, ct);
         if (_capacityRecovery is not null)
             await _capacityRecovery.SupersedeTaskWaitsOnAsync(
                 _store.CapacityRecovery, task.Id, $"requeued:{type}:attempt-{task.Attempt + 1}", ct);
