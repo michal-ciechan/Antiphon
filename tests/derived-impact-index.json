@@ -917,7 +917,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 452,
+      "classes": 453,
       "reason": "allowlist"
     },
     {
@@ -27819,9 +27819,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 97,
+      "classes": 98,
       "reason": "cap",
-      "owed": 72,
+      "owed": 73,
       "first": [
         "AdditiveMigrationRuleWitnessTests",
         "CodexGpt62LadderTests",
@@ -27868,6 +27868,7 @@
         "OsWitnessCheckInvariantTests",
         "PackageVersionPinContractTests",
         "PlanCheckpointClassSelectionGuardTests",
+        "PlatformSkipGuardTests",
         "PostgresConnectionPolicyGuardTests",
         "PostgresRollingStartupTests",
         "PostgresSnapshotJobInvariantTests",
@@ -71027,6 +71028,7 @@
         "ExpectedDurationSyncTests",
         "HostedPumpCancellationGuardTests",
         "LinkedTestHelperClosureTests",
+        "PlatformSkipGuardTests",
         "PostgresConnectionPolicyGuardTests"
       ]
     },
@@ -71747,6 +71749,7 @@
         "C0824BranchDeletionRecycleAuditTests",
         "C0824BranchRefsDeliveryTests",
         "CodexRootExecContractTests",
+        "DelegateWatchScriptTests",
         "GitMinimumVersionGuardTests",
         "GrokSha256PinTests",
         "HostJqPrerequisiteScriptTests",
@@ -73012,6 +73015,7 @@
     {
       "path": "tests/Shared/NativeWindowsGate.cs",
       "classes": [
+        "AgentTaskLandPublicationTests",
         "C0824WindowsSlotHolderTests",
         "C0824WorkspaceSlotServerTests",
         "DesktopAppHostProcessLifetimeTests",
@@ -73019,6 +73023,9 @@
         "NativeWindowsFixtureGateTests",
         "NightlyTestsRunTests",
         "OutputDistillationApplyCanaryTests",
+        "ScriptHarnessWindowsOwnershipTests",
+        "SessionMessageQueueGrokPtyIntegrationTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "WorktreeLockDiagnosticsWindowsTests"
       ]
     },
