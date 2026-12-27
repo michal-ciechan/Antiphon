@@ -6,12 +6,12 @@ namespace Antiphon.SessionRunner;
 /// <summary>Open only a regular file through directories that are not links.</summary>
 internal sealed class AgentPinPosixReader
 {
-    // Linux x64 ABI values. ARM64 overrides O_DIRECTORY/O_NOFOLLOW; the store refuses
-    // unqualified architectures. Linux UAPI: include/uapi/asm-generic/fcntl.h.
-    private const int NoFollow = 0x20000;
-    private const int CloseOnExec = 0x80000;
-    private const int DirectoryOnly = 0x10000;
-    private const int NonBlocking = 0x800;
+    // The temp sweep's journal and the scratch clone check open their files here too, so the values are the
+    // machine's own. Linux UAPI: include/uapi/asm-generic/fcntl.h and arch/arm64/include/uapi/asm/fcntl.h.
+    private static readonly int NoFollow = LinuxOpenFlags.NoFollow;
+    private const int CloseOnExec = LinuxOpenFlags.CloseOnExec;
+    private static readonly int DirectoryOnly = LinuxOpenFlags.Directory;
+    private const int NonBlocking = LinuxOpenFlags.NonBlocking;
 
     public FileStream Open(string canonicalPath)
     {
