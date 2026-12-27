@@ -14,7 +14,6 @@ namespace Antiphon.Tests.Agents;
 /// write to the terminal, so the host takes no command either. The runner, the host process and the
 /// terminal are real; the agent reads only when the test says so.
 /// </summary>
-[NativeLinuxOnly("The paused agent is a Unix shell script.")]
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class PtyHostSlowReaderTests
@@ -28,6 +27,7 @@ public sealed class PtyHostSlowReaderTests
     private static readonly string First = new('a', 20 * 1024);
     private static readonly string Second = new('b', 1024 * 1024);
 
+    [NativeLinuxOnly("The paused agent is a Unix shell script.")]
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -58,6 +58,7 @@ public sealed class PtyHostSlowReaderTests
         (await agent.Runner.GetAsync()).Status.ShouldBe("Running");
     }
 
+    [NativeLinuxOnly("The paused agent is a Unix shell script.")]
     [Test]
     [Arguments("kill")]
     [Arguments("kill-generation")]
@@ -99,6 +100,7 @@ public sealed class PtyHostSlowReaderTests
     }
 
     /// <summary>A resize or a clear changes one session only, so its wait for the host holds up no other one.</summary>
+    [NativeLinuxOnly("The paused agent is a Unix shell script.")]
     [Test]
     [Timeout(60_000)]
     public async Task C2780_A_command_that_waits_for_the_host_holds_up_neither_another_session_nor_a_stop(CancellationToken ct)
@@ -130,6 +132,7 @@ public sealed class PtyHostSlowReaderTests
     }
 
     /// <summary>An operation can hold the runner's lock while it waits for the session's gate, which the input holds.</summary>
+    [NativeLinuxOnly("The paused agent is a Unix shell script.")]
     [Test]
     [Arguments("kill-generation")]
     [Arguments("release")]
@@ -157,6 +160,7 @@ public sealed class PtyHostSlowReaderTests
         string NativeBoundaryIdentity = "b", string NativeContinuationIdentity = "c", int ThresholdMinutes = 10,
         string BindingIdentity = "t", long TranscriptRevision = 0, long OutputRevision = 0);
 
+    [NativeLinuxOnly("The paused agent is a Unix shell script.")]
     [Test]
     [Timeout(60_000)]
     public async Task C2780_A_session_takes_input_again_after_a_stop_that_did_not_happen(CancellationToken ct)
@@ -180,6 +184,7 @@ public sealed class PtyHostSlowReaderTests
     }
 
     /// <summary>The runner knows that nothing was typed, so what it knows of the session's input stays true.</summary>
+    [NativeLinuxOnly("The paused agent is a Unix shell script.")]
     [Test]
     [Timeout(60_000)]
     public async Task C2780_An_input_refused_by_a_stop_leaves_the_input_history_known(CancellationToken ct)
@@ -207,6 +212,7 @@ public sealed class PtyHostSlowReaderTests
             (await agent.Runner.Runtime.GetSnapshotAsync(agent.Runner.SessionId, ct)).Dialog.ShouldNotBeNull();
     }
 
+    [NativeLinuxOnly("The paused agent is a Unix shell script.")]
     [Test]
     [Timeout(60_000)]
     public async Task C2780_A_stop_ends_an_agent_whose_host_lives_behind_a_closed_pipe(CancellationToken ct)
@@ -223,6 +229,7 @@ public sealed class PtyHostSlowReaderTests
     }
 
     /// <summary>A runner that stops leaves its hosts to the next one, also with a command under way.</summary>
+    [NativeLinuxOnly("The paused agent is a Unix shell script.")]
     [Test]
     [Timeout(60_000)]
     public async Task C2780_A_runner_that_stops_leaves_a_host_that_does_not_read_to_the_next_runner(CancellationToken ct)
