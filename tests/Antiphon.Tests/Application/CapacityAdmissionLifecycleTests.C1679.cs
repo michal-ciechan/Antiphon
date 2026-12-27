@@ -48,7 +48,7 @@ public partial class CapacityAdmissionLifecycleTests
         using var tickCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var client = new FaultingListClient(target == "shutdown" ? tickCts : null, foreignToken: target == "deadline");
         var sink = new CountingLaunchSink();
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString,
             configure: services =>
             {
@@ -131,7 +131,7 @@ public partial class CapacityAdmissionLifecycleTests
         using var tickCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var client = new FaultingListClient(fault == "shutdown" ? tickCts : null, foreignToken: fault == "deadline");
         var sink = new CountingLaunchSink();
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString,
             configure: services =>
             {

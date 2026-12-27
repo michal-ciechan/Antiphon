@@ -237,10 +237,10 @@ public class CapacityRecoveryTaskTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
         var holdId = Guid.NewGuid();
-        var dispatcher = CreateDispatcher(schema.ConnectionString);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var dispatcher = CapacityDispatcherFixture.CreateDispatcher(schema.ConnectionString);
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.High, "opus wait");
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
@@ -262,81 +262,6 @@ public class CapacityRecoveryTaskTests
         await using var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         (await verify.AgentTasks.SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Queued);
         (await verify.CapacityRecoveryWaits.CountAsync(w => w.TaskId == task.Id)).ShouldBe(1);
-    }
-
-    internal static AgentTaskDispatcher CreateDispatcher(
-        string connectionString, IInterceptor? interceptor = null) =>
-        CreateDispatcherProvider(connectionString, interceptor).CreateScope().ServiceProvider
-            .GetRequiredService<AgentTaskDispatcher>();
-
-    internal static ServiceProvider CreateDispatcherProvider(
-        string connectionString, IInterceptor? interceptor = null, TimeProvider? timeProvider = null,
-        DeliveryVerificationSettings? deliveryVerification = null,
-        Action<IServiceCollection>? configure = null)
-    {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddDbContext<AppDbContext>(o =>
-        {
-            o.UseNpgsql(connectionString);
-            if (interceptor is not null)
-                o.AddInterceptors(interceptor);
-        });
-        services.AddSingleton<IEventBus, MockEventBus>();
-        services.AddSingleton(timeProvider ?? TimeProvider.System);
-        services.AddSingleton(Options.Create(new SupervisionSettings
-        {
-            DeliveryVerification = deliveryVerification ?? new(),
-            CapacityRecovery = new CapacityRecoverySettings
-            {
-                Enabled = true,
-                AdmissionIntervalSeconds = 1,
-                JitterSeconds = 0,
-                MaxEpisodeAttempts = 3,
-            },
-        }));
-        services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
-        services.AddSingleton(Options.Create(new DelegationSettings
-        {
-            PoolReservedForCallerMinutes = 2,
-            PoolIdleRetireMinutes = 5,
-            PoolMaxIdlePerDirectory = 3,
-            MaxConcurrentTasks = 6,
-        }));
-        services.AddOptions<AgentRegistrySettings>().Configure(s =>
-        {
-            s.DefaultDefinition = "claude";
-            s.Definitions["claude"] = new AgentDefinition { Kind = "ClaudeCode", Exe = "claude" };
-        });
-        services.AddSingleton<AgentRegistry>();
-        services.AddSingleton<AgentSessionLaunchQueue>();
-        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
-        services.AddSingleton<AgentSessionRuntime>();
-        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
-        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
-        services.AddSingleton<SessionMessageQueueService>();
-        services.AddSingleton<CompletionNoteFlushQueue>();
-        services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
-        services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
-        services.AddSingleton<DelegationWorkspaceResolver>();
-        services.AddDelegationWorktreeGraph(new GitSettings
-        {
-            WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c412-task-wt"),
-        });
-        services.AddSingleton<CapacityRecoveryService>();
-        services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
-        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
-        services.AddScoped<AgentTaskService>();
-        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
-        services.AddScoped<IRoutingPinStore, RoutingPinStore>();
-        services.AddScoped<RoutingPinService>();
-        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
-        services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
-        services.AddScoped<ComplexityRoutingService>();
-        services.AddPhase9DispatcherStore();
-        services.AddScoped<AgentTaskDispatcher>();
-        configure?.Invoke(services);
-        return services.BuildServiceProvider();
     }
 
     private sealed class TempWorkspace : IDisposable

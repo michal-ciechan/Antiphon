@@ -69,11 +69,11 @@ public class ReceiptFailureDeliveryTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path, level: AgentModelLevel.High);
-        var (_, callerId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (_, callerId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.High, "locked admission");
 
         var clock = new OffsetClock();
@@ -220,11 +220,11 @@ public class ReceiptFailureDeliveryTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
-        var (agentId, sessionId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, sessionId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path, level: AgentModelLevel.High);
-        var (_, callerId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (_, callerId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.High, "lost receipt-failure brief");
         await using (var db = CreateContext(schema))
         {
@@ -547,9 +547,9 @@ public class ReceiptFailureDeliveryTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
-        var (agentId, sessionId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, sessionId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path, level: AgentModelLevel.High);
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.High, "receipt failure delivery");
         await using (var db = CreateContext(schema))
         {
@@ -750,7 +750,7 @@ public class ReceiptFailureDeliveryTests
     }
 
     private static ServiceProvider CreateProvider(IsolatedTestSchema schema, IInterceptor? fault, TimeProvider clock) =>
-        CapacityRecoveryTaskTests.CreateDispatcherProvider(schema.ConnectionString, fault, clock,
+        CapacityDispatcherFixture.CreateDispatcherProvider(schema.ConnectionString, fault, clock,
             new DeliveryVerificationSettings
             {
                 EvidenceTimeoutSeconds = 1, PollIntervalMs = 50, PostSubmitAdvanceTimeoutSeconds = 1,

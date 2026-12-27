@@ -50,7 +50,7 @@ public partial class CapacityAdmissionLifecycleTests
         await repo.CommitFileAsync("README.md", "base\n");
         await repo.GitAsync("branch", "project-default", "master");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
+        await using var db = CapacityRecoveryTestSupport.CreateContext(schema);
         var (card, project) = await SeedProjectCardAsync(db, "CARD-1593-" + exit, ct);
         project.BaseBranch = "master";
         var parent = Guid.NewGuid();
@@ -85,7 +85,7 @@ public partial class CapacityAdmissionLifecycleTests
         using var repo = new ScratchGitRepo("c1593-pinned-worktree");
         await repo.CommitFileAsync("README.md", "base\n");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
+        await using var db = CapacityRecoveryTestSupport.CreateContext(schema);
         var (card, project) = await SeedProjectCardAsync(db, "CARD-1593-pin", ct);
         var parent = Guid.NewGuid();
         db.AgentSessions.Add(ParentSession(parent));
@@ -122,7 +122,7 @@ public partial class CapacityAdmissionLifecycleTests
         await using var scope = provider.CreateAsyncScope();
         var tick = await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(ct);
 
-        await using var verify = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
+        await using var verify = CapacityRecoveryTestSupport.CreateContext(schema);
         var stored = await verify.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == wait.Id, ct);
         stored.AdmissionCount.ShouldBe(0, $"tick failures={tick.Failures}");
         stored.State.ShouldBe(CapacityRecoveryWaitState.Canceled);
@@ -142,7 +142,7 @@ public partial class CapacityAdmissionLifecycleTests
         var a = await SeedSharedAsync(schema.ConnectionString, workspace.Path, "late A", earlier, ct);
         var b = await SeedSharedAsync(schema.ConnectionString, workspace.Path, "late B", earlier.AddMinutes(1), ct);
         var boundary = new RevokeGrantBoundary(schema.ConnectionString, a.Id, b.Id);
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString, configure: services => services.AddSingleton<LandDeliveryBoundary>(boundary));
         var recovery = provider.GetRequiredService<CapacityRecoveryService>();
         var waitA = await recovery.EnsureWaitAsync(CapacityRecoveryTestSupport.Registration(
@@ -186,11 +186,11 @@ public partial class CapacityAdmissionLifecycleTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
-        var (agentId, sessionId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, sessionId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.Medium, "warm reuse");
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString, configure: services => services.AddDispatchConcurrencyAdmission());
         var wait = await GrantAsync(provider, task.Id, ct);
         await CloseParallelAsync(provider, ct);
@@ -217,7 +217,7 @@ public partial class CapacityAdmissionLifecycleTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
-        var (agentId, sessionId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, sessionId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
@@ -226,9 +226,9 @@ public partial class CapacityAdmissionLifecycleTests
                 .SetProperty(a => a.AlwaysOn, false), ct);
         }
 
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.Medium, "standing placement");
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString, configure: services => services.AddDispatchConcurrencyAdmission());
         var wait = await GrantAsync(provider, task.Id, ct);
         await CloseParallelAsync(provider, ct);
@@ -263,10 +263,10 @@ public partial class CapacityAdmissionLifecycleTests
         AgentTask task;
         if (mode == "pre-lock-deadlock-victim")
         {
-            var seeded = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+            var seeded = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
                 schema.ConnectionString, workspace.Path);
             warmAgent = seeded.AgentId;
-            task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+            task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
                 schema.ConnectionString, workspace.Path, seeded.AgentId, AgentModelLevel.Medium, mode);
         }
         else
@@ -284,7 +284,7 @@ public partial class CapacityAdmissionLifecycleTests
             "non-postgres-commit-fault" => commitFault!,
             _ => new StartAcceptedSaveFault("40P01"),
         };
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString, interceptor);
         var wait = await GrantAsync(provider, task.Id, ct);
         if (mode == "check-constraint-consume-failure")
@@ -448,7 +448,7 @@ public partial class CapacityAdmissionLifecycleTests
         }
 
         var commitFault = new NonPostgresCommitFault();
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString, commitFault);
         var wait = await GrantAsync(provider, task.Id, ct);
         Exception? tickError = null;
@@ -489,12 +489,12 @@ public partial class CapacityAdmissionLifecycleTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
-        var (agentId, sessionId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, sessionId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         const string goal = "Warm lost-ack brief must be queued.";
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.Medium, goal);
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString, new LostCommitAck(),
             configure: services => services.AddDispatchConcurrencyAdmission());
         var wait = await GrantAsync(provider, task.Id, ct);
@@ -518,11 +518,11 @@ public partial class CapacityAdmissionLifecycleTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
-        var (agentId, sessionId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, sessionId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.Medium, "release receipt");
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString, configure: services => services.AddDispatchConcurrencyAdmission());
         var wait = await GrantAsync(provider, task.Id, ct);
         await using var launch = provider.CreateAsyncScope();
@@ -583,7 +583,7 @@ public partial class CapacityAdmissionLifecycleTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
         var task = await SeedSharedAsync(schema.ConnectionString, workspace.Path, "parallel-hold", DateTime.UtcNow, ct);
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString, configure: services => services.AddDispatchConcurrencyAdmission());
         var wait = await GrantAsync(provider, task.Id, ct);
         await CloseParallelAsync(provider, ct);

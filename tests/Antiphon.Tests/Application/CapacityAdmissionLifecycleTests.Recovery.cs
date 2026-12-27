@@ -27,7 +27,7 @@ public partial class CapacityAdmissionLifecycleTests
         var task = await SeedSharedAsync(schema.ConnectionString, workspace.Path, "crash after commit", DateTime.UtcNow, ct);
         using var tickCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var boundary = new CrashAfterCommit(tickCts);
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString,
             configure: services =>
             {
@@ -64,7 +64,7 @@ public partial class CapacityAdmissionLifecycleTests
         using var workspace = new TempWorkspace();
         var task = await SeedSharedAsync(schema.ConnectionString, workspace.Path, "enqueue refusal", DateTime.UtcNow, ct);
         var sink = new RefusingLaunchSink();
-        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
+        await using var provider = CapacityDispatcherFixture.CreateDispatcherProvider(
             schema.ConnectionString,
             configure: services =>
             {
