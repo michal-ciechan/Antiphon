@@ -137,8 +137,9 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
             const string code = "verification_window_active_or_recovery_required";
             if (admission.Active is { } window
                 && await RepositoryChildJournal.FirstFencingAsync(common, git, ct, window.Id, window.TaskId) is null)
-                return $"the landing of task {DelegationReportIdentity.Short(window.TaskId)} is building and testing the "
-                    + $"commit to land, since {window.OpenedAt.UtcDateTime:O} ({code}; no recovery needed now)";
+                // The verifier takes its build slot inside the window, so the window cannot tell a wait from a build.
+                return $"the landing of task {DelegationReportIdentity.Short(window.TaskId)} is running its verification build "
+                    + $"or waiting for a build slot, since {window.OpenedAt.UtcDateTime:O} ({code}; no recovery needed now)";
             return code + "; inspect " + Path.Combine(common, "antiphon", "verification-window.json");
         }
         var fence = await RepositoryChildJournal.FirstFencingAsync(common, git, ct);
