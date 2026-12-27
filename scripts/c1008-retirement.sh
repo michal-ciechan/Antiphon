@@ -31,8 +31,8 @@ c1609_note_census_attempt() {
 c1609_monotonic_ms() {
     local uptime ignored
     read -r uptime ignored < /proc/uptime || return 1
-    [[ "$uptime" =~ ^[0-9]+\.[0-9]+$ ]] || return 1
-    awk -v seconds="$uptime" 'BEGIN { printf "%.0f\n", seconds * 1000 }'
+    [[ "$uptime" =~ ^([0-9]+)\.([0-9]{2})$ ]] || return 1
+    printf '%s\n' "$((10#${BASH_REMATCH[1]} * 1000 + 10#${BASH_REMATCH[2]} * 10))"
 }
 
 # Four attempts. Backoff after attempts 1, 2 and 3 is 2s, 5s, 10s.
@@ -146,7 +146,9 @@ c1609_copy_preview_rows() {
 # Custody is checked on every open and on every ancestor. A sticky root-owned
 # temporary directory is allowed only above the private operation boundary.
 c1609_custody() {
-    local path="$1" kind="$2" uid mode links type here
+    local path="$1" kind="$2" uid mode links here facts
+    local -a parents=()
+    [[ "$path" == /* ]] || return 1
     [ ! -L "$path" ] || return 1
     if [ "$kind" = file ]; then
         [ -f "$path" ] || return 1
@@ -161,7 +163,14 @@ c1609_custody() {
     fi
     while :; do
         [ -d "$here" ] && [ ! -L "$here" ] || return 1
-        read -r uid mode < <(stat -c '%u %a' -- "$here") || return 1
+        parents+=("$here")
+        [ "$here" != / ] || break
+        here="${here%/*}"; [ -n "$here" ] || here=/
+    done
+    # One stat per chain. Keep the pathname checks and require every result.
+    facts="$(stat -c '%u %a' -- "${parents[@]}")" || return 1
+    for here in "${parents[@]}"; do
+        read -r uid mode || return 1
         [ "$uid" = "$EUID" ] || [ "$uid" = 0 ] || return 1
         if (( (8#$mode & 022) != 0 )); then
             # Sticky /tmp is outside the protected root; a writable operation or
@@ -169,12 +178,7 @@ c1609_custody() {
             [ "$uid" = 0 ] && (( (8#$mode & 01000) != 0 )) &&
                 [[ "$SERVER2_ROOT/" == "$here/"* ]] && [ "$here" != "$SERVER2_ROOT" ] || return 1
         fi
-        [ "$here" != / ] || break
-        case "$here" in
-            */*) here="${here%/*}"; [ -n "$here" ] || here=/ ;;
-            *) here=. ;;
-        esac
-    done
+    done <<< "$facts"
 }
 
 # stdin -> one canonical private file. Both file and directory data must reach
@@ -274,6 +278,7 @@ c1609_publication_fresh() {
     [ -n "$proof" ] || return 0
     c1609_custody "$proof" dir || return 1
     now="$(date -u +%s)" || return 1
+    C1609_VALID_FROM=0; C1609_VALID_THROUGH=$((now + 960))
     for file in "$proof"/*; do
         [ -e "$file" ] && [ ! -L "$file" ] || return 1
         name="${file##*/}"
@@ -293,6 +298,8 @@ c1609_publication_fresh() {
         completed="${header[10]#completed }"
         [[ "$completed" =~ ^(0|[1-9][0-9]{0,11})$ ]] &&
           [ "$((now-completed))" -ge -60 ] && [ "$((now-completed))" -le 900 ] || return 1
+        if (( completed - 60 > C1609_VALID_FROM )); then C1609_VALID_FROM=$((completed - 60)); fi
+        if (( completed + 900 < C1609_VALID_THROUGH )); then C1609_VALID_THROUGH=$((completed + 900)); fi
         count=$((count+1))
     done
     [ "$count" -gt 0 ]
@@ -569,6 +576,7 @@ c1609_window_step() {
 
 c1609_publication_gate() {
     local purpose="${1:-apply}" source directory objects before nonce marker reply returned_proof returned_objects returned_purpose extra attempt
+    local root pending now
     if [ "${C1609_EXCHANGE:-0}" != 1 ]; then
         # A sealed proof is an offline observation, never a live-origin grant.
         # Empty/no-Git inventories need no origin; supplied proofs need the host.
@@ -614,6 +622,14 @@ c1609_publication_gate() {
     # Prepare inputs and render/flush the complete evidence before the final
     # observation. Only a fixed number of payload writes/renames remain afterward.
     if [ "$purpose" = ready ]; then c1609_prepare_ready_receipt || return 1; fi
+    # Stage only private bytes. The nonce-bound reply authorizes the canonical rename.
+    root="$(c1609_retirement_root)"
+    c1609_custody "$root" dir || return 1
+    [ ! -e "$root/control-$nonce.json" ] && [ ! -L "$root/control-$nonce.json" ] || return 1
+    pending="$(umask 077; mktemp "$root/record.XXXXXXXX")" || return 1
+    jq -cnS --arg phase "$C1609_PHASE_NONCE" --arg nonce "$nonce" --arg purpose "$purpose" --arg proof "$C1609_BOUND_PROOF_DIGEST" --arg objects "$objects" \
+      '{schema:1,phaseNonce:$phase,exchangeNonce:$nonce,purpose:$purpose,proofDigest:$proof,objectsDigest:$objects}' > "$pending" || return 1
+    sync -- "$pending" || return 1
     C1609_CONTROL_STARTED="$(c1609_monotonic_ms)" || return 1
     c1609_recheck_origin_bindings effect || return 1
     C1609_WINDOW_NONCE="$nonce"; C1609_WINDOW_LAST="$C1609_CONTROL_STARTED"
@@ -623,10 +639,13 @@ c1609_publication_gate() {
     c1609_window_step exchange || return 1
     [ "$marker" = C1609_CONTROL_RESPONSE ] && [ "$reply" = "$nonce" ] && [ "$returned_purpose" = "$purpose" ] &&
       [ "$returned_proof" = "$C1609_BOUND_PROOF_DIGEST" ] && [ "$returned_objects" = "$objects" ] && [ -z "$extra" ] || return 1
-    jq -cnS --arg phase "$C1609_PHASE_NONCE" --arg nonce "$nonce" --arg purpose "$purpose" --arg proof "$returned_proof" --arg objects "$objects" \
-      '{schema:1,phaseNonce:$phase,exchangeNonce:$nonce,purpose:$purpose,proofDigest:$proof,objectsDigest:$objects}' |
-      c1609_persist "$(c1609_retirement_root)/control-$nonce.json" || return 1
-    c1609_publication_fresh && c1609_effect_publication_fresh control
+    mv -T -- "$pending" "$root/control-$nonce.json" && sync -- "$root" || return 1
+    # Only time can age the proof set admitted just above. Its paths are owned by this exchange.
+    if [ -n "${C1008_HOST_PROOF:-}" ]; then
+        now="$(date -u +%s)" || return 1
+        (( now >= C1609_VALID_FROM && now <= C1609_VALID_THROUGH )) || return 1
+    fi
+    c1609_effect_publication_fresh control
 }
 
 # Persist only fixed fields, never the control stream, URLs or raw stderr. The
@@ -678,7 +697,7 @@ c1609_recheck_target() {
 
 c1609_prepare_ready_receipt() {
     C1609_READY_PREPARED_PID=
-    local root targets digest now daemon nonce snapshot manual admission_time='' monotonic elapsed rows
+    local root targets digest now daemon nonce snapshot manual admission_time='' monotonic elapsed rows file
     root="$(c1609_retirement_root)"
     [ ! -e "$root/closure.json" ] && [ ! -L "$root/closure.json" ] &&
       [ ! -e "$root/close-pending.json" ] && [ ! -L "$root/close-pending.json" ] || return 1
@@ -719,6 +738,10 @@ c1609_prepare_ready_receipt() {
     rows="$(umask 077; mktemp -d "$root/render-$nonce.XXXXXXXX")" || return 1
     c1609_copy_preview_rows "$rows" Ready || return 1
     sync -- "$rows/audit.txt" "$rows/findings.jsonl" "$rows/proof.md" "$rows" || return 1
+    for file in preview.json receipt.json audit.txt findings.jsonl proof.md; do
+        if [ -e "$root/$file" ] || [ -L "$root/$file" ]; then c1609_custody "$root/$file" file || return 1; fi
+    done
+    for file in audit.txt findings.jsonl proof.md; do c1609_custody "$rows/$file" file || return 1; done
     C1609_READY_PREPARED_ROWS="$rows"
     C1609_READY_PREPARED_PID="$BASHPID"
 }
@@ -732,21 +755,12 @@ c1609_write_ready_receipt() {
     rows="$C1609_READY_PREPARED_ROWS"
     prepared="$C1609_READY_PREPARED_JSON"
     C1609_READY_PREPARED_PID=; C1609_READY_PREPARED_JSON=
-    c1609_custody "$root" dir || return 1
-    [ ! -e "$root/preview-$nonce.json" ] && [ ! -L "$root/preview-$nonce.json" ] || return 1
-    for file in "$root/preview.json" "$root/receipt.json"; do
-        if [ -e "$file" ] || [ -L "$file" ]; then c1609_custody "$file" file || return 1; fi
-    done
-    for file in audit.txt findings.jsonl proof.md; do
-        c1609_custody "$rows/$file" file || return 1
-        if [ -e "$root/$file" ] || [ -L "$root/$file" ]; then c1609_custody "$root/$file" file || return 1; fi
-    done
-    nonce_tmp="$(umask 077; mktemp "$root/record.XXXXXXXX")" || return 1
-    preview_tmp="$(umask 077; mktemp "$root/record.XXXXXXXX")" || return 1
-    receipt_tmp="$(umask 077; mktemp "$root/record.XXXXXXXX")" || return 1
+    nonce_tmp="$rows/nonce"; preview_tmp="$rows/preview"; receipt_tmp="$rows/receipt"
     now="$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return 1
-    printf '%s\n' "$prepared" | jq -cS --arg now "$now" '.readyAt=$now' > "$nonce_tmp" || return 1
-    cp -- "$nonce_tmp" "$preview_tmp" && cp -- "$nonce_tmp" "$receipt_tmp" || return 1
+    prepared="$(jq -cS --arg now "$now" '.readyAt=$now' <<< "$prepared")" || return 1
+    (umask 077; for file in "$nonce_tmp" "$preview_tmp" "$receipt_tmp"; do
+        printf '%s\n' "$prepared" > "$file" || exit 1
+    done) || return 1
     # Flush every payload before any canonical Ready path is published. The
     # authoritative receipt is renamed last; one directory flush covers all names.
     sync -- "$nonce_tmp" "$preview_tmp" "$receipt_tmp" || return 1

@@ -82,7 +82,7 @@ namespace Antiphon.Nightly
                     if (string.Equals(name, "host-proof.log", StringComparison.Ordinal)) continue;
                     if (!Regex.IsMatch(name, "^[0-9a-f]{64}(\\.bundle)?$") || (_files.FileInfo.New(file).Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
                         throw Refuse("proof-custody");
-                    lines.Add(name + " " + bindings.Include(file, _proof));
+                    lines.Add(name + " " + bindings.Include(file, _proof, _files));
                 }
                 if (lines.Count == 0) throw Refuse("proof-empty");
                 if (lines.Count != bindings.Count) throw Refuse("proof-custody");

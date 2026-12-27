@@ -117,7 +117,8 @@ public sealed class VolumeRetirementReceiptTests
                       mode="${C1609_MOCK#*:}"
                       case "$2" in
                         "%u %a %h") printf "%s %s 1\n" "$uid" "$mode"; return 0 ;;
-                        "%u %a") printf "%s %s\n" "$uid" "$mode"; return 0 ;;
+                        "%u %a") printf "%s %s\n" "$uid" "$mode"; shift 4
+                          if (( $# )); then command stat -c '%u %a' -- "$@"; fi; return ;;
                       esac
                     fi
                     command stat "$@"

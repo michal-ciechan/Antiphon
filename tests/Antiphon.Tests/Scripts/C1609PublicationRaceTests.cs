@@ -9,6 +9,18 @@ namespace Antiphon.Tests.Scripts;
 [Category("Unit")]
 public sealed class C1609PublicationRaceTests
 {
+    [Test]
+    public void Large_or_pattern_queries_keep_the_full_origin_read()
+    {
+        const string origin = VolumeRetirementPublicationFixture.Origin;
+        var names = Enumerable.Range(0, 129).Select(i => "refs/heads/task-" + i).ToArray();
+        var full = new[] { "ls-remote", origin, "refs/heads/*", "refs/tags/*", "refs/antiphon/salvage/*" };
+        C1609HostProof.LiveQuery(origin, names.Take(128)).Skip(2).ShouldBe(names.Take(128));
+        C1609HostProof.LiveQuery(origin, names).ShouldBe(full);
+        C1609HostProof.LiveQuery(origin, ["refs/tags/" + new string('a', 8192)]).ShouldBe(full);
+        C1609HostProof.LiveQuery(origin, ["refs/heads/a*"]).ShouldBe(full);
+    }
+
     [Test, ParallelLimiter<ProcessSpawnLimit>]
     public async Task Fleet_pushes_on_both_sides_of_fetch_do_not_restart_the_proof()
     {
