@@ -357,9 +357,14 @@ public sealed partial class SessionMessageQueueStore
     public Task<bool> AgentExistsAsync(Guid agentId, CancellationToken ct) =>
         db.Agents.AnyAsync(a => a.Id == agentId, ct);
 
-    public Task<List<AuditRecord>> ListPendingDeliveryReportsAsync(CancellationToken ct) =>
-        db.AuditRecords.AsNoTracking().Where(a => a.EventType == AuditEventType.QueueDeliveryPendingReport)
-            .OrderBy(a => a.CreatedAt).ToListAsync(ct);
+    public Task<List<AuditRecord>> ListPendingDeliveryReportsAsync(DeliveryReportPosition? after, int limit, CancellationToken ct)
+    {
+        var pending = db.AuditRecords.AsNoTracking().Where(a => a.EventType == AuditEventType.QueueDeliveryPendingReport);
+        if (after is not null)
+            pending = pending.Where(a => a.CreatedAt > after.CreatedAt
+                || a.CreatedAt == after.CreatedAt && a.Id.CompareTo(after.Id) > 0);
+        return pending.OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).Take(limit).ToListAsync(ct);
+    }
 
     public Task<bool> HasIncidentKindAsync(Guid sessionId, AgentIncidentKind kind, CancellationToken ct) =>
         db.AgentIncidents.AnyAsync(i => i.SessionId == sessionId && i.Kind == kind, ct);
