@@ -65,8 +65,39 @@ public sealed class GhostSeatReleaseTests
     }
 
     [Test]
+    [Arguments(AgentKind.Codex, false)]
+    [Arguments(AgentKind.Codex, true)]
+    [Arguments(AgentKind.Grok, false)]
+    [Arguments(AgentKind.Grok, true)]
+    public async Task C2773_Provider_without_reader_progress_releases_after_draft_clears(
+        AgentKind kind, bool fresh, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedFailedAsync(30, Mirror("equal", false), AgentTaskFailureCode.CompletedWithoutProgress, kind: kind);
+        if (fresh)
+            await world.ListFreshDispatchAsync();
+        var id = world.SessionId;
+        world.Transcripts[id] = world.Transcripts[id] with { Readiness = null };
+
+        await world.Runtime.SendInteractiveInputAsync(id, "draft", ct);
+        world.Runtime.HasPendingTerminalInput(id).ShouldBeTrue();
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldBeEmpty();
+        world.Stopper.Killed.ShouldBeEmpty();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+
+        await world.Runtime.SendInteractiveInputAsync(id, "\u0003", ct);
+        world.Runtime.HasPendingTerminalInput(id).ShouldBeFalse();
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldHaveSingleItem().SessionId.ShouldBe(id);
+        world.Stopper.Killed.ShouldBeEmpty();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+    }
+
+    [Test]
     [Arguments("unreachable")]
     [Arguments("behind")]
+    [Arguments("refused")]
     [Arguments("unused check failed")]
     public async Task C2773_Unconfirmed_pull_keeps_a_failed_seat_visible_until_next_sweep(string scenario)
     {
@@ -74,17 +105,10 @@ public sealed class GhostSeatReleaseTests
         var task = await world.SeedFailedAsync(30, Mirror("equal", false), AgentTaskFailureCode.CompletedWithoutProgress);
         var snapshot = world.Transcripts[world.SessionId];
         if (scenario == "unused check failed")
-        {
-            await using var db = world.Open();
-            var session = await db.AgentSessions.SingleAsync();
-            (await db.AgentTasks.SingleAsync()).DispatchedAt = session.StartedAt;
-            await db.SaveChangesAsync();
-            world.Directory.StoreId = session.RunnerStoreId;
-            world.Directory.Listed = [new(session.Id, 1, session.StartedAt, "Running", null,
-                AgentExitReason.Unknown, 2, TranscriptBound: true, AcceptedStartedAt: session.StartedAt)];
-        }
+            await world.ListFreshDispatchAsync();
         world.Runner.Transcript = _ => world.Runner.TranscriptPulls > 1 ? snapshot
             : scenario == "behind" ? snapshot with { Readiness = new("Behind", "binding", 20, 40) }
+            : scenario == "refused" ? new(world.SessionId, [], 0, PageRefusal: TranscriptPage.TooLarge)
             : throw new HttpRequestException("transcript unavailable");
 
         await world.RetireAsync();
@@ -601,9 +625,20 @@ public sealed class GhostSeatReleaseTests
             await dispatcher.RetireIdleWarmAgentsAsync(CancellationToken.None);
         }
 
+        public async Task ListFreshDispatchAsync()
+        {
+            await using var db = Open();
+            var session = await db.AgentSessions.SingleAsync();
+            (await db.AgentTasks.SingleAsync()).DispatchedAt = session.StartedAt;
+            await db.SaveChangesAsync();
+            Directory.StoreId = session.RunnerStoreId;
+            Directory.Listed = [new(session.Id, 1, session.StartedAt, "Running", null,
+                AgentExitReason.Unknown, 2, TranscriptBound: true, AcceptedStartedAt: session.StartedAt)];
+        }
+
         public async Task<AgentTask> SeedFailedAsync(
             int idleMinutes, string? mirror, AgentTaskFailureCode? failure,
-            AgentTaskStatus status = AgentTaskStatus.Failed, bool alwaysOn = false)
+            AgentTaskStatus status = AgentTaskStatus.Failed, bool alwaysOn = false, AgentKind kind = AgentKind.ClaudeCode)
         {
             var now = _clock.GetUtcNow().UtcDateTime;
             SessionId = Guid.NewGuid();
@@ -642,7 +677,7 @@ public sealed class GhostSeatReleaseTests
             {
                 Id = SessionId,
                 DefinitionName = "fake",
-                AgentKind = AgentKind.ClaudeCode,
+                AgentKind = kind,
                 Status = SessionStatus.Running,
                 RunnerId = "server2",
                 RunnerStoreId = Guid.NewGuid(),
@@ -662,9 +697,9 @@ public sealed class GhostSeatReleaseTests
                 WorkingDirectory = directory,
                 Details = "Ghost seat delegate.",
                 Status = AgentStatus.Idle,
-                Kind = AgentKind.ClaudeCode,
+                Kind = kind,
                 ModelLevel = AgentModelLevel.Medium,
-                PoolClaudeEffort = ClaudeLaunchArgs.Effort(AgentModelLevel.Medium),
+                PoolClaudeEffort = kind == AgentKind.ClaudeCode ? ClaudeLaunchArgs.Effort(AgentModelLevel.Medium) : null,
                 IsPoolDelegate = true,
                 AlwaysOn = alwaysOn,
                 PoolIdleSince = now.AddMinutes(-idleMinutes),
@@ -680,7 +715,7 @@ public sealed class GhostSeatReleaseTests
                 Title = "CARD-1719 ghost",
                 Goal = "the ghost seat",
                 Role = AgentTaskRole.Code,
-                AgentKind = AgentKind.ClaudeCode,
+                AgentKind = kind,
                 ModelLevel = AgentModelLevel.Medium,
                 Workspace = WorkspaceMode.Worktree,
                 WorkingDirectory = directory,
