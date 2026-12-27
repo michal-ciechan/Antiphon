@@ -66,7 +66,8 @@ no time limit: a healthy host takes no command while its agent does not read the
 A kill or a release ends the commands that wait for such a host, and when the host does not
 confirm the kill within its bound, the runner kills the host's verified process tree. A
 tracked execution is the exception, because only its own host can prove its end (CARD-2780).
-A pty-host that gets a frame it cannot read closes that connection without an error frame, keeps
+A pty-host that gets a frame it cannot read, or a command without a field it needs, closes that
+connection without an error frame, keeps
 its session and listens again. After two such connections in a row it waits a quarter of a second
 before each next one, and logs only the 1st, 2nd, 4th, 8th and so on (CARD-2785).
 When the pipe of a running session is lost and its verified host process lives, the runner connects

@@ -1,7 +1,6 @@
 using System.IO.Pipes;
 using System.Numerics;
 using System.Reflection;
-using System.Text.Json;
 using System.Threading.Channels;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
@@ -77,15 +76,18 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
             catch (OperationCanceledException)
             {
             }
-            catch (InvalidDataException ex)
-            {
-                unreadable = before + 1;
-                if (!quiet)
-                    log.Error($"Connection dropped, unreadable frame ({unreadable} in a row)", ex);
-            }
             catch (IOException ex)
             {
                 log.Error("Connection dropped", ex);
+            }
+            catch (Exception ex)
+            {
+                // A frame that is no known message, or one without a field that its command needs. It costs the
+                // peer its connection, not the session its host. It gets no error frame: that names no request,
+                // so the client would fail another one with it.
+                unreadable = before + 1;
+                if (!quiet)
+                    log.Error($"Connection dropped, unreadable frame ({unreadable} in a row)", ex);
             }
             finally
             {
@@ -102,22 +104,6 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
     private string HostContext() => OperatingSystem.IsLinux()
         ? $", session {options.SessionId}, {LinuxHostDiagnostics.Describe(Environment.ProcessId)}"
         : "";
-
-    /// <summary>
-    /// CARD-2785: a frame that is no known message costs the peer its connection, not the session its host.
-    /// It gets no error frame: that names no request, so the client would fail another one with it.
-    /// </summary>
-    private static async Task<PtyHostMessage?> ReadFrameAsync(Stream pipe, CancellationToken ct)
-    {
-        try
-        {
-            return await PtyHostFraming.ReadAsync(pipe, ct);
-        }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException)
-        {
-            throw new InvalidDataException("The frame is not a pty-host message.", ex);
-        }
-    }
 
     private async Task ServeConnectionAsync(NamedPipeServerStream pipe, CancellationToken ct)
     {
@@ -147,7 +133,7 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
 
         try
         {
-            var hello = await ReadFrameAsync(pipe, connectionCts.Token);
+            var hello = await PtyHostFraming.ReadAsync(pipe, connectionCts.Token);
             if (hello is not HelloMessage clientHello)
             {
                 outbound.Writer.TryWrite(new ErrorMessage("protocol", "First frame must be hello."));
@@ -161,7 +147,7 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
 
             while (true)
             {
-                var message = await ReadFrameAsync(pipe, connectionCts.Token);
+                var message = await PtyHostFraming.ReadAsync(pipe, connectionCts.Token);
                 if (message is null)
                     return;
 
