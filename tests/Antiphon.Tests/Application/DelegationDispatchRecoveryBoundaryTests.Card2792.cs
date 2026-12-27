@@ -193,6 +193,50 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         (await world.NotesAsync(task)).ShouldHaveSingleItem().ShouldContain("runner-a");
     }
 
+    /// <summary>The queue stores the note first and then asks the caller's own runner whether it is idle.</summary>
+    [Test]
+    [Arguments("living")]
+    [Arguments("unconfigured")]
+    public async Task C2792_A_note_stored_while_the_caller_s_runner_is_down_is_not_repeated(string why)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", DeadRow);
+        if (why == "living")
+            world.Directory.Lists("runner-a", Listed(task.SessionId, "Running", task.StartedAt, null, task.StartedAt));
+        await world.EditSessionAsync(task with { SessionId = task.ParentId!.Value }, row =>
+        {
+            row.Status = SessionStatus.Running;
+            row.EndedAt = null;
+        });
+        world.Runner.Down = true;
+
+        for (var i = 0; i < 5; i++)
+            await world.PassGraceAsync();
+
+        (await world.NotesAsync(task)).ShouldHaveSingleItem().ShouldContain("runner-a");
+    }
+
+    [Test]
+    public async Task C2792_An_answer_ends_the_silence_even_when_the_task_stays_open()
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        // This reason keeps the task open while the runner still lists the session, also as exited.
+        var task = await world.SeedAsync("runner-a", SessionReconciliationService.RunnerUnknownSessionReason);
+        world.Directory.Silent("runner-a", "unavailable", world.Clock);
+        await world.PassGraceAsync();
+        (await world.AttentionAsync(task)).Headline.ShouldContain("does not answer");
+
+        world.Directory.Lists("runner-a", Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt));
+        for (var i = 0; i < 5; i++)
+            await world.PassGraceAsync();
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Dispatched);
+        (await world.AttentionAsync(task)).Headline.ShouldNotContain("does not answer");
+
+        world.Directory.Silent("runner-a", "unavailable", world.Clock);
+        await world.PassGraceAsync();
+        (await world.NotesAsync(task)).ShouldBeEmpty("this silence is a new one");
+    }
+
     [Test]
     public async Task C2792_A_launch_that_waits_for_its_runner_is_logged_once_and_not_on_every_tick()
     {
