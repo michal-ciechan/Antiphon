@@ -89,6 +89,8 @@ public interface IPhoneHomeRuntimeSurface
     Task<RunnerConditionalInputResult> SendConditionalInputAsync(Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct);
     Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct);
     Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct);
+    /// <summary>CARD-2780: ends the session's commands that wait for its host, until the result is disposed.</summary>
+    IDisposable? BeginStop(Guid sessionId, DateTime? generation = null) => null;
     Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct);
     int OwnedSessionCount { get; }
 
@@ -1145,6 +1147,7 @@ public sealed class PhoneHomeCommandDispatcher
             ?? throw new ArgumentException("Kill-generation body is required.");
         var sessionId = ReadSessionId(request);
         await StopLaunchesAsync(sessionId, body.ExpectedAcceptedStartedAt);
+        using var stop = _runtime.BeginStop(sessionId, body.ExpectedAcceptedStartedAt); // One may hold the lock.
         return await MutateAsync(request, async () =>
         {
             // The launch may still be in preflight. Raise the durable watermark under the
@@ -1178,6 +1181,7 @@ public sealed class PhoneHomeCommandDispatcher
                 PhoneHomeProblemTypes.UnsupportedTarget, "A release reason is required.", 400);
         var sessionId = ReadSessionId(request);
         await StopLaunchesAsync(sessionId);
+        using var stop = _runtime.BeginStop(sessionId);
         return await MutateAsync(request, async () =>
             Result(request, await _runtime.ReleaseSlotAsync(sessionId, reason, ct)), ct, releaseSessionId: sessionId);
     }
