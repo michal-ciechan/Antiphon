@@ -121,8 +121,6 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Unreadable_directory_names_the_first_folder_and_the_count", 2, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Symlink_head_bare_store_with_a_private_commit_is_found", 2, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_checkout_refuses_a_split_store_under_git_hooks", 1, VolumeRetirementNativeLinuxReason),
-        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Branch_reflogs_named_refs_or_objects_are_not_stores", 2, VolumeRetirementNativeLinuxReason),
-        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Discovery_walk_stays_one_find_at_eight_and_five_hundred_twelve_checkouts", 1, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Selector_evidence_store_under_refs_or_logs_refuses", 4, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "V1_tmp_checkout_refuses_a_linked_head_in_an_ignored_store", 1, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Unreadable_parenthesized_token_directory_is_redacted", 2, VolumeRetirementNativeLinuxReason),

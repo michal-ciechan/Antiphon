@@ -7260,6 +7260,22 @@ fail() {
     printf 'RecycleGitAuditUnknown\n'
     exit 2
 }
+# The same component names as rel_repo. Used after the safe-character reduction,
+# which can expose a token that punctuation had hidden from the first pass.
+redact_audit_path() {
+    local rest="$1" part lower out=''
+    local IFS=/
+    local -a parts=()
+    read -r -a parts <<< "$rest"
+    for part in "${parts[@]}"; do
+        lower="${part,,}"
+        case "$lower" in
+            *credential*|*token*|*secret*|*password*|ghp_*|gho_*|ghu_*|ghs_*|ghr_*|github_pat_*) part=REDACTED ;;
+        esac
+        if [ -z "$out" ]; then out="$part"; else out="$out/$part"; fi
+    done
+    printf '%s' "$out"
+}
 # Find still refuses when it cannot read a directory. Name the first one in the
 # allow-listed diagnosis and how many there are. Do not skip them.
 refuse_unreadable() {
@@ -7279,6 +7295,7 @@ refuse_unreadable() {
         safe="$(printf '%s' "$safe" | tr -cd 'A-Za-z0-9._/-')"
         [ -n "$safe" ] || safe='.'
     fi
+    safe="$(redact_audit_path "$safe")"
     trap - ERR
     printf 'audit check=find-repositories status=1 repo=%s reason=unreadable-%s\n' "$safe" "$count"
     printf 'RecycleGitAuditUnknown\n'
@@ -7981,7 +7998,7 @@ consider_tmp_git() {
     local checkout="$1" entry dir marker target
     audit_repo="$checkout"
     audit_check=tmp-git
-    find "$checkout" -xdev -mindepth 1 -name .git -print0 -prune -o -type f -name HEAD -print0 > "$scratch/tmp-git" 2>/dev/null || fail $?
+    find "$checkout" -xdev -mindepth 1 -name .git -print0 -prune -o \( -type f -o -type l \) -name HEAD -print0 > "$scratch/tmp-git" 2>/dev/null || fail $?
     while IFS= read -r -d '' entry; do
         dir="${entry%/*}"
         case "$entry" in
@@ -8597,16 +8614,11 @@ work_roster=(
        \( -name .git -o -type f -o -type l \) -fprint0 "$scratch/repositories" \)
     , -type l -fprint0 "$scratch/links"
 )
-# Branch reflogs live under refs/ and logs/refs/. A name such as refs or
-# objects/x is still a branch. A HEAD beside objects, commondir, packed-refs
-# or refs anywhere else is another store. Work and temp share this test.
+# A HEAD beside objects, commondir, packed-refs or refs is another store.
+# Work and temp share this test. A branch named refs or objects/x may refuse.
 admin_head_blocked() {
-    local path="$1" admin dir rel
+    local path="$1" admin dir
     admin="${path%%/.git/*}/.git"
-    rel="${path#"$admin"/}"
-    case "$rel" in
-        refs/*|logs/refs/*) return 0 ;;
-    esac
     # The common pass owns module roots and linked admins, never a
     # second store below them. A linked admin borrows its objects.
     dir="${path%/HEAD}"
