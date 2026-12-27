@@ -92,18 +92,78 @@ public sealed class RefocusBriefIdentityTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C1529_Current_Claude_confirms_the_compact_without_an_echo(bool observable)
+    {
+        await using var f = await Fixture.CreateAsync(echo: false);
+        if (observable) await f.Harness.MarkIdleAsync();
+        await using var db = f.Harness.CreateObserverContext();
+        db.SessionQueuedMessages.Add(f.Compact());
+        await db.SaveChangesAsync();
+
+        await f.Harness.Queue.FlushIfIdleAsync(f.Harness.SessionId, CancellationToken.None);
+        var row = (await f.RowsAsync()).ShouldHaveSingleItem();
+        row.Status.ShouldBe(QueuedMessageStatus.Sent, $"verdict {row.DeliveryVerdict}");
+        row.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        await f.Harness.Queue.FlushIfIdleAsync(f.Harness.SessionId, CancellationToken.None);
+        f.Harness.Adapter.SubmittedBodies.ShouldBe([f.CompactBody]);
+    }
+
+    [Test]
+    [Arguments("manual")]
+    [Arguments("automatic")]
+    [Arguments("before-write")]
+    [Arguments("other-body")]
+    [Arguments("other-kind")]
+    public async Task C1529_Late_receipt_belongs_only_to_a_Claude_compact_after_its_floor(string shape)
+    {
+        await using var f = await Fixture.CreateAsync();
+        await using var db = f.Harness.CreateObserverContext();
+        var compact = f.Compact();
+        compact.DeliveryAttempts = 3; // Parked rows still take late receipts, without a new write.
+        compact.LastDeliveryGeneration = f.Started;
+        compact.LastDeliveryStartedAt = f.Task.DispatchedAt;
+        compact.LastDeliveryBaselineSequence = shape == "before-write" ? 1 : 0;
+        if (shape == "other-body") compact.Body = "/compactly This is an ordinary prompt.";
+        if (shape == "other-kind")
+            await db.AgentSessions.Where(s => s.Id == f.Harness.SessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.AgentKind, AgentKind.Grok));
+        db.SessionQueuedMessages.Add(compact);
+        await db.SaveChangesAsync();
+        await f.Harness.InsertTranscriptEntryAsync(TranscriptKinds.CompactBoundary,
+            shape == "automatic" ? "Context compacted (auto)" : "Context compacted (manual)",
+            timestamp: DateTime.UtcNow);
+
+        await f.Harness.Queue.FlushIfIdleAsync(f.Harness.SessionId, CancellationToken.None);
+        var row = (await f.RowsAsync()).ShouldHaveSingleItem();
+        row.Status.ShouldBe(shape == "manual" ? QueuedMessageStatus.Sent : QueuedMessageStatus.Pending);
+        if (shape == "manual") row.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+        f.Harness.Adapter.SubmittedBodies.ShouldBeEmpty();
+    }
+
+    [Test]
     [Arguments("compact-only")]
+    [Arguments("2.1.327")]
+    [Arguments("2.1.354")]
+    [Arguments("extra-output")]
+    [Arguments("concurrent")]
+    [Arguments("restart")]
     [Arguments("brief")]
     [Arguments("other-prompt")]
     [Arguments("queued")]
     [Arguments("no-wrapper")]
+    [Arguments("no-wrapper-no-echo")]
+    [Arguments("automatic")]
+    [Arguments("second-compact")]
     [Arguments("other-echo")]
     [Arguments("wrong-key")]
     [Arguments("missing-generation")]
     [Arguments("wrong-generation")]
     public async Task C1529_Running_recovery_after_manual_compaction(string shape)
     {
-        await using var f = await Fixture.CreateAsync();
+        var expectHold = shape is "no-wrapper" or "no-wrapper-no-echo" or "other-prompt" or "queued";
+        await using var f = await Fixture.CreateAsync(overdue: expectHold);
         await using var db = f.Harness.CreateObserverContext();
         var compact = f.Compact();
         compact.Status = QueuedMessageStatus.Sent;
@@ -118,16 +178,23 @@ public sealed class RefocusBriefIdentityTests
         void Add(string kind, string text) => entries.Add(new(f.Harness.SessionId, entries.Count + 1,
             kind, Guid.NewGuid().ToString(), null, f.Task.DispatchedAt!.Value.AddMilliseconds(entries.Count + 1),
             null, text, null, null, null, null, null));
-        Add(TranscriptKinds.UserPrompt, shape == "other-echo" ? "/compact a different task" : compact.Body);
-        Add(TranscriptKinds.CompactBoundary, "Context compacted (manual)");
+        // Claude 2.1.327 and 2.1.354 write four normalized records. Only older versions echo the input.
+        if (shape is "compact-only" or "no-wrapper" or "other-echo")
+            Add(TranscriptKinds.UserPrompt, shape == "other-echo" ? "/compact a different task" : compact.Body);
+        Add(TranscriptKinds.CompactBoundary, shape == "automatic" ? "Context compacted (auto)" : "Context compacted (manual)");
         Add(TranscriptKinds.UserPrompt, TranscriptKinds.CompactionContinuationPromptPrefix + " Summary.");
-        if (shape != "no-wrapper")
+        if (shape is not ("no-wrapper" or "no-wrapper-no-echo"))
             Add(TranscriptKinds.UserPrompt, "<command-name>/compact</command-name>");
         Add(TranscriptKinds.UserPrompt, "<local-command-stdout>Compacted</local-command-stdout>");
+        if (shape == "extra-output")
+            Add(TranscriptKinds.UserPrompt, "<local-command-stdout>More output</local-command-stdout>");
+        if (shape == "second-compact")
+            Add(TranscriptKinds.CompactBoundary, "Context compacted (manual)");
         if (shape is "brief" or "other-prompt" or "queued")
         {
             Add(shape == "queued" ? TranscriptKinds.QueuedUserPrompt : TranscriptKinds.UserPrompt,
                 shape == "brief" ? f.Marker + " " + f.Task.Goal : "Other work");
+            Add(TranscriptKinds.AssistantText, "Answer to that prompt");
             Add(TranscriptKinds.TurnEnd, "Done");
         }
         var generation = shape switch
@@ -139,9 +206,25 @@ public sealed class RefocusBriefIdentityTests
         f.Harness.Runner.SetTranscript(new(f.Harness.SessionId, entries, entries.Count,
             AcceptedStartedAt: generation, Readiness: new("Ready", "file", 100, 100)));
 
+        if (shape == "restart")
+        {
+            // A fresh recovery scope sees the committed brief before the queue got to type it.
+            var body = AgentTaskDispatcher.FitBriefForTyping(f.Task, f.Harness.Delegation);
+            await f.Harness.Queue.EnqueueAsync(f.Harness.SessionId, body, MessageSendMode.WhenIdle,
+                CancellationToken.None, QueuedMessageOrigin.Delegation, deliverIfIdle: false,
+                executionTaskId: f.Task.Id);
+        }
+        if (shape == "concurrent")
+        {
+            await f.Harness.Runtime.CatchUpTranscriptAsync(f.Harness.SessionId, CancellationToken.None);
+            await Task.WhenAll(f.ResumeAsync(), f.ResumeAsync(), f.ResumeAsync());
+        }
+        else
+            await f.ResumeAsync();
         await f.ResumeAsync();
-        await f.ResumeAsync();
-        if (shape == "compact-only")
+        if (shape == "restart")
+            await f.Harness.Queue.FlushIfIdleAsync(f.Harness.SessionId, CancellationToken.None);
+        if (shape is "compact-only" or "2.1.327" or "2.1.354" or "extra-output" or "concurrent" or "restart")
         {
             (await f.RowsAsync()).Count.ShouldBe(2);
             f.Harness.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldContain(f.Marker);
@@ -149,6 +232,20 @@ public sealed class RefocusBriefIdentityTests
         }
         else
         {
+            if (expectHold)
+            {
+                await using var scope = f.Harness.Provider.CreateAsyncScope();
+                var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+                await dispatcher.FailNeverStartedAsync(CancellationToken.None);
+                await dispatcher.FailNeverStartedAsync(CancellationToken.None);
+                var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == f.Task.Id);
+                task.Status.ShouldBe(AgentTaskStatus.Blocked);
+                task.FailureReason.ShouldStartWith("dispatch_brief_recovery_held");
+                var held = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == task.Id
+                    && e.Type == AgentTaskEventType.Blocked);
+                held.Detail.ShouldBe(task.FailureReason);
+                f.Harness.Adapter.Killed.ShouldBeFalse();
+            }
             (await f.RowsAsync()).ShouldHaveSingleItem().Id.ShouldBe(compact.Id);
             f.Harness.Adapter.SubmittedBodies.ShouldBeEmpty();
         }
@@ -305,7 +402,7 @@ public sealed class RefocusBriefIdentityTests
             prompt.Sequence.ShouldBeGreaterThan(brief.LastDeliveryBaselineSequence ?? 0);
             brief.Status.ShouldBe(QueuedMessageStatus.Sent);
         }
-        public static async Task<Fixture> CreateAsync(bool cut = false)
+        public static async Task<Fixture> CreateAsync(bool cut = false, bool echo = true, bool overdue = false)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var fault = new PersistCut { Armed = cut };
@@ -329,7 +426,7 @@ public sealed class RefocusBriefIdentityTests
             h.AfterDispose = schema;
             adapter = h.Adapter;
             adapter.RegisterOnStart = h.Runtime;
-            var now = SessionGeneration.Normalize(DateTime.UtcNow.AddSeconds(-1));
+            var now = SessionGeneration.Normalize(DateTime.UtcNow.AddSeconds(overdue ? -1200 : -1));
             var id = Guid.NewGuid();
             var task = new AgentTask
             {
@@ -337,7 +434,7 @@ public sealed class RefocusBriefIdentityTests
                 Role = AgentTaskRole.Code, AgentKind = AgentKind.ClaudeCode, ModelLevel = AgentModelLevel.Frontier,
                 Workspace = WorkspaceMode.Shared, WorkingDirectory = h.TempRoot, AgentId = h.AgentId,
                 AgentSessionId = h.SessionId, Status = AgentTaskStatus.Dispatched, Attempt = 1,
-                CreatedAt = now, DispatchedAt = now, ExecutionDeadlineAt = now.AddMinutes(10), ReplyTo = AgentTaskReplyTo.None,
+                CreatedAt = now, DispatchedAt = now, ExecutionDeadlineAt = now.AddMinutes(30), ReplyTo = AgentTaskReplyTo.None,
             };
             await using var db = h.CreateObserverContext();
             var session = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
@@ -357,8 +454,9 @@ public sealed class RefocusBriefIdentityTests
             h.Adapter.OnSubmitted = body => StoreAwareTranscript.WriteAsync(h.Provider, h.SessionId, async () =>
             {
                 var now = DateTime.UtcNow;
-                await BridgeQueueHarness.InsertEntryAsync(h.SessionId, TranscriptKinds.UserPrompt, body,
-                    timestamp: now, connectionString: h.ConnectionString);
+                if (echo || !body.StartsWith("/compact", StringComparison.Ordinal))
+                    await BridgeQueueHarness.InsertEntryAsync(h.SessionId, TranscriptKinds.UserPrompt, body,
+                        timestamp: now, connectionString: h.ConnectionString);
                 // Manual compaction ends without a TurnEnd; the boundary must release the following brief.
                 await BridgeQueueHarness.InsertEntryAsync(h.SessionId,
                     body.StartsWith("/compact", StringComparison.Ordinal) ? TranscriptKinds.CompactBoundary : TranscriptKinds.TurnEnd,
