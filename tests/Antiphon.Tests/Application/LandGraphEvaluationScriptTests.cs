@@ -474,7 +474,7 @@ public sealed partial class LandGraphEvaluationTests
             var sdk = (await File.ReadAllLinesAsync(Path.Combine(moved, EvaluationFile)))[1];
             var check = await RunCheckHeldUntilSignalAsync(moved, sdk, budgetSeconds: 1);
             check.ExitCode.ShouldBe(1, check.Text);
-            check.Text.ShouldContain("evaluation-failed: evaluating Antiphon.sln exceeded 1 s", Case.Sensitive);
+            check.Text.ShouldContain("evaluation-failed: evaluating Antiphon.sln exceeded 1 s", Case.Sensitive, check.Text);
             check.Text.ShouldContain("audit refused", Case.Sensitive);
             check.Text.ShouldNotContain("approved", Case.Sensitive);
             Directory.GetFileSystemEntries(parent).OrderBy(path => path, StringComparer.Ordinal).ToArray().ShouldBe(before);
@@ -579,8 +579,8 @@ public sealed partial class LandGraphEvaluationTests
             {
                 return await RunGraphScriptAsync(root, arguments, new Dictionary<string, string?>
                 {
-                    [StartupHook.Variable] = typeof(StartupHook).Assembly.Location,
-                    [StartupHook.EvaluatorGate] = name,
+                    ["DOTNET_STARTUP_HOOKS"] = TestHelperOutput.PathOf("Antiphon.CustodyTestChild"),
+                    ["ANTIPHON_TEST_EVALUATOR_GATE"] = name,
                 }, timeoutSeconds: 120);
             }
             finally { release.Set(); }
