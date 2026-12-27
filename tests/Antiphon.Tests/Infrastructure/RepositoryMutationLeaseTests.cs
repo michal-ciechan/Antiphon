@@ -43,7 +43,8 @@ public sealed class RepositoryMutationLeaseTests
         await fixture.InitializeAsync();
         var hooks = Path.Combine(fixture.Root, "cancel-hooks");
         Directory.CreateDirectory(hooks);
-        await File.WriteAllTextAsync(Path.Combine(hooks, "pre-commit"), "#!/bin/sh\nmkdir -p .antiphon\nprintf ready > .antiphon/owned-hook.ready\nsleep 90\n");
+        using var hold = ShellHold.Create();
+        await File.WriteAllTextAsync(Path.Combine(hooks, "pre-commit"), "#!/bin/sh\nmkdir -p .antiphon\nprintf ready > .antiphon/owned-hook.ready\n" + hold.ReadCommand + "\n");
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(Path.Combine(hooks, "pre-commit"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         await fixture.RequiredAsync(fixture.Repository, "config", "core.hooksPath", hooks);
@@ -112,7 +113,7 @@ public sealed class RepositoryMutationLeaseTests
             }
         }
         await leaks.AssertNoneAliveAsync(TimeSpan.FromSeconds(5),
-            "cancellation must not leave the hook's sleep running (run ae84478d antiphon all-group-118 completed-but-hung)");
+            "cancellation must not leave the hook running (run ae84478d antiphon all-group-118 completed-but-hung)");
     }
 
     /// <summary>The production LandingGit, with every git child it starts in a test leak scope.</summary>
@@ -481,7 +482,8 @@ public sealed class RepositoryMutationLeaseTests
         await fixture.InitializeAsync();
         var hooks = Path.Combine(fixture.Root, "hooks");
         Directory.CreateDirectory(hooks);
-        await File.WriteAllTextAsync(Path.Combine(hooks, "pre-commit"), "#!/bin/sh\nsleep 90\n");
+        using var hold = ShellHold.Create();
+        await File.WriteAllTextAsync(Path.Combine(hooks, "pre-commit"), "#!/bin/sh\n" + hold.ReadCommand + "\n");
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(Path.Combine(hooks, "pre-commit"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         await fixture.RequiredAsync(fixture.Repository, "config", "core.hooksPath", hooks);
@@ -506,8 +508,8 @@ public sealed class RepositoryMutationLeaseTests
         start.Environment["GIT_CONFIG_VALUE_1"] = "";
         start.Environment["GIT_CONFIG_KEY_2"] = "core.hooksPath";
         start.Environment["GIT_CONFIG_VALUE_2"] = hooks;
-        // Hang task d268c50c: on Windows the hook's msys sleep is the worker's descendant but not
-        // in the process tree of the recorded Git child, so it is tracked from the worker down.
+        // Hang task d268c50c: the hook blocks in read. On Windows a tree kill can stop at the
+        // recorded Git child, so the hook shell is tracked from the worker down.
         using var leaks = DescendantLeakScope.Create();
         leaks.Apply(start);
         using var process = Process.Start(start)!;
@@ -588,15 +590,15 @@ public sealed class RepositoryMutationLeaseTests
             if (child is not null) { if (!child.HasExited) child.Kill(true); await child.WaitForExitAsync(); child.Dispose(); }
             if (!process.HasExited) process.Kill(true);
             await process.WaitForExitAsync();
-            // The tree kills above stop at the hook's shell on Windows: its msys sleep was exec'd by
-            // a fork stub that has exited. The scope's job reaches it, before the worker's pipes drain.
+            // The tree kills above can stop at the hook's shell on Windows. The scope's job reaches
+            // it, before the worker's pipes drain.
             leaks.KillAll();
             await Task.WhenAll(output, error);
             if (!unrelated.HasExited) unrelated.Kill(true);
             await unrelated.WaitForExitAsync();
         }
         await leaks.AssertNoneAliveAsync(TimeSpan.FromSeconds(5),
-            "the hook's sleep must not outlive the test (run ae84478d antiphon all-group-118 completed-but-hung)");
+            "the hook must not outlive the test (run ae84478d antiphon all-group-118 completed-but-hung)");
     }
 
     // The recover-repository-children command (unit 23 of the 2026-11-22 plan) in this process.

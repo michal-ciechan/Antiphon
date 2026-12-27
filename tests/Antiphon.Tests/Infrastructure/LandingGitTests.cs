@@ -987,7 +987,8 @@ public sealed class LandingGitTests
         await repo.CommitFileAsync("README.md", "seed\n");
         await repo.AddBareOriginAsync();
         await repo.CommitFileAsync("more.md", "more\n");
-        await InstallExecutableHookAsync(repo.Path, "pre-push", "#!/bin/sh\nsleep 8\nexit 0\n", ct);
+        using var hold = ShellHold.Create();
+        await InstallExecutableHookAsync(repo.Path, "pre-push", "#!/bin/sh\n" + hold.ReadCommand + "\nexit 0\n", ct);
         var git = new LandingGit();
         var common = await git.CommonDirectoryAsync(repo.Path, ct);
         var children = Path.Combine(common, "antiphon", "children");
@@ -1013,6 +1014,7 @@ public sealed class LandingGitTests
         record.ShouldNotBeNull();
         record.Purpose.ShouldBe(RepositoryChildPurposes.RemotePrepPush);
         record.TaskId.ShouldBe(taskId);
+        hold.Release();
         (await pushing).Succeeded.ShouldBeTrue();
         File.Exists(path).ShouldBeFalse();
     }
@@ -1029,8 +1031,9 @@ public sealed class LandingGitTests
         var sha = (await git.RunAsync(repo.Path, ["rev-parse", "HEAD"], ct)).Output.Trim();
         var pin = $"refs/antiphon/land/{Guid.NewGuid():N}/{Guid.NewGuid():N}/source";
         (await git.RunAsync(repo.Path, ["update-ref", pin, sha], ct)).Succeeded.ShouldBeTrue();
-        // The hook runs inside the ref transaction, so the batch stays alive while it sleeps.
-        await InstallExecutableHookAsync(repo.Path, "reference-transaction", "#!/bin/sh\n[ \"$1\" = prepared ] && sleep 8\nexit 0\n", ct);
+        // The hook runs inside the ref transaction, so the batch stays alive while read blocks.
+        using var hold = ShellHold.Create();
+        await InstallExecutableHookAsync(repo.Path, "reference-transaction", "#!/bin/sh\n[ \"$1\" = prepared ] && " + hold.ReadCommand + "\nexit 0\n", ct);
         var common = await git.CommonDirectoryAsync(repo.Path, ct);
         var children = Path.Combine(common, "antiphon", "children");
         var deleting = git.UpdateRefsAsync(repo.Path, [(pin, sha)], ct);
@@ -1054,6 +1057,7 @@ public sealed class LandingGitTests
         record.ProcessId.ShouldNotBeNull("the started child is recorded");
         record.CommonDirectory.ShouldBe(common);
         record.Purpose.ShouldBeNull("the batch is the untagged journal, like every other update-ref");
+        hold.Release();
         var result = await deleting;
         result.Succeeded.ShouldBeTrue(result.Diagnostic);
         File.Exists(path!).ShouldBeFalse("the owner deletes its record after the exact handle exited");

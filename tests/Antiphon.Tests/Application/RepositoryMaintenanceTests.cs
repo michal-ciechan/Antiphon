@@ -108,7 +108,8 @@ public sealed class RepositoryMaintenanceTests
         var hooks = Path.Combine(fixture.Repository, ".git", "hooks");
         Directory.CreateDirectory(hooks);
         var hook = Path.Combine(hooks, "reference-transaction");
-        await File.WriteAllTextAsync(hook, "#!/bin/sh\n[ \"$1\" = prepared ] && sleep 8\nexit 0\n", ct);
+        using var hold = ShellHold.Create();
+        await File.WriteAllTextAsync(hook, "#!/bin/sh\n[ \"$1\" = prepared ] && " + hold.ReadCommand + "\nexit 0\n", ct);
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
                 | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
@@ -141,6 +142,7 @@ public sealed class RepositoryMaintenanceTests
         record.ProcessId.ShouldNotBeNull("the started child is recorded");
         record.CommonDirectory.ShouldBe(common);
         record.Purpose.ShouldBeNull("the batch is the untagged journal, like every other update-ref");
+        hold.Release();
         var deleted = await sweeping;
         deleted.ShouldNotBeNull().ShouldBe([pin]);
         File.Exists(path!).ShouldBeFalse("the owner deletes its record after the exact handle exited");

@@ -226,9 +226,10 @@ public partial class DelegationWorktreeTests
         (await ScratchGitRepo.GitInAsync(repo.Path, "show-ref", "--verify", "--quiet", $"refs/heads/{branch}"))
             .Ok.ShouldBeFalse("the task branch must not survive a failed add");
 
-        // Timeout arm: the same hook with sleep, a 1 s add budget, TimeoutException (not OCE),
-        // and the same clean post-state.
-        await WriteExecutableHookAsync(Path.Combine(hooks, "post-checkout"), "#!/bin/sh\nsleep 30\nexit 0\n");
+        // Timeout arm: the hook blocks in read (no PATH sleep), a 1 s add budget, TimeoutException
+        // (not OCE), and the same clean post-state.
+        using var hold = ShellHold.Create();
+        await WriteExecutableHookAsync(Path.Combine(hooks, "post-checkout"), "#!/bin/sh\n" + hold.ReadCommand + "\nexit 0\n");
         var (timeoutService, timeoutManager) = CreateService(repo, worktreeAddTimeoutSeconds: 1);
         var timeoutTask = NewTask(repo.Path, mergeTarget: null);
         var (timeoutBranch, timeoutPath) = ExpectedCoordinates(repo, timeoutTask);
