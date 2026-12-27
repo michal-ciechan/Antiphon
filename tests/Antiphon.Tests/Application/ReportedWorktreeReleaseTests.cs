@@ -61,7 +61,7 @@ public sealed class ReportedWorktreeReleaseTests
     [Test]
     [Arguments("release-after")]
     [Arguments("intent-after")]
-    public async Task Turning_off_early_execution_stops_a_filed_release_until_resumed(string cut)
+    public async Task Turning_off_early_execution_stops_a_filed_release_until_resumed(string cut, CancellationToken ct)
     {
         await using var w = await WorldAsync();
         var task = await w.AddTaskAsync(shape: "base-only", ageHours: 13);
@@ -69,7 +69,8 @@ public sealed class ReportedWorktreeReleaseTests
         w.Host.RetirementCut.Cut = cut;
         w.Host.RetirementCut.Pause = () =>
         {
-            w.Host.RetirementCut.Cut = null;
+            // PauseOnCommit can survive clearing the cut name. Disarm the callback itself.
+            w.Host.RetirementCut.Pause = null;
             w.Settings.Value.ExecuteNonCodeRetention = false;
             return Task.CompletedTask;
         };
@@ -81,11 +82,13 @@ public sealed class ReportedWorktreeReleaseTests
         var release = (await w.ReleasesAsync(task)).Single();
         await using var scope = w.Host.Services.CreateAsyncScope();
         var retirement = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
-        (await retirement.TryRetireAsync(release, null, default)).Residue.ShouldBe(TaskWorktreeRetirementService.LegacyReleaseExecuteOff);
+        (await retirement.TryRetireAsync(release, null, ct)).Residue.ShouldBe(TaskWorktreeRetirementService.LegacyReleaseExecuteOff);
         Directory.Exists(task.Path).ShouldBeTrue();
 
         w.Settings.Value.ExecuteNonCodeRetention = true;
-        await AssertRemovedAsync(w, task, await w.TickAsync(), origin);
+        var resumed = await w.TickAsync();
+        (await w.RowAsync(resumed.RunId, task)).Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Removed));
+        await AssertRemovedAsync(w, task, resumed, origin);
     }
 
     [Test]
