@@ -457,9 +457,10 @@ public static class AgentTaskEndpoints
             CancellationToken ct) =>
         {
             var taskId = await service.ResolveTaskIdAsync(id, ct);
-            return Results.Ok(await replies.RefineAsync(
+            var refined = replies.RefineAsync(
                 taskId, request.Message, ct, request.InterruptCurrentTurn, request.RequestId,
-                admissionWait: WorkspaceAdmissionWaitPolicy.Interactive, sendNow: request.Now));
+                admissionWait: WorkspaceAdmissionWaitPolicy.Interactive, sendNow: request.Now);
+            return Results.Ok(await (request.Now ? refined.OrUnknownAsync() : refined));
         });
 
         // CARD-0330 S4. Explicit flag on a distillation. 409 if the task has no ledger row.

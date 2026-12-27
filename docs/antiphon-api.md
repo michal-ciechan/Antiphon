@@ -501,13 +501,16 @@ POST   /api/sessions/{id}/input              type into the session
 GET    /api/sessions/{id}/commands           the slash-command catalogue for this session
 GET    /api/sessions/{id}/messages           the delivery queue
 GET    /api/sessions/{id}/pending-notes?since={sequence}&limit={n}  pending notes after since, read only (CARD-1591)
-POST   /api/sessions/{id}/messages           enqueue (Now / WhenIdle)
+POST   /api/sessions/{id}/messages           enqueue (Now / WhenIdle). Now: 409 input_delivery_unknown as below;
+                                             it leaves no row, so read the session's transcript.
 DELETE /api/sessions/{id}/messages/{messageId}
 POST   /api/sessions/{id}/messages/{messageId}/abandon  { "reason": "..." }; X-Antiphon-Operator-Token required
 POST   /api/sessions/{id}/messages/{messageId}/send-now
                                              Promote this pending row. 200 includes lastDelivery
                                              when this call confirms delivery or recovers a receipt.
                                              409 when held, unconfirmed or no longer pending.
+                                             409 input_delivery_unknown: the message may already have
+                                             reached the session. Do not send it again (CARD-2797).
 POST   /api/sessions/{id}/expectation-hold/release  { "reason": "..." } (required); audited release of an expectation-watchdog composer hold (CARD-0650). Needs X-Antiphon-Operator-Token (403 operator_token_required otherwise); the audit names the authenticated operator. Types nothing; 422 without a reason, 404 unknown session, 200 with the released nudge ids (empty when nothing held).
 GET    /api/expectation-watchdog?boardId=<guid>&skip=0&take=20  read-only CARD-0650 status: directive/config faults, scan freshness, lane counts, paged episodes and nudge receipt/answer/operator evidence. boardId is required; task and capability tokens are constrained to their board/project. No channel address, transcript body or send/ACK route is returned.
 POST   /api/sessions/{id}/resize  |  /resume  |  /kill
