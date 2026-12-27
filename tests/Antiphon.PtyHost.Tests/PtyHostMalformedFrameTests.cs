@@ -58,11 +58,7 @@ public class PtyHostMalformedFrameTests
         var elapsed = Stopwatch.StartNew();
         const int connections = 12;
         for (var i = 0; i < connections; i++)
-        {
-            await using var bad = await ConnectAsync(host, hello: false);
-            await WriteRawAsync(bad, "not json");
-            (await ReadAsync(bad)).ShouldBeNull();
-        }
+            await SendMalformedFrameAsync(host);
 
         elapsed.Elapsed.ShouldBeGreaterThan(TimeSpan.FromSeconds(2), "the host waits before it listens again");
         host.RunTask.IsCompleted.ShouldBeFalse();
@@ -103,6 +99,25 @@ public class PtyHostMalformedFrameTests
             await pipe.DisposeAsync();
             if (DateTime.UtcNow >= deadline)
                 throw new TimeoutException("The host accepted no connection.");
+        }
+    }
+
+    /// <summary>
+    /// The host must read the frame and close the connection. One that reached the previous listener while it
+    /// closed fails instead, because nobody accepted it; it is made again while the host still runs.
+    /// </summary>
+    private static async Task SendMalformedFrameAsync(HostHarness host)
+    {
+        for (var deadline = DateTime.UtcNow + Wait; ; await Task.Delay(20))
+        {
+            await using var bad = await ConnectAsync(host, hello: false);
+            try
+            {
+                await WriteRawAsync(bad, "not json");
+                (await ReadAsync(bad)).ShouldBeNull();
+                return;
+            }
+            catch (IOException) when (!host.RunTask.IsCompleted && DateTime.UtcNow < deadline) { }
         }
     }
 
