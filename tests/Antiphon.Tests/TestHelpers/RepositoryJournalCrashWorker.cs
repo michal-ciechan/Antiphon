@@ -166,7 +166,7 @@ internal static class RepositoryJournalCrashWorker
         $| = 1;
         my $in = IO::Select->new(\*STDIN);
         open my $out, ">>", $ARGV[0] or die $!;
-        print "$\n";
+        print "$$\n";
         while (1) {
             my $readable = $in->can_read(0.020);
             my $pid = fork();

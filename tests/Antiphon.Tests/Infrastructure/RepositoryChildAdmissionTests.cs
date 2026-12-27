@@ -228,12 +228,25 @@ public sealed class RepositoryChildAdmissionTests
         try
         {
             var pid = int.Parse(await ReplyAsync());
-            var helper = int.Parse(await ReplyAsync());
-            if (kind == "main-thread-ended")
-                while (LinuxProcOperations.ReadIdentityFile(helper).ShouldNotBeNull().State != 'Z')
-                    await Task.Delay(10, ct);
-            using (var owner = Process.GetProcessById(pid)) owner.Kill();
+            using var owner = Process.GetProcessById(pid);
+            int helper;
+            try
+            {
+                helper = int.Parse(await ReplyAsync());
+                if (kind == "main-thread-ended")
+                    while (LinuxProcOperations.ReadIdentityFile(helper).ShouldNotBeNull().State != 'Z')
+                        await Task.Delay(10, ct);
+            }
+            finally
+            {
+                if (!owner.HasExited) owner.Kill();
+            }
             (await ReplyAsync()).ShouldBe("adopted");
+            if (kind == "unreadable")
+            {
+                LinuxProcOperations.ReadIdentityFile(helper).ShouldNotBeNull().ParentPid.ShouldBe(reaper.Id);
+                Should.Throw<UnauthorizedAccessException>(() => File.ReadAllBytes($"/proc/{helper}/environ"));
+            }
             var entry = Directory.GetFiles(Path.Combine(common, "antiphon", "children")).Single();
             var bytes = File.ReadAllBytes(entry);
             reaper.StandardInput.WriteLine("before");
@@ -251,7 +264,8 @@ public sealed class RepositoryChildAdmissionTests
         finally
         {
             reaper.StandardInput.Close();
-            try { await reaper.WaitForExitAsync(ct); }
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try { await reaper.WaitForExitAsync(cleanup.Token); }
             finally
             {
                 if (!reaper.HasExited) reaper.Kill(true);
