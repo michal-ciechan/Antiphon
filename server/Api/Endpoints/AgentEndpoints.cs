@@ -1,12 +1,23 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Security;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Api.Endpoints;
 
 public static class AgentEndpoints
 {
+    // CARD-2787: an agent can reach this API and must not accept the risk of a second live process for itself.
+    private static void RequireOperatorToAccept(bool accepts, HttpContext http, PhoneHomeRunnerSettings settings)
+    {
+        if (accepts)
+            OperatorCredential.Require(http, settings,
+                "acceptUnverifiedRunner requires the operator token (X-Antiphon-Operator-Token).");
+    }
+
     public static void MapAgentEndpoints(this WebApplication app)
     {
         var agents = app.MapGroup("/api/agents")
@@ -140,11 +151,14 @@ public static class AgentEndpoints
         // /api/sessions/{id}/messages to give work. A card on the agent uses SpawnAsync instead,
         // which types the card description. Running does not mean a prompt was delivered (CARD-0283).
         agents.MapPost("/{id:guid}/start", async (
+            HttpContext http,
             Guid id,
             StartAgentRequest request,
+            IOptions<PhoneHomeRunnerSettings> settings,
             AgentControlService service,
             CancellationToken cancellationToken) =>
         {
+            RequireOperatorToAccept(request.AcceptUnverifiedRunner, http, settings.Value);
             return Results.Ok(await service.StartAsync(id, request, cancellationToken));
         });
 
@@ -169,11 +183,14 @@ public static class AgentEndpoints
         });
 
         agents.MapPost("/{id:guid}/attach-herdr", async (
+            HttpContext http,
             Guid id,
             AttachHerdrPaneRequest request,
+            IOptions<PhoneHomeRunnerSettings> settings,
             AgentControlService service,
             CancellationToken cancellationToken) =>
         {
+            RequireOperatorToAccept(request.AcceptUnverifiedRunner, http, settings.Value);
             return Results.Ok(await service.AttachPaneAsync(id, request, cancellationToken,
                 admissionWait: WorkspaceAdmissionWaitPolicy.Interactive));
         });

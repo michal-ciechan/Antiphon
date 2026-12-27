@@ -1,6 +1,8 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -101,17 +103,19 @@ public sealed class AgentControlStore(AppDbContext db) : IAgentControlStore
     public Task<DateTime?> ReadSessionStartedAtAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId).Select(s => (DateTime?)s.StartedAt).SingleOrDefaultAsync(ct);
 
-    public Task<List<EarlierSession>> ListSessionsWithoutExitAsync(Guid agentId, Guid? pointer, CancellationToken ct) =>
+    public Task<List<EarlierSession>> ListRemoteSessionsWithoutEndAsync(Guid agentId, Guid? pointer, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking()
-            .Where(s => (s.StandingAgentId == agentId || s.Id == pointer) && s.ExitCode == null && s.ExitSignal == null)
+            .Where(s => (s.StandingAgentId == agentId || s.Id == pointer)
+                && s.RunnerId != null && s.RunnerId != "" && s.RunnerId != PhoneHomeProtocol.LocalRunnerId
+                && s.ExitCode == null && s.ExitSignal == null
+                && (s.FailureReason == null || !s.FailureReason.EndsWith(SessionEndProof.Runner)))
             .OrderByDescending(s => s.Id == pointer).ThenByDescending(s => s.CreatedAt)
             .Take(200)
-            .Select(s => new EarlierSession(s.Id, s.RunnerId, s.StartedAt, s.Status, s.FailureReason))
+            .Select(s => new EarlierSession(s.Id, s.RunnerId!, s.StartedAt, s.Status, s.FailureReason))
             .ToListAsync(ct);
 
-    public Task<bool> HasIncidentAsync(Guid sessionId, AgentIncidentKind kind, string messagePrefix, CancellationToken ct) =>
-        db.AgentIncidents.AsNoTracking()
-            .AnyAsync(i => i.SessionId == sessionId && i.Kind == kind && i.Message.StartsWith(messagePrefix), ct);
+    public Task<SessionRunnerState?> FindRetiredRunnerAsync(string runnerId, CancellationToken ct) =>
+        db.SessionRunnerStates.AsNoTracking().SingleOrDefaultAsync(s => s.RunnerId == runnerId && s.RetiredAt != null, ct);
 
     public Task<bool> HasLiveSessionAsync(Guid sessionId, SessionStatus[] statuses, CancellationToken ct) =>
         db.AgentSessions.AnyAsync(s => s.Id == sessionId && statuses.Contains(s.Status), ct);

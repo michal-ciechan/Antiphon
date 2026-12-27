@@ -935,7 +935,8 @@ public class AgentSessionLaunchFailureTests
             }
             var stopped = await sessions.SingleAsync(ct);
             stopped.Status.ShouldBe(SessionStatus.Stopped);
-            stopped.FailureReason.ShouldBeNull();
+            // CARD-2787: the runner forgets a cancelled launch, so a standing row keeps the confirmed end.
+            stopped.FailureReason.ShouldBe(standing ? SessionEndProof.Runner : null);
             if (operatorStop)
                 stopped.TerminationSource.ShouldBe(SessionTerminationSource.OperatorRequest);
             if (standing)

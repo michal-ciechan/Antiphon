@@ -19,7 +19,9 @@ public sealed class RestartFailurePolicy
             // conversation.
             or PhoneHomeTransportException or ServiceUnavailableException { Code: PhoneHomeProblemTypes.Unavailable }
             // CARD-0679 D-8: a remote launch whose transport retries ran out.
-            or RemoteLaunchTransportLostException))
+            or RemoteLaunchTransportLostException
+            // CARD-2787: the start waits for an earlier process on another runner; no resume was tried.
+            or EarlierSessionConflictException))
             return RestartFailureKind.Infrastructure;
         if (chain.Any(e => e is ResumeTargetMissingException))
             return RestartFailureKind.ContinuityUnavailable;

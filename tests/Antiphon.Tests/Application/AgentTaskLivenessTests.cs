@@ -23,6 +23,20 @@ public class AgentTaskLivenessTests
         result.Reason.ShouldContain(sessionId.ToString());
     }
 
+    /// <summary>CARD-2787: the confirmed end on a stopped row says that the process is gone, not why the task failed.</summary>
+    [Test]
+    [Arguments(SessionTerminationSource.Unknown)]
+    [Arguments(SessionTerminationSource.OperatorRequest)]
+    public void ClassifyFailure_does_not_take_a_confirmed_end_for_a_cause(SessionTerminationSource source)
+    {
+        var id = Guid.NewGuid();
+        AgentTaskLiveness.DeadSessionFailure Classify(string? reason) => AgentTaskLiveness.ClassifyFailure(
+            id, new AgentTaskLiveness.SessionSnapshot(SessionStatus.Stopped, null, reason, source), hasTranscriptEntries: false);
+
+        Classify(SessionEndProof.Runner).ShouldBe(Classify(null));
+        Classify(SessionEndProof.Operator).ShouldBe(Classify(null));
+    }
+
     [Test]
     public void ClassifyFailure_empty_stopped_with_OperatorRequest_names_the_source()
     {

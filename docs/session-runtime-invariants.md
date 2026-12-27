@@ -2196,23 +2196,32 @@ start after its kill would be refused. A recorded id
 that is not configured any more is not judged here: its launch reaches no runner. Reattach follows the recorded
 runner and sends no launch settings.
 
-A new process waits for the old one to be gone, on every runner (CARD-2787). A Stopped or Failed row is not proof,
-and the routing client's list is the local runner only. Before a start, a card start or a pane attach, each remote
-runner that recorded a conversation of this agent without an exit code or signal is asked once, all within five
-seconds. The conversation being resumed is left out: its own runner admits one live process per id.
+A new process waits for the old one to be gone on the remote runners too (CARD-2787). A Stopped or Failed row is not
+proof, and the routing client's list is the local runner only. Before a start, a card start or a pane attach, each remote
+runner that recorded a conversation of this agent without a recorded end is asked once, all within five seconds. The
+conversation being resumed is left out: its own runner admits one live process per id. On the local runner a start
+checks the current and the selected conversation only; an older local process does not hold the agent.
 
-- Alive there: `standing_resume_target_active` names the conversation, the runner and its kill route. Nothing overrides it.
+- Alive there: `standing_resume_target_active` names the conversation, the runner and the route that stops it. Nothing
+  overrides it. The route is the kill of the session, or the operator's release of the slot when the runner holds
+  another generation than the row, because a kill is bound to the generation of the row.
 - The current conversation's runner does not answer, or a stop of it is still owed (a launch in its sign-in probes is
-  in no list): 503 `standing_resume_runner_unavailable`, the infrastructure backoff for automatic recovery.
-- That runner left the configuration or was retired while disconnected, so waiting cannot help:
-  `standing_resume_runner_unverified`. An unselected start stores `TargetIncompatible`, a supervised fresh start
-  `AutomaticFreshRefused`; neither retries.
-- No hold when the end is established: a recorded exit, the reconciler's or a kill's "not known to the runner", a
-  confirmed deferred kill, an operator's forced retirement, or a runner retired after it listed no live session. A
-  drained and retired runner therefore holds no agent whose conversation ended there.
-- `acceptUnverifiedRunner:true` on a manual start or attach accepts that both processes may work at the same time. The
-  old generation is owed a deferred kill, stored with the start (before it for a card start or an attach), which its
-  runner receives when it is back.
+  in no list): 503 `standing_resume_runner_unavailable`.
+- That runner left the configuration or is retired, so waiting cannot help: `standing_resume_runner_unverified`. An
+  unselected start stores `TargetIncompatible`, a supervised fresh start `AutomaticFreshRefused`; neither retries.
+- The first two are no failed resume: automatic recovery uses the infrastructure backoff, never adds them to the
+  repeated-failure count, and starts by itself once the process is gone or the runner answers.
+- `acceptUnverifiedRunner:true` on a start or attach accepts that both processes may work at the same time. It needs the
+  operator token, so an agent cannot accept it for itself. The old generation is owed a deferred kill, saved together
+  with the new session or pointer, which its runner receives when it is back. A refused start owes nothing.
+
+The end is recorded on the session row, because the incidents of a stop are pruned and a runner can leave the
+configuration. An exit code, a signal, or `SessionEndProof.Runner` at the end of `FailureReason` settles it for good: a
+runner that releases a process forgets its exit code, so a confirmed kill, deferred kill, launch cancellation or slot
+release of a standing conversation writes that sentence, for the generation it observed. A runner that does not answer is
+also settled by `SessionEndProof.Operator` (a kill intent that an operator closed with evidence), by "not known to the
+runner", by an operator's forced retirement, and by a stored retirement (`SessionRunnerStates`) that is not older than
+the conversation's start, unless the runner was retired while disconnected. A resume clears the reason.
 
 An older conversation than the current one refuses only when a runner lists it alive. The pointer moves on only with
 proof or with that acceptance, so silence about an older one is no new question.

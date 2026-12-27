@@ -334,7 +334,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
         public AgentSupervisionHarness.Harness Harness { get; private set; } = null!;
 
         public static async Task<World> CreateAsync(bool pinned, string recorded, string current,
-            bool alwaysOn = false, SessionStatus status = SessionStatus.Stopped, int resumeFailures = 0, AgentKind? kind = null)
+            bool alwaysOn = false, SessionStatus status = SessionStatus.Stopped, int resumeFailures = 0, AgentKind? kind = null, bool routed = true)
         {
             var w = new World(await TestDbFixture.CreateIsolatedSchemaAsync(), pinned, kind);
             await File.WriteAllBytesAsync(w._exe, [0x4D, 0x5A]);
@@ -350,7 +350,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
                     [A] = w.Entry(A, pinned && current == A),
                     [B] = w.Entry(B, pinned && current == B),
                 },
-            });
+            }, routed);
             return w;
         }
 
@@ -494,7 +494,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
             RunnerCwd = recorded == Desktop ? null : Workspace(recorded),
         };
 
-        private void Build(PhoneHomeRunnerSettings settings)
+        private void Build(PhoneHomeRunnerSettings settings, bool routed)
         {
             _settings = settings;
             Directory = new TwoRunnerDirectory(Db, Launches);
@@ -505,7 +505,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
                     services.AddSingleton<IOptions<PhoneHomeRunnerSettings>>(Options.Create(settings));
                     services.AddSingleton<PhoneHomeLaunchPolicy>();
                     services.AddSingleton<ISessionRunnerDirectory>(Directory);
-                    services.AddSingleton<ISessionRunnerClient>(router);
+                    services.AddSingleton<ISessionRunnerClient>(routed ? router : Directory.Local);
                     services.AddSingleton<IAgentProtocolAdapterFactory>(new RoutedAdapterFactory(router, AdapterRunners));
                 });
             var definition = Harness.Provider.GetRequiredService<IOptionsMonitor<AgentRegistrySettings>>().CurrentValue;
@@ -525,24 +525,28 @@ public sealed partial class ResumeAfterRunnerMoveTests
             /// <summary>What a runner answers when it is asked for its sessions; it lists none by default.</summary>
             public ConcurrentDictionary<string, Func<Task<RunnerInventory>>> Answers { get; } = new();
             public ConcurrentQueue<string> Asked { get; } = new();
-            public ConcurrentDictionary<string, RunnerState> States { get; } = new();
             public IEnumerable<string> Kills => _remotes.Values.SelectMany(r => r.Client.Kills);
 
-            public RunnerState? DrainState(string? runnerId) => runnerId is null ? null : States.GetValueOrDefault(runnerId);
-
-            public void Lists(string runner, Guid session, string status = "Running")
+            /// <summary>The runner holds this process and answers from it, until a kill or a release ends it.</summary>
+            public void Lists(string runner, Guid session, string status = "Running", DateTime? generation = null)
             {
-                SessionRunnerSessionDto[] rows = [new(session, 1, DateTime.UtcNow, status, null, AgentExitReason.Unknown, 0)];
-                if (runner == Desktop)
-                    ((RecordingRunner)Local).Sessions = rows;
-                else
-                    Answers[runner] = () => Task.FromResult<RunnerInventory>(new RunnerInventory.Available(rows));
+                var client = runner == Desktop ? (RecordingRunner)Local : _remotes[runner].Client;
+                client.Sessions = [new(session, 1, DateTime.UtcNow, status, null, AgentExitReason.Unknown, 0) { AcceptedStartedAt = generation }];
+                if (runner != Desktop)
+                    Answers[runner] = () => Task.FromResult<RunnerInventory>(new RunnerInventory.Available(client.Sessions));
             }
 
             public void Unavailable(string runner) => Answers[runner] = () =>
                 Task.FromResult<RunnerInventory>(new RunnerInventory.Unavailable(RunnerInventoryReasons.PhoneHomeUnavailable));
 
             public ISessionRunnerClient Local { get; } = new RecordingRunner(Desktop, launches);
+
+            public void Pane(string agent = "claude", bool attachFails = false)
+            {
+                var desktop = (RecordingRunner)Local;
+                (desktop.PaneAgent, desktop.PaneAttachFails) = (agent, attachFails);
+                desktop.Capabilities = new("", "", "", false, SessionBackends: ["herdr"], Features: [RunnerCapabilityFeatures.HerdrAttach]);
+            }
             public IReadOnlyList<string> KnownRunnerIds => [Desktop, A, B];
 
             public ISessionRunnerClient Resolve(string? runnerId) =>
@@ -581,8 +585,35 @@ public sealed partial class ResumeAfterRunnerMoveTests
             public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expected, CancellationToken ct)
             {
                 Kills.Enqueue($"{id} {sessionId:D} {expected:O}");
-                return Task.FromResult(new RunnerKillGenerationResult(sessionId, true, KillGenerationOutcomes.Killed, null));
+                if (Sessions.Any(s => s.SessionId == sessionId && s.AcceptedStartedAt is { } held && !SessionGeneration.Equal(held, expected)))
+                    return Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Mismatch, null));
+                Sessions = [];
+                return Task.FromResult(new RunnerKillGenerationResult(sessionId, true, KillGenerationOutcomes.Killed, expected));
             }
+
+            public Task<SessionRunnerSessionDto> ReleaseSlotAsync(Guid sessionId, string reason, CancellationToken ct)
+            {
+                Sessions = [];
+                return Task.FromResult(Ended(sessionId));
+            }
+
+            public Task<bool> CancelLaunchGenerationAsync(Guid sessionId, DateTime generation, Guid storeId, CancellationToken ct) =>
+                Task.FromResult(true);
+
+            /// <summary>The kind in the pane; another kind than the agent's makes the inspection refuse.</summary>
+            public string PaneAgent { get; set; } = "claude";
+            public bool PaneAttachFails { get; set; }
+
+            public RunnerCapabilitiesDto? Capabilities { get; set; }
+            public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) => Task.FromResult(Capabilities);
+
+            public Task<HerdrPaneInspectDto> InspectHerdrPaneAsync(string paneId, CancellationToken ct) =>
+                Task.FromResult(new HerdrPaneInspectDto(paneId, "w", "t", null, null, PaneAgent, null, 1, "sh",
+                    [new HerdrForegroundProcessDto(2, "claude", null, null, DateTime.UtcNow)], null, null, null, null));
+
+            public Task<SessionRunnerSessionDto> AttachHerdrAsync(HerdrAttachRequest request, CancellationToken ct) =>
+                PaneAttachFails ? throw new ConflictException("the pane is gone")
+                    : Task.FromResult(new SessionRunnerSessionDto(request.SessionId, 2, DateTime.UtcNow, "Running", null, AgentExitReason.Unknown, 0));
 
             public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
             {
@@ -594,7 +625,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
             public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
                 Task.FromResult(Sessions);
             public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) =>
-                throw new NotFoundException("Session", sessionId);
+                throw new RunnerProblemException(404, "The runner does not hold this session.", "not_found");
             public Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct) =>
                 throw new NotFoundException("Session", sessionId);
             public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) =>

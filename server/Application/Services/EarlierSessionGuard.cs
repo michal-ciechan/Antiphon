@@ -8,7 +8,7 @@ using Antiphon.SessionRunner.Contracts;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// CARD-2787. Before an agent gets a new process, the runners that recorded its earlier conversations are asked
+/// CARD-2787. Before an agent gets a new process, the remote runners that recorded its earlier conversations are asked
 /// whether one of those processes still lives. The routing client lists the local runner only, so a conversation
 /// written off here could go on working on another runner beside its replacement.
 /// </summary>
@@ -21,32 +21,18 @@ internal sealed class EarlierSessionGuard(
     ISessionRunnerDirectory? directory, PhoneHomeLaunchPolicy? phoneHome, IAgentControlStore store,
     AgentSessionService sessions, TimeProvider clock)
 {
-    public const string AliveCode = "standing_resume_target_active";
-    public const string NoAnswerCode = "standing_resume_runner_unavailable";
     /// <summary>The runner cannot answer until its configuration or retirement changes, so waiting does not help.</summary>
     public const string UnverifiedCode = "standing_resume_runner_unverified";
 
-    public static bool IsRemote(EarlierSession session) =>
-        !string.IsNullOrWhiteSpace(session.RunnerId) && session.RunnerId != PhoneHomeProtocol.LocalRunnerId;
-
-    /// <summary>The local and the remote check share it.</summary>
-    public static bool IsAlive(SessionRunnerSessionDto process) =>
-        process.Status != "Exited" && process.ExitCode is null && process.ExitSignal is not > 0;
-
-    public static ConflictException Alive(Guid sessionId, string? runnerId) => new(
-        $"Conversation {sessionId:D} still has a live process on runner '{runnerId ?? RunnerPlatformWire.DesktopId}'. "
-        + "Nothing was started, because two processes would work in this agent's name. "
-        + $"Stop it with POST /api/sessions/{sessionId:D}/kill, then retry.", AliveCode);
-
     /// <summary>
     /// Returns the conversation whose unknown process the caller accepted, or null when nothing is unknown.
-    /// <paramref name="earlier"/> holds no conversation with a recorded exit, so an agent without such a one
+    /// <paramref name="earlier"/> holds no conversation with a recorded end, so an agent without such a one
     /// causes no request.
     /// </summary>
-    public async Task<EarlierSession?> RequireGoneAsync(
-        IReadOnlyList<EarlierSession> earlier, Guid? pointer, bool accept, TimeSpan timeout, CancellationToken ct)
+    public async Task<EarlierSession?> RequireGoneAsync(IReadOnlyList<EarlierSession> earlier, Guid? pointer,
+        EarlierSessionCall call, TimeSpan timeout, CancellationToken ct)
     {
-        var byRunner = earlier.Where(IsRemote).GroupBy(s => s.RunnerId!, StringComparer.Ordinal).ToArray();
+        var byRunner = earlier.GroupBy(s => s.RunnerId, StringComparer.Ordinal).ToArray();
         if (byRunner.Length == 0)
             return null;
 
@@ -58,12 +44,10 @@ internal sealed class EarlierSessionGuard(
         var answered = false;
         for (var i = 0; i < byRunner.Length; i++)
         {
-            if (answers[i] is { } listed)
-            {
-                var live = listed.Where(IsAlive).Select(p => p.SessionId).ToHashSet();
-                if (byRunner[i].FirstOrDefault(s => live.Contains(s.Id)) is { } alive)
-                    throw Alive(alive.Id, alive.RunnerId);
-            }
+            foreach (var process in answers[i] ?? [])
+                if (process.Status != "Exited" && process.ExitCode is null && process.ExitSignal is not > 0
+                    && byRunner[i].FirstOrDefault(s => s.Id == process.SessionId) is { } alive)
+                    throw Alive(alive, process);
             if (byRunner[i].FirstOrDefault(s => s.Id == pointer) is { } current)
                 (unknown, answered) = (current, answers[i] is not null);
         }
@@ -72,11 +56,12 @@ internal sealed class EarlierSessionGuard(
             return null;
         // A launch in its sign-in probes is in no list yet (CARD-0683). The stop owed for it is the evidence.
         var stopOwed = await sessions.OwesStopAsync(unknown, ct);
-        if (answered ? !stopOwed : await IsSettledAsync(unknown, stopOwed, ct))
+        if (answered && !stopOwed)
             return null;
-        if (accept)
-            return unknown;
-        throw Unverified(unknown, answered);
+        var retirement = await store.FindRetiredRunnerAsync(unknown.RunnerId, ct);
+        if (!answered && IsSettled(unknown, stopOwed, retirement))
+            return null;
+        return call.Accept ? unknown : throw Unverified(unknown, answered, retirement is not null, call);
     }
 
     private async Task<IReadOnlyList<SessionRunnerSessionDto>?> AskAsync(string runnerId, CancellationToken bounded, CancellationToken ct)
@@ -93,42 +78,48 @@ internal sealed class EarlierSessionGuard(
         }
     }
 
-    /// <summary>The end was established while the runner could still say so, or by an operator's forced retirement.</summary>
-    private async Task<bool> IsSettledAsync(EarlierSession session, bool stopOwed, CancellationToken ct)
-    {
-        var runner = session.RunnerId!;
-        if (session.FailureReason?.StartsWith(RunnerRetireService.RetiredByOperator(runner), StringComparison.Ordinal) == true)
-            return true;
+    /// <summary>The end was established while the runner could still say so, or by an operator.</summary>
+    private static bool IsSettled(EarlierSession session, bool stopOwed, SessionRunnerState? retirement) =>
+        session.FailureReason?.StartsWith(RunnerRetireService.RetiredByOperator(session.RunnerId), StringComparison.Ordinal) == true
         // A disconnected runner is retired on silence alone, which says nothing about its processes.
-        if (directory?.DrainState(runner) is { RetiredAt: { } retired, RetireReason: not RunnerRetireService.IdleDisconnected }
-            && retired.UtcDateTime >= session.StartedAt)
-            return true;
-        if (stopOwed)
-            return false;
-        return session.Status == SessionStatus.Failed
-                && session.FailureReason is SessionReconciliationService.RunnerUnknownSessionReason or AgentSessionService.MissingRuntimeReason
-            || await store.HasIncidentAsync(session.Id, AgentIncidentKind.RunnerSlotForceReleased,
-                RunnerSlotService.DeferredKillAudit(runner, session.Id, SessionGeneration.Normalize(session.StartedAt)), ct);
-    }
+        || retirement is { RetireReason: not RunnerRetireService.IdleDisconnected } && retirement.RetiredAt!.Value.UtcDateTime >= session.StartedAt
+        || !stopOwed && (session.FailureReason?.EndsWith(SessionEndProof.Operator, StringComparison.Ordinal) == true
+            || session.Status == SessionStatus.Failed && session.FailureReason
+                is SessionReconciliationService.RunnerUnknownSessionReason or AgentSessionService.MissingRuntimeReason);
 
-    private HttpException Unverified(EarlierSession session, bool answered)
+    private static EarlierSessionConflictException Alive(EarlierSession session, SessionRunnerSessionDto process) => new(
+        $"Conversation {session.Id:D} still has a live process on runner '{session.RunnerId}'. "
+        + "Nothing was started, because two processes would work in this agent's name. "
+        // The kill by session id stops the generation of the row and leaves any other one running.
+        + (process.AcceptedStartedAt is { } held && !SessionGeneration.Equal(held, session.StartedAt)
+            ? "It is another generation than the session row, so a kill of the session does not reach it. "
+                + $"Stop it with POST /api/session-runners/{session.RunnerId}/slots/{session.Id:D}/release and a \"reason\", "
+                + "which needs the operator token (X-Antiphon-Operator-Token), then retry."
+            : $"Stop it with POST /api/sessions/{session.Id:D}/kill, then retry."), "standing_resume_target_active");
+
+    private HttpException Unverified(EarlierSession session, bool answered, bool retired, EarlierSessionCall call)
     {
-        var runner = session.RunnerId!;
-        var retired = directory?.DrainState(runner)?.RetiredAt is not null;
+        var runner = session.RunnerId;
         var configured = phoneHome is null || phoneHome.IsRunnerBound(runner);
         var why = answered
             ? $"A stop of conversation {session.Id:D} is still owed to runner '{runner}'"
             : $"Runner '{runner}' {(!configured ? "is no longer configured" : retired ? "is retired" : "does not answer")}";
-        var wait = answered ? "Retry in a few minutes, when the stop is confirmed."
-            : !configured ? $"Configure '{runner}' again and retry."
-            : retired ? $"Clear the drain of '{runner}', let it connect and retry."
-            : $"Retry when '{runner}' is back.";
-        var message = $"{why}, so conversation {session.Id:D} may still have a live process there. Nothing was started. {wait} "
-            + "Or send the start again with \"acceptUnverifiedRunner\":true. You then accept that both may work at the same time, "
-            + $"in the same files and accounts, until '{runner}' is back and Antiphon stops the old one.";
+        var wait = answered ? "Wait a few minutes until the stop is confirmed"
+            : !configured ? $"Configure '{runner}' again"
+            : retired ? $"Clear the drain of '{runner}' and let it connect"
+            : $"Wait until '{runner}' is back";
+        var message = $"{why}, so conversation {session.Id:D} may still have a live process there. Nothing was started. "
+            + $"{wait}, then send {call.Route} {{{call.Body}}}. "
+            + "If that is not possible, first make sure on that host that the process is gone, then send "
+            + $"{call.Route} {{{call.Body},\"acceptUnverifiedRunner\":true}} with the operator token (X-Antiphon-Operator-Token). "
+            + "You then accept that both may work at the same time, in the same files and accounts, "
+            + $"until '{runner}' is back and Antiphon stops the old one.";
         return answered || configured && !retired
             // The inner timeout makes automatic recovery wait and retry, as for any runner that is away.
-            ? new ServiceUnavailableException(message, NoAnswerCode, new TimeoutException(why))
+            ? new ServiceUnavailableException(message, "standing_resume_runner_unavailable", new TimeoutException(why))
             : new ConflictException(message, UnverifiedCode);
     }
 }
+
+/// <summary>The caller's own request, so that a refusal can name the one to send next.</summary>
+internal readonly record struct EarlierSessionCall(string Route, string Body, bool Accept);

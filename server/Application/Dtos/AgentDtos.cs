@@ -496,7 +496,7 @@ public sealed record StartAgentRequest(
     /// <summary>
     /// CARD-2787. Start although the runner of an earlier conversation cannot say whether its process still
     /// lives. The caller accepts that both may work until that runner is back; the old one is then stopped.
-    /// Never overrides a process that a runner reports alive, and automatic recovery may not set it.
+    /// Never overrides a process that a runner reports alive. The endpoint requires the operator credential for it.
     /// </summary>
     bool AcceptUnverifiedRunner = false);
 

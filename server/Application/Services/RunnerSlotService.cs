@@ -223,7 +223,11 @@ public static partial class RunnerSlotService
             if (outcome.Length + originalState.Length <= AgentIncident.FailureReasonMaxLength)
                 outcome += originalState;
             if (await store.MarkPendingAsync(intentId, outcome, ct) == 1)
+            {
+                if (intent.SessionId is Guid sessionId && TryParseKillGeneration(intent.FailureReason, out _, out var generation))
+                    await store.RecordEndProofAsync(sessionId, generation, SessionEndProof.Operator, RunnerUnknownReasons, ct);
                 return intent with { FailureReason = outcome };
+            }
         }
 
         throw new ConflictException("The runner slot release intent has already settled.", "runner_slot_intent_settled");
@@ -244,6 +248,10 @@ public static partial class RunnerSlotService
         return await RecordPendingOnceAsync(store, work, NewIntent(sessionId, message, reasonKey), ct);
     }
 
+    // They are proof by themselves, and the absent-launch policy compares them whole.
+    private static readonly string[] RunnerUnknownReasons =
+        [SessionReconciliationService.RunnerUnknownSessionReason, AgentSessionService.MissingRuntimeReason];
+
     private static string KillMarker(string runnerId, DateTime generation) =>
         PendingKillGenerationPrefix + runnerId + ":" + generation.Ticks;
 
@@ -254,10 +262,6 @@ public static partial class RunnerSlotService
         IRunnerSlotStore store, string? runnerId, Guid sessionId, DateTime startedAt, CancellationToken ct) =>
         !string.IsNullOrWhiteSpace(runnerId) && await store.FindObligationAsync(sessionId,
             KillMarker(runnerId, SessionGeneration.Normalize(startedAt)), null, ct) is not null;
-
-    /// <summary>How the audit of a confirmed deferred kill starts; the runner said that this generation is gone.</summary>
-    internal static string DeferredKillAudit(string runnerId, Guid sessionId, DateTime generation) =>
-        $"Runner '{runnerId}' session {sessionId:D} generation {generation:O} deferred kill:";
 
     // FailureReason is the stable lookup and deduplication key. Keep the deadline
     // in a single replaceable first line of this intent's operator-visible message.
@@ -350,7 +354,9 @@ public static partial class RunnerSlotService
         }
 
         await store.MarkPendingAsync(intentId, ReconciledMarker, ct);
-        var message = $"{DeferredKillAudit(runnerId, sessionId, generation)} {result.Outcome} ({reason})";
+        await store.RecordEndProofAsync(sessionId, generation, SessionEndProof.Runner, RunnerUnknownReasons, ct);
+        var message = $"Runner '{runnerId}' session {sessionId:D} generation {generation:O} deferred kill: "
+            + $"{result.Outcome} ({reason})";
         if (message.Length > AgentIncident.MessageMaxLength)
             message = message[..AgentIncident.MessageMaxLength];
         store.AddIncident(new AgentIncident
@@ -495,6 +501,8 @@ public static partial class RunnerSlotService
             session.LastSeenAt = now;
             session.FailureReason = reason;
         }
+        if (session?.RunnerId == runnerId)
+            SessionEndProof.Record(session, SessionEndProof.Runner);
 
         var key = sessionId.ToString("D");
         var agentId = await store.FindPointerAgentIdAsync(key, ct);

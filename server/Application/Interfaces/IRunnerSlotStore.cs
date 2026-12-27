@@ -58,6 +58,12 @@ public interface IRunnerSlotStore
     /// <summary>The desktop session row, tracked.</summary>
     Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-2787: adds the <c>SessionEndProof</c> to the reason of an ended standing conversation, only while its row still
+    /// holds <paramref name="generation"/>. A reason in <paramref name="keep"/> stays as it is.
+    /// </summary>
+    Task RecordEndProofAsync(Guid sessionId, DateTime generation, string proof, string[] keep, CancellationToken ct);
+
     /// <summary>The agent whose persistent-session pointer is <paramref name="sessionKey"/>, untracked.</summary>
     Task<Guid?> FindPointerAgentIdAsync(string sessionKey, CancellationToken ct);
 

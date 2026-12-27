@@ -7,6 +7,7 @@ using Antiphon.Tests.Agents;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -104,6 +105,37 @@ public class StandingSessionRecoveryHttpTests(StandingRecoveryWebAppFactory fact
         factory.Adapter.StartedArgs.ShouldContain("--resume");
         factory.Adapter.StartedArgs.ShouldNotContain("--session-id");
         factory.Adapter.Killed.ShouldBeTrue(); factory.Adapter.Disposed.ShouldBeTrue();
+    }
+
+    /// <summary>CARD-2787: an agent can reach this API, so the risk of a second live process needs the operator's credential.</summary>
+    [Test]
+    [Arguments("start", "{\"acceptUnverifiedRunner\":true}")]
+    [Arguments("start", "{\"fresh\":true,\"acceptUnverifiedRunner\":true}")]
+    [Arguments("attach-herdr", "{\"paneId\":\"p\",\"acceptUnverifiedRunner\":true}")]
+    public async Task Accepting_an_unverified_runner_needs_the_operator_credential(string route, string body)
+    {
+        using var client = factory.CreateClient();
+        // The credential is checked before the agent is looked up, so an unknown agent shows both answers.
+        async Task<(HttpStatusCode Status, string Text)> SendAsync(string json, string? token)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/agents/{Guid.NewGuid()}/{route}")
+            {
+                Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+            };
+            if (token is not null)
+                request.Headers.TryAddWithoutValidation(OperatorTokenFile.Header, token);
+            using var response = await client.SendAsync(request);
+            return (response.StatusCode, await response.Content.ReadAsStringAsync());
+        }
+
+        foreach (var token in new[] { null, "wrong" })
+        {
+            var refused = await SendAsync(body, token);
+            refused.Status.ShouldBe(HttpStatusCode.Forbidden);
+            refused.Text.ShouldContain("operator_token_required");
+        }
+        (await SendAsync(body, OperatorTokenFile.ReadOrCreate(factory.OperatorTokenPath))).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await SendAsync(body.Replace("true}", "false}"), null)).Status.ShouldBe(HttpStatusCode.NotFound);
     }
 }
 
