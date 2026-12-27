@@ -129,7 +129,7 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
     {
         var room = SessionEndProof.MaxLength - proof.Length - 1;
         return db.AgentSessions
-            .Where(s => s.Id == sessionId && s.StartedAt == generation && s.StandingAgentId != null
+            .Where(s => s.Id == sessionId && s.StartedAt == generation
                 && s.RunnerId != null && s.RunnerId != ""
                 && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed)
                 && (s.FailureReason == null || !s.FailureReason.EndsWith(proof) && !keep.Contains(s.FailureReason)))

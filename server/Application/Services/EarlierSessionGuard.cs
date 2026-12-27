@@ -16,13 +16,27 @@ namespace Antiphon.Server.Application.Services;
 /// A runner that answers decides. One that does not answer holds the start only for the conversation the agent
 /// points at: the pointer moves past it only with proof or with the caller's accepted risk, so an older one is not
 /// asked about again. Accepting never overrides a process that a runner reports alive.
+/// A task that leaves its session for a new one follows the same rule (CARD-2798).
 /// </remarks>
-internal sealed class EarlierSessionGuard(
+public sealed class EarlierSessionGuard(
     ISessionRunnerDirectory? directory, PhoneHomeLaunchPolicy? phoneHome, IAgentControlStore store,
     AgentSessionService sessions, TimeProvider clock)
 {
     /// <summary>The runner cannot answer until its configuration or retirement changes, so waiting does not help.</summary>
     public const string UnverifiedCode = "standing_resume_runner_unverified";
+
+    internal static readonly TimeSpan AnswerLimit = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// CARD-2798: nobody is asked about a session on the desktop, about one with a recorded end, or about one whose row
+    /// is live, because the requeue of its task stops that one.
+    /// </summary>
+    public async Task RequireSessionGoneAsync(Guid sessionId, EarlierSessionCall call, CancellationToken ct)
+    {
+        var left = await store.ListRemoteSessionsWithoutEndAsync(Guid.Empty, sessionId, ct);
+        await RequireGoneAsync(
+            left.Where(s => s.Status is SessionStatus.Stopped or SessionStatus.Failed).ToArray(), sessionId, call, AnswerLimit, ct);
+    }
 
     /// <summary>
     /// Returns the conversation whose unknown process the caller accepted, or null when nothing is unknown.
@@ -94,7 +108,7 @@ internal sealed class EarlierSessionGuard(
 
     private static EarlierSessionConflictException Alive(EarlierSession session, SessionRunnerSessionDto process) => new(
         $"Conversation {session.Id:D} still has a live process on runner '{session.RunnerId}'. "
-        + "Nothing was started, because two processes would work in this agent's name. "
+        + "Nothing was started, because two processes would do the same work. "
         // The kill by session id stops the generation of the row and leaves any other one running.
         + (process.AcceptedStartedAt is { } held && !SessionGeneration.Equal(held, session.StartedAt)
             ? "It is another generation than the session row, so a kill of the session does not reach it. "
@@ -127,4 +141,4 @@ internal sealed class EarlierSessionGuard(
 }
 
 /// <summary>The caller's own request, so that a refusal can name the one to send next.</summary>
-internal readonly record struct EarlierSessionCall(string Route, string Body, bool Accept);
+public readonly record struct EarlierSessionCall(string Route, string Body, bool Accept);

@@ -370,9 +370,15 @@ public static class AgentTaskEndpoints
             Guid id,
             RetryAgentTaskRequest? request,
             AgentTaskService service,
+            HttpContext http,
+            IOptions<PhoneHomeRunnerSettings> runners,
             CancellationToken ct) =>
-            Results.Ok(await service.RetryAsync(id, ct, request?.AbandonCommitRecovery ?? false,
-                admissionWait: WorkspaceAdmissionWaitPolicy.Interactive)));
+        {
+            AgentEndpoints.RequireOperatorToAccept(request?.AcceptUnverifiedRunner ?? false, http, runners.Value);
+            return Results.Ok(await service.RetryAsync(id, ct, request?.AbandonCommitRecovery ?? false,
+                admissionWait: WorkspaceAdmissionWaitPolicy.Interactive,
+                acceptUnverifiedRunner: request?.AcceptUnverifiedRunner ?? false));
+        });
 
         tasks.MapPost("/{id:guid}/reroute", async (
             Guid id,
@@ -385,8 +391,15 @@ public static class AgentTaskEndpoints
             Guid id,
             EscalateAgentTaskRequest? request,
             AgentTaskService service,
-            CancellationToken ct) => Results.Ok(await service.EscalateAsync(id, request?.ModelLevel, ct,
-                admissionWait: WorkspaceAdmissionWaitPolicy.Interactive)));
+            HttpContext http,
+            IOptions<PhoneHomeRunnerSettings> runners,
+            CancellationToken ct) =>
+        {
+            AgentEndpoints.RequireOperatorToAccept(request?.AcceptUnverifiedRunner ?? false, http, runners.Value);
+            return Results.Ok(await service.EscalateAsync(id, request?.ModelLevel, ct,
+                admissionWait: WorkspaceAdmissionWaitPolicy.Interactive,
+                acceptUnverifiedRunner: request?.AcceptUnverifiedRunner ?? false));
+        });
 
         tasks.MapPost("/{id}/reply", async (
             string id,

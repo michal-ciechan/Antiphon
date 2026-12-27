@@ -79,7 +79,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
     internal int LostCommitRereadTimeoutSeconds { get; set; } = 120;
 
     /// <summary>CARD-2787: how long a start waits for the runners of earlier conversations, all together.</summary>
-    internal TimeSpan EarlierRunnerTimeout { get; set; } = TimeSpan.FromSeconds(5);
+    internal TimeSpan EarlierRunnerTimeout { get; set; } = EarlierSessionGuard.AnswerLimit;
 
     public AgentControlService(
         IAgentControlStore store,

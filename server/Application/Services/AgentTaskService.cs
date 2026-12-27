@@ -138,8 +138,11 @@ public sealed class AgentTaskService
         // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
         IAgentKindIntegrations? kindIntegrations = null,
         IRegisteredProjectRootStore? projectRoots = null,
-        IAgentTaskReplyStore? replyStore = null)
+        IAgentTaskReplyStore? replyStore = null,
+        // CARD-2798. Optional for hand-built harnesses; absent, a requeue asks no runner.
+        EarlierSessionGuard? earlierSessions = null)
     {
+        _earlierSessions = earlierSessions;
         _replyStore = replyStore;
         _projectRoots = projectRoots;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
@@ -183,6 +186,7 @@ public sealed class AgentTaskService
         _defaultRunner = new DefaultRunnerRoutingPolicy(_settings, phoneHome, runners);
     }
 
+    private readonly EarlierSessionGuard? _earlierSessions;
     private readonly IServiceScopeFactory? _seatReleaseScopes;
     private readonly RepositoryLeaseWaiters? _leaseWaiters;
     private readonly LandVerificationWaits? _landWaits;
@@ -3350,7 +3354,8 @@ public sealed class AgentTaskService
     /// answer the caller rejected — the goal is unchanged, so what changes is the attempt.
     /// </summary>
     public async Task<AgentTaskSummaryDto> RetryAsync(Guid id, CancellationToken ct,
-        bool abandonCommitRecovery = false, WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
+        bool abandonCommitRecovery = false, WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background,
+        bool acceptUnverifiedRunner = false)
     {
         var task = await _store.FindTaskTrackedAsync(id, ct)
             ?? throw new NotFoundException(nameof(AgentTask), id);
@@ -3401,6 +3406,9 @@ public sealed class AgentTaskService
             await BlockRepeatAsync(task, repeatOf, ct);
             return await SummaryOfAsync(task, ct);
         }
+
+        await RequireOldSessionGoneAsync(task, "retry",
+            $"\"abandonCommitRecovery\":{(abandonCommitRecovery ? "true" : "false")}", acceptUnverifiedRunner, ct);
 
         await RefuseUnauthenticatedGrokAsync(
             task.AgentKind, task.AgentId,
@@ -3592,7 +3600,8 @@ public sealed class AgentTaskService
     /// </summary>
     public async Task<AgentTaskSummaryDto> EscalateAsync(
         Guid id, AgentModelLevel? to, CancellationToken ct, string? reason = null,
-        WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
+        WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background,
+        bool acceptUnverifiedRunner = false)
     {
         var task = await _store.FindTaskTrackedAsync(id, ct)
             ?? throw new NotFoundException(nameof(AgentTask), id);
@@ -3613,6 +3622,9 @@ public sealed class AgentTaskService
         if (_modelAvailability is not null)
             await _modelAvailability.RequireAsync(
                 task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(_store.ModelAlias, task, target.Value, ct), ct);
+
+        await RequireOldSessionGoneAsync(task, "escalate",
+            $"\"modelLevel\":{(to is null ? "null" : $"\"{to}\"")}", acceptUnverifiedRunner, ct);
 
         task.EscalatedFrom = from;
         task.ModelLevel = target.Value;
@@ -4143,6 +4155,21 @@ public sealed class AgentTaskService
         task.ConcurrencyToken == revision && task.Attempt == attempt
         && task.ReleasedSeatAnswerId == answerId && task.ReleasedSeatAnswerReleaseId == releaseId
         && task.ReleasedSeatAnswerTargetAttempt == attempt + 1;
+
+    /// <summary>
+    /// CARD-2798: a dead row is no proof that its remote process ended, and the kill in the requeue is best-effort. So a
+    /// new attempt waits for that proof, by the rule of CARD-2787, before anything changes. A process that was released
+    /// with its seat is proved gone. An accepted risk owes the old process its stop, which that kill records.
+    /// </summary>
+    private async Task RequireOldSessionGoneAsync(
+        AgentTask task, string verb, string body, bool acceptUnverifiedRunner, CancellationToken ct)
+    {
+        if (_earlierSessions is null || task.AgentSessionId is not Guid sessionId
+            || await _store.FindConfirmedAttemptReleaseAsync(task, ct) is not null)
+            return;
+        await _earlierSessions.RequireSessionGoneAsync(
+            sessionId, new($"POST /api/agent-tasks/{task.Id:D}/{verb}", body, acceptUnverifiedRunner), ct);
+    }
 
     /// <summary>
     /// Put a task back on the queue for another attempt. Shared by retry and escalation because the
