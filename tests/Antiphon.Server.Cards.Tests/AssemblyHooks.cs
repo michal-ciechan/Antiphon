@@ -14,8 +14,13 @@ internal static partial class AssemblyHooks
     [Before(Assembly, Order = 1)]
     public static Task InitializeAsync(AssemblyHookContext context)
     {
-        // These two classes reach real git through the server's own services. Check the limiter in the assembly that owns it.
-        foreach (var type in new[] { typeof(CardCorrectionIntegrationTests), typeof(CardIdentifierResolutionTests) })
+        // Two classes run git in repositories of their own, the others reach it through the server's own services. Check the
+        // limiter in the assembly that owns it.
+        foreach (var type in new[]
+                 {
+                     typeof(CardCorrectionIntegrationTests), typeof(CardIdentifierResolutionTests),
+                     typeof(CardThreadServiceTests), typeof(PlanCatalogServiceTests),
+                 })
             if (!Attribute.IsDefined(type, typeof(ParallelLimiterAttribute<ProcessSpawnLimit>)))
                 throw new InvalidOperationException($"{type.Name} must carry [ParallelLimiter<ProcessSpawnLimit>].");
         return WebTestAssemblyBootstrap.InitializeAsync(context);

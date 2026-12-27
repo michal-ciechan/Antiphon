@@ -1496,6 +1496,15 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-57; 1 nodes; 2 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-400580-5c239e27621a4dc69f5bd0b3e9ea6590.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.AwayDigestNotifierTests": {
+      "nodes": 10,
+      "seconds": 4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 10 nodes; 4.0 serial test-seconds; completed 10 of 10; not a p95."
+    },
     "Antiphon.Tests.Application.BlockedQuestionTests": {
       "nodes": 7,
       "seconds": 0.9,
@@ -1564,9 +1573,12 @@
     },
     "Antiphon.Tests.Application.BoardCardOrderApiTests": {
       "nodes": 1,
-      "seconds": 2,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-57; 1 nodes; 2 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-400580-5c239e27621a4dc69f5bd0b3e9ea6590.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 2.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 1 nodes; 2.8 serial test-seconds; completed 1 of 1; not a p95."
     },
     "Antiphon.Tests.Application.BoardCardOrderIntegrationTests": {
       "nodes": 3,
@@ -1582,15 +1594,36 @@
     },
     "Antiphon.Tests.Application.BoardProjectArchiveTests": {
       "nodes": 8,
-      "seconds": 7,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-44; 8 nodes; 7 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-239152-437649f9f3f14e668b1a9fa8837e21ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 9.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 8 nodes; 9.2 serial test-seconds; completed 8 of 8; not a p95."
+    },
+    "Antiphon.Tests.Application.BoardServiceDefaultsTests": {
+      "nodes": 1,
+      "seconds": 1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 1 nodes; 1.0 serial test-seconds; completed 1 of 1; not a p95."
     },
     "Antiphon.Tests.Application.BoardServiceIntegrationTests": {
       "nodes": 9,
       "seconds": 12,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-43; 9 nodes; 12 serial test-seconds; completed 9 of 9 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-257336-a40d0a50d52c4b39a01d7cf745bd0b1f.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.BoardServiceNeedsHumanReviewTests": {
+      "nodes": 7,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 7 nodes; 0.1 serial test-seconds; completed 7 of 7; not a p95."
     },
     "Antiphon.Tests.Application.BootLivenessProbeScopeTests": {
       "nodes": 8,
@@ -1886,6 +1919,24 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-57; 1 nodes; 20 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-400580-5c239e27621a4dc69f5bd0b3e9ea6590.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.CardAliasApiTests": {
+      "nodes": 8,
+      "seconds": 1.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 8 nodes; 1.2 serial test-seconds; completed 8 of 8; not a p95."
+    },
+    "Antiphon.Tests.Application.CardAliasNormalizationTests": {
+      "nodes": 7,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 7 nodes; 0.0 serial test-seconds; completed 7 of 7; not a p95."
+    },
     "Antiphon.Tests.Application.CardClosedAttentionTests": {
       "nodes": 4,
       "seconds": 1.8,
@@ -1895,17 +1946,101 @@
       "measuredRunId": "split-5ap-land",
       "source": "measured serial test-seconds; run split-5ap-land; Antiphon.Server.Attention.Tests, whole project at a cap of one; HP laptop, 2026-12-25; 4 nodes; 1.8 serial test-seconds; completed 4 of 4; not a p95."
     },
+    "Antiphon.Tests.Application.CardCommentApiTests": {
+      "nodes": 3,
+      "seconds": 0.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 3 nodes; 0.6 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Application.CardCommentServiceUnitTests": {
+      "nodes": 2,
+      "seconds": 0.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.5 serial test-seconds; completed 2 of 2; not a p95."
+    },
+    "Antiphon.Tests.Application.CardCompletionAcceptanceUnitTests": {
+      "nodes": 3,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 3 nodes; 0.1 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Application.CardCorrectionApiTests": {
+      "nodes": 12,
+      "seconds": 2.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 12 nodes; 2.4 serial test-seconds; completed 12 of 12; not a p95."
+    },
+    "Antiphon.Tests.Application.CardCorrectionIntegrationTests": {
+      "nodes": 43,
+      "seconds": 23.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 43 nodes; 23.9 serial test-seconds; completed 43 of 43; not a p95."
+    },
     "Antiphon.Tests.Application.CardDiagnosisApplyTests": {
-      "nodes": 13,
-      "seconds": 10,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-39; 13 nodes; 10 serial test-seconds; completed 13 of 13 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-170596-7197d1bb17384c6983d6e99bf7474f55.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "nodes": 10,
+      "seconds": 12.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 10 nodes; 12.6 serial test-seconds; completed 10 of 10; not a p95."
+    },
+    "Antiphon.Tests.Application.CardDiagnosisDecisionTests": {
+      "nodes": 3,
+      "seconds": 2.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 3 nodes; 2.2 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Application.CardDiagnosisSweepTests": {
+      "nodes": 7,
+      "seconds": 1.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 7 nodes; 1.7 serial test-seconds; completed 7 of 7; not a p95."
+    },
+    "Antiphon.Tests.Application.CardDiagnosisSweepUnitTests": {
+      "nodes": 2,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.0 serial test-seconds; completed 2 of 2; not a p95."
     },
     "Antiphon.Tests.Application.CardDoneWorktreeCleanupTests": {
       "nodes": 20,
       "seconds": 477,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-36; 20 nodes; 477 serial test-seconds; completed 20 of 20 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-32764-5794cc61ecd248f29dccb14021c74055.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.CardEstimateTests": {
+      "nodes": 8,
+      "seconds": 7.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 8 nodes; 7.5 serial test-seconds; completed 8 of 8; not a p95."
     },
     "Antiphon.Tests.Application.CardFileBoardLookupTests": {
       "nodes": 51,
@@ -2096,6 +2231,33 @@
       "measuredRunId": "split-batch1-cardfiles",
       "source": "measured serial test-seconds; run split-batch1-cardfiles; Antiphon.Server.CardFiles.Tests, whole project at a cap of four; HP laptop, 2026-12-26; 12 nodes; 8.5 serial test-seconds; completed 12 of 12; not a p95."
     },
+    "Antiphon.Tests.Application.CardIdentifierAllocatorTests": {
+      "nodes": 4,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 4 nodes; 0.0 serial test-seconds; completed 4 of 4; not a p95."
+    },
+    "Antiphon.Tests.Application.CardIdentifierResolutionTests": {
+      "nodes": 18,
+      "seconds": 7.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 18 nodes; 7.3 serial test-seconds; completed 18 of 18; not a p95."
+    },
+    "Antiphon.Tests.Application.CardLifecycleTransitionsUnitTests": {
+      "nodes": 2,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.0 serial test-seconds; completed 2 of 2; not a p95."
+    },
     "Antiphon.Tests.Application.CardListPaginationApiTests": {
       "nodes": 12,
       "seconds": 11,
@@ -2135,6 +2297,24 @@
       "measuredRunId": "split-batch1-cardfiles",
       "source": "measured serial test-seconds; run split-batch1-cardfiles; Antiphon.Server.CardFiles.Tests, whole project at a cap of four; HP laptop, 2026-12-26; 2 nodes; 5.1 serial test-seconds; completed 2 of 2; not a p95."
     },
+    "Antiphon.Tests.Application.CardRankingOrderTests": {
+      "nodes": 3,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 3 nodes; 0.0 serial test-seconds; completed 3 of 3; not a p95."
+    },
+    "Antiphon.Tests.Application.CardRelationshipApiTests": {
+      "nodes": 29,
+      "seconds": 8.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 29 nodes; 8.7 serial test-seconds; completed 29 of 29; not a p95."
+    },
     "Antiphon.Tests.Application.CardRelationshipSchemaTests": {
       "nodes": 3,
       "seconds": 14,
@@ -2147,11 +2327,29 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-54; 3 nodes; 6 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-261284-68778091bf26486584afee2fe9d26d24.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.CardReorderIntegrationTests": {
+      "nodes": 8,
+      "seconds": 2.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 8 nodes; 2.5 serial test-seconds; completed 8 of 8; not a p95."
+    },
     "Antiphon.Tests.Application.CardReviewServiceIntegrationTests": {
       "nodes": 8,
       "seconds": 8,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-45; 8 nodes; 8 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-129508-b349bbc3c74949fe8d104594c4958994.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.CardSearchApiTests": {
+      "nodes": 11,
+      "seconds": 3.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 11 nodes; 3.4 serial test-seconds; completed 11 of 11; not a p95."
     },
     "Antiphon.Tests.Application.CardSpawnModelArgumentTests": {
       "nodes": 15,
@@ -2183,6 +2381,24 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-45; 8 nodes; 30 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-129508-b349bbc3c74949fe8d104594c4958994.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.CardThreadCorrelationUnitTests": {
+      "nodes": 4,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 4 nodes; 0.1 serial test-seconds; completed 4 of 4; not a p95."
+    },
+    "Antiphon.Tests.Application.CardThreadEndpointTests": {
+      "nodes": 9,
+      "seconds": 1.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 9 nodes; 1.9 serial test-seconds; completed 9 of 9; not a p95."
+    },
     "Antiphon.Tests.Application.CardThreadServiceTests": {
       "nodes": 12,
       "seconds": 46,
@@ -2200,6 +2416,15 @@
       "seconds": 30,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-50; 5 nodes; 30 serial test-seconds; completed 5 of 5 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-95124-20ae999458254bfd8602898d663491d1.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.CardWorkTransitionServiceUnitTests": {
+      "nodes": 2,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.0 serial test-seconds; completed 2 of 2; not a p95."
     },
     "Antiphon.Tests.Application.CardWorktreeCleanupRecoveryTests": {
       "nodes": 6,
@@ -2444,6 +2669,15 @@
       "measuredRunId": "split-5an-land",
       "source": "measured serial test-seconds; run split-5an-land; Antiphon.Server.RemoteControl.Tests, whole project at one test at a time; HP laptop, 2026-12-25; 11 nodes; 0.0 serial test-seconds; completed 11 of 11; not a p95."
     },
+    "Antiphon.Tests.Application.ClosedCardSweepApiTests": {
+      "nodes": 1,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 1 nodes; 0.1 serial test-seconds; completed 1 of 1; not a p95."
+    },
     "Antiphon.Tests.Application.ClosedCardSweepTests": {
       "nodes": 2,
       "seconds": 8,
@@ -2467,6 +2701,15 @@
       "seconds": 51,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-48; 6 nodes; 51 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-84908-b56ad982e1e4477daf472b3440c4cb84.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.CommandScheduleTests": {
+      "nodes": 10,
+      "seconds": 1.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 10 nodes; 1.5 serial test-seconds; completed 10 of 10; not a p95."
     },
     "Antiphon.Tests.Application.CommitOnSettlePolicyTests": {
       "nodes": 12,
@@ -2923,6 +3166,15 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-54; 3 nodes; 12 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-261284-68778091bf26486584afee2fe9d26d24.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.EntityArchiveUnitTests": {
+      "nodes": 5,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 5 nodes; 0.0 serial test-seconds; completed 5 of 5; not a p95."
+    },
     "Antiphon.Tests.Application.ExpectationDebtTests": {
       "nodes": 6,
       "seconds": 3,
@@ -3112,6 +3364,15 @@
       "measuredRunId": "split-batch345-standing",
       "source": "measured serial test-seconds; run split-batch345-standing; Antiphon.Server.StandingSessions.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.0 serial test-seconds; completed 2 of 2; not a p95."
     },
+    "Antiphon.Tests.Application.FeatureStatusServiceUnitTests": {
+      "nodes": 2,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.0 serial test-seconds; completed 2 of 2; not a p95."
+    },
     "Antiphon.Tests.Application.GatedCommitServiceTests": {
       "nodes": 71,
       "seconds": 160,
@@ -3126,6 +3387,15 @@
       "os": "windows",
       "measuredRunId": "split-5aq-land",
       "source": "measured serial test-seconds; run split-5aq-land; Antiphon.Server.RunnerCapacity.Tests, whole project at a cap of four; HP laptop, 2026-12-25; 25 nodes; 40.2 serial test-seconds; completed 25 of 25; not a p95."
+    },
+    "Antiphon.Tests.Application.GitHubMonitorServiceUnitTests": {
+      "nodes": 2,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.1 serial test-seconds; completed 2 of 2; not a p95."
     },
     "Antiphon.Tests.Application.GitIndexLockPathTests": {
       "nodes": 2,
@@ -3408,6 +3678,15 @@
       "seconds": 56,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-38; 15 nodes; 56 serial test-seconds; completed 15 of 15 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269196-146c0f1b70994382a5e81d75776daf93.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.HomeTaskServiceUnitTests": {
+      "nodes": 4,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 4 nodes; 0.0 serial test-seconds; completed 4 of 4; not a p95."
     },
     "Antiphon.Tests.Application.HostBudgetConcurrencyTests": {
       "nodes": 1,
@@ -3955,6 +4234,15 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-31; 39 nodes; 403 serial test-seconds; completed 39 of 39 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-284244-9225171b160c4f3f93e56531071e4e05.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.PlanCatalogServiceTests": {
+      "nodes": 28,
+      "seconds": 34.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 28 nodes; 34.3 serial test-seconds; completed 28 of 28; not a p95."
+    },
     "Antiphon.Tests.Application.PolledCompletionNoteShrinkTests": {
       "nodes": 8,
       "seconds": 6,
@@ -4251,6 +4539,15 @@
       "seconds": 28,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-49; 6 nodes; 28 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-370200-19331ffa5cfc4d5eaa6928edf4d9b8be.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.RetrySchedulerUnitTests": {
+      "nodes": 3,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 3 nodes; 0.0 serial test-seconds; completed 3 of 3; not a p95."
     },
     "Antiphon.Tests.Application.ReviewEvidenceConsistencyTests": {
       "nodes": 31,
@@ -4551,6 +4848,15 @@
       "os": "windows",
       "measuredRunId": "split-batch345-parking",
       "source": "measured serial test-seconds; run split-batch345-parking; Antiphon.Server.TaskParking.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 2 nodes; 0.0 serial test-seconds; completed 2 of 2; not a p95."
+    },
+    "Antiphon.Tests.Application.ScheduleCardActionTests": {
+      "nodes": 16,
+      "seconds": 6.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-cards",
+      "source": "measured serial test-seconds; run split-batch345-cards; Antiphon.Server.Cards.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 16 nodes; 6.7 serial test-seconds; completed 16 of 16; not a p95."
     },
     "Antiphon.Tests.Application.SeatDesktopJoinTests": {
       "nodes": 5,

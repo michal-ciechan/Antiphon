@@ -29,6 +29,7 @@ namespace Antiphon.Tests.Application;
 /// Three separate "flaky test" incidents here were an unscoped assertion over this database.</para>
 /// </summary>
 [Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public class CardThreadServiceTests
 {
     // ---- 1. correlation by citation --------------------------------------------------------------

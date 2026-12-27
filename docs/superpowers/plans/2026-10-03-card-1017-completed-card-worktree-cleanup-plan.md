@@ -335,7 +335,8 @@ are serial to keep native/process work and schema ownership simple.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1017-s1/` | portable-lifecycle | `/*/*/(CardDoneWorktreeCleanupTests*)\|(CardTaskSettlementTests*)\|(ClosedCardSweepTests*)/*` | V-1, V-4, R-1 | all listed; at least 12 new lifecycle methods; 0 failed/skipped | 12 | 7 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1017-s1/` | portable-lifecycle | `/*/*/(CardDoneWorktreeCleanupTests*)\|(CardTaskSettlementTests*)/*` | V-1, V-4, R-1 | Combined with CP-1-cards, all listed; at least 12 new lifecycle methods; 0 failed/skipped | 12 | 7 | true |
+| CP-1-cards | S1 | `tests/Antiphon.Server.Cards.Tests -> bin-c1017-cards-cp-1/` | portable-lifecycle-cards | `/*/*/ClosedCardSweepTests*/*` | V-1, V-4, R-1 | Run all selected cases. Apply the combined expectation in CP-1. | 2 | 7 | true |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1017-s2/` | portable-disposal | `/*/*/(CompletedCardWorktreeRemovalTests*)\|(SettledWorktreeRemovalTests*)\|(WorktreeRemovalAuthorityTests*)\|(AgentReportStoreTests*)/*` | V-2, V-3, R-2, R-3 | all listed; at least 12 new removal methods; 0 failed/skipped | 12 | 9 | true |
 | CP-3 | S3 | `tests/Antiphon.SessionRunner.Tests -> bin-c1017-runner/` | portable-runner | `/*/*/(CompletedCardWorkspaceRemovalTests*)\|(RunnerWorkspaceServiceTests*)\|(PhoneHomeCommandDispatcherTests*)/*` | V-4, V-5, V-7, R-3 | all listed; at least 10 new guarded-operation methods; 0 failed/skipped | 10 | 9 | true |
 | CP-4 | S3 | `tests/Antiphon.Tests -> bin-c1017-mirror/` | portable-mirror | `/*/*/(CardWorktreeMirrorCleanupTests*)\|(RemoteWorktreeMirrorTests*)/*` | V-5, V-6, R-3 | all listed; at least 8 new mirror methods; 0 failed/skipped | 8 | 6 | true |
@@ -960,7 +961,8 @@ Expect cell as an exact roster comparison.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1017-s1/` | linux-lifecycle | `/*/*/(CardDoneWorktreeCleanupTests*)\|(CardTaskSettlementTests*)\|(ClosedCardSweepTests*)/*` | V-1, V-4, R-1 | all 28 listed; 0 failed/skipped | 28 | 7 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1017-s1/` | linux-lifecycle | `/*/*/(CardDoneWorktreeCleanupTests*)\|(CardTaskSettlementTests*)/*` | V-1, V-4, R-1 | Combined with CP-1-cards, all 28 listed; 0 failed/skipped | 28 | 7 | true |
+| CP-1-cards | S1 | `tests/Antiphon.Server.Cards.Tests -> bin-c1017-cards-cp-1/` | linux-lifecycle-cards | `/*/*/ClosedCardSweepTests*/*` | V-1, V-4, R-1 | Run all selected cases. Apply the combined expectation in CP-1. | 2 | 7 | true |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1017-s2/` | linux-preservation | `/*/*/(CompletedCardWorktreeRemovalTests*)\|(WorktreeRemovalAuthorityTests*)\|(AgentReportStoreTests*)/*` | V-2, V-3, R-2, R-3 | all 73 listed; 0 failed/skipped | 73 | 9 | true |
 | CP-3 | S3 | `tests/Antiphon.SessionRunner.Tests -> bin-c1017-runner/` | linux-guarded-runner | `/*/*/CompletedCardWorkspaceRemovalTests/*` | V-4, V-5, R-3 | all 21 listed; 0 failed/skipped | 21 | 8 | true |
 | CP-4 | S3 | `tests/Antiphon.SessionRunner.Tests -> bin-c1017-legacy/` | linux-runner-legacy | `/*/*/(RunnerWorkspaceServiceTests*)\|(PhoneHomeCommandDispatcherTests*)/(Mirror_*)\|(Publish_*)\|(Remove_*)\|(Workspace_*)` | V-5, R-3 | all 28 listed; 0 failed/skipped | 28 | 6 | true |
