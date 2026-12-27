@@ -98,6 +98,11 @@ public sealed class DesktopLegacyReleasePolicyService
     internal Action<Guid>? OnRow { get; set; }
     internal Func<string, Guid, CancellationToken, Task>? DesktopBoundaryAsync { get; set; }
 
+    /// <summary>
+    /// Test-only (CARD-2782). Invoked after this tick has read a cursor key as absent and before it inserts that key.
+    /// </summary>
+    internal Func<string, CancellationToken, Task>? BeforeAbsentCursorInsertAsync { get; set; }
+
     public sealed record TickResult(Guid? RunId, int Examined, int Eligible, int Filed, int Retired, int BackedOff, string? Stopped);
 
     public sealed record SettingsRead(bool Enabled, string? Reason, WorktreeLegacyReleaseSettings? Settings);
@@ -785,6 +790,8 @@ public sealed class DesktopLegacyReleasePolicyService
             }
             if (cursor is null)
             {
+                if (BeforeAbsentCursorInsertAsync is not null)
+                    await BeforeAbsentCursorInsertAsync(key, ct);
                 cursor = new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = Now() };
                 _store.AddCursor(cursor);
                 cursors[key] = cursor;
