@@ -15,7 +15,7 @@ namespace Antiphon.SessionRunner;
 internal static class WorkspaceSlotNestedRepositories
 {
     /// <summary>D-8: distinct nested repositories one clean or disposal may check before it quarantines.</summary>
-    internal const int Limit = 16;
+    internal const int Limit = 128;
 
     internal const string Unpushed = "nested_unpushed";
     internal const string Dirty = "nested_dirty";

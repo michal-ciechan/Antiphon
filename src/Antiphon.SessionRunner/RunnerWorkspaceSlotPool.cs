@@ -2062,7 +2062,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
         switch (request.Disposition)
         {
-            case "Pushed" or "Removed" when entry.AutoRemovalStarted:
+            case "Pushed" when entry.AutoRemovalStarted:
+                var heldRegistration = await CheckAndRemoveSettledQuarantineAsync(entry, ct, request.Reason);
+                return heldRegistration is null ? new(entry.DirId, "removed") : new(entry.DirId, "refused", heldRegistration);
+            case "Removed" when entry.AutoRemovalStarted:
                 return new(entry.DirId, "refused", "automatic removal incomplete");
             case "Pushed":
                 if (await QuarantineHistoryRefusalAsync(entry, ct) is { } unpushed)
@@ -2304,7 +2307,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     // Null is confirmed removal. Any other result leaves the quarantine open with a stable reason.
-    private async Task<string?> CheckAndRemoveSettledQuarantineAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
+    private async Task<string?> CheckAndRemoveSettledQuarantineAsync(QuarantinedDirectoryRecord entry, CancellationToken ct,
+        string? pushedReason = null)
     {
         if (_ledger.Read().Slots.Any(slot => WorkspaceSlotStates.IsActive(slot.State)
             && RunnerWorkspaceService.PathsEqual(slot.Path, entry.Path)))
@@ -2315,14 +2319,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (gate is not null && admission is null)
             return "workspace_in_use_or_unknown";
 
-        if (!RemovalAuthorized(entry))
+        if (pushedReason is null && !RemovalAuthorized(entry))
             return "auto_release_disabled";
         if (_fence.Held())
             return "qualification_fence";
         if (!OperatingSystem.IsLinux())
             return "protected_removal_unsupported";
         if (entry.AutoRemovalStarted)
-            return await FinishInterruptedQuarantineAsync(entry, ct);
+            return await FinishInterruptedQuarantineAsync(entry, pushedReason, ct);
 
         if (await RestoreLeaseGenerationAsync(entry) is not { } known)
             return "identity";
@@ -2362,7 +2366,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return null;
     }
 
-    private async Task<string?> FinishInterruptedQuarantineAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
+    private async Task<string?> FinishInterruptedQuarantineAsync(QuarantinedDirectoryRecord entry, string? pushedReason,
+        CancellationToken ct)
     {
         // An intent, including a pre-CARD-2744 inventory, never proves the unlink completed.
         if (entry.AutoRemovalRegistration is not { WorktreeRemoved: true } proof)
@@ -2394,14 +2399,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return "registration_changed";
             if (!absent)
             {
-                // Mount ids are namespace-local. ReadLinuxLeaf proves the mount in this process.
+                // A remount may renumber the device and mount. Use the current mount and full
+                // stamps for the guarded delete, even when resuming a pre-CARD-2803 receipt.
                 var current = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(registration);
-                if (current.ParentIdentity != proof.Leaf.ParentIdentity || current.Identity != proof.Leaf.Identity
+                if (!SameInode(current.ParentIdentity, proof.Leaf.ParentIdentity) || !SameInode(current.Identity, proof.Leaf.Identity)
                     || current.Kind != proof.Leaf.Kind)
                     return "registration_changed";
                 var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(registration, current.Identity, ct,
                     metadataOnly: true, protectRepositoriesUnder: registration, registration: true);
-                if (!SameRegistration(proof, entries))
+                if (!SameRegistration(entry, proof, entries))
                     return "registration_changed";
                 proof = proof with { Leaf = current, Entries = entries };
             }
@@ -2411,14 +2417,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     refreshOrigin: false, requiredHead: entry.Head, recovery: proof) is { } history)
                 return history.Detail;
             if (!absent)
-                await RemoveProvedRegistrationAsync(entry, proof, ct);
+                await RemoveProvedRegistrationAsync(entry, proof, ct, automatic: pushedReason is null);
 
             var listed = await SlotGitAsync(_service.PrimaryRepository, ct, "worktree", "list", "--porcelain", "-z");
             if (listed.ExitCode != 0 || listed.Stdout.Split('\0').Any(field => field.StartsWith("worktree ", StringComparison.Ordinal)
                     && RunnerWorkspaceService.PathsEqual(field["worktree ".Length..], worktree)))
                 return "registration_changed";
 
-            await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, automatic: true);
+            await CloseQuarantineAsync(entry, "Pushed", pushedReason ?? AutomaticQuarantineReason, automatic: pushedReason is null);
             return null;
         }
         catch (RunnerWorkspaceNoFollowDelete.Refusal ex)
@@ -2432,10 +2438,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         finally { _repository.Release(); }
     }
 
-    // Git may replace logs/HEAD and touch its parent and the registration directory by
-    // taking transient locks. The index, owner stamp, HEAD, pointers and all other files
-    // keep their exact inode and write stamp. Only our own admitted delete can leave a subset.
-    private static bool SameRegistration(QuarantineRegistrationProof proof, RunnerWorkspaceNoFollowDelete.Entry[] entries)
+    // Linux identities are device:inode. The no-follow walk checks every current device and mount.
+    private static bool SameInode(string? current, string? recorded) =>
+        current?.Split(':') is [_, var inode] && recorded?.Split(':') is [_, var previous] && inode == previous;
+
+    // chown changes ctime alone. Retain the full nanosecond mtime and all other inventory facts.
+    // Git can replace logs/HEAD and touch logs. PreservationRefusalAsync checks the live history.
+    // Only our own admitted delete can leave a subset.
+    private bool SameRegistration(QuarantinedDirectoryRecord row, QuarantineRegistrationProof proof,
+        RunnerWorkspaceNoFollowDelete.Entry[] entries)
     {
         if (!proof.RegistrationRemovalStarted && entries.Length != proof.Entries.Length)
             return false;
@@ -2446,25 +2457,43 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return false;
             if (file.Path == "logs/HEAD" && !file.Directory)
                 continue;
-            if (file.Directory && (file.Path == "logs" || proof.RegistrationRemovalStarted) && file.Identity == original.Identity)
-                continue;
-            if (file != original)
+            if (!SameInode(file.Identity, original.Identity))
                 return false;
+            if (file.Directory && (file.Path == "logs" || proof.RegistrationRemovalStarted))
+                continue;
+            if (original.WriteStamp?.Split(':') is not [var seconds, var nanos, _, _]
+                || file.WriteStamp?.Split(':') is not [var sec, var ns, _, _] || seconds != sec || nanos != ns
+                || file with { Identity = original.Identity, WriteStamp = original.WriteStamp } != original)
+                return false;
+
+            // The old receipt already binds the pointer, slot HEAD/branch and primary repository.
+            if (file.Path == "gitdir" && ReadPointer(file.Path) != proof.GitDirPointer)
+                return false;
+            if (file.Path == "commondir" && Path.GetFullPath(ReadPointer(file.Path).Trim(), proof.Path) != _service.PrimaryRepository + "/.git")
+                return false;
+            if (file.Path == "HEAD")
+            {
+                var head = ReadPointer(file.Path).Trim();
+                if (head != row.Head && (row.Branch is null || head != "ref: refs/heads/" + row.Branch))
+                    return false;
+            }
         }
-        return true;
+        return expected.ContainsKey("gitdir") && expected.ContainsKey("commondir") && expected.ContainsKey("HEAD");
+
+        string ReadPointer(string path) => RunnerWorkspaceNoFollowDelete.ReadLinuxGitDirPointer(Path.Combine(proof.Path, path));
     }
 
     private Task RecordRemovalAsync(QuarantinedDirectoryRecord quarantine, QuarantineRegistrationProof proof) =>
         MutateAsync(state => state.QuarantinedDirectories.Single(row => row.DirId == quarantine.DirId).AutoRemovalRegistration = proof);
 
     private async Task RemoveProvedRegistrationAsync(QuarantinedDirectoryRecord quarantine, QuarantineRegistrationProof proof,
-        CancellationToken ct)
+        CancellationToken ct, bool automatic = true)
     {
         await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(proof.Path, proof.Leaf.Identity, proof.Entries,
             null, null, ct, metadataOnly: true, expectedLeaf: proof.Leaf, protectRepositoriesUnder: proof.Path,
             registration: true, beforeDisposition: async _ =>
             {
-                if (!RemovalAuthorized(quarantine) || _fence.Held())
+                if ((automatic && !RemovalAuthorized(quarantine)) || _fence.Held())
                     throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", quarantine.Path);
                 if (!proof.RegistrationRemovalStarted)
                     await RecordRemovalAsync(quarantine, proof with { RegistrationRemovalStarted = true });

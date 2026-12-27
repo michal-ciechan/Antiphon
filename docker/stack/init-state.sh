@@ -76,11 +76,11 @@ fi
 # listed name can disappear before it is owned. A path that is already gone is not a
 # failure. A path that is still present and cannot be owned still fails the init.
 # chown -h owns the path itself, including a dangling symlink, and does not follow it.
-# One chown covers each find batch. A failed batch falls back to the per-path walk.
+# Even a no-op chown changes ctime. Batch only mismatches and retry a failed batch per path.
 own_tree() {
   owned_status=$(mktemp)
   find_status=0
-  find "$1" -ignore_readdir_race -exec sh -c '
+  find "$1" -ignore_readdir_race \( ! -uid "$uid" -o ! -gid "$gid" \) -exec sh -c '
     uid=$1
     gid=$2
     owned_status=$3
