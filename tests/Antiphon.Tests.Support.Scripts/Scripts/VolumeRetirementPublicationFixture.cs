@@ -327,8 +327,8 @@ internal sealed class VolumeRetirementPublicationFixture : IDisposable
         // /tmp is an independent runner role, not the host's temporary parent.
         var scratch = Path.Combine(Root, "audit-scratch"); Directory.CreateDirectory(scratch);
         body = body.Replace("readlink -e /work", "readlink -e " + Q(Work), StringComparison.Ordinal)
-            .Replace("/tmp/c1008-audit-XXXXXXXX", scratch + "/c1008-audit-XXXXXXXX", StringComparison.Ordinal)
             .Replace("/audit-scratch/c1008-audit-XXXXXXXX", scratch + "/c1008-audit-XXXXXXXX", StringComparison.Ordinal)
+            .Replace("/tmp/c1008-audit-XXXXXXXX", scratch + "/c1008-audit-XXXXXXXX", StringComparison.Ordinal)
             .Replace("runner_tmp=/tmp", "runner_tmp=" + Q(Path.Combine(Root, "absent-runner-tmp")), StringComparison.Ordinal)
             .Replace("if [ -n \"$scratch\" ] && [ -d \"$scratch\" ]; then rm -rf -- \"$scratch\" || :; fi", ": # retain owned oracle scratch", StringComparison.Ordinal);
         if (beforeInventoryClock is not null)
