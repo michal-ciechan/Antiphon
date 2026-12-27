@@ -1545,6 +1545,8 @@ public sealed partial class SessionRunnerRuntime
 
         internal void DetachTailerForTest() => Tailer = null;
 
+        internal ValueTask ClosePipeForTestAsync() => _client!.DisposeAsync();
+
         internal void AttachTailerForTest(ITranscriptTailer tailer) => Tailer = tailer;
 
         internal Task<CompactionTailObservation> ObserveCompactionAsync(CancellationToken ct) =>
@@ -1839,7 +1841,7 @@ public sealed partial class SessionRunnerRuntime
                 await WriteCoreAsync(input, ct, beforeBackendWrite);
                 lock (_gate) _terminalComposerPending = input != "\r";
             }
-            catch (DialogInputRefusedException) { throw; }
+            catch (Exception ex) when (ex is DialogInputRefusedException or StopRefusedInputException) { throw; }
             catch
             {
                 lock (_gate)
@@ -1878,6 +1880,7 @@ public sealed partial class SessionRunnerRuntime
                 lock (_gate)
                 {
                     ct.ThrowIfCancellationRequested();
+                    RefuseInputDuringStop();
                     beforeBackendWrite?.Invoke();
                     // Advance before invoking the backend, including a synchronous exception.
                     // A modal refusal reaches neither the input log nor the backend.
@@ -1939,6 +1942,13 @@ public sealed partial class SessionRunnerRuntime
             {
                 throw new IOException($"Session '{_sessionId}' is being stopped; its pty-host did not confirm the command.");
             }
+        }
+
+        internal void RefuseInputDuringStop()
+        {
+            lock (_gate)
+                if (_stops != 0 && _herdrChild is null)
+                    throw new StopRefusedInputException(_sessionId);
         }
 
         /// <summary>Ends the waits for the host and admits no new one until the stop is over.</summary>
@@ -2020,6 +2030,11 @@ public sealed partial class SessionRunnerRuntime
             bound.CancelAfter(timeout + TimeSpan.FromSeconds(2));
             try { await client.KillAsync(timeout, bound.Token); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* The host does not read. */ }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException && VerificationBinding is null)
+            {
+                // The pipe is closed; only an exit that came before that can still be on its way here.
+                bound.CancelAfter(TimeSpan.FromMilliseconds(500));
+            }
             await Task.WhenAny(_exited.Task, Task.Delay(Timeout.InfiniteTimeSpan, bound.Token));
             // A tracked execution ends only with proof from its own host.
             if (!_exited.Task.IsCompleted && !ct.IsCancellationRequested && VerificationBinding is null)
@@ -2107,6 +2122,7 @@ public sealed partial class SessionRunnerRuntime
                 ExitEnvelope(exitCode, exitReason, lastSequence));
             _clientReady.TrySetResult(false);
             _exited.TrySetResult();
+            ReleasePwshCache();
             _tailer?.NotifyChildExited();
             PackLiveBuffer();
 

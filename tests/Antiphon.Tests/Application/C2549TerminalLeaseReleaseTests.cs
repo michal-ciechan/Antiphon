@@ -200,7 +200,8 @@ public sealed class C2549TerminalLeaseReleaseTests
     public async Task RechecksOwnerUnderLock(CancellationToken ct)
     {
         await using var w = await World.Start(ct);
-        var hold = w.Dispatch(PhoneHomeOperation.ClearBuffer, new { sessionId = Guid.NewGuid() });
+        var hold = w.Dispatch(PhoneHomeOperation.KillGeneration,
+            new { sessionId = Guid.NewGuid(), expectedAcceptedStartedAt = DateTime.UtcNow });
         await w.Runtime.Entered.Task.WaitAsync(ct);
         var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         w.Peer.ReplyAsync = async frame =>
@@ -1004,10 +1005,11 @@ public sealed class C2549TerminalLeaseReleaseTests
         public int OwnedSessionCount => List().Count;
         public Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, CancellationToken ct) =>
             Task.FromResult(Session = new RunnerSessionDto(request.SessionId, 123, Clock.GetUtcNow().UtcDateTime, "Running", null, "", 0));
-        public async Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct)
+        public async Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
         {
             Entered.TrySetResult();
             await Resume.Task.WaitAsync(ct);
+            return new(sessionId, false, KillGenerationOutcomes.Missing);
         }
         public Task<RunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public RunnerBufferDto GetBuffer(Guid sessionId) => throw new NotSupportedException();
@@ -1016,6 +1018,6 @@ public sealed class C2549TerminalLeaseReleaseTests
         public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) => throw new NotSupportedException();
         public Task<RunnerConditionalInputResult> SendConditionalInputAsync(Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct) => throw new NotSupportedException();
         public Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct) => throw new NotSupportedException();
-        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) => throw new NotSupportedException();
+        public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
     }
 }

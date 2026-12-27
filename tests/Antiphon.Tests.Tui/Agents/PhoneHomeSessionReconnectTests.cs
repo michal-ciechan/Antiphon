@@ -201,13 +201,13 @@ public sealed class PhoneHomeSessionReconnectTests
         using var service = runner.ConnectTo(host);
         try
         {
-            var (first, launch, resize) = await LaunchWithAQueuedResizeAsync(host, runner, service, ct);
+            var (first, launch, kill) = await LaunchWithAQueuedKillAsync(host, runner, service, ct);
 
             line.DropLatest();
 
             await Should.ThrowAsync<PhoneHomeTransportException>(() => launch);
-            await Should.ThrowAsync<PhoneHomeTransportException>(() => resize);
-            // The launch is still held, and the resize still behind it.
+            await Should.ThrowAsync<PhoneHomeTransportException>(() => kill);
+            // The launch is still held, and the kill still behind it.
             await ReconnectedAsync(host, first, ct).WaitAsync(TimeSpan.FromSeconds(15), ct);
             var resend = host.Directory.Resolve(host.AllowedRunnerId).StartAsync(runner.SessionId, runner.Spec, ct);
             gate.Release();
@@ -232,7 +232,7 @@ public sealed class PhoneHomeSessionReconnectTests
         using var service = runner.ConnectTo(host);
         try
         {
-            var (_, launch, resize) = await LaunchWithAQueuedResizeAsync(host, runner, service, ct);
+            var (_, launch, kill) = await LaunchWithAQueuedKillAsync(host, runner, service, ct);
 
             // Nobody releases the launch: only the stop itself can end it.
             await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15), ct);
@@ -240,7 +240,7 @@ public sealed class PhoneHomeSessionReconnectTests
             runner.Runtime.List().ShouldBeEmpty();
             runner.GenerationIsRecorded.ShouldBeFalse("no process existed, so the next runner may start it");
             await Should.ThrowAsync<PhoneHomeTransportException>(() => launch);
-            await Should.ThrowAsync<PhoneHomeTransportException>(() => resize);
+            await Should.ThrowAsync<PhoneHomeTransportException>(() => kill);
         }
         finally
         {
@@ -300,8 +300,8 @@ public sealed class PhoneHomeSessionReconnectTests
         }
     }
 
-    /// <summary>A launch that holds the runner's mutation lock, and a resize of another session behind it.</summary>
-    private static async Task<(PhoneHomeLiveConnection Connection, Task Launch, Task Resize)> LaunchWithAQueuedResizeAsync(
+    /// <summary>A launch that holds the runner's mutation lock, and a kill of another session behind it.</summary>
+    private static async Task<(PhoneHomeLiveConnection Connection, Task Launch, Task Kill)> LaunchWithAQueuedKillAsync(
         PhoneHomeTestHost host, PhoneHomeLaunchRunner runner, PhoneHomeConnectionService service, CancellationToken ct)
     {
         await service.StartAsync(ct);
@@ -310,9 +310,9 @@ public sealed class PhoneHomeSessionReconnectTests
         var client = host.Directory.Resolve(host.AllowedRunnerId);
         var launch = client.StartAsync(runner.SessionId, runner.Spec, ct);
         await runner.AcceptedAsync();
-        var resize = client.ResizeAsync(Guid.NewGuid(), 100, 30, ct);
-        await PhoneHomeLaunchRunner.UntilAsync(() => service.InFlight == 2, "the resize reached the runner");
-        return (connection, launch, resize);
+        var kill = client.KillGenerationAsync(Guid.NewGuid(), runner.Generation, ct);
+        await PhoneHomeLaunchRunner.UntilAsync(() => service.InFlight == 2, "the kill reached the runner");
+        return (connection, launch, kill);
     }
 
     /// <summary>The runner reconnects by itself; the server gives each registration a higher epoch.</summary>

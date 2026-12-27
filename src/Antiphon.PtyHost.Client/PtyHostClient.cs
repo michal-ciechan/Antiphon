@@ -399,6 +399,8 @@ public sealed class PtyHostClient : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_lifetime.IsCancellationRequested)
+            return; // Disposed before.
         _lifetime.Cancel();
         await RetireAsync();
         try

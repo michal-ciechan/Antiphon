@@ -657,18 +657,8 @@ public sealed class PhoneHomeCommandDispatcher
                     return Result(request, await Workspace().RemoveVerificationAsync(body, ct));
                 }, ct),
                 PhoneHomeOperation.ConditionalInput => await ConditionalInputAsync(request, ct),
-                PhoneHomeOperation.ClearBuffer => await MutateAsync(request, async () =>
-                {
-                    await _runtime.ClearLiveBufferAsync(ReadSessionId(request), ct);
-                    return Result(request, new { ok = true });
-                }, ct),
-                PhoneHomeOperation.Resize => await MutateAsync(request, async () =>
-                {
-                    var body = request.Payload?.Deserialize<RunnerResizeRequest>(PhoneHomeFraming.Json)
-                        ?? throw new ArgumentException("Resize body is required.");
-                    await _runtime.ResizeAsync(ReadSessionId(request), body.Cols, body.Rows, ct);
-                    return Result(request, new { ok = true });
-                }, ct),
+                PhoneHomeOperation.ClearBuffer => await ClearBufferAsync(request, ct),
+                PhoneHomeOperation.Resize => await ResizeAsync(request, ct),
                 PhoneHomeOperation.KillGeneration => await KillGenerationAsync(request, ct),
                 PhoneHomeOperation.ObserveTerminalSeat => Result(request, await ObserveTerminalSeatAsync(request, ct)),
                 PhoneHomeOperation.WorkspaceRepositoryIdentity => await ReadWorkspaceRepositoryIdentityAsync(request, ct),
@@ -1147,7 +1137,8 @@ public sealed class PhoneHomeCommandDispatcher
             ?? throw new ArgumentException("Kill-generation body is required.");
         var sessionId = ReadSessionId(request);
         await StopLaunchesAsync(sessionId, body.ExpectedAcceptedStartedAt);
-        using var stop = _runtime.BeginStop(sessionId, body.ExpectedAcceptedStartedAt); // One may hold the lock.
+        // Before the lock: its holder may wait for this session's gate, behind an input that waits for the host.
+        using var stop = _runtime.BeginStop(sessionId, body.ExpectedAcceptedStartedAt);
         return await MutateAsync(request, async () =>
         {
             // The launch may still be in preflight. Raise the durable watermark under the
@@ -1616,6 +1607,21 @@ public sealed class PhoneHomeCommandDispatcher
             ?? throw new ArgumentException("Conditional input body is required.");
         await WriteSpillIfPresentAsync(request, ct);
         return Result(request, await _runtime.SendConditionalInputAsync(ReadSessionId(request), body, ct));
+    }
+
+    // CARD-2780: these two change one session only, and wait for as long as its host does not read.
+    private async Task<PhoneHomeFrame> ClearBufferAsync(PhoneHomeFrame request, CancellationToken ct)
+    {
+        await _runtime.ClearLiveBufferAsync(ReadSessionId(request), ct);
+        return Result(request, new { ok = true });
+    }
+
+    private async Task<PhoneHomeFrame> ResizeAsync(PhoneHomeFrame request, CancellationToken ct)
+    {
+        var body = request.Payload?.Deserialize<RunnerResizeRequest>(PhoneHomeFraming.Json)
+            ?? throw new ArgumentException("Resize body is required.");
+        await _runtime.ResizeAsync(ReadSessionId(request), body.Cols, body.Rows, ct);
+        return Result(request, new { ok = true });
     }
 
     // Strict version 1 body (the HTTP route's parser) bound to this runner's store; a foreign store

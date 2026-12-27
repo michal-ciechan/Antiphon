@@ -146,6 +146,10 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         internal InputAuthorization Outcome { get; } = outcome;
     }
 
+    /// <summary>CARD-2780: refused before the first byte and before any record of the input.</summary>
+    private sealed class StopRefusedInputException(Guid sessionId)
+        : IOException($"Session '{sessionId}' is being stopped; the input was not written.");
+
     internal const string ReleaseInProgressInputOutcome = "release-in-progress";
 
     // Shared production decision, called only while the launch gate is held.
@@ -158,6 +162,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     {
         var authorization = AuthorizeInputUnderGate(session);
         if (authorization != InputAuthorization.Allowed) return authorization;
+        session.RefuseInputDuringStop();
         try
         {
             if (session.BeginDeliveryWrite(input))

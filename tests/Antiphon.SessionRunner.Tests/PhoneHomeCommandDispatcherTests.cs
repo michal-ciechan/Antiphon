@@ -543,7 +543,7 @@ public class PhoneHomeCommandDispatcherTests
             PhoneHomeOperation.WorkspaceRemove, PhoneHomeOperation.WorkspaceBranchRefsDelete,
             PhoneHomeOperation.WorkspacePublish, PhoneHomeOperation.ReadCustody,
             PhoneHomeOperation.VerificationWorkspaceCreate, PhoneHomeOperation.VerificationWorkspaceValidate,
-            PhoneHomeOperation.VerificationWorkspaceRemove, PhoneHomeOperation.ClearBuffer, PhoneHomeOperation.Resize,
+            PhoneHomeOperation.VerificationWorkspaceRemove,
             PhoneHomeOperation.WorkspacePark, PhoneHomeOperation.ReleaseTerminalSeat,
             PhoneHomeOperation.StopCompactionContinuation, PhoneHomeOperation.PrepareAbsenceEvidence,
             PhoneHomeOperation.CertifyAbsence, PhoneHomeOperation.SetCapacity,
@@ -556,6 +556,11 @@ public class PhoneHomeCommandDispatcherTests
         runtime.BeforeStart = () => { entered.SetResult(); return finish.Task; };
         var launch = dispatcher.DispatchAsync(Launch(Request("grok", "/work")), CancellationToken.None);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        // CARD-2780: these change one session only and may wait for its host, so they must not queue here.
+        foreach (var operation in new[] { PhoneHomeOperation.ClearBuffer, PhoneHomeOperation.Resize })
+            (await AwaitReplyAsync(dispatcher.DispatchAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), operation,
+                JsonSerializer.SerializeToElement(new { sessionId = Guid.NewGuid(), cols = 80, rows = 24 }, PhoneHomeFraming.Json)),
+                CancellationToken.None), $"{operation} waited for the launch.")).Kind.ShouldBe(PhoneHomeFrameKind.Result);
         using var connection = new CancellationTokenSource();
         var queued = mutations.Select(operation => (operation, Reply: dispatcher.DispatchAsync(
             new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), operation, JsonSerializer.SerializeToElement(new
