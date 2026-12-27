@@ -213,8 +213,9 @@ namespace Antiphon.LiveLane
         /// The ESRCH /proc read exclusions reseal the policy hash and this pin.
         /// CARD-2759 adds the native retirement recovery probe to the Windows exclusions.
         /// CARD-2778 adds the git metadata inventory read to the Windows exclusions and reseals this pin.
+        /// Moving VolumeRetirementMetadataReadTests onto the server-stack suite reseals the policy hash and this pin.
         /// </summary>
-        public const string Pinned = "f93431b59c7a98f0f4b8a1f813f4b8e92cc633d0a7dd494ad1cd7145e2e830c5";
+        public const string Pinned = "ca4ddf0df5b4b7468c626ff4dfb4ebed7e67f4b8e4b9b01b5351fece0d61e281";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
