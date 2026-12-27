@@ -18,6 +18,12 @@ public static class PhoneHomeProtocol
     public const int DefaultMaxPendingEvents = 8192;
     public const int DefaultMaxPendingEventBytes = 16 * 1024 * 1024;
     public const int DefaultHeartbeatSeconds = 15;
+
+    /// <summary>
+    /// The one time limit of a remote launch. The server waits this long for the answer, and the
+    /// runner ends a launch it accepted that is still starting after it (CARD-0683).
+    /// </summary>
+    public static readonly TimeSpan LaunchTimeout = TimeSpan.FromMinutes(2);
     public const int DefaultLeaseSeconds = 90;
     public const int DefaultHeartbeatDeadlineSeconds = 60;
 

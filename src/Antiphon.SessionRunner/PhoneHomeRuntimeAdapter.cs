@@ -164,6 +164,8 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         _runtime.RequireSupportedCodexModel(request);
     public Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, CancellationToken ct) =>
         _runtime.StartAsync(request, ct);
+    public Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, Action processMayExist, CancellationToken ct) =>
+        _runtime.StartAsync(request, processMayExist, ct);
     public RunnerBufferDto GetBuffer(Guid sessionId) => _runtime.GetBuffer(sessionId);
     public Task<RunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) => _runtime.GetSnapshotAsync(sessionId, ct);
     public PtyRead<RunnerBufferDto> ReadBuffer(Guid sessionId, string? ifNoneMatch) =>

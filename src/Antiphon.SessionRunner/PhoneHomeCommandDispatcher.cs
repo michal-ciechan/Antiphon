@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Antiphon.Agents.Pty;
@@ -53,6 +54,16 @@ public interface IPhoneHomeRuntimeSurface
     IReadOnlyList<RunnerSessionDto> List();
     Task<RunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct);
     Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-0683: <paramref name="processMayExist"/> runs before the first step that can create a
+    /// process. A surface that cannot tell reports it at once, so its failed launch is never repeated.
+    /// </summary>
+    Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, Action processMayExist, CancellationToken ct)
+    {
+        processMayExist();
+        return StartAsync(request, ct);
+    }
     RunnerBufferDto GetBuffer(Guid sessionId);
     Task<RunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct);
 
@@ -143,6 +154,7 @@ public sealed class PhoneHomeCommandDispatcher
     private RunnerWorkspaceService? _workspace;
     private readonly RunnerWorkspaceSlotLedger? _slotLedger;
     private int _observingVolume;
+    private readonly ConcurrentDictionary<LaunchRun, byte> _launches = new();
     private readonly RunnerWorkspaceSlotExecutor _slots;
     private readonly RunnerWorkspaceActivity _workspaceActivity;
     private readonly RunnerRepositoryActivity? _repositoryActivity;
@@ -813,9 +825,40 @@ public sealed class PhoneHomeCommandDispatcher
         await RejectSignedOutGrokAsync(launch, ct);
         await RejectSignedOutCodexAsync(launch, ct);
         launch = WithConfiguredExecutable(launch, _settings.Executables);
+        // CARD-0683: the launch belongs to the runner. The connection ends only the wait for it, so
+        // a lost socket neither stops a launch that is under way nor holds up the reconnect.
+        var run = new LaunchRun(launch, _time);
+        _launches.TryAdd(run, 0);
+        var ended = Task.Run(() => RunLaunchAsync(request, trace, run, ct), CancellationToken.None);
+        try { return await ended.WaitAsync(ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _ = LogUnheardLaunchAsync(launch.SessionId, ended);
+            throw;
+        }
+    }
+
+    private async Task<PhoneHomeFrame> RunLaunchAsync(
+        PhoneHomeFrame request, DispatchTrace trace, LaunchRun run, CancellationToken connection)
+    {
+        var launch = run.Launch;
         TaskCompletionSource? placementFinished = null;
+        DateTime? replaced = null;
+        // Until the runner accepts the launch, the end of its connection is the end of it.
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(connection, run.Stop);
         try { return await AdmitLaunchAsync() ?? await StartLaunchAsync(); }
-        finally { placementFinished?.SetResult(); }
+        catch (OperationCanceledException) when (run.Stop.IsCancellationRequested)
+        {
+            throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
+                $"Launch of session '{launch.SessionId}' ended before the session ran: it was stopped, or it took longer than "
+                + $"{PhoneHomeProtocol.LaunchTimeout.TotalSeconds:0} s.", 409);
+        }
+        finally
+        {
+            placementFinished?.SetResult();
+            _launches.TryRemove(run, out _);
+            run.Finish();
+        }
 
         Task<PhoneHomeFrame?> AdmitLaunchAsync() => MutateAsync<PhoneHomeFrame?>(request, async () =>
         {
@@ -874,7 +917,10 @@ public sealed class PhoneHomeCommandDispatcher
             _runtime.RequireSupportedCodexModel(launch);
             // Durable before the process exists: a crash between the two can only refuse a re-send.
             if (launch.AcceptedStartedAt is { } accepting)
+            {
+                replaced = _launchGenerations.Read(launch.SessionId);
                 _launchGenerations.Record(launch.SessionId, accepting);
+            }
             // CARD-1677 D-2: retention keeps a tree one of this runner's sessions was launched in.
             _workspaceActivity.RecordLaunch(launch.SessionId, launch.Cwd);
             if (launch.VerificationBinding?.Backend != VerificationCustodyBackends.LinuxCgroup)
@@ -886,25 +932,133 @@ public sealed class PhoneHomeCommandDispatcher
             placementFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingPlacement = (launch.SessionId, placementFinished.Task);
             return null;
-        });
+        }, ct: waiting.Token);
 
         async Task<PhoneHomeFrame> StartLaunchAsync()
         {
-            var started = await _runtime.StartAsync(launch, ct);
-            trace.Outcome = "started";
-            return Result(request, started);
+            var processMayExist = false;
+            run.StartClock();
+            try
+            {
+                var started = await _runtime.StartAsync(launch, () => processMayExist = true, run.Stop);
+                trace.Outcome = "started";
+                return Result(request, started);
+            }
+            catch when (!processMayExist && launch.AcceptedStartedAt is not null)
+            {
+                // Nothing of this generation exists, so the record must not refuse its re-send.
+                WithdrawGeneration(launch.SessionId, launch.AcceptedStartedAt.Value, replaced);
+                throw;
+            }
         }
     }
 
-    private Task<PhoneHomeFrame> KillGenerationAsync(PhoneHomeFrame request, CancellationToken ct) =>
-        MutateAsync(request, async () =>
+    /// <summary>CARD-0683: one launch, from its arrival to its end, apart from the connection that asked for it.</summary>
+    private sealed class LaunchRun
+    {
+        private readonly CancellationTokenSource _stop;
+        private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public LaunchRun(RunnerLaunchRequest launch, TimeProvider time)
         {
-            var body = request.Payload?.Deserialize<RunnerKillGenerationRequest>(PhoneHomeFraming.Json)
-                ?? throw new ArgumentException("Kill-generation body is required.");
-            var sessionId = ReadSessionId(request);
+            Launch = launch;
+            _stop = new(Timeout.InfiniteTimeSpan, time);
+            Stop = _stop.Token;
+        }
+
+        public RunnerLaunchRequest Launch { get; }
+        public CancellationToken Stop { get; }
+        public Task Finished => _finished.Task;
+
+        public void StartClock() => _stop.CancelAfter(PhoneHomeProtocol.LaunchTimeout);
+
+        public async Task StopAsync()
+        {
+            try { await _stop.CancelAsync(); }
+            catch (ObjectDisposedException) { /* The launch ended first. */ }
+        }
+
+        public void Finish()
+        {
+            _stop.Dispose();
+            _finished.SetResult();
+        }
+    }
+
+    /// <summary>
+    /// CARD-0683: ends the launches of a session that is being stopped, so the stop does not wait for
+    /// them to succeed first. Returns the newest generation it ended; the caller records it under the
+    /// mutation lock, after the launch has cleaned up, so a re-send cannot start it again.
+    /// A Linux custody placement cannot be taken back once its host may hold the request. It keeps its
+    /// own request limit, and the stop that waits behind it ends the session.
+    /// </summary>
+    private async Task<DateTime?> StopLaunchesAsync(Guid sessionId, DateTime? generation = null)
+    {
+        DateTime? newest = null;
+        foreach (var run in _launches.Keys)
+        {
+            var launch = run.Launch;
+            if (launch.SessionId != sessionId
+                || launch.VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup
+                || (generation is not null && !SessionGeneration.Equal(launch.AcceptedStartedAt, generation)))
+                continue;
+            await run.StopAsync();
+            if (newest is null || launch.AcceptedStartedAt > newest)
+                newest = launch.AcceptedStartedAt;
+        }
+
+        return newest;
+    }
+
+    /// <summary>
+    /// CARD-0683: the runner is stopping and no connection is left. Cancels every launch still under
+    /// way and returns once each has taken down what it started. A session that already runs stays in
+    /// its detached host, for the next runner to adopt.
+    /// </summary>
+    internal async Task EndLaunchesAsync()
+    {
+        var runs = _launches.Keys.ToArray();
+        foreach (var run in runs)
+            await run.StopAsync();
+        await Task.WhenAll(runs.Select(run => run.Finished));
+    }
+
+    private void WithdrawGeneration(Guid sessionId, DateTime generation, DateTime? replaced)
+    {
+        try { _launchGenerations.Withdraw(sessionId, generation, replaced); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // The record that stays can only refuse a re-send.
+            _logger.LogWarning(ex, "Launch generation of session {SessionId} could not be withdrawn", sessionId);
+        }
+    }
+
+    private async Task LogUnheardLaunchAsync(Guid sessionId, Task<PhoneHomeFrame> ended)
+    {
+        try
+        {
+            var reply = await ended;
+            _logger.LogInformation("Phone-home Launch session={SessionId} outlived its connection: outcome={Outcome}",
+                sessionId, reply.Kind == PhoneHomeFrameKind.Error ? $"refused:{reply.ErrorCode}" : "started");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Phone-home Launch session={SessionId} ended without a session after its connection was lost",
+                sessionId);
+        }
+    }
+
+    private async Task<PhoneHomeFrame> KillGenerationAsync(PhoneHomeFrame request, CancellationToken ct)
+    {
+        var body = request.Payload?.Deserialize<RunnerKillGenerationRequest>(PhoneHomeFraming.Json)
+            ?? throw new ArgumentException("Kill-generation body is required.");
+        var sessionId = ReadSessionId(request);
+        var ended = await StopLaunchesAsync(sessionId, body.ExpectedAcceptedStartedAt);
+        return await MutateAsync(request, async () =>
+        {
             // The launch may still be in preflight. Raise the durable watermark under the
             // same gate as admission before looking for a process to stop.
-            if (body.PreventLaunch)
+            if (body.PreventLaunch || ended is not null)
                 _launchGenerations.Record(sessionId, body.ExpectedAcceptedStartedAt);
 
             var result = await _runtime.KillGenerationAsync(sessionId, body.ExpectedAcceptedStartedAt, ct);
@@ -919,8 +1073,9 @@ public sealed class PhoneHomeCommandDispatcher
                 stopped = (await _runtime.GetAsync(sessionId, ct)).Status == "Exited";
             return Result(request, result with { LaunchFenced = stopped });
         });
+    }
 
-    private Task<PhoneHomeFrame> ReleaseSlotAsync(PhoneHomeFrame request, CancellationToken ct)
+    private async Task<PhoneHomeFrame> ReleaseSlotAsync(PhoneHomeFrame request, CancellationToken ct)
     {
         var reason = request.Payload is { } payload
             && payload.TryGetProperty("reason", out var raw)
@@ -931,8 +1086,13 @@ public sealed class PhoneHomeCommandDispatcher
             throw new PhoneHomeAdmissionException(
                 PhoneHomeProblemTypes.UnsupportedTarget, "A release reason is required.", 400);
         var sessionId = ReadSessionId(request);
-        return MutateAsync(request, async () =>
-            Result(request, await _runtime.ReleaseSlotAsync(sessionId, reason, ct)), releaseSessionId: sessionId);
+        var ended = await StopLaunchesAsync(sessionId);
+        return await MutateAsync(request, async () =>
+        {
+            if (ended is { } generation)
+                _launchGenerations.Record(sessionId, generation);
+            return Result(request, await _runtime.ReleaseSlotAsync(sessionId, reason, ct));
+        }, releaseSessionId: sessionId);
     }
 
     /// <summary>GitHub #257: the repo command host, or unsupported when this runner has not opted in.</summary>
