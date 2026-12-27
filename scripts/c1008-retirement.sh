@@ -575,6 +575,7 @@ c1609_window_step() {
 }
 
 c1609_publication_gate() {
+    C1609_WINDOW_REFUSAL=
     local purpose="${1:-apply}" source directory objects before nonce marker reply returned_proof returned_objects returned_purpose extra attempt
     local root pending now
     if [ "${C1609_EXCHANGE:-0}" != 1 ]; then
@@ -635,7 +636,11 @@ c1609_publication_gate() {
     C1609_WINDOW_NONCE="$nonce"; C1609_WINDOW_LAST="$C1609_CONTROL_STARTED"
     c1609_window_step bindings || return 1
     printf 'C1609_CONTROL_REQUEST %s %s %s %s\n' "$nonce" "$purpose" "$C1609_BOUND_PROOF_DIGEST" "$objects"
-    IFS=' ' read -r -t 10 marker reply returned_purpose returned_proof returned_objects extra || { c1609_window_step exchange; return 1; }
+    if ! IFS=' ' read -r -t 10 marker reply returned_purpose returned_proof returned_objects extra; then
+        c1609_window_step exchange
+        c1609_effect_publication_fresh control
+        return 1
+    fi
     c1609_window_step exchange || return 1
     [ "$marker" = C1609_CONTROL_RESPONSE ] && [ "$reply" = "$nonce" ] && [ "$returned_purpose" = "$purpose" ] &&
       [ "$returned_proof" = "$C1609_BOUND_PROOF_DIGEST" ] && [ "$returned_objects" = "$objects" ] && [ -z "$extra" ] || return 1
@@ -671,13 +676,15 @@ c1609_publication_diagnostic() {
 # instead of reusing Ready.
 c1609_effect_publication_fresh() {
     [ -n "${C1008_HOST_PROOF:-}" ] || return 0
-    local now elapsed stage="${1:-effect}"
+    local now elapsed stage="${1:-effect}" load ignored
     [[ "${C1609_CONTROL_STARTED:-}" =~ ^[0-9]+$ ]] || return 1
     [[ "${C1609_EFFECT_WINDOW_MS:-}" =~ ^[1-9][0-9]{0,5}$ ]] || return 1
     c1609_window_step "$stage" || return 1
     now="$(c1609_monotonic_ms)" || return 1
     elapsed=$((now-C1609_CONTROL_STARTED))
     if [ "$elapsed" -lt 0 ] || [ "$elapsed" -gt "$C1609_EFFECT_WINDOW_MS" ]; then
+        read -r load ignored < /proc/loadavg || load=unknown
+        C1609_WINDOW_REFUSAL="RecycleGitAuditUnknown reason=proof-stale took $elapsed of $C1609_EFFECT_WINDOW_MS ms, load $load"
         printf 'C1609_EFFECT_WINDOW stage=%s elapsed_ms=%s limit_ms=%s\n' "$stage" "$elapsed" "$C1609_EFFECT_WINDOW_MS" >&2
         c1609_publication_diagnostic "$stage" "$elapsed" || return 1
         return 1
