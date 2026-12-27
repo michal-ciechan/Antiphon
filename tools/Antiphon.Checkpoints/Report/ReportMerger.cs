@@ -46,7 +46,8 @@ public static class ReportMerger
             .Concat(ownerOutcomes.Select(run => run.ExitCode)));
         var redirects = RowRedirects.Merge(ordered, byId.Values.Select(item => item.Row).ToList());
         var shortfall = exit != ExitCodes.Green ? null
-            : RowRedirects.Shortfall(redirects, id => byId.TryGetValue(id, out var item) ? item.Row.Executed : null);
+            : RowRedirects.Shortfall(redirects, id => byId.TryGetValue(id, out var item) ? item.Row.Executed : null,
+                id => byId.TryGetValue(id, out var item) ? ReceiptQualification.OtherHostSkips(latest.Host, item.Row) : 0);
         if (shortfall is not null)
             exit = ExitCodes.RosterOrMin;
         var merged = new ReportModel

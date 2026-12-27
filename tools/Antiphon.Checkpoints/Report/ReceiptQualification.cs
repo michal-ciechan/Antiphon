@@ -70,10 +70,18 @@ public static class ReceiptQualification
             if (report.Refusal is not null) return report.Refusal;
             if (requireWindowsHost && !WindowsHost.IsMatch(report.Model.Host?.Os ?? ""))
                 return "receipt_host_not_windows";
-            if (RowRedirects.Admit(report.Model, rows, out rows) is string redirectRefusal)
+            // A split minimum and the row's eligibility use the same evidence, including a retained pack's TRX.
+            var skips = new Dictionary<ReportRow, (string? Refusal, int OtherHost)>();
+            (string? Refusal, int OtherHost) Qualify(ReportRow row)
+            {
+                if (skips.TryGetValue(row, out var known)) return known;
+                var refusal = QualifySkips(report.Model, row, expectedSha, expectedRepeat, repository, out var count,
+                    cancellationToken, packRoot, git);
+                return skips[row] = (refusal, refusal is null ? count : 0);
+            }
+            if (RowRedirects.Admit(report.Model, rows, out rows, row => row.Skipped > 0 ? Qualify(row).OtherHost : 0) is string redirectRefusal)
                 return redirectRefusal;
-            return ReportValidator.Validate(report.Model, expectedSha, rows, expectedRepeat,
-                row => PlacementSkips(report.Model, row, expectedSha, expectedRepeat, repository, cancellationToken, packRoot, git))
+            return ReportValidator.Validate(report.Model, expectedSha, rows, expectedRepeat, row => Qualify(row).Refusal)
                 ?? MergeInvariantCases.Validate(report.Model, expectedSha, rows, expectedRepeat, requiredInvariantCases);
         }
         sourceMode = SourceEvidence.StrictMode;
@@ -102,6 +110,16 @@ public static class ReceiptQualification
         return (model, null);
     }
 
+    // A merge has the recorded host and the selected attempt's TRX, but no live runner.
+    internal static int OtherHostSkips(ReportHost? host, ReportRow row)
+    {
+        if (row.Skipped is not > 0 || row.Trx is null || IsWindows(host) is not bool windows) return 0;
+        return Math.Min(row.Skipped.Value, PlatformSkip.Count(TrxReport.Parse(row.Trx), windows));
+    }
+
+    private static bool? IsWindows(ReportHost? host) => WindowsHost.IsMatch(host?.Os ?? "") ? true
+        : NonWindowsHost.IsMatch(host?.Os ?? "") ? false : null;
+
     /// <summary>
     /// A single run can skip cases marked for the other host. Unmarked results still need a WindowsOnly entry
     /// at expectedSha on a non-Windows host, within the recorded count. All other results must pass and the
@@ -111,11 +129,14 @@ public static class ReceiptQualification
     /// only the fallback.
     /// </summary>
     public static string? PlacementSkips(ReportModel report, ReportRow row, string expectedSha, int expectedRepeat,
-        string repository, CancellationToken cancellationToken = default, string? packRoot = null, ICheckpointGit? git = null)
+        string repository, CancellationToken cancellationToken = default, string? packRoot = null, ICheckpointGit? git = null) =>
+        QualifySkips(report, row, expectedSha, expectedRepeat, repository, out _, cancellationToken, packRoot, git);
+
+    private static string? QualifySkips(ReportModel report, ReportRow row, string expectedSha, int expectedRepeat,
+        string repository, out int otherHost, CancellationToken cancellationToken, string? packRoot, ICheckpointGit? git)
     {
-        var os = report.Host?.Os ?? "";
-        var windows = WindowsHost.IsMatch(os);
-        if (!windows && !NonWindowsHost.IsMatch(os)) return "skip_host_ineligible";
+        otherHost = 0;
+        if (IsWindows(report.Host) is not bool windows) return "skip_host_ineligible";
         if (expectedRepeat != 1) return "skip_repeat_ineligible";
         if (string.IsNullOrWhiteSpace(row.Trx)) return "skip_trx_missing";
         Dictionary<string, int>? allowed = null;
@@ -155,6 +176,7 @@ public static class ReceiptQualification
                     if (PlatformSkip.IsMarked(trace))
                     {
                         if (!PlatformSkip.ForOtherHost(trace, windows)) return "skip_host_ineligible";
+                        otherHost++;
                     }
                     else
                     {
