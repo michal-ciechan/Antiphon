@@ -10,12 +10,15 @@ Use the shared Git tree template and migrated schema template, a private copy pe
 
 Provisional CARD-0635 estimates pending the red and green samples, with no measured p95 or timeout change. Allow six minutes for a cold main build based on CARD-1963, 30 seconds per host for startup and teardown and about 20 minutes for Final excluding slot waits. Record build, slot, row and TRX times under `.antiphon/checkpoints/`. Shared builds use the default output. Regenerate the impact index with its leased driver and reconcile the selection with the final range.
 
+The first Final took 27m42s including 4m18s of admission-only waits. CP-3 and CP-4 each spent about 10m20s executing in parallel. The validator refused CP-3 because the locked HEAD argument was missing from the Windows-only roster. Register exactly one existing skip. Requalify the same rows on that commit, then run the additional affected roster consumers separately (about six minutes, with warm builds). Keep the original timeouts and retain the first result.
+
 ## Verification design
 
 - V-1 uses the real service, linked worktree, local bare remote and Failed owner to prove publication of the reviewed SHA without changing the detached checkout. Guarded cleanup must preserve it.
 - V-2 checks that Failed and Blocked Code refusals name reusable Review evidence and the recovery command. Other statuses and roles retain their existing rules.
 - R-1 checks a different HEAD, both local tips behind, branch elsewhere, symbolic branch, dirty tree, rebase and a second holder. Check the refusal and preservation of the checkout and refs. Keep the negative Review cases in the request class.
 - R-2 covers publication, recovery, Git and repair refusal callers. R-3 covers the selected impact rows, index, policy, mechanical, platform and layering guards. The parallel Antiphon.Tests invariant row covers the open set of repository discovery, classification and source contracts across all its Invariants classes. Budget six minutes. No full assembly or Unit lane.
+- R-4 validates the receipt against the committed roster. Inspect the six portable C688 arguments and the single Windows sharing-denial skip. CP-2 covers the expected platform skip invariant and C1210 roster closure. CP-11 through CP-14 cover the additional impact selections, with Pty separate from Antiphon.Tests.
 - Run CP-1 first on the test commit and again with all rows on the fix. The brief supplied zero PC IDs. [Unbound candidates](../mutations/2026-12-27-card-0635-candidate.md) await SourceLanding Mutation.
 
 ### Checkpoints
@@ -32,3 +35,7 @@ Provisional CARD-0635 estimates pending the red and green samples, with no measu
 | CP-8 | S1 | tests/Antiphon.Tests.Invariants | cleanup | `/*/*/(TestFixtureCleanupGuardTests*)/*` | R-3 | all listed, 0 failed | 1 | 2 |
 | CP-9 | S1 | CP-1 | landing-git | `/*/*/(LandingGitTests*)\|(LandingGitBatchingTests*)\|(LandingGitProfileTests*)\|(ControlledLandingGitTests*)/*` | R-2 | all listed, 0 failed | 68 | 2 |
 | CP-10 | S1 | CP-1 | approvals | `/*/*/(InterimVerificationLandGitTests*)\|(InterimVerificationLandGuardTests*)\|(LandApprovalUnitTests*)\|(LandingSourceFreshnessTests*)/*` | R-3 | all listed, 0 failed | 4 | 2 |
+| CP-11 | S2 | tests/Antiphon.Tests | roster | `/*/*/(C2070HostIndependentPathMatchTests*)\|(ProcessSpawnLimitTests*)\|(RcBridgeProbePlatformTests*)\|(RunCheckpointSourceScriptTests*)\|(SessionRunnerRuntimeTests*)\|(TestSelectionExecutionTests*)\|(VolumeRetirementContentTests*)\|(VolumeRetirementWrapperTests*)\|(WindowsUnitPlatformAdmissionTests*)\|(ZombieCensusPlatformTests*)/*` | R-4 | all listed, 0 failed | 10 | 5 |
+| CP-12 | S2 | tests/Antiphon.Server.CardFiles.Tests | privacy | `/*/*/(CardFilePrivacyGitTests*)\|(CardFilePrivacyPathTests*)/*` | R-4 | all listed, 0 failed | 2 | 2 |
+| CP-13 | S2 | tests/Antiphon.SessionRunner.Tests | runner-limit | `/*/*/ProcessSpawnLimitTests/*` | R-4 | all listed, 0 failed | 1 | 2 |
+| CP-14 | S2 | tests/Antiphon.Agents.Pty.Tests | pty-limit | `/*/*/ProcessSpawnLimitTests/*` | R-4 | all listed, 0 failed | 1 | 2 |
