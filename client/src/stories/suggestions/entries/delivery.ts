@@ -7,6 +7,7 @@ const terminal = 'board-sessionterminal--key'
 export default [
   {
     id: 'delivery-errors', area: 'Delivery', title: 'Say what happened to a comment or a key that failed',
+    proposed: true,
     asked: 'When a comment or a key does not reach an agent, today’s screens do not say whether sending it again would type it twice, '
       + 'although the server now knows.',
     changed: [
