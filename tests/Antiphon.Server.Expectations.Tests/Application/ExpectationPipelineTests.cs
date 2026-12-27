@@ -112,9 +112,9 @@ public sealed class ExpectationPipelineTests
     }
 
     /// <summary>
-    /// CARD-2779. A current healthy verification names the landing and when it opened. A real fence,
-    /// a window whose owner is gone, one open for 48 hours, and a mix of those with a healthy window
-    /// keep the inspect wording.
+    /// CARD-2779. A current healthy verification names the landing and when it opened, once, on its
+    /// own subject. A real fence, a window whose owner is gone, one past the healthy limit, and a
+    /// mix of those with a healthy window keep the inspect wording.
     /// </summary>
     [Test]
     public async Task C2779_Healthy_verification_names_the_landing_and_the_others_stay_fenced()
@@ -128,8 +128,11 @@ public sealed class ExpectationPipelineTests
         var fence = evaluation.DispatchFence.ShouldNotBeNull();
         fence.ReasonCode.ShouldBe("verification-running");
         fence.IsDue.ShouldBeTrue();
-        fence.Immediate.ShouldBeTrue();
+        fence.Immediate.ShouldBeFalse();
+        fence.SubjectKey.ShouldBe("verification:" + DirectiveId + ":" + Repo);
         fence.Evidence.ShouldContain("the landing of task abcd1234");
+        fence.Evidence.Split("the landing of task abcd1234").Length.ShouldBe(2);
+        fence.Evidence.ShouldNotContain("lease is fenced");
         fence.Evidence.ShouldContain(healthySince.ToString("O"));
         DoesNotAskToInspect(fence.Evidence);
         fence.Evidence.ShouldNotContain(nameof(ExpectationHoldClass.RepositoryVerification));
@@ -153,6 +156,47 @@ public sealed class ExpectationPipelineTests
         var mixed = ExpectationWatchdogPolicy.Evaluate(Snap(Now, [healthy, realFence with { TaskId = RemoteTaskId }]), Directive());
         mixed.DispatchFence.ShouldNotBeNull().ReasonCode.ShouldBe("repository-fenced");
         AsksToInspect(mixed.DispatchFence);
+        await Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// CARD-2779. Two hours is past the slot wait plus the build allowance, and still inside the
+    /// old 48-hour cleanup age. That window is a fence.
+    /// </summary>
+    [Test]
+    public async Task C2779_Two_hours_is_a_fence()
+    {
+        var twoHours = Held(RemoteTaskId, DispatchHoldDetails.LeaseFenced(
+            HealthyVerification(Now.AddHours(-2))));
+        twoHours.HoldClass.ShouldBe(ExpectationHoldClass.RepositoryFenced);
+        var aged = ExpectationWatchdogPolicy.Evaluate(Snap(Now, [twoHours]), Directive()).DispatchFence;
+        aged.ShouldNotBeNull().ReasonCode.ShouldBe("repository-fenced");
+        aged.Immediate.ShouldBeTrue();
+        aged.SubjectKey.ShouldBe(ExpectationSubjects.Fence(DirectiveId, Repo));
+        await Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// CARD-2779. A runner whose queue is only a healthy verification does not share the real
+    /// fence subject, and it does not spend the immediate bypass.
+    /// </summary>
+    [Test]
+    public async Task C2779_Runner_verification_keeps_its_own_subject()
+    {
+        var since = Now.AddMinutes(-2);
+        var healthy = Held(LocalTaskId, DispatchHoldDetails.LeaseFenced(HealthyVerification(since)));
+        var evaluation = ExpectationWatchdogPolicy.Evaluate(
+            Snap(Now, [healthy, Open(RemoteTaskId, "server2", Now.AddMinutes(-1))]),
+            Directive());
+        evaluation.DispatchFence.ShouldBeNull();
+        var scoped = evaluation.ScopedFences.ShouldHaveSingleItem();
+        scoped.ReasonCode.ShouldBe("verification-running");
+        scoped.Immediate.ShouldBeFalse();
+        scoped.Scope.ShouldBe("runner:local");
+        scoped.SubjectKey.ShouldBe("verification:" + DirectiveId + ":runner:local");
+        scoped.SubjectKey.ShouldNotBe(ExpectationSubjects.Fence(DirectiveId, "runner:local"));
+        scoped.Evidence.Split("the landing of task abcd1234").Length.ShouldBe(2);
+        DoesNotAskToInspect(scoped.Evidence);
         await Task.CompletedTask;
     }
 
