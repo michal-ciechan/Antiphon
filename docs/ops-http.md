@@ -590,7 +590,7 @@ eligibility and cleanup policy are unchanged.
   "removal_failed", "detail" }`. `Pushed` proves the directory is the slot's own and rechecks unpushed history
   (after a fetch) and dirt, `AcceptLoss` retains the diff under `/work/retained/quarantine/<dirId>/`, and `Removed`
   is refused while the directory exists and its history is not proved published or its identity is broken
-  (CARD-2689). Use `Pushed` for published residue. A quarantine whose identity is broken is cleared by repairing the
+  (CARD-2689). Use `Pushed` for published residue. A pre-CARD-2744 proof with no `worktreeRemoved` field (missing is not false) may be released with `Pushed` when that folder is already absent, after the same inventory, pointer, HEAD, reflog and branch checks against a fresh fetch; explicit false stays refused on both routes, and the automatic route stays held when the field is missing (CARD-2803). A quarantine whose identity is broken is cleared by repairing the
   identity or by an operator-only `AcceptLoss`. A dirId that is not 12 lower-case hex digits, a disposition other
   than exactly those three, a reason outside 1 to 200 printable characters, a requester the record-release rule refuses, or the token in the reason or
   requester is `400 workspace_slot_quarantine_release_invalid` and nothing is sent; runner `desktop` is forwarded
