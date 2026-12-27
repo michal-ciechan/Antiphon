@@ -766,6 +766,11 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         public Exception? ThrowOnList { get; set; }
 
+        /// <summary>CARD-2790: the name under which this runner reports that it cannot read any transcript.</summary>
+        public string? Blind { get; set; }
+        public Task<RunnerCapabilityMismatch?> GetTranscriptCapabilityMismatchAsync(AgentKind kind, CancellationToken ct) =>
+            Task.FromResult(Blind is null ? null : new RunnerCapabilityMismatch("codex", new("", "", "", false), $"{Blind} is blind"));
+
         public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
         {
             Lists++;

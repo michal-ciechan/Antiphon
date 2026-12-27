@@ -233,6 +233,32 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Failed);
     }
 
+    [Test]
+    [Arguments("runner-a")]
+    [Arguments("local")]
+    public async Task C2790_The_watchdog_asks_the_session_s_own_runner_whether_it_reads_the_transcript(string blind)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", null, session: SessionStatus.Running, age: 20, deliveryAttempts: 1);
+        await world.EditTaskAsync(task, row => row.AgentKind = AgentKind.Codex);
+        // A reused session: the recovery of a missing first brief has no say here.
+        await world.EditSessionAsync(task, row => row.StartedAt = row.StartedAt.AddMinutes(-1));
+        world.Directory.Lists("runner-a", Listed(task.SessionId, "Running", task.StartedAt, null, task.StartedAt));
+        (blind == "local" ? world.Runner : world.Directory.Clients["runner-a"]).Blind = blind;
+
+        await world.TickAsync();
+
+        var failed = await world.TaskAsync(task);
+        failed.Status.ShouldBe(AgentTaskStatus.Failed, await world.HistoryAsync(task));
+        if (blind == "local")
+            failed.FailureReason.ShouldNotBeNull().ShouldContain("Boot prompt was never delivered");
+        else
+            failed.FailureReason.ShouldBe("runner-a is blind");
+        // A session that nobody could read may have done the work.
+        if (blind != "local")
+            world.Stopper.Killed.ShouldBeEmpty();
+    }
+
     private sealed class OwnerWorld : IAsyncDisposable
     {
         private readonly IsolatedTestSchema _schema;
@@ -254,12 +280,17 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public static async Task<OwnerWorld> OpenAsync() => new(await TestDbFixture.CreateIsolatedSchemaAsync());
 
         public Task<SeededAbsent> SeedAsync(string? runnerId, string? reason,
-            AgentTaskStatus status = AgentTaskStatus.Dispatched, SessionStatus session = SessionStatus.Failed, int age = 1) =>
-            DelegationDispatchRecoveryBoundaryTests.SeedAsync(_schema.ConnectionString, new AbsentShape
+            AgentTaskStatus status = AgentTaskStatus.Dispatched, SessionStatus session = SessionStatus.Failed, int age = 1,
+            int deliveryAttempts = 0)
+        {
+            var id = Guid.NewGuid();
+            return DelegationDispatchRecoveryBoundaryTests.SeedAsync(_schema.ConnectionString, new AbsentShape
             {
+                TaskId = id, Body = DelegationReportFormatter.TaskMarker(id) + "\n\nDo the thing.",
                 RunnerId = runnerId, SessionReason = reason, Status = status, LiveStatus = session, Parent = true,
-                AgeMinutes = session == SessionStatus.Starting ? 20 : age,
+                DeliveryAttempts = deliveryAttempts, AgeMinutes = session == SessionStatus.Starting ? 20 : age,
             });
+        }
 
         /// <summary>A tick that waits for a stuck runner fails here instead of hanging the run.</summary>
         public Task TickAsync() => _host.TickAsync().WaitAsync(TimeSpan.FromSeconds(30));
@@ -288,6 +319,20 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         {
             await using var db = Db();
             edit(await db.AgentSessions.SingleAsync(s => s.Id == seeded.SessionId));
+            await db.SaveChangesAsync();
+        }
+
+        public async Task<string> HistoryAsync(SeededAbsent seeded)
+        {
+            await using var db = Db();
+            return string.Join("\n", await db.AgentTaskEvents.Where(e => e.AgentTaskId == seeded.TaskId)
+                .OrderBy(e => e.At).Select(e => e.Type + ": " + e.Detail).ToListAsync());
+        }
+
+        public async Task EditTaskAsync(SeededAbsent seeded, Action<AgentTask> edit)
+        {
+            await using var db = Db();
+            edit(await db.AgentTasks.SingleAsync(t => t.Id == seeded.TaskId));
             await db.SaveChangesAsync();
         }
 
@@ -336,7 +381,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         public IReadOnlyList<string> KnownRunnerIds => [PhoneHomeProtocol.LocalRunnerId, .. _answers.Keys];
         public ISessionRunnerClient Local => throw new NotSupportedException();
-        public ISessionRunnerClient Resolve(string? runnerId) => throw new NotSupportedException();
+        public Dictionary<string, CountingRunner> Clients { get; } = new() { ["runner-a"] = new() };
+        public ISessionRunnerClient Resolve(string? runnerId) => Clients[runnerId!];
         public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) => Task.FromResult<SessionRunnerOwner?>(null);
         public Task<SessionRunnerBinding> GetBindingAsync(Guid sessionId, CancellationToken ct) =>
             Task.FromResult<SessionRunnerBinding>(SessionRunnerBinding.Local.Instance);

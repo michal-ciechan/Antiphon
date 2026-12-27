@@ -39,8 +39,77 @@ public sealed class RoutingSessionRunnerClient : ISessionRunnerClient
         RunnerBindingInvalidation.Subscribe(_dropBinding);
     }
 
+    public async Task<DecisionPathInspectionResult?> InspectDecisionPathsAsync(DecisionPathInspectionRequest request, CancellationToken ct) =>
+        await (await Route(request.SessionId, ct)).InspectDecisionPathsAsync(request, ct);
+
+    public async Task<VerificationCustodyStatus> ReadVerificationCustodyAsync(
+        VerificationExecutionBinding binding, bool seal, CancellationToken ct) =>
+        await (await Route(binding.Generation.SessionId, ct)).ReadVerificationCustodyAsync(binding, seal, ct);
+
+    public async Task<VerificationCustodyStatus> RecoverDeadVerificationCustodyAsync(
+        VerificationExecutionBinding binding, CancellationToken ct) =>
+        await (await Route(binding.Generation.SessionId, ct)).RecoverDeadVerificationCustodyAsync(binding, ct);
+
+    public async Task<bool> CancelLaunchGenerationAsync(
+        Guid sessionId, DateTime generation, Guid runnerStoreId, CancellationToken ct) =>
+        await (await Route(sessionId, ct)).CancelLaunchGenerationAsync(sessionId, generation, runnerStoreId, ct);
+
+    // Whoever asks without a session means the desktop. A caller that has a session or a remote runner in mind takes
+    // that runner's client from the directory, because these answers differ per runner.
     public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
         _directory.Local.GetCapabilitiesAsync(ct);
+
+    public Task<RunnerCapabilitiesProbe> ProbeCapabilitiesAsync(CancellationToken ct) =>
+        _directory.Local.ProbeCapabilitiesAsync(ct);
+
+    public Task<RunnerCapabilityMismatch?> GetTranscriptCapabilityMismatchAsync(AgentKind kind, CancellationToken ct) =>
+        _directory.Local.GetTranscriptCapabilityMismatchAsync(kind, ct);
+
+    public Task<RunnerProviderAuthDto?> GetProviderAuthAsync(string provider, CancellationToken ct) =>
+        _directory.Local.GetProviderAuthAsync(provider, ct);
+
+    public Task<RunnerHostStatsDto?> GetHostStatsAsync(CancellationToken ct) => _directory.Local.GetHostStatsAsync(ct);
+
+    public Task<RunnerHostSeriesDto?> GetHostSeriesAsync(string metric, string window, CancellationToken ct) =>
+        _directory.Local.GetHostSeriesAsync(metric, window, ct);
+
+    public Task<HostLoadHistoryPage?> GetHostLoadHistoryAsync(string? after, int limit, CancellationToken ct) =>
+        _directory.Local.GetHostLoadHistoryAsync(after, limit, ct);
+
+    public long? ConnectionEpoch => _directory.Local.ConnectionEpoch;
+
+    public Task<RunnerHostPollResult<RunnerHostStatsDto>> PollHostStatsAsync(CancellationToken ct) =>
+        _directory.Local.PollHostStatsAsync(ct);
+
+    public Task<RunnerHostPollResult<HostLoadHistoryPage>> PollHostHistoryAsync(string? after, CancellationToken ct) =>
+        _directory.Local.PollHostHistoryAsync(after, ct);
+
+    // CARD-2790: Herdr runs beside the desktop runner only, and a runner-bound agent must use PtyHost. The placement
+    // check and the attach name a session that may have no row yet, so its binding cannot be asked.
+    public Task<string?> GetSessionBackendCapabilityMismatchAsync(CancellationToken ct) =>
+        _directory.Local.GetSessionBackendCapabilityMismatchAsync(ct);
+
+    public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+        _directory.Local.CheckHerdrPlacementAsync(request, ct);
+
+    public Task<HerdrPaneInspectDto> InspectHerdrPaneAsync(string paneId, CancellationToken ct) =>
+        _directory.Local.InspectHerdrPaneAsync(paneId, ct);
+
+    public Task<SessionRunnerSessionDto> AttachHerdrAsync(HerdrAttachRequest request, CancellationToken ct) =>
+        _directory.Local.AttachHerdrAsync(request, ct);
+
+    public Task<HerdrPaneDisposalPreview> PreviewHerdrPaneDisposalAsync(
+        HerdrPaneDisposalPreviewRequest request, CancellationToken ct) =>
+        _directory.Local.PreviewHerdrPaneDisposalAsync(request, ct);
+
+    public Task<HerdrPaneDisposalPreview> GetHerdrPaneDisposalPreviewAsync(Guid previewId, CancellationToken ct) =>
+        _directory.Local.GetHerdrPaneDisposalPreviewAsync(previewId, ct);
+
+    public Task<HerdrPaneDisposalReceipt> DisposeHerdrPaneAsync(HerdrPaneDisposalRequest request, CancellationToken ct) =>
+        _directory.Local.DisposeHerdrPaneAsync(request, ct);
+
+    public Task<HerdrPaneDisposalReceipt> GetHerdrPaneDisposalAsync(Guid operationId, CancellationToken ct) =>
+        _directory.Local.GetHerdrPaneDisposalAsync(operationId, ct);
 
     public Task<RunnerCapabilitiesDto?> ReadLaunchCapabilitiesAsync(CancellationToken ct) =>
         _directory.Local.ReadLaunchCapabilitiesAsync(ct);

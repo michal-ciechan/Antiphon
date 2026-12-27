@@ -334,7 +334,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
         public AgentSupervisionHarness.Harness Harness { get; private set; } = null!;
 
         public static async Task<World> CreateAsync(bool pinned, string recorded, string current,
-            bool alwaysOn = false, SessionStatus status = SessionStatus.Stopped, int resumeFailures = 0, AgentKind? kind = null, bool routed = true)
+            bool alwaysOn = false, SessionStatus status = SessionStatus.Stopped, int resumeFailures = 0, AgentKind? kind = null)
         {
             var w = new World(await TestDbFixture.CreateIsolatedSchemaAsync(), pinned, kind);
             await File.WriteAllBytesAsync(w._exe, [0x4D, 0x5A]);
@@ -350,7 +350,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
                     [A] = w.Entry(A, pinned && current == A),
                     [B] = w.Entry(B, pinned && current == B),
                 },
-            }, routed);
+            });
             return w;
         }
 
@@ -494,7 +494,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
             RunnerCwd = recorded == Desktop ? null : Workspace(recorded),
         };
 
-        private void Build(PhoneHomeRunnerSettings settings, bool routed)
+        private void Build(PhoneHomeRunnerSettings settings)
         {
             _settings = settings;
             Directory = new TwoRunnerDirectory(Db, Launches);
@@ -505,7 +505,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
                     services.AddSingleton<IOptions<PhoneHomeRunnerSettings>>(Options.Create(settings));
                     services.AddSingleton<PhoneHomeLaunchPolicy>();
                     services.AddSingleton<ISessionRunnerDirectory>(Directory);
-                    services.AddSingleton<ISessionRunnerClient>(routed ? router : Directory.Local);
+                    services.AddSingleton<ISessionRunnerClient>(router);
                     services.AddSingleton<IAgentProtocolAdapterFactory>(new RoutedAdapterFactory(router, AdapterRunners));
                 });
             var definition = Harness.Provider.GetRequiredService<IOptionsMonitor<AgentRegistrySettings>>().CurrentValue;

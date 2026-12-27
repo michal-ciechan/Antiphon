@@ -647,8 +647,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
     [Arguments("accepted")]
     public async Task Only_an_attached_pane_owes_the_old_process_a_stop(string how)
     {
-        // The routing client has no pane calls, so an attach needs the desktop client itself.
-        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: Desktop, routed: false);
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: Desktop);
         await using (var db = w.Db())
             await db.Agents.ExecuteUpdateAsync(u => u.SetProperty(a => a.SessionBackend, SessionBackend.Herdr));
         w.Directory.Unavailable(A);
