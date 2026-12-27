@@ -7368,9 +7368,9 @@
     },
     {
       "path": "server/Application/Services/DelegationReportFormatter.cs",
-      "classes": 191,
+      "classes": 192,
       "reason": "cap",
-      "owed": 166,
+      "owed": 167,
       "first": [
         "RunnerTaskSettlementTests",
         "AgentTaskSettlementRaceTests",
@@ -7425,6 +7425,7 @@
         "C0824RefOnlyReceiptTests",
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
+        "C2683StandingRecoveryTests",
         "CardDiagnosisApplyTests",
         "CardSpawnModelArgumentTests",
         "CardTaskSettlementTests",
@@ -11757,9 +11758,9 @@
         "SpecialistExecutionIdentityTests",
         "StandingRestartAccountingTests",
         "AgentTaskDecisionQuestionApiTests",
+        "C2683StandingRecoveryTests",
         "C2693DeafSessionTests",
-        "CapacityObsoleteQueueTests",
-        "ChannelOutboundRecoveryTests"
+        "CapacityObsoleteQueueTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -12137,9 +12138,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 588,
+      "classes": 589,
       "reason": "cap",
-      "owed": 563,
+      "owed": 564,
       "first": [
         "TaskWorktreeRetirementPolicyTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -12292,6 +12293,7 @@
         "C2549TerminalLeaseReleaseTests",
         "C2639DesktopDiskFloorTests",
         "C2667ReviewPublicationTests",
+        "C2683StandingRecoveryTests",
         "C2696BuildOutputPruneTests",
         "C2719CallerNoteCollectTests",
         "CallerWakeTests",
@@ -13957,14 +13959,14 @@
       "reason": "cap",
       "owed": 192,
       "first": [
+        "ChannelOutboundRecoveryTests",
         "Phase9AgentTaskCheckStoreTests",
         "RemoteCompletionSpillTests",
         "RemoteControlRecoveryPtyIntegrationTests",
         "StandingRestartEscalationTests",
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentTaskDispatchFailureTests",
-        "AttentionServiceTests",
-        "CallerWakeTests"
+        "AttentionServiceTests"
       ],
       "owedClasses": [
         "AgentChannelServiceIntegrationTests",
@@ -13994,7 +13996,6 @@
         "BootReplyWatchdogTests",
         "C0824RefOnlyLandingTests",
         "C1081BlockedCeilingTests",
-        "C2683StandingRecoveryTests",
         "C2685NativeMissingStartTests",
         "C2693DeafSessionTests",
         "C2742OverflowRecoveryTests",
@@ -14014,6 +14015,7 @@
         "ChannelOutboundFailurePolicyTests",
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
+        "ChannelOutboundRecoveryTests",
         "ChannelOutboundRetryPolicyTests",
         "ChannelOutboundTrailingRecoveryTests",
         "ChannelOutboundUnifiedTransportTests",
@@ -41190,6 +41192,7 @@
         "ProductionRunnerIsolationTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistToolPolicyTests",
+        "StandingRestartEscalationTests",
         "StandingSpecialistRoutingHttpTests",
         "StandingSpecialistRoutingUnitTests",
         "WorktreeDefaultCallerTests"
@@ -41797,6 +41800,7 @@
         "AgentTaskPipelineStatusTests",
         "AgentTaskPoolTests",
         "C2546WorkspaceSlotObservationTests",
+        "C2683StandingRecoveryTests",
         "DispatchHeldAttentionTests",
         "DispatchHoldAttributionTests",
         "DispatchHoldLedgerTests",
@@ -44947,6 +44951,7 @@
     {
       "path": "server/Application/Services/TaskSupervisionNoticeService.cs",
       "classes": [
+        "C2683StandingRecoveryTests",
         "TaskSupervisionNoticeServiceUnitTests"
       ]
     },
@@ -48895,13 +48900,13 @@
         "AgentTaskReplyIntegrationTests",
         "BlockedReplyReportRetentionTests",
         "C0747QueueRowExpiryTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityObsoleteQueueTests",
         "ChannelInputWithheldIncidentTests",
         "ChannelOutboundCapturePolicyTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundDiscoveryServiceUnitTests",
-        "ChannelOutboundRecoveryTests",
         "CheckNoteDeliveryHandoffTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -53350,6 +53355,7 @@
     {
       "path": "server/Infrastructure/Data/TaskSupervisionNoticeStore.cs",
       "classes": [
+        "C2683StandingRecoveryTests",
         "Phase9TaskSupervisionNoticeStoreTests"
       ]
     },
