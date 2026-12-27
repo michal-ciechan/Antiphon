@@ -10,7 +10,7 @@ public sealed record StandingAgentWait(
     Guid TaskId, int Attempt, string Title, Guid? CardId, Guid AgentId, string AgentName,
     Guid? ParentId, Guid? SessionId, DateTime? DispatchedAt, Guid SourceId, DateTime Since,
     AgentSupervisionState? Supervision, Guid? OccupantId, AgentTaskStatus? OccupantStatus,
-    bool Withheld, bool Adopted)
+    Guid? WithholdingSessionId, bool Adopted)
 {
     public const string HoldPrefix = "Held: standing agent '";
 
@@ -18,10 +18,10 @@ public sealed record StandingAgentWait(
     {
         var agent = $"Standing agent '{AgentName.ReplaceLineEndings(" ")}'";
         var route = $"/api/agents/{AgentId:D}";
-        if (Withheld)
+        if (WithholdingSessionId is Guid session)
             return Adopted
                 ? $"{agent} has an adopted session withholding input. Inspect pending input and verify idle before POST {route}/stop then POST {route}/start {{}}."
-                : $"{agent} has withheld input. Inspect GET /api/sessions/{SessionId:D}/messages and clear the input blocker.";
+                : $"{agent} has withheld input. Inspect GET /api/sessions/{session:D}/messages and clear the input blocker.";
         if (OccupantId is Guid busy)
         {
             var id = busy.ToString("N")[..8];

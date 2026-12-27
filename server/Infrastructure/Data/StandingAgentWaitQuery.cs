@@ -51,7 +51,8 @@ internal static class StandingAgentWaitQuery
             Guid.TryParse(t.PersistentSessionId, out var sessionId);
             var session = live.GetValueOrDefault(sessionId);
             var busy = session == null ? null : occupants[(t.AgentId, sessionId)].FirstOrDefault();
-            var input = pending[(sessionId, busy?.Id)].FirstOrDefault();
+            var input = busy?.Status == AgentTaskStatus.Dispatched
+                ? pending[(sessionId, busy.Id)].FirstOrDefault() : null;
             var adopted = input?.AdoptedAt >= session?.StartedAt;
             var withheld = input?.FirstWithheldAt != null || adopted;
             Guid source;
@@ -74,8 +75,8 @@ internal static class StandingAgentWaitQuery
                 since = first.At;
             }
             result.Add(new(t.Id, t.Attempt, t.Title, t.CardId, t.AgentId, t.Name, t.Parent, t.AgentSessionId,
-                t.DispatchedAt, source, since, states.GetValueOrDefault(t.AgentId), busy?.Id, busy?.Status,
-                withheld, adopted));
+                t.DispatchedAt, source, since, states.GetValueOrDefault(t.AgentId),
+                busy?.Id == t.Id ? null : busy?.Id, busy?.Status, withheld ? sessionId : null, adopted));
         }
         return result;
     }
