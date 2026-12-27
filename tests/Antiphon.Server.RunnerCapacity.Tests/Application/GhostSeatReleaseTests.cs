@@ -95,6 +95,30 @@ public sealed class GhostSeatReleaseTests
     }
 
     [Test]
+    public async Task C2773_Codex_completed_turn_without_stored_prompt_still_qualifies_for_ghost_release()
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedFailedAsync(30, Mirror("equal", false), failure: null, kind: AgentKind.Codex);
+        await world.ListFreshDispatchAsync();
+        await using var db = world.Open();
+        var first = await db.TranscriptEntries.SingleAsync(t => t.Sequence == 1);
+        first.Kind = TranscriptKinds.AssistantText;
+        await db.SaveChangesAsync();
+        var snapshot = world.Transcripts[world.SessionId];
+        world.Transcripts[world.SessionId] = snapshot with
+        {
+            Readiness = null,
+            Entries = [snapshot.Entries[0] with { Kind = TranscriptKinds.AssistantText }, snapshot.Entries[1]],
+        };
+
+        await world.RetireAsync();
+        world.Runner.TranscriptPulls.ShouldBe(1);
+        world.Client.SlotReleases.ShouldHaveSingleItem().SessionId.ShouldBe(world.SessionId);
+        world.Stopper.Killed.ShouldBeEmpty();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+    }
+
+    [Test]
     [Arguments("unreachable")]
     [Arguments("behind")]
     [Arguments("refused")]
