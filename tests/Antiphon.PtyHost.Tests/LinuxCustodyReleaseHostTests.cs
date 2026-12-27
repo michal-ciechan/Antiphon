@@ -82,6 +82,59 @@ public sealed class LinuxCustodyReleaseHostTests
     }
 
     /// <summary>
+    /// A release asked for before the refused launch's helper has made the tree writes no record: a missing tree is
+    /// unknown, never empty. No ordinary read makes up for it; the next explicit request does.
+    /// </summary>
+    [Test]
+    public async Task C1614_A_release_that_found_no_tree_is_recorded_by_the_next_request()
+    {
+        var files = new TrackingRefusal();
+        HostCustodyJournal.LinuxNamespaceForTests.Value = Guid.Parse("16140000-0000-4000-8000-0000000000b3");
+        var host = HostHarness.Start(o => o with
+        {
+            PtyBackend = "inbox",
+            CustodyStoreRoot = Path.Combine(Path.GetDirectoryName(o.ManifestDir)!, "custody"),
+            CustodyBackend = VerificationCustodyBackends.LinuxCgroup,
+            LingerTtl = TimeSpan.FromMilliseconds(400),
+        }, files);
+        var containment = new FakeContainment { Missing = true, Result = new(false, 4) };
+        host.Session.UseContainmentForTests(containment);
+        var (store, binding) = Reserve(host, files);
+        var record = store.PathFor(binding.ExecutionId, "linux-release-disposition.json");
+        try
+        {
+            (await host.Session.LaunchAsync(Spec(host, store, binding, "sleep 30"), CancellationToken.None))
+                .ShouldBeOfType<ErrorMessage>();
+            var child = files.Child.ShouldNotBeNull();
+            store.WriteRecord(binding, "runner-seal.json", new CustodyStamp(3, DateTime.UtcNow));
+
+            var early = await host.Session.GetCustodyAsync(binding, true, CancellationToken.None);
+            early.State.ShouldBe(VerificationCustodyState.Unknown);
+            early.Reason.ShouldBe("observation_failed");
+            File.Exists(record).ShouldBeFalse();
+
+            child.Kill(entireProcessTree: true); // the tree now exists and is empty
+            containment.Missing = false;
+            await host.Session.GetCustodyAsync(binding, false, CancellationToken.None);
+            File.Exists(record).ShouldBeFalse();
+
+            var asked = await host.Session.GetCustodyAsync(binding, true, CancellationToken.None);
+            asked.State.ShouldBe(VerificationCustodyState.Unknown);
+            asked.Receipt.ShouldBeNull();
+            File.Exists(record).ShouldBeTrue(asked.Reason);
+            File.Exists(store.PathFor(binding.ExecutionId, "producer-receipt.json")).ShouldBeFalse();
+            await host.RunTask.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally
+        {
+            HostCustodyJournal.LinuxNamespaceForTests.Value = null;
+            KillChild(files.Child?.Id ?? 0);
+            files.Child?.Dispose();
+            await Finish(host);
+        }
+    }
+
+    /// <summary>
     /// Root exit with a live descendant is Draining. The host must not terminate.
     /// Green on the current tip; red if Linux seals because Status is Exited.
     /// </summary>

@@ -456,10 +456,19 @@ public class LinuxCgroupCustodyTests
             File.Exists(world.StorePath("tracking.json")).ShouldBeFalse();
 
             world.Store.WriteRecord(world.Binding, "runner-seal.json", new CustodyStamp(3, DateTime.UtcNow));
-            var status = await world.CustodyAsync(seal: true);
-            status.Receipt.ShouldBeNull();
-            status.State.ShouldBe(VerificationCustodyState.Unknown);
-            File.Exists(world.StorePath("linux-release-disposition.json")).ShouldBeTrue();
+            // The host writes the release record only while it answers an explicit request, and only when it then
+            // found the tree empty. On a loaded host the refused launch's helper may not have made the tree yet: a
+            // missing tree is unknown, never empty, and the caller has to ask again.
+            var waited = Stopwatch.StartNew();
+            while (true)
+            {
+                var status = await world.CustodyAsync(seal: true);
+                status.Receipt.ShouldBeNull();
+                status.State.ShouldBe(VerificationCustodyState.Unknown);
+                if (File.Exists(world.StorePath("linux-release-disposition.json"))) break;
+                waited.Elapsed.ShouldBeLessThan(ReceiptPatience, status.Reason);
+                await Task.Delay(100);
+            }
             File.Exists(world.StorePath("producer-receipt.json")).ShouldBeFalse();
 
             var done = await Task.WhenAny(world.Host.RunTask, Task.Delay(ttl + TimeSpan.FromSeconds(2)));
