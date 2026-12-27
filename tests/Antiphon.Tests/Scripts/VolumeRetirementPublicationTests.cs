@@ -572,6 +572,47 @@ public sealed class VolumeRetirementPublicationTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(11500)]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Ready_reports_the_live_window_by_step(int fleet)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var f = await VolumeRetirementPublicationFixture.Create(preview: true);
+        File.WriteAllLines(Path.Combine(f.Bare, "packed-refs"),
+            Enumerable.Range(0, fleet).Select(i => $"{f.A} refs/heads/task-{i:D5}"));
+        var proof = await f.WriteProof();
+        proof.Exit.ShouldBe(0, proof.Output);
+        var result = await f.Preview(proof, """
+            eval "$(declare -f c1609_recheck_origin_bindings | sed '1s/c1609_recheck_origin_bindings/original_bindings/')"
+            eval "$(declare -f c1609_persist | sed '1s/c1609_persist/original_persist/')"
+            eval "$(declare -f c1609_effect_publication_fresh | sed '1s/c1609_effect_publication_fresh/original_fence/')"
+            stamp() {
+                local clock rest load
+                read -r clock rest < /proc/uptime
+                read -r load rest < /proc/loadavg
+                printf 'BASE step=%s uptime=%s load=%s start=%s\n' "$1" "$clock" "$load" "$C1609_CONTROL_STARTED" >&2
+            }
+            c1609_recheck_origin_bindings() {
+                original_bindings "$@" || return 1
+                if [ "${1:-}" = effect ]; then stamp binding; fi
+            }
+            c1609_persist() {
+                if [[ "$1" = */control-* ]]; then stamp reply; original_persist "$@" || return 1; stamp persist
+                else original_persist "$@"; fi
+            }
+            c1609_effect_publication_fresh() { stamp "$1"; original_fence "$@"; }
+            """);
+        Ready(result);
+        var live = File.ReadAllText(Path.Combine(f.Root, "live-controls.jsonl"));
+        var steps = result.Output.Split('\n').Where(line => line.StartsWith("BASE ", StringComparison.Ordinal)
+            || line.StartsWith("C1609_WINDOW ", StringComparison.Ordinal)).ToArray();
+        Console.WriteLine($"fleet={fleet} desktop={live}" + string.Join(Environment.NewLine, steps));
+        foreach (var step in new[] { "binding", "exchange", "persist", "control", "ready-published" })
+            steps.ShouldContain(line => line.StartsWith("C1609_WINDOW step=" + step + " ", StringComparison.Ordinal));
+    }
+
+    [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Unchanged_objects_renew_at_each_ready_gate()
