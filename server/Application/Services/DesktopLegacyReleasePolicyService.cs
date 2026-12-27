@@ -202,11 +202,24 @@ public sealed class DesktopLegacyReleasePolicyService
         var backedOff = 0;
         foreach (var task in eligible)
         {
-            var retry = RetryState.Parse(taskCursors.GetValueOrDefault(RetryCursorKey(task.Id)));
-            var check = CheckState.Parse(taskCursors.GetValueOrDefault(CheckCursorKey(task.Id)), Fingerprint(task));
-            // A report-only merge-target hold must not postpone a due legacy release.
-            if (check?.Reason == "land_pending" && !UsesRunnerRetention(task, settings, tickStarted))
-                check = null;
+            var legacyStart = task.CompletedAt!.Value.AddHours(settings.MinTerminalHours);
+            WorktreeResidueCandidateCursor? CurrentCursor(string key)
+            {
+                var cursor = taskCursors.GetValueOrDefault(key);
+                if (cursor is null || tickStarted < legacyStart || cursor.LastEvaluatedAt >= legacyStart)
+                    return cursor;
+
+                // RecordCheck and StampRetry reuse the tracked row. Start both counts fresh at the legacy threshold.
+                if (!preview)
+                {
+                    cursor.LastOutcomeKey = null;
+                    cursor.NotBefore = null;
+                }
+                return null;
+            }
+
+            var retry = RetryState.Parse(CurrentCursor(RetryCursorKey(task.Id)));
+            var check = CheckState.Parse(CurrentCursor(CheckCursorKey(task.Id)), Fingerprint(task));
             if (retry is not null && retry.Count >= settings.MaxRefusedAttempts)
                 await CursorRowAsync(run, rowCursors, task, WorktreeResidueCandidateOutcome.Held, "retry_exhausted", preview, ct);
             else if (retry?.NotBefore is { } notBefore && notBefore > Now())
@@ -724,9 +737,7 @@ public sealed class DesktopLegacyReleasePolicyService
     private static bool UsesRunnerRetention(AgentTask task, WorktreeLegacyReleaseSettings settings, DateTime tickStarted) =>
         settings.UseRunnerRetentionForNonCode
         && task.Role is AgentTaskRole.Plan or AgentTaskRole.Review or AgentTaskRole.Investigate or AgentTaskRole.TestDesign
-        // At the legacy threshold keep the existing path during rollout and for tasks without reports.
-        && ((settings.ExecuteNonCodeRetention && !string.IsNullOrWhiteSpace(task.Result))
-            || (task.CompletedAt is { } completed && tickStarted - completed < TimeSpan.FromHours(settings.MinTerminalHours)));
+        && task.CompletedAt is { } completed && tickStarted - completed < TimeSpan.FromHours(settings.MinTerminalHours);
 
     private string? ReleaseHold(AgentTask task, Facts facts, WorktreeLegacyReleaseSettings settings, string root, DateTime tickStarted)
     {
