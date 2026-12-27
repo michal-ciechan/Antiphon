@@ -155,14 +155,15 @@ public sealed class CheckpointOrFilterTests : CheckpointTestBase
     [Arguments("partial", 3, "roster-miss")]
     [Arguments("absent", 2, "no-trx")]
     [Arguments("malformed", 2, "malformed")]
-    [Arguments("skip", 0, "green")]
+    [Arguments("skip", 3, "zero-tests-executed")]
     public async Task C0931_nonselection_outcomes_keep_their_codes(string kind, int exit, string state)
     {
         var (result, driver) = await Row(kind == "skip" ? 0 : 1,
             kind == "partial" ? ["Missing"] : ["Sample"], kind);
         result.ExitCode.ShouldBe(exit);
         result.State.ShouldBe(state);
-        result.Line.ShouldNotContain("reason=zero-tests-executed");
+        if (kind == "skip") AssertZero(result);
+        else result.Line.ShouldNotContain("reason=zero-tests-executed");
         driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1);
         driver.Count(CheckpointFixtures.IsRun).ShouldBe(1);
         result.Reruns.ShouldBe(0);
@@ -181,8 +182,7 @@ public sealed class CheckpointOrFilterTests : CheckpointTestBase
         var command = Table("echo alpha | cat").Replace("tests/Antiphon.Tests -> bin-example/", "n/a").Replace(" | 1 | 1 |", " | n/a | 1 |");
         PlanTableImporter.ImportMarkdown(command).Manifest!.Checkpoints.Single().Command.ShouldBe("echo alpha | cat");
         var (empty, _) = await Row(0, ["", "  "], "empty");
-        empty.ExitCode.ShouldBe(0);
-        empty.Line.ShouldNotContain("reason=zero-tests-executed");
+        AssertZero(empty);
     }
 
     private static void AssertZero(RowRunResult result)
