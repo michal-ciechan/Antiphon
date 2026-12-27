@@ -492,10 +492,16 @@ public sealed record StartAgentRequest(
     /// </summary>
     bool CapacityRecovery = false,
     Guid? ResumeSessionId = null,
-    bool RetryContinuity = false);
+    bool RetryContinuity = false,
+    /// <summary>
+    /// CARD-2787. Start although the runner of an earlier conversation cannot say whether its process still
+    /// lives. The caller accepts that both may work until that runner is back; the old one is then stopped.
+    /// Never overrides a process that a runner reports alive, and automatic recovery may not set it.
+    /// </summary>
+    bool AcceptUnverifiedRunner = false);
 
 /// <summary>CARD-0213: bind a standing Herdr agent to an existing operator pane.</summary>
-public sealed record AttachHerdrPaneRequest(string PaneId);
+public sealed record AttachHerdrPaneRequest(string PaneId, bool AcceptUnverifiedRunner = false);
 
 /// <summary>
 /// CARD-0214: result of <c>POST /api/agents/{id}/ensure-directory</c>. Creates the agent's

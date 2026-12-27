@@ -2196,6 +2196,27 @@ start after its kill would be refused. A recorded id
 that is not configured any more is not judged here: its launch reaches no runner. Reattach follows the recorded
 runner and sends no launch settings.
 
+A new process waits for the old one to be gone, on every runner (CARD-2787). A Stopped or Failed row is not proof,
+and the routing client's list is the local runner only. Before a start, a card start or a pane attach, each remote
+runner that recorded a conversation of this agent without an exit code or signal is asked once, all within five
+seconds. The conversation being resumed is left out: its own runner admits one live process per id.
+
+- Alive there: `standing_resume_target_active` names the conversation, the runner and its kill route. Nothing overrides it.
+- The current conversation's runner does not answer, or a stop of it is still owed (a launch in its sign-in probes is
+  in no list): 503 `standing_resume_runner_unavailable`, the infrastructure backoff for automatic recovery.
+- That runner left the configuration or was retired while disconnected, so waiting cannot help:
+  `standing_resume_runner_unverified`. An unselected start stores `TargetIncompatible`, a supervised fresh start
+  `AutomaticFreshRefused`; neither retries.
+- No hold when the end is established: a recorded exit, the reconciler's or a kill's "not known to the runner", a
+  confirmed deferred kill, an operator's forced retirement, or a runner retired after it listed no live session. A
+  drained and retired runner therefore holds no agent whose conversation ended there.
+- `acceptUnverifiedRunner:true` on a manual start or attach accepts that both processes may work at the same time. The
+  old generation is owed a deferred kill, stored with the start (before it for a card start or an attach), which its
+  runner receives when it is back.
+
+An older conversation than the current one refuses only when a runner lists it alive. The pointer moves on only with
+proof or with that acceptance, so silence about an older one is no new question.
+
 Inspect the agent/session and Stop active work before selecting history. Read
 `GET /api/agents/{id}/sessions?take=25&before={session-guid}` for bounded metadata history;
 `nextBefore` is the next cursor. GET never adopts ownership and Start revalidates it.

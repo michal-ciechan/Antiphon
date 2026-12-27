@@ -39,6 +39,12 @@ public sealed class RunnerRetireService(
     public const string InventoryUnavailable = "runner_reset_inventory_unavailable";
     public const string RetireNotSent = "runner_reset_retire_not_sent";
 
+    /// <summary>The <c>RetireReason</c> of a runner that was retired only because it stayed disconnected.</summary>
+    public const string IdleDisconnected = "idle_disconnected";
+
+    /// <summary>How the failure reason of a session starts that an operator's forced retirement closed.</summary>
+    internal static string RetiredByOperator(string runnerId) => $"runner {runnerId} retired by operator:";
+
     public async Task<int> RunAsync(CancellationToken ct)
     {
         var rows = await store.ListRetiringAsync(ct);
@@ -71,7 +77,7 @@ public sealed class RunnerRetireService(
             var disconnectedAt = status.LastDisconnectAtUtc ?? status.LastHeartbeatUtc ?? row.DrainedAt;
             if (disconnectedAt is not null && now >= disconnectedAt.Value.AddSeconds(settings.LeaseSeconds))
             {
-                await StampAsync(row, now, "idle_disconnected", ct);
+                await StampAsync(row, now, IdleDisconnected, ct);
                 return true;
             }
             return false;
@@ -240,7 +246,7 @@ public sealed class RunnerRetireService(
         foreach (var session in sessions)
         {
             session.Status = SessionStatus.Failed;
-            session.FailureReason = $"runner {runnerId} retired by operator: {reason}";
+            session.FailureReason = $"{RetiredByOperator(runnerId)} {reason}";
             session.TerminationSource = SessionTerminationSource.SystemRequest;
             session.EndedAt = now.UtcDateTime;
         }

@@ -2130,6 +2130,19 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         return killed;
     }
 
+    /// <summary>CARD-2787: whether a stop of this generation is still owed to its runner.</summary>
+    internal Task<bool> OwesStopAsync(EarlierSession session, CancellationToken ct) =>
+        RunnerSlotService.HasDeferredKillAsync(_store.RunnerSlots, session.RunnerId, session.Id, session.StartedAt, ct);
+
+    /// <summary>
+    /// CARD-2787: the caller started a replacement although the runner could not say whether this process lives.
+    /// The ordinary deferred kill stops exactly this generation once the runner is back. Joins an open transaction.
+    /// </summary>
+    internal Task OweStopAsync(EarlierSession session, CancellationToken ct) =>
+        RunnerSlotService.RecordDeferredKillAsync(_store.RunnerSlots, _store.UnitOfWork, session.RunnerId!, session.Id,
+            SessionGeneration.Normalize(session.StartedAt),
+            "replaced while its runner could not be asked; the caller accepted that both may work until then", ct);
+
     private async Task<bool> StopRemoteAsync(IAgentSessionStore store, AgentSession session,
         SessionTerminationSource source, bool publish, CancellationToken ct)
     {

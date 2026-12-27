@@ -248,8 +248,16 @@ public static partial class RunnerSlotService
         PendingKillGenerationPrefix + runnerId + ":" + generation.Ticks;
 
     internal static async Task<bool> HasDeferredKillAsync(IRunnerSlotStore store, AgentSession session, CancellationToken ct) =>
-        !string.IsNullOrWhiteSpace(session.RunnerId) && await store.FindObligationAsync(session.Id,
-            KillMarker(session.RunnerId, SessionGeneration.Normalize(session.StartedAt)), null, ct) is not null;
+        await HasDeferredKillAsync(store, session.RunnerId, session.Id, session.StartedAt, ct);
+
+    internal static async Task<bool> HasDeferredKillAsync(
+        IRunnerSlotStore store, string? runnerId, Guid sessionId, DateTime startedAt, CancellationToken ct) =>
+        !string.IsNullOrWhiteSpace(runnerId) && await store.FindObligationAsync(sessionId,
+            KillMarker(runnerId, SessionGeneration.Normalize(startedAt)), null, ct) is not null;
+
+    /// <summary>How the audit of a confirmed deferred kill starts; the runner said that this generation is gone.</summary>
+    internal static string DeferredKillAudit(string runnerId, Guid sessionId, DateTime generation) =>
+        $"Runner '{runnerId}' session {sessionId:D} generation {generation:O} deferred kill:";
 
     // FailureReason is the stable lookup and deduplication key. Keep the deadline
     // in a single replaceable first line of this intent's operator-visible message.
@@ -342,8 +350,7 @@ public static partial class RunnerSlotService
         }
 
         await store.MarkPendingAsync(intentId, ReconciledMarker, ct);
-        var message = $"Runner '{runnerId}' session {sessionId:D} generation {generation:O} deferred kill: "
-            + $"{result.Outcome} ({reason})";
+        var message = $"{DeferredKillAudit(runnerId, sessionId, generation)} {result.Outcome} ({reason})";
         if (message.Length > AgentIncident.MessageMaxLength)
             message = message[..AgentIncident.MessageMaxLength];
         store.AddIncident(new AgentIncident
