@@ -18,8 +18,8 @@ public sealed class InputWriteTrace
     public static InputWriteTrace Begin(bool escapeIsMessage = false) => Current.Value = new(escapeIsMessage);
 
     /// <summary>
-    /// Runs one write of input. It counts as sent unless the connection for it was never made. An Esc carries no part
-    /// of a message, unless the request itself sends keys.
+    /// Runs one write of input. It counts as sent unless the connection for it was never made or gave it up before
+    /// the send. An Esc carries no part of a message, unless the request itself sends keys.
     /// </summary>
     public static async Task<T> WriteAsync<T>(string input, Func<Task<T>> write)
     {
@@ -31,7 +31,8 @@ public sealed class InputWriteTrace
         {
             return await write();
         }
-        catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError)
+        catch (Exception ex) when (PhoneHomeTransportLoss.IsBeforeSend(ex)
+            || ex is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError })
         {
             trace._mayHaveLeft = before;
             throw;

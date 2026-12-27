@@ -83,25 +83,34 @@ public class C2797SendNowAnswerTests
     [Arguments("send-now", "list-refused")]
     [Arguments("send-now", "list-timeout")]
     [Arguments("send-now", "body-refused")]
+    [Arguments("send-now", "body-limit")]
+    [Arguments("send-now", "body-ineligible")]
     [Arguments("enqueue", "list-refused")]
     [Arguments("enqueue", "list-timeout")]
     [Arguments("enqueue", "body-refused")]
+    [Arguments("enqueue", "body-limit")]
+    [Arguments("enqueue", "body-ineligible")]
     [Arguments("refine", "list-refused")]
     [Arguments("refine", "list-timeout")]
     [Arguments("refine", "body-refused")]
+    [Arguments("refine", "body-limit")]
+    [Arguments("refine", "body-ineligible")]
     [Arguments("reply", "list-refused")]
     [Arguments("reply", "list-timeout")]
     [Arguments("reply", "body-refused")]
+    [Arguments("reply", "body-limit")]
+    [Arguments("reply", "body-ineligible")]
     public async Task C2797_A_delivery_that_never_left_says_that_nothing_was_sent(string caller, string cause)
     {
         await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false, queueClockSpeed: 5);
         using var http = h.Http;
         var task = await WorkingAsync(h);
-        if (cause == "body-refused")
+        var body = cause.StartsWith("body");
+        if (body)
             h.Bridge.Adapter.BeforeInput = (_, _) => Task.FromException(Failure(cause));
 
         using var answer = await PostAsync(h, http, caller, task, () =>
-            h.Host.Local.ListFault = cause == "body-refused" ? null : Failure(cause));
+            h.Host.Local.ListFault = body ? null : Failure(cause));
 
         var text = await answer.Content.ReadAsStringAsync();
         answer.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, text);
@@ -125,7 +134,7 @@ public class C2797SendNowAnswerTests
         }
         else
             detail.ShouldContain("unless the session's queue shows it");
-        if (cause != "body-refused")
+        if (!body)
             rows.ShouldAllBe(r => r.Status == QueuedMessageStatus.Pending && r.DeliveryAttempts == 0);
     }
 
@@ -160,6 +169,9 @@ public class C2797SendNowAnswerTests
         "enter-refused" or "body-refused" or "list-refused" =>
             new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused"),
         "list-timeout" => new TaskCanceledException("no answer to List"),
+        "body-limit" => new PhoneHomeTransportException(PhoneHomeProblemTypes.RequestLimit, "In-flight request limit reached."),
+        "body-ineligible" => new InvalidOperationException(
+            Antiphon.Server.Application.Services.PhoneHomeTransportLoss.NotDispatchEligibleMessage),
         "enter-lost" => new PhoneHomeTransportException(
             PhoneHomeProblemTypes.ConnectionClosedInFlight, "closed while Input was in flight"),
         _ => throw new ArgumentOutOfRangeException(nameof(cause)),
