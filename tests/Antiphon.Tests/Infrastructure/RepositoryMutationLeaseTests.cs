@@ -558,7 +558,9 @@ public sealed class RepositoryMutationLeaseTests
             var fresh = new RepositoryMutationLease(new LandingGit());
             var heldBefore = await FencedAsync(fresh, fixture.Source, fixture.Repository);
             heldBefore.ShouldBeTrue("the live recorded child fences the source and the main checkout");
+            child.HasExited.ShouldBeFalse("the recorded Git process must still be running when recovery starts");
             var recovery = RepositoryRecoveryCommand.Run(fixture.Source, "--execute", "--confirm-descendants-exited");
+            child.HasExited.ShouldBeFalse("the recorded Git process exited during recovery: " + recovery.Error + recovery.Output);
             recovery.Exit.ShouldBe(3, recovery.Error + recovery.Output);
             recovery.Output.ShouldContain("retained (alive): ");
             recovery.Output.ShouldNotContain("recovered (");
@@ -569,9 +571,7 @@ public sealed class RepositoryMutationLeaseTests
                 Child = child.Id, StartTicks = recorded.StartTicks, HeldSource = true, HeldMain = true, RecoveryExit = recovery.Exit,
             });
             var provider = new RepositoryMutationLease(fixture.Git);
-            child.HasExited.ShouldBeFalse();
             unrelated.HasExited.ShouldBeFalse("worker recovery must not terminate an unrelated fixture process");
-            child.HasExited.ShouldBeFalse("recovery must preserve the live recorded child");
             child.Kill(true);
             await child.WaitForExitAsync();
             await using (var after = await provider.TryAcquireAsync(fixture.Repository, CancellationToken.None))
