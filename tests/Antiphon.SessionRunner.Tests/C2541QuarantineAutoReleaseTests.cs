@@ -514,6 +514,10 @@ public sealed class C2541QuarantineAutoReleaseTests
             return;
         }
         var pointer = shape is "gitdir" or "commondir" or "HEAD" ? Path.Combine(registration, shape) : null;
+        // A malformed common directory breaks Git's origin refresh before the proof is read.
+        // Use real repositories at equal-length paths so Git can still inspect the registration.
+        if (shape == "commondir")
+            File.WriteAllText(pointer!, scratch.Clone + "/./.git\n");
         if (pointer is not null)
             File.SetLastWriteTimeUtc(pointer, OldMtime);
         pool.PhaseCut = phase =>
@@ -552,9 +556,10 @@ public sealed class C2541QuarantineAutoReleaseTests
         if (pointer is not null)
         {
             // Same inode, length and full mtime. Only the contents distinguish this change.
-            var bytes = File.ReadAllBytes(pointer);
-            bytes[0] = (byte)'x';
-            File.WriteAllBytes(pointer, bytes);
+            var original = File.ReadAllText(pointer);
+            var changed = shape == "commondir" ? scratch.Origin + "/.git\n" : "x" + original[1..];
+            changed.Length.ShouldBe(original.Length);
+            File.WriteAllText(pointer, changed);
             File.SetLastWriteTimeUtc(pointer, OldMtime);
         }
         if (shape == "replacement")
