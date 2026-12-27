@@ -367,6 +367,7 @@ namespace Antiphon.Nightly
     {
         private readonly record struct Stamp(long Length, long WriteTicks, CacheIdentity Identity, (long, uint) ChangeTime);
         private readonly Dictionary<string, (Stamp Stamp, string Digest)> _files = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<string>> _refs = new(StringComparer.Ordinal);
         private readonly List<SafeFileHandle> _pins = new();
 
         internal int Count => _files.Count;
@@ -435,13 +436,30 @@ namespace Antiphon.Nightly
             _files.Add(path, (copy, original.Digest));
         }
 
-        internal string Include(string path, C1609HostProof proof)
+        internal string Include(string path, C1609HostProof proof, IFileSystem files)
         {
             if (_files.ContainsKey(path)) return RequireDigest(path);
-            var digest = proof.FileSha256(path);
+            string digest;
+            if (path.EndsWith(".bundle", StringComparison.Ordinal)) digest = proof.FileSha256(path);
+            else
+            {
+                // Index the union for one query per exact URL while hashing the staged headers.
+                // The control still validates each repository and its file bindings independently.
+                var bytes = files.File.ReadAllBytes(path);
+                digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+                var header = Encoding.UTF8.GetString(bytes).Split('\n');
+                if (header.Length >= 12)
+                {
+                    var key = header[2].TrimEnd('\r');
+                    if (!_refs.TryGetValue(key, out var names)) _refs[key] = names = new(StringComparer.Ordinal);
+                    names.UnionWith(C1609HostProof.RefNames(C1609HostProof.ReadAdvertisement(string.Join("\n", header.Skip(11)))));
+                }
+            }
             Bind(path, digest);
             return digest;
         }
+
+        internal IEnumerable<string> Refs(string origin) => _refs.GetValueOrDefault("origin " + C1609HostProof.Sha256(origin));
 
         internal bool Covers(IReadOnlyList<C1008OriginRow> rows) =>
             rows.Select(row => row.ProofName).ToHashSet(StringComparer.Ordinal)
@@ -770,6 +788,20 @@ namespace Antiphon.Nightly
         private static readonly Regex Salvage = new Regex("^refs/antiphon/salvage/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/([0-9a-f]{40})$");
         private static readonly Regex Credential = new Regex("gh[pousr]_|github_pat_|token|password|secret", RegexOptions.IgnoreCase);
 
+        internal static IEnumerable<string> RefNames(IEnumerable<string> rows) =>
+            rows.Where(row => !row.EndsWith("^{}", StringComparison.Ordinal)).Select(row => row.Substring(41));
+
+        // Leave room for Git for Windows' launcher and policy arguments. Exact names only:
+        // ls-remote treats its arguments as patterns and does not emit peeled rows for a named tag.
+        internal static string[] LiveQuery(string origin, IEnumerable<string> refs)
+        {
+            var names = refs?.Take(129).ToArray();
+            if (names == null || names.Length == 0 || names.Length > 128 || names.Sum(n => n.Length + 1) > 8192
+                || names.Any(n => n.IndexOfAny(['*', '?', '[', '\\']) >= 0))
+                return new[] { "ls-remote", origin, "refs/heads/*", "refs/tags/*", "refs/antiphon/salvage/*" };
+            return new[] { "ls-remote", origin }.Concat(names).ToArray();
+        }
+
         /// <summary>
         /// Read-C1609Advertisement: the ref lines (oid TAB ref), each a head, a tag or a salvage ref naming its own object, no ref twice,
         /// no credential word, at least one head; sorted ordinally. Anything else throws advertisement.
@@ -1093,7 +1125,6 @@ namespace Antiphon.Nightly
                 if (_files.File.Exists(bundle) || _files.File.Exists(proofFile)) throw new C1609Refusal("existing");
                 if (fresh) HostGit(repo, new[] { "init", "-q", "--bare", "--template=", scratch }, workingDirectory: scratch);
                 var common = new[] { "--git-dir", scratch };
-                var lsRemote = new[] { "ls-remote", origin, "refs/heads/*", "refs/tags/*", "refs/antiphon/salvage/*" };
                 var reuse = false;
                 var priorBundle = _files.Path.Combine(scratch, "c1986-previous.bundle");
                 if (fresh && !string.IsNullOrEmpty(r.PreviousProofFile))
@@ -1124,7 +1155,7 @@ namespace Antiphon.Nightly
                 var refspecs = new List<string>();
                 if (dependencies != null)
                 {
-                    var advertised = ReadAdvertisement(HostGit(repo, common.Concat(lsRemote), Remaining(watch, networkBudgetMs, 30000), scratch), requireHead: false);
+                    var advertised = ReadAdvertisement(HostGit(repo, common.Concat(LiveQuery(origin, RefNames(dependencies))), Remaining(watch, networkBudgetMs, 30000), scratch), requireHead: false);
                     var names = advertised.Select(line => line.Substring(41)).ToHashSet(StringComparer.Ordinal);
                     foreach (var line in dependencies)
                     {
@@ -1162,7 +1193,7 @@ namespace Antiphon.Nightly
                 if (!reuse) HostGit(repo, common.Concat(new[] { "bundle", "create", staged, "--all" }), Remaining(watch, networkBudgetMs), scratch);
                 if (!r.Provisional)
                 {
-                    var after = ReadAdvertisement(HostGit(repo, common.Concat(lsRemote), Remaining(watch, networkBudgetMs, 30000), scratch), requireHead: false);
+                    var after = ReadAdvertisement(HostGit(repo, common.Concat(LiveQuery(origin, RefNames(proven))), Remaining(watch, networkBudgetMs, 30000), scratch), requireHead: false);
                     AssertPublicationRefs(proven, after, scratch, repo, watch, networkBudgetMs, snapshotOrigin: origin);
                 }
                 _files.File.Move(staged, bundle);
@@ -1346,12 +1377,12 @@ namespace Antiphon.Nightly
                     throw new C1609Refusal("proof");
                 _files.Directory.CreateDirectory(scratch);
                 AssertLiveScratchCustody(scratch);
-                var lsRemote = new[] { "ls-remote", originUrl, "refs/heads/*", "refs/tags/*", "refs/antiphon/salvage/*" };
+                var lsRemote = LiveQuery(originUrl, bindings?.Refs(originUrl) ?? RefNames(expected));
                 if (!advertisements.TryGetValue(originUrl, out var advertisement))
                 {
                     var text = ControlStep(timing, timer, budgetMs, "ls-remote", () =>
                         HostGit(repoRelative, lsRemote, Remaining((int)timer.ElapsedMilliseconds, budgetMs, 300000), scratch));
-                    advertisement = ControlStep(timing, timer, budgetMs, "live-parse", () => ReadAdvertisement(text));
+                    advertisement = ControlStep(timing, timer, budgetMs, "live-parse", () => ReadAdvertisement(text, requireHead: false));
                     advertisements.Add(originUrl, advertisement);
                 }
                 var live = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1391,7 +1422,7 @@ namespace Antiphon.Nightly
                         var observed = expected.Select(e => (live.TryGetValue(e.Substring(41), out var tip) ? tip : "") + "\t" + e.Substring(41)).ToArray();
                         AssertPublicationRefs(observed, fetched, scratch, repoRelative, watch, budgetMs, exact: true);
                         AssertPublicationRefs(expected, fetched, scratch, repoRelative, watch, budgetMs);
-                        var after = ReadAdvertisement(HostGit(repoRelative, lsRemote, Remaining(watch, budgetMs), scratch));
+                        var after = ReadAdvertisement(HostGit(repoRelative, lsRemote, Remaining(watch, budgetMs), scratch), requireHead: false);
                         AssertPublicationRefs(fetched, after, scratch, repoRelative, watch, budgetMs, exact: true);
                         return 0;
                     });
