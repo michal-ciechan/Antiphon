@@ -126,6 +126,63 @@ public class LandingGit : ILandingGit
         Func<int, long, CancellationToken, Task> started, CancellationToken ct)
         => await ExecuteAsync(repository, arguments, started, new LandingGitRunOptions(), ct);
 
+    public async Task<bool?> HasRevertedPatchAsync(string repository, string source, string target,
+        IReadOnlyList<string> skipped, CancellationToken ct)
+    {
+        // One walk of the same divergent history as rebase. '=' marks target copies of
+        // source patches. No inverse before the oldest such landing can be relevant.
+        var walk = await RunAsync(repository,
+            ["rev-list", "--left-only", "--cherry-mark", "--no-merges", "--topo-order", target + "..." + source], ct);
+        if (!walk.Succeeded) return null;
+        var history = walk.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var oldest = Array.FindLastIndex(history, line => line[0] == '=');
+        if (oldest < 0) return null;
+
+        var inverse = await PatchIdsAsync(skipped, reverse: true);
+        var commits = history.Take(oldest + 1).Select(line => line[1..]).ToArray();
+        var forward = await PatchIdsAsync(skipped.Concat(commits), reverse: false);
+        if (inverse is null || forward is null) return null;
+
+        // Newest first. An intervening reapplication supersedes an earlier inverse.
+        var latest = new Dictionary<string, int>();
+        for (var i = 0; i < commits.Length; i++)
+            if (forward.TryGetValue(commits[i], out var patch))
+                latest.TryAdd(patch, i);
+        foreach (var commit in skipped)
+        {
+            if (!forward.TryGetValue(commit, out var patch) || !inverse.TryGetValue(commit, out var undo))
+                return null;
+            if (latest.TryGetValue(undo, out var reverted) && latest.TryGetValue(patch, out var landed)
+                && reverted < landed)
+                return true;
+        }
+        return false;
+
+        async Task<Dictionary<string, string>?> PatchIdsAsync(IEnumerable<string> ids, bool reverse)
+        {
+            // -R swaps a/ and b/ too. Suppress both prefixes for a comparable patch id.
+            // Batch object diffs without another walk or buffering the full history's patches.
+            string[] args = ["diff-tree", "--stdin", "--root", "-p", "--no-prefix", "--no-renames",
+                "--no-color", "--no-ext-diff", "--no-textconv", "--full-index"];
+            var result = new Dictionary<string, string>();
+            foreach (var batch in ids.Chunk(128))
+            {
+                var input = Encoding.ASCII.GetBytes(string.Join('\n', batch) + "\n");
+                var diff = await RunGitInputBytesAsync(repository, reverse ? [.. args, "-R"] : args, input, ct);
+                if (diff.ExitCode != 0) return null;
+                var patches = await RunGitInputBytesAsync(repository, ["patch-id", "--stable"], diff.Output, ct);
+                if (patches.ExitCode != 0) return null;
+                foreach (var line in Encoding.ASCII.GetString(patches.Output).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (line.Trim().Split(' ') is not [var patch, var commit]
+                        || !GitObjectId.IsFull(patch) || !GitObjectId.IsFull(commit)) return null;
+                    result[commit] = patch;
+                }
+            }
+            return result;
+        }
+    }
+
     public Task<bool?> IsProcessAliveAsync(int processId, long startTicks, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
