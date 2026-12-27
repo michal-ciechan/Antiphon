@@ -44,7 +44,7 @@ public sealed class WindowsUnitPlatformAdmissionTests
             {
                 observed.ShouldNotBeNull("c1210-native-admission");
                 observed.GetType().ShouldBe(typeof(SkipTestException), "c1210-native-admission");
-                observed.Message.ShouldBe(entry.Reason, "c1210-exact-reason");
+                observed.Message.ShouldBe(entry.Reason + " [requires:linux]", "c1210-exact-reason");
             }
         }
     }
@@ -116,7 +116,7 @@ public sealed class WindowsUnitPlatformAdmissionTests
             if (host is not null)
             {
                 item.Outcome.ShouldBe("NotExecuted", "c1210-host-roster");
-                item.Reason.ShouldBe("Skipped: " + host.Reason, "c1210-result-reason");
+                item.Reason.ShouldBe("Skipped: " + host.Reason + " [requires:linux]", "c1210-result-reason");
             }
             else if (capability is not null)
             {
@@ -234,7 +234,7 @@ public sealed class WindowsUnitPlatformAdmissionTests
                 definitions.Add(new XElement(Trx + "UnitTest", new XAttribute("id", id), new XElement(Trx + "TestMethod",
                     new XAttribute("className", entry.Namespace + "." + entry.Class), new XAttribute("name", entry.Method))));
                 results.Add(new XElement(Trx + "UnitTestResult", new XAttribute("testId", id), new XAttribute("outcome", outcome),
-                    outcome == "NotExecuted" ? new XElement(Trx + "Output", new XElement(Trx + "DebugTrace", "Skipped: " + entry.Reason)) : null));
+                    outcome == "NotExecuted" ? new XElement(Trx + "Output", new XElement(Trx + "DebugTrace", "Skipped: " + entry.Reason + (prefix == "host" ? " [requires:linux]" : ""))) : null));
             }
         }
         // Counters follow the roster. Native results are NotExecuted. Portable results are Passed.
