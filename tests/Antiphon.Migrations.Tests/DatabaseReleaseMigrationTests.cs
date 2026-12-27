@@ -9,7 +9,7 @@ namespace Antiphon.Migrations.Tests;
 [MigrationTarget(Target, needsPredecessor: true)]
 public sealed class DatabaseReleaseMigrationTests
 {
-    private const string Target = "20261226111427_AddDatabaseReleaseStamp";
+    private const string Target = "20261227003251_AddDatabaseReleaseStamp";
 
     [Test]
     public async Task Migration_provides_storage_without_claiming_a_release_has_started(CancellationToken ct)

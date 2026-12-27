@@ -50,9 +50,9 @@ public sealed class DatabaseReleaseBootTests
             // Model an existing installation still waiting for the first stamp migration.
             await db.Database.ExecuteSqlRawAsync("""
                 DROP TABLE "DatabaseReleaseStamps";
-                DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261226111427_AddDatabaseReleaseStamp'
+                DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261227003251_AddDatabaseReleaseStamp'
                 """, ct);
-            (await db.Database.GetPendingMigrationsAsync(ct)).ShouldContain("20261226111427_AddDatabaseReleaseStamp");
+            (await db.Database.GetPendingMigrationsAsync(ct)).ShouldContain("20261227003251_AddDatabaseReleaseStamp");
         }
         var before = (await db.Database.GetAppliedMigrationsAsync(ct)).ToArray();
         (await db.TemplateGroups.AnyAsync(g => g.Id == DatabaseSeeder.BmadGroupId, ct)).ShouldBeFalse();

@@ -4,7 +4,7 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 public partial class AppDbContext
 {
-    // Frozen schema shared by first startup and migration 20261226111427.
+    // Frozen schema shared by first startup and migration 20261227003251.
     public const string CreateReleaseStampTableSql = """
         CREATE TABLE IF NOT EXISTS "DatabaseReleaseStamps" (
             "Id" boolean NOT NULL,
