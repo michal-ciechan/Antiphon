@@ -3,6 +3,21 @@
   "entries": [
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.RepositoryChildAdmissionTests.C2784_A_helper_that_outlives_the_server_keeps_the_entry",
+      "reasonPrefix": "CARD-2784: inherited flock, subreaper and detached Linux writers."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.RepositoryChildAdmissionTests.C2784_A_restart_in_another_namespace_frees_every_entry",
+      "reasonPrefix": "CARD-2784: automatic release after a Linux namespace change."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.RepositoryChildLockTests.C2784_Closing_the_server_copy_does_not_unlock_a_running_child",
+      "reasonPrefix": "CARD-2784: Linux flock survives exec and a close in the parent."
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Checkpoints.SafeDeleteTrackedPathDifferentialTests.on_linux_an_index_changed_within_two_seconds_is_reloaded_until_it_ages",
       "reasonPrefix": "the Linux age rule (an inode can be reused at once); NTFS trusts its file id"
     },

@@ -7,7 +7,7 @@ using Antiphon.SessionRunner;
 namespace Antiphon.Server.Infrastructure.Git;
 
 /// <summary>Standing admission fence that survives the server's lease handle closing on death.</summary>
-internal sealed class RepositoryChildJournal
+internal sealed class RepositoryChildJournal : IDisposable
 {
     // A worker-scoped crash barrier used by repository recovery tests. It observes the fully
     // flushed temporary before the only replacement; normal server processes leave it null.
@@ -16,9 +16,19 @@ internal sealed class RepositoryChildJournal
     private readonly Action<string> _deleteRecord;
     private readonly Action<string, string> _replaceRecord;
     private ChildRecord _record;
+    private readonly IDisposable _entryLock;
 
     private RepositoryChildJournal(string path, ChildRecord record, Action<string> deleteRecord, Action<string, string> replaceRecord)
-    { _path = path; _record = record; _deleteRecord = deleteRecord; _replaceRecord = replaceRecord; }
+    {
+        _path = path;
+        _record = record;
+        _deleteRecord = deleteRecord;
+        _replaceRecord = replaceRecord;
+        _entryLock = RepositoryChildLock.Create(path);
+    }
+
+    // Abandoning the operation closes only our copy. SafeFileHandle also closes on finalization.
+    public void Dispose() => _entryLock.Dispose();
 
     public static Task<RepositoryChildJournal> BeginAsync(string repository, CancellationToken ct)
         => BeginAsync(repository, tag: null, ct);
@@ -30,10 +40,8 @@ internal sealed class RepositoryChildJournal
     internal static Task<RepositoryChildJournal> BeginGitAsync(string repository, RepositoryChildTag? tag,
         ProcessStartInfo start, OwnedChildMarker? owned, CancellationToken ct)
     {
-        var marker = owned?.Value ?? Guid.NewGuid().ToString("N");
-        start.Environment[OwnedChildMarker.Variable] = marker;
-        return BeginAsync(repository, tag, File.Delete, static (source, destination) => File.Move(source, destination, true),
-            RepositoryChildCustody.Capture(marker), ct);
+        owned?.Apply(start);
+        return BeginAsync(repository, tag, ct);
     }
 
     // Instance-scoped filesystem seam: deletion sharing failures are Windows-only on real handles.
@@ -42,12 +50,8 @@ internal sealed class RepositoryChildJournal
         => BeginAsync(repository, tag, deleteRecord, static (source, destination) => File.Move(source, destination, true), ct);
 
     // Replacement seam: a reader holding the journal denies the replace on real Windows handles only.
-    internal static Task<RepositoryChildJournal> BeginAsync(string repository, RepositoryChildTag? tag,
+    internal static async Task<RepositoryChildJournal> BeginAsync(string repository, RepositoryChildTag? tag,
         Action<string> deleteRecord, Action<string, string> replaceRecord, CancellationToken ct)
-        => BeginAsync(repository, tag, deleteRecord, replaceRecord, null, ct);
-
-    private static async Task<RepositoryChildJournal> BeginAsync(string repository, RepositoryChildTag? tag,
-        Action<string> deleteRecord, Action<string, string> replaceRecord, RepositoryChildCustody? custody, CancellationToken ct)
     {
         // git's own answer, reused while the checkout's .git layout is unchanged (GitCommonDirectory).
         var common = await GitCommonDirectory.ResolveAsync(repository,
@@ -55,11 +59,19 @@ internal sealed class RepositoryChildJournal
         var directory = Path.Combine(common, "antiphon", "children");
         Directory.CreateDirectory(directory);
         var journal = new RepositoryChildJournal(Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json"),
-            new ChildRecord(1, common, null, null, Purpose: tag?.Purpose, TaskId: tag?.TaskId, WindowId: tag?.WindowId,
-                Custody: custody),
+            new ChildRecord(1, common, null, null, Purpose: tag?.Purpose, TaskId: tag?.TaskId, WindowId: tag?.WindowId),
             deleteRecord, replaceRecord);
-        await journal.SaveAsync(ct); // Unknown/start intent is durable before Process.Start.
-        return journal;
+        try
+        {
+            await journal.SaveAsync(ct); // Durable before Process.Start.
+            return journal;
+        }
+        catch
+        {
+            journal.Dispose();
+            RepositoryChildLock.Delete(journal._path);
+            throw;
+        }
     }
 
     public Task StartedAsync(Process child, CancellationToken ct)
@@ -138,6 +150,13 @@ internal sealed class RepositoryChildJournal
 
     private void Remove()
     {
+        try { DeleteRecord(); }
+        finally { Dispose(); }
+        RepositoryChildLock.Delete(_path);
+    }
+
+    private void DeleteRecord()
+    {
         // Cleanup must finish independently of the cancelled command token. Windows scanners
         // and readers can briefly deny deletion even after the exact child and its pipes exit.
         var elapsed = Stopwatch.StartNew();
@@ -156,8 +175,7 @@ internal sealed class RepositoryChildJournal
                     continue;
                 }
 
-                // Do not clear or reinterpret an undeletable record. It remains the standing
-                // admission fence even if the caller unwinds and closes landing.lock.
+                // Leave evidence for the next admission or explicit recovery.
                 _record = _record with { CleanupFailure = "delete_failed" };
                 Console.Error.WriteLine($"repository_child_journal_cleanup_failed path={_path}; run scripts/antiphon recover-repository-children");
                 try { SaveAsync(CancellationToken.None).GetAwaiter().GetResult(); }
@@ -256,7 +274,7 @@ internal sealed class RepositoryChildJournal
 
     /// <summary>The first record that still fences, or null when every record is a live non-fencing push.</summary>
     internal static async Task<FencingRecord?> FirstFencingAsync(string common, ILandingGit git, CancellationToken ct,
-        Guid? windowId = null, Guid? taskId = null, Func<bool>? beginRecovery = null, Func<string, bool>? tryRelease = null)
+        Guid? windowId = null, Guid? taskId = null, Action<string>? release = null)
     {
         var directory = Path.Combine(common, "antiphon", "children");
         try
@@ -268,7 +286,6 @@ internal sealed class RepositoryChildJournal
             catch (FileNotFoundException) { return null; }
             catch (DirectoryNotFoundException) { return null; }
             FencingRecord? first = null;
-            var recovering = false;
             foreach (var path in Directory.EnumerateFiles(directory))
             {
                 ct.ThrowIfCancellationRequested();
@@ -284,7 +301,7 @@ internal sealed class RepositoryChildJournal
                     if (record is { SchemaVersion: 1, CommonDirectory.Length: > 0 }
                         && LandingGit.PathsEqual(record.CommonDirectory, common))
                     {
-                        alive = await record.IsAliveAsync(git, ct);
+                        alive = await record.ObserveAsync(path, git, ct);
                         if (alive == true && !record.Completed && windowId is not null
                             && record.WindowId == windowId && record.TaskId == taskId && record.Purpose == "land-verifier")
                             continue;
@@ -292,14 +309,11 @@ internal sealed class RepositoryChildJournal
                             continue;
                         // Only lease admission (including startup) supplies this capability while
                         // holding landing.lock. Descriptions and other readers remain read-only.
-                        if (record.Custody is not null && alive != true && beginRecovery is not null)
+                        if (alive == false && OperatingSystem.IsLinux() && release is not null)
                         {
-                            recovering = beginRecovery();
-                            beginRecovery = null;
-                        }
-                        if (recovering && record.Custody is { } custody && await custody.GoneAsync(record, alive, ct)
-                            && tryRelease?.Invoke(path) == true)
+                            release(path);
                             continue;
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or System.Security.SecurityException)
@@ -307,7 +321,7 @@ internal sealed class RepositoryChildJournal
                     // Unreadable, malformed and undeletable entries remain fences.
                 }
                 first ??= new FencingRecord(record?.Purpose, record?.TaskId, alive == true);
-                if (!recovering && beginRecovery is null) break;
+                if (release is null) break;
             }
             return first;
         }
@@ -320,12 +334,27 @@ internal sealed class RepositoryChildJournal
         public static readonly FencingRecord Untagged = new(null, null);
     }
 
-    internal sealed record ChildRecord(int SchemaVersion, string CommonDirectory, int? ProcessId, long? StartTicks,
+    internal sealed record ChildRecord(int SchemaVersion, string CommonDirectory, [property: JsonRequired] int? ProcessId, [property: JsonRequired] long? StartTicks,
         bool Completed = false, string? Purpose = null, Guid? TaskId = null, Guid? WindowId = null,
         string? CleanupFailure = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? KernelIdentity = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RepositoryChildCustody? Custody = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? KernelIdentity = null)
     {
+        internal Task<bool?> ObserveAsync(string path, ILandingGit git, CancellationToken ct, bool inspect = false)
+        {
+            var state = RepositoryChildLock.Read(path);
+            if (state == ChildLockState.Held) return Task.FromResult<bool?>(true);
+            if (state == ChildLockState.Unknown) return Task.FromResult<bool?>(null);
+            if (OperatingSystem.IsLinux() && !(inspect && state == ChildLockState.Missing))
+            {
+                var valid = this is { ProcessId: null, StartTicks: null, Completed: false, KernelIdentity: null }
+                    or { ProcessId: > 0, StartTicks: null, Completed: true, KernelIdentity: null }
+                    or { ProcessId: > 0, StartTicks: > 0, Completed: false };
+                return Task.FromResult<bool?>(valid && state == ChildLockState.Free ? false : null);
+            }
+            // The inspector preserves PID diagnostics for legacy entries. They grant no release.
+            return IsAliveAsync(git, ct);
+        }
+
         internal Task<bool?> IsAliveAsync(ILandingGit git, CancellationToken ct) =>
             ProcessId is int pid && StartTicks is long ticks
                 ? git.IsJournalChildAliveAsync(pid, ticks, KernelIdentity, ct)

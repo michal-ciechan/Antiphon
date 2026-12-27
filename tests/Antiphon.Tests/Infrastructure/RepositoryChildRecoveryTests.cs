@@ -75,7 +75,7 @@ public sealed class RepositoryChildRecoveryTests
     public async Task C2784_Command_keeps_a_living_child_whose_pid_it_cannot_see(CancellationToken ct)
     {
         using var repo = new ScratchGitRepo("antiphon-c452-hidden");
-        var journal = await RepositoryChildJournal.BeginAsync(repo.Path, ct);
+        using var journal = await RepositoryChildJournal.BeginAsync(repo.Path, ct);
         using var child = StartSleeper();
         try
         {
@@ -102,7 +102,7 @@ public sealed class RepositoryChildRecoveryTests
         using var repo = new ScratchGitRepo("c668-drift");
         var git = new LandingGit();
         var common = await git.CommonDirectoryAsync(repo.Path, CancellationToken.None);
-        var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
+        using var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
         using var child = StartSleeper();
         try
         {
@@ -161,14 +161,15 @@ public sealed class RepositoryChildRecoveryTests
             await child.WaitForExitAsync();
         }
         var after = Recover(repo.Path, Execute, Confirm);
-        after.Exit.ShouldBe(0, after.Output + after.Error);
-        after.Output.ShouldContain("recovered (dead)");
+        after.Exit.ShouldBe(OperatingSystem.IsLinux() ? 3 : 0, after.Output + after.Error);
+        after.Output.ShouldContain(OperatingSystem.IsLinux() ? "retained (unknown)" : "recovered (dead)");
         await using var lease = await new RepositoryMutationLease(git).TryAcquireAsync(repo.Path, CancellationToken.None);
-        lease.ShouldNotBeNull();
+        (lease is null).ShouldBe(OperatingSystem.IsLinux());
+        File.Exists(path).ShouldBe(OperatingSystem.IsLinux());
     }
 
     [Test]
-    public async Task C668_BothReadersRecognizeAnotherBootAndRetainInvalidIdentity()
+    public async Task C668_OnlyTheIdentityReaderRecognizesAnotherBootWithoutALock()
     {
         if (!OperatingSystem.IsLinux()) return;
         using var repo = new ScratchGitRepo("c668-boot");
@@ -189,9 +190,9 @@ public sealed class RepositoryChildRecoveryTests
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(previous));
         (await previous.IsAliveAsync(git, CancellationToken.None)).ShouldBe(false);
         var recovered = Recover(repo.Path, Execute, Confirm);
-        recovered.Exit.ShouldBe(0, recovered.Output + recovered.Error);
-        recovered.Output.ShouldContain("recovered (dead)");
-        File.Exists(path).ShouldBeFalse();
+        recovered.Exit.ShouldBe(3, recovered.Output + recovered.Error);
+        recovered.Output.ShouldContain("retained (unknown)");
+        File.Exists(path).ShouldBeTrue();
     }
 
     [Test]
@@ -213,7 +214,7 @@ public sealed class RepositoryChildRecoveryTests
         using var repo = new ScratchGitRepo("c668-rollback");
         var common = await new LandingGit().CommonDirectoryAsync(repo.Path, CancellationToken.None);
         using var child = Process.GetCurrentProcess();
-        var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
+        using var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
         await journal.StartedAsync(child, CancellationToken.None);
         var path = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children")).Single();
         var bytes = await File.ReadAllBytesAsync(path);
@@ -264,20 +265,16 @@ public sealed class RepositoryChildRecoveryTests
             var old = JsonSerializer.Deserialize<RepositoryChildJournal.ChildRecord>(oldBytes).ShouldNotBeNull();
             if (cut == "started") old.ProcessId.ShouldBeNull();
             else { old.ProcessId.ShouldNotBeNull(); old.Completed.ShouldBeFalse(); }
-            await using (var fenced = await new RepositoryMutationLease(git).TryAcquireAsync(repo.Path, CancellationToken.None))
-                fenced.ShouldBeNull();
+            var provider = new RepositoryMutationLease(git);
+            (await provider.DescribeUnavailableAsync(repo.Path, CancellationToken.None)).ShouldNotBeNull();
             (await File.ReadAllBytesAsync(record)).ShouldBe(oldBytes);
             Recover(repo.Path).Exit.ShouldBe(3);
             Recover(repo.Path, Execute).Exit.ShouldBe(3);
             var confirmed = Recover(repo.Path, Execute, Confirm);
-            confirmed.Exit.ShouldBe(cut == "started" ? 3 : 0);
-            if (cut == "started") (await File.ReadAllBytesAsync(record)).ShouldBe(oldBytes);
-            else
-            {
-                File.Exists(record).ShouldBeFalse();
-                await using var admission = await new RepositoryMutationLease(git).TryAcquireAsync(repo.Path, CancellationToken.None);
-                admission.ShouldNotBeNull();
-            }
+            confirmed.Exit.ShouldBe(0);
+            File.Exists(record).ShouldBeFalse();
+            await using var admission = await provider.TryAcquireAsync(repo.Path, CancellationToken.None);
+            admission.ShouldNotBeNull();
             (await File.ReadAllBytesAsync(staged)).ShouldBe(stagedBytes);
         }
     }
@@ -327,13 +324,18 @@ public sealed class RepositoryChildRecoveryTests
         var common = await git.CommonDirectoryAsync(repo.Path, CancellationToken.None);
         var provider = new RepositoryMutationLease(git);
         await using var busy = state == "busy" ? await provider.TryAcquireAsync(repo.Path, CancellationToken.None) : null;
-        var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
+        // The process reusing the PID must not inherit the original child's lock.
         using var child = StartSleeper();
+        using var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
         try
         {
             if (state != "unknown") await journal.StartedAsync(child, CancellationToken.None);
             var path = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").Single();
-            if (state == "reused") await RepositoryRecoveryCommand.SimulateReuseAsync(path);
+            if (state == "reused")
+            {
+                await RepositoryRecoveryCommand.SimulateReuseAsync(path);
+                journal.Dispose();
+            }
             if (state == "malformed") await File.WriteAllTextAsync(path, "invalid json");
             if (state == "torn") { File.Move(path, path + ".tmp"); path += ".tmp"; }
             if (state == "wrong-repository")
@@ -344,7 +346,7 @@ public sealed class RepositoryChildRecoveryTests
             var run = Recover(repo.Path, Execute, Confirm);
             run.Exit.ShouldBe(recoverable ? 0 : 3, run.Error + run.Output);
             if (state == "alive") run.Output.ShouldContain("retained (alive): " + path);
-            if (state == "reused") run.Output.ShouldContain("recovered (reused): " + path);
+            if (state == "reused") run.Output.ShouldContain((OperatingSystem.IsLinux() ? "recovered (dead): " : "recovered (reused): ") + path);
             if (state == "busy")
             {
                 run.Output.ShouldBeEmpty("a held lease refuses before any record is read");
@@ -359,11 +361,13 @@ public sealed class RepositoryChildRecoveryTests
             else admission.ShouldBeNull();
             if (state == "busy")
             {
-                File.Delete(path); // This fixture owns the prior live record; isolate the lock control.
+                journal.Dispose();
+                File.Delete(path); // Isolate the landing.lock control from the prior entry.
                 var completed = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
                 var completedPath = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").Single();
                 await File.WriteAllTextAsync(completedPath, JsonSerializer.Serialize(
                     new RepositoryChildJournal.ChildRecord(1, common, 999999, null, Completed: true)));
+                completed.Dispose();
                 var completedBytes = await File.ReadAllBytesAsync(completedPath);
                 RecoverChildren(repo.Path, 3, Execute, Confirm);
                 (await File.ReadAllBytesAsync(completedPath)).ShouldBe(completedBytes);
@@ -381,7 +385,7 @@ public sealed class RepositoryChildRecoveryTests
 
     // CARD-0661. A fast child's owner saw its exact handle exit before reading a start identity and
     // saved Completed=true with no StartTicks; the owner then crashed before draining its output.
-    // The server keeps the record fencing admission (a restart cannot prove descendant exit), and
+    // A live lock keeps the record fencing admission, and
     // the explicit command recovers it only after --execute --confirm-descendants-exited. It must never
     // look up the recorded PID's start time: that PID may be reused and Linux start times are
     // unstable across readers (CARD-0668). Incomplete or foreign completed records stay retained.
@@ -394,7 +398,7 @@ public sealed class RepositoryChildRecoveryTests
         using var repo = new ScratchGitRepo("antiphon-journal-completed");
         var git = new LandingGit();
         var common = await git.CommonDirectoryAsync(repo.Path, CancellationToken.None);
-        await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
+        using var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
         var start = new ProcessStartInfo("git") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
         start.ArgumentList.Add("--version");
         int exitedId;
@@ -409,19 +413,18 @@ public sealed class RepositoryChildRecoveryTests
             state == "completed-wrong-repository" ? repo.WorktreeRoot : common,
             state == "completed-without-pid" ? null : exitedId, null, Completed: true)));
         var retainedBytes = await File.ReadAllBytesAsync(path);
-        using var unrelated = StartSleeper();
-        try
-        {
-
         // Server path: every fresh provider (as after a restart) stays fenced and names the recovery.
         foreach (var provider in new[] { new RepositoryMutationLease(git), new RepositoryMutationLease(git) })
         {
             await using (var fenced = await provider.TryAcquireAsync(repo.Path, CancellationToken.None))
                 fenced.ShouldBeNull("a completed root cannot prove its descendants exited");
-            (await provider.DescribeUnavailableAsync(repo.Path, CancellationToken.None))
-                .ShouldNotBeNull().ShouldContain("scripts/antiphon recover-repository-children");
+            (await provider.DescribeUnavailableAsync(repo.Path, CancellationToken.None)).ShouldNotBeNull();
         }
-        File.Exists(path).ShouldBeTrue("the server never clears a child record on its own");
+        File.Exists(path).ShouldBeTrue("the live owner still holds its lock");
+        journal.Dispose();
+        using var unrelated = StartSleeper();
+        try
+        {
 
         // Command path: preview and unconfirmed execution retain it.
         RecoverChildren(repo.Path, 3);
@@ -519,7 +522,7 @@ public sealed class RepositoryChildRecoveryTests
             else raw.ShouldContain("alias parent");
             (int Exit, string Output, string Error) RecoverAliased(params string[] options) =>
                 RepositoryRecoveryCommand.RunWithGit(repo.Path, recoveryGit, options);
-            await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
+            (await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None)).Dispose();
             var record = Directory.EnumerateFiles(Path.Combine(canonical, "antiphon", "children"), "*.json").Single();
             var complete = new RepositoryChildJournal.ChildRecord(1, canonical, 999999, null, Completed: true);
             await File.WriteAllTextAsync(record, JsonSerializer.Serialize(complete));
@@ -541,6 +544,7 @@ public sealed class RepositoryChildRecoveryTests
             using var foreign = new ScratchGitRepo("antiphon-c452-foreign");
             var foreignCommon = await git.CommonDirectoryAsync(foreign.Path, CancellationToken.None);
             var foreignRecord = new RepositoryChildJournal.ChildRecord(1, foreignCommon, 999999, null, Completed: true);
+            RepositoryChildLock.Create(record).Dispose();
             await File.WriteAllTextAsync(record, JsonSerializer.Serialize(foreignRecord));
             var foreignBytes = await File.ReadAllBytesAsync(record);
             RecoverAliased(Execute, Confirm).Exit.ShouldBe(3);
@@ -565,8 +569,8 @@ public sealed class RepositoryChildRecoveryTests
         using var repo = new ScratchGitRepo("antiphon-c1092-suffix");
         var git = new LandingGit();
         var taskId = Guid.Parse("a1b2c3d4-e5f6-7890-abcd-ef1234567890");
-        await RepositoryChildJournal.BeginAsync(repo.Path,
-            new RepositoryChildTag(taskId, RepositoryChildPurposes.RemotePrepPush), CancellationToken.None);
+        (await RepositoryChildJournal.BeginAsync(repo.Path,
+            new RepositoryChildTag(taskId, RepositoryChildPurposes.RemotePrepPush), CancellationToken.None)).Dispose();
         var common = await git.CommonDirectoryAsync(repo.Path, CancellationToken.None);
         var recordPath = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").Single();
         var json = await File.ReadAllTextAsync(recordPath);
@@ -577,14 +581,14 @@ public sealed class RepositoryChildRecoveryTests
         var fenceSuffix = "(purpose=" + RepositoryChildPurposes.RemotePrepPush + " task=" + taskId.ToString("N") + ")";
         described.ShouldNotBeNull().ShouldContain(fenceSuffix);
         described.ShouldNotContain(taskId.ToString("D"));
-        described.ShouldEndWith("; run scripts/antiphon recover-repository-children");
+        described.ShouldEndWith("; run scripts/antiphon recover-repository-children --repository \"" + repo.Path + "\"");
 
         var preview = Recover(repo.Path);
         preview.Exit.ShouldBe(3, preview.Error + preview.Output);
         var commandSuffix = " purpose=" + RepositoryChildPurposes.RemotePrepPush + " task=" + taskId.ToString("N");
-        preview.Output.ShouldContain("retained (unknown): " + recordPath + commandSuffix);
+        preview.Output.ShouldContain("retained (dead): " + recordPath + commandSuffix);
         preview.Output.ShouldNotContain(taskId.ToString("D"));
-        preview.Output.ShouldContain(Antiphon.Nightly.RepositoryChildRecovery.Hint);
+        preview.Output.ShouldContain(Antiphon.Nightly.RepositoryChildRecovery.Hint(repo.Path));
     }
 
     private static (int Exit, string Output, string Error) Recover(string repository, params string[] options) =>
