@@ -37,6 +37,8 @@ public sealed class NativeLinuxPolicyWitnessTests
 
         var skip = new NativeLinuxOnlyAttribute("pin");
         skip.ShouldSkip(null!).GetAwaiter().GetResult().ShouldBe(!OperatingSystem.IsLinux());
+        new NativeLinuxOnlyAttribute("pin") { RunsOnMacOs = true }.ShouldSkip(null!).GetAwaiter().GetResult()
+            .ShouldBe(!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS());
 
         var baseline = NativeLinuxPolicyWitness.ReadResource(assembly, NativeLinuxPolicyWitness.BaselineResourceName);
         baseline.ShouldNotBeNull();
