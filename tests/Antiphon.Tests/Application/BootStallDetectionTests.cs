@@ -105,6 +105,40 @@ public class BootStallDetectionTests
         }
     }
 
+    [Test]
+    public async Task Behind_reader_reply_ends_boot_but_cannot_confirm_an_overdue_phase()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var world = await BootStallWorld.CreateAsync(
+            schema.ConnectionString, new BootStallWorldOptions { MinutesAgo = 9 });
+        var before = await world.TaskAsync();
+        await using var db = world.Read();
+        var snapshot = await ConfirmedTranscript.SnapshotAsync(db, world.SessionId);
+        var reply = new SessionRunnerTranscriptEvent(world.SessionId, snapshot.LastSequence + 1,
+            TranscriptKinds.AssistantText, "reply", null, world.PromptAt.AddSeconds(30), "assistant", "working",
+            null, null, null, null, null);
+        world.Runner.Transcript = _ => snapshot with
+        {
+            Entries = [.. snapshot.Entries, reply],
+            LastSequence = reply.Sequence,
+            Readiness = new("Behind", "file", 2, 3, "unread_suffix"),
+        };
+
+        (await world.RunOverdueSweepAsync()).ShouldBe(0, world.Warnings());
+        (await world.BootWarningsAsync()).ShouldBeEmpty("the runner already has the first reply");
+        (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == world.SessionId && t.Uuid == reply.Uuid))
+            .ShouldBeTrue();
+
+        // Past the ordinary model deadline the unread suffix could still contain newer work.
+        world.Clock.Advance(TimeSpan.FromMinutes(12));
+        (await world.RunOverdueSweepAsync()).ShouldBe(0, world.Warnings());
+        (await world.EventsAsync()).ShouldContain(e => e.Type == AgentTaskEventType.Warning
+            && e.Detail.Contains("transcript could not be confirmed"));
+        AssertNothingDestructive(world);
+        await AssertSameAttemptAsync(world, before);
+        await AssertNoFailureTraceAsync(world);
+    }
+
     /// <summary>
     /// V-4. An unresolved prompt-only boot stays open under every other clock: general-20m,
     /// ceiling-240m, custom-ceiling-earlier (Code ceiling 5, swept at 6 minutes: nothing is even
