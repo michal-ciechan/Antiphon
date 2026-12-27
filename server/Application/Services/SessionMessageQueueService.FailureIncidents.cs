@@ -17,14 +17,14 @@ public sealed partial class SessionMessageQueueService
         Guid SessionId, Guid? AgentId, DeliveryVerdict Verdict, IReadOnlyList<Guid>? MessageIds, AgentIncidentKind Kind,
         bool Parked = false, bool CompactAtCap = false, DateTime? RefundedSince = null,
         AgentSessionRuntime.TranscriptPersistFailure? Blind = null, bool EnterOnly = false,
-        bool AlwaysOn = false, bool ConsumedPointer = false,
+        bool AlwaysOn = false, bool ConsumedPointer = false, string? BootHint = null,
         int SentLength = 0, int RecordedLength = 0, string? ForbiddenToken = null, string? ForbiddenReason = null, int? ScreenEnters = null);
 
     private async Task SaveAndReportAsync(ISessionMessageQueueStore store, ReportableDelivery failure,
-        CancellationToken ct, AgentKind? bootKind = null)
+        CancellationToken ct)
     {
         var auditId = await SaveVerdictAsync(store, failure, ct);
-        await TryReportAsync(auditId, failure, ct, bootKind);
+        await TryReportAsync(auditId, failure, ct);
     }
 
     private async Task<Guid?> SaveVerdictAsync(ISessionMessageQueueStore store, ReportableDelivery failure,
@@ -47,19 +47,37 @@ public sealed partial class SessionMessageQueueService
         return null;
     }
 
+    // A full page of unreadable records must not starve the next page. This singleton's
+    // cursor only schedules work. Concurrent sweeps and restarts can safely revisit a page.
+    private const int DeliveryReportsPerSweep = 4;
+    private DeliveryReportPosition? _afterDeliveryReport;
+
     private async Task RecoverDeliveryIncidentsAsync(CancellationToken ct)
     {
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-            foreach (var audit in await store.ListPendingDeliveryReportsAsync(ct))
+            var reports = await store.ListPendingDeliveryReportsAsync(_afterDeliveryReport, DeliveryReportsPerSweep, ct);
+            foreach (var audit in reports)
             {
-                var failure = JsonSerializer.Deserialize<ReportableDelivery>(audit.FullContent!)!;
-                if (failure.AgentId is { } owner && !await store.AgentExistsAsync(owner, ct))
-                    failure = failure with { AgentId = null };
-                await TryReportAsync(audit.Id, failure, ct);
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    if (audit.FullContent is null || JsonSerializer.Deserialize<ReportableDelivery>(audit.FullContent)
+                        is not { MessageIds.Count: > 0 } failure)
+                        throw new JsonException("Missing queue delivery verdict");
+                    if (failure.AgentId is { } owner && !await store.AgentExistsAsync(owner, ct))
+                        failure = failure with { AgentId = null };
+                    await TryReportAsync(audit.Id, failure, ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    _logger.LogWarning(ex, "Could not recover delivery report {AuditId}", audit.Id);
+                }
             }
+            _afterDeliveryReport = reports.Count == DeliveryReportsPerSweep
+                ? new DeliveryReportPosition(reports[^1].CreatedAt, reports[^1].Id) : null;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -68,7 +86,7 @@ public sealed partial class SessionMessageQueueService
     }
 
     private async Task TryReportAsync(Guid? auditId, ReportableDelivery failure, CancellationToken ct,
-        AgentKind? bootKind = null, bool working = false, bool restart = false)
+        bool working = false, bool restart = false)
     {
         try
         {
@@ -78,20 +96,16 @@ public sealed partial class SessionMessageQueueService
             if (failure.Kind == AgentIncidentKind.DeliveryUnverified)
                 failure = failure with { AgentId = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, failure.SessionId, ct) };
             var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-            // Only the original handler can observe the wedged process.
-            var hint = bootKind is { } kind && await _runtime.TryGetLiveSnapshotAsync(failure.SessionId, ct) is { } snapshot
-                ? DeliveryEvidenceFor(kind).BootWedgeHint(snapshot.RenderedScreen) : null;
             FailureIncident? incident;
             await using (var tx = await store.BeginAsync(ct))
             {
-                // The conditional update admits one reporter across concurrent sweeps and the original writer.
-                // Rollback leaves the pending event discoverable by the indexed sweep.
-                if (auditId is Guid id && await store.SetBased.UpdateAsync<AuditRecord>(
-                    a => a.Id == id && a.EventType == AuditEventType.QueueDeliveryPendingReport,
-                    [ColumnValue<AuditRecord>.Of(a => a.EventType, AuditEventType.QueueDelivery)], ct) == 0)
+                // The delete claims this batch for one reporter. Rollback restores the claim
+                // if the incident fails to commit.
+                if (auditId is Guid id && await store.SetBased.DeleteAsync<AuditRecord>(
+                    a => a.Id == id && a.EventType == AuditEventType.QueueDeliveryPendingReport, ct) == 0)
                     return;
 
-                incident = await DescribeFailureAsync(store, failure, hint, working, restart, ct);
+                incident = await DescribeFailureAsync(store, failure, working, restart, ct);
                 if (incident is not null)
                 {
                     await supervisor.RecordIncidentAsync(failure.AgentId, failure.SessionId, failure.Kind,
@@ -116,7 +130,7 @@ public sealed partial class SessionMessageQueueService
     private sealed record FailureIncident(AlertSeverity Severity, string Message, string? Reason = null, bool Alert = false);
 
     private async Task<FailureIncident?> DescribeFailureAsync(ISessionMessageQueueStore store,
-        ReportableDelivery f, string? hint, bool working, bool kill, CancellationToken ct)
+        ReportableDelivery f, bool working, bool kill, CancellationToken ct)
     {
         var queued = f.MessageIds is { Count: > 0 };
         if (f.Kind == AgentIncidentKind.DeliveryUnverified)
@@ -151,7 +165,7 @@ public sealed partial class SessionMessageQueueService
             if (f.AgentId is null || await store.HasIncidentKindAsync(f.SessionId, f.Kind, ct)) return null;
             return new(AlertSeverity.Warning, "No submission was confirmed within the submit window"
                 + (f.ConsumedPointer ? " after complete pointer consumption" : "; brief still in composer")
-                + (hint is not null ? "; " + hint : "") + ".", Alert: true);
+                + (f.BootHint is not null ? "; " + f.BootHint : "") + ".", Alert: true);
         }
 
         if (f.Kind is AgentIncidentKind.TruncatedTerminalDelivery or AgentIncidentKind.ForbiddenTerminalBody)
