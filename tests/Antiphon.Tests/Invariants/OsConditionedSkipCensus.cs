@@ -34,7 +34,9 @@ internal static class OsConditionedSkipCensus
 
     // OnlyHost is "linux" or "windows" when the site itself is that host's skip (a gate or attribute).
     // Null means the When terms decide, including an unconditional skip, which fires on both hosts.
-    private sealed record Site(List<Term> When, string? Reason, string Origin, string? OnlyHost);
+    // Reason is folded per host. FixedReason is host-independent text, including "" for a zero-argument gate.
+    // SkipOnLinux leaves both empty: the roster owns that text.
+    private sealed record Site(List<Term> When, ExpressionSyntax? Reason, string? FixedReason, TypeFacts? ReasonType, string Origin, string? OnlyHost);
 
     private static readonly CSharpParseOptions Options = new(LanguageVersion.Preview);
     [ThreadStatic] private static Dictionary<SyntaxNode, bool>? OsMemo;
@@ -160,8 +162,13 @@ internal static class OsConditionedSkipCensus
         var path = Path.Combine(root, "tests", "expected-platform-skips.json");
         if (!File.Exists(path)) return map;
         using var document = JsonDocument.Parse(File.ReadAllText(path));
-        if (document.RootElement.ValueKind != JsonValueKind.Array) return map;
-        foreach (var row in document.RootElement.EnumerateArray())
+        var rows = document.RootElement.ValueKind == JsonValueKind.Array
+            ? document.RootElement
+            : document.RootElement.TryGetProperty("entries", out var entries) && entries.ValueKind == JsonValueKind.Array
+                ? entries
+                : default;
+        if (rows.ValueKind != JsonValueKind.Array) return map;
+        foreach (var row in rows.EnumerateArray())
         {
             if (!row.TryGetProperty("test", out var test) || test.GetString() is not { } identity) continue;
             if (!row.TryGetProperty("reasonPrefix", out var prefix) || prefix.GetString() is not { } reason) continue;
@@ -205,6 +212,7 @@ internal static class OsConditionedSkipCensus
                 var rowOrigin = "";
                 var rowFired = false;
                 var rowUndecided = false;
+                var unnamed = false;
                 foreach (var site in sites)
                 {
                     if (site.OnlyHost is not null && site.OnlyHost != direction) continue;
@@ -217,9 +225,11 @@ internal static class OsConditionedSkipCensus
                     else rowUndecided = true;
                     if (site.Origin == "uncertain") continue;
                     // The first throw runs. A later skip in the same method does not.
+                    // A throw whose text cannot be named is not a rostered platform skip.
                     rowFired = true;
                     rowOrigin = site.Origin;
-                    if (site.Reason is not null) rowReason = site.Reason;
+                    rowReason = site.FixedReason ?? Resolve(site.Reason, onLinux, row, site.ReasonType ?? type, type, types, byName);
+                    unnamed = rowReason is null && site.Origin != "SkipOnLinux";
                     break;
                 }
                 if (!rowFired)
@@ -227,6 +237,7 @@ internal static class OsConditionedSkipCensus
                     if (rowUndecided) uncertain = true;
                     continue;
                 }
+                if (unnamed) continue;
                 if (reason is not null && rowReason is not null && reason != rowReason) { uncertain = true; break; }
                 if (rowReason is not null) reason = rowReason;
                 origin = rowOrigin;
@@ -264,10 +275,12 @@ internal static class OsConditionedSkipCensus
         {
             if (node.Ancestors().Any(ancestor => ancestor is AnonymousFunctionExpressionSyntax or SwitchStatementSyntax or CatchClauseSyntax)) continue;
             if (InsideAssertion(node)) continue;
+            if (CaughtByBroadHandler(node)) continue;
+            if (CoalesceThrow(node)) continue;
             if (node is AnonymousFunctionExpressionSyntax or SwitchStatementSyntax)
             {
                 if (OsSkipInside(node, type, types, byName))
-                    sites.Add(new Site([], null, "uncertain", null));
+                    sites.Add(new Site([], null, null, null, "uncertain", null));
                 continue;
             }
             if (SkipSite(node, type, types, byName) is { } direct)
@@ -306,7 +319,8 @@ internal static class OsConditionedSkipCensus
             var when = new List<Term>(reach);
             foreach (var term in site.When)
                 when.Add(term with { Expression = Substitute(term.Expression, redirect) });
-            sites.Add(new Site(when, site.Reason, site.Origin, site.OnlyHost));
+            var reason = site.Reason is null ? null : Substitute(site.Reason, redirect);
+            sites.Add(new Site(when, reason, site.FixedReason, site.ReasonType, site.Origin, site.OnlyHost));
         }
     }
 
@@ -314,6 +328,7 @@ internal static class OsConditionedSkipCensus
     {
         foreach (var inner in node.DescendantNodes())
         {
+            if (CaughtByBroadHandler(inner) || CoalesceThrow(inner)) continue;
             if (SkipSite(inner, type, types, byName) is not { } site) continue;
             if (site.OnlyHost is not null || site.When.Any(term => DependsOnOs(term.Expression, type, types, byName, 0))) return true;
             if (Reach(inner, node).Any(term => DependsOnOs(term.Expression, type, types, byName, 0))) return true;
@@ -328,23 +343,25 @@ internal static class OsConditionedSkipCensus
             var name = SimpleName(invocation.Expression);
             var receiver = invocation.Expression is MemberAccessExpressionSyntax access ? access.Expression.ToString() : "";
             if (name == "Require" && receiver.EndsWith("NativeWindowsGate", StringComparison.Ordinal) && invocation.ArgumentList.Arguments.Count == 1)
-                return new Site([], Resolve(invocation.ArgumentList.Arguments[0].Expression, type, types, byName), "NativeWindowsGate", "linux");
+                return new Site([], invocation.ArgumentList.Arguments[0].Expression, null, type, "NativeWindowsGate", "linux");
             if (name is "Require" or "RequireNativeLinux" && (receiver.EndsWith("NativeLinuxGate", StringComparison.Ordinal) || receiver.EndsWith("C1008HostFixture", StringComparison.Ordinal))
                 && invocation.ArgumentList.Arguments.Count <= 1)
-                return new Site([], invocation.ArgumentList.Arguments.Count == 0 ? "" : Resolve(invocation.ArgumentList.Arguments[0].Expression, type, types, byName), "NativeLinuxGate", "windows");
+                return invocation.ArgumentList.Arguments.Count == 0
+                    ? new Site([], null, "", type, "NativeLinuxGate", "windows")
+                    : new Site([], invocation.ArgumentList.Arguments[0].Expression, null, type, "NativeLinuxGate", "windows");
             if (name == "SkipOnLinux" && receiver.EndsWith("WindowsUnitSkipRoster", StringComparison.Ordinal))
-                return new Site([], null, "SkipOnLinux", "linux");
+                return new Site([], null, null, null, "SkipOnLinux", "linux");
             if (name is "Test" && receiver.EndsWith("Skip", StringComparison.Ordinal))
-                return new Site([], Resolve(invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression, type, types, byName), "Skip.Test", null);
+                return new Site([], invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression, null, type, "Skip.Test", null);
             if (name is "Unless" or "When" && receiver.EndsWith("Skip", StringComparison.Ordinal) && invocation.ArgumentList.Arguments.Count >= 2)
             {
                 var condition = invocation.ArgumentList.Arguments[0].Expression;
                 var when = name == "When" ? new List<Term> { new(condition, false) } : new List<Term> { new(condition, true) };
-                return new Site(when, Resolve(invocation.ArgumentList.Arguments[1].Expression, type, types, byName), "Skip." + name, null);
+                return new Site(when, invocation.ArgumentList.Arguments[1].Expression, null, type, "Skip." + name, null);
             }
         }
         if (node is ObjectCreationExpressionSyntax creation && creation.Type.ToString().EndsWith("SkipTestException", StringComparison.Ordinal))
-            return new Site([], Resolve(creation.ArgumentList?.Arguments.FirstOrDefault()?.Expression, type, types, byName), "SkipTestException", null);
+            return new Site([], creation.ArgumentList?.Arguments.FirstOrDefault()?.Expression, null, type, "SkipTestException", null);
         return null;
     }
 
@@ -425,8 +442,12 @@ internal static class OsConditionedSkipCensus
             case MemberAccessExpressionSyntax member when member.Name.Identifier.ValueText is var memberName
                 && TypesNamed(member.Expression.ToString().Split('.')[^1], type, byName).FirstOrDefault(candidate => candidate.Members.ContainsKey(memberName)) is { } holder:
                 return Eval(holder.Members[memberName], onLinux, [], holder, types, byName, depth + 1);
-            case MemberAccessExpressionSyntax:
+            // AgentKind.Grok is comparable text. probe.Backend and call().Backend are not:
+            // treating every member as its source spelling made every inequality true.
+            case MemberAccessExpressionSyntax member when StaticMember(member):
                 return new Value(Kind.Text, false, expression.ToString());
+            case MemberAccessExpressionSyntax:
+                return Value.Other;
             case InvocationExpressionSyntax invocation:
                 if (OsCall(invocation, onLinux) is { } os) return os;
                 if (ResolveCall(invocation, type, types, byName) is MethodDeclarationSyntax { ExpressionBody: { } body } target)
@@ -513,24 +534,50 @@ internal static class OsConditionedSkipCensus
         return seen;
     }
 
-    private static string? Resolve(ExpressionSyntax? expression, TypeFacts type, Dictionary<string, TypeFacts> types, Dictionary<string, List<TypeFacts>> byName)
+    private static string? Resolve(ExpressionSyntax? expression, bool onLinux, Dictionary<string, ExpressionSyntax> row,
+        TypeFacts type, TypeFacts also, Dictionary<string, TypeFacts> types, Dictionary<string, List<TypeFacts>> byName, int depth = 0)
     {
+        if (expression is null || depth > 8) return null;
         switch (expression)
         {
-            case null: return null;
             case LiteralExpressionSyntax { Token.Value: string text }: return text;
-            case ParenthesizedExpressionSyntax parenthesized: return Resolve(parenthesized.Expression, type, types, byName);
-            case InterpolatedStringExpressionSyntax interpolated when interpolated.Contents.All(part => part is InterpolatedStringTextSyntax):
-                return string.Concat(interpolated.Contents.Select(part => ((InterpolatedStringTextSyntax)part).TextToken.ValueText));
+            case LiteralExpressionSyntax literal when literal.Token.Value is not null:
+                return literal.Token.Value.ToString();
+            case ParenthesizedExpressionSyntax parenthesized:
+                return Resolve(parenthesized.Expression, onLinux, row, type, also, types, byName, depth + 1);
+            case InterpolatedStringExpressionSyntax interpolated:
+                var built = "";
+                foreach (var part in interpolated.Contents)
+                {
+                    if (part is InterpolatedStringTextSyntax text)
+                        built += text.TextToken.ValueText;
+                    else if (part is InterpolationSyntax hole)
+                    {
+                        var folded = Resolve(hole.Expression, onLinux, row, type, also, types, byName, depth + 1);
+                        if (folded is null) return null;
+                        built += folded;
+                    }
+                    else return null;
+                }
+                return built;
             case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression):
-                var left = Resolve(binary.Left, type, types, byName);
-                var right = Resolve(binary.Right, type, types, byName);
+                var left = Resolve(binary.Left, onLinux, row, type, also, types, byName, depth + 1);
+                var right = Resolve(binary.Right, onLinux, row, type, also, types, byName, depth + 1);
                 return left is null || right is null ? null : left + right;
+            case ConditionalExpressionSyntax conditional:
+                var condition = Eval(conditional.Condition, onLinux, row, type, types, byName, depth + 1);
+                if (condition.Kind != Kind.Bool) return null;
+                return Resolve(condition.Bool ? conditional.WhenTrue : conditional.WhenFalse, onLinux, row, type, also, types, byName, depth + 1);
+            case IdentifierNameSyntax identifier when row.TryGetValue(identifier.Identifier.ValueText, out var bound):
+                return Resolve(bound, onLinux, [], type, also, types, byName, depth + 1);
             case IdentifierNameSyntax identifier when MemberOf(type, identifier.Identifier.ValueText, types, byName) is { } member:
-                return Resolve(member, type, types, byName);
+                return Resolve(member, onLinux, row, type, also, types, byName, depth + 1);
+            case IdentifierNameSyntax identifier when !ReferenceEquals(type, also)
+                && MemberOf(also, identifier.Identifier.ValueText, types, byName) is { } other:
+                return Resolve(other, onLinux, row, also, also, types, byName, depth + 1);
             case MemberAccessExpressionSyntax member when TypesNamed(member.Expression.ToString().Split('.')[^1], type, byName)
                 .FirstOrDefault(candidate => candidate.Members.ContainsKey(member.Name.Identifier.ValueText)) is { } holder:
-                return Resolve(holder.Members[member.Name.Identifier.ValueText], holder, types, byName);
+                return Resolve(holder.Members[member.Name.Identifier.ValueText], onLinux, [], holder, also, types, byName, depth + 1);
             default: return null;
         }
     }
@@ -539,7 +586,7 @@ internal static class OsConditionedSkipCensus
     {
         var marker = attributes.FirstOrDefault(attribute => Named(attribute, "NativeLinuxOnly"));
         if (marker is null) return null;
-        return new Site([], Resolve(marker.ArgumentList?.Arguments.FirstOrDefault()?.Expression, type, types, byName), "NativeLinuxOnly", "windows");
+        return new Site([], marker.ArgumentList?.Arguments.FirstOrDefault()?.Expression, null, type, "NativeLinuxOnly", "windows");
     }
 
     private static List<Dictionary<string, ExpressionSyntax>>? ArgumentRows(MethodDeclarationSyntax method)
@@ -675,6 +722,44 @@ internal static class OsConditionedSkipCensus
         foreach (var property in type.Members.OfType<PropertyDeclarationSyntax>())
             if (property.ExpressionBody is not null)
                 facts.Members[property.Identifier.ValueText] = property.ExpressionBody.Expression;
+    }
+
+    private static bool StaticMember(MemberAccessExpressionSyntax member)
+    {
+        var owner = member.Expression switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            MemberAccessExpressionSyntax nested when StaticMember(nested) => nested.Name.Identifier.ValueText,
+            _ => null,
+        };
+        return owner is { Length: > 0 } && char.IsUpper(owner[0]);
+    }
+
+    // expr ?? throw is a skip only when expr is null. File.Exists is not an OS fact.
+    private static bool CoalesceThrow(SyntaxNode node)
+    {
+        for (var current = node.Parent; current is not null && current is not StatementSyntax; current = current.Parent)
+            if (current is BinaryExpressionSyntax binary && binary.IsKind(SyntaxKind.CoalesceExpression) && binary.Right.Contains(node))
+                return true;
+        return false;
+    }
+
+    // A skip whose exception is caught and asserted is not a skip of this test.
+    // A when-filter is not assumed to catch.
+    private static bool CaughtByBroadHandler(SyntaxNode node)
+    {
+        for (SyntaxNode? current = node.Parent; current is not null; current = current.Parent)
+        {
+            if (current is not TryStatementSyntax attempt || !attempt.Block.Contains(node)) continue;
+            foreach (var clause in attempt.Catches)
+            {
+                if (clause.Filter is not null) continue;
+                var caught = clause.Declaration?.Type.ToString();
+                if (caught is null || caught is "Exception" or "System.Exception" || caught.EndsWith("SkipTestException", StringComparison.Ordinal))
+                    return true;
+            }
+        }
+        return false;
     }
 
     private static bool InsideAssertion(SyntaxNode node)

@@ -32,7 +32,8 @@ public static class ReportValidator
     }
 
     // skippedRow: a non-command row whose only shortfall is skipped results (every executed one passed) is refused
-    // row_failed unless this admits it (ReceiptQualification.PlacementSkips: Windows-only skips on a non-Windows host)
+    // row_failed unless this admits it (ReceiptQualification.PlacementSkips: WindowsOnly skips on a non-Windows host,
+    // native-gate and LinuxOnly skips on Windows)
     // by answering null; otherwise its answer is the refusal.
     public static string? Validate(ReportModel report, string expectedSha, IReadOnlyList<string>? selectedIds = null, int expectedRepeat = 1,
         Func<ReportRow, string?>? skippedRow = null)

@@ -13,7 +13,8 @@ namespace Antiphon.Checkpoints;
 /// starts the verb directly through the CLI), so this holds that script's contract as well as the tool's own:
 /// <list type="bullet">
 /// <item>A receipt with rows is a report.json (the tool's runs and the row verb, schema 2 or 3): <see cref="ReportValidator"/>,
-/// which admits a row whose only skips are Windows-only tests recorded on a non-Windows host (<see cref="PlacementSkips"/>).</item>
+/// which admits a row whose skips belong to that host's roster (<see cref="PlacementSkips"/>: WindowsOnly on a non-Windows
+/// host, and Native, NativeSourceOnly, Existing, plus LinuxOnly, on Windows).</item>
 /// <item>A receipt without rows is the source.json envelope scripts/run-checkpoint.ps1 wrote before unit 20 (version 1, or
 /// version 2 with the repeat evidence), still qualified so an earlier receipt keeps its verdict.</item>
 /// </list>
@@ -32,10 +33,20 @@ public static class ReceiptQualification
         "^(?:Linux|Debian GNU/Linux|Ubuntu|Alpine Linux|Fedora Linux|Rocky Linux|AlmaLinux|CentOS Linux|CentOS Stream|Red Hat Enterprise Linux|Arch Linux|openSUSE Leap|openSUSE Tumbleweed|SUSE Linux Enterprise Server|Amazon Linux|Oracle Linux Server|NixOS|Gentoo Linux|Kali GNU/Linux|Darwin)(?: |$)",
         RegexOptions.CultureInvariant);
     private static readonly Regex WindowsHost = new("^(?:Microsoft )?Windows(?: |$)", RegexOptions.CultureInvariant);
-    private static readonly Regex RosterArray = new(@"internal static readonly Entry\[\] WindowsOnly\s*=\s*\[(.*?)\];",
+    private static readonly Regex RosterArray = new(
+        @"internal static readonly Entry\[\] (WindowsOnly)\s*=\s*\[(.*?)\];",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     private static readonly Regex RosterEntry = new(
         "^\\s*new\\(\"([A-Za-z_][A-Za-z0-9_.]*)\",\\s*\"([A-Za-z_][A-Za-z0-9_]*)\",\\s*\"([A-Za-z_][A-Za-z0-9_]*)\",\\s*([1-9][0-9]*),\\s*(?:\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z_][A-Za-z0-9_]*)\\),",
+        RegexOptions.CultureInvariant);
+    // Windows receipts admit the gate arrays plus LinuxOnly. Those rows are multi-line, name a const reason, or carry
+    // the helper flag, which the strict WindowsOnly expression refuses on purpose (CARD-1958). Portable, Conditional
+    // and StoragePortable are not in this expression.
+    private static readonly Regex HostRosterArray = new(
+        @"internal static readonly Entry\[\] (NativeSourceOnly|Native|Existing|LinuxOnly)\s*=\s*\[(.*?)\];",
+        RegexOptions.CultureInvariant | RegexOptions.Singleline);
+    private static readonly Regex HostRosterEntry = new(
+        "^\\s*new\\(\\s*\"([A-Za-z_][A-Za-z0-9_.]*)\"\\s*,\\s*\"([A-Za-z_][A-Za-z0-9_+]*)\"\\s*,\\s*\"([A-Za-z_][A-Za-z0-9_]*)\"\\s*,\\s*([1-9][0-9]*)\\s*,\\s*(?:\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z_][A-Za-z0-9_]*)\\s*(?:,\\s*(?:Helper\\s*:\\s*)?true\\s*)?\\)\\s*,",
         RegexOptions.CultureInvariant);
     private const string TrxNamespace = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
 
@@ -103,9 +114,12 @@ public static class ReceiptQualification
     }
 
     /// <summary>
-    /// A row's skips are admitted only when the recorded host is not Windows, one repetition was asked, and every skipped
-    /// result of the row's TRX is a WindowsOnly entry of the skip roster at expectedSha (each entry at most its stated
-    /// count), every other result passed, and the TRX counters and the row agree. Null when admitted, else the reason.
+    /// A row's skips are admitted when one repetition was asked and every skipped result of the row's TRX is on the
+    /// roster for the recorded host at expectedSha: WindowsOnly on a non-Windows host, and Native, NativeSourceOnly,
+    /// Existing and LinuxOnly on Windows. Each entry is used at most its stated count, every other result passed, and
+    /// the TRX counters and the row agree. WindowsOnly is parsed strictly on both hosts, so a comment or a duplicate
+    /// there is <c>skip_roster_invalid</c> even for a Windows receipt. An unknown host is <c>skip_host_ineligible</c>.
+    /// Null when admitted, else the reason.
     /// packRoot: the retained pack's folder (validate --verify-pack, CARD-2446). The TRX is read from the pack's own copy
     /// when it holds one, so a pack keeps validating after the original mirror is retired; the recorded absolute path is
     /// only the fallback.
@@ -113,7 +127,9 @@ public static class ReceiptQualification
     public static string? PlacementSkips(ReportModel report, ReportRow row, string expectedSha, int expectedRepeat,
         string repository, CancellationToken cancellationToken = default, string? packRoot = null, ICheckpointGit? git = null)
     {
-        if (!NonWindowsHost.IsMatch(report.Host?.Os ?? "")) return "skip_host_ineligible";
+        var os = report.Host?.Os ?? "";
+        var nonWindows = NonWindowsHost.IsMatch(os);
+        if (!nonWindows && !WindowsHost.IsMatch(os)) return "skip_host_ineligible";
         if (expectedRepeat != 1) return "skip_repeat_ineligible";
         if (string.IsNullOrWhiteSpace(row.Trx)) return "skip_trx_missing";
         var allowed = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -121,17 +137,11 @@ public static class ReceiptQualification
         try { roster = new UTF8Encoding(false, true).GetString((git ?? CheckpointGitAdapter.Instance).ReadCommittedFile(repository, expectedSha, SkipRoster)); }
         catch (Exception ex) when (ex is IOException or DecoderFallbackException or System.ComponentModel.Win32Exception)
         { return "skip_roster_unreadable"; }
-        var arrays = RosterArray.Matches(roster);
-        if (arrays.Count != 1) return "skip_roster_invalid";
-        var remaining = arrays[0].Groups[1].Value;
-        while (!string.IsNullOrWhiteSpace(remaining))
-        {
-            var entry = RosterEntry.Match(remaining);
-            if (!entry.Success) return "skip_roster_invalid";
-            var identity = entry.Groups[1].Value + "." + entry.Groups[2].Value + "." + entry.Groups[3].Value;
-            if (!allowed.TryAdd(identity, int.Parse(entry.Groups[4].Value, CultureInfo.InvariantCulture))) return "skip_roster_invalid";
-            remaining = remaining[entry.Length..];
-        }
+        // On Windows the strict array is checked and then ignored: a WindowsOnly skip on Windows stays unlisted.
+        if (ReadRoster(roster, RosterArray, RosterEntry, nonWindows ? allowed : new Dictionary<string, int>(StringComparer.Ordinal), exactly: 1) is { } strictRefusal)
+            return strictRefusal;
+        if (!nonWindows && ReadRoster(roster, HostRosterArray, HostRosterEntry, allowed, exactly: null) is { } hostRefusal)
+            return hostRefusal;
 
         var settings = new XmlReaderSettings { CheckCharacters = true, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
         var trx = new XmlDocument { XmlResolver = null };
@@ -180,6 +190,40 @@ public static class ReceiptQualification
             if (((XmlElement)counters[0]!).GetAttribute(key) != value.ToString(CultureInfo.InvariantCulture)) return "skip_trx_counts";
         return null;
     }
+
+    // exactly: WindowsOnly must occur once. Null means the Windows-host set: Native, NativeSourceOnly and Existing once
+    // each, LinuxOnly absent or once. A duplicate identity in the dictionary being filled is invalid. The entry
+    // expression is applied to the unmatched tail, so it needs no multiline option.
+    private static string? ReadRoster(string roster, Regex arrays, Regex entry, Dictionary<string, int> allowed, int? exactly)
+    {
+        var matches = arrays.Matches(roster);
+        if (exactly is { } required && matches.Count != required) return "skip_roster_invalid";
+        var names = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (Match array in matches)
+        {
+            var name = array.Groups[1].Value;
+            names[name] = names.TryGetValue(name, out var seen) ? seen + 1 : 1;
+            if (names[name] != 1) return "skip_roster_invalid";
+            var remaining = array.Groups[2].Value;
+            while (!string.IsNullOrWhiteSpace(remaining))
+            {
+                var row = entry.Match(remaining);
+                if (!row.Success) return "skip_roster_invalid";
+                var identity = row.Groups[1].Value + "." + row.Groups[2].Value + "." + row.Groups[3].Value;
+                if (!allowed.TryAdd(identity, int.Parse(row.Groups[4].Value, CultureInfo.InvariantCulture)))
+                    return "skip_roster_invalid";
+                remaining = remaining[row.Length..];
+            }
+        }
+        if (exactly is null
+            && (Count(names, "Native") != 1 || Count(names, "NativeSourceOnly") != 1 || Count(names, "Existing") != 1
+                || Count(names, "LinuxOnly") > 1))
+            return "skip_roster_invalid";
+        return null;
+    }
+
+    private static int Count(Dictionary<string, int> counts, string name) =>
+        counts.TryGetValue(name, out var count) ? count : 0;
 
     // The pack's copy of a row's TRX: rows/<id>/run.trx beside a run's report.json, or run.trx beside a one-row report
     // (the row verb's results folder). Null when there is no pack, the id is not one plain path segment, or no copy exists.
