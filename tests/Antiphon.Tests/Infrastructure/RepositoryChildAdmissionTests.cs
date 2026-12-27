@@ -79,6 +79,13 @@ public sealed class RepositoryChildAdmissionTests
             record["KernelIdentity"] = "unreadable";
             await RetainedAsync(record);
         }
+        if (OperatingSystem.IsLinux())
+        {
+            // Even without a marker holder, an occupied group is independent evidence.
+            var occupied = JsonNode.Parse(started)!.AsObject();
+            occupied["Custody"]!["Group"] = RepositoryChildCustody.Capture(Guid.NewGuid().ToString("N")).ShouldNotBeNull().Group;
+            await RetainedAsync(occupied);
+        }
         var foreign = JsonNode.Parse(started)!.AsObject();
         foreign["Custody"]!["Scope"] = "foreign";
         await RetainedAsync(foreign);

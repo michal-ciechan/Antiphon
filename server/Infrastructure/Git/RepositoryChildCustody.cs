@@ -57,9 +57,11 @@ internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long G
 
         // A detached helper can leave the process group. Apply the same inherited marker and
         // bounded, fail-closed /proc census as the normal git drain, even for a PID-less intent.
+        // The writer is the known root even when no child PID was published. Its generation
+        // lets the census distinguish stable, disjoint credentials from an unreadable peer.
         using var members = new LinuxOwnedGitMembers();
         members.SetMarker(Marker);
-        var scan = await members.ProbeAsync(new OwnedGitRoot(0, null, Generation),
+        var scan = await members.ProbeAsync(new OwnedGitRoot(OwnerPid, null, Generation),
             new OwnedGitDeadline(TimeProvider.System, TimeSpan.FromSeconds(6)), ct);
         return scan.State == OwnedGitMembershipState.Empty;
     }
