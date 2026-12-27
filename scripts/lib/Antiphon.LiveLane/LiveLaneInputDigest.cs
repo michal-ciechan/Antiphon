@@ -212,8 +212,9 @@ namespace Antiphon.LiveLane
         /// Step 5ao added server-herdr and resealed the policy hash and this pin.
         /// The ESRCH /proc read exclusions reseal the policy hash and this pin.
         /// CARD-2759 adds the native retirement recovery probe to the Windows exclusions.
+        /// CARD-2778 adds the git metadata inventory read to the Windows exclusions and reseals this pin.
         /// </summary>
-        public const string Pinned = "fe8fafe4799b9dfd2b14db83c02911e66facc3886064ee3618405949b7ee2eaf";
+        public const string Pinned = "c4cb141336758613763985ba88005813de11ffcc5c9f889091fb02542ba629da";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
