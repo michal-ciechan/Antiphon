@@ -7769,14 +7769,14 @@
       "reason": "cap",
       "owed": 171,
       "first": [
-        "RunnerTaskSettlementTests",
-        "AgentTaskSettlementRaceTests",
         "ClosingReportNudgeLifecycleTests",
         "DelegateBundleLaunchTests",
         "AgentTaskConcurrencyLimitTests",
+        "AgentTaskSettlementRaceTests",
         "CodexDelegateDispatchTests",
         "DelegationBriefCeilingPtyTests",
-        "ModelLevelAliasDisplayTests"
+        "ModelLevelAliasDisplayTests",
+        "RunnerTaskSettlementTests"
       ],
       "owedClasses": [
         "AbsentLaunchPolicyTests",
@@ -68145,6 +68145,15 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2720SupersessionOrder.cs",
+      "classes": [
+        "ChannelOutboundRecoveryTests",
+        "ChannelOutboundUnifiedPathTests",
+        "ChannelOutboundUnifiedTransportTests",
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2802.cs",
       "classes": [
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundUnifiedPathTests",
