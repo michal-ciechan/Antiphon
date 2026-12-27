@@ -1,8 +1,42 @@
 using System.Text.Json.Nodes;
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 
 namespace Antiphon.Tests.Scripts;
+
+// TUnit owns one lazy, read-only template for the content class. Preserve the
+// index, refs, logs and modes, but give each case its own writable origin too.
+public sealed class VolumeRetirementContentSeed : IDisposable
+{
+    private C1008HostFixture? _host;
+    private readonly Lazy<Task<(string Bare, string Outer)>> _seed;
+
+    public VolumeRetirementContentSeed() => _seed = new(() =>
+    {
+        _host = new C1008HostFixture(main: false);
+        return VolumeRetirementFixture.SeedPublishedOuter(_host);
+    });
+
+    internal async Task<(string Bare, string Outer)> CopyInto(C1008HostFixture fixture, string name = "outer")
+    {
+        var seed = await _seed.Value;
+        var bare = Path.Combine(fixture.Root, name + ".git");
+        var outer = Path.Combine(VolumeRetirementFixture.WorkMount(fixture), "repos", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(outer)!);
+        var q = VolumeRetirementFixture.Quote;
+        var copy = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            cp -a -- {{q(seed.Bare)}} {{q(bare)}}
+            cp -a -- {{q(seed.Outer)}} {{q(outer)}}
+            git -C {{q(outer)}} remote set-url origin {{q(bare)}}
+            """);
+        copy.Exit.ShouldBe(0, "copy published checkout; " + copy.Output);
+        return (bare, outer);
+    }
+
+    public void Dispose() => _host?.Dispose();
+}
 
 internal static class VolumeRetirementFixture
 {
@@ -100,7 +134,7 @@ internal static class VolumeRetirementFixture
         Directory.CreateDirectory(bin);
         var trace = Path.Combine(evidence, "host-git-trace");
         var scpLog = Path.Combine(evidence, "scp-log");
-        await File.WriteAllTextAsync(Path.Combine(bin, "git"),
+        await FixtureExecutable.WriteAsync(Path.Combine(bin, "git"),
             "#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"$H7_HOST_GIT_TRACE\"\n" +
             "if [ \"${H7_HOST_DENY:-0}\" = 1 ]; then\n" +
             "  printf '%s\\n' \"fatal: could not read Username for 'https://fixture.invalid': terminal prompts disabled\" >&2\n" +
@@ -108,9 +142,9 @@ internal static class VolumeRetirementFixture
             "  if [ \"$arg\" = " + Quote(OriginUrl) + " ]; then args+=(\"$H7_BARE\"); else args+=(\"$arg\"); fi\ndone\n" +
             "export PATH=\"${PATH#*:}\"\n" +
             "exec git -c protocol.file.allow=always \"${args[@]}\"\n");
-        await File.WriteAllTextAsync(Path.Combine(bin, "ssh"),
+        await FixtureExecutable.WriteAsync(Path.Combine(bin, "ssh"),
             "#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"$H7_SSH_LOG\"\nexit 0\n");
-        await File.WriteAllTextAsync(Path.Combine(bin, "scp"),
+        await FixtureExecutable.WriteAsync(Path.Combine(bin, "scp"),
             "#!/bin/bash\nset -euo pipefail\nargs=()\nwhile [ $# -gt 0 ]; do\n" +
             "  case \"$1\" in -o) shift 2 ;; -r) shift ;; *) args+=(\"$1\"); shift ;; esac\ndone\n" +
             "src=\"${args[0]}\"; dst=\"${args[1]}\"\nprintf '%s -> %s\\n' \"$src\" \"$dst\" >> \"$H7_SCP_LOG\"\n" +
@@ -121,9 +155,6 @@ internal static class VolumeRetirementFixture
             "        rel=\"${dst#mc@server2:}\"\n        dest=\"$H7_REMOTE_ROOT$rel\"\n" +
             "        mkdir -p -- \"$(dirname -- \"$dest\")\"\n        cp -a -- \"$src\" \"$dest\"\n        ;;\n" +
             "      *) exit 2 ;;\n    esac\n    ;;\nesac\n");
-        var mode = await Bash("chmod 0755 " + Quote(Path.Combine(bin, "git")) + " " +
-            Quote(Path.Combine(bin, "ssh")) + " " + Quote(Path.Combine(bin, "scp")));
-        mode.Exit.ShouldBe(0, "c1609: host transport mode; " + mode.Output);
         // Unit 66: Get-C1008RetireProofExports is the bridge's RetireProofExports (uncoordinated: its ssh and scp are the bridge's own,
         // here the shims on the overlay PATH); the real bounded Git runner and writer run the shimmed git.
         var environment = new Dictionary<string, string>
