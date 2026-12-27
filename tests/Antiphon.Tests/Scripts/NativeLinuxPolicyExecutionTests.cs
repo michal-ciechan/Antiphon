@@ -143,7 +143,7 @@ public sealed class NativeLinuxPolicyExecutionTests
     {
         var messages = new string[ProbeMarkerReasons.Length];
         for (var i = 0; i < ProbeMarkerReasons.Length; i++)
-            messages[i] = "Skipped: " + ProbeMarkerReasons[i];
+            messages[i] = "Skipped: " + ProbeMarkerReasons[i] + " [requires:linux]";
         return messages;
     }
 
@@ -209,7 +209,7 @@ public sealed class NativeLinuxPolicyExecutionTests
             ((string?)result.Attribute("outcome")).ShouldBe(skipped ? "NotExecuted" : "Passed", name);
             if (skipped)
                 (result.Element(ns + "Output")?.Element(ns + "DebugTrace")?.Value)
-                    .ShouldBe("Skipped: " + reason, name + " exact skip reason");
+                    .ShouldBe("Skipped: " + reason + " [requires:linux]", name + " exact skip reason");
         }
     }
 
@@ -254,7 +254,7 @@ public sealed class NativeLinuxPolicyExecutionTests
             definitions.Add(new XElement(TrxNamespace + "UnitTest", new XAttribute("id", id),
                 new XElement(TrxNamespace + "TestMethod", new XAttribute("className", "Probe.Marked" + i), new XAttribute("name", "Run"))));
             results.Add(new XElement(TrxNamespace + "UnitTestResult", new XAttribute("testId", id), new XAttribute("outcome", runs ? "Passed" : "NotExecuted"),
-                runs ? null : new XElement(TrxNamespace + "Output", new XElement(TrxNamespace + "DebugTrace", "Skipped: " + reasons[i]))));
+                runs ? null : new XElement(TrxNamespace + "Output", new XElement(TrxNamespace + "DebugTrace", "Skipped: " + reasons[i] + " [requires:linux]"))));
         }
 
         definitions.Add(new XElement(TrxNamespace + "UnitTest", new XAttribute("id", "portable"),

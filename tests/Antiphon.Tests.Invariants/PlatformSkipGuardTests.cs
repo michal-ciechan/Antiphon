@@ -66,22 +66,20 @@ public sealed class PlatformSkipGuardTests
                 void G() { Skip.When(OperatingSystem.IsLinux(), "Windows"); }
                 void H() { NativeWindowsGate.Require("Windows"); if (!HaveTool) Skip.Test("missing"); }
                 // if (!IsWindows) Skip.Test("Windows");
+                void I() { if (!OperatingSystem.IsLinux()) Skip.Test("Linux"); if (!HaveTool) Skip.Test("missing"); }
+                [RunOn(OS.Windows)] void J() { }
             }
-            """).ShouldBe([4, 6, 9, 11]);
+            """).ShouldBe([4, 6, 9, 11, 14, 15]);
     }
 
     private static IEnumerable<int> RawSites(string text)
     {
-        if (!text.Contains("RunOn", StringComparison.Ordinal) &&
-            (!text.Contains("Skip", StringComparison.Ordinal) ||
-             !(text.Contains("Windows", StringComparison.Ordinal) || text.Contains("Linux", StringComparison.Ordinal)
-               || text.Contains("OSPlatform", StringComparison.Ordinal) || text.Contains("OperatingSystem", StringComparison.Ordinal)
-               || text.Contains("IsMacOS", StringComparison.Ordinal))))
+        if (!text.Contains("RunOn", StringComparison.Ordinal) && !text.Contains("Skip", StringComparison.Ordinal))
             yield break;
         var tree = CSharpSyntaxTree.ParseText(text);
         foreach (var node in tree.GetRoot().DescendantNodes())
         {
-            if (node is AttributeSyntax attribute && attribute.Name.ToString() is "RunOn" or "RunOnAttribute")
+            if (node is AttributeSyntax attribute && attribute.Name.GetLastToken().ValueText is "RunOn" or "RunOnAttribute")
             {
                 yield return Line(node);
                 continue;
@@ -94,12 +92,29 @@ public sealed class PlatformSkipGuardTests
                 _ => false,
             };
             if (!skip) continue;
-            var member = node.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
-            if (member?.DescendantTokens().Any(t => t.IsKind(SyntaxKind.IdentifierToken) && t.ValueText is "OperatingSystem" or "OSPlatform" or "IsOSPlatform"
-                or "IsWindows" or "IsLinux" or "IsMacOS") == true)
+            if (OsGuarded(node))
                 yield return Line(node);
         }
 
         static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+    }
+
+    private static bool OsGuarded(SyntaxNode skip)
+    {
+        static bool OsCheck(SyntaxNode expression) => expression.DescendantTokens().Any(t =>
+            t.IsKind(SyntaxKind.IdentifierToken) && t.ValueText is "OperatingSystem" or "OSPlatform" or "IsOSPlatform"
+                or "IsWindows" or "IsLinux" or "IsMacOS");
+
+        var member = skip.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+        if (member is null) return false;
+        var conditions = skip.Ancestors().TakeWhile(a => a != member).OfType<IfStatementSyntax>().Select(i => i.Condition).ToList();
+        if (skip is InvocationExpressionSyntax call && call.ArgumentList.Arguments.Count > 1)
+            conditions.Add(call.ArgumentList.Arguments[0].Expression);
+        // Includes an early return on the supported host, and switches on the host.
+        if (conditions.Count == 0) return OsCheck(member);
+        if (conditions.Any(OsCheck)) return true;
+        return member.DescendantNodes().OfType<VariableDeclaratorSyntax>().Any(local =>
+            local.Initializer is { } value && OsCheck(value)
+            && conditions.Any(c => c.DescendantTokens().Any(t => t.ValueText == local.Identifier.ValueText)));
     }
 }
