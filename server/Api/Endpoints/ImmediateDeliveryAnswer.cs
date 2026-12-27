@@ -1,24 +1,35 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Services;
 
 namespace Antiphon.Server.Api.Endpoints;
 
 /// <summary>
-/// CARD-2797: the answer to an immediate delivery that ended without anybody knowing whether the message was submitted.
-/// A second try could type it twice, so the caller must hear that instead of a generic 500. Only the answer changes: the
-/// queue has already kept what it knows of the attempt.
+/// CARD-2797: the answer to an immediate delivery that ended in a timeout or a lost connection, instead of a generic
+/// 500. When a part of the message may have left, a second try could type it twice. When nothing left, a caller that
+/// does not try again would lose it. Only the answer changes: the queue has already kept what it knows of the attempt.
 /// </summary>
 internal static class ImmediateDeliveryAnswer
 {
     public const string UnknownCode = "input_delivery_unknown";
+    public const string NotSentCode = "input_not_sent";
 
-    public static async Task<T> OrUnknownAsync<T>(this Task<T> delivery)
+    public const string NoRow = "The message is not queued either. Send it again later.";
+    public const string HasRow = "The message is still in the session's queue, so do not add it a second time.";
+    public const string MayHaveRow = "Send the message again later, unless the session's queue shows it.";
+
+    /// <param name="notSent">What becomes of a message of which nothing was sent.</param>
+    public static async Task<T> ForAsync<T>(string notSent, Func<Task<T>> deliver)
     {
+        var trace = InputWriteTrace.Begin();
         try
         {
-            return await delivery;
+            return await deliver();
         }
         catch (Exception ex) when (InputDeliveryUncertainException.Is(ex))
         {
+            if (!trace.MayHaveLeft && ex is not InputDeliveryUncertainException)
+                throw new ServiceUnavailableException(
+                    "Nothing was sent. The runner of the session could not be reached. " + notSent, NotSentCode, ex);
             throw new ConflictException(
                 "The message may already have reached the session, but nothing confirms it yet. "
                 + "Do not send it again. Check the session first.", ex, UnknownCode);

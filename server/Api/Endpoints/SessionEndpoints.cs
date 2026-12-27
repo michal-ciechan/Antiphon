@@ -126,8 +126,9 @@ public static class SessionEndpoints
             SessionMessageQueueService queue,
             CancellationToken cancellationToken) =>
         {
-            var enqueued = queue.EnqueueAsync(id, request.Body, request.Mode, cancellationToken);
-            return Results.Ok(await (request.Mode == MessageSendMode.Now ? enqueued.OrUnknownAsync() : enqueued));
+            Task<SessionQueueDto> Enqueue() => queue.EnqueueAsync(id, request.Body, request.Mode, cancellationToken);
+            return Results.Ok(await (request.Mode == MessageSendMode.Now
+                ? ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.NoRow, Enqueue) : Enqueue()));
         });
 
         sessions.MapDelete("/{id:guid}/messages/{messageId:guid}", async (
@@ -145,7 +146,8 @@ public static class SessionEndpoints
             SessionMessageQueueService queue,
             CancellationToken cancellationToken) =>
         {
-            return Results.Ok(await queue.RequireSendNowAsync(id, messageId, cancellationToken).OrUnknownAsync());
+            return Results.Ok(await ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.HasRow,
+                () => queue.RequireSendNowAsync(id, messageId, cancellationToken)));
         });
 
         sessions.MapExpectationHoldRelease();
