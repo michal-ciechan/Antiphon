@@ -176,6 +176,9 @@ public sealed partial class AttentionService
     // GitHub #252: a review-only host has no session runner to list.
     private readonly ServerHostMode _hostMode;
 
+    // CARD-2792: why the sweep leaves a task with a dead session row open.
+    private readonly DeadSessionFirstSeenState? _deadSessions;
+
     public AttentionService(
         IAttentionStore store,
         ISessionRunnerClient runnerClient,
@@ -202,8 +205,10 @@ public sealed partial class AttentionService
         HostIoWaitAttentionState? hostIoWaitAttention = null,
         ServerHostMode? hostMode = null,
         RepositoryGitMaintenanceState? gitMaintenance = null,
-        MasterCiSweep? masterCi = null)
+        MasterCiSweep? masterCi = null,
+        DeadSessionFirstSeenState? deadSessions = null)
     {
+        _deadSessions = deadSessions;
         _masterCi = masterCi;
         _gitMaintenance = gitMaintenance;
         _hostMode = hostMode ?? ServerHostMode.Full;
@@ -984,7 +989,13 @@ public sealed partial class AttentionService
                     task.AgentId,
                     null,
                     task.Title,
-                    $"Still {task.Status} but {what}.",
+                    $"Still {task.Status} but {what}."
+                        // CARD-2792: nothing fails this task, so the row says why and what ends the wait.
+                        + (_deadSessions?.HoldOf(task.Id) is { } hold && hold.SessionId == task.AgentSessionId
+                            ? $" Not failed: {hold.Why}. " + (hold.Living
+                                ? "Cancel the task to stop the process, or wait for its report."
+                                : "Cancel the task only when the process is gone on that host.")
+                            : ""),
                     Evidence(detail, digest),
                     session?.EndedAt ?? task.DispatchedAt,
                     cost,

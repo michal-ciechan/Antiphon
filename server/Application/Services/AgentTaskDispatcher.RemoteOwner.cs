@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -14,6 +15,7 @@ public sealed partial class AgentTaskDispatcher
 {
     private static readonly TimeSpan OwnerAnswerLimit = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SlowOwnerRest = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan SilenceBeforeNote = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// The runner and the state are both needed and neither degrades: without the runner there is no evidence gate, and
@@ -59,39 +61,56 @@ public sealed partial class AgentTaskDispatcher
                 && retired.UtcDateTime >= row.StartedAt);
 
     /// <summary>
-    /// The task stays open. A runner that is only away has its own rule (<see cref="RunnerAlarmCoordinator"/>): the
-    /// attention feed names it, the caller gets a note, and its return settles the task here. That rule skips a runner
-    /// that is retired or no longer configured, and waiting for one is useless, so its caller is told here, once.
+    /// The task stays open and its grace starts again. The caller is told once: at once when waiting cannot help (the
+    /// process still runs, or the runner is retired, disabled or not configured), otherwise after a fixed silence. That
+    /// does not lean on <see cref="RunnerAlarmCoordinator"/>, which knows neither a slow runner nor short outages.
     /// </summary>
-    private async Task HoldForSilentOwnerAsync(AgentTask task, string runnerId, CancellationToken ct)
+    private async Task HoldForOwnerAsync(AgentTask task, string runnerId, bool living, CancellationToken ct)
     {
+        if (_deadSessions is null)
+            return;
         var shortId = DelegationReportFormatter.Short(task.Id);
-        _logger.LogInformation(
-            "Task {ShortId} is not failed: runner {RunnerId} does not say whether session {SessionId} still runs",
-            shortId, runnerId, task.AgentSessionId);
-        var retired = _runners?.DrainState(runnerId)?.RetiredAt is not null;
-        if (_runners is null || !retired && _runners.KnownRunnerIds.Contains(runnerId)
+        var sessionId = task.AgentSessionId!.Value;
+        var began = _deadSessions.Hold(task.Id, sessionId, runnerId, living, _timeProvider.GetTimestamp(), out var hold);
+        // A silent launch comes here on every tick.
+        _logger.Log(began ? LogLevel.Information : LogLevel.Debug,
+            "Task {ShortId} is not failed: {Why} (session {SessionId})", shortId, hold.Why, sessionId);
+
+        var lost = living ? null
+            : _runners?.DrainState(runnerId)?.RetiredAt is not null ? "is retired"
+            : _runners?.KnownRunnerIds.Contains(runnerId) != true ? "is no longer configured"
+            : _phoneHome?.IsRunnerBound(runnerId) == false ? "is disabled in the configuration" : null;
+        if (!living && lost is null && _timeProvider.GetElapsedTime(hold.Since) < SilenceBeforeNote
             || task.ReplyTo != AgentTaskReplyTo.Session || task.ParentSessionId is not Guid parent
-            || _deadSessions?.TellCallerOnce(task.AgentSessionId!.Value) != true)
+            || _deadSessions.CallerTold(sessionId, living))
             return;
 
+        var cancel = $"cancel the task (POST /api/agent-tasks/{task.Id:D}/cancel)";
         var header = $"[task {shortId} waits for runner {runnerId}]";
         try
         {
-            await _queue.EnqueueAsync(parent, header + "\n"
-                + $"Task {shortId} (\"{task.Title}\") cannot finish: runner '{runnerId}' "
-                + (retired ? "is retired" : "is no longer configured")
-                + $", so nobody can confirm whether the process of session {task.AgentSessionId:D} still runs. "
-                + "The task was not failed, because the delegate may still be working there. It stays open until the runner is back. "
-                + "If the runner does not come back, make sure on that host that the process is gone, then cancel the task "
-                + $"(POST /api/agent-tasks/{task.Id:D}/cancel).",
+            await _queue.EnqueueAsync(parent, header + "\n" + (living
+                ? $"Task {shortId} (\"{task.Title}\"): session {sessionId:D} is recorded as ended, but {hold.Why}. "
+                    + "The task was not failed, because the delegate may still be working there. Its report still settles the task. "
+                    + $"If you do not want to wait for it, {cancel}; that also stops the process."
+                : $"Task {shortId} (\"{task.Title}\") cannot finish: runner '{runnerId}' {lost ?? "has not answered for a while"}, "
+                    + $"so nobody can confirm whether the process of session {sessionId:D} still runs. "
+                    + "The task was not failed, because the delegate may still be working there. It stays open until the runner answers. "
+                    + $"If the runner does not come back, make sure on that host that the process is gone, then {cancel}."),
                 MessageSendMode.WhenIdle, ct, QueuedMessageOrigin.System, noteHeader: header);
+        }
+        catch (NotFoundException ex) when (ex.EntityName == nameof(AgentSession))
+        {
+            _logger.LogDebug(ex, "Task {ShortId} has no caller session left to tell", shortId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Could not tell session {SessionId} that task {ShortId} waits for runner {RunnerId}",
+            _logger.LogWarning(ex, "Could not tell session {SessionId} that task {ShortId} waits for runner {RunnerId}; it is tried again",
                 parent, shortId, runnerId);
+            return;
         }
+
+        _deadSessions.MarkCallerTold(sessionId, living);
     }
 
     /// <summary>CARD-1161: monotonic time since the first pass that saw the task dead. A negative age withholds.</summary>

@@ -9,7 +9,10 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -37,11 +40,126 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         var task = await world.SeedAsync("runner-a", DeadRow, status, age: age);
         world.Directory.Lists("runner-a", Listed(task.SessionId, "Running", task.StartedAt, null, task.StartedAt));
 
+        for (var i = 0; i < 5; i++)
+            await world.PassGraceAsync();
+
+        (await world.TaskAsync(task)).Status.ShouldBe(status);
+        world.Stopper.Killed.ShouldBeEmpty();
+        // Nothing else ends this wait, so the caller hears of it once, with the way out. The board says the same.
+        var note = (await world.NotesAsync(task)).ShouldHaveSingleItem();
+        note.ShouldContain(DelegationReportFormatter.Short(task.TaskId));
+        note.ShouldContain("runner 'runner-a' still runs");
+        note.ShouldContain($"POST /api/agent-tasks/{task.TaskId:D}/cancel");
+        var row = await world.AttentionAsync(task);
+        row.Kind.ShouldBe(AttentionKind.DeadSession);
+        row.Headline.ShouldContain("runner 'runner-a' still runs");
+        row.Headline.ShouldContain("Cancel");
+    }
+
+    [Test]
+    [Arguments("living")]
+    [Arguments("silent")]
+    public async Task C2792_A_report_in_the_transcript_settles_a_task_that_is_held(string why)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", DeadRow, AgentTaskStatus.Working);
+        await world.AddReportAsync(task);
+        if (why == "living")
+            world.Directory.Lists("runner-a", Listed(task.SessionId, "Running", task.StartedAt, null, task.StartedAt));
+        else
+            world.Directory.Silent("runner-a", "unavailable", world.Clock);
+
+        // Only the dead-session sweep: the sweep for deferred reports finds a marked one too.
+        await world.SweepAsync();
+        world.Clock.Advance(PastGrace);
+        await world.SweepAsync();
+
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Succeeded, await world.HistoryAsync(task));
+        (await world.NotesAsync(task)).ShouldHaveSingleItem().ShouldContain("Shipped the work");
+    }
+
+    /// <summary>The runner alarm knows neither a slow runner nor one whose outages are shorter than its own grace.</summary>
+    [Test]
+    [Arguments("unavailable", SessionStatus.Failed)]
+    [Arguments("hangs", SessionStatus.Failed)]
+    [Arguments("unavailable", SessionStatus.Starting)]
+    public async Task C2792_A_long_silence_is_told_to_the_caller_once(string silence, SessionStatus session)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", DeadRow, session: session);
+        world.Directory.Silent("runner-a", silence, world.Clock);
+
+        await world.PassGraceAsync();
+        await world.PassGraceAsync();
+        (await world.NotesAsync(task)).ShouldBeEmpty("a short outage is no news");
+        for (var i = 0; i < 6; i++)
+            await world.PassGraceAsync();
+
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Dispatched);
+        var note = (await world.NotesAsync(task)).ShouldHaveSingleItem();
+        note.ShouldContain("runner-a");
+        note.ShouldContain($"POST /api/agent-tasks/{task.TaskId:D}/cancel");
+        if (session == SessionStatus.Failed)
+            (await world.AttentionAsync(task)).Headline.ShouldContain("runner 'runner-a' does not answer");
+    }
+
+    [Test]
+    public async Task C2792_An_answer_ends_the_silence_that_is_counted()
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", null, session: SessionStatus.Starting);
+        for (var i = 0; i < 4; i++)
+        {
+            world.Directory.Silent("runner-a", "unavailable", world.Clock);
+            await world.PassGraceAsync();
+            world.Directory.Lists("runner-a", Listed(task.SessionId, "Running", task.StartedAt, null, task.StartedAt));
+            await world.TickAsync();
+        }
+
+        (await world.NotesAsync(task)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2792_A_disabled_runner_counts_as_one_that_is_not_configured()
+    {
+        await using var world = await OwnerWorld.OpenAsync(services => services.AddSingleton(new PhoneHomeLaunchPolicy(
+            Options.Create(new PhoneHomeRunnerSettings { Enabled = true, Runners = new() { ["runner-a"] = new() { Enabled = false } } }))));
+        var task = await world.SeedAsync("runner-a", DeadRow);
+        world.Directory.Silent("runner-a", "unavailable", world.Clock);
+
+        await world.PassGraceAsync();
+
+        (await world.NotesAsync(task)).ShouldHaveSingleItem().ShouldContain("disabled");
+    }
+
+    [Test]
+    public async Task C2792_A_note_that_could_not_be_stored_is_sent_later()
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", DeadRow);
+        world.RefuseNotes.On = true;
+        await world.PassGraceAsync();
+        world.RefuseNotes.Refused.ShouldBeGreaterThan(0);
+        (await world.NotesAsync(task)).ShouldBeEmpty();
+
+        world.RefuseNotes.On = false;
         await world.PassGraceAsync();
         await world.PassGraceAsync();
 
-        (await world.TaskAsync(task)).Status.ShouldBe(status);
-        (await world.NotesAsync(task)).ShouldBeEmpty();
+        (await world.NotesAsync(task)).ShouldHaveSingleItem().ShouldContain("runner-a");
+    }
+
+    [Test]
+    public async Task C2792_A_launch_that_waits_for_its_runner_is_logged_once_and_not_on_every_tick()
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        await world.SeedAsync("runner-a", null, session: SessionStatus.Starting);
+        world.Directory.Silent("runner-a", "unavailable", world.Clock);
+
+        for (var i = 0; i < 5; i++)
+            await world.TickAsync();
+
+        world.Log.Lines.Count(line => line.Contains("runner-a", StringComparison.Ordinal)).ShouldBe(1);
     }
 
     [Test]
@@ -264,20 +382,33 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         private readonly IsolatedTestSchema _schema;
         private readonly SweepHost _host;
 
-        private OwnerWorld(IsolatedTestSchema schema)
+        private readonly DeadSessionFirstSeenState _state = new();
+
+        private OwnerWorld(IsolatedTestSchema schema, Action<IServiceCollection>? configure)
         {
             _schema = schema;
-            _host = OpenSweep(schema.ConnectionString, Runner, Stopper, Clock, new DeadSessionFirstSeenState(),
-                directory: Directory, configure: services => services.AddSingleton(
-                    Options.Create(new SessionReconciliationSettings { Enabled = true, LaunchResumeEnabled = true })));
+            _host = OpenSweep(schema.ConnectionString, Runner, Stopper, Clock, _state, RefuseNotes,
+                directory: Directory, configure: services =>
+                {
+                    services.AddSingleton(Options.Create(
+                        new SessionReconciliationSettings { Enabled = true, LaunchResumeEnabled = true }));
+                    services.AddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
+                    services.AddSingleton<AgentTaskReplyService>();
+                    services.AddLogging(logging => logging.AddProvider(Log));
+                    configure?.Invoke(services);
+                });
         }
+
+        public NoteRefusal RefuseNotes { get; } = new();
+        public InformationLog Log { get; } = new();
 
         public CountingRunner Runner { get; } = new();
         public RecordingSessionStopper Stopper { get; } = new();
         public FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
         public OwnerDirectory Directory { get; } = new();
 
-        public static async Task<OwnerWorld> OpenAsync() => new(await TestDbFixture.CreateIsolatedSchemaAsync());
+        public static async Task<OwnerWorld> OpenAsync(Action<IServiceCollection>? configure = null) =>
+            new(await TestDbFixture.CreateIsolatedSchemaAsync(), configure);
 
         public Task<SeededAbsent> SeedAsync(string? runnerId, string? reason,
             AgentTaskStatus status = AgentTaskStatus.Dispatched, SessionStatus session = SessionStatus.Failed, int age = 1,
@@ -294,6 +425,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         /// <summary>A tick that waits for a stuck runner fails here instead of hanging the run.</summary>
         public Task TickAsync() => _host.TickAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+        public Task SweepAsync() => _host.SweepAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         /// <summary>The first tick starts the grace, the second one is past it.</summary>
         public async Task PassGraceAsync()
@@ -329,6 +462,35 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 .OrderBy(e => e.At).Select(e => e.Type + ": " + e.Detail).ToListAsync());
         }
 
+        /// <summary>What the attention feed shows for the task.</summary>
+        public async Task<AttentionItemDto> AttentionAsync(SeededAbsent seeded)
+        {
+            await using var db = Db();
+            var feed = await new AttentionService(new AttentionStore(db), Runner, Options.Create(new SupervisionSettings()),
+                Options.Create(new DelegationSettings()), Clock, NullLogger<AttentionService>.Instance,
+                deadSessions: _state).GetAsync(CancellationToken.None);
+            return feed.Items.Single(item => item.TaskId == seeded.TaskId);
+        }
+
+        /// <summary>The delegate answered the brief and marked its report as done.</summary>
+        public async Task AddReportAsync(SeededAbsent seeded)
+        {
+            await using var db = Db();
+            var at = DateTime.UtcNow.AddSeconds(-30);
+            var sequence = 0;
+            void Add(string kind, string role, string? text, string? stop = null) => db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = seeded.SessionId, Sequence = ++sequence, Kind = kind, Role = role,
+                Uuid = Guid.NewGuid().ToString("N"), Text = text, StopReason = stop, Timestamp = at, CreatedAt = at,
+                ApiCallId = role == "assistant" ? "msg_c2792" : null,
+            });
+            Add(TranscriptKinds.UserPrompt, "user", DelegationReportFormatter.TaskMarker(seeded.TaskId) + "\n\nDo the thing.");
+            Add(TranscriptKinds.AssistantText, "assistant",
+                "Shipped the work.\n" + DelegationReportFormatter.ReportToken(seeded.TaskId, "done"));
+            Add(TranscriptKinds.TurnEnd, "assistant", null, TranscriptKinds.StopReasons.EndTurn);
+            await db.SaveChangesAsync();
+        }
+
         public async Task EditTaskAsync(SeededAbsent seeded, Action<AgentTask> edit)
         {
             await using var db = Db();
@@ -343,6 +505,39 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             await _host.DisposeAsync();
             await _schema.DisposeAsync();
         }
+    }
+
+    /// <summary>While on, no message for a session can be stored.</summary>
+    private sealed class NoteRefusal : SaveChangesInterceptor
+    {
+        public bool On { get; set; }
+        public int Refused { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!On || eventData.Context!.ChangeTracker.Entries<SessionQueuedMessage>().All(e => e.State != EntityState.Added))
+                return ValueTask.FromResult(result);
+            Refused++;
+            throw new InvalidOperationException("no room for a note");
+        }
+    }
+
+    /// <summary>The dispatcher's lines from Information upwards.</summary>
+    private sealed class InformationLog : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<string> Lines { get; } = new();
+        public ILogger CreateLogger(string categoryName) =>
+            categoryName.EndsWith(nameof(AgentTaskDispatcher), StringComparison.Ordinal) ? this : NullLogger.Instance;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+                Lines.Enqueue(formatter(state, exception));
+        }
+        public void Dispose() { }
     }
 
     /// <summary>Remote runners by id. One that has no answer set is not configured.</summary>
