@@ -59,6 +59,50 @@ function known(name) {
 function rootRun(text, allowFailure = false) {
   return call(cli, ['exec',scope.helper,'nsenter','-t','1','-m','-u','-r','-w','--','bash','-ceu',text],allowFailure);
 }
+const hostTreeRe = /^\/tmp\/c1609rd[0-9a-f]{16}-host(\/[A-Za-z0-9._-]+)*$/;
+function removeHostTree(target) {
+  assert.match(target, hostTreeRe, 'HostTreeRefused');
+  assert.equal(path.resolve(target), target, 'HostTreeRefused');
+  rootRun(
+    't=' + q(target) + '; ' +
+    '[[ "$t" =~ ^/tmp/c1609rd[0-9a-f]{16}-host(/[A-Za-z0-9._-]+)*$ ]] || exit 2; ' +
+    'if [ ! -e "$t" ]; then exit 0; fi; ' +
+    '[ -d "$t" ] && [ ! -L "$t" ] || exit 2; ' +
+    'resolved=$(readlink -e -- "$t") || exit 2; ' +
+    '[[ "$resolved" =~ ^/tmp/c1609rd[0-9a-f]{16}-host(/[A-Za-z0-9._-]+)*$ ]] || exit 2; ' +
+    'rm -rf -- "$t"');
+}
+function hostOwnerGone(dir) {
+  let pid;
+  try { pid = fs.readFileSync(dir + '/owner.pid', 'utf8').trim(); }
+  catch { return undefined; }
+  if (!/^[1-9][0-9]*$/.test(pid)) return undefined;
+  try { fs.accessSync('/proc/' + pid); }
+  catch { return pid; }
+  try {
+    const cmd = fs.readFileSync('/proc/' + pid + '/cmdline');
+    if (!cmd.includes('c1609-retirement-real-cases.mjs')) return pid;
+    return null;
+  } catch { return null; }
+}
+function reapStaleHostTrees() {
+  let names;
+  try { names = fs.readdirSync('/tmp'); }
+  catch { return; }
+  for (const name of names) {
+    if (!/^c1609rd[0-9a-f]{16}-host$/.test(name)) continue;
+    const dir = '/tmp/' + name;
+    if (dir === scope.hostRoot) continue;
+    const gone = hostOwnerGone(dir);
+    if (gone === null) continue;
+    if (gone === undefined) {
+      const prefix = name.slice(0, -'-host'.length);
+      if (call(cli, ['ps', '-aq', '--filter', 'name=' + prefix + '-metadata'], true).stdout.trim()) continue;
+    }
+    removeHostTree(dir);
+    call(cli, ['rm', '-f', name.slice(0, -'-host'.length) + '-metadata'], true);
+  }
+}
 function rootRead(file) {
   assert(file.startsWith(scope.hostRoot + '/'));
   return rootRun('cat -- ' + q(file)).stdout;
@@ -163,8 +207,12 @@ async function prepare() {
   scope.helper=d('run','-d','--privileged','--pid','host','--network','none','--name',prefix+'-metadata',
     '--label',label+'='+prefix,scope.image,'sleep','infinity');
   save();
+  reapStaleHostTrees();
   rootRun('umask 077; mkdir ' + q(scope.hostRoot) + '; chmod 0755 ' + q(scope.hostRoot));
   rootRun('chown ' + applyUid + ':' + applyGid + ' ' + q(scope.hostRoot));
+  rootRun("printf '%s\\n' " + q(String(process.pid)) + ' > ' + q(scope.hostRoot + '/owner.pid')
+    + ' && chown ' + applyUid + ':' + applyGid + ' ' + q(scope.hostRoot + '/owner.pid')
+    + ' && chmod 0644 ' + q(scope.hostRoot + '/owner.pid'));
   // Leave /var/lib/docker at its production mode. The shared runner data root
   // is 0710 root:root; widening it hides the mountpoint scan this fixture
   // exists to witness. The applier reaches it only through the sudo shim.
@@ -641,12 +689,23 @@ async function shim() {
   clearInterval(timer);process.exit(code ?? 2);
 }
 if(argv[0]==='--docker-shim')await shim();
-else if(argv[0]==='--prepare')await prepare();
 else {
+  for (const signal of ['SIGTERM','SIGINT','SIGHUP']) process.on(signal, () => {
+    if (scope?.hostRoot && scope?.helper) { try { removeHostTree(scope.hostRoot); } catch {} }
+    process.exit(143);
+  });
+  if(argv[0]==='--prepare'){
+    try { await prepare(); }
+    catch (e) {
+      if (scope?.hostRoot && scope?.helper) { try { removeHostTree(scope.hostRoot); } catch {} }
+      throw e;
+    }
+  } else {
   load(rootArg());
   if(argv[0]==='--cleanup'){
     scope.phase='teardown';
     if(scope.dockerRootMode) rootRun('chmod '+q(scope.dockerRootMode)+' /var/lib/docker');
+    removeHostTree(scope.hostRoot);
     const ids=d('ps','-aq','--no-trunc','--filter','label='+label+'='+scope.prefix).split('\n').filter(Boolean);
     cleanupObjects([...new Set(scope.volumes)],ids);
     const image=json('image','inspect',scope.image)[0];assert.equal(image.Id,scope.digest);assert.equal(image.Config.Labels[label],scope.prefix);
@@ -663,11 +722,14 @@ else {
     try {await (id==='N3refusals'?n3(f,true):({N1:n1,N2:n2,N3:n3}[id])(f));}
     catch(e){failure=e;console.error(e.stack);}
     finally {
+      try { removeHostTree(f.host); }
+      catch (e) { failure = failure || e; console.error(e.stack || e); }
       const leftovers=d('ps','-aq','--no-trunc','--filter','label='+label+'='+scope.prefix,'--filter','name=c1008-preview-'+f.op).split('\n').filter(Boolean);
       for(const id of leftovers){const c=json('inspect',id)[0];assert(c.Config.Labels['io.antiphon.preview-audit']?.startsWith(f.op+':'));fs.writeFileSync(scope.root+'/leftover-'+id+'.json',JSON.stringify(c));removeContainer(id);}
       cleanupObjects(f.names,f.ids);
     }
     fs.writeFileSync(scope.root+'/'+id+'-'+scope.source.slice(0,12)+'-'+f.stem+'.json',JSON.stringify({source:scope.source,imageSource:scope.imageSource,pc:process.env.C1609_NATIVE_PC||null,id,failure:failure?.message||null,phase:'case',cleanup:'absent',shims:['private project names','fixture-scoped complete Docker census','deterministic live status; Docker references real','owned root metadata namespace']},null,2));
     if(failure)process.exitCode=1;else console.log('C1609_NATIVE '+id+' passed cleanup=absent evidence='+scope.root+'/'+id+'-'+scope.source.slice(0,12)+'-'+f.stem+'.json');
+  }
   }
 }
