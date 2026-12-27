@@ -1,7 +1,6 @@
 using Antiphon.Server.Application.Exceptions;
-using Antiphon.Server.Application.Services;
 
-namespace Antiphon.Server.Api.Endpoints;
+namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// CARD-2797: the answer to an immediate delivery that ended in a timeout or a lost connection, instead of a generic
@@ -18,9 +17,12 @@ internal static class ImmediateDeliveryAnswer
     public const string MayHaveRow = "Send the message again later, unless the session's queue shows it.";
 
     /// <param name="notSent">What becomes of a message of which nothing was sent.</param>
-    public static async Task<T> ForAsync<T>(string notSent, Func<Task<T>> deliver)
+    /// <param name="unknown">What else is known of a message that may have been sent.</param>
+    /// <param name="escapeIsMessage">The caller sends keys, so an Esc can be all of its message.</param>
+    public static async Task<T> ForAsync<T>(
+        string notSent, Func<Task<T>> deliver, string unknown = "", bool escapeIsMessage = false)
     {
-        var trace = InputWriteTrace.Begin();
+        var trace = InputWriteTrace.Begin(escapeIsMessage);
         try
         {
             return await deliver();
@@ -32,7 +34,7 @@ internal static class ImmediateDeliveryAnswer
                     "Nothing was sent. The runner of the session could not be reached. " + notSent, NotSentCode, ex);
             throw new ConflictException(
                 "The message may already have reached the session, but nothing confirms it yet. "
-                + "Do not send it again. Check the session first.", ex, UnknownCode);
+                + "Do not send it again. Check the session first." + unknown, ex, UnknownCode);
         }
     }
 }

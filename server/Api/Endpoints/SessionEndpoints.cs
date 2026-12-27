@@ -86,8 +86,11 @@ public static class SessionEndpoints
             AgentSessionService service,
             CancellationToken cancellationToken) =>
         {
-            await service.SendInputAsync(id, request.Input, cancellationToken);
-            return Results.NoContent();
+            return await ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.NoRow, async () =>
+            {
+                await service.SendInputAsync(id, request.Input, cancellationToken);
+                return Results.NoContent();
+            }, escapeIsMessage: true);
         });
 
         sessions.MapGet("/{id:guid}/commands", async (

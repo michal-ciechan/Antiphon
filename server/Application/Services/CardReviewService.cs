@@ -94,13 +94,17 @@ public sealed class CardReviewService
             return new CardCommentResult(card.Id, result.SessionId, message);
         }
 
-        await _agentChannelService.SendToSessionAsync(
-            sourceSessionId: null,
-            target.Id,
-            message,
-            ct);
+        const string notSaved = "The comment is not saved on the card.";
+        return await ImmediateDeliveryAnswer.ForAsync(notSaved + " Send it again later.", async () =>
+        {
+            await _agentChannelService.SendToSessionAsync(
+                sourceSessionId: null,
+                target.Id,
+                message,
+                ct);
 
-        return new CardCommentResult(card.Id, target.Id, message);
+            return new CardCommentResult(card.Id, target.Id, message);
+        }, " " + notSaved);
     }
 
     public async Task<CardPullRequestResult> OpenPullRequestAsync(Guid cardId, CancellationToken ct)

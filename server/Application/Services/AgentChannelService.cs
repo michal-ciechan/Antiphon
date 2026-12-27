@@ -52,7 +52,16 @@ public sealed class AgentChannelService
 
         var input = FormatInput(source, message);
         await _runtime.SendInputAsync(target.Id, Antiphon.Agents.Pty.PtyInputEncoding.EncodeBody(input.TrimEnd()), ct);
-        await _runtime.SendInputAsync(target.Id, "\r", ct);
+        try
+        {
+            await _runtime.SendInputAsync(target.Id, "\r", ct);
+        }
+        catch (Exception ex) when (!InputDeliveryUncertainException.Is(ex))
+        {
+            // The refusal of the Enter is true, but the text before it is already in the composer (CARD-2807).
+            _logger.LogWarning(ex, "The Enter after a message for session {SessionId} was refused", target.Id);
+            throw new InputDeliveryUncertainException(target.Id);
+        }
         await PublishMessageAsync(source, target, message.Trim(), routedByMention: false, ct);
     }
 

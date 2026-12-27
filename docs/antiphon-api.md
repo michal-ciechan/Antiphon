@@ -264,7 +264,7 @@ GET    /api/cards/{id}/relationships         CARD-0100 → { blockedBy, blocks }
 POST   /api/cards/{id}/relationships         { concurrencyToken, relatedCard, kind: "BlockedBy", relatedBoardId?, reason?, createdBy? } → 201 row + cardConcurrencyToken; 409 conflict (token, archived either side), card_relationship_exists, card_relationship_cycle; 422 validation_failed (self, kind, lengths); 404 unknown card  (?boardId=&cwd=)
 POST   /api/cards/{id}/relationships/{relationshipId}/remove  { concurrencyToken, reason?, removedBy? } → 200 card; 404 when the row is not this card's  (?boardId=&cwd=)
 GET    /api/cards/{id}/diff                  the card's branch diff  (?boardId=&cwd=)
-POST   /api/cards/{id}/comments  (?boardId=&cwd=)
+POST   /api/cards/{id}/comments              type a review comment into the card's running session, or start one; it is not saved on the card. 409 input_delivery_unknown: do not send it again. 503 input_not_sent: nothing was sent (CARD-2807)  (?boardId=&cwd=)
 GET    /api/cards/{id}/discussion  POST /api/cards/{id}/discussion  (?boardId=&cwd=)
 POST   /api/cards/{id}/pr                    open a pull request for the card  (?boardId=&cwd=). GitHub #236: records the PR's change link (the card, its latest agent task and owner) so its review run shows who built it
 POST   /api/cards/{id}/diagnose              queue a forced card-label diagnosis (202 `{ queued: true }`; 409 `diagnose_disabled` when `Delegation:DiagnoseEnabled` is false)  (?boardId=&cwd=)
@@ -497,7 +497,9 @@ POST   /api/sessions                         launch an interactive session
 GET    /api/sessions/{id}/buffer             the screen mirror
 GET    /api/sessions/{id}/transcript         normalized transcript entries; keys and passwords of a known shape are hidden here and in the live push (best effort)
 GET    /api/sessions/{id}/transcript/trace?format=otlp|jsonl&content=true  the same stored entries as one OTLP/JSON (default) or JSONL trace (GitHub #147): trace id = session id, root invoke_agent {definition}, chat / execute_tool spans and compaction, prompt, thinking and turn-end events; text only with content=true (redacted, capped); no-store; 404 unknown session, 422 other format. Span model: features/012-review-engine/api.md "Transcript traces"
-POST   /api/sessions/{id}/input              type into the session
+POST   /api/sessions/{id}/input              type into the session. 409 input_delivery_unknown: the keys may
+                                             already have reached it, do not send them again. 503
+                                             input_not_sent: nothing was sent (CARD-2807).
 GET    /api/sessions/{id}/commands           the slash-command catalogue for this session
 GET    /api/sessions/{id}/messages           the delivery queue
 GET    /api/sessions/{id}/pending-notes?since={sequence}&limit={n}  pending notes after since, read only (CARD-1591)
