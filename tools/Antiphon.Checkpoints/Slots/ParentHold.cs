@@ -6,12 +6,15 @@ namespace Antiphon.Checkpoints;
 internal static class ParentHold
 {
     /// <summary>
-    /// A living pid keeps the lease. The start-time verdict is not consulted yet:
-    /// a reused id still holds, which is the defect CARD-0765 pins.
+    /// The same process keeps the lease. A reused pid is a different process and
+    /// releases it, as does a confirmed exit. An unknown reading keeps the
+    /// living-pid check.
     /// </summary>
-    public static bool KeepsLease(ProcessVerdict verdict, bool pidAlive)
+    public static bool KeepsLease(ProcessVerdict verdict, bool pidAlive) => verdict switch
     {
-        _ = verdict;
-        return pidAlive;
-    }
+        ProcessVerdict.AliveSame => true,
+        ProcessVerdict.Dead => false,
+        ProcessVerdict.ReusedPid => false,
+        _ => pidAlive,
+    };
 }

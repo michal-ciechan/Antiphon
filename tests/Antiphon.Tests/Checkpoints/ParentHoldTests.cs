@@ -22,4 +22,12 @@ public sealed class ParentHoldTests
         ParentHold.KeepsLease(ProcessVerdict.Unknown, pidAlive: true).ShouldBeTrue();
         ParentHold.KeepsLease(ProcessVerdict.Unknown, pidAlive: false).ShouldBeFalse();
     }
+
+    [Test]
+    public void same_parent_keeps_the_hold() =>
+        ParentHold.KeepsLease(ProcessVerdict.AliveSame, pidAlive: true).ShouldBeTrue();
+
+    [Test]
+    public void dead_parent_releases_the_hold() =>
+        ParentHold.KeepsLease(ProcessVerdict.Dead, pidAlive: true).ShouldBeFalse();
 }
