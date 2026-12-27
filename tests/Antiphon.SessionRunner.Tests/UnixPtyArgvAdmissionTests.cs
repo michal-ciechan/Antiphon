@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -283,10 +284,7 @@ public sealed class UnixPtyArgvAdmissionTests
 
     private static string Root() => Path.Combine(Path.GetTempPath(), "c863-runner-" + Guid.NewGuid().ToString("N"));
 
-    private static void RequireUnix()
-    {
-        if (OperatingSystem.IsWindows()) throw new InvalidOperationException("Unix checkpoint selected on Windows");
-    }
+    private static void RequireUnix() => NativeUnixGate.Require();
 
     private static void AssertNul(UnixPtyArgvException error)
     {

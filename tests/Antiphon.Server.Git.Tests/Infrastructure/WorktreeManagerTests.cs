@@ -1098,11 +1098,14 @@ public class WorktreeManagerFilterChildTests
         await File.WriteAllTextAsync(Path.Combine(env.RepoPath, "a.slow"), "slow\n");
         await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "add", ".gitattributes", "a.slow");
         await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "commit", "-m", "slow");
-        await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "config", "filter.slow.smudge", "sleep 60; cat");
+        // Git for Windows sh has no sleep unless usr\bin is on PATH. The filter blocks in read
+        // on a fifo this test holds open, then cat would pass the blob through. The 5 s add budget kills it.
+        using var hold = ShellHold.Create();
+        await WorktreeManagerGitIntegrationTests.GitTestEnvironment.RunGitAsync(env.RepoPath, "config", "filter.slow.smudge", hold.ReadCommand + "; cat");
         var logger = new RecordingLogger<WorktreeManager>();
         var manager = new WorktreeManager(
             // 5 s, not 1: the add must get as far as writing its registration before the kill, even beside the
-            // git lane's concurrent tests on a slow host; the `sleep 60` filter still guarantees the timeout.
+            // git lane's concurrent tests on a slow host. The fifo read still cannot finish inside that budget.
             Options.Create(new GitSettings { WorktreeBasePath = env.WorktreeRoot, WorktreeAddTimeoutSeconds = 5 }),
             TimeProvider.System,
             logger);
