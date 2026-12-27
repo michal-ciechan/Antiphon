@@ -277,8 +277,7 @@ public partial class AgentTaskReplyIntegrationTests
     public async Task C2802_cancel_retires_unsent_corrections_before_session_reuse(AgentKind kind)
     {
         using var workspace = new TempWorkspace();
-        using var factory = new TestScopeFactory(freshScopes: true, configureServices: services =>
-            services.AddSingleton<AgentTaskReplyService>());
+        using var factory = new TestScopeFactory(freshScopes: true, registerReplies: true);
         var replies = factory.ServiceProvider.GetRequiredService<AgentTaskReplyService>();
         var (task, session) = await AskAsync(workspace.Path, kind, replies, refine: true);
         await using var db = CreateContext();

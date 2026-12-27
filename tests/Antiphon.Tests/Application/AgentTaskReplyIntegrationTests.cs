@@ -6205,7 +6205,8 @@ public partial class AgentTaskReplyIntegrationTests
             LandDeliveryBoundary? boundary = null,
             Action<IServiceCollection>? configureServices = null,
             string? connectionString = null,
-            bool freshScopes = false)
+            bool freshScopes = false,
+            bool registerReplies = false)
         {
             _freshScopes = freshScopes;
             connectionString ??= TestDbFixture.ConnectionString;
@@ -6241,6 +6242,7 @@ public partial class AgentTaskReplyIntegrationTests
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
+            if (registerReplies) services.AddSingleton<AgentTaskReplyService>();
             if (routingPins)
             {
                 services.AddScoped<IRoutingPinStore, RoutingPinStore>();
