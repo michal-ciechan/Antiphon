@@ -18,7 +18,7 @@ public sealed class CustomBuildOutputGuardTests
 {
     private const string InstalledTool = "installs a tool under bin-launcher or bin-land-audit, built aside because the running copy cannot be overwritten";
     private const string LandCache = "the landing server's build cache, outside the land worktree that is deleted after each land";
-    private const string NativeExecutable = "a Linux apphost in a folder of the test project's own default output";
+    private const string NativeExecutable = "a native apphost in a folder of the test project's own default output";
 
     private static readonly IReadOnlyDictionary<string, (int Commands, string Reason)> Allowed = new Dictionary<string, (int, string)>(StringComparer.Ordinal)
     {

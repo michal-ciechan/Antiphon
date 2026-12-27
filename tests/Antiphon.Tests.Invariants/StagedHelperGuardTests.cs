@@ -16,7 +16,7 @@ namespace Antiphon.Tests.Invariants;
 public sealed class StagedHelperGuardTests
 {
     private const string PtyHost = "the detached pty-host relaunches its own native executable beside the runner, as in production; "
-        + "a Linux build with UseAppHost=false has none";
+        + "a build with UseAppHost=false has none";
 
     private static readonly IReadOnlyDictionary<string, string> Allowed = new Dictionary<string, string>(StringComparer.Ordinal)
     {
