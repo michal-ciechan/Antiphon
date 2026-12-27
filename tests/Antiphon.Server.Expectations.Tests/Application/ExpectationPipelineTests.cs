@@ -159,6 +159,22 @@ public sealed class ExpectationPipelineTests
         await Task.CompletedTask;
     }
 
+    /// <summary>CARD-2779. Classify uses the limit its caller passes, and the default is 90 minutes.</summary>
+    [Test]
+    public async Task C2779_Classify_uses_the_limit_it_is_given()
+    {
+        DispatchHoldDetails.HealthyVerificationLimit(30).ShouldBe(TimeSpan.FromMinutes(90));
+        DispatchHoldDetails.HealthyVerificationMaxAge.ShouldBe(TimeSpan.FromMinutes(90));
+        var limit = TimeSpan.FromMinutes(20);
+        DispatchHoldDetails.Classify(
+                DispatchHoldDetails.LeaseFenced(HealthyVerification(Now.AddMinutes(-19))), Now, limit)
+            .Class.ShouldBe(ExpectationHoldClass.RepositoryVerification);
+        DispatchHoldDetails.Classify(
+                DispatchHoldDetails.LeaseFenced(HealthyVerification(Now - limit)), Now, limit)
+            .Class.ShouldBe(ExpectationHoldClass.RepositoryFenced);
+        await Task.CompletedTask;
+    }
+
     /// <summary>
     /// CARD-2779. Two hours is past the slot wait plus the build allowance, and still inside the
     /// old 48-hour cleanup age. That window is a fence.

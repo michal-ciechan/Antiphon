@@ -1,4 +1,5 @@
 using System.Globalization;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Services;
@@ -52,8 +53,23 @@ public static class DispatchHoldDetails
 
     public const string VerificationNoRecovery = "no recovery needed now";
 
-    /// <summary>The same 48 hours after which a building verification generation is stale.</summary>
-    public static readonly TimeSpan HealthyVerificationMaxAge = TimeSpan.FromHours(48);
+    /// <summary>
+    /// Minutes added to <see cref="LandingSettings.BuildSlotWaitMinutes"/> before a verification
+    /// sentence is a fence. The slot wait covers admission; this covers the build.
+    /// </summary>
+    public const int HealthyVerificationBuildAllowanceMinutes = 60;
+
+    /// <summary>
+    /// A verification sentence younger than the slot wait plus
+    /// <see cref="HealthyVerificationBuildAllowanceMinutes"/> is a running build.
+    /// Default settings make that 90 minutes.
+    /// </summary>
+    public static TimeSpan HealthyVerificationLimit(int buildSlotWaitMinutes) =>
+        TimeSpan.FromMinutes(Math.Max(0, buildSlotWaitMinutes) + HealthyVerificationBuildAllowanceMinutes);
+
+    /// <summary>The limit from a default <see cref="LandingSettings"/>.</summary>
+    public static readonly TimeSpan HealthyVerificationMaxAge =
+        HealthyVerificationLimit(new LandingSettings().BuildSlotWaitMinutes);
 
     /// <summary>
     /// CARD-0743: <paramref name="step"/> is the holder's current landing step. The text carries the step's fixed
@@ -213,7 +229,8 @@ public static class DispatchHoldDetails
     /// Maps a stored hold sentence onto a diagnostic class. The original text stays the evidence.
     /// This does not acquire a lease, delete a journal, or change dispatch.
     /// </summary>
-    public static ExpectationHoldClassification Classify(string? detail, DateTime? asOf = null)
+    public static ExpectationHoldClassification Classify(
+        string? detail, DateTime? asOf = null, TimeSpan? healthyMaxAge = null)
     {
         var evidence = detail ?? string.Empty;
         if (string.IsNullOrWhiteSpace(evidence))
@@ -222,9 +239,10 @@ public static class DispatchHoldDetails
         var reason = ExtractEscalationReason(evidence) ?? evidence;
         if (TryVerificationRunningSentence(reason, out _))
         {
-            // Under 48 hours this sentence is a running verification. At or past that age,
-            // or when the since timestamp cannot be read, it stays a fence.
-            var klass = IsCurrentHealthyVerification(reason, AsUtc(asOf ?? DateTime.UtcNow))
+            // Younger than the caller's limit this sentence is a running verification. At or past
+            // that age, or when the since timestamp cannot be read, it stays a fence.
+            var limit = healthyMaxAge ?? HealthyVerificationMaxAge;
+            var klass = IsCurrentHealthyVerification(reason, AsUtc(asOf ?? DateTime.UtcNow), limit)
                 ? ExpectationHoldClass.RepositoryVerification
                 : ExpectationHoldClass.RepositoryFenced;
             return new ExpectationHoldClassification(klass, evidence);
@@ -245,12 +263,12 @@ public static class DispatchHoldDetails
         return new ExpectationHoldClassification(ExpectationHoldClass.Unknown, evidence);
     }
 
-    private static bool IsCurrentHealthyVerification(string reason, DateTime observed)
+    private static bool IsCurrentHealthyVerification(string reason, DateTime observed, TimeSpan limit)
     {
         if (!TryVerificationSince(reason, out var since))
             return false;
         var age = observed - since;
-        return age >= TimeSpan.Zero && age < HealthyVerificationMaxAge;
+        return age >= TimeSpan.Zero && age < limit;
     }
 
     private static bool TryVerificationSince(string reason, out DateTime since)

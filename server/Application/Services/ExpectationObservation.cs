@@ -60,6 +60,13 @@ public static class ExpectationSubjects
     public static string Fence(string directiveId, string scope) =>
         "fence:" + directiveId.Trim() + ":" + scope;
 
+    /// <summary>
+    /// CARD-2779. A healthy verification does not share <see cref="Fence"/>, so a later real fence
+    /// is a new episode.
+    /// </summary>
+    public static string VerificationRunning(string directiveId, string scope) =>
+        "verification:" + directiveId.Trim() + ":" + scope;
+
     public static string Capacity(string directiveId, string? runnerId) =>
         "capacity:" + directiveId.Trim() + ":" + RunnerKey(runnerId);
 
