@@ -58,7 +58,7 @@ public sealed class RepositoryChildAdmissionTests
     [Arguments("handover")]
     [Arguments("main-thread-ended")]
     [Arguments("unreadable")]
-    [Timeout(15_000)]
+    [Timeout(11_000)]
     public async Task C2784_A_helper_that_outlives_the_server_keeps_the_entry(string kind, CancellationToken ct)
     {
         NativeLinuxGate.Require("CARD-2784: inherited flock, subreaper and detached Linux writers.");
@@ -90,7 +90,7 @@ public sealed class RepositoryChildAdmissionTests
             if (kind == "unreadable")
             {
                 LinuxProcOperations.ReadIdentityFile(helper).ShouldNotBeNull().ParentPid.ShouldBe(reaper.Id);
-                Should.Throw<UnauthorizedAccessException>(() => File.ReadAllBytes($"/proc/{helper}/environ"));
+                Should.Throw<UnauthorizedAccessException>(() => File.ReadAllBytes("/proc/" + helper + "/environ"));
             }
             var entry = Directory.GetFiles(Path.Combine(common, "antiphon", "children")).Single();
             var bytes = File.ReadAllBytes(entry);
@@ -128,7 +128,7 @@ public sealed class RepositoryChildAdmissionTests
     }
 
     [Test]
-    [Timeout(15_000)]
+    [Timeout(11_000)]
     public async Task C2784_A_restart_in_another_namespace_frees_every_entry(CancellationToken ct)
     {
         NativeLinuxGate.Require("CARD-2784: automatic release after a Linux namespace change.");
