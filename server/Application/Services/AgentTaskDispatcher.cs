@@ -3492,6 +3492,7 @@ public sealed partial class AgentTaskDispatcher
 
             // CARD-2792: why the task may not be failed in this pass. Its own report can still settle it.
             bool? heldLiving = null;
+            var answer = runnerSessions;
             if (owner is not null && !endProven)
             {
                 // Due only since the question was sent: the next tick asks.
@@ -3501,9 +3502,17 @@ public sealed partial class AgentTaskDispatcher
                     heldLiving = false;
                 else if (owned.Any(s => s.SessionId == task.AgentSessionId && EarlierSessionGuard.Lives(s)))
                     heldLiving = true;
+                answer = owned;
             }
             if (heldLiving is null)
                 _deadSessions.EndHold(task.Id);
+
+            // CARD-2796: the row says only that its runner did not know the session. The runner now reports the exit of
+            // exactly this process. It was away before, so the last records of the session can still be missing here.
+            var exitReported = session?.FailureReason == SessionReconciliationService.RunnerUnknownSessionReason
+                && ReportsExit(answer, rowById[task.AgentSessionId!.Value]);
+            if (exitReported)
+                await PullLastRecordsAsync(task.AgentSessionId!.Value, ct);
 
             // CARD-0085: same gate as FailNeverStartedAsync, and ONLY when this session also has
             // zero TranscriptEntries. A dead session that ingested turns is CARD-0021's "no report
@@ -3575,8 +3584,11 @@ public sealed partial class AgentTaskDispatcher
             // a positively absent unattempted launch becomes a Blocked hold. Every other shape keeps
             // today's failure. A withhold leaves the grace clock so a later pass can still act; only
             // a committed hold forgets it. This decision does not fail, retry, stop, or release.
-            var absentLaunch = await DecideAbsentLaunchAsync(
-                task, session, runnerSessions, ct, nativeAttempt: unreportedJsonlPath is not null);
+            // CARD-2796: a process with a known end was not absent, so there is nothing to decide.
+            var absentLaunch = endProven || exitReported
+                ? AbsentLaunchDecision.NotThisShape
+                : await DecideAbsentLaunchAsync(
+                    task, session, runnerSessions, ct, nativeAttempt: unreportedJsonlPath is not null);
             if (absentLaunch == AbsentLaunchDecision.Held)
                 _deadSessions.Forget(task.Id);
             if (absentLaunch != AbsentLaunchDecision.NotThisShape)
