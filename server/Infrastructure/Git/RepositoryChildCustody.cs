@@ -66,8 +66,8 @@ internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long G
     }
 
     // A concurrent exec can deny environ even to the same uid. With the writer and its
-    // whole group gone, exclude only exited entries or an intact chain to an older live
-    // tree. PID 1 adopts orphans and is never evidence of unrelated parentage.
+    // whole group gone, exclude only exited entries or an intact chain to an older or
+    // external tree. PID 1 adopts orphans and is never evidence of unrelated parentage.
     internal bool OutsideTree(LinuxProcIdentity candidate, Func<int, LinuxProcIdentity?> read)
     {
         var current = read(candidate.Pid);
@@ -75,6 +75,9 @@ internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long G
         if (current.StartTicks != candidate.StartTicks || current.ParentPid != candidate.ParentPid) return false;
         for (var depth = 0; depth < 64; depth++)
         {
+            // A process injected from outside the PID namespace has PPid 0. A child of
+            // this namespace's writer cannot have a creator in an ancestor namespace.
+            if (current.ParentPid == 0) return true;
             if (current.ParentPid <= 1 || current.ParentPid == OwnerPid
                 || read(current.ParentPid) is not { Alive: true } parent || parent.StartTicks > current.StartTicks)
                 return false;
