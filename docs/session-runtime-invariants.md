@@ -94,6 +94,10 @@ and before any record of it, so the next one is not withheld for an uncertain in
 the outcome `observation-unknown`, because the server takes an error there for a possible write. The
 queue defers on both without a charged attempt. An input under way at the loss stays uncertain
 (CARD-2785).
+When the confirm loop repeats an Enter and a pty session's runner refuses it with this 503, the loop goes on
+waiting for the record within its usual limit, and that Enter is not spent. At the limit the row stays
+`Sent` with an unknown result, so nothing types the prompt again without the transcript being asked.
+From a Herdr pane the same 503 can follow a write, and ends the wait at once (CARD-2785).
 The boot prompt of a card's launch is typed outside the queue. When it is refused like this, the launch
 keeps the process and saves the prompt as a queue row: unsent when nothing was typed, or as an attempt
 with an unknown result when the body was typed and only the Enter was refused. The attempt waits in
