@@ -7,12 +7,12 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
-using TUnit.Core.Exceptions;
 
 namespace Antiphon.Tests.Agents;
 
@@ -27,6 +27,7 @@ public sealed class PtyHostReconnectTests
     private const string Unreachable = "pty_host_unreachable";
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
 
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_Output_around_lost_pipes_arrives_once_and_in_order(CancellationToken ct)
@@ -50,6 +51,7 @@ public sealed class PtyHostReconnectTests
         await agent.ShouldBeGoneAsync();
     }
 
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_An_exit_while_the_pipe_is_lost_is_reported_once_with_its_code(CancellationToken ct)
@@ -70,6 +72,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>More output than the host keeps. The mirror loses its beginning, but never the middle.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_After_more_output_than_the_host_keeps_the_buffer_has_no_gap(CancellationToken ct)
@@ -92,6 +95,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>The first attempt starts the buffer again and is lost. The second one has nothing left to start again.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_A_pipe_lost_during_the_attach_is_reconnected_again(CancellationToken ct)
@@ -117,6 +121,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>Its effect is unknown, so nobody but the caller may decide to type it again.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_An_input_under_way_at_the_loss_is_not_sent_again(CancellationToken ct)
@@ -140,6 +145,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>Between two attempts, and in an attempt that a host which does not answer holds up.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Arguments("kill", false)]
     [Arguments("kill", true)]
@@ -175,6 +181,7 @@ public sealed class PtyHostReconnectTests
         agent.Exits.Length.ShouldBe(1);
     }
 
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_A_relaunch_during_a_reconnect_is_not_disturbed_by_it(CancellationToken ct)
@@ -196,6 +203,7 @@ public sealed class PtyHostReconnectTests
         agent.Connections.ShouldBe(2, "one for each generation");
     }
 
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Arguments(false, false)]
     [Arguments(true, false)]
@@ -236,6 +244,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>The runner has one lock for the changes of all sessions.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_A_reconnect_holds_up_no_other_session(CancellationToken ct)
@@ -265,6 +274,7 @@ public sealed class PtyHostReconnectTests
         }
     }
 
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Arguments("release")]
     [Arguments("agent-ends")]
@@ -319,6 +329,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>A host that did not answer for longer than all attempts take, for example a suspended one.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -369,6 +380,7 @@ public sealed class PtyHostReconnectTests
     /// The server defers a message on this answer and charges no attempt. It withholds every later one from
     /// a session whose input is uncertain, so a refused input must leave no trace.
     /// </summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -428,6 +440,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>The pipe name is no identity: something else can answer at it.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_A_reconnect_attaches_to_no_other_host(CancellationToken ct)
@@ -452,6 +465,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>A stop has already taken the lost client, so it would not know of a new one.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_A_stop_that_comes_when_a_new_client_is_connected_gets_no_new_client(CancellationToken ct)
@@ -477,6 +491,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>The attempts connect, but none of them gets to its end.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_A_held_session_has_no_client(CancellationToken ct)
@@ -497,6 +512,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>Nothing can reach an agent again that outlives its host.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_A_session_whose_host_died_is_held_at_once(CancellationToken ct)
@@ -520,6 +536,7 @@ public sealed class PtyHostReconnectTests
         agent.Runner.Runtime.Get(agent.Id).Status.ShouldBe("Exited");
     }
 
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_A_tracked_execution_is_not_reconnected(CancellationToken ct)
@@ -563,8 +580,6 @@ public sealed class PtyHostReconnectTests
 
         public static async Task<Agent> StartAgentAsync(string script, CancellationToken timeout, TimeSpan? delay = null, int? replayChars = null)
         {
-            if (OperatingSystem.IsWindows())
-                throw new SkipTestException("The agent is a Unix shell script.");
             var agent = new Agent(script, delay ?? TimeSpan.FromMilliseconds(50), replayChars);
             var launched = await agent.Runner.LaunchAsync(CancellationToken.None).WaitAsync(Wait);
             launched.Kind.ShouldBe(PhoneHomeFrameKind.Result, launched.ErrorDetail);
