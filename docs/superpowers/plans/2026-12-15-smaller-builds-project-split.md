@@ -1311,3 +1311,18 @@ Two cases of CapacityAdmissionLifecycleTests run git in a repository of their ow
 The server and two of the support projects name the project as a friend. The checkpoint tool redirects 46 plan rows that name these classes. CP-29, CP-31 and CP-33 of CARD-0590, CP-5 of CARD-0959 and CP-15 of CARD-1029 get a companion each. No class of the Merge fixed subset moves, and the census does not list this project. Verify discovery parity on both systems, the guards, the four retained classes, and one full run on Linux and on Windows.
 
 This project could safely skip a server edit that touches only review, channels, trackers, projects, orchestrators or notifications. It must run for the dispatcher and its admission, capacity recovery, model availability and routing, the runner refusals, supervision, transcripts, the session queue, the database model and Program.cs.
+
+### Step 5bi — more cards and boards
+
+Eighteen card and board classes with 136 cases join Antiphon.Server.Cards.Tests, which has 371 cases now. They cover the closed card sweep, card threads, estimates and spawn arguments, board defaults, the Kanban schema, home tasks, schedules that fire a card or a command, the plan catalog, feature status, the GitHub monitor and the sends of the away digest: 55 unit and 81 integration cases. The project keeps its suite, so no policy, catalog or fixture list changes. It compiles two more files, AgentControlServiceFixture and FakeSessionRunnerClient, for the class of the spawn arguments.
+
+CardThreadServiceTests and PlanCatalogServiceTests start git in repositories of their own and had no limiter. That kept the first one out of step 5af. Both carry the process limiter now, and the assembly hook checks them with the two classes it already named.
+
+Four classes stay in Antiphon.Tests:
+
+- CardWorkTransitionServiceTests (13 cases). The class had four commits for CARD-2667 on 2026-12-22, and it follows the review publication work.
+- CardVerificationPolicyTests (4). It needs C544World, the world of the review evidence tests.
+- CardWorkflowRunFactoryTests (1). The fixed producer pack of CARD-1281 names it beside a review evidence class.
+- CardPlatformTests (3). It shares a file and a runner fixture with TaskPlatformPersistenceTests.
+
+The cleanup allowance of PlanCatalogServiceTests moves with its path. No friend entry is new. The checkpoint tool redirects 16 plan rows that name these classes. CP-29, CP-32, CP-33 and CP-35 of CARD-0590 and both CP-1 rows of CARD-1017 get a companion or extend the one they have, and CP-8 and CP-9 of CARD-0738 build this project. No class has a platform gate. Verify discovery parity on both systems, the guards, and one full run of the project on Linux and on Windows.

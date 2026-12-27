@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
@@ -30,6 +31,7 @@ namespace Antiphon.Tests.Application;
 /// <para>No database: this is a projection over a directory, and every test builds its own.</para>
 /// </summary>
 [Category("Unit")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public class PlanCatalogServiceTests
 {
     // ---- 1. the header shapes the corpus actually uses -------------------------------------------

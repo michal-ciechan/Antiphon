@@ -88,7 +88,7 @@ public sealed class TestFixtureCleanupAnalyzer : DiagnosticAnalyzer
         new("tests/Antiphon.Tests/Application/LandGraphLandRefreshTests.cs", "root", 1, "Synthetic loose-object witness explicitly resets its one read-only file before fallback cleanup."),
         new("tests/Antiphon.Tests/Application/LandWarmArtifactsTests.cs", "cold.Path", 2, "Cold/warm build artifact directories."),
         new("tests/Antiphon.Tests/Application/LandWarmArtifactsTests.cs", "path", 1, "Cold/warm build artifact directories."),
-        new("tests/Antiphon.Tests/Application/PlanCatalogServiceTests.cs", "_base", 1, "Synthetic document catalog with no initialized Git repository."),
+        new("tests/Antiphon.Server.Cards.Tests/Application/PlanCatalogServiceTests.cs", "_base", 1, "Synthetic document catalog with no initialized Git repository."),
         new("tests/Antiphon.Tests/Application/RepairSourceSettlementTests.cs", "repair.WorktreePath!", 1, "Removes a linked checkout to simulate missing source."),
         new("tests/Antiphon.Tests/Application/TaskProgressGitTests.cs", "broken", 1, "Invalid repository path used to test failure reporting."),
         new("tests/Antiphon.Tests/Application/TaskProgressPolicyFileArmTests.cs", "broken", 1, "Invalid repository path used to test failure reporting."),
