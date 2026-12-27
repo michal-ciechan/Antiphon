@@ -22,6 +22,58 @@ public sealed class RepositoryChildRecoveryTests
     private const string Execute = "--execute";
     private const string Confirm = "--confirm-descendants-exited";
 
+    private sealed record LegacyChild(int SchemaVersion, string CommonDirectory, int? ProcessId, long? StartTicks);
+
+    [Test]
+    public async Task C668_RepairRollbackJournalKeepsLegacyUtcTicks()
+    {
+        using var repo = new ScratchGitRepo("c668-rollback");
+        var common = await new LandingGit().CommonDirectoryAsync(repo.Path, CancellationToken.None);
+        using var child = Process.GetCurrentProcess();
+        var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
+        await journal.StartedAsync(child, CancellationToken.None);
+        var path = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children")).Single();
+        var bytes = await File.ReadAllBytesAsync(path);
+        JsonSerializer.Deserialize<LegacyChild>(bytes).ShouldBe(
+            new LegacyChild(1, common, child.Id, child.StartTime.ToUniversalTime().Ticks));
+        if (OperatingSystem.IsLinux())
+            JsonSerializer.Deserialize<JsonElement>(bytes).GetProperty("KernelIdentity").GetString()
+                .ShouldBe(RepositoryRecoveryCommand.KernelIdentity(child.Id));
+        var result = Recover(repo.Path, Execute, Confirm);
+        result.Exit.ShouldBe(3);
+        result.Output.ShouldContain("retained (alive)");
+        (await File.ReadAllBytesAsync(path)).ShouldBe(bytes);
+    }
+
+    [Test]
+    [Arguments("pid:[1]")]
+    [Arguments("unknown")]
+    public async Task C668_RepairUnverifiedNamespaceRetainsAnAbsentPid(string pidNamespace)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var directory = Directory.CreateTempSubdirectory("c668-namespace-");
+        try
+        {
+            var common = directory.FullName;
+            var path = Path.Combine(directory.CreateSubdirectory("antiphon/children").FullName, "child.json");
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                SchemaVersion = 1, CommonDirectory = common, ProcessId = int.MaxValue, StartTicks = DateTime.UtcNow.Ticks,
+                KernelIdentity = RepositoryRecoveryCommand.KernelIdentity(Environment.ProcessId, pidNamespace)
+            });
+            await File.WriteAllBytesAsync(path, bytes);
+            var run = RepositoryRecoveryCommand.RunWithGit(common,
+                (_, _) => new Antiphon.Nightly.NightlyGitResult(0, common), Execute, Confirm);
+            run.Exit.ShouldBe(3, run.Output + run.Error);
+            run.Output.ShouldContain("retained (unknown)");
+            (await File.ReadAllBytesAsync(path)).ShouldBe(bytes);
+            var finding = (await new RepositoryChildJournalInspector(new LandingGit())
+                .InspectCommonAsync(common, TimeSpan.Zero, DateTimeOffset.UtcNow, CancellationToken.None)).Findings.Single();
+            finding.State.ShouldBe(JournalRecordState.Unknown);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [Test]
     public async Task C668_ConfirmedRecoveryRetainsLiveLegacyJournal()
     {

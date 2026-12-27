@@ -14,6 +14,27 @@ namespace Antiphon.Tests.Infrastructure;
 public sealed class RepositoryMutationLeaseTests
 {
     [Test]
+    public async Task C668_RepairOwnedCleanFencesBeforePublishingDatabaseIdentity()
+    {
+        using var repo = new ScratchGitRepo("c668-clean");
+        var git = new LandingGit();
+        // LandWorkspace runs clean through the landing row's started callback. Check the
+        // durable intent at the launch boundary even if git exits before we can read its PID.
+        var fenced = false;
+        using var gate = LandingGit.GateDestructiveStep(async ct =>
+        {
+            await using var lease = await new RepositoryMutationLease(git).TryAcquireAsync(repo.Path, ct);
+            fenced = lease is null;
+            return null;
+        });
+        var result = await git.RunOwnedAsync(repo.Path, ["clean", "-fdx"], (_, _, _) => Task.CompletedTask, CancellationToken.None);
+        result.Succeeded.ShouldBeTrue();
+        fenced.ShouldBeTrue("an older server compares a tagged database identity unequal, so the journal must fence");
+        await using var after = await new RepositoryMutationLease(git).TryAcquireAsync(repo.Path, CancellationToken.None);
+        after.ShouldNotBeNull();
+    }
+
+    [Test]
     [Arguments("malformed")]
     [Arguments("torn-start")]
     [Arguments("directory-replaced-by-file")]

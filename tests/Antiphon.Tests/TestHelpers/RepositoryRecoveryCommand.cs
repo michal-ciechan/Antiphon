@@ -35,6 +35,12 @@ internal static class RepositoryRecoveryCommand
         return result;
     }
 
+    internal static string KernelIdentity(int pid, string? pidNamespace = null)
+    {
+        var platform = new Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo();
+        return FormattableString.Invariant($"{pidNamespace ?? platform.PidNamespace}/{platform.BootId}/{platform.Process(pid).StartToken}");
+    }
+
     /// <summary>Seed a journal from the checkpoint platform independently of the journal writer.</summary>
     internal static long StartTicks(int processId)
     {
