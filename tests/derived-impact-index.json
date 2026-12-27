@@ -34516,6 +34516,7 @@
         "AgentTaskReplyIntegrationTests",
         "C0824WindowsSlotAdmissionTests",
         "C0824WorkspaceSlotServerTests",
+        "RunnerTerminalSessionGenerationTests",
         "SessionRunnerGenerationWireTests",
         "SessionRunnerHttpClientHerdrWireTests"
       ]
@@ -70558,6 +70559,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/AfterClaimCheckDirectory.cs",
+      "classes": [
+        "PhoneHomeRollingRunnerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/AgentControlServiceFixture.cs",
       "classes": [
         "AgentControlServiceIntegrationTests",
@@ -71080,12 +71087,6 @@
       "classes": [
         "DispatcherAdmissionSchedulingTests",
         "DispatcherLockedQueueTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/DrainAfterClaimCheckDirectory.cs",
-      "classes": [
-        "PhoneHomeRollingRunnerTests"
       ]
     },
     {

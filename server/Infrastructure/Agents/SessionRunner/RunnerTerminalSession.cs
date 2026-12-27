@@ -467,6 +467,7 @@ internal sealed class RunnerTerminalSession
     private async Task<int> WaitForExitAsync(Guid sessionId, CancellationToken ct)
     {
         var failureStreak = 0;
+        var notFoundStreak = 0;
         while (!ct.IsCancellationRequested)
         {
             TimeSpan delay;
@@ -474,6 +475,7 @@ internal sealed class RunnerTerminalSession
             {
                 var session = await _client.GetAsync(sessionId, ct);
                 failureStreak = 0;
+                notFoundStreak = 0;
                 if (_acceptedGeneration is { } mine
                     && session.AcceptedStartedAt is { } current
                     && !SessionGeneration.Equal(current, mine))
@@ -508,7 +510,18 @@ internal sealed class RunnerTerminalSession
             {
                 failureStreak++;
                 LogExitReadFailure(ex, failureStreak);
-                delay = ExitReadBackoff(failureStreak);
+                // CARD-0591: neither a 404 nor absence from an unversioned list proves exit
+                // across a reconnect. Only consecutive misses extend the ordinary backoff.
+                notFoundStreak = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }
+                    or HttpException { StatusCode: 404 } ? notFoundStreak + 1 : 0;
+                delay = notFoundStreak switch
+                {
+                    6 => TimeSpan.FromSeconds(8),
+                    7 => TimeSpan.FromSeconds(16),
+                    8 => TimeSpan.FromSeconds(32),
+                    >= 9 => TimeSpan.FromMinutes(1),
+                    _ => ExitReadBackoff(failureStreak),
+                };
             }
 
             try
