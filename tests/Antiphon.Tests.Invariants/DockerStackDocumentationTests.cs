@@ -11,6 +11,33 @@ namespace Antiphon.Tests.Invariants;
 [Category("Unit")]
 public sealed class DockerStackDocumentationTests
 {
+    // CARD-2801. Repository discovery stays one find. The content test times that
+    // walk; this designated reader checks the scripts still call it once.
+    [Test]
+    public void Volume_discovery_keeps_one_repository_walk()
+    {
+        var remote = ReadRaw("scripts/c590-remote.sh");
+        var audit = ReadRaw("scripts/c1008-content-audit.sh");
+        Count(remote, "find -P \"$@\"").ShouldBe(1);
+        Count(remote, "find -P \"$root\" -xdev").ShouldBe(0);
+        Count(audit, "find -P \"$base\" -xdev").ShouldBe(0);
+        Count(remote, "find_repositories \"$root\"").ShouldBe(1);
+        Count(audit, "find_repositories \"$base\"").ShouldBe(1);
+
+        static int Count(string text, string needle)
+        {
+            var count = 0;
+            var at = 0;
+            while ((at = text.IndexOf(needle, at, StringComparison.Ordinal)) >= 0)
+            {
+                count++;
+                at += needle.Length;
+            }
+
+            return count;
+        }
+    }
+
     [Test]
     [Arguments("docs/apphost-runbook.md", "## Restart only the runner", "## Verify health")]
     [Arguments("docs/bootstrap.md", "## Runner restart observation", "## ")]
