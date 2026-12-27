@@ -515,6 +515,7 @@ public sealed class PtyHostReconnectTests
     /// The agent of a held session has ended. Its host may still know how, so the sweep asks for one attempt at
     /// once, and ends the host only after that one.
     /// </summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Arguments(true)]
     [Arguments(false)]
@@ -545,6 +546,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>The replay of the output can take longer than the attempt, and the exit comes after it.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_A_sweep_right_after_a_reconnect_waits_for_the_exit_but_not_for_ever(CancellationToken ct)
@@ -562,6 +564,7 @@ public sealed class PtyHostReconnectTests
     }
 
     /// <summary>The runner once took the living host for dead and stopped trying, so nobody is left to ask it for the exit.</summary>
+    [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
     [Timeout(60_000)]
     public async Task C2785_A_host_wrongly_taken_for_dead_does_not_hold_back_the_end_of_the_agent(CancellationToken ct)
