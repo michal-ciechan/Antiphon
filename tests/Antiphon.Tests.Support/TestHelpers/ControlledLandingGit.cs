@@ -220,6 +220,14 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         CancellationToken ct) => ExecuteAsync(repository, ["worktree", "remove", "--registration-only", worktreePath], null, ct);
 
     public bool? ProcessAlive { get; set; } = false;
+    public (int Pid, long StartTicks, bool? Alive)? JournalChild { get; set; }
+
+    public Task<bool?> IsJournalChildAliveAsync(int processId, long startTicks, string? kernelIdentity, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(kernelIdentity is null && JournalChild is { } child
+            && child.Pid == processId && child.StartTicks == startTicks ? child.Alive : null);
+    }
 
     public Task<bool?> IsProcessAliveAsync(int processId, long startTicks, CancellationToken ct)
     {
