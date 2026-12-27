@@ -176,7 +176,9 @@ public sealed class DispatchHeldAttentionTests
         var item = (await ReadAsync(schema, now)).ShouldHaveSingleItem();
         item.TaskId.ShouldBe(task.Id);
         item.HoldClass.ShouldBe("lease");
+        item.Headline.ShouldContain("Queued and held for");
         item.Headline.ShouldContain("the landing of task abcd1234");
+        item.Headline.Split("the landing of task abcd1234").Length.ShouldBe(2);
         item.Headline.ShouldContain(since.ToString("O"));
         item.Headline.Contains("inspect", StringComparison.OrdinalIgnoreCase).ShouldBeFalse(item.Headline);
         item.Headline.Contains("fenced", StringComparison.OrdinalIgnoreCase).ShouldBeFalse(item.Headline);
@@ -203,6 +205,23 @@ public sealed class DispatchHeldAttentionTests
         var fence = (await ReadAsync(fenced, now)).ShouldHaveSingleItem();
         fence.Headline.ShouldContain("unfinished repository child journal");
         fence.Headline.ShouldContain("recover-repository-children");
+    }
+
+    [Test]
+    public async Task C2779_a_two_hour_verification_keeps_the_recorded_fence()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var now = UtcMs();
+        var since = now.AddHours(-2);
+        var detail = DispatchHoldDetails.LeaseFenced(
+            DispatchHoldDetails.VerificationRunningLead + "abcd1234 " + DispatchHoldDetails.VerificationRunningMarker
+            + since.ToString("O") + " (verification_window_active_or_recovery_required; "
+            + DispatchHoldDetails.VerificationNoRecovery + ")");
+        await SeedQueuedHeldAsync(schema, now.AddMinutes(-6), now.AddSeconds(-301), detail);
+        var item = (await ReadAsync(schema, now)).ShouldHaveSingleItem();
+        item.Headline.ShouldContain("Queued and held for");
+        item.Headline.ShouldContain("repository mutation lease is fenced");
+        item.HoldClass.ShouldBe("lease");
     }
 
     [Test]

@@ -186,6 +186,82 @@ public sealed class ExpectationWatchdogScenarioTests
             .ShouldBe(JsonSerializer.Serialize(episodeIds));
     }
 
+    /// <summary>
+    /// CARD-2779. A healthy verification nudge, answered or not, must not consume the fence
+    /// episode. After a restart writes a real fence, or after the healthy limit, that fence
+    /// nudges on the next scan.
+    /// </summary>
+    [Test]
+    public async Task C2779_Fence_after_healthy_verification_nudges_immediately()
+    {
+        foreach (var answered in new[] { false, true })
+        {
+            await AssertFenceNudgesAsync(answered, restart: true);
+            await AssertFenceNudgesAsync(answered, restart: false);
+        }
+    }
+
+    private static async Task AssertFenceNudgesAsync(bool answered, bool restart)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var world = await ExpectationTestWorld.CreateAsync(schema.ConnectionString);
+        var clock = new FakeTimeProvider(new DateTimeOffset(world.Now, TimeSpan.Zero));
+        var taskId = Guid.NewGuid();
+        var since = world.Now.AddMinutes(-2);
+        var healthy = DispatchHoldDetails.LeaseFenced(
+            DispatchHoldDetails.VerificationRunningLead + "abcd1234 " + DispatchHoldDetails.VerificationRunningMarker
+            + since.ToString("O") + " (verification_window_active_or_recovery_required; "
+            + DispatchHoldDetails.VerificationNoRecovery + ")");
+        await using (var db = world.Db())
+        {
+            var task = world.Task(taskId, AgentTaskStatus.Queued, null, createdAt: world.Now.AddMinutes(-6));
+            task.RepoPath = "/src/antiphon";
+            db.AgentTasks.Add(task);
+            db.AgentTaskEvents.Add(ExpectationTestWorld.Event(
+                taskId, AgentTaskEventType.Held, world.Now.AddMinutes(-5), healthy));
+            await db.SaveChangesAsync();
+        }
+
+        var first = await ScanAsync(world, clock);
+        var label = (answered ? "answered" : "unanswered") + (restart ? " restart" : " over-limit");
+        first.NudgesCommitted.ShouldBe(1, label);
+        var opening = first.Evaluation.DispatchFence.ShouldNotBeNull();
+        opening.ReasonCode.ShouldBe("verification-running", label);
+        var scope = opening.Scope;
+        var verificationKey = "verification:" + world.Directive.Id + ":" + scope;
+        var fenceKey = ExpectationSubjects.Fence(world.Directive.Id, scope);
+
+        if (answered)
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            var at = DateTime.SpecifyKind(clock.GetUtcNow().UtcDateTime, DateTimeKind.Utc);
+            await using var db = world.Db();
+            await db.ExpectationNudges.ExecuteUpdateAsync(update => update.SetProperty(row => row.AnsweredAt, at));
+        }
+
+        clock.Advance(restart ? TimeSpan.FromMinutes(answered ? 2 : 3) : TimeSpan.FromMinutes(answered ? 89 : 90));
+        if (restart)
+        {
+            var journal = DispatchHoldDetails.LeaseFenced(
+                "unfinished repository child journal under /repo/antiphon/children; run scripts/antiphon recover-repository-children");
+            var at = DateTime.SpecifyKind(clock.GetUtcNow().UtcDateTime, DateTimeKind.Utc);
+            await using var db = world.Db();
+            db.AgentTaskEvents.Add(ExpectationTestWorld.Event(taskId, AgentTaskEventType.Held, at, journal));
+            await db.SaveChangesAsync();
+        }
+
+        var second = await ScanAsync(world, clock);
+        second.NudgesCommitted.ShouldBe(1, label);
+        var fence = second.Evaluation.DispatchFence.ShouldNotBeNull();
+        fence.ReasonCode.ShouldBe("repository-fenced", label);
+        fence.Immediate.ShouldBeTrue(label);
+        fence.SubjectKey.ShouldBe(fenceKey, label);
+        second.NudgedSubjectKeys.ShouldNotBeNull().ShouldContain(fenceKey);
+        second.NudgeId.ShouldNotBe(first.NudgeId);
+        opening.SubjectKey.ShouldBe(verificationKey, label);
+        opening.Immediate.ShouldBeFalse(label);
+    }
+
     private static async Task<ExpectationScanResult> ScanAsync(ExpectationTestWorld world, FakeTimeProvider clock)
     {
         await using var db = world.Db();
