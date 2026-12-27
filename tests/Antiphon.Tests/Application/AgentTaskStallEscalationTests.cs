@@ -80,6 +80,26 @@ public class AgentTaskStallEscalationTests
         stopper.Killed.ShouldContain(task.AgentSessionId!.Value, "the stalled session must actually stop");
     }
 
+    /// <summary>CARD-2798: its process can still work on the runner, and that is the question of the dead-session sweep.</summary>
+    [Test]
+    [Arguments(SessionStatus.Failed)]
+    [Arguments(SessionStatus.Stopped)]
+    public async Task a_task_whose_session_row_is_dead_is_not_bumped_as_stalled(SessionStatus row)
+    {
+        using var workspace = new TempWorkspace();
+        var (harness, stopper) = CreateHarness(OptInEscalationSettings());
+        var task = await SeedRunningTaskAsync(
+            workspace.Path, AgentTaskRole.Debug, AgentModelLevel.High, dispatchedMinutesAgo: 30, row);
+
+        await harness.AutoEscalateStalledAsync(CancellationToken.None);
+
+        await using var verify = CreateContext();
+        var kept = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        (kept.Status, kept.ModelLevel, kept.Attempt).ShouldBe((AgentTaskStatus.Working, AgentModelLevel.High, task.Attempt));
+        stopper.Killed.ShouldNotContain(task.AgentSessionId!.Value);
+        await EscalateClockHistoricalFixture.RetireAsync(task.Id);
+    }
+
     [Test]
     public async Task transcript_progress_resets_the_stall_clock()
     {
@@ -261,7 +281,8 @@ public class AgentTaskStallEscalationTests
     }
 
     private static async Task<AgentTask> SeedRunningTaskAsync(
-        string workingDirectory, AgentTaskRole role, AgentModelLevel level, int dispatchedMinutesAgo)
+        string workingDirectory, AgentTaskRole role, AgentModelLevel level, int dispatchedMinutesAgo,
+        SessionStatus session = SessionStatus.Running)
     {
         var sessionId = Guid.NewGuid();
         var id = Guid.NewGuid();
@@ -272,7 +293,7 @@ public class AgentTaskStallEscalationTests
             Id = sessionId,
             DefinitionName = "fake",
             AgentKind = AgentKind.ClaudeCode,
-            Status = SessionStatus.Running,
+            Status = session,
             Cwd = workingDirectory,
             Cols = 120,
             Rows = 30,

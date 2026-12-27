@@ -256,7 +256,10 @@ public sealed partial class AgentTaskDispatcherStore
     public Task<List<AgentTask>> ListEscalatableRunningTasksAsync(CancellationToken ct) =>
         db.AgentTasks.AsNoTracking()
             .Where(t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                && t.DispatchedAt != null && t.AgentSessionId != null)
+                && t.DispatchedAt != null && t.AgentSessionId != null
+                // CARD-2798: a dead row has not stalled. The dead-session sweep owns its task, and asks the runner.
+                && !db.AgentSessions.Any(s => s.Id == t.AgentSessionId
+                    && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed)))
             .ToListAsync(ct);
 
     public Task<AgentTask> RequireTrackedTaskAsync(Guid taskId, CancellationToken ct) =>

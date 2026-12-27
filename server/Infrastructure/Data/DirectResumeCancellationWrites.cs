@@ -28,7 +28,7 @@ internal static class DirectResumeCancellationWrites
                 .SetProperty(s => s.Status, SessionStatus.Stopped)
                 .SetProperty(s => s.EndedAt, now)
                 .SetProperty(s => s.LastSeenAt, now)
-                .SetProperty(s => s.FailureReason, s => s.StandingAgentId != null ? SessionEndProof.Runner : null), ct);
+                .SetProperty(s => s.FailureReason, SessionEndProof.Runner), ct);
         if (changed != 1)
             return false;
 
