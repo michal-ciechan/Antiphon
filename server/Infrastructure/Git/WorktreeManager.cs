@@ -241,11 +241,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
 
             if (metadataByPath.TryGetValue(NormalizePathForComparison(path), out var metadata))
             {
-                // CARD-0695: a record that names another branch does not describe this task's own checkout; git does.
-                worktrees.Add(metadata.Branch != branch && DelegateBranchName.TryParse(branch, out var own)
-                    && metadata.CardId == "task-" + own.ShortId
-                        ? ToInfo(metadata) with { Branch = branch, BaseRef = string.Empty }
-                        : ToInfo(metadata));
+                worktrees.Add(ToInfo(metadata));
                 continue;
             }
 
@@ -1271,9 +1267,6 @@ public sealed partial class WorktreeManager : IWorktreeManager
         var beforeHead = admin is not null && !Path.Exists(Path.Combine(admin, "HEAD")) && !Path.Exists(Path.Combine(admin, "index"));
         if (matching[0].Branch != refName && !(beforeHead && entries is [] or [".git"]))
             throw await RefuseAsync($"its HEAD is not on {refName}");
-        if (entries.Length > 0 && !Path.Exists(Path.Combine(worktreePath, ".git")))
-            throw await RefuseAsync("the folder holds files but no .git, so they are not proven to be this creation's",
-                Run("To move the folder away", MoveFolderAway(worktreePath)));
         if (tip is null)
             throw await RefuseAsync($"{refName} does not resolve to a commit");
         if (tip != start)
@@ -1284,6 +1277,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
         // The registration is deleted below with everything it holds.
         if (admin is null)
             throw await RefuseAsync("it has no unique registration");
+        if (DescribeForeignFolder(worktreePath, admin) is { } foreign)
+            throw await RefuseAsync(foreign, Run("To move the folder away", MoveFolderAway(worktreePath)));
         if (await DescribeAdminWorkAsync(repoPath, admin, start, ct) is { } work)
             throw await RefuseAsync(work);
 
@@ -1444,7 +1439,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
         bool useInProcess = true,
         bool forceEnglish = false,
         string? gitDirectory = null,
-        string? workTree = null)
+        string? workTree = null,
+        string? input = null)
     {
         // Verb (and the worktree subcommand) only: arguments carry paths and branch names.
         using var span = ServerGitProcess.Span("worktree", arguments, "git " + (arguments.Count == 0 ? ""
@@ -1473,6 +1469,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
             WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            RedirectStandardInput = input is not null,
             UseShellExecute = false,
             CreateNoWindow = true
         };
@@ -1503,6 +1500,16 @@ public sealed partial class WorktreeManager : IWorktreeManager
         try
         {
             if (journal is not null) await journal.StartedAsync(process, ct);
+            if (input is not null)
+            {
+                // A git that ends early closes its end; its exit code then says why.
+                try
+                {
+                    await process.StandardInput.WriteAsync(input.AsMemory(), cts.Token);
+                    process.StandardInput.Close();
+                }
+                catch (IOException) { }
+            }
             await process.WaitForExitAsync(cts.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
