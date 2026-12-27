@@ -333,8 +333,10 @@ public static class CheckpointApp
             result = new SchedulerResult { ExitCode = ExitCodes.Invalid, Rows = result.Rows, State = state };
         }
         // A split row's Min is judged on its parts' total, which no single row can see.
+        TrxParseResult? PartTrx(string id) => result.Rows.FirstOrDefault(row => row.Id == id)?.Trx;
         if (result.ExitCode == ExitCodes.Green
-            && RowRedirects.Shortfall(manifest.Redirects, id => result.Rows.FirstOrDefault(row => row.Id == id)?.Trx?.Executed) is string shortfall)
+            && RowRedirects.Shortfall(manifest.Redirects, id => PartTrx(id)?.Executed,
+                id => PartTrx(id) is { } trx ? PlatformSkip.Count(trx, platform.IsWindows) : 0) is string shortfall)
         {
             state.Reason = shortfall;
             result = new SchedulerResult { ExitCode = ExitCodes.RosterOrMin, Rows = result.Rows, State = state };

@@ -10,6 +10,11 @@ internal static class PlatformSkip
 
     internal static bool IsMarked(string? trace) => trace?.Contains(Marker, StringComparison.Ordinal) == true;
 
+    internal static int Minimum(int minimum, int otherHost) => Math.Max(1, minimum - otherHost);
+
+    internal static int Count(TrxParseResult trx, bool windows) => trx.Skipped > 0
+        ? Math.Min(trx.Skipped, trx.Results.Count(result => ForOtherHost(result.SkipTrace, windows))) : 0;
+
     internal static bool ForOtherHost(string? trace, bool windows)
     {
         var suffix = windows ? Linux : Windows;
