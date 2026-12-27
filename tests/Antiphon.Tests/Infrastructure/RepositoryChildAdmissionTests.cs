@@ -158,6 +158,12 @@ public sealed class RepositoryChildAdmissionTests
         var completed = new RepositoryChildJournal.ChildRecord(1, "/repo", Environment.ProcessId, null, Completed: true);
         (await restarted.GoneAsync(completed, null, default)).ShouldBeTrue("PID and group numbers can repeat on restart");
         (await custody.GoneAsync(completed, null, default)).ShouldBeFalse();
+        // The child can exit between reading its UTC start and saving its Linux kernel identity.
+        var started = completed with { Completed = false, StartTicks = DateTime.UtcNow.Ticks };
+        var alive = await started.IsAliveAsync(new LandingGit(), default);
+        alive.ShouldBeNull("the new namespace already uses that PID");
+        (await restarted.GoneAsync(started, alive, default)).ShouldBeTrue();
+        (await custody.GoneAsync(started, alive, default)).ShouldBeFalse();
         JsonSerializer.SerializeToNode(custody)!["InitStartTicks"]!.GetValue<long>().ShouldBe(init.StartTicks);
         var foreign = restarted with { Scope = restarted.Scope.Replace("/pid:[", "/pid:[9", StringComparison.Ordinal) };
         (await foreign.GoneAsync(completed, null, default)).ShouldBeFalse();
