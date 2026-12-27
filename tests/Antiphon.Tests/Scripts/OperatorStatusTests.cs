@@ -17,6 +17,26 @@ public sealed class OperatorStatusTests
     private static readonly DateTimeOffset Now = new(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
+    public void Standing_agent_wait_names_a_cardless_task_missing_from_pipeline()
+    {
+        using var world = new Fixture();
+        world.Override = path => path == "/api/attention" ? new(200, $$$"""
+            {"items":[{"kind":"DispatchHeld","taskId":"{{{Repair}}}","holdClass":"agent",
+                "headline":"Standing agent 'interpreter' is suspended. POST /api/agents/id/start"},
+                {"kind":"DispatchHeld","holdClass":"cap","headline":"cap only"}]}
+            """) : null;
+        var (_, report) = world.Run(includeRc: false);
+        using var text = new StringWriter();
+        OperatorFleetStatus.Print(report, text, []);
+        var line = text.ToString().Split('\n').Where(l => l.Contains("interpreter")).ShouldHaveSingleItem();
+        line.ShouldContain("bcdefa12");
+        line.ShouldContain("suspended");
+        line.ShouldContain("/start");
+        text.ToString().ShouldNotContain("cap only");
+        world.Snapshot().Count(r => r == "GET /api/attention").ShouldBe(1);
+    }
+
+    [Test]
     public void Exact_eta_matches_finished_chunks_and_lists_failures_and_unknowns()
     {
         using var world = new Fixture();

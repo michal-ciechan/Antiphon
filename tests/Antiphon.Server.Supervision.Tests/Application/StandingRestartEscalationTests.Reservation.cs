@@ -8,6 +8,7 @@ using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Shouldly;
 using TUnit.Core;
 
@@ -16,7 +17,12 @@ namespace Antiphon.Tests.Application;
 public partial class StandingRestartEscalationTests
 {
     [Test]
-    public async Task C510_S2_three_failed_resumes_reserve_fresh_only_once()
+    public Task C510_S2_three_failed_resumes_reserve_fresh_only_once() => ReserveOnceAsync(false);
+
+    [Test]
+    public Task Fixed_instruction_check_opt_in_keeps_the_single_fresh_reservation_limit() => ReserveOnceAsync(true);
+
+    private async Task ReserveOnceAsync(bool check)
     {
         var root = AgentSupervisionHarness.NewTempRoot();
         var resumes = Enumerable.Range(1, 3).Select(_ => new FakeAgentProtocolAdapter()).ToArray();
@@ -26,11 +32,23 @@ public partial class StandingRestartEscalationTests
             Guid agentId;
             Guid oldId;
             Guid newId;
+            var settings = new SupervisionSettings();
             await using (var h = AgentSupervisionHarness.BuildHarness(root,
-                [new FakeAgentProtocolAdapter(), .. resumes, fresh], definitionKind: "ClaudeCode"))
+                [new FakeAgentProtocolAdapter(), .. resumes, fresh], settings, definitionKind: "ClaudeCode"))
             {
                 var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
                 agentId = agent.Id;
+                if (check)
+                {
+                    var context = h.Scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                    var seat = (await context.Agents.FindAsync(agentId))!;
+                    seat.Slug = CheckInterpreterProvisioner.DefaultSlug;
+                    await context.SaveChangesAsync();
+                    new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["FixedInstructionAgentIds:0"] = agentId.ToString("D")
+                    }).Build().Bind(settings);
+                }
                 oldId = Guid.Parse((await h.Control.StartAsync(agent.Id, new(), default)).PersistentSessionId!);
                 await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
                 await SessionExitObservation.ObserveMatchingAsync(h.Provider.GetRequiredService<AgentSessionRuntime>(),
