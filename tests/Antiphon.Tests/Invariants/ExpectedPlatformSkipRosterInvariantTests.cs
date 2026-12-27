@@ -93,6 +93,16 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
             rcRefused.Outcome.ShouldBe("Failed");
             rcRefused.Reason.ShouldBe("unexecuted-outcome:" + string.Join(",", expectedIds));
 
+            // The same roster must still match a shared gate, and only its exact opposite-host suffix.
+            var original = File.ReadAllText(trx);
+            foreach (var required in new[] { nativePlatform, platform })
+            {
+                File.WriteAllText(trx, original.Replace("</DebugTrace>", $" [requires:{required}]</DebugTrace>", StringComparison.Ordinal));
+                var marked = Verdict(NightlyTrx.ReadIdentities(trx), roster: roster, platform: platform);
+                Flag(marked, "coverageComplete").ShouldBe(required == nativePlatform, Joined(marked["reasons"]));
+                RcChunkOutcome.Read(0, false, trx, rcRoster, platform).Outcome.ShouldBe(required == nativePlatform ? "Passed" : "Failed");
+            }
+
             var herdrEntries = roster.Where(entry => expectedIds.Contains(PsValue.Str(PsValue.Prop(entry, "test")))).ToArray();
             herdrEntries.Length.ShouldBe(expectedIds.Length);
             herdrEntries.ShouldAllBe(entry => PsValue.Str(PsValue.Prop(entry, "platform")) == platform);

@@ -61,6 +61,15 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task A_listed_skip_alone_cannot_certify_a_row()
+    {
+        var fixture = Arrange(executed: 0);
+        var (exit, text) = await Validate(fixture.PackReport, fixture.Sha, fixture.Repo, fixture.Git);
+        exit.ShouldBe(2, text);
+        text.ShouldContain("reason=row_failed");
+    }
+
+    [Test]
     [Arguments("Debian GNU/Linux 12 (bookworm)", "Skipped: ConPTY [requires:windows]", true)]
     [Arguments("Microsoft Windows 11", "Skipped: ConPTY [requires:windows]", false)]
     [Arguments("Microsoft Windows 11", "Skipped: needs procfs [requires:linux]", true)]
@@ -81,7 +90,7 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
     }
 
     private (string Repo, string Sha, string OriginalTrx, string PackReport, string PackTrx, InMemoryCheckpointGit Git) Arrange(
-        string host = "Linux 6.8.0", string? unlistedTrace = null)
+        string host = "Linux 6.8.0", string? unlistedTrace = null, int executed = 1)
     {
         var repo = Path.Combine(TempDir(), "repo");
         var roster = Path.Combine(repo, "tests", "Antiphon.Tests", "Scripts", "WindowsUnitSkipRoster.cs");
@@ -102,7 +111,7 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
         var original = Path.Combine(TempDir(), "mirror", "run-c2446");
         var originalTrx = Path.Combine(original, "rows", RowId, "run.trx");
         Directory.CreateDirectory(Path.GetDirectoryName(originalTrx)!);
-        File.WriteAllText(originalTrx, Trx("Passed", unlistedTrace));
+        File.WriteAllText(originalTrx, Trx("Passed", unlistedTrace, executed));
         var observation = new SourceObservation(sha, 0, new string('b', 64), DateTimeOffset.UnixEpoch, "known");
         var source = new SourceEvidence { Start = observation, End = observation, State = "clean", BuildSource = "verified" };
         ReportWriter.WriteFiles(original, new ReportModel
@@ -116,9 +125,9 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
                 new ReportRow
                 {
                     Id = RowId, State = "green", Source = source, Trx = originalTrx,
-                    Executed = 1, Passed = 1, Failed = 0, Skipped = 1,
+                    Executed = executed, Passed = executed, Failed = 0, Skipped = 1,
                     Line = "CHECKPOINT " + RowId + " commit=" + sha + " source=" + sha
-                        + " dirty=0 sourceState=clean buildSource=verified executed=1 passed=1 failed=0 skipped=1 trx="
+                        + $" dirty=0 sourceState=clean buildSource=verified executed={executed} passed={executed} failed=0 skipped=1 trx="
                         + originalTrx + " slot=none",
                 },
             ],
@@ -143,7 +152,7 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
         return (exit, output.ToString().Trim());
     }
 
-    private static string Trx(string passedOutcome, string? unlistedTrace = null) => $"""
+    private static string Trx(string passedOutcome, string? unlistedTrace = null, int executed = 1) => $"""
         <?xml version="1.0" encoding="utf-8"?>
         <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
           <TestDefinitions>
@@ -151,13 +160,13 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
             <UnitTest id="b"><TestMethod className="{Skipped[..Skipped.LastIndexOf('.')]}" name="{(unlistedTrace is null ? Skipped[(Skipped.LastIndexOf('.') + 1)..] : "Unlisted")}" /></UnitTest>
           </TestDefinitions>
           <Results>
-            <UnitTestResult testId="a" outcome="{passedOutcome}" />
+            {(executed == 0 ? "" : $"<UnitTestResult testId='a' outcome='{passedOutcome}' />")}
             <UnitTestResult testId="b" outcome="NotExecuted">
               {(unlistedTrace is null ? "" : $"<Output><DebugTrace>{unlistedTrace}</DebugTrace></Output>")}
             </UnitTestResult>
           </Results>
           <ResultSummary>
-            <Counters total="2" executed="1" passed="1" failed="0" notExecuted="1" />
+            <Counters total="{executed + 1}" executed="{executed}" passed="{executed}" failed="0" notExecuted="1" />
           </ResultSummary>
         </TestRun>
         """;
