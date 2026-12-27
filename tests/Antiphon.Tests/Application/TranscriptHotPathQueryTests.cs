@@ -11,6 +11,12 @@ namespace Antiphon.Tests.Application;
 [NotInParallel("TranscriptHotPathQueries")]
 public class TranscriptHotPathQueryTests
 {
+    [Before(Class)]
+    public static Task SeedLargeTableOnceAsync() => TranscriptHotPathFixture.EnsureLargeSeedAsync();
+
+    [After(Class)]
+    public static Task DropLargeSeedAsync() => TranscriptHotPathFixture.DropLargeSeedAsync();
+
     [Test]
     public async Task Uuid_membership_seeks_by_session_and_uuid()
     {
