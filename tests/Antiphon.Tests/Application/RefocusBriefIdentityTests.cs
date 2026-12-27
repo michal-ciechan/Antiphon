@@ -119,7 +119,8 @@ public sealed class RefocusBriefIdentityTests
     [Arguments("backfill")]
     [Arguments("old-generation")]
     [Arguments("other-body")]
-    [Arguments("other-kind")]
+    [Arguments("grok")]
+    [Arguments("codex")]
     public async Task C1529_Late_receipt_belongs_only_to_a_Claude_compact_after_its_floor(string shape)
     {
         await using var f = await Fixture.CreateAsync();
@@ -130,9 +131,9 @@ public sealed class RefocusBriefIdentityTests
         compact.LastDeliveryStartedAt = f.Task.DispatchedAt;
         compact.LastDeliveryBaselineSequence = shape == "before-write" ? 1 : 0;
         if (shape == "other-body") compact.Body = "/compactly This is an ordinary prompt.";
-        if (shape == "other-kind")
+        if (shape is "grok" or "codex")
             await db.AgentSessions.Where(s => s.Id == f.Harness.SessionId)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.AgentKind, AgentKind.Grok));
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.AgentKind, shape == "grok" ? AgentKind.Grok : AgentKind.Codex));
         db.SessionQueuedMessages.Add(compact);
         await db.SaveChangesAsync();
         await f.Harness.InsertTranscriptEntryAsync(TranscriptKinds.CompactBoundary,
