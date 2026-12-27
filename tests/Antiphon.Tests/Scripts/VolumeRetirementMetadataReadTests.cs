@@ -10,7 +10,10 @@ namespace Antiphon.Tests.Scripts;
 
 // CARD-2778. The inventory in scripts/c1008-content-audit.sh must keep today's refusal and roster
 // bytes, including a name that sha256sum would escape, and must refuse a file that becomes a
-// symlink after its type was read and before the digest is opened.
+// symlink after its type was read and before the digest is opened. A file or its parent directory
+// removed before the first stat, or before the digest, is refused. A repository path that itself
+// contains a backslash, newline or carriage return stays on the per-file read. A short or
+// non-hex digest list is refused.
 [NativeLinuxOnly(NativeLinuxReason)]
 [Timeout(120_000)]
 [Category("Unit")]
@@ -46,6 +49,50 @@ public sealed class VolumeRetirementMetadataReadTests
         var run = await Run("link-stat");
         run.Status.ShouldBe(2, run.Text);
         run.Pairs.ShouldBe(Array.Empty<(string Path, string Hash)>(), run.Text);
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Metadata_refuses_a_file_or_parent_deleted_before_stat_or_digest()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        await Expect("drop-stat", 2);
+        await Expect("drop-hash", 2);
+        await Expect("drop-dir-stat", 2);
+        await Expect("drop-dir-hash", 2);
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Metadata_reads_a_special_repository_path_one_file_at_a_time()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        foreach (var mode in new[] { "path-bs", "path-nl", "path-cr" })
+        {
+            var run = await Run(mode);
+            run.Status.ShouldBe(0, mode + "\n" + run.Text);
+            run.Value("sha-batch").ShouldBe(0, mode + "\n" + run.Text);
+            run.Value("sha-stdin").ShouldBe(1, mode + "\n" + run.Text);
+            run.Pairs.ShouldBe(new[] { Pair("HEAD", "h\n") }, mode + "\n" + run.Text);
+        }
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Metadata_refuses_when_the_digest_count_does_not_match()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        var run = await Run("digest-count");
+        run.Status.ShouldBe(2, run.Text);
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Metadata_refuses_a_digest_that_is_not_64_hex_characters()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        var run = await Run("digest-format");
+        run.Status.ShouldBe(2, run.Text);
     }
 
     [Test]
@@ -149,12 +196,40 @@ public sealed class VolumeRetirementMetadataReadTests
         root=$(mktemp -d)
         trap 'chmod -R u+rwx "$root" 2>/dev/null || true; rm -rf "$root"' EXIT
         top=$root/git
+        case "$mode" in
+            path-nl) top=$root/$'repo\nname' ;;
+            path-cr) top=$root/$'repo\rname' ;;
+            path-bs) top=$root/$'repo\\name' ;;
+        esac
         scratch=$root/scratch
         mkdir -p "$top/refs/heads" "$top/logs" "$scratch" "$root/bin" "$root/outside"
         printf 'via-link\n' > "$root/outside/target"
         cat > "$root/bin/sha256sum" << 'EOF'
         #!/bin/bash
         printf '%s\n' "$#" >> "$C2778_SHA_LOG"
+        if [ "${C2778_SHA_MODE:-}" = short ] && [ "$#" -gt 1 ]; then
+            for arg in "$@"; do
+                [ "$arg" = -- ] && continue
+                /usr/bin/sha256sum -- "$arg" | cut -d' ' -f1
+                exit 0
+            done
+            exit 0
+        fi
+        if [ "${C2778_SHA_MODE:-}" = bad ] && [ "$#" -gt 1 ]; then
+            for arg in "$@"; do
+                [ "$arg" = -- ] && continue
+                printf 'not-a-digest\n'
+            done
+            exit 0
+        fi
+        if [ "${C2778_DROP_MODE:-}" = hash ] && [ "$#" -gt 1 ]; then
+            if [ "$C2778_DROP_KIND" = dir ]; then
+                rm -rf -- "$C2778_DROP_PATH"
+            else
+                rm -f -- "$C2778_DROP_PATH"
+            fi
+            unset C2778_DROP_MODE
+        fi
         if [ -n "${C2778_STAT_VICTIM:-}" ] && [ ! -L "$C2778_STAT_VICTIM" ]; then
             hit=0
             if [ "$#" -eq 0 ]; then
@@ -181,6 +256,14 @@ public sealed class VolumeRetirementMetadataReadTests
         elif [ "${1-}" = "--printf" ]; then kind=batch
         fi
         printf '%s\n' "$kind" >> "$C2778_STAT_LOG"
+        if [ "${C2778_DROP_MODE:-}" = stat ] && [ "${1-}" = "--printf" ]; then
+            if [ "$C2778_DROP_KIND" = dir ]; then
+                rm -rf -- "$C2778_DROP_PATH"
+            else
+                rm -f -- "$C2778_DROP_PATH"
+            fi
+            unset C2778_DROP_MODE
+        fi
         exec /usr/bin/stat "$@"
         EOF
         cat > "$root/bin/find" << 'EOF'
@@ -263,6 +346,33 @@ public sealed class VolumeRetirementMetadataReadTests
                 printf 'b\n' > "$top/refs/heads/b"
                 printf 'm\n' > "$top/refs/heads/my file"
                 printf 'd\n' > "$top/refs/heads/-lead"
+                ;;
+            drop-stat|drop-hash)
+                printf 'd\n' > "$top/refs/heads/drop"
+                export C2778_DROP_KIND=file
+                export C2778_DROP_PATH=$top/refs/heads/drop
+                export C2778_DROP_MODE=${mode#drop-}
+                ;;
+            drop-dir-stat|drop-dir-hash)
+                mkdir -p "$top/refs/heads/d"
+                printf 'v\n' > "$top/refs/heads/d/v"
+                printf 'w\n' > "$top/refs/heads/d/w"
+                export C2778_DROP_KIND=dir
+                export C2778_DROP_PATH=$top/refs/heads/d
+                export C2778_DROP_MODE=${mode#drop-dir-}
+                ;;
+            path-nl|path-cr|path-bs)
+                printf 'h\n' > "$top/HEAD"
+                ;;
+            digest-count)
+                printf 'h\n' > "$top/HEAD"
+                printf 'a\n' > "$top/refs/heads/a"
+                export C2778_SHA_MODE=short
+                ;;
+            digest-format)
+                printf 'h\n' > "$top/HEAD"
+                printf 'a\n' > "$top/refs/heads/a"
+                export C2778_SHA_MODE=bad
                 ;;
             *) printf 'unknown mode %s\n' "$mode" >&2; exit 64 ;;
         esac
