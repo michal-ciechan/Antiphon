@@ -614,6 +614,7 @@ namespace Antiphon.Nightly
                 var snapshot = new Snapshot(resolved, state, role, OneLine(title, 100), null, null, null);
                 // Administrative cancellation writes a state transition and keeps any earlier report on the row.
                 if (!Terminal.Contains(state) || state == "Canceled") return snapshot;
+                snapshot = snapshot with { UndeliveredRefinements = Integer(summary, "undeliveredRefinements") };
 
                 // Only the server's report-producing settlement can attest to these fields.
                 if (Integer(task, "verdictAttempt") is not int attempt || attempt != Integer(summary, "attempt"))
@@ -671,10 +672,12 @@ namespace Antiphon.Nightly
             var id = snapshot.Id.ToString("D");
             var text = $"{kind} {id} {transition} {snapshot.Role} title={JsonSerializer.Serialize(snapshot.Title)}";
             if (snapshot.Next != null) text += " next=" + snapshot.Next;
+            if (snapshot.UndeliveredRefinements > 0) text += " (stale-brief)";
             if (snapshot.Report != null) text += " report=" + snapshot.Report;
             if (snapshot.PushedSha != null) text += " pushed-sha=" + snapshot.PushedSha;
             Emit(new WatchEvent(kind, id, snapshot.State, previous, snapshot.Role,
-                snapshot.Title, snapshot.Next, snapshot.Report, snapshot.PushedSha), text);
+                snapshot.Title, snapshot.Next, snapshot.Report, snapshot.PushedSha,
+                UndeliveredRefinements: snapshot.UndeliveredRefinements), text);
 
             // Output first. If killed between the flush and the replace, a restart can repeat
             // the transition instead of silently advancing past a line the caller never saw.
@@ -780,10 +783,11 @@ namespace Antiphon.Nightly
         }
 
         private sealed record SavedState(string ApiKey, Dictionary<Guid, string> Tasks);
-        private sealed record Snapshot(Guid Id, string State, string Role, string Title, string Next, string Report, string PushedSha);
+        private sealed record Snapshot(Guid Id, string State, string Role, string Title, string Next, string Report,
+            string PushedSha, int? UndeliveredRefinements = null);
         private sealed record WatchEvent(string Event, string Id = null, string State = null, string PreviousState = null,
             string Role = null, string Title = null, string Next = null, string Report = null, string PushedSha = null,
             string Reason = null, int? Attempt = null, int? PollErrors = null, bool? Retrying = null,
-            Dictionary<string, string> States = null, int? ExitCode = null);
+            Dictionary<string, string> States = null, int? ExitCode = null, int? UndeliveredRefinements = null);
     }
 }
