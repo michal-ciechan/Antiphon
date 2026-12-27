@@ -539,6 +539,11 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.LinuxStatLayoutTests.A_recorded_removal_is_read_back_and_reported_once",
+      "reasonPrefix": "struct stat and the open flags are read natively on Linux only"
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.SessionRunner.Tests.LinuxStatLayoutTests.The_facts_of_an_entry_are_those_of_the_stat_command",
       "reasonPrefix": "struct stat and the open flags are read natively on Linux only"
     },

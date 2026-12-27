@@ -6,6 +6,8 @@ namespace Antiphon.SessionRunner;
 // O_LARGEFILE there: the first fails, and the second silently follows a link.
 internal static class LinuxOpenFlags
 {
+    // The architectures whose flags and struct stat this code knows. Every other one is refused before an open.
+    internal static readonly bool Known = RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
     internal static readonly bool Arm64 = RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
     internal static readonly int Directory = Arm64 ? 0x4000 : 0x10000;
     internal static readonly int NoFollow = Arm64 ? 0x8000 : 0x20000;

@@ -72,6 +72,8 @@ internal static class TempSweepNative
         // of entry without reading it or following a symlink or opening a FIFO for I/O.
         if (name.Length == 0)
             return DescriptorMountId(fd);
+        if (!LinuxOpenFlags.Known)
+            return null;
         using var entry = new SafeFileHandle((IntPtr)OpenAt(fd, name,
             LinuxOpenFlags.PathOnly | LinuxOpenFlags.NoFollow | LinuxOpenFlags.CloseOnExec), ownsHandle: true);
         return entry.IsInvalid ? null : DescriptorMountId(entry.DangerousGetHandle().ToInt32());
