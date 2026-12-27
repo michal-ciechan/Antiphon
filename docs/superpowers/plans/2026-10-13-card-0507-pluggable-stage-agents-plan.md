@@ -170,7 +170,7 @@ Lanes: CP-1 to CP-5 run on the server2 (Linux) lane through `scripts/build-slot.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Server.AgentInstructions.Tests -> bin-agentinstructions-cp-1/` | role-bundles | `/*/Antiphon.Tests.Application/RolePolicyToolBundleTests/*` | V-1, V-2, V-3, V-4, V-5 | exactly 5 executed, 0 failed/skipped (TestDesign freezes the count) | 5 | 6 | false |
-| CP-2 | S1, S2 | `tests/Antiphon.Tests -> bin-c507-s2/` | bundle-pins | `/*/Antiphon.Tests.Application/InstructionBundleTests/*` | V-6, R-1 | the existing cases plus the C507 cases, 0 failed/skipped | 14 | 6 | false |
+| CP-2 | S1, S2 | `tests/Antiphon.Server.InstructionBundles.Tests -> bin-c507-s2/` | bundle-pins | `/*/Antiphon.Tests.Application/InstructionBundleTests/*` | V-6, R-1 | the existing cases plus the C507 cases, 0 failed/skipped | 14 | 6 | false |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c507-s2k/` | kind-allowlist | `/*/Antiphon.Tests.Application/AgentTaskAgentKindTests/*` | R-2 | the existing cases, 0 failed/skipped; R-2 pins the allowlist | 12 | 6 | false |
 | CP-4 | S2 | `tests/Antiphon.Tests -> bin-c507-s2r/` | advisory-settles-nothing | `/*/Antiphon.Tests.Application/AdvisoryTaskSettlementTests/*` | V-7 | exactly 1 executed, 0 failed/skipped | 1 | 8 | false |
 | CP-5 | S4 | `tests/Antiphon.Tests -> bin-c507-s4/` | advisory-line | `/*/Antiphon.Tests.Application/AdvisoryToolLineTests/*` | V-8, V-9 | exactly 4 executed, 0 failed/skipped | 4 | 6 | false |

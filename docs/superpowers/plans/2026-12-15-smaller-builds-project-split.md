@@ -1326,3 +1326,19 @@ Four classes stay in Antiphon.Tests:
 - CardPlatformTests (3). It shares a file and a runner fixture with TaskPlatformPersistenceTests.
 
 The cleanup allowance of PlanCatalogServiceTests moves with its path. No friend entry is new. The checkpoint tool redirects 16 plan rows that name these classes. CP-29, CP-32, CP-33 and CP-35 of CARD-0590 and both CP-1 rows of CARD-1017 get a companion or extend the one they have, and CP-8 and CP-9 of CARD-0738 build this project. No class has a platform gate. Verify discovery parity on both systems, the guards, and one full run of the project on Linux and on Windows.
+
+### Step 5bj — instruction bundles and delegate briefs
+
+Antiphon.Server.InstructionBundles.Tests covers the text that an agent or a delegate starts with: the shipped bundles and their fragments, stamps and source manifest, the bundles attached to an agent, the reply style, the bundle on a delegate's command line, the brief and its report rules, the recovery of a lost brief, the refocus brief, the deny hook and the role policy endpoint. The 14 classes have 326 cases: 212 unit and 114 integration. DelegateBundleLaunchTests had five commits in the two weeks before batch 5 and InstructionBundleTests three, the last ones on 2026-12-25. The others had none or one.
+
+A helper commit comes first. It takes DelegationReportFormatterTests and DelegationDenyHookPolicyTests out of DelegationUnitTests.cs, and it moves the two expected texts that dispatch recovery and Grok tests also compare with into C1213Expected and DelegateBriefText in Antiphon.Tests.Support.
+
+RolePolicyToolBundleDispatchTests (8 cases) stays with PreDispatchFailureDeliveryTests. The two share a dispatcher world and test how a refusal before the dispatch reaches the caller. The pinned instructions, presets and policy refresh are in Antiphon.Server.AgentInstructions.Tests since step 5ah.
+
+The CARD-2082 roster defers 32 methods of AgentReplyStyleTests, InstructionBundleTests and InstructionFragmentTests, so their entries name this project as the ordinary owner. The assembly census lists the project for that reason, and an edit here selects the census. The census builds one more server test project than before.
+
+SourceBundleManifestTests runs git in a repository of its own and carries the git limiter, which the assembly hook checks. No class starts another process, and the project runs one test at a time. Eight cases need Windows and skip on Linux with a plain skip: seven of DelegateLaunchArgvIntegrityTests, which parse a command line with shell32, and one of DelegationReportFormatterTests. The impact index knows the first class as one with an operating system gate, by its name.
+
+The project references Antiphon.Tests.Support.Scripts, because two classes find the checkout root with DelegateScriptRunner. The server, Antiphon.Agents.Pty and three of the support projects name the project as a friend. The checkpoint tool redirects 111 plan rows that name these classes. Twelve plans needed edits by hand: CARD-0262, CARD-0507, CARD-0585, CARD-0589, CARD-0590, CARD-0615, CARD-0723, CARD-1011, CARD-1153, CARD-1213, CARD-1281 and CARD-2583. The investigation of CARD-0981 needed one too. CP-10 of CARD-1213 named DelegationUnitTests, which is a file and never was a class, so it names DelegationReportFormatterTests now. No class of the Merge fixed subset moves. Verify discovery parity on both systems, the guards, the assembly census, DerivedImpactIndexTests, the classes left in DelegationUnitTests.cs, and one full run on Linux and on Windows. The Windows run is the one that covers the eight gated cases.
+
+This project could safely skip a server edit that touches only review, trackers, projects, landing or notifications. It must run for server/Bundles, the bundle, brief and report services, agent and session launch, the dispatcher, role policy, the database model and Program.cs.
