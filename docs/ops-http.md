@@ -1179,6 +1179,13 @@ conflicts and independent placement failures, including no eligible required-OS
 host, retain their existing refusals. `runner_platform_unavailable` still means
 placement failed; exhaustion alone no longer causes it when a suitable host exists.
 
+Creating a task for a named standing agent (`agent` or `agentId`, and
+`scripts/antiphon delegate create --agent`) that is on a continuity, Herdr, or boot
+hold still queues the task and returns `warning` naming the agent, the hold kind,
+and the time, and tells the caller to wait, release the hold, or choose a pool
+agent (CARD-2774). The private hold note is not included, and the command prints
+that warning.
+
 ### Phone-home event pressure (CARD-1523 / CARD-1524)
 
 A supporting runner advertises `phoneHomeEventWindowV1`. Registration returns an

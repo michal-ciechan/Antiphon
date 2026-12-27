@@ -2176,7 +2176,8 @@ also pages the operator once when it sees a waiting task and once per elapsed ho
 day. A late sweep sends only the current day's reminder. Attention and
 `scripts/antiphon status` show the standing wait and recovery action after the
 dispatch warning threshold (300 seconds by default). A standing wait queues no
-message to the caller's session.
+message to the caller's session. Creating the task returns `warning` when that
+named agent is already on a continuity, Herdr, or boot hold.
 
 Standing Claude/Grok Start resumes the current conversation strictly. Missing native
 history, an incompatible target, unproven ownership, or repeated resume failure preserves history and requires a

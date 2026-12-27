@@ -133,6 +133,9 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
     public Task<Agent?> FindAgentUntrackedAsync(Guid id, CancellationToken ct) =>
         db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
 
+    public Task<AgentSupervisionState?> FindSupervisionStateUntrackedAsync(Guid agentId, CancellationToken ct) =>
+        db.AgentSupervisionStates.AsNoTracking().FirstOrDefaultAsync(s => s.AgentId == agentId, ct);
+
     public Task<Agent?> FindAgentTrackedAsync(Guid id, CancellationToken ct) =>
         db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct);
 

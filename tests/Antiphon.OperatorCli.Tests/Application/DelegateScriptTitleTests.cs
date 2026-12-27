@@ -142,6 +142,22 @@ public sealed class DelegateScriptTitleTests
         run.Output.ShouldNotContain("title: pending");
     }
 
+    [Test]
+    public async Task a_create_warning_is_printed()
+    {
+        const string warning =
+            "Standing agent 'held-one' held (RepeatedResumeFailure). Held since 2026-12-27T01:02:03.0000000Z. Wait, release the hold, or choose a pool agent.";
+        using var server = new StubApi(
+            "{\"id\":\"11111111-1111-1111-1111-111111111111\",\"shortId\":\"11111111\","
+            + "\"status\":\"Queued\",\"modelLevel\":\"High\",\"warning\":"
+            + JsonSerializer.Serialize(warning)
+            + ",\"agentKind\":\"ClaudeCode\"}");
+        var run = await RunDelegateAsync(server, "create", "--role", "Code", "--goal", "do the work");
+
+        run.ExitCode.ShouldBe(0, run.Output);
+        run.Output.ShouldContain("WARNING: " + warning);
+    }
+
     private static Task<(int ExitCode, string Output)> RunDelegateAsync(StubApi server, params string[] args) =>
         DelegateScriptRunner.RunAsync(server.BaseUrl, args);
 
