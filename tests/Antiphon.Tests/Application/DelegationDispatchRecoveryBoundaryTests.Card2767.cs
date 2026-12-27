@@ -94,6 +94,21 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     }
 
     [Test]
+    public async Task C2767_Unsubmitted_terminal_text_prevents_unused_seat_release(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var (seed, wire, clock) = await TerminalSeatAsync(db, schema.ConnectionString, AgentTaskStatus.Failed);
+        await using var host = wire.Open(clock);
+        await host.Runtime.SendInteractiveInputAsync(seed.SessionId, "draft", ct);
+        host.Runtime.HasPendingTerminalInput(seed.SessionId).ShouldBeTrue();
+
+        await host.ReleasePoolAsync();
+        wire.Stops.ShouldBeEmpty();
+        (await db.AgentSessions.AsNoTracking().SingleAsync(ct)).Status.ShouldBe(SessionStatus.Running);
+    }
+
+    [Test]
     public async Task C2767_Canceled_working_session_keeps_its_pool_warning(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
