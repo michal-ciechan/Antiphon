@@ -657,6 +657,191 @@ public sealed class C2541QuarantineAutoReleaseTests
             .Select(args => args[Array.IndexOf(args, "--git-dir") + 1]).Distinct().Count().ShouldBe(count);
     }
 
+    // CARD-2803. ws-06 is a settled detach; ws-26 is a cold-reset row with an empty reflog.
+    // An old proof omits worktreeRemoved. Missing is not the explicit false written before the unlink receipt.
+    [Test]
+    [Arguments("ws06-auto")]
+    [Arguments("ws06-pushed")]
+    [Arguments("ws26-auto")]
+    [Arguments("ws26-pushed")]
+    [Arguments("false-auto")]
+    [Arguments("false-pushed")]
+    [Arguments("folder")]
+    [Arguments("reflog")]
+    public async Task C2803_Old_format_proof_is_pushed_only(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var coldReset = shape.StartsWith("ws26", StringComparison.Ordinal);
+        if (coldReset)
+        {
+            (await Release(pool, lease, TaskA)).Outcome.ShouldBe("released");
+            if (!OperatingSystem.IsLinux())
+            {
+                await pool.MaintainAsync(ct);
+                return;
+            }
+
+            File.WriteAllText(Path.Combine(GitDir(lease.Path), "logs", "HEAD"), "");
+            var fifo = Path.Combine(lease.Path, "bin", "Debug", "pipe");
+            Directory.CreateDirectory(Path.GetDirectoryName(fifo)!);
+            using (var mkfifo = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo("mkfifo", [fifo]) { UseShellExecute = false })!)
+            {
+                mkfifo.WaitForExit();
+                mkfifo.ExitCode.ShouldBe(0);
+            }
+
+            (await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(
+                Guid.NewGuid(), [lease.SlotId], false, "rc", "probe"), ct)).Slots.ShouldHaveSingleItem().Outcome.ShouldBe("quarantined");
+            File.Delete(fifo);
+        }
+        else
+        {
+            if (OperatingSystem.IsLinux())
+                Git(lease.Path, "checkout", "-q", "--detach");
+            await QuarantineSettledAsync(lease, pool, scans, ct);
+            if (!OperatingSystem.IsLinux())
+            {
+                await pool.MaintainAsync(ct);
+                AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+                return;
+            }
+        }
+
+        var registration = GitDir(lease.Path);
+        var cut = shape == "folder" ? "after-quarantine-intent"
+            : shape.StartsWith("false", StringComparison.Ordinal) ? "before-quarantine-unlink-receipt"
+            : "after-quarantine-worktree-unlink";
+        pool.PhaseCut = phase =>
+        {
+            if (phase == cut)
+                throw new InvalidOperationException(phase);
+        };
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        (await Should.ThrowAsync<InvalidOperationException>(() => pool.MaintainAsync(ct))).Message.ShouldBe(cut);
+        Directory.Exists(lease.Path).ShouldBe(shape == "folder");
+
+        var ledgerPath = Path.Combine(pool.LedgerRoot, "ledger.json");
+        var dirId = pool.Ledger().QuarantinedDirectories.Single().DirId;
+        if (shape.StartsWith("false", StringComparison.Ordinal))
+            File.ReadAllText(ledgerPath).ShouldContain("\"worktreeRemoved\": false");
+        else
+            OmitWorktreeRemoved(ledgerPath);
+        string? privateCommit = null;
+        if (shape == "reflog")
+        {
+            privateCommit = ScratchGit.CommitOnTreeOf(scratch.Clone, scratch.ShaA, "private", "c2803");
+            File.AppendAllText(Path.Combine(registration, "logs", "HEAD"),
+                privateCommit + " " + scratch.ShaA + " c2803 <c2803@localhost> 1700000000 +0000\treset\n");
+        }
+
+        using var restarted = scratch.Pool();
+        var pushed = shape is "ws06-pushed" or "ws26-pushed" or "folder" or "reflog" or "false-pushed";
+        if (!pushed)
+        {
+            await restarted.StartAsync(ct);
+            var held = restarted.Ledger().QuarantinedDirectories.Single();
+            held.IsOpen.ShouldBeTrue();
+            held.Outcome.ShouldBe("automatic: worktree_removal_unconfirmed");
+            File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+            return;
+        }
+
+        var result = await restarted.ReleaseQuarantineAsync(new(dirId, "Pushed", "verified"), ct);
+        if (shape is "ws06-pushed" or "ws26-pushed")
+        {
+            result.Outcome.ShouldBe("removed", result.Detail);
+            Directory.Exists(registration).ShouldBeFalse();
+            restarted.Ledger().QuarantinedDirectories.Single().Outcome.ShouldBe("removed: verified");
+            return;
+        }
+
+        result.Outcome.ShouldBe("refused", result.Detail);
+        Directory.Exists(registration).ShouldBeTrue();
+        File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+        if (shape == "reflog")
+            result.Detail.ShouldBe("commit " + privateCommit + " is not on origin");
+        else
+            result.Detail.ShouldBe("worktree_removal_unconfirmed");
+    }
+
+    [Test]
+    [Arguments("published")]
+    [Arguments("published-pushed")]
+    [Arguments("unpublished")]
+    public async Task C2803_Head_on_another_branch_matches_the_recorded_commit(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            await QuarantineSettledAsync(lease, pool, scans, ct);
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+
+        Git(lease.Path, "checkout", "-q", "-b", "rescue/other");
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        var registration = GitDir(lease.Path);
+        var row = pool.Ledger().QuarantinedDirectories.Single();
+        row.Head.ShouldBe(scratch.ShaA);
+        row.Branch.ShouldBe(BranchA);
+        File.ReadAllText(Path.Combine(registration, "HEAD")).Trim().ShouldBe("ref: refs/heads/rescue/other");
+        var id = row.DirId;
+        pool.PhaseCut = phase =>
+        {
+            if (phase == "after-quarantine-worktree-unlink")
+                throw new InvalidOperationException(phase);
+        };
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        (await Should.ThrowAsync<InvalidOperationException>(() => pool.MaintainAsync(ct)))
+            .Message.ShouldBe("after-quarantine-worktree-unlink");
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        if (shape == "unpublished")
+        {
+            var commit = ScratchGit.CommitOnTreeOf(scratch.Clone, scratch.ShaA, "private", "c2803");
+            ScratchGit.SetRef(scratch.Clone, "refs/heads/rescue/other", commit);
+        }
+
+        using var restarted = scratch.Pool();
+        if (shape == "published-pushed")
+        {
+            var result = await restarted.ReleaseQuarantineAsync(new(id, "Pushed", "verified"), ct);
+            result.Outcome.ShouldBe("removed", result.Detail);
+            Directory.Exists(registration).ShouldBeFalse();
+            return;
+        }
+
+        await restarted.StartAsync(ct);
+        var held = restarted.Ledger().QuarantinedDirectories.Single();
+        if (shape == "published")
+        {
+            held.IsOpen.ShouldBeFalse(held.Outcome);
+            held.Outcome.ShouldBe("removed: automatic settled-task recheck");
+            Directory.Exists(registration).ShouldBeFalse();
+            return;
+        }
+
+        held.IsOpen.ShouldBeTrue();
+        held.Outcome.ShouldBe("automatic: registration_changed");
+        Directory.Exists(registration).ShouldBeTrue();
+        File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+    }
+
+    private static void OmitWorktreeRemoved(string ledgerPath)
+    {
+        var lines = File.ReadAllLines(ledgerPath);
+        lines.Count(line => line.Contains("\"worktreeRemoved\"", StringComparison.Ordinal)).ShouldBe(1);
+        File.WriteAllLines(ledgerPath, lines.Where(line => !line.Contains("\"worktreeRemoved\"", StringComparison.Ordinal)));
+        File.ReadAllText(ledgerPath).ShouldNotContain("worktreeRemoved");
+    }
+
     [Test]
     [Arguments("published")]
     [Arguments("branch tip")]
