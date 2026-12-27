@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -454,12 +455,16 @@ public class DeliveryFailurePageTests
     }
 
     [Test]
-    [Arguments(DeliveryVerdict.Truncated, AgentIncidentKind.TruncatedTerminalDelivery)]
-    [Arguments(DeliveryVerdict.ForbiddenBody, AgentIncidentKind.ForbiddenTerminalBody)]
-    public async Task C2758_Incident_failure_cannot_unpark_a_terminal_result(DeliveryVerdict verdict, AgentIncidentKind kind)
+    [Arguments(DeliveryVerdict.Truncated, AgentIncidentKind.TruncatedTerminalDelivery, false)]
+    [Arguments(DeliveryVerdict.ForbiddenBody, AgentIncidentKind.ForbiddenTerminalBody, false)]
+    [Arguments(DeliveryVerdict.Truncated, AgentIncidentKind.TruncatedTerminalDelivery, true)]
+    [Arguments(DeliveryVerdict.ForbiddenBody, AgentIncidentKind.ForbiddenTerminalBody, true)]
+    public async Task C2758_Incident_failure_cannot_unpark_a_terminal_result(
+        DeliveryVerdict verdict, AgentIncidentKind kind, bool removeAgent)
     {
+        await using var schema = removeAgent ? await TestDbFixture.CreateIsolatedSchemaAsync() : null;
         var fault = new IncidentFault();
-        await using var h = await WithFaultAsync(fault);
+        await using var h = await WithFaultAsync(fault, connectionString: schema?.ConnectionString);
         var truncated = verdict == DeliveryVerdict.Truncated;
         if (truncated)
         {
@@ -487,9 +492,7 @@ public class DeliveryFailurePageTests
         row.DeliveryAttempts.ShouldBe(3);
         (await IncidentCountAsync(h, kind)).ShouldBe(0);
 
-        fault.Refuse = false;
-        await h.Queue.FlushStrandedQueuesAsync(default);
-        (await IncidentCountAsync(h, kind)).ShouldBe(1);
+        await RecoverWarningAsync(h, fault, kind, removeAgent);
         h.Adapter.SubmittedBodies.Count.ShouldBe(truncated ? 1 : 0);
     }
 
@@ -575,6 +578,75 @@ public class DeliveryFailurePageTests
         var incident = await db.AgentIncidents.SingleAsync(i => i.SessionId == h.SessionId && i.Kind == AgentIncidentKind.BootWedged);
         incident.Message.ShouldContain("MCP boot line still visible");
         (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId)).BootWedgeRelaunchCount.ShouldBe(1);
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2769_Second_pool_wedge_reports_once_after_the_agent_is_released(bool incidentOutage)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var fault = new IncidentFault { Refuse = incidentOutage };
+        await using var h = await SessionMessageQueueBootWedgeTests.CreateBootWedgeHarnessAsync(
+            options => options.AddInterceptors(fault), schema.ConnectionString);
+        await using var db = h.CreateObserverContext();
+        await db.AgentSessions.Where(s => s.Id == h.SessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentKind, AgentKind.Codex));
+        await db.Agents.Where(a => a.Id == h.AgentId)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.IsPoolDelegate, true).SetProperty(a => a.BoardId, (Guid?)null));
+        var taskId = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h, relaunchCount: 1);
+        var id = await SeedAsync(h, attempts: 1, sourceTaskId: taskId);
+        // A registered adapter still appears live to pool release, even after a successful kill.
+        h.Adapter.BeforeKill = () => h.Runtime.TryRemove(h.SessionId, out _);
+        h.Runner.SessionResponse = new(h.SessionId, null, h.Now, "Exited", 0, AgentExitReason.KilledByRequest, 0);
+
+        await h.Queue.HandleDeliveryFailureAsync(h.SessionId, [id], DeliveryVerdict.NoSubmitOutput, default);
+
+        h.Adapter.Killed.ShouldBeTrue();
+        (await RowAsync(h, id)).Status.ShouldBe(QueuedMessageStatus.Canceled);
+        var task = await db.AgentTasks.SingleAsync(t => t.Id == taskId);
+        task.Status.ShouldBe(AgentTaskStatus.Failed);
+        task.BootWedgeRelaunchCount.ShouldBe(1);
+        (await db.Agents.AnyAsync(a => a.Id == h.AgentId)).ShouldBeFalse();
+        if (incidentOutage)
+        {
+            fault.Hits.ShouldBe(1);
+            (await db.AuditRecords.CountAsync(a => a.EventType == AuditEventType.QueueDeliveryPendingReport)).ShouldBe(1);
+            fault.Refuse = false;
+            await h.Queue.FlushStrandedQueuesAsync(default);
+        }
+        await AssertSessionReportAsync(h, AgentIncidentKind.BootWedged);
+        await h.Queue.FlushStrandedQueuesAsync(default);
+        await AssertSessionReportAsync(h, AgentIncidentKind.BootWedged);
+        h.Adapter.KillCount.ShouldBe(1);
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2769_Flush_error_propagates_after_recovering_the_pending_incident()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var fault = new IncidentFault();
+        Guid stranded = default;
+        var flushFault = new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker.Entries<SessionQueuedMessage>()
+            .Any(e => e.Entity.Id == stranded && e.Entity.Status == QueuedMessageStatus.Sent));
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        {
+            AlwaysOn = false,
+            ConnectionString = schema.ConnectionString,
+            ConfigureDbContext = options => options.AddInterceptors(fault, flushFault),
+        });
+        var id = await SeedAsync(h, attempts: 3, origin: QueuedMessageOrigin.Ui);
+        await h.Queue.HandleDeliveryFailureAsync(h.SessionId, [id], DeliveryVerdict.NoSubmitOutput, default);
+        fault.Hits.ShouldBe(1);
+        fault.Refuse = false;
+        stranded = await h.SeedPendingMessageAsync("stranded brief", origin: QueuedMessageOrigin.Delegation);
+
+        var error = await Should.ThrowAsync<InvalidOperationException>(() => h.Queue.FlushStrandedQueuesAsync(default));
+        error.Message.ShouldContain(nameof(ThrowOnceSaveInterceptor));
+        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryVerificationFailed)).ShouldBe(1);
+        (await RowAsync(h, stranded)).Status.ShouldBe(QueuedMessageStatus.Pending);
         h.Adapter.Inputs.ShouldBeEmpty();
     }
 
@@ -730,10 +802,13 @@ public class DeliveryFailurePageTests
     }
 
     [Test]
-    public async Task C2758_Reporting_screen_warning_is_retried_without_repeating_the_submit()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2758_Reporting_screen_warning_is_retried_without_repeating_the_submit(bool removeAgent)
     {
+        await using var schema = removeAgent ? await TestDbFixture.CreateIsolatedSchemaAsync() : null;
         var fault = new IncidentFault();
-        await using var h = await WithFaultAsync(fault);
+        await using var h = await WithFaultAsync(fault, connectionString: schema?.ConnectionString);
         h.Adapter.OnSubmitted = _ => Task.CompletedTask;
         const string body = "submitted on an unobservable transcript";
         var id = await h.SeedPendingMessageAsync(body);
@@ -742,10 +817,36 @@ public class DeliveryFailurePageTests
         (await RowAsync(h, id)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
         (await IncidentCountAsync(h, AgentIncidentKind.DeliveryUnverified)).ShouldBe(0);
 
+        await RecoverWarningAsync(h, fault, AgentIncidentKind.DeliveryUnverified, removeAgent);
+        h.Adapter.SubmittedBodies.ShouldBe([body]);
+    }
+
+    private static async Task RecoverWarningAsync(
+        BridgeQueueHarness h, IncidentFault fault, AgentIncidentKind kind, bool removeAgent)
+    {
+        if (removeAgent)
+        {
+            await using var db = h.CreateObserverContext();
+            await db.AgentSupervisionStates.Where(s => s.AgentId == h.AgentId).ExecuteDeleteAsync();
+            await db.Agents.Where(a => a.Id == h.AgentId).ExecuteDeleteAsync();
+        }
         fault.Refuse = false;
         await h.Queue.FlushStrandedQueuesAsync(default);
-        (await IncidentCountAsync(h, AgentIncidentKind.DeliveryUnverified)).ShouldBe(1);
-        h.Adapter.SubmittedBodies.ShouldBe([body]);
+        if (removeAgent)
+            await AssertSessionReportAsync(h, kind);
+        else
+            (await IncidentCountAsync(h, kind)).ShouldBe(1);
+    }
+
+    private static async Task AssertSessionReportAsync(BridgeQueueHarness h, AgentIncidentKind kind)
+    {
+        await using var db = h.CreateObserverContext();
+        var incidents = await db.AgentIncidents.Where(i => i.SessionId == h.SessionId && i.Kind == kind).ToListAsync();
+        incidents.ShouldHaveSingleItem().AgentId.ShouldBeNull();
+        var alert = await db.Alerts.SingleAsync(a => a.SessionId == h.SessionId && a.Source == "supervisor");
+        alert.AgentId.ShouldBeNull();
+        alert.DedupKey.ShouldBe($"supervisor:{kind}:{h.SessionId:D}");
+        (await db.AuditRecords.AnyAsync(a => a.EventType == AuditEventType.QueueDeliveryPendingReport)).ShouldBeFalse();
     }
 
     private sealed class IncidentFault : SaveChangesInterceptor
