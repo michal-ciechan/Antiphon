@@ -1232,26 +1232,24 @@ public partial class AgentTaskDeliveryWatchdogTests
     [Test]
     public async Task the_waiting_clock_blocks_at_five_minutes_and_not_before()
     {
-        var (harness, _) = CreateHarness();
         var task = await SeedDispatchedTaskAsync(dispatchedMinutesAgo: 8);
         var sessionId = task.AgentSessionId!.Value;
         await SeedUnmarkedCompleteTurnAsync(
             sessionId, task.Id,
             "Please approve this design and I'll begin the recorded TDD cycles.",
             storedMinutesAgo: 6);
-        await MarkNudgedWaitingAsync(task.Id, DateTime.UtcNow.AddMinutes(-5).AddSeconds(1), sequence: 3);
+        // Use a whole second so the stored nudge and the clock agree exactly after a PostgreSQL round trip.
+        var nudgedAt = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).AddMinutes(-5);
+        var clock = new ControlledTimeProvider(nudgedAt);
+        var (harness, _) = CreateHarness(sweepClock: clock);
+        await MarkNudgedWaitingAsync(task.Id, nudgedAt.UtcDateTime, sequence: 3);
 
+        clock.Advance(TimeSpan.FromMinutes(4) + TimeSpan.FromSeconds(59));
         await harness.SettleDeferredReportsAsync(CancellationToken.None);
         (await ReadTaskAsync(task.Id)).Status.ShouldBe(
             AgentTaskStatus.Dispatched, "T+4m59s is still inside the waiting clock");
 
-        await using (var db = CreateContext())
-        {
-            var stored = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
-            stored.ReportNudgedAt = DateTime.UtcNow.AddMinutes(-5);
-            await db.SaveChangesAsync();
-        }
-
+        clock.Advance(TimeSpan.FromSeconds(1));
         await harness.SettleDeferredReportsAsync(CancellationToken.None);
         var blocked = await ReadTaskAsync(task.Id);
         blocked.Status.ShouldBe(AgentTaskStatus.Blocked);
@@ -2509,7 +2507,8 @@ public partial class AgentTaskDeliveryWatchdogTests
         ISessionRunnerClient? runnerClient = null,
         List<string>? logs = null,
         DelegationSettings? settings = null,
-        SessionReconciliationSettings? reconciliation = null)
+        SessionReconciliationSettings? reconciliation = null,
+        TimeProvider? sweepClock = null)
     {
         var stopper = new RecordingSessionStopper();
         var services = new ServiceCollection();
@@ -2552,7 +2551,9 @@ public partial class AgentTaskDeliveryWatchdogTests
         // has to be a real one here (it is optional in the constructor — an unregistered one simply
         // leaves the sweep unarmed, which every other harness relies on).
         services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
-        services.AddSingleton<AgentTaskReplyService>();
+        // Both services check the nudge deadline. Keep the queue's polling clock on system time.
+        sweepClock ??= TimeProvider.System;
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<AgentTaskReplyService>(sp, sweepClock));
         // CARD-0085: the bind-refusal recovery gate. Predating tests still Fail when neither arm
         // finds evidence (TempPath is not a repo and the title has no CARD-NNNN). Its
         // GitWorkspaceService comes from AddDelegationWorktreeGraph above. The JSONL arm gets an
@@ -2565,7 +2566,7 @@ public partial class AgentTaskDeliveryWatchdogTests
         }));
         services.AddSingleton<DelegateBindRefusalRecovery>();
         services.AddPhase9DispatcherStore();
-        services.AddScoped<AgentTaskDispatcher>();
+        services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(sp, sweepClock));
 
         var provider = services.BuildServiceProvider();
         return (provider.CreateScope().ServiceProvider.GetRequiredService<AgentTaskDispatcher>(), stopper);
