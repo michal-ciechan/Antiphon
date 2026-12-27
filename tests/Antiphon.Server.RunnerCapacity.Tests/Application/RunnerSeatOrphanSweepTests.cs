@@ -27,6 +27,50 @@ public class RunnerSeatOrphanSweepTests
         ticket.Ticket.ShouldNotBeNullOrWhiteSpace();
     }
 
+    /// <summary>CARD-2786. The runner refuses a release while another command has the session; the seat must not stay for that.</summary>
+    [Test]
+    public async Task C2786_A_release_refused_by_a_busy_session_is_tried_again()
+    {
+        await using var f = await RunnerSeatReleaseFixture.CreateAsync(provider: "Codex", phoneHome: true);
+        var live = f.Live!;
+        await live.SubmitAsync("completed attempt with a busy session");
+        await f.JobAsync();
+        live.Clock.Advance(TimeSpan.FromSeconds(120));
+        var gate = live.Runtime.LaunchGateForTest(live.SessionId);
+        var held = Task.CompletedTask;
+        live.BeforeConditionalCommand = async () =>
+        {
+            live.BeforeConditionalCommand = null;
+            await gate.WaitAsync();
+            // Longer than the runner waits. The observations of the next passes wait for the gate.
+            held = Task.Delay(TimeSpan.FromSeconds(4)).ContinueWith(_ => gate.Release(), TaskScheduler.Default);
+        };
+        await f.SweepAsync();
+
+        live.ConditionalCommands.ShouldBe(1);
+        live.Child.Kills.ShouldBe(0);
+        await using (var db = f.Db())
+        {
+            var refused = await db.RunnerSeatReleases.SingleAsync();
+            refused.State.ShouldBe(RunnerSeatReleaseState.Unresolved);
+            refused.OutcomeCode.ShouldBe(nameof(TerminalSeatReleaseOutcome.PendingDelivery));
+        }
+        await held;
+
+        for (var pass = 0; pass < 6 && live.Child.Kills == 0; pass++)
+        {
+            await f.JobAsync();
+            f.Clock.Advance(TimeSpan.FromSeconds(120));
+            live.Clock.Advance(TimeSpan.FromSeconds(120));
+        }
+
+        live.Child.Kills.ShouldBe(1);
+        live.ConditionalCommands.ShouldBe(2);
+        live.ForceCommands.ShouldBe(0);
+        await using var after = f.Db();
+        (await after.RunnerSeatReleases.SingleAsync()).State.ShouldBe(RunnerSeatReleaseState.Confirmed);
+    }
+
     [Test]
     public async Task Existing_job_discovers_debt_without_settlement_callback()
     {

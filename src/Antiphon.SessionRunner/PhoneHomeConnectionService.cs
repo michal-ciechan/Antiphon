@@ -452,7 +452,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
             Interlocked.Increment(ref _inFlight);
             // CARD-0631 D-3: no scheduling token. A task cancelled before it starts would never
             // run its finally, and the increment above would leak for the life of the process.
-            var task = Task.Run(async () =>
+            async Task RunAsync()
             {
                 try
                 {
@@ -466,7 +466,9 @@ public sealed class PhoneHomeConnectionService : BackgroundService
                 {
                     Interlocked.Decrement(ref _inFlight);
                 }
-            }, CancellationToken.None);
+            }
+            // CARD-2786: a resize starts here, in the order of the frames, because a later one replaces it.
+            var task = frame.Operation == PhoneHomeOperation.Resize ? RunAsync() : Task.Run(RunAsync, CancellationToken.None);
             requests[frame.RequestId] = task;
             // Register removal after insertion, including synchronously completed work.
             _ = task.ContinueWith(_ => requests.TryRemove(frame.RequestId, out var removed),

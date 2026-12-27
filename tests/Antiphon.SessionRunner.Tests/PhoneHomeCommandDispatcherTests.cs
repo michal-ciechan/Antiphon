@@ -541,7 +541,7 @@ public class PhoneHomeCommandDispatcherTests
             PhoneHomeOperation.WorkspaceMirror, PhoneHomeOperation.WorkspaceSlotRelease,
             PhoneHomeOperation.WorkspaceSlotColdReset, PhoneHomeOperation.WorkspaceSlotQuarantineRelease,
             PhoneHomeOperation.WorkspaceRemove, PhoneHomeOperation.WorkspaceBranchRefsDelete,
-            PhoneHomeOperation.WorkspacePublish,
+            PhoneHomeOperation.WorkspacePublish, PhoneHomeOperation.ReadCustody,
             PhoneHomeOperation.VerificationWorkspaceCreate, PhoneHomeOperation.VerificationWorkspaceValidate,
             PhoneHomeOperation.VerificationWorkspaceRemove,
             PhoneHomeOperation.WorkspacePark, PhoneHomeOperation.ReleaseTerminalSeat,

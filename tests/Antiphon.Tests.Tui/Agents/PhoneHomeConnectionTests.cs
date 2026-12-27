@@ -416,6 +416,31 @@ public class PhoneHomeConnectionTests
         waiters.Count(t => t.IsCompleted).ShouldBe(0);
     }
 
+    /// <summary>CARD-2786. The kill of a stuck session ends the requests that wait for it.</summary>
+    [Test]
+    public async Task C2786_A_kill_is_sent_at_the_request_limit()
+    {
+        await using var host = await PhoneHomeTestHost.StartAsync(limits: new PhoneHomeLimits(MaxInFlightRequests: 2));
+        await using var peer = await host.ConnectPeerAsync(autoReply: false);
+        var live = await host.WaitLiveAsync();
+        host.Directory.MarkRecovered(live);
+        var client = new PhoneHomeRunnerClient(live);
+        using var caller = new CancellationTokenSource();
+        Task[] waiting = [client.GetHealthAsync(caller.Token), client.GetHealthAsync(caller.Token)];
+        live.InFlight.ShouldBe(2);
+
+        var kill = client.KillGenerationAsync(Guid.NewGuid(), DateTime.UtcNow, caller.Token);
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (peer.RequestCount(PhoneHomeOperation.KillGeneration) == 0 && !kill.IsCompleted && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
+
+        peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
+        await Should.ThrowAsync<PhoneHomeTransportException>(() => client.GetHealthAsync(caller.Token));
+        caller.Cancel();
+        foreach (var request in waiting.Append(kill))
+            await Should.ThrowAsync<OperationCanceledException>(() => request);
+    }
+
     // CARD-0679 D-1: an overflow used to end the connection with no line naming why, and the
     // status route then reported the constant "unavailable".
     [Test]

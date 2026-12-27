@@ -484,15 +484,15 @@ public class PhoneHomeLaunchTransportTests
     [Arguments(false)]
     public async Task C2584_Refused_cleanup_survives_another_refusal_and_releases_the_workspace(bool refusedBeforeSend)
     {
-        // The exit watch holds the only request on the test connection. Both the readiness
-        // snapshot and cleanup then hit the real server admission gate. With normal capacity
-        // fail the snapshot separately and return the runner's wire 429 for the kill.
+        // The exit watch holds the only request on the test connection. The readiness snapshot then
+        // hits the real server admission gate, which lets a kill pass (CARD-2786). With normal capacity
+        // fail the snapshot separately. Either way the runner answers the first kills with its wire 429.
         await using var world = await LaunchWorld.CreateAsync(kind: AgentKind.Codex,
             limits: refusedBeforeSend ? new PhoneHomeLimits(MaxInFlightRequests: 1) : null);
         var peer = world.PeerA;
         if (refusedBeforeSend)
             peer.SilentFor(PhoneHomeOperation.Get);
-        var initialKills = refusedBeforeSend ? 0 : 1;
+        const int initialKills = 1;
         peer.Reply = request =>
         {
             if (request.Operation == PhoneHomeOperation.Snapshot)
@@ -657,7 +657,8 @@ public class PhoneHomeLaunchTransportTests
         details[2].ShouldContain("attempt 3");
         world.PeerA.RequestCount(PhoneHomeOperation.Snapshot).ShouldBe(0);
         world.PeerA.Launches.Count.ShouldBe(1);
-        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
+        // CARD-2786: the full gate lets the cleanup's kill pass. The peer answers for another generation, so the intent stays.
+        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
         (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
         (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Failed);
     }
@@ -673,7 +674,7 @@ public class PhoneHomeLaunchTransportTests
         await world.WaitForAdmissionRetriesOrEndAsync(launch, 1);
         launch.IsCompleted.ShouldBeFalse($"the refused Launch is re-sent; the launch ended: {launch.Exception?.GetBaseException()}");
 
-        // The gate also refuses the cancel-launch kill; the stop still marks the row.
+        // The cancel-launch kill passes the gate and finds no session; the stop still marks the row.
         (await world.StopAsync(default)).ShouldBeFalse();
         (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Stopping);
 

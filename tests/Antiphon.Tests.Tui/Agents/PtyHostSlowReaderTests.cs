@@ -162,7 +162,6 @@ public sealed class PtyHostSlowReaderTests
     /// <summary>The operations of the test above, with real sessions and an input that a real host does not take.</summary>
     [Test]
     [Arguments(PhoneHomeOperation.StopCompactionContinuation)]
-    [Arguments(PhoneHomeOperation.ReadCustody)]
     [Arguments(PhoneHomeOperation.ReleaseTerminalSeat)]
     [Arguments(PhoneHomeOperation.KillGeneration)]
     [Timeout(60_000)]
@@ -178,12 +177,8 @@ public sealed class PtyHostSlowReaderTests
             // Of another generation, so it does not stop the session and does not end the input.
             PhoneHomeOperation.KillGeneration => (object)new { sessionId = runner.SessionId, expectedAcceptedStartedAt = runner.Generation.AddMinutes(-1) },
             PhoneHomeOperation.StopCompactionContinuation => new CompactionStopFrame(runner.SessionId, Guid.NewGuid(), runner.Generation),
-            PhoneHomeOperation.ReleaseTerminalSeat => new PhoneHomeTerminalSeatReleaseRequest(runner.SessionId, new TerminalSeatReleaseRequest(
+            _ => new PhoneHomeTerminalSeatReleaseRequest(runner.SessionId, new TerminalSeatReleaseRequest(
                 Guid.NewGuid(), new TerminalSeatObservationRequest(runner.Runtime.RunnerStoreId, runner.Generation, "", -1, true), "token")),
-            _ => new PhoneHomeReadCustodyRequest(new VerificationExecutionBinding(Guid.NewGuid(),
-                new(Guid.NewGuid(), Guid.NewGuid(), new string('a', 40)), new(runner.SessionId, runner.Generation),
-                new("/r", "/r/.git", "/w", "/r/.git/worktrees/w", "b", Guid.NewGuid()),
-                VerificationCustodyBackends.LinuxCgroup, runner.Runtime.RunnerStoreId), Seal: false),
         });
 
         await PassesAsync(agent.DispatchAsync(PhoneHomeOperation.Input, new { sessionId = first.SessionId, input = "x" }));
@@ -245,6 +240,7 @@ public sealed class PtyHostSlowReaderTests
             (await stuck.WaitAsync(Wait, ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
             await PhoneHomeLaunchRunner.UntilAsync(() => agent.Typed.Length == First.Length + Second.Length, "everything was typed");
             (agent.Typed == First + Second).ShouldBeTrue("a replaced resize cuts no input");
+            await PhoneHomeLaunchRunner.UntilAsync(() => agent.Size == "40 111", "the terminal has the last size");
         }
         finally { await service.StopAsync(CancellationToken.None); }
     }
@@ -386,11 +382,15 @@ public sealed class PtyHostSlowReaderTests
         private CancellationTokenRegistration _timeout;
 
         private PausedAgent(int length) => Runner = new PhoneHomeLaunchRunner(["-c",
-            $"stty raw -echo; : > ready; while [ ! -e go ]; do sleep 0.05; done; head -c {length} > typed; exec sleep 300"]);
+            $"stty raw -echo; : > ready; while [ ! -e go ]; do sleep 0.05; done; head -c {length} > typed; " +
+            "i=0; while [ $i -lt 300 ]; do stty size > size; sleep 1; i=$((i+1)); done"]);
 
         public PhoneHomeLaunchRunner Runner { get; }
         private string PathOf(string name) => Path.Combine(Runner.Request.Cwd!, name);
         public string Typed => File.Exists(PathOf("typed")) ? File.ReadAllText(PathOf("typed")) : "";
+
+        /// <summary>What the agent's terminal reports as its rows and columns, once the agent has read everything.</summary>
+        public string Size => File.Exists(PathOf("size")) ? File.ReadAllText(PathOf("size")).Trim() : "";
 
         public string PwshCache { get; private set; } = "";
 
