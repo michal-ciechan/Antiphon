@@ -33,7 +33,6 @@ public sealed class CustomBuildOutputGuardTests
         ["server/Application/Services/AgentTaskLandService.cs"] = (3, LandCache),
         ["tests/Antiphon.E2E/Antiphon.E2E.csproj"] = (1, NativeExecutable),
         ["tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj"] = (1, NativeExecutable),
-        ["tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"] = (1, NativeExecutable),
         ["tests/Shared/OwnedPtyHost.targets"] = (1, NativeExecutable),
     };
 

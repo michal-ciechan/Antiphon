@@ -111,9 +111,9 @@ public sealed class CheckpointColdBuildTests : CheckpointTestBase
             """);
         // Execute the shipped target verbatim, including its OS selection and child command.
         var shipped = XDocument.Load(Path.Combine(CheckpointFixtures.RepoRoot,
-            "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"));
+            "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj"));
         app.Root!.Add(new XElement(shipped.Root!.Elements("Target").Single(target =>
-            (string?)target.Attribute("Name") == "CopyOwnedPtyHostAppHostForHerdr")));
+            (string?)target.Attribute("Name") == "CopyOwnedPtyHostAppHost")));
         if (tamper) app.Root.Add(XElement.Parse("""
             <Target Name="Tamper" AfterTargets="Build"><WriteLinesToFile File="$(MSBuildThisFileDirectory)../../keep.txt" Lines="CHANGED" Overwrite="true" /></Target>
             """));

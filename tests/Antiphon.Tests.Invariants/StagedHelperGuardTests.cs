@@ -23,7 +23,6 @@ public sealed class StagedHelperGuardTests
         ["tests/Shared/OwnedPtyHost.targets"] = PtyHost,
         ["tests/Antiphon.E2E/Antiphon.E2E.csproj"] = PtyHost,
         ["tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj"] = PtyHost,
-        ["tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"] = PtyHost,
         ["tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj"] =
             "a few files of one small program; FakeBrowserSolutionReleaseTests (CARD-1740) proves this copy",
     };
