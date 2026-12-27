@@ -322,7 +322,7 @@ namespace Antiphon.Nightly
                 if (entry.Platform != "windows" && entry.Platform != "linux") continue;
                 var reasonClass = ReasonClassOf(entry);
                 if (reasonClass == "platform" && entry.Platform != platform) continue;
-                if (PlatformSkip.MatchesRoster(row.DebugTrace, entry.ReasonPrefix, platform, reasonClass)) return true;
+                if (NightlyChunkVerdict.MatchesSkipReason(row.DebugTrace, entry.ReasonPrefix, platform, reasonClass)) return true;
             }
             return false;
         }
