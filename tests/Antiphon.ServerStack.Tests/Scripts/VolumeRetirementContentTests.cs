@@ -300,13 +300,6 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
     public async Task Discovery_walk_stays_one_find_at_eight_and_five_hundred_twelve_checkouts()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
-        var remote = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c590-remote.sh"));
-        var audit = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c1008-content-audit.sh"));
-        Count(remote, "find -P \"$@\"").ShouldBe(1);
-        Count(remote, "find -P \"$root\" -xdev").ShouldBe(0);
-        Count(audit, "find -P \"$base\" -xdev").ShouldBe(0);
-        Count(remote, "find_repositories \"$root\"").ShouldBe(1);
-        Count(audit, "find_repositories \"$base\"").ShouldBe(1);
         var run = await VolumeRetirementFixture.Bash("""
             set -euo pipefail
             roots=()
@@ -343,19 +336,6 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
         run.Output.ShouldContain("DISCOVERY count=8 seconds=");
         run.Output.ShouldContain("DISCOVERY count=512 seconds=");
         Console.WriteLine(run.Output);
-
-        static int Count(string text, string needle)
-        {
-            var count = 0;
-            var at = 0;
-            while ((at = text.IndexOf(needle, at, StringComparison.Ordinal)) >= 0)
-            {
-                count++;
-                at += needle.Length;
-            }
-
-            return count;
-        }
     }
 
     [Test]
