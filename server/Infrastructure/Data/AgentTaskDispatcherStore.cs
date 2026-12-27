@@ -298,7 +298,8 @@ public sealed partial class AgentTaskDispatcherStore(
 
     public Task<bool> HasOtherSeatOwnerAsync(Guid agentId, Guid sessionId, Guid taskId, CancellationToken ct) =>
         db.AgentSessions.AnyAsync(s => s.Id == sessionId && (
-            db.Agents.Any(a => a.Id != agentId && a.PersistentSessionId == sessionId.ToString())
+            PoolDelegateReleaseQueries.Reservations(db).Any(p => p.AgentId == agentId)
+            || db.Agents.Any(a => a.Id != agentId && a.PersistentSessionId == sessionId.ToString())
             || db.AgentTasks.Any(t => t.Id != taskId && (t.AgentSessionId == s.Id || t.AgentId == agentId))
             || db.Cards.Any(c => c.OwnerSessionId == s.Id)
             || db.SessionQueuedMessages.Any(m => m.AgentSessionId == s.Id && m.Status != QueuedMessageStatus.Canceled

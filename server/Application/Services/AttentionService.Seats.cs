@@ -289,6 +289,8 @@ public sealed partial class AttentionService
         var failed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.FailedOwnership, failedCandidates, ct))
             .Keys.ToHashSet();
         var ttl = TimeSpan.FromMinutes(Math.Max(1, _delegation.PoolIdleRetireMinutes));
+        var held = items.Select((item, index) => (item.SessionId, index))
+            .ToDictionary(pair => pair.SessionId!.Value, pair => pair.index);
         foreach (var incident in incidents)
         {
             var sessionId = incident.SessionId!.Value;
@@ -300,9 +302,8 @@ public sealed partial class AttentionService
             if (incident.Kind == AgentIncidentKind.DelegateReleaseUnresolved)
             {
                 if (open.Contains(sessionId) || session.StartedAt > incident.CreatedAt) continue;
-                var index = items.FindIndex(i => i.SessionId == sessionId);
-                if (index >= 0)
-                    items[index] = items[index] with { Evidence = incident.Message };
+                if (held.TryGetValue(sessionId, out var index))
+                    items[index] = items[index] with { Evidence = $"{items[index].Evidence} {incident.Message}" };
                 else
                     items.Add(new(AttentionKind.PoolDelegateUnreleased, AlertSeverity.Warning, null, sessionId,
                         incident.AgentId, null, "Unpublished delegate work", "Session retained", incident.Message,

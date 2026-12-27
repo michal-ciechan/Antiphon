@@ -9774,6 +9774,10 @@ public sealed partial class AgentTaskDispatcher
             : await _store.LatestTranscriptAtBySessionAsync(warmSessions, ct);
         var protectedAgents = parsed.Where(p => p.SessionId is Guid sid
                 && (busyAgentIds.Contains(p.Agent.Id)
+                    // An unlinked worktree loses release authority, never its TTL protection.
+                    || (liveSessionIds.Contains(sid) && sessionRunnerIds[sid] is null
+                        && sessionStartedAt[sid] <= now - FinishedIdleLimit
+                        && IsWorktreeWorkingDirectory(p.Agent.WorkingDirectory))
                     || (liveSessionIds.Contains(sid) && workingSessions.GetValueOrDefault(sid))
                     || uncertainSessionIds.Contains(sid)
                     || failedLiveSessionIds.Contains(sid)
