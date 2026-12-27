@@ -323,10 +323,12 @@ public class SessionMessageQueueBootWedgeTests
         h.Adapter.Killed.ShouldBeTrue();
     }
 
-    internal static Task<BridgeQueueHarness> CreateBootWedgeHarnessAsync(Action<DbContextOptionsBuilder>? configure = null) =>
+    internal static Task<BridgeQueueHarness> CreateBootWedgeHarnessAsync(
+        Action<DbContextOptionsBuilder>? configure = null, string? connectionString = null) =>
         ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = false,
+            ConnectionString = connectionString,
             ConfigureDbContext = configure,
             ConfigureServices = RegisterDispatcher,
         });
@@ -358,7 +360,7 @@ public class SessionMessageQueueBootWedgeTests
     {
         var id = Guid.NewGuid();
         var now = DateTime.UtcNow.AddMinutes(-1);
-        await using var db = CreateContext();
+        await using var db = h.CreateObserverContext();
         db.AgentTasks.Add(new AgentTask
         {
             Id = id,
