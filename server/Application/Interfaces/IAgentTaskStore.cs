@@ -145,6 +145,9 @@ public interface IAgentTaskStore
 
     Task<Agent?> FindAgentUntrackedAsync(Guid id, CancellationToken ct);
 
+    /// <summary>The agent's supervision row, or null. Untracked, and does not create one.</summary>
+    Task<AgentSupervisionState?> FindSupervisionStateUntrackedAsync(Guid agentId, CancellationToken ct);
+
     Task<Agent?> FindAgentTrackedAsync(Guid id, CancellationToken ct);
 
     Task<Agent?> FindAgentUntrackedSingleOrDefaultAsync(Guid? id, CancellationToken ct);

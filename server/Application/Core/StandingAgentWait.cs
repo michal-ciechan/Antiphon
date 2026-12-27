@@ -50,4 +50,20 @@ public sealed record StandingAgentWait(
         if (herdr) option += (option == "" ? "" : ",") + "\"resetHerdrFailureHold\":true";
         return $"held ({reason}). Check work and pending input{(herdr ? " and repair Herdr" : "")} before POST /api/agents/{id:D}/start {{{option}}}.";
     }
+
+    /// <summary>
+    /// Create-time warning for a named standing agent already on a continuity, Herdr, or boot hold.
+    /// The sentence is <see cref="Describe"/> plus that hold's time. <see cref="AgentSupervisionState.ContinuityEvidence"/> stays out.
+    /// </summary>
+    public static string? HeldCreateWarning(Agent agent, AgentSupervisionState? state)
+    {
+        if (agent.IsPoolDelegate || state is null) return null;
+        if ((state.ContinuityHeldAt ?? state.HerdrFailureHeldAt ?? state.LivenessLatchedAt) is not DateTime since)
+            return null;
+        var wait = new StandingAgentWait(
+            Guid.Empty, "", null, agent.Id, agent.Name, null, since, state,
+            null, null, null, false);
+        return wait.Describe()
+            + $" Held since {since:O}. Wait, release the hold, or choose a pool agent.";
+    }
 }

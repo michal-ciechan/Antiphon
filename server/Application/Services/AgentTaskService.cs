@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Agents.Pty;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -1939,6 +1940,12 @@ public sealed class AgentTaskService
             AddEvent(id, AgentTaskEventType.Blocked, null, task.FailureReason!, now);
             await EnqueueBlockedParentNoteAsync(task, task.FailureReason!, ct);
             warning = warning is null ? task.FailureReason : warning + " " + task.FailureReason;
+        }
+        if (pinnedStandingAgent is not null)
+        {
+            var supervision = await _store.FindSupervisionStateUntrackedAsync(pinnedStandingAgent.Id, ct);
+            if (StandingAgentWait.HeldCreateWarning(pinnedStandingAgent, supervision) is { } heldWarning)
+                warning = warning is null ? heldWarning : warning + " " + heldWarning;
         }
         if (warning is not null && ((repeatOf is null && !routingExhausted) || warning != task.FailureReason))
             AddEvent(id, AgentTaskEventType.Warning, null, warning, now);
