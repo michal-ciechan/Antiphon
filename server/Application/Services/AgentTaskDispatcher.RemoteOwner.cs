@@ -96,7 +96,7 @@ public sealed partial class AgentTaskDispatcher
             return;
         var shortId = DelegationReportFormatter.Short(task.Id);
         var sessionId = task.AgentSessionId!.Value;
-        var began = _deadSessions.Hold(task.Id, sessionId, runnerId, living, _timeProvider.GetTimestamp(), out var hold);
+        var began = _deadSessions.Hold(task.Id, sessionId, runnerId, living, _timeProvider.GetTimestamp(), out var hold, records: endReported);
         // A silent launch comes here on every tick.
         _logger.Log(began ? LogLevel.Information : LogLevel.Debug,
             "Task {ShortId} is not failed: {Why} (session {SessionId})", shortId, hold.Why, sessionId);

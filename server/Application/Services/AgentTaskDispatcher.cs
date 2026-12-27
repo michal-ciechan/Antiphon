@@ -3517,7 +3517,8 @@ public sealed partial class AgentTaskDispatcher
                 SessionReconciliationService.RunnerUnknownSessionReason, StringComparison.Ordinal) == true;
             var exitReported = unknown && ReportsExit(answer, rowById[task.AgentSessionId!.Value]);
             var records = AgentSessionRuntime.LastRecords.Read;
-            if (exitReported || unknown && endProven)
+            var pulled = exitReported || unknown && endProven;
+            if (pulled)
             {
                 // One failed pull per runner and pass: it may have used up the whole limit. The others stay due.
                 if (undelivered.Contains(owner ?? ""))
@@ -3538,12 +3539,19 @@ public sealed partial class AgentTaskDispatcher
                     continue;
                 }
             }
-            // The report can be among the records that did not arrive. A proven end is not held back for them.
-            var awaitsRecords = records == AgentSessionRuntime.LastRecords.Unread && !endProven;
-            if (awaitsRecords && owner is not null)
-                heldLiving = false;
-            if (heldLiving is null)
+            // The report can be among the records that did not arrive.
+            var awaitsRecords = records == AgentSessionRuntime.LastRecords.Unread;
+            if (!awaitsRecords && heldLiving is null)
                 _deadSessions.EndHold(task.Id);
+            else if (awaitsRecords && owner is not null && !endProven)
+                heldLiving = false;
+            else if (awaitsRecords)
+            {
+                _deadSessions.Hold(task.Id, task.AgentSessionId!.Value, owner ?? PhoneHomeProtocol.LocalRunnerId, living: false,
+                    _timeProvider.GetTimestamp(), out var wait, records: true);
+                // Nothing runs any more after a proven end, so that wait has a limit. It counts from the first failed pull.
+                awaitsRecords = !endProven || _timeProvider.GetElapsedTime(wait.Since) < SilenceBeforeNote;
+            }
 
             // CARD-0085: same gate as FailNeverStartedAsync, and ONLY when this session also has
             // zero TranscriptEntries. A dead session that ingested turns is CARD-0021's "no report
@@ -3553,7 +3561,7 @@ public sealed partial class AgentTaskDispatcher
             if (task.AgentSessionId is Guid unbound)
             {
                 hasTranscript = await _store.SessionHasTranscriptAsync(unbound, ct);
-                if (!hasTranscript && heldLiving is null && !awaitsRecords)
+                if (!hasTranscript && (heldLiving is null || awaitsRecords))
                 {
                     var recovery = await TryRecoverBindRefusalAsync(task, unbound, ct);
                     if (recovery.Outcome == BindRefusalOutcome.Recovered)
@@ -3583,7 +3591,11 @@ public sealed partial class AgentTaskDispatcher
                     continue;
                 }
                 if (admissionDeferred)
+                {
+                    if (pulled)
+                        _deadSessions.RestartGrace(task.Id);
                     continue;
+                }
             }
 
             if (heldLiving is bool living)
@@ -3592,10 +3604,7 @@ public sealed partial class AgentTaskDispatcher
                 continue;
             }
             if (awaitsRecords)
-            {
-                _deadSessions.Forget(task.Id);
                 continue;
-            }
 
             var classified = AgentTaskLiveness.ClassifyFailure(task.AgentSessionId, session, hasTranscript,
                 recordsRead: records == AgentSessionRuntime.LastRecords.Read);
@@ -3614,6 +3623,9 @@ public sealed partial class AgentTaskDispatcher
                     "Task {ShortId}'s session is dead but it holds an unresolved commit-recovery obligation "
                     + "{Event} (started {At}); leaving it to settlement",
                     DelegationReportFormatter.Short(task.Id), pending[0].EventId, pending[0].StartedAt);
+                // This can last for hours, and a pull on every tick would take the turn of the runner's other tasks.
+                if (pulled)
+                    _deadSessions.RestartGrace(task.Id);
                 continue;
             }
 
