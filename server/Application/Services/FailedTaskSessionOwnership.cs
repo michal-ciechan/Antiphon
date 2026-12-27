@@ -40,13 +40,13 @@ internal static class FailedTaskSessionOwnership
     public static Task<Dictionary<Guid, Binding>> CurrentOwnersAsync(
         IFailedTaskSessionOwnershipStore store,
         IReadOnlyDictionary<Guid, (SessionStatus Status, DateTime StartedAt)> sessions,
-        CancellationToken ct) => CurrentOwnersAsync(store, sessions, includeCanceled: false, ct);
+        CancellationToken ct) => CurrentOwnersAsync(store, sessions, includeSettled: false, ct);
 
-    // The pool also owns unconfirmed cancellations. Attention and task detail remain Failed-only.
+    // The janitor considers all three finished outcomes. Attention and task detail remain Failed-only.
     public static async Task<Dictionary<Guid, Binding>> CurrentOwnersAsync(
         IFailedTaskSessionOwnershipStore store,
         IReadOnlyDictionary<Guid, (SessionStatus Status, DateTime StartedAt)> sessions,
-        bool includeCanceled, CancellationToken ct)
+        bool includeSettled, CancellationToken ct)
     {
         if (sessions.Count == 0)
             return [];
@@ -60,13 +60,13 @@ internal static class FailedTaskSessionOwnership
         var onAgents = agentIds.Count == 0
             ? new List<Binding>()
             : Bind(await store.ListTasksOnAgentsAsync(agentIds, ct));
-        return CurrentOwners(sessions, onSessions, onAgents, includeCanceled);
+        return CurrentOwners(sessions, onSessions, onAgents, includeSettled);
     }
 
     public static Dictionary<Guid, Binding> CurrentOwners(
         IReadOnlyDictionary<Guid, (SessionStatus Status, DateTime StartedAt)> sessions,
         IReadOnlyList<Binding> tasksOnSessions,
-        IReadOnlyList<Binding> tasksOnAgents, bool includeCanceled = false)
+        IReadOnlyList<Binding> tasksOnAgents, bool includeSettled = false)
     {
         var latestOnSession = new Dictionary<Guid, Binding>();
         foreach (var task in tasksOnSessions)
@@ -91,7 +91,8 @@ internal static class FailedTaskSessionOwnership
         {
             if (!latestOnSession.TryGetValue(sessionId, out var latest))
                 continue;
-            if (latest.Status != AgentTaskStatus.Failed && !(includeCanceled && latest.Status == AgentTaskStatus.Canceled))
+            if (latest.Status != AgentTaskStatus.Failed && !(includeSettled
+                    && latest.Status is AgentTaskStatus.Canceled or AgentTaskStatus.Succeeded))
                 continue;
             if (session.Status is not (SessionStatus.Created or SessionStatus.Starting
                 or SessionStatus.Running or SessionStatus.Stopping))

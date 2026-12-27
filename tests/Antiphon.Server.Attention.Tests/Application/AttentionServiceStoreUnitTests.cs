@@ -124,7 +124,7 @@ public sealed class AttentionServiceStoreUnitTests
         public Task<Dictionary<Guid, AgentSession>> LoadSessionsAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<Dictionary<Guid, AgentTask>> LoadTasksAsync(List<Guid> ownerIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<TaskSupervisionNotice>> ListFailureDelegateNoticesAsync(List<Guid> ownerIds, CancellationToken ct) => throw new NotSupportedException();
-        public Task<List<AgentIncident>> ListPooledWorkingPastTtlIncidentsAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<AgentIncident>> ListPoolHoldIncidentsAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<List<Guid>> ListSessionsWithOpenTasksAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<Dictionary<Guid, AttentionTaskInputEventRow>> LoadTaskInputEventsAsync(Guid[] taskIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<AttentionTaskInputQueueRow>> ListTaskInputQueueRowsAsync(Guid[] sessionIds, string[] inputKeys, CancellationToken ct) => throw new NotSupportedException();

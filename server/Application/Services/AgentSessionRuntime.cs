@@ -33,6 +33,8 @@ public sealed partial class AgentSessionRuntime
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource> _firstDeltas = new();
     private readonly ConcurrentDictionary<Guid, PendingTerminalInput> _pendingInputs = new();
     private readonly ConcurrentDictionary<Guid, byte> _manualTurns = new();
+    // Opaque observation hint only. The runner qualifies the binding again on every request.
+    internal ConcurrentDictionary<Guid, string> TerminalBindings { get; } = new();
     private readonly ConcurrentDictionary<Guid, IAgentProtocolAdapter> _testAdapters = new();
     // The first same-instance caller subscribes OnTextDelta before a second caller returns.
     private readonly object _testAdapterRegistration = new();
@@ -2590,6 +2592,7 @@ public sealed partial class AgentSessionRuntime
     public bool TryRemove(Guid sessionId, out IAgentProtocolAdapter? adapter)
     {
         _pendingInputs.TryRemove(sessionId, out _);
+        TerminalBindings.TryRemove(sessionId, out _);
         _manualTurns.TryRemove(sessionId, out _);
         _lastSequences.TryRemove(sessionId, out _);
         _liveTranscriptAnchors.TryRemove(sessionId, out _);
