@@ -688,7 +688,8 @@ public sealed class DelegationSettings
     /// an open task whose session is dead (CARD-0021, CARD-1161). The wait is
     /// <c>TimeProvider.GetElapsedTime</c> from the in-memory stamp
     /// <see cref="DeadSessionFirstSeenState"/> takes on the first sweep that received a runner
-    /// list and did not see the session Running. A negative elapsed time does not act. A wall-clock
+    /// list and did not see the session Running (for a session on a remote runner: that saw the row dead; the runner
+    /// is asked at the end of the grace, CARD-2792). A negative elapsed time does not act. A wall-clock
     /// jump does not act while that elapsed time is inside the grace. A wall rollback does not keep
     /// the gate shut once the elapsed time has reached the grace. A server restart drops the stamp
     /// and the next observation waits again. Past the grace, a certified unattempted launch is held

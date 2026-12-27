@@ -685,6 +685,13 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 .FailDeadSessionTasksAsync(CancellationToken.None);
         }
 
+        /// <summary>The whole dispatcher tick, with every sweep in its production order.</summary>
+        public async Task TickAsync()
+        {
+            await using var scope = provider.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(CancellationToken.None);
+        }
+
         /// <summary>The overdue-deadline sweep alone (CARD-1151 R3's role-ceiling producer).</summary>
         public async Task<int> OverdueAsync()
         {

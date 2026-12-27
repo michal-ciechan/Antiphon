@@ -2550,6 +2550,7 @@ public sealed partial class AgentTaskDispatcher
 
         IReadOnlyList<SessionRunnerSessionDto>? runnerList = null;
         var runnerListFetched = false;
+        Dictionary<string, IReadOnlyList<SessionRunnerSessionDto>?>? ownerLists = null;
 
         foreach (var task in suspects)
         {
@@ -2583,20 +2584,37 @@ public sealed partial class AgentTaskDispatcher
             if (clock >= cutoff)
                 continue;
 
+            // CARD-2792: a remote session is judged by its own runner. A dead row belongs to the dead-session sweep,
+            // which asks that runner. While the runner of a launch is silent, the launch may still be running there.
+            var owner = RunnerRequestIntent.CanonicalRunnerId(sessionSnap is null ? task.RunnerId : sessionSnap.RunnerId);
+            if (owner is not null && DeadSessionSweepArmed && AgentTaskLiveness.IsDeadSession(sessionId, sessionSnap is null
+                    ? null : new(sessionSnap.Status, sessionSnap.EndedAt, sessionSnap.FailureReason)))
+                continue;
+            if (owner is not null && sessionSnap?.Status == SessionStatus.Starting)
+            {
+                ownerLists ??= await AskOwnersAsync(sessionById.Values.Where(s => s.Status == SessionStatus.Starting)
+                    .Select(s => RunnerRequestIntent.CanonicalRunnerId(s.RunnerId)).OfType<string>(), ct);
+                if (ownerLists[owner] is null)
+                {
+                    await HoldForSilentOwnerAsync(task, owner, ct);
+                    continue;
+                }
+            }
+
             // Defer a Starting session the runner still serves: the reconciler's pass 1c will
             // resume it. Without this, a restart longer than ten minutes loses the race to
             // the dispatcher's first tick.
             if (sessionSnap?.Status == SessionStatus.Starting
                 && _reconciliationEnabled
                 && _launchResumeEnabled
-                && _runnerClient is not null)
+                && (owner is not null || _runnerClient is not null))
             {
-                if (!runnerListFetched)
+                if (owner is null && !runnerListFetched)
                 {
                     runnerListFetched = true;
                     try
                     {
-                        runnerList = await _runnerClient.ListAsync(ct);
+                        runnerList = await _runnerClient!.ListAsync(ct);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -2605,7 +2623,7 @@ public sealed partial class AgentTaskDispatcher
                     }
                 }
 
-                var runnerSession = runnerList?.FirstOrDefault(s => s.SessionId == sessionId);
+                var runnerSession = (owner is null ? runnerList : ownerLists![owner])?.FirstOrDefault(s => s.SessionId == sessionId);
                 if (runnerSession is not null
                     && string.Equals(runnerSession.Status, "Running", StringComparison.OrdinalIgnoreCase)
                     && string.IsNullOrEmpty(runnerSession.Pending))
@@ -3104,20 +3122,10 @@ public sealed partial class AgentTaskDispatcher
         {
             if (remote)
             {
-                if (_runners is null)
-                    return DispatchRecoveryListing.Unknown;
-                var inventory = await _runners.GetInventoryAsync(runnerId, ct);
-                if (inventory is not RunnerInventory.Available available)
+                if (await AskOwnerAsync(runnerId!, ct) is not { } sessions)
                     return DispatchRecoveryListing.Unknown;
                 sawList = true;
-                for (var i = 0; i < available.Sessions.Count; i++)
-                {
-                    if (available.Sessions[i].SessionId == sessionId)
-                    {
-                        listed = available.Sessions[i];
-                        break;
-                    }
-                }
+                listed = sessions.FirstOrDefault(s => s.SessionId == sessionId);
             }
             else if (_runnerClient is null)
             {
@@ -3353,6 +3361,8 @@ public sealed partial class AgentTaskDispatcher
     /// alive — is precisely the false-Failed shape reconciliation's third pass re-adopts, and
     /// re-adoption flips the row back to Running, which takes the task out of this predicate
     /// altogether. It also covers the flap-cap state, where a human has already been escalated to.</item>
+    /// <item>Both gates ask the runner that owns the session (CARD-2792). Reconciliation re-adopts only local rows, so a
+    /// live remote session with a dead row stays open here until its own report settles the task or its process ends.</item>
     /// </list>
     ///
     /// <para>Plus <see cref="DelegationSettings.DeadSessionFailGraceMinutes"/> from the FIRST sweep
@@ -3366,14 +3376,10 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     internal async Task<int> FailDeadSessionTasksAsync(CancellationToken ct)
     {
-        // Both are needed and neither degrades: without the runner there is no evidence gate, and
-        // without the state the grace would restart on every tick (the dispatcher is scoped).
-        if (_runnerClient is null || _deadSessions is null)
+        if (!DeadSessionSweepArmed)
             return 0;
 
         var grace = TimeSpan.FromMinutes(_settings.DeadSessionFailGraceMinutes);
-        if (grace <= TimeSpan.Zero)
-            return 0;
 
         // CARD-1167. The same read also picks a Failed dead-session row whose caller note
         // never landed. FailAndNotifyAsync commits Failed before EnqueueAsync, and a throw
@@ -3401,14 +3407,9 @@ public sealed partial class AgentTaskDispatcher
             .Select(t => t.AgentSessionId!.Value)
             .Distinct()
             .ToList();
-        var sessionById = (await _store.ListDeadSessionSnapshotsAsync(sessionIds, ct))
-            .ToDictionary(
-                s => s.Id,
-                s => new AgentTaskLiveness.SessionSnapshot(
-                    s.Status, s.EndedAt, s.FailureReason, s.TerminationSource, s.ExitCode, s.LaunchBlock, s.ExitSignal,
-                    SessionExitEvidence.ReadIntent(s.ExitStopIntentJson)));
+        var rowById = (await _store.ListDeadSessionSnapshotsAsync(sessionIds, ct)).ToDictionary(s => s.Id);
 
-        var dead = new List<(AgentTask Task, AgentTaskLiveness.SessionSnapshot? Session)>();
+        var dead = new List<(AgentTask Task, AgentTaskLiveness.SessionSnapshot? Session, string? Owner, bool EndProven)>();
         foreach (var task in open)
         {
             // CARD-0299 S2: the old session is Stopping while RelaunchWedgedAsync attaches a
@@ -3416,11 +3417,15 @@ public sealed partial class AgentTaskDispatcher
             if (_bootWedgePending is not null && _bootWedgePending.IsPending(task.Id))
                 continue;
 
-            AgentTaskLiveness.SessionSnapshot? session =
-                task.AgentSessionId is Guid sid && sessionById.TryGetValue(sid, out var row) ? row : null;
+            var row = task.AgentSessionId is Guid sid ? rowById.GetValueOrDefault(sid) : null;
+            AgentTaskLiveness.SessionSnapshot? session = row is null ? null : new(
+                row.Status, row.EndedAt, row.FailureReason, row.TerminationSource, row.ExitCode, row.LaunchBlock,
+                row.ExitSignal, SessionExitEvidence.ReadIntent(row.ExitStopIntentJson));
 
             if (AgentTaskLiveness.IsDeadSession(task.AgentSessionId, session))
-                dead.Add((task, session));
+                // A task without a session, or with one on the desktop, is judged by the local list.
+                dead.Add((task, session, task.AgentSessionId is null ? null
+                    : RunnerRequestIntent.CanonicalRunnerId(row is null ? task.RunnerId : row.RunnerId), EndIsProven(row)));
             else
                 // It recovered (or never was). Drop the burned grace: a later, unrelated death must
                 // start its own window rather than be acted on the instant it is first seen.
@@ -3430,10 +3435,12 @@ public sealed partial class AgentTaskDispatcher
         if (dead.Count == 0)
             return 0;
 
-        IReadOnlyList<SessionRunnerSessionDto> runnerSessions;
+        // Each runner speaks only for its own sessions, so a silent local one holds back no remote task (CARD-2792).
+        IReadOnlyList<SessionRunnerSessionDto>? runnerSessions = null;
         try
         {
-            runnerSessions = await _runnerClient.ListAsync(ct);
+            if (dead.Any(d => d.Owner is null))
+                runnerSessions = await _runnerClient.ListAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -3441,25 +3448,31 @@ public sealed partial class AgentTaskDispatcher
             // this pass. Debug, because a runner restart makes this the ordinary case for a minute.
             _logger.LogDebug(
                 ex, "Dead-session reconciliation skipped for {Count} task(s): session runner unreachable",
-                dead.Count);
-            return 0;
+                dead.Count(d => d.Owner is null));
+            dead.RemoveAll(d => d.Owner is null);
         }
 
-        var runnerRunning = runnerSessions
+        var runnerRunning = (runnerSessions ?? [])
             .Where(s => string.Equals(s.Status, "Running", StringComparison.OrdinalIgnoreCase))
             .Select(s => s.SessionId)
             .ToHashSet();
 
+        // A remote runner is asked only when a task is due, once for all of them. A runner that is silent or still runs
+        // the process starts a new grace, so the question does not come back on every tick.
+        var owners = await AskOwnersAsync(
+            dead.Where(d => d.Owner is not null && !d.EndProven && !InDeadSessionGrace(d.Task.Id, grace))
+                .Select(d => d.Owner!), ct);
+
         var now = UtcNow();
         var failed = 0;
-        foreach (var (task, session) in dead)
+        foreach (var (task, session, owner, endProven) in dead)
         {
             ct.ThrowIfCancellationRequested();
 
             // Gate 2. The row is wrong about a live process — CARD-0056's exact shape. Leave the
             // task alone and forget it: reconciliation re-adopts the session, which flips the row to
             // Running and takes this task out of the predicate.
-            if (task.AgentSessionId is Guid live && runnerRunning.Contains(live))
+            if (owner is null && task.AgentSessionId is Guid live && runnerRunning.Contains(live))
             {
                 _deadSessions.Forget(task.Id);
                 _logger.LogDebug(
@@ -3471,10 +3484,30 @@ public sealed partial class AgentTaskDispatcher
 
             // CARD-1161. Grace is GetElapsedTime from this process's stamp. A negative age
             // withholds and keeps the stamp. This comparison does not read wall time.
-            var stamp = _deadSessions.Observe(task.Id, _timeProvider.GetTimestamp());
-            var age = _timeProvider.GetElapsedTime(stamp);
-            if (age < TimeSpan.Zero || (age >= TimeSpan.Zero && age < grace))
+            if (InDeadSessionGrace(task.Id, grace))
                 continue;
+
+            if (owner is not null && !endProven)
+            {
+                // Due only since the question was sent: the next tick asks.
+                if (!owners.TryGetValue(owner, out var owned))
+                    continue;
+                if (owned is null)
+                {
+                    // The grace restarts, so that a report which was waiting on the runner can still settle the task.
+                    _deadSessions.Forget(task.Id);
+                    await HoldForSilentOwnerAsync(task, owner, ct);
+                    continue;
+                }
+                if (owned.Any(s => s.SessionId == task.AgentSessionId && EarlierSessionGuard.Lives(s)))
+                {
+                    _deadSessions.Forget(task.Id);
+                    _logger.LogWarning(
+                        "Task {ShortId} reads dead-session but runner {RunnerId} still serves session {SessionId}; it is not failed",
+                        DelegationReportFormatter.Short(task.Id), owner, task.AgentSessionId);
+                    continue;
+                }
+            }
 
             // CARD-0085: same gate as FailNeverStartedAsync, and ONLY when this session also has
             // zero TranscriptEntries. A dead session that ingested turns is CARD-0021's "no report
@@ -3826,22 +3859,8 @@ public sealed partial class AgentTaskDispatcher
         var runnerId = await _store.SessionRunnerIdAsync(sessionId, ct);
         if (!string.IsNullOrWhiteSpace(runnerId))
         {
-            if (_runners is null)
-                return RunnerAbsence.Unknown;
-            try
-            {
-                var inventory = await _runners.GetInventoryAsync(runnerId, ct);
-                if (inventory is not RunnerInventory.Available available)
-                    return RunnerAbsence.Unknown;
-                return ContainsSession(available.Sessions, sessionId)
-                    ? RunnerAbsence.Listed
-                    : RunnerAbsence.Positive;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                _logger.LogDebug(ex, "Owning runner inventory for session {SessionId} is unknown", sessionId);
-                return RunnerAbsence.Unknown;
-            }
+            return await AskOwnerAsync(runnerId, ct) is not { } owned ? RunnerAbsence.Unknown
+                : ContainsSession(owned, sessionId) ? RunnerAbsence.Listed : RunnerAbsence.Positive;
         }
 
         IReadOnlyList<SessionRunnerSessionDto> local;

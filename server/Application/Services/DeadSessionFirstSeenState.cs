@@ -20,6 +20,8 @@ namespace Antiphon.Server.Application.Services;
 public sealed class DeadSessionFirstSeenState
 {
     private readonly ConcurrentDictionary<Guid, long> _firstSeen = new();
+    private readonly ConcurrentDictionary<string, long> _slowRunners = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, byte> _callerTold = new();
 
     /// <summary>
     /// Records the <see cref="TimeProvider"/> timestamp from the first sweep that saw this task
@@ -36,4 +38,15 @@ public sealed class DeadSessionFirstSeenState
 
     /// <summary>Is this task currently being timed? (Diagnostics and tests.)</summary>
     public bool IsTracking(Guid taskId) => _firstSeen.ContainsKey(taskId);
+
+    /// <summary>CARD-2792. When this runner last let the time limit of a question pass, or null.</summary>
+    public long? SlowSince(string runnerId) => _slowRunners.TryGetValue(runnerId, out var at) ? at : null;
+
+    public void MarkSlow(string runnerId, long timestamp) => _slowRunners[runnerId] = timestamp;
+
+    /// <summary>
+    /// CARD-2792. True once per session: its caller hears one time that nobody can confirm the end of its process.
+    /// A server restart repeats the note.
+    /// </summary>
+    public bool TellCallerOnce(Guid sessionId) => _callerTold.TryAdd(sessionId, 0);
 }
