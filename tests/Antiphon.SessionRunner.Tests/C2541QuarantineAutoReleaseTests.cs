@@ -495,6 +495,9 @@ public sealed class C2541QuarantineAutoReleaseTests
     [Arguments("Pushed")]
     [Arguments("replacement")]
     [Arguments("reflog")]
+    [Arguments("gitdir")]
+    [Arguments("commondir")]
+    [Arguments("HEAD")]
     public async Task C2803_Recover_registration_on_remounted_volume(string shape, CancellationToken ct)
     {
         using var scratch = Create();
@@ -510,6 +513,9 @@ public sealed class C2541QuarantineAutoReleaseTests
             AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
             return;
         }
+        var pointer = shape is "gitdir" or "commondir" or "HEAD" ? Path.Combine(registration, shape) : null;
+        if (pointer is not null)
+            File.SetLastWriteTimeUtc(pointer, OldMtime);
         pool.PhaseCut = phase =>
         {
             if (phase == "after-quarantine-worktree-unlink")
@@ -543,6 +549,14 @@ public sealed class C2541QuarantineAutoReleaseTests
             .ShouldNotBe(proof.Entries.Single(e => e.Path == "HEAD").WriteStamp);
 
         var refusal = "registration_changed";
+        if (pointer is not null)
+        {
+            // Same inode, length and full mtime. Only the contents distinguish this change.
+            var bytes = File.ReadAllBytes(pointer);
+            bytes[0] = (byte)'x';
+            File.WriteAllBytes(pointer, bytes);
+            File.SetLastWriteTimeUtc(pointer, OldMtime);
+        }
         if (shape == "replacement")
         {
             var old = registration + "-original";
@@ -569,7 +583,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         else
         {
             await restarted.StartAsync(ct);
-            if (shape is "replacement" or "reflog")
+            if (pointer is not null || shape is "replacement" or "reflog")
             {
                 var held = restarted.Ledger().QuarantinedDirectories.Single();
                 held.IsOpen.ShouldBeTrue();
