@@ -9,6 +9,9 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>Only server-authored execution links and lifecycle evidence prove legacy ownership.</summary>
 public sealed class StandingSessionOwnership(IStandingSessionOwnershipStore store)
 {
+    /// <summary>CARD-2781: the conversation is on another runner than the one the agent launches on now.</summary>
+    public const string RunnerChangedCode = "standing_resume_runner_changed";
+
     public async Task<(Guid? Owner, string Evidence)> ResolveAsync(AgentSession session, CancellationToken ct)
     {
         if (session.CardId is not null || session.WorktreeId is not null) return (null, "Ineligible");

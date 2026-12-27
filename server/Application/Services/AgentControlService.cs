@@ -686,6 +686,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 await ownership.RequireAsync(agent, captured, ct);
                 if (ownership.Refusal(agent, captured, spec.Kind, cwd) is { } sourceRefusal)
                     throw new ConflictException("The supervised conversation is incompatible.", sourceRefusal);
+                RequireSameRunner(agent, captured);
                 if (_landBoundary is not null)
                     await _landBoundary.ReachedAsync("capacity-start-before-precheck", agent.Id, supervisedFresh.SessionId, ct);
                 var wait = await _store.FindOpenCapacityWaitAsync(agent.Id, ct);
@@ -716,6 +717,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 await new StandingSessionOwnership(_ownership).RequireAsync(agent, previous, ct);
                 if (new StandingSessionOwnership(_ownership).Refusal(agent, previous, spec.Kind, cwd) is { } refusal)
                     throw new ConflictException("The selected conversation cannot be resumed.", refusal);
+                RequireSameRunner(agent, previous);
             }
             var switching = sourceId is not null && sourceId != chosenSessionId;
             var pending = new List<SessionQueuedMessage>();
@@ -1150,7 +1152,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
             var proof = await ownership.ResolveAsync(session, ct);
             if (proof.Owner != agentId) continue;
             if (page.Count == limit) { next = page[^1].Id; break; }
-            var refusal = ownership.Refusal(agent, session, kind, agent.WorkingDirectory);
+            var refusal = ownership.Refusal(agent, session, kind, agent.WorkingDirectory)
+                ?? (_phoneHome?.RunnerMoveRefusal(agent, session) is null ? null : StandingSessionOwnership.RunnerChangedCode);
             if (_launchQueue.Owns(session.Id)) refusal = "standing_resume_target_active";
             page.Add(new(session.Id, session.CreatedAt, session.EndedAt, session.AgentKind, session.Cwd,
                 session.Status, proof.Evidence, refusal is null, refusal));
@@ -1203,20 +1206,29 @@ public sealed class AgentControlService : ICompactionContinuationResume
             await new StandingSessionOwnership(_ownership).RequireAsync(agent, previous!, ct);
             if (new StandingSessionOwnership(_ownership).Refusal(agent, previous!, kind, cwd) is { } refusal)
                 throw new ConflictException("The selected conversation is incompatible or active.", refusal);
+            RequireSameRunner(agent, previous!);
         }
         catch (ConflictException ex) when (selected is null)
         {
             await HoldAsync(ex.Code is "standing_resume_owner_unproven" or "standing_resume_not_owned"
-                ? StandingContinuityReason.OwnershipUnproven : StandingContinuityReason.TargetIncompatible);
+                ? StandingContinuityReason.OwnershipUnproven : StandingContinuityReason.TargetIncompatible,
+                ex.Code == StandingSessionOwnership.RunnerChangedCode ? ex.Message : null);
         }
         return previous;
 
-        async Task HoldAsync(StandingContinuityReason reason)
+        async Task HoldAsync(StandingContinuityReason reason, string? detail = null)
         {
             await new StandingContinuityState(_continuity, _work, _timeProvider).HoldAsync(agent.Id,
-                previousId == Guid.Empty ? null : previousId, reason, ct);
-            throw new ConflictException("Inspect the existing conversation before retrying or starting fresh.", StandingContinuityState.HeldCode);
+                previousId == Guid.Empty ? null : previousId, reason, detail, ct);
+            throw new ConflictException(detail ?? "Inspect the existing conversation before retrying or starting fresh.", StandingContinuityState.HeldCode);
         }
+    }
+
+    // CARD-2781: a resume is routed to the session's recorded runner with the settings of the agent's current one.
+    private void RequireSameRunner(Agent agent, AgentSession session)
+    {
+        if (_phoneHome?.RunnerMoveRefusal(agent, session) is { } moved)
+            throw new ConflictException(moved, StandingSessionOwnership.RunnerChangedCode);
     }
 
     /// <summary>

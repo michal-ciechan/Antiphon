@@ -2175,6 +2175,14 @@ A failed resume never creates a replacement under the same ID. Grok storage I/O 
 is unavailable infrastructure, not positive evidence of missing history. Card-only
 native resume policy and interrupted-startup eligibility are unchanged.
 
+A conversation stays on the runner that recorded it (CARD-2781). A resume is routed to the session's
+`RunnerId` but carries the settings of the runner the agent is bound to now, so a stopped session on another
+configured runner, or on the desktop when the agent is now on a runner and the reverse, is an incompatible target:
+code `standing_resume_runner_changed`, hold reason `TargetIncompatible`, both runners named in the evidence. Nothing is
+launched and the old row is kept. Move the agent back and retry, or start fresh on the new runner. A recorded id
+that is not configured any more is not judged here: its launch reaches no runner. Reattach follows the recorded
+runner and sends no launch settings.
+
 Inspect the agent/session and Stop active work before selecting history. Read
 `GET /api/agents/{id}/sessions?take=25&before={session-guid}` for bounded metadata history;
 `nextBefore` is the next cursor. GET never adopts ownership and Start revalidates it.
