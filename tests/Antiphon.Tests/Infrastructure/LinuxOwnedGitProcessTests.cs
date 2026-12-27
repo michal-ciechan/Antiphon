@@ -87,6 +87,30 @@ public sealed class LinuxOwnedGitProcessTests
     }
 
     [Test]
+    public async Task Environ_denied_after_the_process_exits_is_empty()
+    {
+        var exited = false;
+        var io = new FakeProc
+        {
+            Stat = pid => new(pid, 1, 200, exited ? 'Z' : 'S'),
+            EnvironmentRead = _ => { exited = true; throw new UnauthorizedAccessException(); }
+        };
+        using var members = Census(io);
+        var result = await members.ProbeAsync(new(0, null, 50), Deadline(), default);
+        result.State.ShouldBe(OwnedGitMembershipState.Empty);
+        result.Survivors.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task Environ_denied_for_the_same_live_process_stays_unknown()
+    {
+        var io = new FakeProc { EnvironmentRead = _ => throw new UnauthorizedAccessException() };
+        using var members = Census(io);
+        (await members.ProbeAsync(new(0, null, 50), Deadline(), default)).State
+            .ShouldBe(OwnedGitMembershipState.Unknown);
+    }
+
+    [Test]
     [Arguments(false, false)]
     [Arguments(true, false)]
     [Arguments(false, true)]
