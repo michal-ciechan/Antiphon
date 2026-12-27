@@ -788,7 +788,10 @@ the allocator. The runner must advertise `herdr-named-tab-placement` or public S
 and maps occupancy/ambiguity/invalid to 409 with the runner's code **before** any session row or
 queue mutation. A later occupant that arrives after an allowed preflight is a runner 409 and an
 asynchronous Failed row — the HTTP response already returned cannot become 409. The runner
-list is read first, so a silent runner answers `standing_resume_runner_unavailable`. The check, pane
+list is read first, so a silent runner answers `standing_resume_runner_unavailable`. Right after a stop
+the old process can still hold the tab: a person's start is refused at once with `pane_occupied`, an
+automatic one asks again for up to five seconds. If the tab stays occupied, supervision records the failed
+start and backs off, but does not count it towards the continuity hold (CARD-2790). The check, pane
 inspect, attach and pane disposal go to the desktop runner: `RoutingSessionRunnerClient` passes every
 member on, pinned by `RoutingSessionRunnerClientForwardingTests` (CARD-2790). Workspace matching
 stays token-first: a matching `antiphon-ws` token wins even if the override names another workspace.

@@ -43,6 +43,7 @@ public class HerdrPlacementPreflightTests
             var ex = await Should.ThrowAsync<ConflictException>(() =>
                 harness.Control.StartAsync(agent.Id, new StartAgentRequest(Fresh: true, RemoteControl: false), CancellationToken.None));
             ex.Code.ShouldBe(HerdrProblemTypes.PaneOccupied);
+            harness.Runner.CheckCalls.Count.ShouldBe(1, "a person gets the answer at once");
 
             var after = await harness.AgentService.GetByIdAsync(agent.Id, CancellationToken.None);
             after.Status.ShouldNotBe(AgentStatus.Running);

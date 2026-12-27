@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -66,6 +67,50 @@ public class HerdrSupervisionBackoffTests
             && (i.Kind == AgentIncidentKind.RestartScheduled || i.Kind == AgentIncidentKind.BackoffEscalated))).ShouldBe(0);
         var refusal = await Should.ThrowAsync<ConflictException>(() => f.StartAsync());
         refusal.Code.ShouldBe(HerdrSupervisionStateService.HeldCode);
+    }
+
+    // CARD-2790: right after a stop the old process can still sit in the named tab for a moment.
+    [Test]
+    public async Task An_automatic_start_waits_a_moment_for_the_old_process_to_leave_its_tab()
+    {
+        var adapter = new FakeAgentProtocolAdapter();
+        await using var f = await Fixture.CreateAsync([adapter]);
+        await NameTabAsync(f);
+        var refusals = 2;
+        f.Harness.Runner.PlacementCheck = _ =>
+            refusals-- > 0 ? throw new ConflictException("the old process", HerdrProblemTypes.PaneOccupied)
+                : Task.FromResult(new HerdrPlacementCheckResult("create"));
+
+        await f.TickAsync();
+        await f.DueAsync();
+
+        adapter.Started.ShouldBeTrue();
+        f.Harness.Runner.CheckCalls.Count.ShouldBe(3);
+        var state = await f.StateAsync();
+        state.RestartBackoffFailures.ShouldBe(0);
+        state.ContinuityResumeFailures.ShouldBe(0);
+        await using var db = f.Db();
+        (await db.AgentIncidents.CountAsync(i => i.AgentId == f.AgentId && i.Kind == AgentIncidentKind.StartFailure)).ShouldBe(0);
+    }
+
+    [Test]
+    public async Task An_automatic_start_does_not_wait_when_another_placement_rule_refuses_it()
+    {
+        await using var f = await Fixture.CreateAsync([]);
+        await NameTabAsync(f);
+        f.Harness.Runner.PlacementCheck = _ => throw new ConflictException("not possible here", "herdr_refused");
+
+        await f.TickAsync();
+        await f.DueAsync();
+
+        f.Harness.Runner.CheckCalls.Count.ShouldBe(1);
+        (await f.StateAsync()).ContinuityResumeFailures.ShouldBe(1);
+    }
+
+    private static async Task NameTabAsync(Fixture f)
+    {
+        await using var db = f.Db();
+        await db.Agents.Where(a => a.Id == f.AgentId).ExecuteUpdateAsync(u => u.SetProperty(a => a.HerdrTabLabel, "Orch"));
     }
 
     [Test]

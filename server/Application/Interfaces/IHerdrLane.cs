@@ -107,10 +107,12 @@ public interface IHerdrLane
     /// <summary>
     /// Refuses a named-tab launch the runner cannot place (409 <c>herdr_refused</c> when the runner
     /// does not advertise named-tab placement), then runs the runner's read-only placement check.
-    /// No-op without a tab label.
+    /// No-op without a tab label. Another process in that tab is a <c>PaneOccupiedException</c>;
+    /// <paramref name="waitForOldProcess"/> first gives that process a few seconds to end.
     /// </summary>
     Task PreflightNamedPlacementAsync(
-        ISessionRunnerClient runner, HerdrLaunchOptions? options, Guid sessionId, CancellationToken cancellationToken);
+        ISessionRunnerClient runner, HerdrLaunchOptions? options, Guid sessionId, bool waitForOldProcess,
+        CancellationToken cancellationToken);
 
     // Reconciliation (CARD-0186 S3): the HerdrUnreachable pending-alert clock.
 
