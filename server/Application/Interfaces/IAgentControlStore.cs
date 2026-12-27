@@ -71,12 +71,15 @@ public interface IAgentControlStore
     Task<DateTime?> ReadSessionStartedAtAsync(Guid sessionId, CancellationToken ct);
 
     /// <summary>
-    /// CARD-2787: the agent's newest 200 conversations with no recorded exit code or signal, whatever their status,
-    /// and always the one its pointer names. Untracked.
+    /// CARD-2787: the agent's newest 200 conversations on remote runners with no recorded end, whatever their status,
+    /// and always the one its pointer names: no exit code, no signal, no <c>SessionEndProof.Runner</c>. Untracked.
     /// </summary>
-    Task<List<EarlierSession>> ListSessionsWithoutExitAsync(Guid agentId, Guid? pointer, CancellationToken ct);
+    Task<List<EarlierSession>> ListRemoteSessionsWithoutEndAsync(Guid agentId, Guid? pointer, CancellationToken ct);
 
-    Task<bool> HasIncidentAsync(Guid sessionId, AgentIncidentKind kind, string messagePrefix, CancellationToken ct);
+    /// <summary>
+    /// The stored state of a retired runner, or null. The directory's copy knows configured runners only. Untracked.
+    /// </summary>
+    Task<SessionRunnerState?> FindRetiredRunnerAsync(string runnerId, CancellationToken ct);
 
     Task<bool> HasLiveSessionAsync(Guid sessionId, SessionStatus[] statuses, CancellationToken ct);
 
@@ -149,8 +152,8 @@ public interface IAgentControlStore
     void AddSupervisionState(AgentSupervisionState state);
 }
 
-/// <summary>A conversation whose process may still live on the runner that recorded it (null = the local one).</summary>
-public sealed record EarlierSession(Guid Id, string? RunnerId, DateTime StartedAt, SessionStatus Status, string? FailureReason);
+/// <summary>A conversation whose process may still live on the remote runner that recorded it.</summary>
+public sealed record EarlierSession(Guid Id, string RunnerId, DateTime StartedAt, SessionStatus Status, string? FailureReason);
 
 /// <summary>The pointer and started-at read after the lost-commit agent row lock.</summary>
 public readonly record struct LostCommitObservation(string? PersistentSessionId, DateTime? StartedAt);

@@ -108,7 +108,9 @@ public static class AgentTaskLiveness
                 AgentTaskFailureCode.AuthenticationRequired);
         }
 
-        if (session?.FailureReason is { Length: > 0 } existing)
+        // CARD-2787: a confirmed end alone names no cause.
+        if (session?.FailureReason is { Length: > 0 } existing
+            and not (SessionEndProof.Runner or SessionEndProof.Operator))
             return new DeadSessionFailure(Format(what, session is { } failed ? ComposeExisting(failed, existing) : existing, agentSessionId), null);
 
         if (session is { Status: SessionStatus.Stopped } stopped && !hasTranscriptEntries)

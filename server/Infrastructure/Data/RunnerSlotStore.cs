@@ -125,6 +125,18 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
     public Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
 
+    public Task RecordEndProofAsync(Guid sessionId, DateTime generation, string proof, string[] keep, CancellationToken ct)
+    {
+        var room = SessionEndProof.MaxLength - proof.Length - 1;
+        return db.AgentSessions
+            .Where(s => s.Id == sessionId && s.StartedAt == generation && s.StandingAgentId != null
+                && s.RunnerId != null && s.RunnerId != ""
+                && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed)
+                && (s.FailureReason == null || !s.FailureReason.EndsWith(proof) && !keep.Contains(s.FailureReason)))
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.FailureReason, s =>
+                s.FailureReason == null ? proof : s.FailureReason.Substring(0, room) + " " + proof), ct);
+    }
+
     public Task<Guid?> FindPointerAgentIdAsync(string sessionKey, CancellationToken ct) =>
         db.Agents.AsNoTracking()
             .Where(a => a.PersistentSessionId == sessionKey)

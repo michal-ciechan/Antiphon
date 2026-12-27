@@ -1007,6 +1007,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             await RunnerSlotService.KillGenerationAsync(_directory, _store.RunnerSlots, _store.UnitOfWork,
                 id, session.RunnerId!, session.Id, cleanup!.Value.Generation, _timeProvider, ct);
+            // A confirmed kill adds its proof to the reason, and the readiness detail replaces exactly the stored text.
+            await _store.ReloadStillTrackedAsync(session, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -2471,6 +2473,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             ? MemoryKilledFailureReason
             : runnerSession is null ? MissingRuntimeReason
             : killed ? null : "Agent process did not exit within the configured grace period.";
+        // A released remote process has no code or signal left to record.
+        if (runnerSession is not null && session.ExitCode is null && session.ExitSignal is null)
+            SessionEndProof.Record(session, SessionEndProof.Runner);
 
         var attempt = await store.LatestOpenAttemptAsync(sessionId, ct);
         if (attempt is not null && !RunAttemptStateMachine.IsTerminal(attempt.Phase))

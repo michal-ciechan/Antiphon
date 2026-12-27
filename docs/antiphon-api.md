@@ -2079,7 +2079,8 @@ card/session state; disabling the feature freezes existing exports.
 `GET /api/agents/{id}/sessions?take=25&before={session-guid}` returns owned metadata history
 with `items` and `nextBefore`. Start appends mutually exclusive `resumeSessionId`,
 `retryContinuity` and existing `fresh`; POST acceptance means queued. Optional `acceptUnverifiedRunner` (also on the
-Herdr attach body) accepts an old process that its runner cannot confirm gone (CARD-2787). See
+Herdr attach body) accepts an old process that its runner cannot confirm gone (CARD-2787); it requires
+`X-Antiphon-Operator-Token`, otherwise 403 `operator_token_required`. See
 [the operator flow](ops-http.md) for strict ownership, refusals and safe queued input.
 CARD-2685: a manual `{}` or `{"fresh":true}` on a `NativeSessionMissing` hold of the current
 conversation is accepted and opens a new conversation on the same agent. Only that response sets the

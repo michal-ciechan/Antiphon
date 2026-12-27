@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -41,9 +43,11 @@ public sealed partial class ResumeAfterRunnerMoveTests
 
         foreach (var request in new[] { Fresh, Accept })
         {
-            var refused = (await w.TryStartAsync(request)).ShouldBeOfType<ConflictException>();
+            var refused = (await w.TryStartAsync(request)).ShouldBeAssignableTo<ConflictException>()!;
 
             refused.Code.ShouldBe(Alive);
+            if (from == Desktop)
+                continue;
             refused.Message.ShouldContain($"'{from}'");
             refused.Message.ShouldContain($"POST /api/sessions/{w.SessionId:D}/kill");
         }
@@ -60,16 +64,15 @@ public sealed partial class ResumeAfterRunnerMoveTests
     }
 
     [Test]
-    [Arguments(A, true)]
-    [Arguments(Desktop, true)]
-    [Arguments(A, false)]
-    public async Task An_older_conversation_that_still_lives_stops_a_start_too(string runner, bool fresh)
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task An_older_conversation_that_still_lives_remotely_stops_a_start_too(bool fresh)
     {
         await using var w = await World.CreateAsync(pinned: false, recorded: B, current: B);
-        var older = await w.AddEarlierAsync(runner, SessionStatus.Failed);
-        w.Directory.Lists(runner, older);
+        var older = await w.AddEarlierAsync(A, SessionStatus.Failed);
+        w.Directory.Lists(A, older);
 
-        var refused = (await w.TryStartAsync(new(Fresh: fresh))).ShouldBeOfType<ConflictException>();
+        var refused = (await w.TryStartAsync(new(Fresh: fresh))).ShouldBeAssignableTo<ConflictException>()!;
 
         refused.Code.ShouldBe(Alive);
         refused.Message.ShouldContain(older.ToString("D"));
@@ -99,7 +102,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
         new RestartFailurePolicy().Classify(refused).ShouldBe(RestartFailureKind.Infrastructure);
         refused.Message.ShouldContain($"'{A}'");
         refused.Message.ShouldContain("both may work at the same time");
-        refused.Message.ShouldContain("\"acceptUnverifiedRunner\":true");
+        refused.Message.ShouldContain("operator token");
         w.Launches.ShouldBeEmpty();
         await using (var db = w.Db())
             (await db.AgentIncidents.CountAsync(i => i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent)).ShouldBe(0);
@@ -118,7 +121,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
         w.Directory.Lists(A, w.SessionId);
         await w.StopCurrentAsync();
 
-        (await w.TryStartAsync(Fresh)).ShouldBeOfType<ConflictException>().Code.ShouldBe(Alive);
+        (await w.TryStartAsync(Fresh)).ShouldBeAssignableTo<ConflictException>()!.Code.ShouldBe(Alive);
         await ReconcileAsync(w);
 
         var generation = await GenerationAsync(w);
@@ -149,7 +152,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
         await using var w = await World.CreateAsync(pinned: false, recorded: A, current: B);
         w.Directory.Unavailable(A);
         if (retiredWithoutAnswer)
-            w.Directory.States[A] = Retired("idle_disconnected");
+            await RetireAsync(w, "idle_disconnected");
         else
             w.EnableRunner(A, false);
 
@@ -164,7 +167,10 @@ public sealed partial class ResumeAfterRunnerMoveTests
         await ShouldOweOneStopAsync(w);
     }
 
-    /// <summary>A drained and retired runner must not hold an agent whose conversation ended there.</summary>
+    /// <summary>
+    /// A drained and retired runner must not hold an agent whose conversation ended there. The proof outlives the
+    /// incidents, which are pruned, and the runner's own entry in the configuration.
+    /// </summary>
     [Test]
     [Arguments("exit-code")]
     [Arguments("exit-signal")]
@@ -172,39 +178,162 @@ public sealed partial class ResumeAfterRunnerMoveTests
     [Arguments("kill-missing")]
     [Arguments("force-retired")]
     [Arguments("retired-idle")]
+    [Arguments("ordinary-stop")]
+    [Arguments("launch-cancelled")]
     [Arguments("owed-stop-done")]
+    [Arguments("slot-released")]
+    [Arguments("intent-closed")]
     public async Task A_conversation_that_ended_properly_never_holds_the_agent(string proof)
     {
         await using var w = await World.CreateAsync(pinned: false, recorded: A, current: B);
-        w.Directory.Unavailable(A);
         await w.EditSessionAsync(s =>
         {
             s.ExitCode = proof == "exit-code" ? 0 : null;
             s.ExitSignal = proof == "exit-signal" ? 9 : null;
-            s.Status = SessionStatus.Failed;
+            s.Status = proof switch
+            {
+                "ordinary-stop" => SessionStatus.Running,
+                "launch-cancelled" => SessionStatus.Starting,
+                _ => SessionStatus.Failed,
+            };
             s.FailureReason = proof switch
             {
                 "runner-unknown" => SessionReconciliationService.RunnerUnknownSessionReason,
                 "kill-missing" => AgentSessionService.MissingRuntimeReason,
                 "force-retired" => $"runner {A} retired by operator: upgrade",
+                "owed-stop-done" => "the launch failed",
                 _ => null,
             };
         });
         if (proof == "retired-idle")
-            w.Directory.States[A] = Retired("idle");
-        if (proof == "owed-stop-done")
+            await RetireAsync(w, "idle");
+        if (proof is "ordinary-stop" or "launch-cancelled")
         {
-            w.Directory.Lists(A, w.SessionId, "Exited");
-            await OweStopAsync(w);
-            await ReconcileAsync(w);
-            w.Directory.Unavailable(A);
+            w.Directory.Lists(A, w.SessionId);
+            await KillAsync(w);
         }
+        if (proof is "owed-stop-done" or "intent-closed")
+            await OweStopAsync(w);
+        if (proof == "owed-stop-done")
+            await ReconcileAsync(w);
+        await using (var db = w.Db())
+        {
+            var store = new RunnerSlotStore(db);
+            if (proof == "slot-released")
+                await RunnerSlotService.ReleaseAsync(w.Directory, store, new EfUnitOfWork(db), A, w.SessionId, "stuck", default);
+            if (proof == "intent-closed")
+                await RunnerSlotService.CloseIntentAsync(store, (await db.AgentIncidents.SingleAsync()).Id, "operator",
+                    "the host was wiped", TimeProvider.System, default);
+            await db.AgentIncidents.ExecuteDeleteAsync();
+            if (proof == "owed-stop-done")
+                (await db.AgentSessions.SingleAsync()).FailureReason!.ShouldStartWith("the launch failed ");
+        }
+        w.Directory.Unavailable(A);
+        w.EnableRunner(A, false);
+        w.Directory.Asked.Clear();
 
         (await w.TryStartAsync(Fresh)).ShouldBeNull();
 
         w.Launches.ShouldBe([w.Expected(B)]);
-        if (proof.StartsWith("exit", StringComparison.Ordinal))
+        if (proof is "exit-code" or "exit-signal" or "ordinary-stop" or "launch-cancelled" or "owed-stop-done" or "slot-released")
             w.Directory.Asked.ShouldNotContain(A);
+    }
+
+    /// <summary>An end is proved for the generation it was observed on, not for one that ran afterwards.</summary>
+    [Test]
+    [Arguments("retired")]
+    [Arguments("owed-stop-done")]
+    public async Task The_end_of_an_earlier_generation_proves_nothing_about_a_later_one(string proof)
+    {
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: B);
+        if (proof == "retired")
+            await RetireAsync(w, "idle");
+        else
+            await OweStopAsync(w);
+        await w.EditSessionAsync(s => s.StartedAt = SessionGeneration.Next(DateTime.UtcNow, DateTime.UtcNow.AddSeconds(1)));
+        if (proof != "retired")
+            await ReconcileAsync(w);
+        w.Directory.Unavailable(A);
+        w.EnableRunner(A, false);
+
+        (await w.TryStartAsync(Fresh)).ShouldBeOfType<ConflictException>().Code.ShouldBe(Unverified);
+
+        w.Launches.ShouldBeEmpty();
+    }
+
+    /// <summary>The kill by id stops the generation of the row, so another one needs the release of its slot.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task The_named_route_stops_the_process_that_lives(bool sameGeneration)
+    {
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: B);
+        var generation = await GenerationAsync(w);
+        w.Directory.Lists(A, w.SessionId, generation: sameGeneration ? generation : generation.AddMinutes(-5));
+        var release = $"POST /api/session-runners/{A}/slots/{w.SessionId:D}/release";
+
+        var refused = (await w.TryStartAsync(Fresh)).ShouldBeAssignableTo<ConflictException>()!;
+
+        refused.Code.ShouldBe(Alive);
+        refused.Message.Contains(release).ShouldBe(!sameGeneration);
+        if (sameGeneration)
+        {
+            refused.Message.ShouldContain($"POST /api/sessions/{w.SessionId:D}/kill");
+            await KillAsync(w);
+        }
+        else
+        {
+            refused.Message.ShouldContain("operator token");
+            await using var db = w.Db();
+            await RunnerSlotService.ReleaseAsync(w.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), A, w.SessionId, "stuck", default);
+        }
+        (await w.TryStartAsync(Fresh)).ShouldBeNull();
+        w.Launches.ShouldBe([w.Expected(B)]);
+    }
+
+    /// <summary>Every body that a refusal names is sent as it is written: the first when the old process is proved gone, the last to accept.</summary>
+    [Test]
+    [Arguments("fresh", true, true)]
+    [Arguments("fresh", false, true)]
+    [Arguments("fresh", true, false)]
+    [Arguments("fresh", false, false)]
+    [Arguments("plain", true, true)]
+    [Arguments("plain", false, true)]
+    [Arguments("plain", true, false)]
+    [Arguments("plain", false, false)]
+    [Arguments("selected", false, true)]
+    [Arguments("selected", false, false)]
+    public async Task The_advice_of_a_refusal_works_when_it_is_followed_literally(string how, bool configured, bool accept)
+    {
+        var current = how == "plain" ? Desktop : B;
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: current,
+            kind: how == "plain" ? AgentKind.Codex : null);
+        var older = how == "selected" ? await w.AddEarlierAsync(B, SessionStatus.Stopped) : Guid.Empty;
+        w.Directory.Unavailable(A);
+        w.EnableRunner(A, configured);
+        var first = how switch { "plain" => new StartAgentRequest(), "selected" => new(ResumeSessionId: older), _ => Fresh };
+
+        var refused = (await w.TryStartAsync(first)).ShouldBeAssignableTo<HttpException>()!;
+
+        refused.Code.ShouldBe(configured ? NoAnswer : how == "plain" ? StandingContinuityState.HeldCode : Unverified);
+        refused.Message.ShouldContain("make sure on that host that the process is gone");
+        refused.Message.ShouldContain($"POST /api/agents/{w.AgentId:D}/start");
+        var bodies = Regex.Matches(refused.Message, "[{][^}]*[}]").Select(m =>
+            JsonSerializer.Deserialize<StartAgentRequest>(m.Value, JsonSerializerOptions.Web)!).ToArray();
+        bodies.Length.ShouldBe(2);
+        bodies[0].AcceptUnverifiedRunner.ShouldBeFalse();
+        bodies[1].AcceptUnverifiedRunner.ShouldBeTrue();
+        if (!accept)
+        {
+            w.EnableRunner(A, true);
+            w.Directory.Answers.Clear();
+        }
+
+        (await w.TryStartAsync(bodies[accept ? 1 : 0])).ShouldBeNull();
+
+        w.Launches.ShouldBe([w.Expected(current)]);
+        await using var db = w.Db();
+        ((await db.Agents.SingleAsync()).PersistentSessionId == older.ToString("D")).ShouldBe(how == "selected");
     }
 
     /// <summary>A launch in its sign-in probes is not listed yet (CARD-0683); the stop that is owed for it says so.</summary>
@@ -264,7 +393,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
             return new RunnerInventory.Available([]);
         };
 
-        (await w.TryStartAsync(Fresh)).ShouldBeOfType<ConflictException>().Code.ShouldBe("standing_resume_current_changed");
+        (await w.TryStartAsync(Fresh)).ShouldBeOfType<EarlierSessionConflictException>().Code.ShouldBe("standing_resume_current_changed");
 
         w.Launches.ShouldBeEmpty();
     }
@@ -298,22 +427,46 @@ public sealed partial class ResumeAfterRunnerMoveTests
         w.Launches.ShouldBe([w.Expected(Desktop)]);
     }
 
+    /// <summary>The refusal is no failed resume: however long it lasts, the agent starts by itself once it is over.</summary>
     [Test]
-    public async Task Automatic_recovery_ends_in_a_hold_while_an_older_process_lives()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Automatic_recovery_goes_on_by_itself_when_the_old_process_is_gone_or_its_runner_answers(bool alive)
     {
-        await using var w = await World.CreateAsync(pinned: false, recorded: Desktop, current: Desktop, alwaysOn: true);
-        w.Directory.Lists(A, await w.AddEarlierAsync(A, SessionStatus.Failed));
+        await using var w = await World.CreateAsync(pinned: false, recorded: alive ? Desktop : A, current: Desktop, alwaysOn: true,
+            kind: alive ? null : AgentKind.Codex);
+        if (alive)
+            w.Directory.Lists(A, await w.AddEarlierAsync(A, SessionStatus.Failed));
+        else
+            w.Directory.Unavailable(A);
 
-        for (var i = 0; i < 12; i++)
-        {
-            await w.Harness.Supervisor().TickAsync(default);
-            w.Harness.Clock.Advance(TimeSpan.FromHours(1));
-        }
+        await TickDailyAsync(w, 12);
 
         w.Launches.ShouldBeEmpty();
-        await using var db = w.Db();
-        (await db.AgentSupervisionStates.SingleAsync()).ContinuityReason.ShouldBe(StandingContinuityReason.RepeatedResumeFailure);
-        (await db.AgentIncidents.CountAsync(i => i.Kind == AgentIncidentKind.StartFailure)).ShouldBeLessThanOrEqualTo(5);
+        await using (var db = w.Db())
+        {
+            var state = await db.AgentSupervisionStates.SingleAsync();
+            state.ContinuityHeldAt.ShouldBeNull();
+            // The seeded end of the conversation is one; no refusal added to it.
+            state.ContinuityResumeFailures.ShouldBeLessThanOrEqualTo(1);
+            state.RestartBackoffFailures.ShouldBeGreaterThan(5);
+        }
+
+        w.Directory.Answers.Clear();
+        await TickDailyAsync(w, 2);
+        w.Launches.ShouldBe([w.Expected(Desktop)]);
+    }
+
+    /// <summary>The local check stays with the conversations of this start; an older local process is the reconciler's.</summary>
+    [Test]
+    public async Task An_older_process_on_the_desktop_does_not_hold_the_agent()
+    {
+        await using var w = await World.CreateAsync(pinned: false, recorded: Desktop, current: Desktop, alwaysOn: true);
+        w.Directory.Lists(Desktop, await w.AddEarlierAsync(Desktop, SessionStatus.Running));
+
+        await w.TickUntilDueAsync();
+
+        w.Launches.ShouldBe([w.Expected(Desktop)]);
     }
 
     /// <summary>A kind without native resume opens a new conversation on a plain start, so that start must hold as well.</summary>
@@ -332,7 +485,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
         await using var db = w.Db();
         var state = await db.AgentSupervisionStates.SingleAsync();
         state.ContinuityReason.ShouldBe(StandingContinuityReason.TargetIncompatible);
-        state.ContinuityEvidence.ShouldContain("acceptUnverifiedRunner");
+        state.ContinuityEvidence.ShouldContain("{\"fresh\":true,\"acceptUnverifiedRunner\":true}");
     }
 
     [Test]
@@ -347,53 +500,122 @@ public sealed partial class ResumeAfterRunnerMoveTests
     }
 
     [Test]
-    public async Task Attaching_a_pane_is_refused_while_the_old_process_lives()
+    [Arguments("alive")]
+    [Arguments("inspect-refused")]
+    [Arguments("attach-failed")]
+    [Arguments("accepted")]
+    public async Task Only_an_attached_pane_owes_the_old_process_a_stop(string how)
     {
-        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: Desktop);
+        // The routing client has no pane calls, so an attach needs the desktop client itself.
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: Desktop, routed: false);
         await using (var db = w.Db())
             await db.Agents.ExecuteUpdateAsync(u => u.SetProperty(a => a.SessionBackend, SessionBackend.Herdr));
-        w.Directory.Lists(A, w.SessionId);
+        w.Directory.Unavailable(A);
+        if (how == "alive")
+            w.Directory.Lists(A, w.SessionId);
+        w.Directory.Pane(how == "inspect-refused" ? "grok" : "claude", attachFails: how == "attach-failed");
         await using var scope = w.Harness.Provider.CreateAsyncScope();
+        var control = scope.ServiceProvider.GetRequiredService<AgentControlService>();
+        Task Attach(bool accept) => control.AttachPaneAsync(w.AgentId, new("pane-1", accept), default);
 
-        (await Should.ThrowAsync<ConflictException>(() => scope.ServiceProvider.GetRequiredService<AgentControlService>()
-            .AttachPaneAsync(w.AgentId, new("pane-1"), default))).Code.ShouldBe(Alive);
+        if (how == "alive")
+            (await Should.ThrowAsync<ConflictException>(() => Attach(true))).Code.ShouldBe(Alive);
+        else
+        {
+            var refused = await Should.ThrowAsync<ServiceUnavailableException>(() => Attach(false));
+            refused.Message.ShouldContain($"POST /api/agents/{w.AgentId:D}/attach-herdr");
+            refused.Message.ShouldContain("{\"paneId\":\"pane-1\",\"acceptUnverifiedRunner\":true}");
+            if (how == "accepted")
+                await Attach(true);
+            else
+                await Should.ThrowAsync<ConflictException>(() => Attach(true));
+        }
+
+        await ShouldOweAStopOnlyWithTheNewPointerAsync(w, how == "accepted");
     }
 
     [Test]
-    [Arguments(A)]
-    [Arguments(Desktop)]
-    public async Task A_card_start_is_refused_while_the_old_process_lives(string runner)
+    [Arguments("alive")]
+    [Arguments("spawn-refused")]
+    [Arguments("accepted")]
+    public async Task Only_a_started_card_owes_the_old_process_a_stop(string how)
     {
-        await using var w = await World.CreateAsync(pinned: false, recorded: runner, current: Desktop);
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: Desktop);
+        await SeedCardAsync(w, activeColumn: how != "spawn-refused");
+        w.Directory.Unavailable(A);
+        if (how == "alive")
+            w.Directory.Lists(A, w.SessionId);
+        else
+            (await w.TryStartAsync(new())).ShouldBeOfType<ServiceUnavailableException>().Code.ShouldBe(NoAnswer);
+
+        var refusal = await w.TryStartAsync(Accept);
+
+        if (how == "alive")
+            refusal.ShouldBeAssignableTo<ConflictException>()!.Code.ShouldBe(Alive);
+        else
+            (refusal is null).ShouldBe(how == "accepted", refusal?.Message);
+        await ShouldOweAStopOnlyWithTheNewPointerAsync(w, how == "accepted");
+    }
+
+    private static async Task SeedCardAsync(World w, bool activeColumn)
+    {
         var now = DateTime.UtcNow;
         var project = new Project { Id = Guid.NewGuid(), Name = "c2787", LocalRepositoryPath = Path.GetTempPath(), CreatedAt = now };
         var board = new Board { Id = Guid.NewGuid(), ProjectId = project.Id, Name = "c2787", CreatedAt = now };
         var column = new BoardColumn
         {
             Id = Guid.NewGuid(), BoardId = board.Id, Name = "Doing", StateKey = "in-progress",
-            CardStatus = CardStatus.InProgress, IsActive = true, CreatedAt = now, UpdatedAt = now,
+            CardStatus = CardStatus.InProgress, IsActive = activeColumn, CreatedAt = now, UpdatedAt = now,
         };
-        await using (var db = w.Db())
+        await using var db = w.Db();
+        db.AddRange(project, board, column, new Card
         {
-            db.AddRange(project, board, column, new Card
-            {
-                Id = Guid.NewGuid(), BoardId = board.Id, BoardColumnId = column.Id, Identifier = "C-2787", Title = "queued",
-                Description = "work", Status = CardStatus.InProgress, AssignedAgentId = w.AgentId, AgentQueuePosition = 1,
-                CreatedAt = now, UpdatedAt = now,
-            });
-            await db.SaveChangesAsync();
-        }
-        w.Directory.Lists(runner, w.SessionId);
-
-        (await w.TryStartAsync(new())).ShouldBeOfType<ConflictException>().Code.ShouldBe(Alive);
-
-        await using var after = w.Db();
-        (await after.AgentSessions.CountAsync()).ShouldBe(1);
-        (await after.Cards.SingleAsync()).OwnerSessionId.ShouldBeNull();
+            Id = Guid.NewGuid(), BoardId = board.Id, BoardColumnId = column.Id, Identifier = "C-2787", Title = "queued",
+            Description = "work", Status = CardStatus.InProgress, AssignedAgentId = w.AgentId, AgentQueuePosition = 1,
+            CreatedAt = now, UpdatedAt = now,
+        });
+        await db.SaveChangesAsync();
     }
 
-    private static RunnerState Retired(string reason) =>
-        new(true, DateTimeOffset.UtcNow, "rollout", null, true, null, DateTimeOffset.UtcNow, reason);
+    private static async Task ShouldOweAStopOnlyWithTheNewPointerAsync(World w, bool started)
+    {
+        await using (var db = w.Db())
+        {
+            ((await db.Agents.SingleAsync()).PersistentSessionId != w.SessionId.ToString("D")).ShouldBe(started);
+            if (!started)
+                (await db.AgentIncidents.CountAsync(i => i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent)).ShouldBe(0);
+        }
+        if (started)
+            await ShouldOweOneStopAsync(w);
+    }
+
+    private static async Task TickDailyAsync(World w, int days)
+    {
+        for (var i = 0; i < days; i++)
+        {
+            await w.Harness.Supervisor().TickAsync(default);
+            w.Harness.Clock.Advance(TimeSpan.FromDays(2));
+        }
+        await w.IdleAsync();
+    }
+
+    private static async Task RetireAsync(World w, string reason)
+    {
+        await using var db = w.Db();
+        db.SessionRunnerStates.Add(new SessionRunnerState
+        {
+            RunnerId = A, Draining = true, RetireWhenIdle = true, RetiredAt = DateTimeOffset.UtcNow, RetireReason = reason,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task KillAsync(World w)
+    {
+        await using var scope = w.Harness.Provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AgentSessionService>()
+            .KillAsync(w.SessionId, SessionTerminationSource.OperatorRequest, default);
+    }
 
     private static async Task<DateTime> GenerationAsync(World w)
     {
