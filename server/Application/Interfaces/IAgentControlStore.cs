@@ -70,6 +70,14 @@ public interface IAgentControlStore
     /// <summary>The session's started-at, untracked. Null when the row is missing.</summary>
     Task<DateTime?> ReadSessionStartedAtAsync(Guid sessionId, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-2787: the agent's newest 200 conversations with no recorded exit code or signal, whatever their status,
+    /// and always the one its pointer names. Untracked.
+    /// </summary>
+    Task<List<EarlierSession>> ListSessionsWithoutExitAsync(Guid agentId, Guid? pointer, CancellationToken ct);
+
+    Task<bool> HasIncidentAsync(Guid sessionId, AgentIncidentKind kind, string messagePrefix, CancellationToken ct);
+
     Task<bool> HasLiveSessionAsync(Guid sessionId, SessionStatus[] statuses, CancellationToken ct);
 
     /// <summary>The open capacity wait for the agent or its <c>agent:{id:N}</c> consumer, untracked.</summary>
@@ -140,6 +148,9 @@ public interface IAgentControlStore
 
     void AddSupervisionState(AgentSupervisionState state);
 }
+
+/// <summary>A conversation whose process may still live on the runner that recorded it (null = the local one).</summary>
+public sealed record EarlierSession(Guid Id, string? RunnerId, DateTime StartedAt, SessionStatus Status, string? FailureReason);
 
 /// <summary>The pointer and started-at read after the lost-commit agent row lock.</summary>
 public readonly record struct LostCommitObservation(string? PersistentSessionId, DateTime? StartedAt);

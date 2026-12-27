@@ -717,7 +717,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             or "standing_resume_card_work_pending" or "standing_resume_not_owned"
             or "standing_resume_owner_unproven" or "standing_resume_ineligible"
             or "standing_resume_unsupported" or "standing_resume_incompatible"
-            or StandingSessionOwnership.RunnerChangedCode)
+            or StandingSessionOwnership.RunnerChangedCode or EarlierSessionGuard.UnverifiedCode)
         {
             // Only durable refusals stop both handoffs. Infrastructure/model failures
             // propagate to retry/capacity bookkeeping, even under a repeated-resume hold.

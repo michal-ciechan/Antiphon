@@ -956,6 +956,9 @@ POST `/api/agents/{id}/start` with exactly one of `resumeSessionId`, `retryConti
 or `fresh:true`. The first selects an owned Antiphon session GUID; retry uses the current
 target after repair; Fresh explicitly creates a new ID and keeps the old row. Acceptance
 means queued, not proven recovered. These options do not reset Herdr's independent hold.
+`acceptUnverifiedRunner:true` beside any of them (CARD-2787) starts although the runner of the current conversation
+cannot say whether its process still lives. You accept that both may work until that runner is back and Antiphon stops
+the old one. It never overrides a process that a runner lists as alive; stop that with `POST /api/sessions/{id}/kill`.
 
 Historical ownership is the immutable physical standing-agent ID, or unambiguous legacy
 current-pointer, task execution or Crash/RestartScheduled/Recovered incident evidence.

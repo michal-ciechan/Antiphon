@@ -26,7 +26,7 @@ namespace Antiphon.Tests.Application;
 /// <see cref="RoutingSessionRunnerClient"/>; the runner clients record what each launch carried.
 /// </summary>
 [Category("Integration")]
-public sealed class ResumeAfterRunnerMoveTests
+public sealed partial class ResumeAfterRunnerMoveTests
 {
     private const string A = "runner-a";
     private const string B = "runner-b";
@@ -313,14 +313,15 @@ public sealed class ResumeAfterRunnerMoveTests
         private readonly string _exe;
 
         private PhoneHomeRunnerSettings _settings = null!;
+        public TwoRunnerDirectory Directory { get; private set; } = null!;
 
-        private World(IsolatedTestSchema schema, bool pinned)
+        private World(IsolatedTestSchema schema, bool pinned, AgentKind? kind)
         {
             _schema = schema;
             _root = AgentSupervisionHarness.NewTempRoot();
-            Directory.CreateDirectory(_root);
+            System.IO.Directory.CreateDirectory(_root);
             // The pinned agent must be Grok; a named one covers Claude's home as well.
-            Kind = pinned ? AgentKind.Grok : AgentKind.ClaudeCode;
+            Kind = kind ?? (pinned ? AgentKind.Grok : AgentKind.ClaudeCode);
             var name = pinned ? "grok" : "claude";
             _exe = Path.Combine(_root, OperatingSystem.IsWindows() ? name + ".exe" : name);
         }
@@ -333,9 +334,9 @@ public sealed class ResumeAfterRunnerMoveTests
         public AgentSupervisionHarness.Harness Harness { get; private set; } = null!;
 
         public static async Task<World> CreateAsync(bool pinned, string recorded, string current,
-            bool alwaysOn = false, SessionStatus status = SessionStatus.Stopped, int resumeFailures = 0)
+            bool alwaysOn = false, SessionStatus status = SessionStatus.Stopped, int resumeFailures = 0, AgentKind? kind = null)
         {
-            var w = new World(await TestDbFixture.CreateIsolatedSchemaAsync(), pinned);
+            var w = new World(await TestDbFixture.CreateIsolatedSchemaAsync(), pinned, kind);
             await File.WriteAllBytesAsync(w._exe, [0x4D, 0x5A]);
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(w._exe, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -358,15 +359,17 @@ public sealed class ResumeAfterRunnerMoveTests
         public Task IdleAsync() => Harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
 
         /// <summary>Starts in a fresh scope, as a request does, and returns the refusal, if any.</summary>
-        public async Task<Exception?> TryStartAsync(StartAgentRequest request)
+        public async Task<Exception?> TryStartAsync(StartAgentRequest request, TimeSpan? runnerTimeout = null)
         {
             Exception? refusal = null;
             await using (var scope = Harness.Provider.CreateAsyncScope())
             {
                 try
                 {
-                    await scope.ServiceProvider.GetRequiredService<AgentControlService>()
-                        .StartAsync(AgentId, request, default);
+                    var control = scope.ServiceProvider.GetRequiredService<AgentControlService>();
+                    if (runnerTimeout is { } limit)
+                        control.EarlierRunnerTimeout = limit;
+                    await control.StartAsync(AgentId, request, default);
                 }
                 catch (HttpException ex)
                 {
@@ -411,10 +414,19 @@ public sealed class ResumeAfterRunnerMoveTests
             return id;
         }
 
-        public async Task AddEarlierAsync(string runner, SessionStatus status)
+        public async Task<Guid> AddEarlierAsync(string runner, SessionStatus status)
         {
             await using var db = Db();
-            db.AgentSessions.Add(Session(Guid.NewGuid(), runner, status, SessionGeneration.Normalize(DateTime.UtcNow.AddHours(-2))));
+            var id = Guid.NewGuid();
+            db.AgentSessions.Add(Session(id, runner, status, SessionGeneration.Normalize(DateTime.UtcNow.AddHours(-2))));
+            await db.SaveChangesAsync();
+            return id;
+        }
+
+        public async Task EditSessionAsync(Action<AgentSession> edit)
+        {
+            await using var db = Db();
+            edit(await db.AgentSessions.SingleAsync(s => s.Id == SessionId));
             await db.SaveChangesAsync();
         }
 
@@ -428,7 +440,7 @@ public sealed class ResumeAfterRunnerMoveTests
             await IdleAsync();
             await Harness.DisposeAsync();
             await _schema.DisposeAsync();
-            Directory.Delete(_root, recursive: true);
+            System.IO.Directory.Delete(_root, recursive: true);
         }
 
         private static string Workspace(string runner) => "/work/" + runner;
@@ -485,14 +497,14 @@ public sealed class ResumeAfterRunnerMoveTests
         private void Build(PhoneHomeRunnerSettings settings)
         {
             _settings = settings;
-            var directory = new TwoRunnerDirectory(Db, Launches);
-            var router = new RoutingSessionRunnerClient(directory);
+            Directory = new TwoRunnerDirectory(Db, Launches);
+            var router = new RoutingSessionRunnerClient(Directory);
             Harness = AgentSupervisionHarness.BuildHarness(_root, [], definitionKind: Kind.ToString(),
                 connectionString: _schema.ConnectionString, configure: services =>
                 {
                     services.AddSingleton<IOptions<PhoneHomeRunnerSettings>>(Options.Create(settings));
                     services.AddSingleton<PhoneHomeLaunchPolicy>();
-                    services.AddSingleton<ISessionRunnerDirectory>(directory);
+                    services.AddSingleton<ISessionRunnerDirectory>(Directory);
                     services.AddSingleton<ISessionRunnerClient>(router);
                     services.AddSingleton<IAgentProtocolAdapterFactory>(new RoutedAdapterFactory(router, AdapterRunners));
                 });
@@ -502,13 +514,33 @@ public sealed class ResumeAfterRunnerMoveTests
         }
 
         /// <summary>The desktop and two connected runners. The owner of a session is its committed row, as in production.</summary>
-        private sealed class TwoRunnerDirectory(Func<AppDbContext> db, ConcurrentQueue<string> launches) : ISessionRunnerDirectory
+        public sealed class TwoRunnerDirectory(Func<AppDbContext> db, ConcurrentQueue<string> launches) : ISessionRunnerDirectory
         {
             private readonly Dictionary<string, (RecordingRunner Client, Guid Store)> _remotes = new(StringComparer.Ordinal)
             {
                 [A] = (new RecordingRunner(A, launches), Guid.NewGuid()),
                 [B] = (new RecordingRunner(B, launches), Guid.NewGuid()),
             };
+
+            /// <summary>What a runner answers when it is asked for its sessions; it lists none by default.</summary>
+            public ConcurrentDictionary<string, Func<Task<RunnerInventory>>> Answers { get; } = new();
+            public ConcurrentQueue<string> Asked { get; } = new();
+            public ConcurrentDictionary<string, RunnerState> States { get; } = new();
+            public IEnumerable<string> Kills => _remotes.Values.SelectMany(r => r.Client.Kills);
+
+            public RunnerState? DrainState(string? runnerId) => runnerId is null ? null : States.GetValueOrDefault(runnerId);
+
+            public void Lists(string runner, Guid session, string status = "Running")
+            {
+                SessionRunnerSessionDto[] rows = [new(session, 1, DateTime.UtcNow, status, null, AgentExitReason.Unknown, 0)];
+                if (runner == Desktop)
+                    ((RecordingRunner)Local).Sessions = rows;
+                else
+                    Answers[runner] = () => Task.FromResult<RunnerInventory>(new RunnerInventory.Available(rows));
+            }
+
+            public void Unavailable(string runner) => Answers[runner] = () =>
+                Task.FromResult<RunnerInventory>(new RunnerInventory.Unavailable(RunnerInventoryReasons.PhoneHomeUnavailable));
 
             public ISessionRunnerClient Local { get; } = new RecordingRunner(Desktop, launches);
             public IReadOnlyList<string> KnownRunnerIds => [Desktop, A, B];
@@ -533,12 +565,25 @@ public sealed class ResumeAfterRunnerMoveTests
             public async Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) =>
                 (await GetBindingAsync(sessionId, ct) as SessionRunnerBinding.Remote)?.Owner;
 
-            public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) =>
-                Task.FromResult<RunnerInventory>(new RunnerInventory.Available([]));
+            public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct)
+            {
+                Asked.Enqueue(runnerId ?? Desktop);
+                return Answers.TryGetValue(runnerId ?? Desktop, out var answer) ? answer()
+                    : Task.FromResult<RunnerInventory>(new RunnerInventory.Available([]));
+            }
         }
 
         private sealed class RecordingRunner(string id, ConcurrentQueue<string> launches) : ISessionRunnerClient
         {
+            public IReadOnlyList<SessionRunnerSessionDto> Sessions { get; set; } = [];
+            public ConcurrentQueue<string> Kills { get; } = new();
+
+            public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expected, CancellationToken ct)
+            {
+                Kills.Enqueue($"{id} {sessionId:D} {expected:O}");
+                return Task.FromResult(new RunnerKillGenerationResult(sessionId, true, KillGenerationOutcomes.Killed, null));
+            }
+
             public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
             {
                 launches.Enqueue(Describe(id, spec.Cwd, spec.Exe,
@@ -547,7 +592,7 @@ public sealed class ResumeAfterRunnerMoveTests
             }
 
             public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
-                Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([]);
+                Task.FromResult(Sessions);
             public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) =>
                 throw new NotFoundException("Session", sessionId);
             public Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct) =>

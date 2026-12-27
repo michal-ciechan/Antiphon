@@ -101,6 +101,18 @@ public sealed class AgentControlStore(AppDbContext db) : IAgentControlStore
     public Task<DateTime?> ReadSessionStartedAtAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId).Select(s => (DateTime?)s.StartedAt).SingleOrDefaultAsync(ct);
 
+    public Task<List<EarlierSession>> ListSessionsWithoutExitAsync(Guid agentId, Guid? pointer, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking()
+            .Where(s => (s.StandingAgentId == agentId || s.Id == pointer) && s.ExitCode == null && s.ExitSignal == null)
+            .OrderByDescending(s => s.Id == pointer).ThenByDescending(s => s.CreatedAt)
+            .Take(200)
+            .Select(s => new EarlierSession(s.Id, s.RunnerId, s.StartedAt, s.Status, s.FailureReason))
+            .ToListAsync(ct);
+
+    public Task<bool> HasIncidentAsync(Guid sessionId, AgentIncidentKind kind, string messagePrefix, CancellationToken ct) =>
+        db.AgentIncidents.AsNoTracking()
+            .AnyAsync(i => i.SessionId == sessionId && i.Kind == kind && i.Message.StartsWith(messagePrefix), ct);
+
     public Task<bool> HasLiveSessionAsync(Guid sessionId, SessionStatus[] statuses, CancellationToken ct) =>
         db.AgentSessions.AnyAsync(s => s.Id == sessionId && statuses.Contains(s.Status), ct);
 

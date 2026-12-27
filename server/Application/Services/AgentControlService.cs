@@ -77,6 +77,9 @@ public sealed class AgentControlService : ICompactionContinuationResume
     /// </summary>
     internal int LostCommitRereadTimeoutSeconds { get; set; } = 120;
 
+    /// <summary>CARD-2787: how long a start waits for the runners of earlier conversations, all together.</summary>
+    internal TimeSpan EarlierRunnerTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
     public AgentControlService(
         IAgentControlStore store,
         IUnitOfWork work,
@@ -219,6 +222,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     "Compaction recovery resumes only the captured conversation.",
                     "standing_recovery_operator_required");
         }
+        else if (request.AcceptUnverifiedRunner && (automatic || request.CapacityRecovery))
+            throw new ConflictException("Automatic recovery cannot accept an unverified runner.", "standing_recovery_operator_required");
         else if (supervisedFresh is null && (automatic || request.CapacityRecovery) && (request.Fresh || request.ResumeSessionId is not null || request.RetryContinuity))
             throw new ConflictException("Automatic recovery cannot select or discard history.", "standing_recovery_operator_required");
         var agent = await LockAgentAsync(agentId, ct);
@@ -355,6 +360,10 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     + "The card description is delivered as the first prompt.");
             }
 
+            var earlier = await ListEarlierAsync(agent, ct);
+            await RequireNoneAliveHereAsync(earlier, [], ct);
+            if (await RequireEarlierGoneAsync(agent, earlier, resumed: null, request.AcceptUnverifiedRunner, ct) is { } unverified)
+                await _agentSessionService.OweStopAsync(unverified, ct);
             var spawn = await _cardService.SpawnAsync(
                 card.Id,
                 new SpawnCardRequest(
@@ -370,7 +379,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 agent, remoteControlName, fresh, launchEnvOverride, initialPrompt,
                 request.PolicyRefreshDelta, request.ResumeSessionId, request.RetryContinuity, automatic || request.CapacityRecovery, ct,
                 compactionRecoveryId, supervisedFresh, capacityAdmission,
-                nativeMissing ? (request.Fresh ? NativeMissingRequest.Fresh : NativeMissingRequest.Plain) : NativeMissingRequest.None);
+                nativeMissing ? (request.Fresh ? NativeMissingRequest.Fresh : NativeMissingRequest.Plain) : NativeMissingRequest.None,
+                request.AcceptUnverifiedRunner);
             agent.CurrentCardId = null;
         }
 
@@ -483,7 +493,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
         Guid? compactionRecoveryId = null,
         SupervisedFreshReservation? supervisedFresh = null,
         CapacityStartAdmission? capacityAdmission = null,
-        NativeMissingRequest nativeMissingRequest = NativeMissingRequest.None)
+        NativeMissingRequest nativeMissingRequest = NativeMissingRequest.None,
+        bool acceptUnverifiedRunner = false)
     {
         var expectedAgentVersion = agent.UpdatedAt;
         if (string.IsNullOrWhiteSpace(agent.WorkingDirectory))
@@ -607,16 +618,25 @@ public sealed class AgentControlService : ICompactionContinuationResume
         var involved = new[] { sourceId, chosenSessionId }.OfType<Guid>().Distinct().Order().ToArray();
         if ((resumeSessionId is not null || supervisedFresh is not null) && _sessionRunner is null)
             throw new ServiceUnavailableException("Runner liveness cannot be verified.", "standing_resume_runner_unavailable");
-        if (_sessionRunner is not null && involved.Length > 0)
+        var earlier = await ListEarlierAsync(agent, ct);
+        await RequireNoneAliveHereAsync(earlier, involved, ct);
+        // The locked recheck below decides the same. Here it keeps automatic recovery from waiting for a silent
+        // runner whose conversation it may not replace anyway.
+        if (supervisedFresh is not null
+            && await _store.FindSessionUntrackedAsync(supervisedFresh.SessionId, ct) is { } supervised)
+            await RequireSameRunnerAsync(agent, supervised, spec.Kind, cwd, ct);
+        EarlierSession? unverified;
+        try
         {
-            IReadOnlyList<SessionRunnerSessionDto> processes;
-            try { processes = await _sessionRunner.ListAsync(ct); }
-            catch (Exception ex) when (!ct.IsCancellationRequested && new RestartFailurePolicy().Classify(ex) == RestartFailureKind.Infrastructure)
-            {
-                throw new ServiceUnavailableException("Runner liveness is unavailable; refresh and retry.", "standing_resume_runner_unavailable", ex);
-            }
-            if (processes.Any(p => involved.Contains(p.SessionId) && p.Status != "Exited" && p.ExitCode is null && p.ExitSignal is not > 0))
-                throw new ConflictException("An involved conversation still has a live runner process.", "standing_resume_target_active");
+            unverified = await RequireEarlierGoneAsync(agent, earlier, previous?.Id, acceptUnverifiedRunner, ct);
+        }
+        catch (ConflictException ex) when (ex.Code == EarlierSessionGuard.UnverifiedCode
+            && !fresh && resumeSessionId is null && !agent.IsPoolDelegate)
+        {
+            // Waiting cannot help, so an unselected start becomes the ordinary durable decision and no retry loop.
+            await new StandingContinuityState(_continuity, _work, _timeProvider).HoldAsync(
+                agent.Id, sourceId, StandingContinuityReason.TargetIncompatible, ex.Message, ct);
+            throw new ConflictException(ex.Message, StandingContinuityState.HeldCode);
         }
         // Coordinate with delivery before taking the short database reservation. These are the
         // same singleton queue locks that guard stamping and typing, in deterministic order.
@@ -633,6 +653,10 @@ public sealed class AgentControlService : ICompactionContinuationResume
             await LockAgentAsync(agent.Id, ct);
             await _store.ReloadAsync(agent, ct);
             if (agent.PersistentSessionId != expectedPointer)
+                throw new ConflictException("The current conversation changed; refresh and retry.", "standing_resume_current_changed");
+            // The runner answered for one generation; a later one is a new question.
+            if (sourceId != previous?.Id && earlier.Find(s => s.Id == sourceId) is { } asked && EarlierSessionGuard.IsRemote(asked)
+                && await _store.ReadSessionStartedAtAsync(asked.Id, ct) != asked.StartedAt)
                 throw new ConflictException("The current conversation changed; refresh and retry.", "standing_resume_current_changed");
             if (supervisedFresh is not null && sourceId != supervisedFresh.SessionId)
                 throw new ConflictException("The supervised conversation changed.", "standing_resume_current_changed");
@@ -992,6 +1016,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
             {
                 if (capacityAdmission is { } acceptedAdmission)
                     intent.CapacityRecoveryActionKey = acceptedAdmission.ActionKey;
+                if (unverified is not null)
+                    await _agentSessionService.OweStopAsync(unverified, ct);
                 if (pending.Count > 0)
                 {
                     var sequence = await _store.MaxMessageSequenceAsync(accepted.Id, ct);
@@ -1065,6 +1091,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                         CreatedAt = UtcNow(),
                         Message = ColumnText.Clip(
                             $"Accepted {(supervisedFresh is not null ? "bounded automatic fresh conversation; prior conversation retained" : fresh ? "explicit fresh conversation" : retryContinuity ? "repaired-target retry" : resumeSessionId is not null ? "resume selection" : "new session (native resume unsupported)")}: {expectedPointer ?? "none"} -> {accepted.Id:D}; launch queued."
+                            + (unverified is null ? "" : $" The caller accepted that conversation {unverified.Id:D} may still work on runner '{unverified.RunnerId}'; its stop is owed.")
                             + (started is null ? "" : " " + started.Notice),
                             AgentIncident.MessageMaxLength),
                     });
@@ -1173,6 +1200,34 @@ public sealed class AgentControlService : ICompactionContinuationResume
         await _herdr.PreflightNamedPlacementAsync(_sessionRunner, spec.Herdr, sessionId, ct);
     }
 
+    private Task<List<EarlierSession>> ListEarlierAsync(Agent agent, CancellationToken ct) =>
+        _store.ListSessionsWithoutExitAsync(
+            agent.Id, Guid.TryParse(agent.PersistentSessionId, out var pointer) ? pointer : null, ct);
+
+    /// <summary>The local half of CARD-2787: this agent's conversations here, and <paramref name="involved"/> ones, are gone.</summary>
+    private async Task RequireNoneAliveHereAsync(
+        IReadOnlyList<EarlierSession> earlier, IReadOnlyList<Guid> involved, CancellationToken ct)
+    {
+        var ids = earlier.Where(s => !EarlierSessionGuard.IsRemote(s)).Select(s => s.Id).Concat(involved).ToHashSet();
+        if (_sessionRunner is null || ids.Count == 0)
+            return;
+        IReadOnlyList<SessionRunnerSessionDto> processes;
+        try { processes = await _sessionRunner.ListAsync(ct); }
+        catch (Exception ex) when (!ct.IsCancellationRequested && new RestartFailurePolicy().Classify(ex) == RestartFailureKind.Infrastructure)
+        {
+            throw new ServiceUnavailableException("Runner liveness is unavailable; refresh and retry.", EarlierSessionGuard.NoAnswerCode, ex);
+        }
+        if (processes.FirstOrDefault(p => ids.Contains(p.SessionId) && EarlierSessionGuard.IsAlive(p)) is { } alive)
+            throw EarlierSessionGuard.Alive(alive.SessionId, null);
+    }
+
+    // CARD-2787. The resumed conversation itself is left out: its own runner admits one live process per id.
+    private Task<EarlierSession?> RequireEarlierGoneAsync(
+        Agent agent, IReadOnlyList<EarlierSession> earlier, Guid? resumed, bool accept, CancellationToken ct) =>
+        new EarlierSessionGuard(_runnerDirectory, _phoneHome, _store, _agentSessionService, _timeProvider).RequireGoneAsync(
+            earlier.Where(s => s.Id != resumed).ToArray(),
+            Guid.TryParse(agent.PersistentSessionId, out var pointer) ? pointer : null, accept, EarlierRunnerTimeout, ct);
+
     // The agent's last interactive session is resumable when it is the same session-identity kind
     // (Claude or Grok), ended (Stopped/Failed), and ran in the same working directory — both
     // runners scope conversations per directory, so resuming an id from a different cwd would fail.
@@ -1278,6 +1333,10 @@ public sealed class AgentControlService : ICompactionContinuationResume
         if (_sessionRunner is null)
             throw new ServiceUnavailableException("Session runner is not configured.", IHerdrLane.UnreachableCode);
 
+        // The local list is left alone: the pane may hold the very process that a stopped row lost.
+        if (await RequireEarlierGoneAsync(agent, await ListEarlierAsync(agent, ct), resumed: null,
+            request.AcceptUnverifiedRunner, ct) is { } unverified)
+            await _agentSessionService.OweStopAsync(unverified, ct);
         var pane = await _herdr.InspectPaneAsync(_sessionRunner, agent.Kind, request.PaneId, ct);
 
         if (await _store.HasRefOnlyWorkAsync(agent.Id, ct))
