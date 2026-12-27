@@ -2668,7 +2668,37 @@ public sealed class RemoteScriptContractTests
         }
     }
 
-    private static C1008HostFixture MainHost() => new() { FastVolumeReads = true };
+    private static C1008HostFixture MainHost(string? root = null) => new(root: root) { FastVolumeReads = true };
+
+    // The real compose digest binds absolute paths. The cases for a given save point
+    // run serially, restoring into a clean directory at that exact path. Each save point
+    // owns its parent through the assembly cleanup hook. No test edits a saved receipt.
+    private sealed record ResumeSeed(string Root, int Exit, string Output, string Journal,
+        string Docker, string EnvironmentFile, string? ComposeCalls)
+    {
+        public static async Task<ResumeSeed> Capture(Func<C1008HostFixture, Task<(int Exit, string Output)>> save)
+        {
+            using var host = MainHost(Path.Combine(OwnedTempRoot.CreateOwned(), "c1008-host-replay"));
+            var (exit, output) = await save(host);
+            File.Exists(C1105Journal(host)).ShouldBeTrue($"Missing resume journal after exit {exit}. {output}");
+            var calls = Path.Combine(host.Root, "compose-calls.log");
+            return new(host.Root, exit, output, File.ReadAllText(C1105Journal(host)),
+                File.ReadAllText(host.StatePath), File.ReadAllText(Path.Combine(host.Root, "main.env")),
+                File.Exists(calls) ? File.ReadAllText(calls) : null);
+        }
+
+        public C1008HostFixture Restore()
+        {
+            var host = MainHost(Root);
+            Directory.CreateDirectory(Path.Combine(Root, "server/recycle"));
+            File.WriteAllText(C1105Journal(host), Journal);
+            File.WriteAllText(host.StatePath, Docker);
+            File.WriteAllText(Path.Combine(Root, "main.env"), EnvironmentFile);
+            if (ComposeCalls is not null) File.WriteAllText(Path.Combine(Root, "compose-calls.log"), ComposeCalls);
+            host.ReloadDocker();
+            return host;
+        }
+    }
 
     private static string C1008Audit(C1008HostFixture fixture) =>
         JsonNode.Parse(File.ReadAllText(Path.Combine(fixture.Root, "server/recycle/c100800000000000000000000000000000001.json")))!["audit"]!.GetValue<string>();
@@ -3175,11 +3205,16 @@ public sealed class RemoteScriptContractTests
     public async Task C1008_Recycle_resume_requires_matching_receipt_drift()
     {
         C1008HostFixture.RequireNativeLinux();
+        var saved = await ResumeSeed.Capture(host =>
+        {
+            host.Docker["fault"] = "rm-second-failed";
+            return host.Run();
+        });
+        saved.Exit.ShouldBe(2, saved.Output);
         foreach (var drift in new[] { "sourceSha", "project", "context", "dryRun", "composeDigest", "store", "generation", "stop-receipt" })
         {
-            using var partial = MainHost(); partial.Docker["fault"] = "rm-second-failed";
-            (await partial.Run()).Exit.ShouldBe(2);
-            partial.ReloadDocker(); partial.Docker["fault"] = "";
+            using var partial = saved.Restore();
+            partial.Docker["fault"] = "";
             var path = Path.Combine(partial.Root, "server/recycle/c100800000000000000000000000000000001.json");
             var record = JsonNode.Parse(File.ReadAllText(path))!;
             if (drift == "generation")
@@ -3866,14 +3901,12 @@ public sealed class RemoteScriptContractTests
     [Arguments("edited-digest", 2)]
     [Arguments("missing-previous", 2)]
     [Arguments("short-previous", 2)]
-    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C1105_Resume_digest_pins_previous_sha12(string flip, int expect)
     {
         C1008HostFixture.RequireNativeLinux();
-        using var fixture = MainHost();
-        File.WriteAllText(Path.Combine(fixture.Root, "main.env"),
-            "SOURCE_REVISION=" + C1008HostFixture.PreviousSha + "\nSOURCE_SHA12=" + C1008HostFixture.PreviousSha12 + "\n");
-        var saved = await fixture.Run(extra: C1105TagComposeHost);
+        var saved = await DigestSeed.Value;
+        using var fixture = saved.Restore();
         saved.Exit.ShouldBe(0, "c1105-resume-digest: save under the previous tag; " + saved.Output);
         saved.Output.ShouldNotContain("RecycleResumeMismatch");
         var env = File.ReadAllText(Path.Combine(fixture.Root, "main.env"));
@@ -3888,7 +3921,6 @@ public sealed class RemoteScriptContractTests
         else if (flip == "missing-previous") record.Remove("previousSha");
         else if (flip == "short-previous") record["previousSha"] = C1008HostFixture.PreviousSha12;
         if (flip != "matching") File.WriteAllText(journalPath, record.ToJsonString());
-        fixture.ReloadDocker();
         var removed = fixture.Removed.Length;
         File.WriteAllText(Path.Combine(fixture.Root, "compose-calls.log"), "");
         var resumed = await fixture.Run(extra: C1105TagComposeHost + "\nC1008_RESUME=1\n" + C1105ResumeTail);
@@ -3929,7 +3961,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("terminal", 0, "", Categories = ["c1105-terminal"])]
     [Arguments("new-temp", 0, "", Categories = ["c1105-new-temp"])]
     [Arguments("new-desktop", 0, "", Categories = ["c1105-new-desktop"])]
-    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C1105_Resume_post_removal_census_tracks_open_work(string flip, int expect, string token)
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3943,7 +3975,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("rebound-server2", 2, "RecycleBoundTasks 22222222-2222-2222-2222-222222222222 status=Dispatched runner=server2", Categories = ["c1105-rebound-server2"])]
     [Arguments("preflight", 2, "RecycleTaskCensusUnknown cause=Unstable", Categories = ["c1105-preflight"])]
     [Arguments("missing-phase", 2, "RecycleTaskCensusUnknown cause=Unstable", Categories = ["c1105-missing-phase"])]
-    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C1105_Resume_post_removal_census_tracks_open_work_binding(string flip, int expect, string token)
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3959,7 +3991,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("land", 2, "RecycleLandInFlight 44444444-4444-4444-4444-444444444444", Categories = ["c1105-land"])]
     [Arguments("land-other", 0, "", Categories = ["c1105-land-other"])]
     [Arguments("off-runner-churn", 0, "", Categories = ["c1105-off-runner-churn"])]
-    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C1105_Resume_post_removal_census_tracks_open_work_landing(string flip, int expect, string token)
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3969,12 +4001,12 @@ public sealed class RemoteScriptContractTests
     private async Task C1105ResumePostRemovalCensusCaseAsync(string flip, int expect, string token)
     {
         C1008HostFixture.RequireNativeLinux();
-        const string kept = "22222222-2222-2222-2222-222222222222";
+        const string kept = CensusKept;
         const string added = "44444444-4444-4444-4444-444444444444";
         const string journaled = "55555555-5555-5555-5555-555555555555";
-        using var fixture = MainHost();
+        var saved = await CensusSeed.Value;
+        using var fixture = saved.Restore();
         C1105AddOpenTask(fixture, kept, "server2-temp");
-        var saved = await fixture.Run(extra: C1105RecreatingSaveTail);
         saved.Exit.ShouldBe(2, "c1105-census: save stops after recreating; " + saved.Output);
         saved.Output.ShouldContain("HostComposeFailed");
         var journalPath = C1105Journal(fixture);
@@ -3982,7 +4014,6 @@ public sealed class RemoteScriptContractTests
         record["phase"]!.GetValue<string>().ShouldBe("recreating", saved.Output);
         record["tasks"]!["open"]!["tasks"]!.AsObject().ContainsKey(kept).ShouldBeFalse("CARD-1697: the journaled open closure is bound-only; " + record.ToJsonString());
         record["tasks"]!["open"]!["land"]!.AsObject().ContainsKey(kept).ShouldBeFalse("CARD-1697: no off-runner land proof is journaled");
-        fixture.ReloadDocker();
         var removed = fixture.Removed.Length;
         if (flip == "terminal" || flip == "preflight" || flip == "verified")
             C1105DropOpenTask(fixture, kept);
@@ -4043,6 +4074,21 @@ public sealed class RemoteScriptContractTests
             File.ReadAllText(journalPath).ShouldBe(before, flip + " leaves the journal unchanged");
         }
     }
+
+    // The four methods using these two seeds retain the width-one limiter on Linux too.
+    private static readonly Lazy<Task<ResumeSeed>> DigestSeed = new(() => ResumeSeed.Capture(host =>
+    {
+        File.WriteAllText(Path.Combine(host.Root, "main.env"),
+            "SOURCE_REVISION=" + C1008HostFixture.PreviousSha + "\nSOURCE_SHA12=" + C1008HostFixture.PreviousSha12 + "\n");
+        return host.Run(extra: C1105TagComposeHost);
+    }));
+
+    private const string CensusKept = "22222222-2222-2222-2222-222222222222";
+    private static readonly Lazy<Task<ResumeSeed>> CensusSeed = new(() => ResumeSeed.Capture(host =>
+    {
+        C1105AddOpenTask(host, CensusKept, "server2-temp");
+        return host.Run(extra: C1105RecreatingSaveTail);
+    }));
 
     private const string C1105RecreatingSaveTail = """
         build_server2_images() { :; }
