@@ -67,10 +67,11 @@ internal static class StandingAgentWaitQuery
             {
                 // A live free seat ends the notice even before the next admission tick.
                 if (session == null ? !t.AlwaysOn : busy == null) continue;
-                var first = holds[t.Id].OrderByDescending(e => e.At).ThenByDescending(e => e.Id)
-                    .TakeWhile(e => e.Type == AgentTaskEventType.Held
-                        && e.Detail.StartsWith(StandingAgentWait.HoldPrefix, StringComparison.Ordinal)).LastOrDefault();
-                if (first == null) continue;
+                // A cap can briefly take precedence without restarting the standing wait.
+                var stint = holds[t.Id].OrderByDescending(e => e.At).ThenByDescending(e => e.Id)
+                    .TakeWhile(e => e.Type == AgentTaskEventType.Held).ToList();
+                if (stint.Count == 0 || !Standing(stint[0].Detail)) continue;
+                var first = stint.Last(e => Standing(e.Detail));
                 source = first.Id;
                 since = first.At;
             }
@@ -79,5 +80,7 @@ internal static class StandingAgentWaitQuery
                 busy?.Id == t.Id ? null : busy?.Id, busy?.Status, withheld ? sessionId : null, adopted));
         }
         return result;
+
+        static bool Standing(string detail) => detail.StartsWith(StandingAgentWait.HoldPrefix, StringComparison.Ordinal);
     }
 }

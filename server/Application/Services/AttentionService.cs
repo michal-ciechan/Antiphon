@@ -1433,7 +1433,9 @@ public sealed partial class AttentionService
         var ids = queued.Select(t => t.Id).ToList();
         var admissionFaults = (await _store.ListAdmissionFaultsAsync(ids, ct))
             .ToDictionary(r => (r.TaskId, r.Revision));
-        var holdIds = queued.Where(task => !AgentTaskRoles.IsSpecialist(task.Role)).Select(task => task.Id).ToList();
+        var covered = items.Select(i => i.TaskId).ToHashSet();
+        var holdIds = queued.Where(task => !AgentTaskRoles.IsSpecialist(task.Role) && !covered.Contains(task.Id))
+            .Select(task => task.Id).ToList();
         var events = await _store.ListHoldEventsAsync(holdIds, ct);
         var byTask = events.GroupBy(e => e.AgentTaskId).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var task in queued)
@@ -1458,8 +1460,7 @@ public sealed partial class AttentionService
                 .FirstOrDefault();
             if (lastHeld is null)
                 continue;
-            if (lastHeld.Detail.StartsWith(DispatchHoldDetails.RoutingPinPrefix, StringComparison.Ordinal)
-                || lastHeld.Detail.StartsWith(StandingAgentWait.HoldPrefix, StringComparison.Ordinal))
+            if (lastHeld.Detail.StartsWith(DispatchHoldDetails.RoutingPinPrefix, StringComparison.Ordinal))
                 continue;
             var floor = DateTime.MinValue;
             foreach (var row in rows)
