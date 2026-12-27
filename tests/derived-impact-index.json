@@ -28646,16 +28646,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/OwnedTempRoot.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests"
       ],
       "owedClasses": [
+        "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
@@ -71852,7 +71854,6 @@
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandVerifierTests",
         "AntiphonTestsProjectReferenceGuardTests",
-        "C1677TempFamilyRegistryTests",
         "C1677TempSweepServerTests",
         "C2622OutputWriterTests",
         "CheckoutWarmupTests",
@@ -71869,6 +71870,7 @@
         "PlanCheckpointClassSelectionGuardTests",
         "PostgresRollingStartupTests",
         "RcIncrementalShadowTests",
+        "RemoteScriptContractTests",
         "RepositoryInvariantRosterTests",
         "RollingProductionMountInvariantTests",
         "RunSchedulerTests",
