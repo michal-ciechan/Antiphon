@@ -549,6 +549,7 @@ namespace Antiphon.Nightly
                                 OriginUrl = row.Origin, RepoRelative = row.Repo, OperationId = recycleOperation, ProofDirectory = localDir, CreatedUnix = startedAt, LogPath = logPath,
                                 PhaseNonce = phaseNonce, InventoryDigest = requestDigest, ApprovedOrigins = approved, NetworkBudgetMs = remaining, RequiredObjects = required,
                                 PreviousProofFile = previousFile, FreshGraph = requireObjectCoverage,
+                                Provisional = coordinated && !requireObjectCoverage,
                             });
                             bindings?.Bind(bundleFile, digest);
                             graphs[row.OriginHash] = row.ProofName;

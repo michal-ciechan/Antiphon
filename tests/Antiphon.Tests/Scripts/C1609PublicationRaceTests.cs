@@ -27,17 +27,20 @@ public sealed class C1609PublicationRaceTests
         fetches.ShouldBe(1);
         (await File.ReadAllTextAsync(initial.File)).ShouldNotContain("refs/heads/new-1");
 
-        var renewed = await f.WriteProof([(f.U, "commit")], previous: initial.File, freshGraph: true, shim: (args, _, run) =>
+        var fetched = "";
+        var renewed = await f.WriteProof([(f.U, "commit")], previous: initial.File, freshGraph: true, shim: (args, scratch, run) =>
         {
             if (!args.Contains("fetch")) return run();
             f.Git(f.Bare, "update-ref", "refs/heads/other", f.A).GetAwaiter().GetResult();
             var result = run();
+            fetched = f.Git(scratch, "for-each-ref", "--format=%(refname)").GetAwaiter().GetResult();
             f.Git(f.Bare, "update-ref", "refs/heads/other", f.X).GetAwaiter().GetResult();
             fetches++;
             return result;
         });
         renewed.Exit.ShouldBe(0, renewed.Output);
         fetches.ShouldBe(2);
+        fetched.ShouldBe("refs/heads/required");
         (await File.ReadAllLinesAsync(renewed.File)).Skip(11).ShouldBe([f.U + "\trefs/heads/required"]);
         (await f.Git(f.Bare, "bundle", "list-heads", renewed.File + ".bundle")).ShouldBe(f.U + " refs/heads/required");
     }
