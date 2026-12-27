@@ -44,6 +44,17 @@ public static class DispatchHoldDetails
     public static string LeaseFenced(string reason) =>
         $"Held: repository mutation lease is fenced: {reason}.";
 
+    /// <summary>CARD-2779. The same words <c>DescribeUnavailableAsync</c> writes for a window this server holds open.</summary>
+    public const string VerificationRunningLead = "the landing of task ";
+
+    public const string VerificationRunningMarker =
+        "is running its verification build or waiting for a build slot, since ";
+
+    public const string VerificationNoRecovery = "no recovery needed now";
+
+    /// <summary>The same 48 hours after which a building verification generation is stale.</summary>
+    public static readonly TimeSpan HealthyVerificationMaxAge = TimeSpan.FromHours(48);
+
     /// <summary>
     /// CARD-0743: <paramref name="step"/> is the holder's current landing step. The text carries the step's fixed
     /// start, never its age, so it changes once per step. A null step leaves the sentence without that clause.
@@ -181,8 +192,9 @@ public static class DispatchHoldDetails
     /// Maps a stored hold sentence onto a diagnostic class. The original text stays the evidence.
     /// This does not acquire a lease, delete a journal, or change dispatch.
     /// </summary>
-    public static ExpectationHoldClassification Classify(string? detail)
+    public static ExpectationHoldClassification Classify(string? detail, DateTime? asOf = null)
     {
+        _ = asOf;
         var evidence = detail ?? string.Empty;
         if (string.IsNullOrWhiteSpace(evidence))
             return new ExpectationHoldClassification(ExpectationHoldClass.Unknown, evidence);

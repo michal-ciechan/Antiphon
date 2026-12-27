@@ -15,6 +15,13 @@ public enum ExpectationHoldClass
     RunnerUnavailable = 3,
     ModelHeld = 4,
     OrdinaryWait = 5,
+
+    /// <summary>
+    /// CARD-2779. The hold text says a landing this server holds open is running its verification
+    /// build or waiting for a build slot, and that window is under 48 hours old. Nothing is recovered.
+    /// A real fence, a window whose owner is gone, and an older window stay <see cref="RepositoryFenced"/>.
+    /// </summary>
+    RepositoryVerification = 6,
 }
 
 public readonly record struct ExpectationHoldClassification(ExpectationHoldClass Class, string Evidence);
