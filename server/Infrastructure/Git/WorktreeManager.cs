@@ -104,24 +104,33 @@ public sealed partial class WorktreeManager : IWorktreeManager
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
         if (DescribeUnusablePath(worktreePath) is { } unusable)
-            throw RefuseRecovery(unusable, $"Move it away or make it readable, {Retry}");
-        await RecoverInterruptedCreationAsync(repoFullPath, worktreeRoot, worktreePath, branch, ct);
-        if (await TryHealStaleRegistrationAsync(repoFullPath, worktreePath, ct) is { } healed)
+            throw RefuseRecovery(unusable, Run("Make it readable if it is not. To move it away", MoveFolderAway(worktreePath)));
+        if (explicitBranch && await DescribeBranchLockAsync(repoFullPath, branch, ct) is { } held)
+            throw held;
+        // CARD-0695. Only a delegate names its branch; a card spawn keeps the plain refusals.
+        var recovered = await RecoverInterruptedCreationAsync(repoFullPath, worktreeRoot, worktreePath, branch, ct);
+        if (!explicitBranch) recovered = null;
+        if ((recovered ?? await TryHealStaleRegistrationAsync(repoFullPath, worktreePath, ct)) is { } healed)
             return ToInfo(healed) with { Reattached = true, InitialSha = healed.InitialSha };
 
-        if (Directory.Exists(worktreePath))
-            throw new ConflictException($"Worktree path already exists: {worktreePath}");
+        // git adds into an empty folder, which is all that an add stopped at its first step leaves.
+        if (Directory.Exists(worktreePath) && !(explicitBranch && FolderEntries(worktreePath) is []))
+            throw explicitBranch
+                ? RefuseRecovery($"Worktree path already exists: {worktreePath}, and it is not a checkout this task can use",
+                    Run("To move the folder away", MoveFolderAway(worktreePath)))
+                : new ConflictException($"Worktree path already exists: {worktreePath}");
 
         var branchExistedBefore = await BranchExistsAsync(repoFullPath, branch, ct);
+        if (branchExistedBefore && !explicitBranch)
+            throw new ConflictException($"Worktree branch already exists: {branch}");
+        var kept = branchExistedBefore
+            ? await RequireReattachableAsync(repoFullPath, worktreeRoot, worktreePath, validatedCardId, branch, baseRef, ct)
+            : null;
+        branchExistedBefore = kept is not null;
         WorktreeMetadata intent;
-        if (branchExistedBefore)
+        if (kept is not null)
         {
-            // CARD-0695. Only a delegate names its branch; a card spawn keeps the plain refusal.
-            if (!explicitBranch)
-                throw new ConflictException($"Worktree branch already exists: {branch}");
-            var record = await RequireReattachableAsync(
-                repoFullPath, worktreeRoot, worktreePath, validatedCardId, branch, baseRef, ct);
-            intent = record with
+            intent = kept with
             {
                 CreationComplete = false, GitDirectory = null, LastTouchedAt = _timeProvider.GetUtcNow(),
             };
@@ -211,7 +220,13 @@ public sealed partial class WorktreeManager : IWorktreeManager
 
         var worktreeRoot = ResolveWorktreeRoot(create: true);
         var metadataByPath = await LoadMetadataByPathAsync(worktreeRoot, ct);
-        var entries = await Open(repoFullPath, throwOnError: true).WorktreesAsync(ct);
+        IReadOnlyList<GitWorktree> entries;
+        try { entries = await Open(repoFullPath, throwOnError: true).WorktreesAsync(ct); }
+        catch (InvalidOperationException)
+        {
+            if (!await FinishCommondirAsync(repoFullPath, ct)) throw;
+            entries = await Open(repoFullPath, throwOnError: true).WorktreesAsync(ct);
+        }
         var worktrees = new List<WorktreeInfo>();
 
         foreach (var entry in entries)
@@ -226,7 +241,11 @@ public sealed partial class WorktreeManager : IWorktreeManager
 
             if (metadataByPath.TryGetValue(NormalizePathForComparison(path), out var metadata))
             {
-                worktrees.Add(ToInfo(metadata));
+                // CARD-0695: a record that names another branch does not describe this task's own checkout; git does.
+                worktrees.Add(metadata.Branch != branch && DelegateBranchName.TryParse(branch, out var own)
+                    && metadata.CardId == "task-" + own.ShortId
+                        ? ToInfo(metadata) with { Branch = branch, BaseRef = string.Empty }
+                        : ToInfo(metadata));
                 continue;
             }
 
@@ -1135,24 +1154,22 @@ public sealed partial class WorktreeManager : IWorktreeManager
         var metadata = await FindMetadataByPathAsync(root, worktreePath, ct);
         var branch = metadata?.Branch ?? NormalizeBranchName(stale.Branch ?? "<its branch>");
         var known = await TryFindAdminAsync(repoPath, worktreePath, ct);
-        ConflictException Refuse(string reason, string? wayOut = null) => RefuseRecovery(
+        async Task<ConflictException> RefuseAsync(string reason, string wayOut = "") => RefuseRecovery(
             $"The folder of registered worktree {worktreePath} is missing and {reason}",
-            wayOut ?? ReplaceRegistrationByHand(repoPath, worktreePath, branch, known, stale.IsLocked));
+            wayOut + await SetRegistrationAsideAsync(repoPath, worktreePath, branch, ct));
 
         // CARD-0695: an incomplete record is healed too. The add died before its final save, so only the admin
         // directory's name is missing from it, and git's own registration gives that.
         if (metadata is not { SchemaVersion: 2, CreationId: not null, InitialSha: not null }
             || metadata is { CreationComplete: true, GitDirectory: null })
-            throw Refuse($"no creation record under {root} proves which task made it");
+            throw await RefuseAsync($"no creation record under {root} proves which task made it");
         if (!PathsEqual(metadata.RepoPath, repoPath))
-            throw Refuse($"the creation record names repository {metadata.RepoPath}");
+            throw await RefuseAsync($"the creation record names repository {metadata.RepoPath}");
         if (stale.IsLocked)
-            throw Refuse("its registration is locked" + (known is null ? "" : $" ({ReadLockReason(known)})"));
+            throw await RefuseAsync("its registration is locked" + (known is null ? "" : $" ({ReadLockReason(known)})"));
         var refName = "refs/heads/" + metadata.Branch;
         if (stale.Branch != refName)
-            throw Refuse($"its HEAD is {(stale.Branch ?? "detached at " + stale.Head)}, not on {refName}",
-                $"Keep that commit, run: git -C \"{repoPath}\" branch \"kept/{metadata.Branch}-head\" {stale.Head}. "
-                + ReplaceRegistrationByHand(repoPath, worktreePath, branch, known, locked: false));
+            throw await RefuseAsync($"its HEAD is {(stale.Branch ?? "detached at " + stale.Head)}, not on {refName}");
 
         var admin = metadata.GitDirectory ?? known;
         try
@@ -1161,26 +1178,29 @@ public sealed partial class WorktreeManager : IWorktreeManager
             if (admin is null || !Directory.Exists(admin) || !IsPathUnderRoot(admin, Path.Combine(common, "worktrees"))
                 || !AdminNames(admin, worktreePath)
                 || (await File.ReadAllTextAsync(Path.Combine(admin, "HEAD"), ct)).Trim() != "ref: " + refName)
-                throw Refuse($"the recorded registration {admin ?? "(none)"} is not the one git lists there");
+                throw await RefuseAsync($"the recorded registration {admin ?? "(none)"} is not the one git lists there");
             // checkout-index of a missing index writes no file and succeeds: every file would then read as deleted.
             if (!File.Exists(Path.Combine(admin, "index")))
-                throw Refuse($"its registration {admin} has no index to restore it from");
+                throw await RefuseAsync($"its registration {admin} has no index to restore it from");
             if (await Open(repoPath).ResolveCommitAsync(refName, ct) is not { } tip)
-                throw Refuse($"{refName} does not resolve to a commit",
-                    $"Read the branch's last commit from {Path.Combine(admin, "logs", "HEAD")}, run: git -C \"{repoPath}\" update-ref {refName} <commit>, {Retry}");
+                throw await RefuseAsync($"{refName} does not resolve to a commit",
+                    (await File.ReadAllLinesAsync(Path.Combine(admin, "logs", "HEAD"), ct)).LastOrDefault()?.Split(' ') is [_, var last, ..]
+                        ? Run("To put the branch back at the last commit its log names", $"git -C \"{repoPath}\" update-ref {refName} {last}") + "\n"
+                        : "");
             if (!metadata.CreationComplete && !await Open(repoPath).IsAncestorAsync(metadata.InitialSha, tip, ct))
-                throw Refuse($"the tip {tip} of {metadata.Branch} does not descend from {metadata.InitialSha}, where the task started it");
+                throw await RefuseAsync($"the tip {tip} of {metadata.Branch} does not descend from {metadata.InitialSha}, where the task started it");
         }
-        catch (Exception ex) when (ex is GitCommandException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
-            throw Refuse($"its registration could not be read ({FirstLine(ex.Message)})");
+            throw await RefuseAsync($"its registration could not be read ({FirstLine(ex.Message)})");
         }
 
         // Reconstruct from the retained index, not reset --hard: staged resolutions and branch commits survive.
         try { await RebuildDirectoryAsync(repoPath, root, worktreePath, admin, ct); }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is InvalidOperationException || IsUnreadable(ex))
         {
-            throw Refuse($"it could not be restored from its registration ({FirstLine(ex.Message)})");
+            throw await RefuseAsync($"it could not be restored from its registration ({FirstLine(ex.Message)})",
+                "Often another program holds the folder for a moment: retry the task first. Only if it is refused again:\n");
         }
         if (!metadata.CreationComplete)
         {
@@ -1203,73 +1223,81 @@ public sealed partial class WorktreeManager : IWorktreeManager
     /// is incomplete, exactly one registration at the path is locked <c>initializing</c> on the
     /// intent's branch, and that branch is still at InitialSha. Any mismatch removes nothing.
     /// </summary>
-    private async Task RecoverInterruptedCreationAsync(
+    /// <remarks>
+    /// CARD-0695: returns the record when the creation turned out complete but for its final save. A registration
+    /// without HEAD and index is an add stopped before it wrote them; its folder then holds at most <c>.git</c>.
+    /// </remarks>
+    private async Task<WorktreeMetadata?> RecoverInterruptedCreationAsync(
         string repoPath, string worktreeRoot, string worktreePath, string branch, CancellationToken ct)
     {
         var intent = await FindMetadataByPathAsync(worktreeRoot, worktreePath, ct);
         if (intent is not { SchemaVersion: >= 2, CreationComplete: false })
-            return;
+            return null;
         var list = await RunGitAsync(repoPath, ["worktree", "list", "--porcelain"], ct, throwOnError: false);
         if (list.ExitCode != 0)
             throw new ConflictException("Worktree registration inspection failed; nothing removed.");
         var matching = ParseWorktreeList(list.Stdout).Where(entry => PathsEqual(entry.Path, worktreePath)).ToArray();
         if (matching.Length == 0)
-            return; // The add never registered: the ordinary path/branch checks decide.
+            return null; // The add never registered: the ordinary path/branch checks decide.
         var refName = "refs/heads/" + branch;
         string? tip;
         try { tip = await Open(repoPath).ResolveCommitAsync(refName, ct); }
-        catch (GitCommandException) { tip = null; }
+        catch (Exception ex) when (IsUnreadable(ex)) { tip = null; }
         if (intent is { SchemaVersion: 2, CreationId: not null, InitialSha: not null }
             && PathsEqual(intent.RepoPath, repoPath) && intent.Branch == branch
             && matching.Length == 1 && !matching[0].Locked && matching[0].Branch == refName && tip is not null
-            && await TryHealCompletedCreationAsync(repoPath, worktreePath, intent, ct))
-            return;
+            && await TryHealCompletedCreationAsync(repoPath, worktreePath, intent, ct) is { } completed)
+            return completed;
         // CARD-0695: unlocked and without a directory is not an interrupted checkout; the heal restores or refuses it.
         if (matching.Length == 1 && !matching[0].Locked && !Directory.Exists(worktreePath))
-            return;
+            return null;
         // A restart while attaching a kept branch: that branch was at AttachedSha, commits of its own included.
         var start = intent.AttachedSha ?? intent.InitialSha;
         var admin = await TryFindAdminAsync(repoPath, worktreePath, ct);
-        ConflictException Refuse(string reason) => RefuseRecovery(
+        async Task<ConflictException> RefuseAsync(string reason, string? wayOut = null) => RefuseRecovery(
             $"Incomplete worktree creation at {worktreePath} is not recovered: {reason}",
-            ReplaceRegistrationByHand(repoPath, worktreePath, branch, admin, matching.Any(entry => entry.Locked)));
+            wayOut ?? await SetRegistrationAsideAsync(repoPath, worktreePath, branch, ct));
         if (intent is not { SchemaVersion: 2, CreationId: not null, InitialSha: not null } || start is null)
-            throw Refuse("its creation record lacks the starting commit");
+            throw await RefuseAsync("its creation record lacks the starting commit");
         if (!PathsEqual(intent.RepoPath, repoPath) || intent.Branch != branch)
-            throw Refuse($"its creation record names branch {intent.Branch} in {intent.RepoPath}, not {branch} in {repoPath}");
+            throw await RefuseAsync($"its creation record names branch {intent.Branch} in {intent.RepoPath}, not {branch} in {repoPath}");
         if (matching.Length != 1)
-            throw Refuse($"the path is registered {matching.Length} times");
+            throw await RefuseAsync($"the path is registered {matching.Length} times");
         if (!matching[0].Locked)
-            throw Refuse("its registration is unlocked but the folder is not a complete checkout of the branch");
+            throw await RefuseAsync("its registration is unlocked but the folder is not a complete checkout of the branch");
         if (matching[0].LockReason != "initializing")
-            throw Refuse($"its registration is locked ({(string.IsNullOrEmpty(matching[0].LockReason) ? "no reason given" : matching[0].LockReason)})");
-        if (matching[0].Branch != refName)
-            throw Refuse($"its HEAD is not on {refName}");
+            throw await RefuseAsync($"its registration is locked ({(string.IsNullOrEmpty(matching[0].LockReason) ? "no reason given" : matching[0].LockReason)})");
+        var entries = FolderEntries(worktreePath);
+        var beforeHead = admin is not null && !Path.Exists(Path.Combine(admin, "HEAD")) && !Path.Exists(Path.Combine(admin, "index"));
+        if (matching[0].Branch != refName && !(beforeHead && entries is [] or [".git"]))
+            throw await RefuseAsync($"its HEAD is not on {refName}");
+        if (entries.Length > 0 && !Path.Exists(Path.Combine(worktreePath, ".git")))
+            throw await RefuseAsync("the folder holds files but no .git, so they are not proven to be this creation's",
+                Run("To move the folder away", MoveFolderAway(worktreePath)));
         if (tip is null)
-            throw Refuse($"{refName} does not resolve to a commit");
+            throw await RefuseAsync($"{refName} does not resolve to a commit");
         if (tip != start)
-            throw Refuse($"{branch} is at {tip}, not at its starting commit {start}");
+            throw await RefuseAsync($"{branch} is at {tip}, not at its starting commit {start}");
         // CARD-1502 (D): the recovery deletes the branch; update-ref does not check other worktrees.
         if (ParseWorktreeList(list.Stdout).FirstOrDefault(entry => !PathsEqual(entry.Path, worktreePath) && entry.Branch == refName) is { } holder)
-            throw Refuse($"{branch} is checked out in another worktree, {holder.Path}");
+            throw await RefuseAsync($"{branch} is checked out in another worktree, {holder.Path}", FreeBranch(holder.Path));
         // The registration is deleted below with everything it holds.
         if (admin is null)
-            throw Refuse("it has no unique registration");
+            throw await RefuseAsync("it has no unique registration");
         if (await DescribeAdminWorkAsync(repoPath, admin, start, ct) is { } work)
-            throw Refuse(work);
+            throw await RefuseAsync(work);
 
         _logger.LogWarning(
             "Recovering interrupted worktree creation {CreationId} at {Path}: removing the locked initializing registration and adding {Branch} again",
             intent.CreationId, worktreePath, branch);
-        if (Directory.Exists(worktreePath))
+        // Not `git worktree remove`: stopped part-way it leaves files without a .git, which it then refuses itself. And
+        // not a prune, which would also drop other missing registrations.
+        try { DeleteInterruptedCreation(worktreeRoot, worktreePath, admin); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await RunGitAsync(repoPath, ["worktree", "remove", "--force", "--force", worktreePath], ct);
-        }
-        else
-        {
-            // No directory: `worktree remove` cannot validate it and a repository-wide prune would
-            // also drop other missing registrations, so delete only this registration's admin dir.
-            Directory.Delete(admin, recursive: true);
+            throw new ConflictException(
+                $"Interrupted worktree creation at {worktreePath} could not be removed completely ({FirstLine(ex.Message)}). "
+                + "It holds no work, and a retry continues the removal. Close any program that uses the folder, " + Retry);
         }
 
         IReadOnlyList<GitWorktree>? remaining;
@@ -1280,11 +1308,12 @@ public sealed partial class WorktreeManager : IWorktreeManager
         // CARD-0695: a branch that was being attached again is not this add's to delete. Its record stays, and the
         // caller attaches it once more.
         if (intent.AttachedSha is not null)
-            return;
+            return null;
         var delete = await RunGitAsync(repoPath, ["update-ref", "--no-deref", "-d", refName, intent.InitialSha], ct, throwOnError: false);
         if (delete.ExitCode != 0)
-            throw new ConflictException($"Interrupted worktree creation branch {branch} moved during recovery; branch kept.");
+            throw new ConflictException($"Interrupted worktree creation branch {branch} could not be deleted and is kept ({FirstLine(delete.Stderr)}): {Retry}");
         await DeleteMetadataForPathAsync(worktreeRoot, worktreePath, ct);
+        return null;
     }
 
     /// <summary>
@@ -1292,14 +1321,14 @@ public sealed partial class WorktreeManager : IWorktreeManager
     /// complete checkout still carries an incomplete intent. Mark it complete (removing nothing) only
     /// when its registration is unlocked on the intent's branch, it is this repository's linked
     /// worktree, HEAD is that branch and resolves, the index exists and the branch tip is at or
-    /// ahead of InitialSha. Otherwise false, and the caller refuses as before.
+    /// ahead of InitialSha. Otherwise null, and the caller refuses as before.
     /// </summary>
-    private async Task<bool> TryHealCompletedCreationAsync(
+    private async Task<WorktreeMetadata?> TryHealCompletedCreationAsync(
         string repoPath, string worktreePath, WorktreeMetadata intent, CancellationToken ct)
     {
         var refName = "refs/heads/" + intent.Branch;
         if (!File.Exists(Path.Combine(worktreePath, ".git")))
-            return false;
+            return null;
         var admin = await RunGitAsync(worktreePath, ["rev-parse", "--absolute-git-dir"], ct, throwOnError: false);
         string common;
         GitCommandResult head;
@@ -1311,28 +1340,27 @@ public sealed partial class WorktreeManager : IWorktreeManager
             resolves = await Open(worktreePath).ResolveCommitAsync("HEAD", ct) is not null;
             ahead = await Open(repoPath).IsAncestorAsync(intent.InitialSha!, refName, ct);
         }
-        catch (GitCommandException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
-            return false;
+            return null;
         }
         if (admin.ExitCode != 0 || head.ExitCode != 0 || !resolves || !ahead)
-            return false;
+            return null;
         var adminDir = CanonicalGitPath(admin.Stdout);
         var commonDir = CanonicalGitPath(common);
-        var gitdirFile = Path.Combine(adminDir, "gitdir");
         if (!IsPathUnderRoot(adminDir, Path.Combine(commonDir, "worktrees"))
-            || !File.Exists(gitdirFile)
-            || !PathsEqual((await File.ReadAllTextAsync(gitdirFile, ct)).Trim(), Path.Combine(worktreePath, ".git"))
+            || !AdminNames(adminDir, worktreePath)
             || head.Stdout.Trim() != refName
             || File.Exists(Path.Combine(adminDir, "locked"))
             || !File.Exists(Path.Combine(adminDir, "index")))
-            return false;
+            return null;
 
-        await SaveMetadataAsync(intent with { CreationComplete = true, GitDirectory = adminDir }, ct);
+        var completed = intent with { CreationComplete = true, GitDirectory = adminDir };
+        await SaveMetadataAsync(completed, ct);
         _logger.LogWarning(
             "Healed worktree creation {CreationId} at {Path}: the checkout of {Branch} is complete, only its final save was missing",
             intent.CreationId, worktreePath, intent.Branch);
-        return true;
+        return completed;
     }
 
     private async Task RollbackFailedAddAsync(WorktreeMetadata intent, bool branchExistedBefore)

@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Antiphon.GitApi;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain;
@@ -8,9 +10,9 @@ namespace Antiphon.Server.Infrastructure.Git;
 
 /// <summary>
 /// CARD-0695: a restart during preparation can leave a task's branch without its worktree directory. The same task is
-/// prepared again only on evidence; a fact that cannot be read is not evidence. Nothing here deletes or moves a branch,
-/// a registration or a creation record: a branch without a registration is attached again as it is, and a registration
-/// without a directory gets its directory back from its own index.
+/// prepared again only on evidence; a fact that cannot be read is not evidence. A branch without a registration is attached
+/// again as it is, and a registration without a directory gets its directory back from its own index. Deleted is only
+/// what an interrupted add left behind while its branch was still at the commit it started from.
 /// </summary>
 public sealed partial class WorktreeManager
 {
@@ -19,6 +21,12 @@ public sealed partial class WorktreeManager
         ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer", "AUTO_MERGE"];
 
     private const string Retry = "then retry the task.";
+
+    /// <summary>The renames of the recovery and the heal; a test injects one that fails the way Windows does.</summary>
+    internal WorktreeRenames Renames { get; set; } = WorktreeRenames.System;
+
+    private static bool IsUnreadable(Exception ex) =>
+        ex is GitCommandException or GitCommandTimeoutException or IOException or UnauthorizedAccessException;
 
     private static ConflictException RefuseRecovery(string reason, string wayOut) =>
         new($"{reason}; nothing removed. {wayOut}");
@@ -42,20 +50,127 @@ public sealed partial class WorktreeManager
         }
     }
 
-    /// <summary>What an operator runs when the branch is kept and nothing is registered at the path.</summary>
-    private static string AttachByHand(string repoPath, string worktreePath, string branch) =>
-        $"To keep the branch's commits, run: git -C \"{repoPath}\" worktree add \"{worktreePath}\" \"{branch}\", {Retry} "
-        + $"To start over and keep the old commits aside, run: git -C \"{repoPath}\" branch -m \"{branch}\" \"kept/{branch}\", {Retry}";
+    // The commands of a refusal are for bash and PowerShell alike, one to a line. They rename, attach or detach and never
+    // delete, and a name with the time in it is free the second time too.
+    private static string Run(string purpose, params IEnumerable<string?> commands) =>
+        $"{purpose}, run:\n{string.Join('\n', commands.OfType<string>())}\n{Retry}";
 
-    /// <summary>What an operator runs when a registration is left without a usable directory.</summary>
-    private static string ReplaceRegistrationByHand(
-        string repoPath, string worktreePath, string branch, string? admin, bool locked) =>
-        (Directory.Exists(worktreePath)
-            ? $"Save anything needed from {worktreePath} and move it away. Then "
-            : "If the disk that held the folder is only detached, attach it, " + Retry + " Otherwise ")
-        + (admin is null ? "" : $"look for staged work with: git --git-dir=\"{admin}\" diff --cached --stat HEAD, and when none of it is needed ")
-        + "run: " + (locked ? $"git -C \"{repoPath}\" worktree unlock \"{worktreePath}\" and " : "")
-        + $"git -C \"{repoPath}\" worktree add --force \"{worktreePath}\" \"{branch}\" (this drops the old registration and its index), {Retry}";
+    private string KeptSuffix() => "kept-" + _timeProvider.GetUtcNow().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+
+    private string MoveFolderAway(string worktreePath) => $"mv \"{worktreePath}\" \"{worktreePath}.{KeptSuffix()}\"";
+
+    private static string FreeBranch(string holder) =>
+        Run("Commit anything needed there. To free the branch without touching its files", $"git -C \"{holder}\" switch --detach");
+
+    /// <summary>
+    /// What an operator runs when the branch is kept and nothing is registered at the path. A record that contradicts
+    /// the branch is moved away as well: the next dispatch then adopts the checkout as git describes it.
+    /// </summary>
+    private string AttachByHand(string repoPath, string worktreeRoot, string worktreePath, string branch, bool published)
+    {
+        var record = GetMetadataFilePath(GetMetadataDirectory(worktreeRoot), worktreePath);
+        return Run("To keep the branch's commits",
+                File.Exists(record) ? $"mv \"{record}\" \"{record}.{KeptSuffix()}\"" : null,
+                $"git -C \"{repoPath}\" worktree add \"{worktreePath}\" \"{branch}\"")
+            + "\n" + (published
+                ? "origin has this branch too, so a later push of a new branch with the same name is rejected: to start over, dispatch the work as a new task."
+                : Run("To start over and keep the old commits aside",
+                    $"git -C \"{repoPath}\" branch -m \"{branch}\" \"kept/{branch}-{KeptSuffix()}\""));
+    }
+
+    /// <summary>
+    /// What an operator runs when a registration is in the way: name the commits only it holds, then move it, with its
+    /// index, out of git's sight. The branch is then attached again, or refused for a reason of its own.
+    /// </summary>
+    private async Task<string> SetRegistrationAsideAsync(
+        string repoPath, string worktreePath, string branch, CancellationToken ct, string? admin = null)
+    {
+        try
+        {
+            var common = CanonicalGitPath(await Open(repoPath).CommonDirectoryAsync(ct));
+            var admins = admin is null ? FindAdminDirectories(common, worktreePath) : [admin];
+            var folder = Directory.Exists(worktreePath);
+            var commits = new List<string>();
+            foreach (var each in admins)
+                commits.AddRange(await FindCommitsOnlyInAsync(repoPath, each, ct));
+            var look = admins.Where(each => new[] { "HEAD", "index", "commondir" }.All(name => File.Exists(Path.Combine(each, name))))
+                .Select(each => $"git --git-dir=\"{each}\" diff --cached --stat HEAD").ToArray();
+            return (folder ? "" : $"If the disk that held the folder is only detached, attach it, {Retry}\n")
+                + (look.Length == 0 ? "" : "To see what is staged there (git may drop it about two weeks after the next step), run:\n"
+                    + string.Join('\n', look) + "\n")
+                + Run(folder ? "To move the folder and its registration away" : "To move the registration away",
+                    [
+                        .. commits.Distinct().Select(commit => $"git -C \"{repoPath}\" branch \"kept/{branch}-{commit[..12]}\" {commit}"),
+                        folder ? MoveFolderAway(worktreePath) : null,
+                        .. admins.Select(each => $"mv \"{each}\" \"{Path.Combine(common, "kept-worktree-" + Path.GetFileName(each))}.{KeptSuffix()}\""),
+                    ]);
+        }
+        catch (Exception ex) when (IsUnreadable(ex))
+        {
+            return $"The registrations of {repoPath} could not be read ({FirstLine(ex.Message)}): make them readable, {Retry}";
+        }
+    }
+
+    /// <summary>The commits <paramref name="admin"/> names in any of its files that no branch, tag or remote branch reaches.</summary>
+    private async Task<IReadOnlyList<string>> FindCommitsOnlyInAsync(string repoPath, string admin, CancellationToken ct)
+    {
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(admin, "*", SearchOption.AllDirectories))
+            if (!Path.GetFileName(file).StartsWith("index", StringComparison.Ordinal))
+                foreach (Match match in ObjectIdPattern().Matches(await File.ReadAllTextAsync(file, ct)))
+                    if (match.Value.Trim('0').Length > 0)
+                        named.Add(match.Value);
+        if (named.Count == 0)
+            return [];
+        var only = await RunGitAsync(repoPath,
+            ["rev-list", "--ignore-missing", .. named, "--not", "--branches", "--tags", "--remotes"], ct, useInProcess: false);
+        named.IntersectWith(only.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        if (named.Count < 2)
+            return [.. named];
+        var tips = await RunGitAsync(repoPath, ["merge-base", "--independent", .. named], ct, useInProcess: false);
+        return tips.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    [GeneratedRegex("(?<![0-9a-f])(?:[0-9a-f]{64}|[0-9a-f]{40})(?![0-9a-f])")]
+    private static partial Regex ObjectIdPattern();
+
+    /// <summary>
+    /// A git stopped while it changed the branch leaves the branch's lock file, and no later git can change it. A lock
+    /// of a live git looks the same, so the file is only named, before anything is removed.
+    /// </summary>
+    private async Task<ConflictException?> DescribeBranchLockAsync(string repoPath, string branch, CancellationToken ct)
+    {
+        var common = CanonicalGitPath(await Open(repoPath).CommonDirectoryAsync(ct));
+        var file = Path.GetFullPath(Path.Combine(common, "refs", "heads", branch + ".lock"));
+        return File.Exists(file)
+            ? RefuseRecovery($"{file} exists: a git process is changing the branch, or was stopped while it did",
+                Run("Retry the task first. If the file stays and no git process works in the repository: to move it away",
+                    $"mv \"{file}\" \"{Path.Combine(common, Path.GetFileName(file))}.{KeptSuffix()}\""))
+            : null;
+    }
+
+    /// <summary>
+    /// A <c>git worktree add</c> stopped between creating its <c>commondir</c> and writing it stops every worktree
+    /// listing of the repository, for all tasks. Writes what git writes there, and only for an add that has neither
+    /// HEAD nor index yet. The usual recovery then decides about that creation. False when there was none.
+    /// </summary>
+    private async Task<bool> FinishCommondirAsync(string repoPath, CancellationToken ct)
+    {
+        var worktrees = Path.Combine(CanonicalGitPath(await Open(repoPath).CommonDirectoryAsync(ct)), "worktrees");
+        var finished = false;
+        foreach (var admin in Directory.Exists(worktrees) ? Directory.EnumerateDirectories(worktrees) : [])
+        {
+            var commondir = new FileInfo(Path.Combine(admin, "commondir"));
+            if (commondir is not { Exists: true, Length: 0 } || !File.Exists(Path.Combine(admin, "locked"))
+                || ReadLockReason(admin) != "initializing"
+                || Path.Exists(Path.Combine(admin, "HEAD")) || Path.Exists(Path.Combine(admin, "index")))
+                continue;
+            await File.WriteAllTextAsync(commondir.FullName, "../..\n", ct);
+            _logger.LogWarning("Finished the empty {Path} of an interrupted git worktree add", commondir.FullName);
+            finished = true;
+        }
+        return finished;
+    }
 
     /// <summary>The admin directories whose <c>gitdir</c> names <paramref name="worktreePath"/>.</summary>
     private static string[] FindAdminDirectories(string commonDirectory, string worktreePath)
@@ -74,7 +189,7 @@ public sealed partial class WorktreeManager
             && PathsEqual(Path.GetFullPath(named, admin), Path.Combine(worktreePath, ".git"));
     }
 
-    /// <summary>The unique admin directory for messages, or null: a message never fails the refusal it belongs to.</summary>
+    /// <summary>The unique admin directory, or null.</summary>
     private async Task<string?> TryFindAdminAsync(string repoPath, string worktreePath, CancellationToken ct)
     {
         try
@@ -82,10 +197,59 @@ public sealed partial class WorktreeManager
             var common = CanonicalGitPath(await Open(repoPath).CommonDirectoryAsync(ct));
             return FindAdminDirectories(common, worktreePath) is [var only] ? only : null;
         }
-        catch (Exception ex) when (ex is GitCommandException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             return null;
         }
+    }
+
+    /// <summary>The first two names in the folder; none when there is no folder. An unreadable folder counts as used.</summary>
+    private static string[] FolderEntries(string worktreePath)
+    {
+        try
+        {
+            return Directory.Exists(worktreePath)
+                ? Directory.EnumerateFileSystemEntries(worktreePath).Take(2).Select(entry => Path.GetFileName(entry)!).ToArray()
+                : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ["(unreadable)"];
+        }
+    }
+
+    /// <summary>
+    /// Deletes what an interrupted <c>git worktree add</c> left, after the caller proved that nothing is lost. A
+    /// restart at any point leaves a state the next dispatch recovers: the folder goes by one rename, so no folder
+    /// without its <c>.git</c> file is ever left, and the registration loses its content before it loses its name.
+    /// </summary>
+    private void DeleteInterruptedCreation(string worktreeRoot, string worktreePath, string admin)
+    {
+        var aside = AsidePath(worktreeRoot, worktreePath);
+        DeleteAside(aside);
+        if (Directory.Exists(worktreePath))
+        {
+            WorktreeNoFollowDelete.MoveAside(worktreePath, aside, Renames);
+            DeleteAside(aside);
+        }
+        string[] last = ["gitdir", "commondir", "locked"];
+        foreach (var name in new[] { "index", "HEAD" })
+            File.Delete(Path.Combine(admin, name));
+        foreach (var entry in Directory.EnumerateFileSystemEntries(admin).Where(entry => !last.Contains(Path.GetFileName(entry))).ToArray())
+            if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
+            else File.Delete(entry);
+        File.Delete(Path.Combine(admin, "gitdir"));
+        Directory.Delete(admin, recursive: true);
+    }
+
+    // The caller holds the path's creation lock, so what is found under this name is left from an earlier restart.
+    private static string AsidePath(string worktreeRoot, string worktreePath) =>
+        Path.Combine(worktreeRoot, ".r-" + HashPath(worktreePath)[..12]);
+
+    private void DeleteAside(string aside)
+    {
+        if (Directory.Exists(aside))
+            WorktreeNoFollowDelete.DeleteSettled(aside, preserveNestedRepositories: false, Renames);
     }
 
     /// <summary>
@@ -125,9 +289,9 @@ public sealed partial class WorktreeManager
                 _ => $"the index of its registration {admin} could not be compared with {expectedSha} ({FirstLine(staged.Stderr)})",
             };
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
-            return $"its registration {admin} could not be read ({ex.Message})";
+            return $"its registration {admin} could not be read ({FirstLine(ex.Message)})";
         }
     }
 
@@ -135,44 +299,51 @@ public sealed partial class WorktreeManager
     /// The branch exists, and neither a registration nor a directory does (a restart between the two steps of
     /// <c>git worktree add -b</c>, or a registration removed later). Returns the creation record when it proves that
     /// this creation made the branch, that no other checkout or half-made registration holds work of it, and that
-    /// origin's last known tip has nothing the branch lacks. The caller then attaches the branch where it is.
+    /// origin's last known tip has nothing the branch lacks. The caller then attaches the branch where it is. Null when
+    /// the task must now start at another commit and the interrupted creation never got past its own start: that branch
+    /// is deleted, as after an interrupted add (CARD-1448), and the caller creates it afresh.
     /// </summary>
-    private async Task<WorktreeMetadata> RequireReattachableAsync(string repoPath, string worktreeRoot, string worktreePath,
+    private async Task<WorktreeMetadata?> RequireReattachableAsync(string repoPath, string worktreeRoot, string worktreePath,
         string cardId, string branch, string baseRef, CancellationToken ct)
     {
         var refName = "refs/heads/" + branch;
+        var remoteRef = "refs/remotes/origin/" + branch;
+        string? published = null;
         ConflictException Refuse(string reason, string? wayOut = null) =>
-            RefuseRecovery($"Worktree branch already exists: {branch}, and {reason}", wayOut ?? AttachByHand(repoPath, worktreePath, branch));
-
-        // The record lives under the worktree root, so reading it also proves the volume that held the folder is there.
-        var record = await FindMetadataByPathAsync(worktreeRoot, worktreePath, ct);
-        if (record is not { SchemaVersion: 2, CreationId: not null } || !GitObjectId.IsFull(record.InitialSha))
-            throw Refuse($"no creation record under {worktreeRoot} proves which task made it (if the disk that held the folder is detached, attach it and retry)");
-        if (record.CardId != cardId || record.Branch != branch || !PathsEqual(record.RepoPath, repoPath))
-            throw Refuse($"the creation record names branch {record.Branch} of {record.CardId} in {record.RepoPath}");
-        var initial = record.InitialSha!;
-        if (GitObjectId.IsFull(baseRef) && !string.Equals(baseRef, initial, StringComparison.OrdinalIgnoreCase))
-            throw Refuse($"the task must start at {baseRef} but the branch was started at {initial}");
+            RefuseRecovery($"Worktree branch already exists: {branch}, and {reason}",
+                wayOut ?? AttachByHand(repoPath, worktreeRoot, worktreePath, branch, published is not null));
 
         try
         {
             var repository = Open(repoPath);
-            var registrations = await repository.WorktreesAsync(ct);
-            if (registrations.FirstOrDefault(entry => entry.Branch == refName) is { } holder)
-                throw Refuse($"it is checked out in {holder.Path}",
-                    $"Finish or commit the work there, run: git -C \"{repoPath}\" worktree remove \"{holder.Path}\", {Retry}");
-            if (registrations.Any(entry => PathsEqual(entry.Path, worktreePath)))
-                throw Refuse($"{worktreePath} is still registered");
+            published = await repository.ResolveCommitAsync(remoteRef, ct);
+            // The record lives under the worktree root, so reading it also proves the volume that held the folder is there.
+            var record = await FindMetadataByPathAsync(worktreeRoot, worktreePath, ct);
+            if (record is not { SchemaVersion: 2, CreationId: not null } || !GitObjectId.IsFull(record.InitialSha))
+                throw Refuse($"no creation record under {worktreeRoot} proves which task made it (if the disk that held the folder is detached, attach it and retry)");
+            if (record.CardId != cardId || record.Branch != branch || !PathsEqual(record.RepoPath, repoPath))
+                throw Refuse($"the creation record names branch {record.Branch} of {record.CardId} in {record.RepoPath}");
+            var initial = record.InitialSha!;
+
+            var holder = (await repository.WorktreesAsync(ct)).FirstOrDefault(entry => entry.Branch == refName);
 
             // A complete record names its admin directory; an interrupted add used git's default name for it.
             var common = CanonicalGitPath(await repository.CommonDirectoryAsync(ct));
             var admin = record.GitDirectory ?? Path.Combine(common, "worktrees", Path.GetFileName(worktreePath));
+            var gitdir = Path.Combine(admin, "gitdir");
             if (Directory.Exists(admin)
                 && (record.GitDirectory is not null
-                    || !File.Exists(Path.Combine(admin, "gitdir")) && File.Exists(Path.Combine(admin, "index"))))
+                    || !File.Exists(gitdir) && new[] { "index", "HEAD", "logs" }.Any(name => Path.Exists(Path.Combine(admin, name)))))
+            {
+                var present = File.Exists(gitdir)
+                    ? Path.GetDirectoryName(Path.GetFullPath((await File.ReadAllTextAsync(gitdir, ct)).Trim(), admin)) : null;
                 throw Refuse($"its registration {admin} still exists but does not point at {worktreePath}",
-                    $"Run: git -C \"{repoPath}\" worktree repair \"<the folder's present path>\" if the folder was moved, or look for staged work with: "
-                    + $"git --git-dir=\"{admin}\" diff --cached --stat {initial} and move that directory out of {Path.Combine(common, "worktrees")}, {Retry}");
+                    !Directory.Exists(present) ? await SetRegistrationAsideAsync(repoPath, worktreePath, branch, ct, admin)
+                    : holder is null ? null
+                    : Run("The folder was moved. To move it back", $"git -C \"{repoPath}\" worktree move \"{present}\" \"{worktreePath}\""));
+            }
+            if (holder is not null)
+                throw Refuse($"it is checked out in {holder.Path}", FreeBranch(holder.Path));
 
             if (await repository.ResolveCommitAsync(refName, ct) is not { } tip)
                 throw Refuse("it does not resolve to a commit");
@@ -180,19 +351,32 @@ public sealed partial class WorktreeManager
                 throw Refuse($"its tip {tip} does not descend from {initial}, where the task started it");
             // Local knowledge only: this runs inside the dispatch claim, which never uses the network. The later push
             // is not forced, so an origin that moved since is refused there.
-            var remoteRef = "refs/remotes/origin/" + branch;
-            if (await repository.ResolveCommitAsync(remoteRef, ct) is { } published
-                && !await repository.IsAncestorAsync(published, tip, ct))
+            if (published is not null && !await repository.IsAncestorAsync(published, tip, ct))
                 throw Refuse($"origin has it at {published}, with commits this repository's branch does not have (local tip {tip})",
-                    $"If the published commits continue the local ones, run: git -C \"{repoPath}\" fetch origin \"{branch}:{branch}\", {Retry} "
-                    + AttachByHand(repoPath, worktreePath, branch));
+                    Run("To continue from origin's commits and keep the local ones aside",
+                        $"git -C \"{repoPath}\" branch -m \"{branch}\" \"kept/{branch}-{KeptSuffix()}\"",
+                        $"git -C \"{repoPath}\" branch --no-track \"{branch}\" \"{remoteRef}\"")
+                    + " To start over, dispatch the work as a new task: a later push of a new branch with this name is rejected.");
+
+            if (GitObjectId.IsFull(baseRef) && !string.Equals(baseRef, initial, StringComparison.OrdinalIgnoreCase))
+            {
+                if (record is { CreationComplete: false, AttachedSha: null } && tip == initial && published is null
+                    && (await RunGitAsync(repoPath, ["update-ref", "--no-deref", "-d", refName, initial], ct, throwOnError: false)).ExitCode == 0)
+                {
+                    _logger.LogWarning(
+                        "Deleted untouched branch {Branch} of interrupted creation {CreationId}: it started at {InitialSha}, the task now starts at {BaseRef}",
+                        branch, record.CreationId, initial, baseRef);
+                    return null;
+                }
+                throw Refuse($"the task must start at {baseRef} but the branch was started at {initial}");
+            }
 
             _logger.LogWarning(
                 "Attaching kept branch {Branch} at {Tip} (started at {InitialSha}) to {Path} again: its creation {CreationId} left no registration and no directory",
                 branch, tip, initial, worktreePath, record.CreationId);
             return record with { AttachedSha = tip };
         }
-        catch (Exception ex) when (ex is GitCommandException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             throw Refuse($"its state could not be read ({FirstLine(ex.Message)})");
         }
@@ -201,15 +385,13 @@ public sealed partial class WorktreeManager
     /// <summary>
     /// Puts a registration's directory back from its own index, so staged work survives. The files are written beside
     /// the target and the finished folder is renamed into place: a restart in between leaves no partial checkout for
-    /// the next dispatch to adopt, where the missing files would read as deletions. The caller holds the path's
-    /// creation lock, so an unfinished copy found under this name is an earlier interrupted rebuild.
+    /// the next dispatch to adopt, where the missing files would read as deletions.
     /// </summary>
     private async Task RebuildDirectoryAsync(
         string repoPath, string worktreeRoot, string worktreePath, string admin, CancellationToken ct)
     {
-        var staging = Path.Combine(worktreeRoot, ".r-" + HashPath(worktreePath)[..12]);
-        if (Directory.Exists(staging))
-            Directory.Delete(staging, recursive: true);
+        var staging = AsidePath(worktreeRoot, worktreePath);
+        DeleteAside(staging);
         Directory.CreateDirectory(staging);
         try
         {
@@ -220,12 +402,12 @@ public sealed partial class WorktreeManager
                 await marker.WriteAsync(Encoding.UTF8.GetBytes("gitdir: " + admin + "\n"), ct);
                 marker.Flush(true);
             }
-            Directory.Move(staging, worktreePath);
+            WorktreeNoFollowDelete.MoveAside(staging, worktreePath, Renames);
         }
         catch
         {
             // Only this call's own copy of indexed content.
-            try { Directory.Delete(staging, recursive: true); }
+            try { DeleteAside(staging); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _logger.LogWarning(ex, "Could not remove the unfinished rebuild {Path}", staging);
