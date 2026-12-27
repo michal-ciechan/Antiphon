@@ -24,7 +24,7 @@ public sealed class RepositoryChildRecoveryTests
     private const string Confirm = "--confirm-descendants-exited";
 
     [Test]
-    [Timeout(15_000)]
+    [Timeout(11_000)]
     public async Task C2799_Command_clears_an_intent_without_a_pid_when_its_owner_is_gone(CancellationToken ct)
     {
         using var repo = new ScratchGitRepo("antiphon-c452-intent");
@@ -71,7 +71,7 @@ public sealed class RepositoryChildRecoveryTests
     }
 
     [Test]
-    [Timeout(15_000)]
+    [Timeout(11_000)]
     public async Task C2784_Command_keeps_a_living_child_whose_pid_it_cannot_see(CancellationToken ct)
     {
         using var repo = new ScratchGitRepo("antiphon-c452-hidden");
@@ -80,6 +80,7 @@ public sealed class RepositoryChildRecoveryTests
         try
         {
             await journal.StartedAsync(999999, DateTime.UtcNow.Ticks, ct);
+            if (OperatingSystem.IsLinux()) journal.Dispose(); // Only the child keeps the inherited descriptor.
             var entry = Directory.GetFiles(Path.Combine(repo.Path, ".git", "antiphon", "children")).Single();
             var result = Recover(repo.Path, Execute, Confirm);
             child.HasExited.ShouldBeFalse();
@@ -186,7 +187,7 @@ public sealed class RepositoryChildRecoveryTests
         refused.Output.ShouldContain("retained (unknown)");
         File.Exists(path).ShouldBeTrue();
 
-        var previous = current with { KernelIdentity = $"{Guid.NewGuid():D}/{tick}" };
+        var previous = current with { KernelIdentity = Guid.NewGuid().ToString("D") + "/" + tick };
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(previous));
         (await previous.IsAliveAsync(git, CancellationToken.None)).ShouldBe(false);
         var recovered = Recover(repo.Path, Execute, Confirm);
@@ -500,7 +501,8 @@ public sealed class RepositoryChildRecoveryTests
             var raw = (await repo.GitReadAsync("rev-parse", "--path-format=absolute", "--git-common-dir")).Trim();
             var git = new LandingGit();
             var canonical = await git.CommonDirectoryAsync(repo.Path, CancellationToken.None);
-            Console.WriteLine($"C452_ALIAS raw={JsonSerializer.Serialize(raw)} canonical={JsonSerializer.Serialize(canonical)} expected={JsonSerializer.Serialize(Path.GetFullPath(admin))}");
+            Console.WriteLine("C452_ALIAS raw={0} canonical={1} expected={2}", JsonSerializer.Serialize(raw),
+                JsonSerializer.Serialize(canonical), JsonSerializer.Serialize(Path.GetFullPath(admin)));
             canonical.ShouldBe(Path.GetFullPath(admin));
             // Git may resolve the alias and still print '/' (--path-format=absolute on
             // Windows). LandingGit and the recovery command already canonicalize that
