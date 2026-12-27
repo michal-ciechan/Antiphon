@@ -184,9 +184,14 @@ public sealed class C0824RefOnlyProvisionTests
             if (legacy)
             {
                 planned.Status.ShouldBe(AgentTaskStatus.Failed);
-                planned.FailureReason.ShouldContain("exists but its directory is gone");
-                planned.FailureReason.ShouldContain("Worktree branch already exists");
-                var refusal = planned.FailureReason!.Replace(id.ToString("N")[..8], "<task>", StringComparison.Ordinal);
+                // CARD-0695: the branch was seeded without a creation record, so nothing proves which task made it.
+                // It stays refused, now with the missing fact and the operator's way out.
+                planned.FailureReason.ShouldContain("Worktree branch already exists: " + planned.WorktreeBranch);
+                planned.FailureReason.ShouldContain("no creation record under");
+                planned.FailureReason.ShouldContain("nothing removed");
+                planned.FailureReason.ShouldContain($"worktree add \"{Path.Combine(f.Root, "card-task-" + id.ToString("N")[..8])}\" \"{planned.WorktreeBranch}\"");
+                var refusal = planned.FailureReason!.Replace(id.ToString("N")[..8], "<task>", StringComparison.Ordinal)
+                    .Replace(f.Root, "<root>", StringComparison.Ordinal).Replace(f.Git.Desktop, "<repo>", StringComparison.Ordinal);
                 if (legacyRefusal is null) legacyRefusal = refusal;
                 else refusal.ShouldBe(legacyRefusal, "gate-on and gate-off retain the exact legacy recovery refusal");
                 planned.DesktopWorkspaceKind.ShouldBe(DesktopWorkspaceKind.Checkout);

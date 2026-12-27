@@ -21,6 +21,7 @@ public sealed class Phase9DelegationWorktreeStoreTests
         project.BaseBranch = "trunk";
         var parked = Phase9Rows.Task(now, status: AgentTaskStatus.Blocked);
         var free = Phase9Rows.Task(now, status: AgentTaskStatus.Queued);
+        parked.WorktreeBranch = "feat/card-task-deadbeef";
         db.AgentTasks.AddRange(parked, free);
         db.AgentTaskParks.Add(new AgentTaskPark
         {
@@ -37,6 +38,9 @@ public sealed class Phase9DelegationWorktreeStoreTests
         (await store.FindCardIdentifierAsync(Guid.NewGuid(), default)).ShouldBeNull();
         (await store.IsParkedAsync(parked.Id, default)).ShouldBeTrue();
         (await store.IsParkedAsync(free.Id, default)).ShouldBeFalse();
+        (await store.FindOtherBranchOwnerAsync(free.Id, "feat/card-task-deadbeef", default)).ShouldBe(parked.Id);
+        (await store.FindOtherBranchOwnerAsync(parked.Id, "feat/card-task-deadbeef", default)).ShouldBeNull("its own row is no other owner");
+        (await store.FindOtherBranchOwnerAsync(free.Id, "feat/card-task-cafebabe", default)).ShouldBeNull();
         db.ChangeTracker.Entries().ShouldBeEmpty();
     }
 }

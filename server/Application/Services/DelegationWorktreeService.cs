@@ -471,17 +471,24 @@ public sealed class DelegationWorktreeService
         var baseRef = resolved.Ref;
 
         Dtos.WorktreeInfo info;
+        var branch = await MintBranchAsync(task, ct);
+        // CARD-0695: a kept branch may be attached again, and its name carries only eight digits of the task id.
+        if (_store is not null && await KeptBranchExistsAsync(repoPath, branch, ct)
+            && await _store.FindOtherBranchOwnerAsync(task.Id, branch, ct) is { } other)
+            throw new ConflictException(
+                $"Worktree branch already exists: {branch}, and belongs to task {other:N}; nothing removed. "
+                + "Dispatch this work as a new task. If that task no longer needs the branch, run: "
+                + $"git -C \"{repoPath}\" branch -m \"{branch}\" \"kept/{branch}\", then retry the task.");
         try
         {
-            var branch = await MintBranchAsync(task, ct);
             info = await _worktrees.CreateAsync(repoPath, identifier, baseRef, lease, branch, ct);
         }
         catch (ConflictException ex)
         {
             // A crashed or requeued earlier attempt left its worktree behind. Same task, same
             // branch — reusing it preserves whatever the last attempt committed, which is exactly
-            // what the handoff wants. If the directory is gone, include the inner diagnosis
-            // (CARD-0220 heal failure names the commands tried) instead of replacing it.
+            // what the handoff wants. CreateAsync already attached a kept branch whose directory is gone when that
+            // was proven safe (CARD-0695); its refusal names the fact in the way and the operator's way out.
             var existing = (await _worktrees.ListAsync(repoPath, ct))
                 .FirstOrDefault(w => w.CardId == identifier && Directory.Exists(w.Path));
             // CARD-1448: an interrupted add the manager could not recover is never this task's checkout.
@@ -495,8 +502,7 @@ public sealed class DelegationWorktreeService
             if (existing is null)
             {
                 throw new ConflictException(
-                    $"Worktree for task {DelegationReportFormatter.Short(task.Id)} exists but its "
-                    + $"directory is gone. {ex.Message}",
+                    $"Worktree for task {DelegationReportFormatter.Short(task.Id)} could not be prepared. {ex.Message}",
                     ex);
             }
 
@@ -506,11 +512,21 @@ public sealed class DelegationWorktreeService
         task.WorktreePath = info.Path;
         task.WorktreeBranch = info.Branch;
         var head = await _gitWorkspace.GetHeadShaAsync(info.Path, ct);
+        // CARD-0695: a branch attached again keeps the base it started from. When this attempt selected another ref,
+        // no recorded source fits that commit, so the base stays unknown, as for an adopted checkout.
+        if (!alreadyRecorded && info.Reattached && info.BaseRef != resolved.Ref)
+        {
+            _logger.LogInformation(
+                "Task {ShortId}: kept branch {Branch} attached again at {Path} ({Sha}); it started at {InitialSha} from {BaseRef}, this attempt selected {SelectedRef}, so its base stays unknown",
+                DelegationReportFormatter.Short(task.Id), info.Branch, info.Path, head, info.InitialSha, info.BaseRef, resolved.Ref);
+            return null;
+        }
+        var baseSha = info.Reattached ? info.InitialSha : head;
         if (!alreadyRecorded)
         {
             task.WorktreeBaseRef = resolved.Ref;
             task.WorktreeBaseSource = resolved.Source;
-            task.WorktreeBaseSha = head;
+            task.WorktreeBaseSha = baseSha;
             task.WorktreeBaseTaskId = resolved.Source switch
             {
                 WorktreeBaseSource.Repair => task.RepairSourceTaskId,
@@ -524,7 +540,7 @@ public sealed class DelegationWorktreeService
         _logger.LogInformation(
             "Task {ShortId}: worktree at {Path} on {Branch} (base {BaseRef}, sha {Sha}, source {Source})",
             DelegationReportFormatter.Short(task.Id), info.Path, info.Branch, baseRef,
-            (alreadyRecorded ? task.WorktreeBaseSha : head) ?? "(unknown)", resolved.Source);
+            task.WorktreeBaseSha ?? "(unknown)", resolved.Source);
         return decision;
     }
 
