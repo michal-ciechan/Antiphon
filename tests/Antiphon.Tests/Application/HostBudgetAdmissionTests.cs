@@ -93,7 +93,7 @@ public sealed partial class DispatchHoldVisibilityTests
     }
 
     [Test]
-    public async Task C2767_Runner_budget_names_only_seats_without_open_tasks()
+    public async Task C2767_Runner_budget_names_at_most_three_failed_or_canceled_seats_without_open_tasks()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
@@ -101,28 +101,46 @@ public sealed partial class DispatchHoldVisibilityTests
         await using var world = CreateWorld(schema.ConnectionString, new FakeTimeProvider(at), new FakeLease());
         var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(schema.ConnectionString, workspace.Path);
         var active = await SeedDispatchedAsync(schema, workspace.Path, at, runnerId: "server2");
-        var unowned = Guid.NewGuid();
-        var owned = Guid.NewGuid();
         await using var db = CreateContext(schema);
-        foreach (var id in new[] { unowned, owned })
+        Guid Seat(int number, AgentTaskStatus status, bool standing = false)
+        {
+            var id = Guid.Parse($"{number:x8}-0000-0000-0000-000000000000");
             db.AgentSessions.Add(new AgentSession
             {
                 Id = id, DefinitionName = "claude", AgentKind = AgentKind.ClaudeCode,
                 Status = SessionStatus.Running, Cwd = workspace.Path, Cols = 80, Rows = 24,
                 CreatedAt = at, StartedAt = at, LastSeenAt = at, RunnerId = "server2",
                 RunnerStoreId = Guid.NewGuid(), RunnerCwd = "/work",
+                StandingAgentId = standing ? agentId : null,
             });
-        (await db.AgentTasks.SingleAsync(t => t.Id == active.Id)).AgentSessionId = owned;
+            var taskId = Guid.NewGuid();
+            db.AgentTasks.Add(new AgentTask
+            {
+                Id = taskId, RootTaskId = taskId, Title = "completed", Goal = "completed",
+                WorkingDirectory = workspace.Path, AgentSessionId = id, RunnerId = "server2",
+                Status = status, CreatedAt = at, DispatchedAt = at, CompletedAt = at,
+            });
+            return id;
+        }
+        (await db.AgentTasks.SingleAsync(t => t.Id == active.Id)).AgentSessionId = Seat(1, AgentTaskStatus.Failed);
+        Seat(2, AgentTaskStatus.Failed, standing: true);
+        Seat(3, AgentTaskStatus.Succeeded);
+        Seat(4, AgentTaskStatus.Canceled);
+        Seat(5, AgentTaskStatus.Failed);
+        Seat(6, AgentTaskStatus.Failed);
+        Seat(7, AgentTaskStatus.Canceled);
         await db.SaveChangesAsync();
         var queuedDir = Directory.CreateDirectory(Path.Combine(workspace.Path, "queued-on-runner"));
         var queued = await SeedQueuedAsync(schema, queuedDir.FullName, agentId, at, runnerId: "server2");
         await world.Budgets.UpsertAsync("server2", 2, "reserve", CancellationToken.None);
         await world.Dispatcher.TickAsync(CancellationToken.None);
         var detail = (await HeldAsync(db, queued.Id)).Single().Detail!;
-        detail.ShouldContain("server2 2/2");
-        detail.ShouldContain("no open task");
-        detail.ShouldContain(unowned.ToString("D"));
-        detail.ShouldNotContain(owned.ToString("N")[..8]);
+        detail.ShouldContain("server2 7/2");
+        detail.ShouldEndWith("Sessions with no open task: 00000004, 00000005, 00000006 (+1 more).");
+        detail.ShouldNotContain("00000001");
+        detail.ShouldNotContain("00000002");
+        detail.ShouldNotContain("00000003");
+        detail.ShouldNotContain("00000007");
     }
 
     [Test]
@@ -155,8 +173,9 @@ public sealed partial class DispatchHoldVisibilityTests
         (await world.Dispatcher.TickAsync(CancellationToken.None)).Dispatched.ShouldBe(0);
         await using (var db = CreateContext(schema))
         {
-            (await HeldAsync(db, queued.Id)).Single().Detail
-                .ShouldContain("server2 1/1 (configured 1, runner declares 10)");
+            var detail = (await HeldAsync(db, queued.Id)).Single().Detail!;
+            detail.ShouldContain("server2 1/1 (configured 1, runner declares 10)");
+            detail.ShouldNotContain("no open task");
             (await db.AgentTasks.SingleAsync(t => t.Id == queued.Id)).Status.ShouldBe(AgentTaskStatus.Queued);
         }
 

@@ -37,6 +37,51 @@ public sealed class GhostSeatReleaseTests
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
+    [Arguments(AgentTaskStatus.Succeeded)]
+    [Arguments(AgentTaskStatus.Canceled)]
+    public async Task C2767_Used_warm_seat_retires_at_the_pool_idle_limit(AgentTaskStatus status)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedFailedAsync(59, Mirror("equal", false), failure: null, status: status);
+        await world.RetireAsync();
+        world.Stopper.Killed.ShouldBeEmpty();
+
+        world.Advance(TimeSpan.FromMinutes(1));
+        await world.RetireAsync();
+        world.Stopper.Killed.ShouldBe([world.SessionId]);
+        world.Client.SlotReleases.ShouldBeEmpty();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task C2767_Used_failed_seat_still_qualifies_for_clean_mirror_release(int messages)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedFailedAsync(30, Mirror("equal", false), AgentTaskFailureCode.CompletedWithoutProgress);
+        await using var db = world.Open();
+        var session = await db.AgentSessions.SingleAsync();
+        world.Directory.StoreId = session.RunnerStoreId!.Value;
+        var task = await db.AgentTasks.SingleAsync();
+        task.DispatchedAt = session.StartedAt;
+        for (var i = 1; i <= messages; i++)
+            db.SessionQueuedMessages.Add(new SessionQueuedMessage
+            {
+                Id = Guid.NewGuid(), AgentSessionId = session.Id, Sequence = i,
+                Origin = QueuedMessageOrigin.Delegation, ExecutionTaskId = task.Id,
+                Body = i == 1 ? task.Goal : "Include the closing line.",
+                CreatedAt = session.StartedAt, Status = QueuedMessageStatus.Sent, DeliveryAttempts = 1,
+            });
+        await db.SaveChangesAsync();
+
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldHaveSingleItem().SessionId.ShouldBe(session.Id);
+        world.Stopper.Killed.ShouldBeEmpty();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+    }
+
+    [Test]
     [Arguments("transcript")]
     [Arguments("session")]
     [Arguments("codex")]
@@ -765,7 +810,7 @@ public sealed class GhostSeatReleaseTests
             await _schema.DisposeAsync();
         }
 
-        private AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(_connectionString));
+        public AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(_connectionString));
     }
 
     // A real database read returns the old candidate snapshot while another writer commits
@@ -854,6 +899,7 @@ public sealed class GhostSeatReleaseTests
             Task.FromResult<SessionRunnerBinding>(SessionRunnerBinding.Local.Instance);
         public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) =>
             Task.FromResult<RunnerInventory>(new RunnerInventory.Available([]));
-        public Guid? GetLiveStoreId(string? runnerId) => null;
+        public Guid? StoreId { get; set; }
+        public Guid? GetLiveStoreId(string? runnerId) => StoreId;
     }
 }

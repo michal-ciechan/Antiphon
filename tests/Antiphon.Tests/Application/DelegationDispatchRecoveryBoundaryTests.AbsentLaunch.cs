@@ -676,6 +676,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public RecordingSessionStopper Stopper { get; } = stopper;
         public FakeTimeProvider Clock { get; } = clock;
         public AgentSessionLaunchQueue Queue { get; } = provider.GetRequiredService<AgentSessionLaunchQueue>();
+        public AgentSessionRuntime Runtime => provider.GetRequiredService<AgentSessionRuntime>();
 
         public async Task SweepAsync()
         {
