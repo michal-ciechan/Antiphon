@@ -59144,6 +59144,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Abstractions/RunnerWorkspaceNoFollowDelete.cs",
       "classes": [
+        "C2541QuarantineAutoReleaseTests",
         "CodexSubscriptionUsageProbeTests"
       ]
     },
