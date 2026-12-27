@@ -17,6 +17,29 @@ public partial class AgentTaskReplyIntegrationTests
     [Arguments(AgentKind.ClaudeCode)]
     [Arguments(AgentKind.Codex)]
     [Arguments(AgentKind.Grok)]
+    public async Task C2802_normal_answer_turn_settles_immediately(AgentKind kind)
+    {
+        using var workspace = new TempWorkspace();
+        using var factory = new TestScopeFactory(freshScopes: true);
+        var service = CreateService(factory);
+        var (task, session) = await AskAsync(workspace.Path, kind, service, refine: false);
+        await service.AnswerAsync(task.Id, "Use master.", default);
+        await using var db = CreateContext();
+        var answer = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == session);
+        await SeedTurnAsync(session, answer.Body, "Used master.");
+        await service.OnTurnEndAsync(session, default);
+        var done = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        done.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        done.Result.ShouldBe("Used master.");
+        var note = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == task.ParentSessionId)
+            .OrderByDescending(m => m.Sequence).FirstAsync();
+        note.Body.ShouldNotContain("answer was not confirmed");
+    }
+
+    [Test]
+    [Arguments(AgentKind.ClaudeCode)]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
     public async Task C2802_correction_turn_cannot_finish_before_the_answer_turn(AgentKind kind)
     {
         using var workspace = new TempWorkspace();
