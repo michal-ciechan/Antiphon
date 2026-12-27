@@ -1695,13 +1695,18 @@ public sealed class VolumeRetirementContentTests
             git -C {{VolumeRetirementFixture.Quote(outer)}} checkout -q -b replay
             printf 'replay\n' > {{VolumeRetirementFixture.Quote(outer)}}/replay.txt
             git -C {{VolumeRetirementFixture.Quote(outer)}} add replay.txt
+            # Force the two otherwise identical commits across a Git timestamp boundary.
+            export GIT_AUTHOR_DATE='1700000000 +0000' GIT_COMMITTER_DATE='1700000000 +0000'
             git -C {{VolumeRetirementFixture.Quote(outer)}} -c commit.gpgsign=false commit -qm replay
+            original=$(git -C {{VolumeRetirementFixture.Quote(outer)}} rev-parse HEAD)
             tree=$(git -C {{VolumeRetirementFixture.Quote(outer)}} rev-parse HEAD^{tree})
             parent=$(git -C {{VolumeRetirementFixture.Quote(outer)}} rev-parse HEAD^)
+            export GIT_AUTHOR_DATE='1700000001 +0000' GIT_COMMITTER_DATE='1700000001 +0000'
             alt=$(git -C {{VolumeRetirementFixture.Quote(outer)}} commit-tree "$tree" -p "$parent" -m replay)
+            [ "$original" != "$alt" ]
             git -C {{VolumeRetirementFixture.Quote(outer)}} update-ref refs/heads/replay "$alt"
             git -C {{VolumeRetirementFixture.Quote(outer)}} checkout -q main
-            printf 'alt=%s\n' "$alt"
+            printf 'original=%s\nalt=%s\n' "$original" "$alt"
             """);
         rebased.Exit.ShouldBe(0, "c1609-c14: rebased twin; " + rebased.Output);
         var alt = rebased.Output.Split('\n').Single(line => line.StartsWith("alt=", StringComparison.Ordinal))[4..];
@@ -1721,7 +1726,7 @@ public sealed class VolumeRetirementContentTests
         archive.Exit.ShouldBe(0, "c1609-c14: archive branch; " + archive.Output);
         var again = await VolumeRetirementFixture.Preview(fixture);
         var againText = again.Output + await VolumeRetirementFixture.AuditText(fixture);
-        again.Exit.ShouldBe(0, "c1609-c14: archive head publishes the original; " + VolumeRetirementFixture.Truncate(againText));
+        again.Exit.ShouldBe(0, "c1609-c14: archive head publishes the original; " + rebased.Output + VolumeRetirementFixture.Truncate(againText));
         againText.ShouldContain(VolumeRetirementFixture.ReadyMarker);
         fixture.Removed.ShouldBeEmpty();
     }
