@@ -13,6 +13,8 @@ namespace Antiphon.Tests.Infrastructure;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class RepositoryChildAdmissionTests
 {
+    private readonly LandingGit _git = new();
+
     [Test]
     public async Task C648_Admission_requires_exclusion_and_proof_even_before_the_pid_save()
     {
@@ -20,11 +22,10 @@ public sealed class RepositoryChildAdmissionTests
         using var repo = new ScratchGitRepo("antiphon-c452-admit");
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = budget.Token;
-        var git = new LandingGit();
-        var common = await git.CommonDirectoryAsync(repo.Path, ct);
+        var common = await _git.CommonDirectoryAsync(repo.Path, ct);
         var clock = new FakeTimeProvider();
         var log = new ListLogger<RepositoryMutationLease>();
-        var leases = new RepositoryMutationLease(git, clock: clock, logger: log);
+        var leases = new RepositoryMutationLease(_git, clock: clock, logger: log);
         var children = Path.Combine(common, "antiphon", "children");
         var indexLock = Path.Combine(common, "index.lock");
         await File.WriteAllTextAsync(indexLock, "unrelated", ct);
@@ -116,8 +117,7 @@ public sealed class RepositoryChildAdmissionTests
         using var repo = new ScratchGitRepo("antiphon-c452-survivor");
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = budget.Token;
-        var git = new LandingGit();
-        var common = await git.CommonDirectoryAsync(repo.Path, ct);
+        var common = await _git.CommonDirectoryAsync(repo.Path, ct);
         await LeaveJournalsAsync(repo, ct);
         var directory = Path.Combine(common, "antiphon", "children");
         var intent = Directory.GetFiles(directory).Single(path => JsonNode.Parse(File.ReadAllText(path))!["ProcessId"] is null);
@@ -126,7 +126,7 @@ public sealed class RepositoryChildAdmissionTests
         var start = new ProcessStartInfo("cat") { UseShellExecute = false, RedirectStandardInput = true };
         start.Environment[OwnedChildMarker.Variable] = marker;
         using var survivor = Process.Start(start)!;
-        var leases = new RepositoryMutationLease(git);
+        var leases = new RepositoryMutationLease(_git);
         try
         {
             await leases.RecoverAtStartupAsync([repo.Path], ct);
@@ -140,7 +140,7 @@ public sealed class RepositoryChildAdmissionTests
             survivor.StandardInput.Close();
             await survivor.WaitForExitAsync(ct);
         }
-        await using var after = await new RepositoryMutationLease(git).TryAcquireAsync(repo.Path, ct);
+        await using var after = await new RepositoryMutationLease(_git).TryAcquireAsync(repo.Path, ct);
         after.ShouldNotBeNull();
     }
 
@@ -160,7 +160,7 @@ public sealed class RepositoryChildAdmissionTests
         (await custody.GoneAsync(completed, null, default)).ShouldBeFalse();
         // The child can exit between reading its UTC start and saving its Linux kernel identity.
         var started = completed with { Completed = false, StartTicks = DateTime.UtcNow.Ticks };
-        var alive = await started.IsAliveAsync(new LandingGit(), default);
+        var alive = await started.IsAliveAsync(_git, default);
         alive.ShouldBeNull("the new namespace already uses that PID");
         (await restarted.GoneAsync(started, alive, default)).ShouldBeTrue();
         (await custody.GoneAsync(started, alive, default)).ShouldBeFalse();
@@ -185,7 +185,7 @@ public sealed class RepositoryChildAdmissionTests
         WindowsRepositoryChildren.NoPossibleSurvivor(table, 9, 10).ShouldBeTrue("only an unrelated tree remains");
 
         var log = new ListLogger<RepositoryMutationLease>();
-        var leases = new RepositoryMutationLease(new LandingGit(), logger: log);
+        var leases = new RepositoryMutationLease(_git, logger: log);
         leases.ReportWindowsCandidate("first.json");
         leases.ReportWindowsCandidate("first.json");
         leases.ReportWindowsCandidate("second.json");
