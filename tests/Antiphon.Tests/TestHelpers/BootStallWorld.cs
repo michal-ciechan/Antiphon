@@ -238,7 +238,7 @@ internal sealed class BootStallWorld : IAsyncDisposable
         services.AddSingleton<ISessionRunnerClient>(runner);
         if (directory is not null)
             services.AddSingleton<ISessionRunnerDirectory>(directory);
-        if (options.AssistantAfterPrompt) ConfirmedTranscript.AddIngestion(services);
+        ConfirmedTranscript.AddIngestion(services);
         services.AddSingleton<AgentSessionRuntime>();
         services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         // Running-brief recovery resolves this service even when it never launches a process.
