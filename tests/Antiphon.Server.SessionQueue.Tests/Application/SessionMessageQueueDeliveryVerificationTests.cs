@@ -2626,7 +2626,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         var ex = await Should.ThrowAsync<ConflictException>(() =>
             h.Queue.EnqueueAsync(
                 h.SessionId, "send now while herdr is down", MessageSendMode.Now, CancellationToken.None));
-        ex.Message.ShouldContain("herdr is unreachable");
+        ex.Message.ShouldContain("its terminal host is unreachable");
         h.Adapter.Killed.ShouldBeFalse();
     }
 

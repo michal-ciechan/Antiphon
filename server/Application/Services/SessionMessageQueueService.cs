@@ -709,7 +709,7 @@ public sealed partial class SessionMessageQueueService
                 if (outcome.Verdict == DeliveryVerdict.BackendUnreachable)
                 {
                     throw new ConflictException(
-                        $"Agent session '{sessionId}' cannot accept input because herdr is unreachable; try again when it is back.");
+                        $"Agent session '{sessionId}' cannot accept input because its terminal host is unreachable; try again when it is back.");
                 }
                 if (outcome.Verdict == DeliveryVerdict.ModalBlocked)
                 {
@@ -1287,7 +1287,7 @@ public sealed partial class SessionMessageQueueService
                         ModalBlockedReason = outcome.RecordText,
                     };
                 throw new ConflictException(
-                    $"Agent session '{sessionId}' cannot accept input because herdr is unreachable; try again when it is back.");
+                    $"Agent session '{sessionId}' cannot accept input because its terminal host is unreachable; try again when it is back.");
             }
 
             if (outcome.Verdict == DeliveryVerdict.SpillBodyMissing)
@@ -4314,7 +4314,7 @@ public sealed partial class SessionMessageQueueService
         DeliveryVerdict.Truncated => "the submitted prompt reached the transcript truncated",
         DeliveryVerdict.ForbiddenBody => "the body is forbidden for this agent kind",
         DeliveryVerdict.LocalCommandNotAccepted => "the local TUI command was not accepted by the composer",
-        DeliveryVerdict.BackendUnreachable => "herdr is unreachable",
+        DeliveryVerdict.BackendUnreachable => "the terminal host is unreachable",
         DeliveryVerdict.LateConfirmed => "late-confirmed by a matching UserPrompt",
         DeliveryVerdict.SpillBodyMissing => RemoteSpillUndeliverableException.MissingBodyReason,
         DeliveryVerdict.ModalBlocked =>
@@ -4817,6 +4817,7 @@ public sealed partial class SessionMessageQueueService
         var reEnterAfter = TimeSpan.FromSeconds(Math.Max(0, _verification.ReEnterIntervalSeconds));
         var lastEnter = UtcNow();
         var entersSent = 1; // the caller's submitting Enter
+        var enterRefused = false;
         string? expectedComposer = null;
         var canRetry = !correction || CanRetryEnter(kind, screenBeforeSubmit, body, correction, out expectedComposer);
         var sawSequenceAdvance = false;
@@ -4941,6 +4942,10 @@ public sealed partial class SessionMessageQueueService
 
             if (UtcNow() >= deadline)
             {
+                // CARD-2785: the terminal was out of reach, so no missing record or redraw speaks against the
+                // prompt. The attempt keeps its row, floor and session; only the screen verdict below stands.
+                if (enterRefused && (observable || fullInline || pointerAttempt is not null || !sawPositiveSubmit))
+                    throw new InputDeliveryUncertainException(sessionId);
                 if (pointerAttempt is not null)
                 {
                     // A redraw/Working/empty composer is not a pointer receipt. Preserve
@@ -5068,6 +5073,19 @@ public sealed partial class SessionMessageQueueService
                         await _runtime.SendInputAsync(sessionId, "\r", ct, correction: correction,
                             expectedComposer: expectedComposer);
                         entersSent++;
+                        lastEnter = UtcNow();
+                        enterRefused = false;
+                    }
+                    catch (ServiceUnavailableException ex) when (Herdr.IsUnreachable(ex))
+                    {
+                        // CARD-2785: a pty session's runner says this only before the first byte, so the first
+                        // Enter may still produce the record, and this one is not spent. Herdr can close its
+                        // connection after the request was sent: that proves nothing.
+                        var session = await receiptScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>()
+                            .FindSessionUntrackedAsync(sessionId, ct);
+                        if (session?.SessionBackend != SessionBackend.PtyHost)
+                            throw;
+                        enterRefused = true;
                         lastEnter = UtcNow();
                     }
                     catch (ProviderDialogInputRefusedException) when (correction)
