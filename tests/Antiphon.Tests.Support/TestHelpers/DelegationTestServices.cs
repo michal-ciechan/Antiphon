@@ -243,5 +243,7 @@ internal static class DelegationTestServices
         public Task<string?> FindCardIdentifierAsync(Guid cardId, CancellationToken ct) => Task.FromResult<string?>(null);
 
         public Task<bool> IsParkedAsync(Guid taskId, CancellationToken ct) => Task.FromResult(false);
+
+        public Task<Guid?> FindOtherBranchOwnerAsync(Guid taskId, string branch, CancellationToken ct) => Task.FromResult<Guid?>(null);
     }
 }

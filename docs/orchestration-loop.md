@@ -2725,6 +2725,12 @@ its forced-removal, recursive-deletion and unowned healing instructions: uncerta
 are preserved, and only invocation-owned unfinished creation can use guarded rollback.
 Use the current CARD-0448 cleanup contract below for operations.
 
+A task branch without its worktree directory (a restart during preparation) is prepared again by the
+next dispatch of the same task when the creation record under the worktree root proves it (CARD-0695).
+A branch with no registration is attached again where it is, commits included. A registration with no
+directory gets the directory back from its own index. No branch is moved or deleted for this. Anything
+unproven or unreadable fails the task with the exact fact and the command to run, and removes nothing.
+
 ### Preserved Gotcha #38
 
 - **A restart can strand "working" forever — two distinct ways** (REQUIREMENT, live miss 2026-08-08, Antiphon-Opus badged Working for 30+ min while idle): (1) *Backfill reordering*: stored transcript sequences are ARRIVAL-ordered — `PersistTranscriptAsync` rebases entries past the session max, so a catch-up sync that lands entries missed during a server restart/stream gap puts stale pre-gap activity ABOVE the already-persisted TurnEnd, and the seq-only working rule read mid-turn forever. Both server `IsWorkingAsync` and client `isWorking()` now carry a timestamp override (record timestamps survive reordering; equal ts keeps the seq verdict); the runner's `TranscriptWorkingState` deliberately has NO override (its mirror is file-ordered). `SessionRunnerEventPump` also catches up ALL runner sessions on every (re)connect — never rely on the lazy GET-transcript sync — and `SyncTranscriptAsync` fires the turn-end queue flush for boundaries that only ever arrive via backfill (the live path dedups them as "seen" and stays silent). (2) *Dead mid-turn process*: a session relaunched after dying mid-turn (reboot/kill) has no TurnEnd coming, ever. The launch paths write a synthetic `SessionRestartBoundary` (a turn END in all working-rule implementations) and, on a genuine `--resume`, queue an auto-continue prompt (`AgentSessionSettings.ResumeAutoContinue`, WhenIdle so it serialises after the launch note). Pinned by `SessionMessageQueueServiceTests` (backfill/boundary cases), `AgentControlServiceIntegrationTests` resume-recovery pair, and the client `isWorking` tests.

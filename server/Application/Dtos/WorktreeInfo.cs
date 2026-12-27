@@ -14,4 +14,13 @@ public sealed record WorktreeInfo(
     /// (an interrupted <c>git worktree add</c>). Such a checkout is never adopted.
     /// </summary>
     public bool CreationIncomplete { get; init; }
+
+    /// <summary>
+    /// CARD-0695: this checkout continues a branch an earlier attempt of the same creation made, so its HEAD may be
+    /// past the commit the branch started at. Set only by the creation that attached it.
+    /// </summary>
+    public bool Reattached { get; init; }
+
+    /// <summary>The commit the branch was started at, with <see cref="Reattached"/>; otherwise null or equal to HEAD.</summary>
+    public string? InitialSha { get; init; }
 }
