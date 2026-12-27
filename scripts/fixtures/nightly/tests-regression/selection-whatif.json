@@ -81,6 +81,7 @@
       "server-post-land-mutation",
       "server-standing-sessions",
       "server-task-parking",
+      "server-instruction-bundles",
       "server-capacity-admission",
       "server-boot-watch",
       "server-task-checks",

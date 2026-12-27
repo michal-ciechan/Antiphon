@@ -290,7 +290,7 @@ the assigned worktree. Do not restart the stack. After ordinary success, report
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c615/` | checkpoint-runner | `/*/*/RunCheckpointScriptTests/*` | V-1, R-1 | All 11 methods, including new `C585_QuotedExpect`; 0 failed/skipped; quoted multi-token outer Expect | 11 | 6 |
 | CP-2 | S1-S2 | CP-1 | checkpoint-doctrine | `/*/*/CheckpointManifestDocumentationTests/*` | V-2, R-2 | All 4 existing methods, 0 failed/skipped | 4 | 1 |
-| CP-3 | S1-S3 | CP-1 | bundle-contract | `/*/*/InstructionBundleTests/*` | V-3, V-4, R-2, R-3 | Whole class incl. all 6 argument cases of `each_stage_bundle_is_ascii_and_under_the_size_cap`, `stage_bundle_invariants_are_pinned_by_substring` and `C470_composed_roles_separate_vr_from_pc`; 0 failed/skipped | 57 | 2 |
+| CP-3 | S1-S3 | `tests/Antiphon.Server.InstructionBundles.Tests -> bin-c0615-instructionbundles-cp-3/` | bundle-contract | `/*/*/InstructionBundleTests/*` | V-3, V-4, R-2, R-3 | Whole class incl. all 6 argument cases of `each_stage_bundle_is_ascii_and_under_the_size_cap`, `stage_bundle_invariants_are_pinned_by_substring` and `C470_composed_roles_separate_vr_from_pc`; 0 failed/skipped | 57 | 2 |
 | CP-4 | S1-S3 | CP-1 | bundle-pins | `/*/*/(ScopedVerificationInstructionTests*)\|(PostLandMutationContractTests*)/*` | V-4, R-3 | Both classes incl. `C487_G131`, `C487_G135`, `C487_G139`, `C478_G175_CostInventory`; 0 failed/skipped | 47 | 2 |
 | CP-5 | S1-S3 | CP-1 | unit-lane | `/*/*/*/*[Category=Unit]` | V-1..V-4, R-1..R-3 | Whole Unit lane of `Antiphon.Tests` green; 0 failed; the six previously-red methods all executed | 1900 | 5 |
 

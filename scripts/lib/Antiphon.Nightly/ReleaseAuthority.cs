@@ -346,6 +346,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj", "server-post-land-mutation"),
             ("tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj", "server-standing-sessions"),
             ("tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj", "server-task-parking"),
+            ("tests/Antiphon.Server.InstructionBundles.Tests/Antiphon.Server.InstructionBundles.Tests.csproj", "server-instruction-bundles"),
             ("tests/Antiphon.Server.CapacityAdmission.Tests/Antiphon.Server.CapacityAdmission.Tests.csproj", "server-capacity-admission"),
             ("tests/Antiphon.Server.BootWatch.Tests/Antiphon.Server.BootWatch.Tests.csproj", "server-boot-watch"),
             ("tests/Antiphon.Server.TaskChecks.Tests/Antiphon.Server.TaskChecks.Tests.csproj", "server-task-checks"),

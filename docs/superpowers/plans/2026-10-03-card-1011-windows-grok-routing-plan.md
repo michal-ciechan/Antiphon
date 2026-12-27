@@ -258,7 +258,7 @@ add `## Verification design` before Code is commissioned.
 | CP-2 | S1-S2 | CP-1 | any-routing | `/*/*/WindowsGrokRoutingPolicyTests/*` | V-2, R-2 | Combined with CP-2-routing, New 12-case matrix plus all 17 existing create cases; 0 failed/skipped | 12 | 5 |
 | CP-2-routing | S1-S2 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-2/` | any-routing-pins | `/*/*/RoutingPinCandidateCreateTests/*` | V-2, R-2 | Run every selected routing case. Apply the combined expectation in CP-2. | 17 | 5 |
 | CP-3 | S1-S2 | `tests/Antiphon.Tests -> bin-c1011-win/` | windows-native | `/*/*/RunnerGrokAdapterReadyTestsPty/*` | V-3, R-3 | Existing 2 marker cases plus 2 new Windows backend cases; 0 failed/skipped | 4 | 7 |
-| CP-4 | S1-S2 | CP-3 | windows-bundle-cap | `/*/*/InstructionBundleTests/orchestrator_bundle_points_to_operational_autonomy_without_growing` | V-4, R-1 | Both newline cases execute; normalized length <= 14310; 0 failed/skipped | 2 | 2 |
+| CP-4 | S1-S2 | `tests/Antiphon.Server.InstructionBundles.Tests -> bin-c1011-instructionbundles-cp-4/` | windows-bundle-cap | `/*/*/InstructionBundleTests/orchestrator_bundle_points_to_operational_autonomy_without_growing` | V-4, R-1 | Both newline cases execute; normalized length <= 14310; 0 failed/skipped | 2 | 2 |
 
 CP-1's 42 is only a conservative source-derived lower bound from the inspected
 InstructionBundleTests method count, not the Unit roster size. TestDesign must
@@ -1112,11 +1112,13 @@ repository build/test was run by TestDesign.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | C-final | `tests/Antiphon.Tests -> bin-c1011-any/` | any-guidance-unit | `/*/*/(InstructionBundleTests*)\|(TaskPlatformGuidanceTests*)\|(RunnerDefaultGuidanceTests*)\|(StandingPipelinePolicyDocumentationTests*)\|(RunnerGrokAdapterTrustPromptTests*)/*` | V-1, R-1, R-3 | 90 results; all five C1011 guards green; 0 failed/skipped | 90 | 8 |
+| CP-1 | C-final | `tests/Antiphon.Tests -> bin-c1011-any/` | any-guidance-unit | `/*/*/(TaskPlatformGuidanceTests*)\|(RunnerDefaultGuidanceTests*)\|(RunnerGrokAdapterTrustPromptTests*)/*` | V-1, R-1, R-3 | Combined with CP-1-instructionbundles, Combined with CP-1-invariants, 90 results; all five C1011 guards green; 0 failed/skipped | 13 | 8 |
+| CP-1-instructionbundles | C-final | `tests/Antiphon.Server.InstructionBundles.Tests -> bin-c1011-instructionbundles-cp-1/` | any-guidance-unit-instructionbundles | `/*/*/InstructionBundleTests*/*` | V-1, R-1, R-3 | Run all selected cases. Apply the combined expectation in CP-1. | 80 | 8 |
+| CP-1-invariants | C-final | `tests/Antiphon.Tests.Invariants -> bin-c1011-invariants-cp-1/` | any-guidance-unit-invariants | `/*/*/StandingPipelinePolicyDocumentationTests*/*` | V-1, R-1, R-3 | Run all selected cases. Apply the combined expectation in CP-1. | 12 | 8 |
 | CP-2 | C-final | CP-1 | any-routing | `/*/*/(WindowsGrokRoutingPolicyTests*)\|(TaskPlatformPlacementTests*)/*` | V-2, R-2 | Combined with CP-2-routing, 12 matrix incl. 2 Linux refusals + 17 create + 15 placement; 0 failed/skipped | 27 | 6 |
 | CP-2-routing | C-final | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-2/` | any-routing-pins | `/*/*/RoutingPinCandidateCreateTests*/*` | V-2, R-2 | Run every selected routing case. Apply the combined expectation in CP-2. | 17 | 6 |
 | CP-3 | C-final | `tests/Antiphon.Tests -> bin-c1011-win/` | windows-native | `/*/*/RunnerGrokAdapterReadyTestsPty/(Fake_dashboard_marker_reaches_ready_and_complete_first_prompt*)\|(C1011_windows_backends_reach_ready_and_complete_prompt*)` | V-3, R-3 | Entire ordinary class: 2 marker + 2 backend results; paid Explicit excluded; 0 failed/skipped | 4 | 7 |
-| CP-4 | C-final | CP-3 | windows-bundle-cap | `/*/*/InstructionBundleTests/orchestrator_bundle_points_to_operational_autonomy_without_growing*` | V-1, R-1 | LF and CRLF; cap <=14310, frozen raw edit 14116; 0 failed/skipped | 2 | 1 |
+| CP-4 | C-final | `tests/Antiphon.Server.InstructionBundles.Tests -> bin-c1011-instructionbundles-cp-4/` | windows-bundle-cap | `/*/*/InstructionBundleTests/orchestrator_bundle_points_to_operational_autonomy_without_growing*` | V-1, R-1 | LF and CRLF; cap <=14310, frozen raw edit 14116; 0 failed/skipped | 2 | 1 |
 | CP-5 | C-final | CP-3 | windows-queue-recovery | `/*/*/SessionQueueReceiptPlumbingTests/*` | V-4, R-4 | Entire class 20 results incl. six cuts/idle, pump recovery/disposal, Esc and paste; 0 failed/skipped | 20 | 12 |
 | CP-6 | C-final | CP-3 | windows-grok-tailer | `/*/*/SessionMessageQueueGrokPtyIntegrationTests/*` | V-5, R-4 | Entire class 5 results incl. multiline exact transcript, startup, submission, spill and Enter recovery; 0 failed/skipped | 5 | 8 |
 
