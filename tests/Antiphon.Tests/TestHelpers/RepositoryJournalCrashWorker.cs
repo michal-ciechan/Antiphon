@@ -20,8 +20,18 @@ internal static class RepositoryJournalCrashWorker
         if (!repository.StartsWith(tempRoot, StringComparison.Ordinal)
             || !Path.GetFileName(repository).StartsWith("antiphon-c452-", StringComparison.Ordinal)
             || !ready.StartsWith(tempRoot, StringComparison.Ordinal)
-            || request.Cut is not ("first" or "started" or "completed"))
+            || request.Cut is not ("first" or "started" or "completed" or "admit"))
             throw new InvalidOperationException("Unowned journal crash worker");
+
+        if (request.Cut == "admit")
+        {
+            await RepositoryChildJournal.BeginAsync(repository, CancellationToken.None);
+            var started = await RepositoryChildJournal.BeginAsync(repository, CancellationToken.None);
+            using var child = Process.Start(new ProcessStartInfo("git", "--version") { UseShellExecute = false })!;
+            await started.StartedAsync(child, CancellationToken.None);
+            await child.WaitForExitAsync();
+            return;
+        }
 
         string? previousHash = null;
         async Task Pause(string temporary)
