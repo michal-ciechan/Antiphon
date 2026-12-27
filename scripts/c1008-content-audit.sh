@@ -641,8 +641,8 @@ c1609_scan_volume() {
         while IFS= read -r -d '' path; do
             case "$path" in */.git/HEAD) continue ;; */HEAD) ;; *) continue ;; esac
             dir="${path%/HEAD}"
-            # A regular HEAD under .git, including hooks, uses the work rule.
-            # refs/ and logs/refs/ stay reflogs. A symlink HEAD is git-dir-layout.
+            # A regular HEAD under .git, including hooks and refs, uses the work rule.
+            # A symlink HEAD is git-dir-layout.
             if [ ! -L "$path" ] && [ -f "$path" ]; then
                 case "$path" in */.git/*) admin_head_blocked "$path" ;; esac
             fi
