@@ -770,57 +770,34 @@ public sealed class TestTimingSession : IDisposable
     }
 
     // Static call-site labels only; anything else is "omitted" so no command text, path or
-    // secret becomes a label. CARD-1620: TestTimingOperationLabelTests scans every
-    // BeginPhase/BeginFixturePhase literal under tests/ and fails when one is missing here.
-    private static readonly HashSet<string> OperationLabels = new(StringComparer.Ordinal)
-    {
-        "clone", "migrate", "restore", "dump", "create-tree", "copy-tree",
-        "delete-tree", "queue", "start", "stop", "drop", "spawn",
-        "wait", "before", "after", "child", "span",
-        "seed", "prepare", "run", "pool", "cleanup",
-        "runtime-model", "harness-model", "probe-generated-model", "scratch-git",
-        "checkpoint-tool", "checkpoint-scope",
-        "deploy-server2",
-        "shape-git", "shape-judge", "shape-links", "shape-pwsh", "shape-receipt",
-        "shape-repository", "shape-tool-checkpoint", "shape-user-inputs",
-        "pty-host-stranger-adoption-sweep",
-        "card1619-detached-exit-and-manifest", "card1619-host-launch-and-readiness",
-        "card1619-native-host-readiness", "card1619-native-owned-join",
-        "card1619-native-signal-and-exit-envelope", "card1619-nullable-upgrade",
-        "card1619-owned-process-join", "card1619-runner-stop-owned-join",
-        "card1619-runner-stop-readiness",
-        "c1653-d1-blank-setting-launch", "c1653-d1-legacy-host-launch",
-        "c1653-d1-unusable-setting-adoption", "c1653-foreign-peer-launch",
-        "c1653-legacy-real-host-adoption", "c1653-legacy-real-host-launch",
-        "c1653-owned-real-host-adoption", "c1653-owned-real-host-launch",
-        "c1653-unsafe-dir-launch",
-        "c1934-kafka-api-server",
-        "c1934-redpanda-container-create",
-        "c1934-ryuk-create-start",
-        "shared-broker-probe",
-        "phone-home", "heartbeat and health barrier", "runner status",
-        "compose-fixture-delete",
-        "disk-alert-broker", "disk-alert-recipient",
-        "raw-reflog-fault", "source-snapshot",
-        "p2-contract-admission", "p2-fixture-setup", "p2-fixture-teardown",
-        "historical migration database",
-        "C-locale readiness database",
-        "C-locale readiness database tip",
-        "host-load API read fixtures",
-        "host-load probe initialization",
-        "host-load world initialization",
-        "host-load 100 durable receipts",
-        "host-load cancel and join world",
-        "initialize rc project repository", "commit rc project fixture",
-        "create hotfix fixture repository",
-        "pin proof fixture compiler inputs", "emit proof fixture reference", "write pinned release graph",
-        "hash proof fixture compiler inputs", "warm proof fixture compiler",
-        "proof replay setup", "commit replay endpoint", "execute replay case probe",
-        "native-policy-read", "native-policy-roslyn-references", "native-policy-fixture-emit",
-        "native-policy-fixture-emit-load", "native-policy-inspect", "checkpoint-coverage-bind",
-        "git-probe-server-sources", "git-probe-server-compilation", "git-probe-bind-references",
-        "phone-home", "heartbeat and health barrier", "runner status",
-    };
+    // secret becomes a label. CARD-1620: a constant, so the repository analyzers read it from any test project
+    // (TestTimingLabelAnalyzer, ANT1035, fails the build on a BeginPhase/BeginFixturePhase literal missing here).
+    // Labels are separated by '|'.
+    public const string OperationVocabulary =
+        "clone|migrate|restore|dump|create-tree|copy-tree|delete-tree|queue|start|stop|drop|spawn|wait|"
+        + "before|after|child|span|seed|prepare|run|pool|cleanup|runtime-model|harness-model|probe-generated-model|"
+        + "scratch-git|checkpoint-tool|checkpoint-scope|deploy-server2|shape-git|shape-judge|shape-links|"
+        + "shape-pwsh|shape-receipt|shape-repository|shape-tool-checkpoint|shape-user-inputs|pty-host-stranger-adoption-sweep|"
+        + "card1619-detached-exit-and-manifest|card1619-host-launch-and-readiness|card1619-native-host-readiness|"
+        + "card1619-native-owned-join|card1619-native-signal-and-exit-envelope|card1619-nullable-upgrade|"
+        + "card1619-owned-process-join|card1619-runner-stop-owned-join|card1619-runner-stop-readiness|"
+        + "c1653-d1-blank-setting-launch|c1653-d1-legacy-host-launch|c1653-d1-unusable-setting-adoption|"
+        + "c1653-foreign-peer-launch|c1653-legacy-real-host-adoption|c1653-legacy-real-host-launch|c1653-owned-real-host-adoption|"
+        + "c1653-owned-real-host-launch|c1653-unsafe-dir-launch|c1934-kafka-api-server|c1934-redpanda-container-create|"
+        + "c1934-ryuk-create-start|shared-broker-probe|phone-home|heartbeat and health barrier|runner status|"
+        + "compose-fixture-delete|disk-alert-broker|disk-alert-recipient|raw-reflog-fault|source-snapshot|"
+        + "p2-contract-admission|p2-fixture-setup|p2-fixture-teardown|historical migration database|C-locale readiness database|"
+        + "C-locale readiness database tip|host-load API read fixtures|host-load probe initialization|"
+        + "host-load world initialization|host-load 100 durable receipts|host-load cancel and join world|"
+        + "initialize rc project repository|commit rc project fixture|create hotfix fixture repository|"
+        + "pin proof fixture compiler inputs|emit proof fixture reference|write pinned release graph|hash proof fixture compiler inputs|"
+        + "warm proof fixture compiler|proof replay setup|commit replay endpoint|execute replay case probe|"
+        + "native-policy-read|native-policy-roslyn-references|native-policy-fixture-emit|native-policy-fixture-emit-load|"
+        + "native-policy-inspect|checkpoint-coverage-bind|git-probe-server-sources|git-probe-server-compilation|"
+        + "git-probe-bind-references|";
+
+    private static readonly HashSet<string> OperationLabels =
+        new(OperationVocabulary.Split('|', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
 
     private static string BoundOperation(string? operation) =>
         operation is not null && OperationLabels.Contains(operation) ? operation : "omitted";

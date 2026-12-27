@@ -26,17 +26,9 @@ public sealed class CheckpointToolProjectContractTests
         const string Name = "AnswerTrackedPathsInThisFlow";
         const string Definition = "src/Antiphon.HostCleanup/Checkpoints/CheckpointCleanupContext.cs";
         var root = DockerStackDocuments.RepoRoot;
-        var naming = new List<string>();
-        var files = new[] { "src", "tools" }
-            .SelectMany(top => Directory.EnumerateFiles(Path.Combine(root, top), "*.cs", SearchOption.AllDirectories))
-            .Select(path => (Full: path, Relative: Path.GetRelativePath(root, path).Replace('\\', '/')))
-            .Where(file => !file.Relative.Split('/').Any(part => part is "bin" or "obj" || part.StartsWith("bin-", StringComparison.Ordinal)))
-            .ToArray();
-        foreach (var (file, text) in files.Zip(CheckoutText.ReadAll(files.Select(file => file.Full))))
-        {
-            if (text.Contains(Name, StringComparison.Ordinal))
-                naming.Add(file.Relative);
-        }
+        // git grep over the tracked sources: one process, no source text read into the test host.
+        var naming = new[] { "src", "tools" }.SelectMany(top => TrackedCheckout.GrepFiles(root, Name, top))
+            .Where(path => path.EndsWith(".cs", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
         naming.ShouldBe([Definition], "only the definition may name " + Name + " under src/ and tools/");
         DockerStackDocuments.Read(Definition)
             .ShouldContain("internal static IDisposable " + Name + "(", Case.Sensitive, "the seam stays internal (tests reach it through InternalsVisibleTo)");

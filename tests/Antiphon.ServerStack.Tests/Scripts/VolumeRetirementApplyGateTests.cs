@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using Antiphon.TestSupport;
 using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
@@ -131,36 +130,6 @@ public sealed class VolumeRetirementApplyGateTests
         recycle.ShouldContain(SourceLines(CrlfCopy(windows)), Case.Sensitive);
         recycle.ShouldNotContain(SourceLines(CrlfCopy(windows.Replace("!= 1", "= 1", StringComparison.Ordinal))), Case.Sensitive,
             "a different block still does not match after normalisation");
-    }
-
-    [Test]
-    public void Multiline_raw_source_needles_are_newline_normalised()
-    {
-        var root = Path.Combine(DockerStackDocuments.RepoRoot, "tests");
-        var failures = new List<string>();
-        foreach (var path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
-        {
-            if (path.Contains($"{Path.DirectorySeparatorChar}bin", StringComparison.Ordinal) ||
-                path.Contains($"{Path.DirectorySeparatorChar}obj", StringComparison.Ordinal))
-                continue;
-            var text = File.ReadAllText(path);
-            foreach (Match match in MultilineRawNeedle.Matches(text))
-            {
-                if (!match.Groups["body"].Value.Contains('\n'))
-                    continue;
-                var name = match.Groups["name"].Value;
-                var tailStart = match.Index + match.Length;
-                var after = text.Substring(tailStart, Math.Min(800, text.Length - tailStart));
-                if (!Regex.IsMatch(after, @"\b(?:ShouldContain|Contains|IndexOf)\(\s*" + Regex.Escape(name) + @"\b"))
-                    continue;
-                var normalised = after.Contains("SourceLines(" + name, StringComparison.Ordinal)
-                    || after.Contains(name + ".Replace(", StringComparison.Ordinal);
-                if (!normalised)
-                    failures.Add(Path.GetRelativePath(root, path) + ":" + name);
-            }
-        }
-
-        failures.ShouldBeEmpty("a multi-line raw literal compared as a source needle must normalise newlines");
     }
 
     [Test]
@@ -698,10 +667,6 @@ public sealed class VolumeRetirementApplyGateTests
         return File.WriteAllTextAsync(path, Sort(value).ToJsonString(new JsonSerializerOptions
         { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n");
     }
-
-    private static readonly Regex MultilineRawNeedle = new(
-        "(?m)^[ \\t]*(?:const\\s+string|string|var)\\s+(?<name>\\w+)\\s*=\\s*\"\"\"\\r?\\n(?<body>.*?)\\r?\\n[ \\t]*\"\"\";",
-        RegexOptions.Singleline | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     // A Windows checkout stores this test as CRLF, so a raw literal's newlines
     // are not the LF bytes of an eol=lf script. Compare one newline form.

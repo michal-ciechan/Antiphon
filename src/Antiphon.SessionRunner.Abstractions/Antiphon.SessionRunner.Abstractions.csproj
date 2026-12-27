@@ -45,5 +45,7 @@
     <ProjectReference Include="..\Antiphon.PtyHost.Protocol\Antiphon.PtyHost.Protocol.csproj" />
     <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
     <ProjectReference Include="..\Antiphon.PtyHost.Client\Antiphon.PtyHost.Client.csproj" />
+    <!-- The runner's Codex and Herdr boundaries hold here too (RunnerBoundaryAnalyzer). -->
+    <ProjectReference Include="../Antiphon.Analyzers/Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

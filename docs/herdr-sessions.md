@@ -214,11 +214,11 @@ read and written under the session's lock and the pane lease alongside its pty-h
 a port in slice 16, below); and the runtime constructor's `HerdrClient?` parameter, which DI and the
 hand-built runtimes use.
 
-`HerdrRunnerBoundaryGuardTests` (tests/Antiphon.Tests.Invariants, syntax tokens only) fails on a
-reference to a runner Herdr type (every `Herdr*`/`IHerdr*` type a runner `Herdr*.cs` file declares,
-except `IHerdrRunnerBackend`) from a file not named `Herdr*.cs` or `IHerdrRunnerBackend.cs` that has no
-row in `tests/Antiphon.Tests.Invariants/herdr-runner-boundary-allowlist.txt`, and on a stale row. Each
-row carries its R-groups; the list only shrinks.
+`RunnerBoundaryAnalyzer` (src/Antiphon.Analyzers; it replaced the syntax scan of `HerdrRunnerBoundaryGuardTests`, which
+now checks the project references) fails the build on a name in runner code (`src/Antiphon.SessionRunner` and
+`src/Antiphon.SessionRunner.Abstractions`) that binds to a `Herdr*`/`IHerdr*` type of the Herdr assembly other than the
+ports, unless `RunnerBoundaryAnalyzer.HerdrAllowed` lists the file and the type (ANT1025), on a stale row (ANT1026), and
+on a runner file named `Herdr*.cs` (ANT1027). Each row carries its R-groups; the list only shrinks.
 
 ### Herdr project in the session runner (slice 8)
 

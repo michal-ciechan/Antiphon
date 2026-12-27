@@ -17,8 +17,15 @@ internal sealed class AllowListUse
 {
     private readonly ImmutableArray<(string Group, string Path, string Name)> _rows;
     private readonly ConcurrentDictionary<(string Path, string Name), bool> _used = new();
+    private readonly Func<string, string> _path;
 
-    public AllowListUse(ImmutableArray<(string Group, string Path, string Name)> rows) => _rows = rows;
+    /// <param name="rows">The allow-list rows.</param>
+    /// <param name="path">How a row spells a source path; <see cref="RepositoryPath.Display"/> (server/...) unless given.</param>
+    public AllowListUse(ImmutableArray<(string Group, string Path, string Name)> rows, Func<string, string>? path = null)
+    {
+        _rows = rows;
+        _path = path ?? RepositoryPath.Display;
+    }
 
     /// <summary>Whether a row allows the name in the file; marks the row used.</summary>
     public bool Allows(string path, string name)
@@ -38,7 +45,7 @@ internal sealed class AllowListUse
     {
         var trees = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal);
         foreach (var tree in context.Compilation.SyntaxTrees)
-            trees[RepositoryPath.Display(tree.FilePath)] = tree;
+            trees[_path(tree.FilePath)] = tree;
         foreach (var row in _rows)
         {
             if (!trees.TryGetValue(row.Path, out var tree) || _used.ContainsKey((row.Path, row.Name))) continue;

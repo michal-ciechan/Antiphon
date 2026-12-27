@@ -693,13 +693,21 @@ them. Each rule is an error with an `ANT` id:
 | ANT1018, ANT1019 | `BuildSlotClientClockAnalyzer` | a test `BuildSlotClient` with a fake clock or delay and a finite wait also injects the `timeProvider` (CARD-2072) | `BuildSlotClientClockGuardTests` |
 | ANT1020 | `PostgresConnectionPolicyAnalyzer` | outside tests/, PostgreSQL connections, data sources and provider registrations go through `PostgresConnection`, except the sites tied to their argument in `AllowedBuilders` and `AllowedRegistrations` | the Roslyn compile of `PostgresConnectionPolicyGuardTests` |
 | ANT1021, ANT1022 | `HostedPumpCancellationAnalyzer` | a hosted pump or channel adapter `ReceiveAsync` leaves its loop on a cancellation catch only when the owning token is cancelled, beyond the reviewed `KnownSafeCatches` (CARD-0277) | the syntax scan of `HostedPumpCancellationGuardTests` |
+| ANT1023-ANT1027 | `RunnerBoundaryAnalyzer` | session-runner code (`Antiphon.SessionRunner`, `.Abstractions`) names Codex and Herdr backend types only through their ports or the `CodexAllowed`/`HerdrAllowed` rows, and holds no Codex type, `Codex*`/`ICodex*`/`Herdr*` file or `A2A/` folder ([agent-kinds.md](agent-kinds.md), [herdr-sessions.md](herdr-sessions.md)) | the source scans of `CodexRunnerBoundaryGuardTests` and `HerdrRunnerBoundaryGuardTests`, `codex-runner-boundary-allowlist.txt`, `herdr-runner-boundary-allowlist.txt` |
+| ANT1028, ANT1029 | `SpecialistRoleAnalyzer` | `AgentTaskRole.Check` is named only in the files that own Check-only semantics; elsewhere `AgentTaskRoles` (CARD-0352) | the server/ text scan of `SpecialistRoleContractTests` |
+| ANT1030, ANT1036 | `DelegationHarnessAnalyzer` | tests/ dispatcher and reply harnesses go through `DelegationTestServices` (`AddDelegationWorktreeGraph`), CARD-0244/CARD-0475, beyond the reviewed `ExemptFiles` (the CARD-0418 crash probe) | the text census of `DelegationHarnessCensusTests` (Antiphon.Tests and Antiphon.Tests.Support only) |
+| ANT1031 | `E2EArtifactPathAnalyzer` | E2E writers do not target the repository's docs/ | `E2EArtifactPathGuardTests` |
+| ANT1032, ANT1033 | `WindowsShellGuardAnalyzer` | a command-interpreter literal in the runner and Herdr tests has an `OperatingSystem.IsWindows()` guard within six lines, beyond the counted `Reviewed` sites (CARD-1652) | `WindowsShellGuardAuditTests` |
+| ANT1034 | `RawSourceNeedleAnalyzer` | a multi-line raw literal searched for in a source is newline-normalised (`SourceLines` or `.Replace`) | the tests/ scan in `VolumeRetirementApplyGateTests` |
+| ANT1035 | `TestTimingLabelAnalyzer` | a constant `BeginPhase`/`BeginFixturePhase` label is in `TestTimingSession.OperationVocabulary` (CARD-1620) | the tests/ scan in `TestTimingOperationLabelTests` |
 
 The server rules check server compilations only (`Antiphon.Server` and the `Antiphon.Server.*` projects that are
 not test projects, `RepositoryScope`): test projects see the server's types and are not held to its boundaries.
 Every test project runs the analyzers; ANT1004 holds in the lane projects (`TestLaneCategoryAnalyzer.LaneAssemblies`), and
-ANT1016-ANT1019 in tests/ files. Names are bound, so a comment, a string or a local that shares a guarded name
-does not count. ANT1008, ANT1010, ANT1013, ANT1017 and ANT1022 report an allow-list row that no longer matches, so the lists only
-shrink.
+ANT1016-ANT1019 and ANT1030-ANT1036 in tests/ files (ANT1031 in tests/Antiphon.E2E, ANT1032 in the runner and Herdr
+tests), and ANT1023-ANT1027 in the two session-runner projects. Names are bound, so a comment, a string or a local that shares a guarded name
+does not count. ANT1008, ANT1010, ANT1013, ANT1017, ANT1022, ANT1024, ANT1026, ANT1029, ANT1033 and ANT1036 report an allow-list row that no
+longer matches, so the lists only shrink.
 The first full build with the analyzers found three things the scans had missed. When CARD-1546 moved `GitIndexLock` and
 `ServerGitProcess` into `src/Antiphon.Server.GitOperations`, six Application crossings went unseen, because the census
 read `server/` only; their rows are back in `allowlist.txt` (slice `CARD-1546-moved`). The lane census skipped `partial`
@@ -714,12 +722,15 @@ the analyzers and `TestLaneCategoryGuardTests` that each lane project does under
 names (and the latter its two method names), because the merge qualification preflight selects them.
 A project runs the rules through a `ProjectReference` to the analyzer project with `OutputItemType="Analyzer"
 ReferenceOutputAssembly="false"`. The server, every project that links `server/` sources, every project under tests/
-and Antiphon.Review.Artifacts.Postgres, which calls the PostgreSQL provider, and the hosts with hosted services
-(Antiphon.AppHost and the three SessionRunner projects) do. A project that cannot take the reference is covered by its
+and Antiphon.Review.Artifacts.Postgres, which calls the PostgreSQL provider, the hosts with hosted services
+(Antiphon.AppHost and the three SessionRunner projects) and Antiphon.SessionRunner.Abstractions (the runner boundaries) do. A project that cannot take the reference is covered by its
 guard, which runs the same analyzer over that project's sources: `PostgresConnectionPolicyGuardTests` does so for
 Antiphon.Nightly, which is in the CLI launcher's input closure (the launcher must not rebuild for an analyzer or the
 layering files it embeds from tests/), and `HostedPumpCancellationGuardTests` for the published Antiphon.Messaging*
-packages and the service image built from their directories alone. Antiphon.Tests and Antiphon.Tests.Invariants also
+packages and the service image built from their directories alone. Since 2026-12-27 neither guard reads the checkout:
+`UnanalyzedProjects` (Antiphon.Tests.Invariants) reads the tracked project files and each guard reads only the sources of
+the projects that run no analyzers and whose project-reference closure can reach its API (an Npgsql or PostgreSQL package;
+a hosting SDK, framework or package, or Antiphon.Messaging), about 420 and 120 files instead of 4,400. Antiphon.Tests and Antiphon.Tests.Invariants also
 reference the assembly as a library, for the analyzer unit tests and those guards.
 Cost, measured 2026-12-26 on the laptop (one file touched, one project rebuilt, three runs, `-p:ReportAnalyzer=true`;
 "without" drops the analyzer items before CoreCompile). The analyzers run beside the compiler's other analyzers, so their

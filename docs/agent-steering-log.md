@@ -1111,6 +1111,18 @@ on the laptop: 0.7 s of compiler CPU in the server build, with no change to Csc 
 **Principle (the agent's reading):** Check source rules where the compiler already holds the bound code, and cache
 only what cannot be checked there.
 
+### 2026-12-26 - ContractSnapshotTests is not a never-run class
+
+Before the #390-#395 push the agent left E2E `ContractSnapshotTests` out of the impacted run, filing it with the live
+CLI canaries because the class is tagged `[Category("OptIn")]`. The owner asked why it was on the never-run list. It
+is self-contained (the app in process, a Testcontainers PostgreSQL, API JSON compared with
+`client/src/test/fixtures/contract`), CARD-2016 selects it for migration, DTO and endpoint changes, and it passed 8/8
+on the pushed commit. The only classes not to run are the live canaries (Claude/Codex PTY, Headed, Live*), the named
+host-mutating classes and those that reach real services.
+
+**Principle (the agent's reading):** A category tag is not a reason to skip a test; skip only what cannot run here
+safely, and run the rest when the selector picks it.
+
 ---
 ## Where the agent's recommendation matched (for contrast)
 

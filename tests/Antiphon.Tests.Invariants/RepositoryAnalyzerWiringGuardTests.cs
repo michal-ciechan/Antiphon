@@ -42,6 +42,7 @@ public sealed class RepositoryAnalyzerWiringGuardTests
         "src/Antiphon.Server.Runners/Antiphon.Server.Runners.csproj",
         "src/Antiphon.Review.Artifacts.Postgres/Antiphon.Review.Artifacts.Postgres.csproj",
         "src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj",
+        "src/Antiphon.SessionRunner.Abstractions/Antiphon.SessionRunner.Abstractions.csproj",
         "src/Antiphon.SessionRunner.Codex/Antiphon.SessionRunner.Codex.csproj",
         "src/Antiphon.SessionRunner.Herdr/Antiphon.SessionRunner.Herdr.csproj",
     ];

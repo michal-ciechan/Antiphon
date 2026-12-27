@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Shouldly;
 using TUnit.Core;
 
@@ -7,30 +6,20 @@ namespace Antiphon.Tests.TestHelpers;
 // CARD-1620: the recorder kept only a fixed operation vocabulary, so every label a call site
 // passed outside it (shape-git, card1619-*, c1653-*, seed, prepare, ...) was written as
 // "omitted" and a slow span could not be attributed. Each literal a test passes to
-// BeginPhase/BeginFixturePhase must survive into the complete record; any other text stays
-// "omitted" so no command line, path or secret becomes a label.
+// BeginPhase/BeginFixturePhase is in the vocabulary (ANT1035) and every vocabulary label survives
+// into the complete record; any other text stays "omitted" so no command line, path or secret
+// becomes a label.
 [Category("Unit")]
-public sealed partial class TestTimingOperationLabelTests
+public sealed class TestTimingOperationLabelTests
 {
-    [GeneratedRegex("""Begin(?:Fixture)?Phase\((?:[^;]*?,\s*)?TestPhaseKind\.[A-Za-z]+\s*,\s*"([^"]*)"\s*\)""")]
-    private static partial Regex CallSite();
-
     [Test]
-    public void C1620_EveryCallSiteOperationLabelIsKept()
+    public void C1620_EveryVocabularyLabelIsKept()
     {
-        var repo = C1514Support.RepoRoot();
-        var labels = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(repo, "tests"), "*.cs", SearchOption.AllDirectories))
-        {
-            var relative = Path.GetRelativePath(repo, file).Replace('\\', '/');
-            if (relative.Contains("/bin", StringComparison.Ordinal) || relative.Contains("/obj/", StringComparison.Ordinal))
-                continue;
-            foreach (Match match in CallSite().Matches(File.ReadAllText(file)))
-                labels.Add(match.Groups[1].Value);
-        }
-
-        labels.ShouldContain("shape-git", "call-site-scan-finds-checkpoint-labels");
-        labels.ShouldContain("clone", "call-site-scan-finds-recorder-labels");
+        // The compiler keeps every call-site literal in the vocabulary (TestTimingLabelAnalyzer, ANT1035); the recorder
+        // must keep every vocabulary label in turn.
+        var labels = TestTimingSession.OperationVocabulary.Split('|', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToArray();
+        labels.ShouldContain("shape-git");
+        labels.ShouldContain("clone");
         var kept = Record(labels);
         var dropped = labels.Where((label, index) => kept[index] != label).ToArray();
         dropped.ShouldBeEmpty("operation labels written as omitted: " + string.Join(", ", dropped));

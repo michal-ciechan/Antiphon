@@ -39,6 +39,16 @@ public sealed class RepositoryAnalyzerTableGuardTests
             yield return () => ("PostgresConnectionPolicyAnalyzer.AllowedRegistrations", site.Path);
         foreach (var path in HostedPumpCancellationAnalyzer.KnownSafeCatches.Select(row => row.Key.Path).Distinct(StringComparer.Ordinal))
             yield return () => ("HostedPumpCancellationAnalyzer.KnownSafeCatches", path);
+        foreach (var row in RunnerBoundaryAnalyzer.CodexAllowed)
+            yield return () => ("RunnerBoundaryAnalyzer.CodexAllowed", row.Path);
+        foreach (var row in RunnerBoundaryAnalyzer.HerdrAllowed)
+            yield return () => ("RunnerBoundaryAnalyzer.HerdrAllowed", row.Path);
+        foreach (var row in DelegationHarnessAnalyzer.ExemptFiles)
+            yield return () => ("DelegationHarnessAnalyzer.ExemptFiles", row.Path);
+        foreach (var row in SpecialistRoleAnalyzer.Allowed)
+            yield return () => ("SpecialistRoleAnalyzer.Allowed", row.Path);
+        foreach (var file in WindowsShellGuardAnalyzer.Reviewed.Select(row => row.File).Distinct(StringComparer.Ordinal))
+            yield return () => ("WindowsShellGuardAnalyzer.Reviewed", "tests/" + file);
     }
 
     [Test]

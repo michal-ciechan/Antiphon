@@ -902,7 +902,7 @@ with the same arguments. The operations, by group:
   `CodexSubscriptionUsageProbe` as an `ICodexQuotaProbe` (`Enabled`, `ReadAsync`), which
   `PhoneHomeCommandDispatcher` takes as its `codexQuota` argument for `PhoneHomeOperation.ReadCodexQuota`.
 
-What stays, and why (the rows of `tests/Antiphon.Tests.Invariants/codex-runner-boundary-allowlist.txt`):
+What stays, and why (the rows of `RunnerBoundaryAnalyzer.CodexAllowed`; ANT1023 reports any other reference and ANT1024 a stale row):
 
 - R2: the runtime constructor's `CodexCliVersionProbe?` parameter and its internal `CodexCliProbe`
   property. DI injects the probe there, and tests pass it by name or set the property (two by
