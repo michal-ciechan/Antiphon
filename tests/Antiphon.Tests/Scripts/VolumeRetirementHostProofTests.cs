@@ -753,12 +753,33 @@ public sealed class VolumeRetirementHostProofTests
             run.Result.Exit.ShouldNotBe(0, "C1693 a moving origin must refuse; " + run.Result.Output);
             run.Result.Output.ShouldContain("RecycleGitAuditUnknown");
             var attempts = run.Log.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            attempts.ShouldNotBeEmpty();
+            attempts.Length.ShouldBe(5);
+            var reason = run.Result.Output.TrimEnd();
+            reason.ShouldMatch(@"^RecycleGitAuditUnknown GitHub changed during every attempt: 5 attempts, [0-9]+ seconds$");
+            C1609HostProof.SafeAuditDiagnosis(reason).ShouldBeTrue();
+            C1609HostProof.SafeAuditDiagnosis(reason + " extra").ShouldBeFalse();
             attempts.ShouldAllBe(l => l.EndsWith(" reason=snapshot", StringComparison.Ordinal), run.Log);
             Directory.GetFiles(Path.GetDirectoryName(run.ProofFile)!).Where(p => !p.EndsWith("host-proof.log", StringComparison.Ordinal))
                 .ShouldBeEmpty("C1693 a refused proof leaves no proof file and no bundle");
         }
         finally { DeleteOwned(root, prefix); }
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void Exhausted_proof_budget_names_deadline_before_git()
+    {
+        var calls = 0;
+        var proof = Writer(shim: (_, _, run) => { calls++; return run(); });
+        var refused = Refusal(() => proof.WriteOriginProof(new C1609ProofRequest
+        {
+            OriginUrl = VolumeRetirementPublicationFixture.Origin, RepoRelative = Repo, OperationId = Operation,
+            PhaseNonce = new string('b', 32), InventoryDigest = new string('c', 64), ProofDirectory = Path.GetTempPath(),
+            ApprovedOrigins = [VolumeRetirementPublicationFixture.Origin], NetworkBudgetMs = 0,
+        }));
+        refused.Output.TrimEnd().ShouldMatch(@"^RecycleGitAuditUnknown proof deadline: 1 attempt, [0-9]+ seconds$");
+        C1609HostProof.SafeAuditDiagnosis(refused.Output.TrimEnd()).ShouldBeTrue();
+        calls.ShouldBe(0);
     }
 
     private static async Task<((int Exit, string Output) Result, string Log, string ProofFile, int FullClones)> ChurningProof(
@@ -795,7 +816,9 @@ public sealed class VolumeRetirementHostProofTests
                 churn++;
                 var main = Git(root, "--git-dir", origin, "rev-parse", "refs/heads/main").GetAwaiter().GetResult().Output.Trim();
                 Git(root, "--git-dir", origin, "update-ref", "refs/heads/fleet-" + churn, main).GetAwaiter().GetResult();
-                Git(root, "--git-dir", origin, "update-ref", "-d", "refs/heads/landed").GetAwaiter().GetResult();
+                // Every attempt loses a fetched ref, even after landed is gone. Additions alone are safe.
+                var lost = churn == 1 ? "landed" : "fleet-" + (churn - 1);
+                Git(root, "--git-dir", origin, "update-ref", "-d", "refs/heads/" + lost).GetAwaiter().GetResult();
             }
             return result;
         });
