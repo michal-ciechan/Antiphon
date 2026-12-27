@@ -259,6 +259,17 @@ const budgetKey = 'PhoneHome__WorkspaceSlots__PoolDiskBudgetGiB';
 assert.equal(current.services['session-runner'].environment[budgetKey], '64');
 assert.equal(Object.hasOwn(base.services['session-runner'].environment, budgetKey), false);
 delete current.services['session-runner'].environment[budgetKey];
+// 86ca5d4de8 adds /tmp and / for per-volume disk alerts. e7c5d2f7d9 keeps scheduled
+// slot execution off until stack.env opts in. The historical render has neither.
+for (const [name, value] of Object.entries({
+  PhoneHome__WorkspaceSlots__ScheduledExecute: 'false',
+  SessionRunner__HostStats__Volumes__2: '/tmp',
+  SessionRunner__HostStats__Volumes__3: '/',
+})) {
+  assert.equal(current.services['session-runner'].environment[name], value, name);
+  assert.equal(Object.hasOwn(base.services['session-runner'].environment, name), false);
+  delete current.services['session-runner'].environment[name];
+}
 assert.deepEqual(current, base, 'default render changed outside the new zero flag');
 assert.equal(matrices, 16);
 console.log(`PASS matrices=16 refusals=${refusals} missing-file=1 base-equivalence=1`);
