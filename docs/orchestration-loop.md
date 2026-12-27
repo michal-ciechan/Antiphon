@@ -3245,20 +3245,38 @@ the key is fixed; it never falls back to the shipped-on defaults. A runner liste
 Repository mutation exclusion uses the canonical Git common directory. Mutating Git,
 worktree-creation and verifier children write an atomic standing journal under
 `<git-common-dir>/antiphon/children/` before launch. The owning invocation clears its exact
-journal only after awaiting its child and draining output. An unacknowledged journal after
-worker death keeps admission held, including a dead or reused root PID: that PID alone cannot
-prove all descendants exited. Malformed/torn records also hold. Do not unlink `landing.lock`,
-Git locks or uncertain child records to force admission; inspect the recorded process identity
-and surviving work first. Recovery never kills an unrelated process by PID alone.
+journal only after awaiting its child and draining output. After worker death, startup and
+mutation admission can recover individual Git journals under the exclusive `landing.lock`
+at most once per common directory every 30 seconds. A busy lock defers recovery.
+
+On Linux the boot ID, PID namespace ID and effective user must match. A different PID 1
+start time in that scope proves the old namespace has ended, even if a PID or group number
+is already in use again. A changed namespace ID or a missing PID 1 start time requires
+manual inspection. Otherwise the writer must be gone, any recorded child must be dead or
+reused (a completed child without start evidence must be absent or dead), and the writer's
+process group must be empty. This also covers an intent saved before the child PID was known.
+Recovery scans `/proc` for the inherited marker until a pass finds no new process. A live
+helper, an inconclusive scan or expiry of the six-second budget keeps the journal.
+An older parent can be an adopting subreaper. An unreadable environment for the same user
+or an empty environment on a live user process needs another pass. Persistent uncertainty
+keeps admission held.
+
+The marker covers cooperating helpers in the writer's user context. A helper that clears
+the marker **and** starts its own session can escape both checks. On Windows automatic
+recovery only logs `would release` and the reason once per eligible journal per server
+lifetime. The journal stays in place. Legacy, malformed and torn records also hold.
+Do not unlink `landing.lock`, Git locks or uncertain child records to force admission.
+Inspect the recorded process identity and surviving work first. Recovery never kills
+an unrelated process by PID alone.
 Use `scripts/antiphon recover-repository-children --repository <checkout>` (`scripts\antiphon.cmd` on Windows)
 to preview the records. After confirming the recorded children's descendants have exited,
 repeat with `--execute --confirm-descendants-exited`. The command holds the same repository lock,
 clears only valid records whose exact PID/start identity is gone or whose owner recorded its
 root as already exited (`Completed`, CARD-0661: the PID is never looked up), and retains live, unreadable,
 malformed or torn evidence. Exit 3 means busy or retained evidence; exit 0 means none remains.
-A server restart alone does not establish descendant exit; a machine reboot does. Unknown
-start intents still require investigation. Recovery clears admission, not Git sequencer/lock
-state or publication evidence; retry the original operation through its normal recovery path.
+A server restart alone does not establish descendant exit. Investigate retained start intents.
+Recovery leaves Git sequencer state, locks and publication evidence intact. Retry the original
+operation through its normal recovery path.
 Antiphon inspects every registered repository's child journal at startup, on a fenced
 land or dispatch, and every `Alarms:SweepMinutes` (15 by default). A stale record raises
 a `RepositoryChildJournalStale` attention row with the recovery command; orchestrators

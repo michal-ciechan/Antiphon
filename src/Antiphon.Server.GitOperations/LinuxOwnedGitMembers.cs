@@ -6,7 +6,7 @@ using Antiphon.Observability;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
-internal sealed record LinuxProcIdentity(int Pid, int ParentPid, long StartTicks, char State)
+internal sealed record LinuxProcIdentity(int Pid, int ParentPid, long StartTicks, char State, bool KernelThread = false)
 {
     internal bool Alive => State is not ('Z' or 'X' or 'x');
 }
@@ -30,7 +30,7 @@ internal interface ILinuxProcOperations
 /// Previously observed members of a rooted invocation also block join until their identity is gone.
 /// Detached marker discovery is cooperative within the invoking user's credential scope.
 /// </summary>
-internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, Func<LinuxProcIdentity, bool>? excludeDenied = null) : ILinuxOwnedGitMembers
+internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io) : ILinuxOwnedGitMembers
 {
     internal const int MaxEntries = 16_384;
     internal const int MaxMembers = 4_096;
@@ -63,6 +63,29 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, Func<LinuxPr
             scan.Survivors);
     }
 
+    // A detached helper can fork and exit between listing /proc and opening its stat.
+    // Require a pass with no new generations, even when every listed process vanished.
+    internal async ValueTask<bool> EmptyAfterWriterExitAsync(OwnedGitRoot writer, OwnedGitDeadline deadline,
+        CancellationToken token)
+    {
+        var examined = new HashSet<(int, long)>();
+        var retrying = false;
+        while (Within(deadline, token))
+        {
+            var scan = await ScanAsync(writer, deadline, token, examined).ConfigureAwait(false);
+            if (scan.Survivors != 0 || !Within(deadline, token)) return false;
+            if (scan.Unknown)
+            {
+                // A same-user exec can briefly deny access or return an empty environ.
+                if (retrying) return false;
+                examined.Clear();
+            }
+            else if (!scan.Changed) return true;
+            retrying = scan.Unknown;
+        }
+        return false;
+    }
+
     public async ValueTask<int> SignalAsync(OwnedGitRoot? root, OwnedGitDeadline deadline,
         CancellationToken cancellationToken)
     {
@@ -88,15 +111,17 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, Func<LinuxPr
     }
 
     private sealed record Member(LinuxProcIdentity Identity, bool Marked);
-    private sealed record Scan(List<Member> Members, Dictionary<int, LinuxProcIdentity> Rows, int Survivors, bool Unknown);
+    private sealed record Scan(List<Member> Members, Dictionary<int, LinuxProcIdentity> Rows, int Survivors, bool Unknown, bool Changed);
 
-    private async ValueTask<Scan> ScanAsync(OwnedGitRoot? root, OwnedGitDeadline deadline, CancellationToken token)
+    private async ValueTask<Scan> ScanAsync(OwnedGitRoot? root, OwnedGitDeadline deadline, CancellationToken token,
+        HashSet<(int, long)>? examined = null)
     {
         if (_needle is null) throw new InvalidOperationException("owned_git_marker_missing");
         using var phase = AntiphonTrace.Span("git containment census");
         var members = new List<Member>();
         var rows = new Dictionary<int, LinuxProcIdentity>();
         var unknown = false;
+        var changed = false;
         var hidesProcesses = true;
         var memberLimitExceeded = false;
         var entries = 0;
@@ -113,15 +138,21 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, Func<LinuxPr
                 try
                 {
                     var identity = io.ReadIdentity(pid);
-                    if (identity is null || !identity.Alive) continue;
+                    if (identity is null) { changed = true; continue; }
                     if (identity.Pid != pid || identity.StartTicks < 0) { unknown = true; continue; }
                     if (root?.LinuxStartTicks is long lower && identity.StartTicks < lower) continue;
+                    if (examined is not null)
+                    {
+                        if (identity.KernelThread || !examined.Add((pid, identity.StartTicks))) continue;
+                        if (examined.Count > MaxEntries) { unknown = true; break; }
+                        changed = true;
+                    }
+                    if (!identity.Alive) continue;
                     rows[pid] = identity;
                     byte[] environment;
                     try { environment = await io.ReadEnvironmentAsync(pid, token).ConfigureAwait(false); }
                     catch (UnauthorizedAccessException) when (root is { Pid: > 1, LinuxStartTicks: >= 0 })
                     {
-                        if (excludeDenied?.Invoke(identity) == true) continue;
                         // Keep the identity in rows so a foreign-UID descendant with a root chain
                         // still counts. Marker-only repository probes with no root PID stay strict.
                         if (!io.HasDisjointUserIds(pid) || !SameInstance(io.ReadIdentity(pid), identity, checkParent: true))
@@ -129,7 +160,8 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, Func<LinuxPr
                         continue;
                     }
                     if (!Within(deadline, token)) { unknown = true; break; }
-                    if (environment.Length > MaxEnvironmentBytes
+                    if (examined is not null && environment.Length == 0
+                        || environment.Length > MaxEnvironmentBytes
                         || (environment.Length > 0 && environment[^1] != 0)) { unknown = true; continue; }
                     if (!Carries(environment, _needle)) continue;
                     if (!SameInstance(io.ReadIdentity(pid), identity)) { unknown = true; continue; }
@@ -166,7 +198,7 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, Func<LinuxPr
         if (!Within(deadline, token)) unknown = true;
         phase?.SetTag("git.members", survivors);
         phase?.SetTag("git.observation", unknown ? "unknown" : survivors == 0 ? "empty" : "live");
-        return new(members, rows, survivors, unknown);
+        return new(members, rows, survivors, unknown, changed);
     }
 
     private (int Survivors, bool Unknown) ReconcileKnownMembers(List<Member> observed, bool hidesProcesses,
@@ -306,11 +338,13 @@ internal sealed class LinuxProcOperations(Func<string, byte[]>? readEnvironment 
             var close = text.LastIndexOf(')');
             if (close < 0) throw new InvalidDataException("owned_git_stat_invalid");
             var fields = text[(close + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            const uint kernelThread = 0x00200000; // PF_KTHREAD in stat field 9
             if (fields.Length <= 19 || fields[0].Length != 1
                 || !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var parent)
+                || !uint.TryParse(fields[6], NumberStyles.None, CultureInfo.InvariantCulture, out var flags)
                 || !long.TryParse(fields[19], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks))
                 throw new InvalidDataException("owned_git_stat_invalid");
-            return new(pid, parent, ticks, fields[0][0]);
+            return new(pid, parent, ticks, fields[0][0], (flags & kernelThread) != 0);
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }

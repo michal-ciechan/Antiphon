@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
 using Antiphon.SessionRunner;
 
 namespace Antiphon.Server.Infrastructure.Git;
@@ -7,7 +8,8 @@ namespace Antiphon.Server.Infrastructure.Git;
 /// Evidence acquired before publishing a git start intent. No launch is made recoverable
 /// unless the scope containing the writer and any as-yet unrecorded child is known.
 /// </summary>
-internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long Generation, int Group, string Marker)
+internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long Generation, int Group, string Marker,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? InitStartTicks = null)
 {
     internal static RepositoryChildCustody? Capture(string marker)
     {
@@ -20,8 +22,8 @@ internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long G
         if (!OperatingSystem.IsLinux()) return null;
         var group = GetProcessGroup();
         if (group <= 1 || LinuxProcessIdentity.TryRead(Environment.ProcessId) is not { } writer
-            || LocalScope(writer) is not { } scope) return null;
-        return new(scope, Environment.ProcessId, writer.StartTicks, group, marker);
+            || LocalScope(writer) is not { } scope || LinuxProcessIdentity.TryRead(1) is not { StartTicks: > 0 } init) return null;
+        return new(scope, Environment.ProcessId, writer.StartTicks, group, marker, init.StartTicks);
     }
 
     private static string? LocalScope(LinuxProcessIdentity identity)
@@ -42,13 +44,16 @@ internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long G
 
         if (OperatingSystem.IsWindows())
             return record.KernelIdentity is null && WindowsRepositoryChildren.Gone(this, completed ? record.ProcessId : null);
-        if (!OperatingSystem.IsLinux() || Group <= 1 || LinuxProcessIdentity.TryRead(Environment.ProcessId) is not { } here
-            || LocalScope(here) != Scope) return false;
-        if (completed && LinuxProcessIdentity.ObserveJournal(record.ProcessId!.Value, null) != LinuxChildState.Dead)
-            return false;
+        if (!OperatingSystem.IsLinux() || Group <= 1 || InitStartTicks is not > 0 || InitStartTicks > Generation
+            || LinuxProcessIdentity.TryRead(1) is not { StartTicks: > 0 } here || LocalScope(here) != Scope) return false;
         if (!intent && !completed && record.KernelIdentity is { } key && !key.StartsWith(here.BootId + "/", StringComparison.Ordinal))
             return false;
 
+        // Namespace numbers can be recycled on this boot. A different init proves that
+        // every process in the prior namespace exited, even if its PIDs and group recur.
+        if (InitStartTicks != here.StartTicks) return true;
+        if (completed && LinuxProcessIdentity.ObserveJournal(record.ProcessId!.Value, null) != LinuxChildState.Dead)
+            return false;
         if (LinuxProcessIdentity.ObserveJournal(OwnerPid, new LinuxProcessIdentity(here.BootId, Generation).ToJournalIdentity())
             is not (LinuxChildState.Dead or LinuxChildState.Reused)) return false;
 
@@ -58,34 +63,10 @@ internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long G
 
         // A detached helper can leave the process group. Apply the same inherited marker and
         // bounded, fail-closed /proc census as the normal git drain, even for a PID-less intent.
-        var proc = new LinuxProcOperations();
-        using var members = new LinuxOwnedGitMembers(proc, candidate => OutsideTree(candidate, proc.ReadIdentity));
+        using var members = new LinuxOwnedGitMembers();
         members.SetMarker(Marker);
-        var scan = await members.ProbeAsync(new OwnedGitRoot(OwnerPid, null, Generation),
+        return await members.EmptyAfterWriterExitAsync(new OwnedGitRoot(OwnerPid, null, Generation),
             new OwnedGitDeadline(TimeProvider.System, TimeSpan.FromSeconds(6)), ct);
-        return scan.State == OwnedGitMembershipState.Empty;
-    }
-
-    // A concurrent exec can deny environ even to the same uid. With the writer and its
-    // whole group gone, exclude only exited entries or an intact chain to an older or
-    // external tree. PID 1 adopts orphans and is never evidence of unrelated parentage.
-    internal bool OutsideTree(LinuxProcIdentity candidate, Func<int, LinuxProcIdentity?> read)
-    {
-        var current = read(candidate.Pid);
-        if (current is null || !current.Alive) return true;
-        if (current.StartTicks != candidate.StartTicks || current.ParentPid != candidate.ParentPid) return false;
-        for (var depth = 0; depth < 64; depth++)
-        {
-            // A process injected from outside the PID namespace has PPid 0. A child of
-            // this namespace's writer cannot have a creator in an ancestor namespace.
-            if (current.ParentPid == 0) return true;
-            if (current.ParentPid <= 1 || current.ParentPid == OwnerPid
-                || read(current.ParentPid) is not { Alive: true } parent || parent.StartTicks > current.StartTicks)
-                return false;
-            if (parent.StartTicks < Generation) return true;
-            current = parent;
-        }
-        return false;
     }
 
     [DllImport("libc", EntryPoint = "geteuid")]
