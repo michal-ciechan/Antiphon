@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
@@ -65,6 +66,30 @@ public sealed class LinuxStatLayoutTests
 
         RunnerWorkspaceNoFollowDelete.Identity(Path.Combine(folder.Path, "real", "inner")).ShouldNotBeEmpty();
         Should.Throw<IOException>(() => RunnerWorkspaceNoFollowDelete.Identity(Path.Combine(folder.Path, "link", "inner")));
+    }
+
+    [NativeLinuxOnly("struct stat and the open flags are read natively on Linux only")]
+    [Test]
+    public async Task A_recorded_removal_is_read_back_and_reported_once(CancellationToken ct)
+    {
+        using var folder = new Folder();
+        var entry = Path.Combine(folder.Path, "entry");
+        await File.WriteAllTextAsync(entry, "x", ct);
+        var root = Path.Combine(folder.Path, "dispositions");
+        var reported = new List<TempSweepDisposition>();
+        var journal = new RunnerTempSweepDispositionJournal(root, (record, _) => { reported.Add(record); return Task.CompletedTask; });
+        var request = new PhoneHomeTempSweepRequest(TempSweepModes.Execute, Guid.NewGuid(), 1, 1, 1,
+            Execution: new(Guid.NewGuid(), new Dictionary<Guid, Guid>()));
+
+        await journal.RemoveAsync(request, entry, "family", RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(entry), 1,
+            () => { File.Delete(entry); return Task.CompletedTask; }, ct);
+        await journal.ReconcileAsync(ct);
+        await journal.ReconcileAsync(ct);
+
+        var record = reported.ShouldHaveSingleItem();
+        record.Path.ShouldBe(entry);
+        record.Outcome.ShouldBe(TempSweepCodes.Removed);
+        Directory.EnumerateFileSystemEntries(root).ShouldBeEmpty();
     }
 
     private static async Task<string> RunAsync(string command, params string[] arguments)
