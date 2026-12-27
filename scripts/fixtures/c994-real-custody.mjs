@@ -19,7 +19,7 @@ export function ownedObject(ledger,fact) {
 export function ownedDaemon(name,hostname,inContainer) {
   if(!inContainer||name!==hostname)throw Error('SiblingDaemonRefused');
 }
-export async function boundedChild(file,args,options={},milliseconds=90000) {
+export async function boundedChild(file,args,options={},milliseconds=90000,step=file) {
   const child=cp.spawn(file,args,{...options,stdio:['ignore','pipe','pipe'],detached:true});
   let stdout='',stderr='';child.stdout.on('data',b=>stdout+=b);child.stderr.on('data',b=>stderr+=b);
   let timedOut=false;
@@ -27,7 +27,7 @@ export async function boundedChild(file,args,options={},milliseconds=90000) {
   try {
     const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
     // close follows process death and both redirected streams' drain.
-    if(timedOut)throw Object.assign(Error('FixtureChildTimeout'),{pid:child.pid,stdout,stderr,reaped:true});
+    if(timedOut)throw Object.assign(Error('FixtureChildTimeout: '+step+' exceeded '+milliseconds+'ms'),{pid:child.pid,stdout,stderr,reaped:true});
     return {code,stdout,stderr};
   } finally {clearTimeout(timer);}
 }
