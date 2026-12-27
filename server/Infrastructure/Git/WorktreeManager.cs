@@ -241,7 +241,12 @@ public sealed partial class WorktreeManager : IWorktreeManager
 
             if (metadataByPath.TryGetValue(NormalizePathForComparison(path), out var metadata))
             {
-                worktrees.Add(ToInfo(metadata));
+                // CARD-0695: a record that names another branch does not describe this task's own checkout; git does.
+                // The row's branch is later landed or retired, so it must be the one that is checked out.
+                worktrees.Add(metadata.Branch != branch && DelegateBranchName.TryParse(branch, out var own)
+                    && metadata.CardId == "task-" + own.ShortId
+                        ? ToInfo(metadata) with { Branch = branch, BaseRef = string.Empty }
+                        : ToInfo(metadata));
                 continue;
             }
 

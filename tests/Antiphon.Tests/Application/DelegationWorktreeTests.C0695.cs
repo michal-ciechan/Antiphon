@@ -574,6 +574,21 @@ public partial class DelegationWorktreeTests
     }
 
     [Test]
+    public async Task C0695_git_wins_over_a_record_that_names_another_branch()
+    {
+        using var repo = new ScratchGitRepo("c0695-record-branch");
+        var (service, first, head) = await PreparedAsync(repo);
+        await ArrangeAsync("record-of-another-branch", repo, first, RetryOf(repo, first), head);
+        await repo.GitAsync("worktree", "add", first.WorktreePath!, first.WorktreeBranch!);
+
+        var retry = RetryOf(repo, first);
+        await service.CreateForTaskAsync(retry, CancellationToken.None);
+
+        retry.WorktreeBranch.ShouldBe(first.WorktreeBranch);
+        retry.WorktreeBaseSha.ShouldBeNull();
+    }
+
+    [Test]
     public async Task C0695_a_checkout_added_by_hand_from_another_start_has_an_unknown_base()
     {
         using var repo = new ScratchGitRepo("c0695-hand");
