@@ -234,13 +234,18 @@ public sealed partial class AgentTaskDispatcher
             if (_terminalSeatRelease?.OwnsAutomaticPath(task) == true)
                 continue;
 
-            // The idle row is the retry record until a generation stop takes ownership.
-            // Remote Stopping has a durable runner-slot intent and its own retry deadline.
+            // Choose one release path before pulling. A completed turn can qualify for
+            // CARD-1719 even when the provider reports no prompt or reader progress.
             var generation = sessionStartedAt[sessionId];
-            var caughtUp = false;
-            if (owner.AgentId == row.Agent.Id && task.Kind == AgentTaskKind.Worker
-                && task.DispatchedAt == generation && task.AgentSessionId == sessionId)
+            if (task.Status != AgentTaskStatus.Failed || _runners is null || missingTurnBoundary.Contains(sessionId)
+                || attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep
+                || !GhostSeatRelease.IdleElapsed(task.CompletedAt ?? row.Agent.PoolIdleSince, now)
+                || GhostSeatRelease.Read(TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)?.RemoteSync)
+                    != GhostSeatRelease.MirrorDisposition.CleanEqual)
             {
+                if (owner.AgentId != row.Agent.Id || task.Kind != AgentTaskKind.Worker
+                    || task.DispatchedAt != generation || task.AgentSessionId != sessionId)
+                    continue;
                 try
                 {
                     var result = await RecoverMissingBriefAsync(task, row.Agent, sessionId, generation, ct);
@@ -248,34 +253,19 @@ public sealed partial class AgentTaskDispatcher
                     {
                         retire.Remove(row.Agent);
                         released++;
-                        continue;
                     }
-                    // Reuse the pull for this generation. A failed read holds the seat until the next sweep.
-                    caughtUp = result == MissingBriefResult.CaughtUp;
-                    if (!caughtUp && result is not (MissingBriefResult.Declined or MissingBriefResult.Unclear))
-                        continue;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     _logger.LogWarning(ex, "Release of unused session {SessionId} for task {TaskId} deferred", sessionId, task.Id);
-                    continue;
                 }
+                continue;
             }
-
-            if (task.Status != AgentTaskStatus.Failed || _runners is null || missingTurnBoundary.Contains(sessionId)
-                || attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep)
-                continue;
-            var disposition = GhostSeatRelease.Read(
-                TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)?.RemoteSync);
-            if (disposition != GhostSeatRelease.MirrorDisposition.CleanEqual)
-                continue;
-            if (!GhostSeatRelease.IdleElapsed(task.CompletedAt ?? row.Agent.PoolIdleSince, now))
-                continue;
 
             // The candidate snapshot is not release authority. Pull missed transcript activity,
             // then re-read custody and activity before the final settlement-record read.
-            if (_runtime is null || !caughtUp && !await _runtime.CatchUpForCeilingAsync(
-                    sessionId, generation, ct, allowHistoryWithoutReadiness: true))
+            if (_runtime is null || _launchQueue.Owns(sessionId)
+                || !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct, allowHistoryWithoutReadiness: true))
                 continue;
             var session = await _store.Tasks.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
             if (session is null || session.Status != SessionStatus.Running

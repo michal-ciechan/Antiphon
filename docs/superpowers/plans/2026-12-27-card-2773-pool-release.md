@@ -3,7 +3,7 @@
 Code task `44c57db5` starts at `8b30e71d5a7dbf615c1d37a16e4278f2f922af09`. The brief and card supply the design.
 
 - V-1 keeps a used Failed seat with unsent input. Clearing it allows the established clean-mirror release.
-- V-2 holds a Failed seat on a failed read or a reader still behind. Keep one Attention item. A successful next sweep can release with no new transcript entries. Cover the case where CARD-2767 already attempted the read.
+- V-2 holds a Failed seat on a failed read or a reader still behind. Keep one Attention item. A successful next sweep can release with no new transcript entries. Cover fresh dispatches where CARD-2767 could otherwise attempt a second read.
 - V-3 protects drafts at the ordinary Succeeded and Canceled idle limit, then allows retirement when clear.
 - R-1 covers the existing pool, ghost and dispatch recovery boundaries. R-2 covers policy, mechanical contracts, platform guidance, layering and the derived index through the main project's parallel invariant row and additional policy cases. R-3 covers the remaining portable impacted classes after index generation. No assigned mutation controls.
 
