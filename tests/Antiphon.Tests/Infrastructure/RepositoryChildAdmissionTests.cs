@@ -111,7 +111,9 @@ public sealed class RepositoryChildAdmissionTests
     }
 
     [Test]
-    public async Task C648_A_survivor_outside_the_group_keeps_the_intent_until_it_exits()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C648_A_survivor_outside_the_group_keeps_the_intent_until_it_exits(bool mainThreadExited)
     {
         if (!OperatingSystem.IsLinux()) return;
         using var repo = new ScratchGitRepo("antiphon-c452-survivor");
@@ -123,16 +125,26 @@ public sealed class RepositoryChildAdmissionTests
         var intent = Directory.GetFiles(directory).Single(path => JsonNode.Parse(File.ReadAllText(path))!["ProcessId"] is null);
         var bytes = File.ReadAllText(intent);
         var marker = JsonNode.Parse(bytes)!["Custody"]!["Marker"]!.GetValue<string>();
-        var start = new ProcessStartInfo("cat") { UseShellExecute = false, RedirectStandardInput = true };
+        var start = mainThreadExited ? JournalWorker(repo, "writer") : new ProcessStartInfo("cat");
+        start.RedirectStandardInput = start.RedirectStandardOutput = true;
         start.Environment[OwnedChildMarker.Variable] = marker;
         using var survivor = Process.Start(start)!;
         var leases = new RepositoryMutationLease(_git);
         try
         {
+            if (mainThreadExited)
+                while (LinuxProcOperations.ReadIdentityFile(survivor.Id).ShouldNotBeNull().State != 'Z')
+                    await Task.Delay(10, ct);
+            survivor.StandardInput.WriteLine("before");
+            (await survivor.StandardOutput.ReadLineAsync(ct)).ShouldBe("before");
             await leases.RecoverAtStartupAsync([repo.Path], ct);
+            survivor.StandardInput.WriteLine("after");
+            (await survivor.StandardOutput.ReadLineAsync(ct)).ShouldBe("after");
             survivor.HasExited.ShouldBeFalse();
+            File.Exists(intent).ShouldBeTrue("the marked helper is still writing");
             File.ReadAllText(intent).ShouldBe(bytes);
-            Directory.GetFiles(directory).ShouldBe([intent], "startup still clears the separate dead child");
+            if (!mainThreadExited)
+                Directory.GetFiles(directory).ShouldBe([intent], "startup still clears the separate dead child");
             (await leases.TryAcquireAsync(repo.Path, ct)).ShouldBeNull();
         }
         finally
@@ -142,6 +154,7 @@ public sealed class RepositoryChildAdmissionTests
         }
         await using var after = await new RepositoryMutationLease(_git).TryAcquireAsync(repo.Path, ct);
         after.ShouldNotBeNull();
+        Directory.GetFiles(directory).ShouldBeEmpty();
     }
 
     [Test]
@@ -195,8 +208,7 @@ public sealed class RepositoryChildAdmissionTests
         log.Entries.ShouldAllBe(e => e.Message.Contains("no possible descendant"));
     }
 
-    // A real isolated journal writer exercises the same pre-start and started saves as git.
-    private static async Task LeaveJournalsAsync(ScratchGitRepo repo, CancellationToken ct)
+    private static ProcessStartInfo JournalWorker(ScratchGitRepo repo, string cut)
     {
         var start = new ProcessStartInfo(OperatingSystem.IsLinux() ? "setsid" : "dotnet")
         {
@@ -206,8 +218,14 @@ public sealed class RepositoryChildAdmissionTests
         start.ArgumentList.Add(typeof(RepositoryChildAdmissionTests).Assembly.Location);
         start.Environment[StartupHook.Variable] = typeof(StartupHook).Assembly.Location;
         start.Environment[RepositoryJournalCrashWorker.Marker] = JsonSerializer.Serialize(
-            new RepositoryJournalCrashWorker.Request(repo.Path, Path.Combine(repo.WorktreeRoot, "ready"), "admit"));
-        using var child = Process.Start(start)!;
+            new RepositoryJournalCrashWorker.Request(repo.Path, Path.Combine(repo.WorktreeRoot, "ready"), cut));
+        return start;
+    }
+
+    // A real isolated journal writer exercises the same pre-start and started saves as git.
+    private static async Task LeaveJournalsAsync(ScratchGitRepo repo, CancellationToken ct)
+    {
+        using var child = Process.Start(JournalWorker(repo, "admit"))!;
         var error = child.StandardError.ReadToEndAsync(ct);
         try { await child.WaitForExitAsync(ct); }
         finally

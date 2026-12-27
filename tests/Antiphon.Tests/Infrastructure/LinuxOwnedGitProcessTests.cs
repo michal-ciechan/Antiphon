@@ -524,12 +524,11 @@ public sealed class LinuxOwnedGitProcessTests
     }
 
     [Test]
-    public async Task C648_Recovery_ignores_kernel_threads_and_zombies_but_bounds_a_moving_census()
+    public async Task C648_Recovery_ignores_kernel_threads_but_bounds_a_moving_census()
     {
         var io = new FakeProc
         {
-            Entries = ["100", "101"], EnvironmentBytes = [],
-            Stat = pid => new(pid, 1, 100, pid == 100 ? 'Z' : 'S', KernelThread: pid == 101)
+            Stat = pid => new(pid, 1, 100, 'S', KernelThread: true)
         };
         (await RecoveryEmptyAsync(io)).ShouldBeTrue();
         io.EnvironmentReads.ShouldBe(0);
