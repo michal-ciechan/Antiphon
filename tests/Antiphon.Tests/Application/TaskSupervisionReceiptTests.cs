@@ -665,7 +665,7 @@ public sealed partial class TaskSupervisionReceiptTests
                 await using var db = h.Context();
                 var task = await db.AgentTasks.SingleAsync(t => t.Id == h.TaskId);
                 if (writer == "no-report")
-                    await InvokeAsync(h.Replies, "FailUnreportedTurnAsync", h.Services, new AgentTaskReplyStore(db), task, h.SessionId, CancellationToken.None);
+                    await InvokeAsync(h.Replies, "FailUnreportedTurnAsync", h.Services, new AgentTaskReplyStore(db), task, h.SessionId, null, CancellationToken.None);
                 else if (writer == "api-error")
                 {
                     var stubType = typeof(AgentTaskReplyService).GetNestedType("ApiErrorStubFacts", BindingFlags.NonPublic)!;

@@ -148,8 +148,7 @@ public class ClosingReportNudgeLifecycleTests
         var parent = await SeedSessionAsync(workspace.Path);
         await SeedParentHistoryAsync(parent);
         var (task, session) = await SeedDispatchedTaskAsync(workspace.Path, parent);
-        var saved = new SettlementSavedSignal();
-        using var factory = NewDeliveryFactory(boundary: saved);
+        using var factory = NewDeliveryFactory();
         var child = AttachTerminal(factory, session);
         AttachTerminal(factory, parent);
         var typing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -166,13 +165,13 @@ public class ClosingReportNudgeLifecycleTests
         var nudgeId = await EnqueueRecordedNudgeAsync(factory, task, session, phantom);
         await SeedMarkedReportAsync(session, task, "Report racing the delivery claim.");
 
-        // The queue claims the nudge (Sent, attempt charged) and is held mid-write.
+        // The queue claims the nudge (Sent, attempt charged) and holds the session lock through
+        // the write. Settlement waits on that lock before it can save or retire the row. The
+        // delivery releases the lock when its evidence and confirm windows end, so the claimed
+        // write is let go before this test waits for settlement.
         var flush = Task.Run(() => Queue(factory).FlushSessionAsync(session, CancellationToken.None));
         await typing.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var settle = Task.Run(() => CreateService(factory).OnTurnEndAsync(session, CancellationToken.None));
-        // Settlement either persists (its retirement runs next) or declines while the write is
-        // in flight; either way the claimed write is then let go.
-        await Task.WhenAny(saved.Saved.Task, settle).WaitAsync(TimeSpan.FromSeconds(60));
         release.TrySetResult();
         await Task.WhenAll(flush, settle).WaitAsync(TimeSpan.FromSeconds(60));
 
@@ -275,17 +274,5 @@ public class ClosingReportNudgeLifecycleTests
         await queue.EnqueueAsync(session, body, MessageSendMode.WhenIdle, CancellationToken.None, origin,
             conversationKey, sourceTaskId, onCreated: id => created = id, deliverIfIdle: false);
         return created.ShouldNotBeNull();
-    }
-
-    private sealed class SettlementSavedSignal : LandDeliveryBoundary
-    {
-        public TaskCompletionSource Saved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public override Task ReachedAsync(string boundary, Guid taskId, Guid identity, CancellationToken ct)
-        {
-            if (boundary == "settlement-saved")
-                Saved.TrySetResult();
-            return Task.CompletedTask;
-        }
     }
 }
