@@ -480,14 +480,13 @@ public sealed class RepositoryMutationLeaseTests
         public int Reads { get; private set; }
         public bool ExitedAtRead { get; private set; }
 
-        protected override bool TryReadStartIdentity(Process child, out ProcessStartIdentity start)
+        protected override ProcessStartIdentity? TryReadStartIdentity(Process child)
         {
-            if (!Armed) return base.TryReadStartIdentity(child, out start);
+            if (!Armed) return base.TryReadStartIdentity(child);
             Reads++;
             child.WaitForExit(); // A genuinely fast-exiting child: stdout is already being drained.
             ExitedAtRead = child.HasExited;
-            start = default;
-            return false;
+            return null;
         }
     }
 

@@ -104,10 +104,10 @@ public class LandingGit : ILandingGit
 
     protected virtual void ConfigureProcess(ProcessStartInfo start) { }
 
-    /// <summary>The started child's start identity, or false once it has exited and the platform
+    /// <summary>The started child's start identity, or null once it has exited and the platform
     /// can no longer report it (CARD-0661). A test seam: Windows always reads it through the handle.</summary>
-    protected virtual bool TryReadStartIdentity(Process child, out ProcessStartIdentity start)
-        => RepositoryChildJournal.TryStartIdentity(child, out start);
+    protected virtual ProcessStartIdentity? TryReadStartIdentity(Process child)
+        => RepositoryChildJournal.TryStartIdentity(child);
 
     /// <summary>Test seam for the one call that creates the git child.</summary>
     protected virtual Process? StartProcess(ProcessStartInfo start) => Process.Start(start);
@@ -374,10 +374,10 @@ public class LandingGit : ILandingGit
                     // CARD-0661: a child that already exited may have no start identity left to read;
                     // the journal records its root as completed and the caller's unknown-identity
                     // state is the conservative one. We await its exit below either way.
-                    var identified = TryReadStartIdentity(process, out var identity);
-                    if (!identified && !process.HasExited) throw new InvalidOperationException("owned_child_identity_unavailable");
-                    await journal.StartedAsync(process.Id, identified ? identity : null, ct);
-                    if (started is not null && identified) await started(process.Id, identity.Token, ct);
+                    var identity = TryReadStartIdentity(process);
+                    if (identity is null && !process.HasExited) throw new InvalidOperationException("owned_child_identity_unavailable");
+                    await journal.StartedAsync(process.Id, identity, ct);
+                    if (started is not null && identity is not null) await started(process.Id, identity.Token, ct);
                 }
                 await process.WaitForExitAsync(budget.Token);
                 // A normal exit waits for EOF with no second deadline. The budget bounds the kill
@@ -1359,9 +1359,9 @@ public class LandingGit : ILandingGit
             {
                 if (journal is not null)
                 {
-                    var identified = TryReadStartIdentity(child, out var identity);
-                    if (!identified && !child.HasExited) throw new InvalidOperationException("owned_child_identity_unavailable");
-                    await journal.StartedAsync(child.Id, identified ? identity : null, ct);
+                    var identity = TryReadStartIdentity(child);
+                    if (identity is null && !child.HasExited) throw new InvalidOperationException("owned_child_identity_unavailable");
+                    await journal.StartedAsync(child.Id, identity, ct);
                 }
                 await Task.WhenAll(copy, error).WaitAsync(budget.Token);
                 await child.WaitForExitAsync(budget.Token);

@@ -9,7 +9,7 @@ namespace Antiphon.SessionRunner.Contracts;
 public enum ProcessIdentityState { Alive, Dead, Reused, Unknown }
 
 /// <summary>One capture supplies both the rollback-compatible JSON and the landing row's Int64.</summary>
-public readonly record struct ProcessStartIdentity(long UtcTicks, LinuxProcessIdentity? Linux = null, string? PidNamespace = null)
+public sealed record ProcessStartIdentity(long UtcTicks, LinuxProcessIdentity? Linux = null, string? PidNamespace = null)
 {
     // The high nibble distinguishes the database token from UTC ticks. A collision can only retain a fence.
     private const long LinuxTag = long.MinValue;

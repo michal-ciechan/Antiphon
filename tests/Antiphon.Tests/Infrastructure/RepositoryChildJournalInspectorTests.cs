@@ -21,8 +21,7 @@ public sealed class RepositoryChildJournalInspectorTests
     {
         using var child = Process.GetCurrentProcess();
         var git = new LandingGit();
-        RepositoryChildJournal.TryStartIdentity(child, out var start).ShouldBeTrue();
-        var stored = start.Token;
+        var stored = RepositoryChildJournal.TryStartIdentity(child).ShouldNotBeNull().Token;
         (await git.IsProcessAliveAsync(child.Id, stored, CancellationToken.None)).ShouldBe(true);
         RepositoryChildRecovery.Identify(child.Id, stored).ShouldBe("alive");
         RepositoryChildRecovery.Identify(int.MaxValue, child.StartTime.ToUniversalTime().Ticks).ShouldBe("dead");

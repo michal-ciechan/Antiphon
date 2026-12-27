@@ -48,7 +48,7 @@ internal sealed class RepositoryChildJournal
     }
 
     public Task StartedAsync(Process child, CancellationToken ct)
-        => StartedAsync(child.Id, TryStartIdentity(child, out var start) ? start : null, ct);
+        => StartedAsync(child.Id, TryStartIdentity(child), ct);
 
     /// <summary>Records the child, or with no start identity records its already-exited root.</summary>
     internal async Task StartedAsync(int processId, ProcessStartIdentity? start, CancellationToken ct)
@@ -65,20 +65,18 @@ internal sealed class RepositoryChildJournal
         await SaveAsync(ct);
     }
 
-    /// <summary>The child's start identity, or false when it has already exited and the
+    /// <summary>The child's start identity, or null when it has already exited and the
     /// platform can no longer report it. A still-running child that cannot be read throws.</summary>
-    internal static bool TryStartIdentity(Process child, out ProcessStartIdentity start)
+    internal static ProcessStartIdentity? TryStartIdentity(Process child)
     {
         try
         {
-            start = ProcessStartIdentity.Capture(child);
-            return true;
+            return ProcessStartIdentity.Capture(child);
         }
         catch (Exception ex) when ((ex is InvalidOperationException or System.ComponentModel.Win32Exception)
                                    && HasExitedAfterIdentityFailure(child))
         {
-            start = default;
-            return false;
+            return null;
         }
     }
 
