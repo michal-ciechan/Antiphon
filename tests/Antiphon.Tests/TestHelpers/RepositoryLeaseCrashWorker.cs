@@ -37,6 +37,8 @@ internal static class RepositoryLeaseCrashWorker
         }.GetNewClosure()
         $loadContext.add_Resolving($resolveDependency)
         $server = $loadContext.LoadFromAssemblyPath($args[0])
+        # StartedAsync first needs Contracts on a pool thread, where the PowerShell resolver has no runspace.
+        [void]$loadContext.LoadFromAssemblyName([Reflection.AssemblyName]::new('Antiphon.SessionRunner.Contracts'))
         {{ConstructWithDefaults}}
         $git = New-ServerObject ($server.GetType('Antiphon.Server.Infrastructure.Git.LandingGit', $true)) @()
         $operation = $git.RunAsync($args[1], [string[]]@('commit', '--allow-empty', '-m', 'owned child'), [Threading.CancellationToken]::None)
