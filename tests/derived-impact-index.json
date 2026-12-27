@@ -31193,6 +31193,7 @@
     {
       "path": "scripts/fixtures/c1008-recycle-real-cases.mjs",
       "classes": [
+        "RetiredTempContainerDockerTests",
         "RollingVolumeRecycleCensusChurnTests",
         "RollingVolumeRecycleDockerTests"
       ]
@@ -64692,6 +64693,13 @@
       "classes": [
         "RemoteScriptContractTests",
         "RollingVolumeRecycleScriptTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/RecycleDockerEnvironment.cs",
+      "classes": [
+        "RetiredTempContainerDockerTests",
+        "RollingVolumeRecycleDockerTests"
       ]
     },
     {

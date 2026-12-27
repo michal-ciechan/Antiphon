@@ -1,3 +1,4 @@
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -21,9 +22,9 @@ public sealed class RetiredTempContainerDockerTests(RecycleDockerEnvironment env
     {
         NativeLinuxGate.Require("C994/C1008 real Docker lifecycle qualification requires native Linux inside its owned daemon (POSIX paths and process groups).");
         var total = shard == 1 ? 4 : 6; var baseline = shard == 1 ? 1 : 0;
-        string[] worlds = shard == 1 ? ["RD-2", "RD-1"] : ["RD-5", "RD-7", "RD-8", "RD-9", "RD-6", "RD-10"];
-        var results = await environment.RunAsync(shard, true, worlds, token);
-        var rows = results.OrderBy(row => int.Parse(row["name"]!.GetValue<string>()[3..], System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        string[] worlds = shard == 1 ? ["RD-1", "RD-2"] : ["RD-5", "RD-6", "RD-7", "RD-8", "RD-9", "RD-10"];
+        var driver = Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c994-retired-temp-real-cases.mjs");
+        var rows = await environment.RunAsync(shard, driver, worlds, token);
         rows.Length.ShouldBe(total);
         rows.Select(x => x!["name"]!.GetValue<string>()).Distinct().Count().ShouldBe(total);
         rows.Count(x => x!["version"]!.GetValue<string>() == "B").ShouldBe(baseline);

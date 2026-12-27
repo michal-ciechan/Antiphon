@@ -1,3 +1,4 @@
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -40,7 +41,8 @@ public sealed class RollingVolumeRecycleDockerTests(RecycleDockerEnvironment env
                   "C-previous-generation-foreign-mount", "B-low-disk-retire", "C-wrapper-absent-host-present", "C-census-error-empty"],
             _ => throw new ArgumentOutOfRangeException(nameof(shard))
         };
-        var rows = await environment.RunAsync(shard, false, worlds, token);
+        var driver = Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-recycle-real-cases.mjs");
+        var rows = await environment.RunAsync(shard, driver, worlds, token);
         rows.Length.ShouldBe(total);
         rows.Select(x => x!["name"]!.GetValue<string>()).Distinct().Count().ShouldBe(total);
         rows.Count(x => x!["version"]!.GetValue<string>() == "B").ShouldBe(baseline);

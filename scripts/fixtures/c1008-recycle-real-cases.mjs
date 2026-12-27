@@ -28,6 +28,7 @@ const preparing=process.argv[2]==='--prepare';
 const shardArgs=preparing?[]:process.argv.slice(2,4);
 const session=process.argv[4]==='--session'?process.argv[5]:null;
 const world=process.argv[6]==='--world'?process.argv[7]:null;
+if(process.argv.length!==(session?8:preparing?3:shardArgs.length+2))throw Error('FixtureArgumentsInvalid');
 if(session && (!/^\/tmp\/c1008-real-[a-zA-Z0-9]+$/.test(session)||fs.realpathSync(session)!==session||!world))throw Error('FixtureSessionInvalid');
 const selected=name=>!world||world===name;
 if(shardArgs.length && (shardArgs.length!==2||shardArgs[0]!=='--shard'||!/^[1-4]$/.test(shardArgs[1])||c994&&Number(shardArgs[1])>2))throw Error('FixtureShardInvalid');
@@ -37,7 +38,11 @@ const shard=shardArgs.length?Number(shardArgs[1]):0;
 const commandTimings = [], startedAt = performance.now();
 const docker = (...args) => {
   const start = performance.now();
-  try { return cp.execFileSync('docker', args, {encoding:'utf8', timeout:90000}).trim(); }
+  try { return cp.execFileSync('docker', args, {encoding:'utf8', timeout:args[0]==='build'?110000:45000}).trim(); }
+  catch(error) {
+    if(error.code==='ETIMEDOUT')throw Error((world??'prepare')+' docker '+args[0]+' timed out');
+    throw error;
+  }
   finally { commandTimings.push({args, milliseconds:performance.now()-start}); }
 };
 const [daemonName,daemon]=docker('info','--format','{{.Name}} {{.ID}}').split(' ');
@@ -70,7 +75,6 @@ const runDocker = (...args) => {commands.push(args); return docker(...args);};
 const image = (shared?.prefix ?? prefix) + ':fixture';
 const serverImage = (shared?.prefix ?? prefix) + ':server';
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
-const volumeFacts = name => JSON.parse(runDocker('volume','inspect',guard(name)))[0];
 const allVolumes = () => runDocker('volume','ls','-q').split('\n').filter(n=>n.startsWith(prefix));
 const containers = project => runDocker('ps','-aq','--no-trunc','--filter','label=com.docker.compose.project='+guard(project)).split('\n').filter(Boolean);
 let helper=shared?.helper, active, failure, realDf=shared?.realDf;
@@ -226,7 +230,9 @@ function fixture(mainReplacement=true, previousMain=false) {
   cacheRoles.forEach((r,i)=>createVolume(f.caches[i],['io.antiphon.owner=server2-runner','io.antiphon.cache-schema=1','io.antiphon.cache-role='+r]));
   f.names.slice(11).forEach(n=>createVolume(n,[])); createVolume(f.origin,[]);
   const args=f.names.flatMap((n,i)=>['--mount','type=volume,source='+guard(n)+',target=/v'+i]);
-  runDocker('run','--rm','--network','none','--label',label+'='+prefix,...args,image,'bash','-c',f.names.map((n,i)=>`printf 'sentinel:${n}:old\\n' > /v${i}/sentinel; chown 1654:1654 /v${i}; chmod 0700 /v${i}`).join('; '));
+  runDocker('run','--rm','--network','none','--label',label+'='+prefix,...args,
+    '--mount','type=volume,source='+guard(f.origin)+',target=/origin',image,'bash','-ceu',
+    'chown 1654:1654 /origin; '+f.names.map((n,i)=>`printf 'sentinel:${n}:old\\n' > /v${i}/sentinel; chown 1654:1654 /v${i}; chmod 0700 /v${i}`).join('; '));
   f.before=Object.fromEntries(JSON.parse(runDocker('volume','inspect',...f.names.map(guard))).map(v=>[v.Name,v]));
   fs.writeFileSync(f.root+'/codex/provider-sentinel','inert-provider');fs.writeFileSync(f.root+'/grok/provider-sentinel','inert-grok');
   f.bindHashes=Object.fromEntries(['deploy-key','phone-home','claude-token','gitconfig','codex/provider-sentinel','grok/provider-sentinel'].map(n=>[n,hash(fs.readFileSync(f.root+'/'+n))]));
@@ -299,6 +305,13 @@ compose_host() { ${compose(f.main,'docker-compose.server2-runner.yml')}; }; comp
 c849_lock() { :; }; c849_prepare() { :; }; c849_require_ready() { :; }
 sudo() { [ "$1" = -n ] && shift; if [ "$1" = install ]; then mkdir -p "\${@: -1}"; elif [ "$1" = readlink ] && [[ "\${@: -1}" = '${f.root}/'* ]]; then command "$@"; elif [ "$1" = df ] && [ '${options.lowDisk?1:0}' = 1 ]; then printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfixture 10000000 1 1000 99%% /fixture\\n'; else command docker exec '${helper}' nsenter -t 1 -m -r -w -- "$@"; fi; }
 df() { if [ '${options.lowDisk?1:0}' = 1 ]; then printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfixture 10000000 1 1000 99%% /fixture\\n'; else command docker exec '${helper}' nsenter -t 1 -m -r -w -- df "$@"; fi; }
+# The preview's timeout invokes Docker directly. Keep its real timeout, name
+# and nonce, and mark it for recovery if the driver dies.
+timeout() {
+  if [ "\${3:-}" = docker ] && [ "\${4:-}" = run ]; then
+    command timeout "\${@:1:4}" --label '${label}=${prefix}' "\${@:5}"
+  else command timeout "$@"; fi
+}
 docker() {
   for argument in "$@"; do if [[ "$argument" == *antiphon-runner* ]]; then return 97; fi; done
   if [ "$1:$2" = image:inspect ]; then
@@ -367,9 +380,9 @@ const reclaimed = r => {if(r.exit!==0||!r.accepted)throw Error('ExpectedSuccess:
 function assertRemovals(r,count) {if(Object.values(r.journal.volumes).filter(v=>v.outcome==='removed').length!==count)throw Error('RemovalCount:'+r.name);}
 function gitGraph(f,variant,project=f.main) {
   const work=project+'_work';
-  const args=['run','--rm','--network','none','--user','0:0','--label',label+'='+prefix,'--mount','type=volume,source='+work+',target=/work','--mount','type=volume,source='+f.origin+',target=/origin',image,'bash','-c'];
-  args.splice(args.indexOf(image),0,'--mount','type=bind,source='+(session??root)+'/git,target=/seed,readonly');
-  runDocker(...args,'chown 1654:1654 /work /origin');
+  const args=['run','--rm','--network','none','--user','1654:1654','--label',label+'='+prefix,
+    '--mount','type=volume,source='+work+',target=/work','--mount','type=volume,source='+f.origin+',target=/origin',
+    '--mount','type=bind,source='+(session??root)+'/git,target=/seed,readonly',image,'bash','-c'];
 
   let fault='';
   if (['linked','detached','branch','bare','tag'].includes(variant)) {
@@ -380,7 +393,7 @@ function gitGraph(f,variant,project=f.main) {
     if (variant==='bare') fault+='git clone -q --mirror /work/repo /work/bare.git; git -C /work/bare.git remote set-url origin /origin; git -C /work/bare.git branch unpublished HEAD; git -C /work/bare.git update-ref refs/heads/master HEAD~1; git -C /work/repo reset -q --hard HEAD~1; ';
   } else if (variant==='dirty') fault='echo dirty >> /work/repo/file; ';
   else fault="git -C /work/repo worktree add -q --detach '/work/linked clean' HEAD; git clone -q /origin /work/standalone; git clone -q --mirror /origin /work/bare.git; ";
-  args[args.indexOf('0:0')]='1654:1654'; runDocker(...args,'set -e; export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; cp -a /seed/work/repo /work/; cp -a /seed/origin/. /origin/; '+fault);
+  runDocker(...args,'set -e; export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; cp -a /seed/work/repo /work/; cp -a /seed/origin/. /origin/; '+fault);
 }
 async function c994Wrapper(f,phase) {
   const cleanupScript=await host(f,phase+'-cleanup-template','C',{hostCase:'retire-temp-containers',prepareOnly:true});
@@ -439,7 +452,13 @@ async function main(){
     let text=fs.readFileSync(cfg.recycleScript,'utf8');
     text=text.split("C1008_CLEANUP_OPERATION=''").join("C1008_CLEANUP_OPERATION='"+String(m.recycle?.cleanupOperationId??'')+"'");
     const file=cfg.root+'/wrapper-recycle.sh';fs.writeFileSync(file,text.replace(/[^\\x00-\\x7f]/g,'?'));
-    code=inherit('bash',[file],env);
+    // The real preview receipt gates apply. A stalled preview cannot borrow
+    // the apply budget.
+    const preview=m.recycle?.dryRun,seconds=preview?45:100,start=performance.now();
+    code=inherit('timeout',['--foreground','--kill-after=5s',seconds+'s','bash',file],env);
+    const step=preview?'preview':'apply';
+    fs.appendFileSync(cfg.root+'/retire-steps.jsonl',JSON.stringify({step,code,milliseconds:Math.round(performance.now()-start)})+'\\n');
+    if(code===124||code===137)throw Error('RD-3 retire-temp '+step+' exceeded '+seconds+'s');
   }else if(kase==='retirement-proof-read'||kase==='temp-retirement-clearable'){
     // Unit 67: the c1609-read-packet command prints the packet scripts/c1609-read-packet.ps1 built. Not run on server2.
     const readArgs=['--operation',String(m.operationId??'')];if(kase==='temp-retirement-clearable')readArgs.push('--clearable');
@@ -481,12 +500,17 @@ main().then(code=>process.exit(code),e=>{process.stderr.write(String(e?.stack??e
   const env={...process.env,ANTIPHON_API:originUrl,ANTIPHON_TASK_TOKEN:'',ANTIPHON_OPERATOR_TOKEN_FILE:f.root+'/operator-token',
     C727_TEST_VERIFY_STUB:bridge,C727_TEST_STATE:wrapperState,C727_TEST_POLL_MS:'5'};
   delete env.C727_TEST_HTTP_STUB;delete env.C727_TEST_WAIT_MS;
-  // CARD-2788: on loaded server2 RD-3 took 56s here and exceeded 90s
-  // before CARD-2783. Budget preview and apply together, only on this step.
+  // CARD-2788 provisional server2 maxima: RD-3 66s, individual retirement
+  // preview 21s, apply 50s. Keep the overall bound even if the bridge stalls.
   const step={'drain-temp':'RD-2','retire-temp':'RD-3','deploy-temp':'RD-4'}[phase]+' '+phase;
   const start=performance.now();
-  const result=await boundedChild(process.cwd()+'/scripts/antiphon',['deploy-server2','--rolling','--sha',source,'--phase',phase,'--wait-idle-minutes','1'],{env},phase==='retire-temp'?115000:60000,step);
+  const result=await boundedChild(process.cwd()+'/scripts/antiphon',['deploy-server2','--rolling','--sha',source,'--phase',phase,'--wait-idle-minutes','1'],{env},phase==='retire-temp'?130000:phase==='drain-temp'?45000:30000,step);
   measured(step,start);
+  if(phase==='retire-temp' && result.code===0){
+    const calls=fs.readFileSync(f.root+'/retire-steps.jsonl','utf8').trim().split('\n').map(JSON.parse);
+    if(process.env.ANTIPHON_TEST_PHASE_ROOT)fs.appendFileSync(process.env.ANTIPHON_TEST_PHASE_ROOT+'/rd3.jsonl',JSON.stringify({source,prefix,calls})+'\n');
+    if(calls.map(c=>c.step).join(',')!=='preview,apply')throw Error('RD-3 missing preview or apply');
+  }
   fs.writeFileSync(f.root+'/wrapper-'+phase+'.log',result.stdout+result.stderr);
   if(result.code!==0)throw Error('WrapperFailed:'+phase+':'+result.stdout+result.stderr);
   return result;
@@ -692,6 +716,8 @@ finally {
   for(const [kind,values] of Object.entries(removed))for(const value of values)objects[kind].add(value);
   await new Promise(resolve=>endpoint.close(resolve));
   measured('cleanup',cleanupStart);
+  if(process.env.ANTIPHON_TEST_PHASE_ROOT)fs.appendFileSync(process.env.ANTIPHON_TEST_PHASE_ROOT+'/recycle-commands.jsonl',
+    JSON.stringify({source,shard,prefix,world,commands:commandTimings.map(({args,milliseconds})=>({verb:args[0],milliseconds}))})+'\n');
   fs.writeFileSync(root+'/evidence.json',JSON.stringify({source,base,shard,world,stages,scriptDigests:{base:hash(c994?scripts.D:scripts.B),changed:hash(scripts.C)},docker:docker('version','--format','{{.Server.Version}}'),compose:docker('compose','version','--short'),prefix,results,failure:failure?.message||null,cleanup:'all recorded containers, volumes, networks and fixture image absent',objects:Object.fromEntries(Object.entries(objects).map(([k,v])=>[k,[...v]])),commands,commandTimings,elapsedMilliseconds:performance.now()-startedAt,shims:['lane/root relocation','private HTTP status/task endpoint','sudo through owned nested-root namespace helper','fixture deployment tag relocation; digest image inspection remains real; origin fixture mount','expensive build/provider startup boundary with real Compose up','controlled rm/ps faults','df capacity only for RD-12'],realDf},null,2));
   console.log((c994?'C994_REAL cases=':'C1008_REAL cases=')+results.length+' base='+results.filter(r=>r.version==='B').length+' changed='+results.filter(r=>r.version==='C').length+' failures='+(failure?1:0)+' cleanup=absent evidence='+root+'/evidence.json');
 }
