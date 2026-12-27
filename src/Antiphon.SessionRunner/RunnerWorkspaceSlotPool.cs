@@ -2412,7 +2412,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     metadataOnly: true, protectRepositoriesUnder: registration, registration: true);
                 if (!SameRegistration(entry, proof, entries))
                     return "registration_changed";
-                if (await RegistrationHeadAsync(registration, ct) != entry.Head)
+                // Once registration removal has started, HEAD may already be unlinked.
+                // A symbolic HEAD on the recorded branch still belongs to the publication check,
+                // so a moved tip reports that its commit is not on origin. Another branch is
+                // accepted only when it resolves to the recorded head.
+                if (!proof.RegistrationRemovalStarted
+                    && await RegistrationHeadAsync(registration, ct) != entry.Head
+                    && !HeadsRecordedBranch(registration, entry))
                     return "registration_changed";
                 proof = proof with { Leaf = current, Entries = entries };
             }
@@ -2453,6 +2459,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var head = await SlotGitAsync(_service.PrimaryRepository, ct, "--git-dir=" + registration, "rev-parse", "--verify", "HEAD");
         var sha = head.Stdout.Trim();
         return head.ExitCode == 0 && IsFullSha(sha) ? sha : null;
+    }
+
+    private static bool HeadsRecordedBranch(string registration, QuarantinedDirectoryRecord entry)
+    {
+        var head = RunnerWorkspaceNoFollowDelete.ReadLinuxGitDirPointer(Path.Combine(registration, "HEAD")).Trim();
+        return head == entry.Head || entry.Branch is not null && head == "ref: refs/heads/" + entry.Branch;
     }
 
     // chown changes ctime alone. Retain the full nanosecond mtime and all other inventory facts.
