@@ -4938,24 +4938,13 @@ public sealed class AgentTaskService
     }
 
     /// <summary>
-    /// CARD-2805: why a live session goes on without this task, or null when it does not. Another open task works in it,
-    /// or it belongs to a standing agent and the task has settled or was dispatched to an older generation. The process
-    /// of the old attempt is gone then, or serves somebody else. A row that is not live says nothing, so its process is
-    /// still asked about. Only a cancel shows the reason, and it never gets a settled task.
+    /// Why a live session goes on without this task, by <see cref="TaskSessionOwnership"/>, or null when it does not. An
+    /// unknown user counts as none here: these callers end the task's own attempt, whose process must not go on alone.
     /// </summary>
-    private async Task<string?> FindOtherUseAsync(AgentTask task, Guid sessionId, CancellationToken ct)
-    {
-        if (await _store.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct)
-            is not { Status: SessionStatus.Starting or SessionStatus.Running } session)
-            return null;
-        if (await _store.SessionHasOtherOpenTaskAsync(sessionId, task.Id, ct))
-            return "another open task works in it";
-        return task.AgentId is Guid agentId
-            && await _store.FindAgentUntrackedAsync(agentId, ct) is { IsPoolDelegate: false }
-            && (IsSettled(task.Status) || task.DispatchedAt is { } dispatched && session.StartedAt > dispatched
-                && !SessionGeneration.Equal(session.StartedAt, dispatched))
-            ? "its standing agent was started again after this task was dispatched" : null;
-    }
+    private async Task<string?> FindOtherUseAsync(AgentTask task, Guid sessionId, CancellationToken ct) =>
+        await _store.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct) is { } session
+            && await TaskSessionOwnership.AskAsync(_store, task, session, ct) is { User: TaskSessionUser.Others } answer
+                ? answer.Why : null;
 
     /// <summary>What <see cref="StopDelegateAsync"/> stops. A session that others use has no end to wait for.</summary>
     private async Task<Guid?> FindOwnSessionAsync(AgentTask task, CancellationToken ct) =>
