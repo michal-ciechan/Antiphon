@@ -92,6 +92,13 @@ and before any record of it, so the next one is not withheld for an uncertain in
 the outcome `observation-unknown`, because the server takes an error there for a possible write. The
 queue defers on both without a charged attempt. An input under way at the loss stays uncertain
 (CARD-2785).
+The boot prompt of a card's launch is typed outside the queue. When it is refused like this, the launch
+keeps the process and saves the prompt as a queue row: unsent when nothing was typed, or as an attempt
+with an unknown result when the body was typed and only the Enter was refused. The attempt waits in
+`AwaitingInput`. The stall scan lets the queue deliver such a row, because the stranded-queue watchdog
+leaves the sessions of cards alone. A prompt that is still untyped at `StallTimeoutMs` ends the launch,
+whatever withheld the input: `observation-unknown` also stands for a screen that is never recognized
+and for an input history that an adopted session cannot know (CARD-2785).
 An input that a stop refuses before its first byte is not recorded, so the runner's own
 knowledge of the session's input stays valid when the stop does not happen.
 Input and ConditionalInput use the runtime's per-session gate, independently of

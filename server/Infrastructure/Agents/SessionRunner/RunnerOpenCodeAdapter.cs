@@ -62,7 +62,7 @@ public sealed class RunnerOpenCodeAdapter : IAgentProtocolAdapter, IAttachablePr
         await _terminal.ClearLiveBufferAsync(ct);
         _lastPrompt = prompt;
         _promptStartSequence = await _terminal.GetLastSequenceAsync(ct);
-        await _terminal.SendLineAsync(prompt, ct);
+        await _terminal.SubmitPromptAsync(() => _terminal.SendLineAsync(prompt, ct));
     }
 
     public async Task<bool> WaitForFirstPromptOutputAsync(TimeSpan timeout, CancellationToken ct)

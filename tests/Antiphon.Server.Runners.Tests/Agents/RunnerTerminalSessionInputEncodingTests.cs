@@ -1,7 +1,12 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -94,6 +99,35 @@ public class RunnerTerminalSessionInputEncodingTests
         client.Inputs.ShouldBe(["/rename Antiphon", "\r"]);
     }
 
+    /// <summary>CARD-2785: after the body a refusal no longer says that the agent has no prompt.</summary>
+    [Test]
+    [MatrixDataSource]
+    public async Task C2785_Only_a_refusal_after_the_body_is_uncertain(
+        [Matrix(AgentKind.ClaudeCode, AgentKind.Grok, AgentKind.OpenCode, AgentKind.Raw)] AgentKind kind, [Matrix(1, 2)] int refusedWrite)
+    {
+        var client = new RecordingRunnerClient
+        {
+            InputFailure = n => n != refusedWrite ? null : kind == AgentKind.ClaudeCode
+                ? new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown)
+                : new ServiceUnavailableException("Nothing was sent.", "herdr_unreachable"),
+        };
+        var registry = Options.Create(new AgentRegistrySettings());
+        var blind = Options.Create(new SupervisionSettings { DeliveryVerification = new() { Enabled = false } });
+        IAgentProtocolAdapter adapter = kind switch
+        {
+            AgentKind.ClaudeCode => new RunnerClaudeAdapter(client, registry, blind),
+            AgentKind.Grok => new RunnerGrokAdapter(client, registry, blind),
+            AgentKind.OpenCode => new RunnerOpenCodeAdapter(client, registry),
+            _ => new RunnerRawAdapter(client),
+        };
+        await adapter.StartAsync(NewSpec() with { Kind = kind, AcceptedStartedAt = client.Accepted }, CancellationToken.None);
+
+        var thrown = await Should.ThrowAsync<Exception>(() => adapter.SendPromptAsync("work", CancellationToken.None));
+
+        client.Inputs.Count.ShouldBe(refusedWrite - 1);
+        (thrown is InputDeliveryUncertainException).ShouldBe(refusedWrite == 2, thrown.ToString());
+    }
+
     private static AgentLaunchSpec NewSpec() => new(
         DefinitionName: "claude",
         Kind: AgentKind.ClaudeCode,
@@ -107,12 +141,15 @@ public class RunnerTerminalSessionInputEncodingTests
 
     private sealed class RecordingRunnerClient : ISessionRunnerClient
     {
+        private static readonly Guid Epoch = Guid.NewGuid();
+        public DateTime Accepted { get; } = new(2026, 12, 27, 8, 0, 0, DateTimeKind.Utc);
         public List<string> Inputs { get; } = [];
         public string GetStatus { get; set; } = "Running";
         public int? GetPid { get; set; } = 1234;
         public DateTime GetStartedAt { get; set; } = DateTime.UtcNow;
         public int? GetExitCode { get; set; }
         public Exception? GetThrows { get; set; }
+        public Func<int, Exception?>? InputFailure { get; init; }
 
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct) =>
             Task.FromResult(new SessionRunnerSessionDto(
@@ -131,13 +168,23 @@ public class RunnerTerminalSessionInputEncodingTests
             Task.FromResult(new SessionRunnerBufferDto(sessionId, "", 0));
 
         public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) =>
-            Task.FromResult(new SessionRunnerSnapshotDto(sessionId, "", "", 0, DateTime.UtcNow));
+            Task.FromResult(new SessionRunnerSnapshotDto(sessionId, "", "", 0, DateTime.UtcNow, Accepted,
+                new ProviderDialogObservation(sessionId, Epoch, Accepted, 0, 0, ProviderDialogState.Clear, InputHistoryKnown: true)));
+
+        public async Task<RunnerConditionalInputResult> SendConditionalInputAsync(
+            Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct)
+        {
+            await SendInputAsync(sessionId, request.Input, ct);
+            return new(sessionId, ConditionalInputOutcomes.Written);
+        }
 
         public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>
             Task.FromResult(new SessionRunnerTranscriptDto(sessionId, [], 0));
 
         public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)
         {
+            if (InputFailure?.Invoke(Inputs.Count + 1) is { } failure)
+                return Task.FromException(failure);
             Inputs.Add(input);
             return Task.CompletedTask;
         }

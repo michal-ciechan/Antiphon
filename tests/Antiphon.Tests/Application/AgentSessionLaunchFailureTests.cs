@@ -98,6 +98,103 @@ public class AgentSessionLaunchFailureTests
         adapter.Prompts.ShouldHaveSingleItem();
     }
 
+    /// <summary>
+    /// CARD-2785: the pipe to the terminal host was lost while the boot prompt was typed. The runner says that it
+    /// wrote nothing, so the agent lives and still has no work.
+    /// </summary>
+    [Test]
+    [Arguments(ConditionalInputOutcomes.ObservationUnknown)]
+    [Arguments(HerdrProblemTypes.Unreachable)]
+    public async Task C2785_A_boot_prompt_refused_unwritten_is_saved_and_typed_by_the_next_scan(string refusal)
+    {
+        var adapter = new FakeAgentProtocolAdapter { PromptFailure = _ => Refusal(refusal) };
+        await using var fixture = await LaunchFixture.CreateAsync(adapter);
+        var cardId = await fixture.CreateCardAsync();
+
+        var started = await fixture.StartCardSessionAsync(cardId, "work that was never typed");
+
+        adapter.Killed.ShouldBeFalse();
+        await using var db = LaunchFixture.CreateContext();
+        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.CardId == cardId)).Status.ShouldBe(SessionStatus.Running);
+        (await db.RunAttempts.AsNoTracking().SingleAsync(a => a.CardId == cardId)).Phase.ShouldBe(RunPhase.AwaitingInput);
+        var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == started.SessionId);
+        row.DeferredFromRunAttemptId.ShouldBe(started.RunAttemptId);
+        row.Status.ShouldBe(QueuedMessageStatus.Pending, "nothing was typed, so there is no attempt to confirm");
+        row.DeliveryAttempts.ShouldBe(0);
+        row.LastDeliveryStartedAt.ShouldBeNull();
+
+        fixture.Runtime.Register(started.SessionId, adapter);
+        (await StallScanAsync(fixture, db, TimeSpan.Zero)).ShouldBe(0);
+
+        adapter.Inputs.ShouldContain(i => i.Contains(row.Body), "the next scan gives the agent its work");
+        adapter.Killed.ShouldBeFalse();
+    }
+
+    /// <summary>The refusal has other causes than a lost pipe, and one that never ends must still end the launch.</summary>
+    [Test]
+    public async Task C2785_A_launch_whose_work_is_never_typed_ends_at_the_stall_timeout()
+    {
+        var adapter = new FakeAgentProtocolAdapter { PromptFailure = _ => Refusal(ConditionalInputOutcomes.ObservationUnknown) };
+        await using var fixture = await LaunchFixture.CreateAsync(adapter);
+        var cardId = await fixture.CreateCardAsync();
+        var started = await fixture.StartCardSessionAsync(cardId, "work that nobody can type");
+        fixture.Runtime.Register(started.SessionId, adapter);
+        adapter.ThrowOnSend = Refusal(HerdrProblemTypes.Unreachable);
+        await using var db = LaunchFixture.CreateContext();
+
+        (await StallScanAsync(fixture, db, TimeSpan.FromMinutes(4))).ShouldBe(0);
+        adapter.Killed.ShouldBeFalse();
+        (await StallScanAsync(fixture, db, TimeSpan.FromMinutes(6))).ShouldBe(1);
+
+        adapter.Killed.ShouldBeTrue();
+        await using var after = LaunchFixture.CreateContext();
+        (await after.RunAttempts.SingleAsync(a => a.CardId == cardId)).Phase.ShouldBe(RunPhase.Failed);
+        var session = await after.AgentSessions.SingleAsync(s => s.CardId == cardId);
+        session.Status.ShouldBe(SessionStatus.Failed);
+        session.FailureReason.ShouldBe("The session never received its work: its terminal took no input.");
+    }
+
+    [Test]
+    public async Task C2785_A_refusal_after_an_earlier_typing_keeps_the_prompt_as_an_attempt()
+    {
+        var typings = 0;
+        var adapter = new FakeAgentProtocolAdapter { PromptFailure = _ => ++typings == 1
+            ? new PromptDeliveryException("No composer evidence.") : Refusal(ConditionalInputOutcomes.ObservationUnknown) };
+        await using var fixture = await LaunchFixture.CreateAsync(adapter);
+        var cardId = await fixture.CreateCardAsync();
+
+        var started = await fixture.StartCardSessionAsync(cardId, "work typed once before");
+
+        typings.ShouldBe(2);
+        adapter.Killed.ShouldBeFalse();
+        await using var db = LaunchFixture.CreateContext();
+        var row = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == started.SessionId);
+        row.Status.ShouldBe(QueuedMessageStatus.Sent);
+        row.DeliveryAttempts.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2785_A_dialog_over_the_composer_still_fails_the_launch()
+    {
+        var adapter = new FakeAgentProtocolAdapter { PromptFailure = _ => Refusal(ConditionalInputOutcomes.ModalBlocked) };
+        await using var fixture = await LaunchFixture.CreateAsync(adapter);
+        var cardId = await fixture.CreateCardAsync();
+
+        await Should.ThrowAsync<ProviderDialogInputRefusedException>(fixture.StartCardSessionAsync(cardId, "work"));
+
+        adapter.Killed.ShouldBeTrue();
+    }
+
+    private static Exception Refusal(string code) => code == HerdrProblemTypes.Unreachable
+        ? new ServiceUnavailableException("The runner has lost its connection to the terminal host. Nothing was sent.", code)
+        : new ProviderDialogInputRefusedException(code);
+
+    private static Task<int> StallScanAsync(LaunchFixture fixture, AppDbContext db, TimeSpan later) =>
+        new RunAttemptStallDetector(new RunAttemptStallStore(db), new EfUnitOfWork(db), fixture.Runtime, new MockEventBus(),
+            Options.Create(new AgentSessionSettings { KillGraceMs = 100 }),
+            new FakeTimeProvider(DateTimeOffset.UtcNow + later), NullLogger<RunAttemptStallDetector>.Instance)
+            .ScanAsync(CancellationToken.None);
+
     [Test]
     [Arguments(AgentKind.Grok)]
     [Arguments(AgentKind.ClaudeCode)]

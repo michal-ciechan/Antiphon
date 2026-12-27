@@ -119,6 +119,8 @@ public sealed class RunAttemptStallDetectorUnitTests
             Cutoffs.Add(cutoff);
             return Task.FromResult(Attempts.ToList());
         }
+
+        public Task<List<Guid>> ListSessionsAwaitingOwnPromptAsync(DateTime typedSince, CancellationToken ct) => Task.FromResult(new List<Guid>());
     }
 
     private sealed class CountingWork : IUnitOfWork
