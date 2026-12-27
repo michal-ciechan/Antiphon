@@ -211,7 +211,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
             TimeProvider = clock,
         });
 
-    private static SessionRunnerTranscriptEvent PoisonToolCall(Guid sessionId, long seq, TimeProvider clock) =>
+    internal static SessionRunnerTranscriptEvent PoisonToolCall(Guid sessionId, long seq, TimeProvider clock) =>
         new(sessionId, seq, TranscriptKinds.ToolCall, "poison", null, clock.GetUtcNow(),
             "assistant", null, new string('x', 201), "SECRET-INPUT-MARKER", null, null, null);
 
