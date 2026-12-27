@@ -112,7 +112,7 @@ public sealed class ExpectationObservationAdapterTests
         foreach (var (live, expected) in new (bool?, JournalRecordState)[]
             { (true, JournalRecordState.Alive), (false, JournalRecordState.Dead), (null, JournalRecordState.Unknown) })
         {
-            git.ProcessAlive = live;
+            git.JournalChild = (1234, 5678, live);
             var finding = (await inspector.InspectCommonAsync(common, TimeSpan.FromMinutes(5), now,
                 CancellationToken.None)).Findings.ShouldHaveSingleItem();
             finding.State.ShouldBe(expected);
