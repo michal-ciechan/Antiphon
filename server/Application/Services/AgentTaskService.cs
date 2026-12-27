@@ -3315,8 +3315,7 @@ public sealed class AgentTaskService
 
         // Stop the delegate BEFORE relabelling the row. A cancel that only changes a status leaves
         // a Claude running against the run's cost ceiling while the board says the work stopped.
-        if (stopSession)
-            await StopDelegateAsync(task, ct);
+        var left = stopSession ? await StopDelegateAsync(task, ct) : null;
         if (_capacityRecovery is not null)
             await _capacityRecovery.SupersedeTaskWaitsOnAsync(_store.CapacityRecovery, task.Id, "task-canceled", ct);
         await RemoveEphemeralAgentAsync(task, task.AgentId, ct);
@@ -3330,7 +3329,9 @@ public sealed class AgentTaskService
         var trimmed = string.IsNullOrWhiteSpace(reason) ? null : Clamp(reason.Trim(), 4000);
         if (trimmed is not null)
             task.FailureReason = trimmed;
-        AddEvent(task.Id, AgentTaskEventType.Canceled, null, trimmed is null ? "Canceled." : "Canceled: " + trimmed, now);
+        var text = trimmed is null ? "Canceled." : "Canceled: " + trimmed;
+        AddEvent(task.Id, AgentTaskEventType.Canceled, null,
+            left is null ? text : $"{Clamp(text, 4000 - left.Length - 1)}\n{left}", now);
         await MergeHelperOutcome.RecordUnresolvedAsync(_store.MergeHelper, task, now, ct);
         await _store.SaveAsync(ct);
         return task;
@@ -4181,7 +4182,7 @@ public sealed class AgentTaskService
     {
         if (_earlierSessions is null || task.AgentSessionId is not Guid sessionId
             || await _store.FindConfirmedAttemptReleaseAsync(task, ct) is not null
-            || await IsUsedByOthersAsync(task, sessionId, ct))
+            || await FindOtherUseAsync(task, sessionId, ct) is not null)
             return null;
         var call = new EarlierSessionCall($"POST /api/agent-tasks/{task.Id:D}/{verb}", body, acceptUnverifiedRunner);
         return await _earlierSessions.RequireSessionGoneAsync(sessionId, call, ct) ? call : null;
@@ -4915,10 +4916,13 @@ public sealed class AgentTaskService
     /// End the delegate's session if it has one. Best-effort: a session the runner has already lost
     /// must not stop the caller from cancelling or requeueing the task.
     /// </summary>
-    private async Task StopDelegateAsync(AgentTask task, CancellationToken ct)
+    /// <returns>What to tell a person when the session was left alone because others use it, else null.</returns>
+    private async Task<string?> StopDelegateAsync(AgentTask task, CancellationToken ct)
     {
-        if (await FindOwnSessionAsync(task, ct) is not Guid sessionId)
-            return;
+        if (task.AgentSessionId is not Guid sessionId)
+            return null;
+        if (await FindOtherUseAsync(task, sessionId, ct) is { } use)
+            return $"Session {sessionId:D} was not stopped, because {use}. To stop it, send POST /api/sessions/{sessionId:D}/kill.";
 
         try
         {
@@ -4930,29 +4934,32 @@ public sealed class AgentTaskService
                 ex, "Could not stop session {SessionId} for task {ShortId}",
                 sessionId, DelegationReportFormatter.Short(task.Id));
         }
+        return null;
     }
 
     /// <summary>
-    /// CARD-2805: whether a live session goes on without this task. Another open task works in it, or it belongs to a
-    /// standing agent and the task has settled or was dispatched to an older generation. The process of the old attempt
-    /// is gone then, or serves somebody else. A row that is not live says nothing, so its process is still asked about.
+    /// CARD-2805: why a live session goes on without this task, or null when it does not. Another open task works in it,
+    /// or it belongs to a standing agent and the task has settled or was dispatched to an older generation. The process
+    /// of the old attempt is gone then, or serves somebody else. A row that is not live says nothing, so its process is
+    /// still asked about. Only a cancel shows the reason, and it never gets a settled task.
     /// </summary>
-    private async Task<bool> IsUsedByOthersAsync(AgentTask task, Guid sessionId, CancellationToken ct)
+    private async Task<string?> FindOtherUseAsync(AgentTask task, Guid sessionId, CancellationToken ct)
     {
         if (await _store.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct)
             is not { Status: SessionStatus.Starting or SessionStatus.Running } session)
-            return false;
+            return null;
         if (await _store.SessionHasOtherOpenTaskAsync(sessionId, task.Id, ct))
-            return true;
+            return "another open task works in it";
         return task.AgentId is Guid agentId
             && await _store.FindAgentUntrackedAsync(agentId, ct) is { IsPoolDelegate: false }
             && (IsSettled(task.Status) || task.DispatchedAt is { } dispatched && session.StartedAt > dispatched
-                && !SessionGeneration.Equal(session.StartedAt, dispatched));
+                && !SessionGeneration.Equal(session.StartedAt, dispatched))
+            ? "its standing agent was started again after this task was dispatched" : null;
     }
 
     /// <summary>What <see cref="StopDelegateAsync"/> stops. A session that others use has no end to wait for.</summary>
     private async Task<Guid?> FindOwnSessionAsync(AgentTask task, CancellationToken ct) =>
-        task.AgentSessionId is Guid sessionId && !await IsUsedByOthersAsync(task, sessionId, ct) ? sessionId : null;
+        task.AgentSessionId is Guid sessionId && await FindOtherUseAsync(task, sessionId, ct) is null ? sessionId : null;
 
     /// <summary>
     /// Resolve the tier. The role policy is the mechanism; an explicit override wins but is recorded.

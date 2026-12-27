@@ -2346,6 +2346,7 @@ A retry, an escalation or a cancel never stops a live session that goes on witho
 runner about it: another open task works in it, or it is the session of a standing agent and the task has settled or was
 dispatched to an older generation. The new attempt is dispatched as usual: a pool task gets another delegate, and a task
 for a standing agent waits for the agent's open task, then its brief is queued until the conversation is idle.
+After such a cancel the Canceled event names the session, the reason and `POST /api/sessions/{id}/kill`, which stops it.
 The automatic escalation of stalled tasks leaves a task with a dead session row to the dead-session sweep, and tries
 again on the next tick when the guard refuses.
 The reroute and the block after a usage wall (`RequeueOnWallAsync`, `BlockOnWallAsync`) have no caller that could read a
