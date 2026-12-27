@@ -7,7 +7,7 @@ namespace Antiphon.Server.Application.Services;
 /// CARD-2787. A runner that releases a process also forgets its exit code, so a properly stopped conversation can
 /// have neither code nor signal. Its row then says in <see cref="AgentSession.FailureReason"/> that the end is
 /// confirmed: the incidents of the stop are pruned, and the runner can leave the configuration. A resume clears it.
-/// Only standing conversations on a remote runner carry it; the texts of delegates and cards stay as they are.
+/// Every session on a remote runner carries it: the retry of a task needs the same proof (CARD-2798).
 /// </summary>
 internal static class SessionEndProof
 {
@@ -20,7 +20,7 @@ internal static class SessionEndProof
 
     public static void Record(AgentSession session, string proof)
     {
-        if (session is { StandingAgentId: not null, RunnerId.Length: > 0, Status: SessionStatus.Stopped or SessionStatus.Failed }
+        if (session is { RunnerId.Length: > 0, Status: SessionStatus.Stopped or SessionStatus.Failed }
             && session.FailureReason?.EndsWith(proof, StringComparison.Ordinal) != true)
             session.FailureReason = session.FailureReason is { Length: > 0 } reason
                 ? ColumnText.Clip(reason, MaxLength - proof.Length - 1) + " " + proof : proof;

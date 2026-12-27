@@ -10,8 +10,8 @@ namespace Antiphon.Server.Api.Endpoints;
 
 public static class AgentEndpoints
 {
-    // CARD-2787: an agent can reach this API and must not accept the risk of a second live process for itself.
-    private static void RequireOperatorToAccept(bool accepts, HttpContext http, PhoneHomeRunnerSettings settings)
+    // CARD-2787: an agent can reach this API and must not accept the risk of a second live process for itself or its task.
+    internal static void RequireOperatorToAccept(bool accepts, HttpContext http, PhoneHomeRunnerSettings settings)
     {
         if (accepts)
             OperatorCredential.Require(http, settings,
