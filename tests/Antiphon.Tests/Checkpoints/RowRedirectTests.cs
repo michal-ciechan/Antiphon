@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Xml.Linq;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -171,6 +172,27 @@ public sealed class RowRedirectTests : CheckpointTestBase
     }
 
     [Test]
+    [Arguments(false, "ConPTY [requires:windows]", 3, ExitCodes.Green)]
+    [Arguments(true, "procfs [requires:linux]", 3, ExitCodes.Green)]
+    [Arguments(false, "procfs [requires:linux]", 3, ExitCodes.RosterOrMin)]
+    [Arguments(false, "pwsh not on PATH", 3, ExitCodes.RosterOrMin)]
+    [Arguments(false, "ConPTY [requires:windows]", 4, ExitCodes.RosterOrMin)]
+    public async Task A_split_minimum_discounts_only_other_host_skips_in_run_merge_and_validation(
+        bool windows, string reason, int minimum, int expected)
+    {
+        var run = await Run("/*/*/(StaysTests*)|(MovedTests*)/*", minimum, (_, _) => 1, reason, windows);
+
+        run.Exit.ShouldBe(expected, run.Report.Reason);
+        run.Report.Rows.ShouldAllBe(row => row.State == "green");
+        run.Report.Rows.Sum(row => row.Skipped).ShouldBe(1);
+        var redirect = run.Report.Redirects.ShouldNotBeNull().ShouldHaveSingleItem();
+        (redirect.Min, redirect.Executed).ShouldBe((minimum, 2));
+        ReportMerger.Merge([run.Report, run.Report]).ExitCode.ShouldBe(expected);
+        (await Validate(run.Directory, "CP-1")).ShouldContain(expected == ExitCodes.Green
+            ? "CHECKPOINT SOURCE VALID" : "INVALID reason=redirect_total_below_min");
+    }
+
+    [Test]
     public async Task A_split_row_below_its_min_in_total_fails_although_each_part_is_green()
     {
         var run = await Run("/*/*/(StaysTests*)|(MovedTests*)/*", min: 7, (_, _) => 3);
@@ -202,7 +224,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Test]
     public async Task A_strict_run_keeps_the_plans_project_and_says_so()
     {
-        var run = await Run("/*/*/MovedTests/*", min: 1, (project, _) => project == Beta ? 3 : 0, "--strict-source");
+        var run = await Run("/*/*/MovedTests/*", min: 1, (project, _) => project == Beta ? 3 : 0, flags: ["--strict-source"]);
 
         run.Exit.ShouldBe(ExitCodes.RosterOrMin);
         run.Output.ShouldContain($"REDIRECT REFUSED CP-1 class=MovedTests from={Alpha} to={Beta}: a strict-source run needs the row exactly as written");
@@ -278,7 +300,8 @@ public sealed class RowRedirectTests : CheckpointTestBase
 
     // The run verb up to its launch; then its resolved manifest and request in a fresh run folder and the executor in
     // this process.
-    private async Task<RunOutcome> Run(string filter, int min, Func<string, string, int> cases, params string[] flags)
+    private async Task<RunOutcome> Run(string filter, int min, Func<string, string, int> cases,
+        string? betaSkip = null, bool windows = false, params string[] flags)
     {
         var repo = Repo((Alpha, filter, min.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var source = CheckpointReportFixture.Observe(Sha, 0);
@@ -303,13 +326,26 @@ public sealed class RowRedirectTests : CheckpointTestBase
             var project = arguments[arguments.IndexOf("--project") + 1];
             var results = arguments[arguments.IndexOf("--treenode-filter") + 1].Split('/')[3].Split('|')
                 .Select(operand => operand.Trim('(', ')').TrimEnd('*'))
-                .SelectMany(name => Enumerable.Range(0, cases(project, name)).Select(at => ($"Samples.{name}.case{at}", "Passed"))).ToArray();
-            CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(call), results);
+                .SelectMany(name => Enumerable.Range(0, cases(project, name)).Select(at => ($"Samples.{name}.case{at}", "Passed"))).ToList();
+            var trx = CheckpointFixtures.TrxFile(call);
+            if (project == Beta && betaSkip is not null)
+                results.Add(("Samples.MovedTests.native", "NotExecuted"));
+            CheckpointFixtures.WriteResults(trx, results.ToArray());
+            if (project == Beta && betaSkip is not null)
+            {
+                var doc = XDocument.Load(trx);
+                var ns = doc.Root!.Name.Namespace;
+                doc.Descendants(ns + "UnitTestResult").Last().Add(
+                    new XElement(ns + "Output", new XElement(ns + "DebugTrace", "Skipped: " + betaSkip)));
+                doc.Descendants(ns + "Counters").Single().SetAttributeValue("notExecuted", 1);
+                doc.Save(trx);
+            }
             return Task.FromResult(new DriverResult(0, "", ""));
         });
         var exit = await CheckpointApp.ExecuteAsync(directory, CancellationToken.None, new CheckpointApp.Runtime
         {
             Driver = driver, Slots = new FixedSlotClient("off"), SourceCapture = _ => source, EnvironmentLookup = _ => null,
+            Platform = new FakePlatform { IsWindows = windows }, ReportHost = new ReportHost { Os = windows ? "Windows" : "Linux" },
             HostSnapshotText = "fixture", GitSnapshotText = "fixture", Output = TextWriter.Null,
         });
         return new RunOutcome(exit, output.ToString(), directory,
