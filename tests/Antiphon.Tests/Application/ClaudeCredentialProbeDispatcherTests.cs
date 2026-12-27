@@ -68,6 +68,36 @@ public sealed class ClaudeCredentialProbeDispatcherTests
         probe.Requests.ShouldBe(0);
     }
 
+    /// <summary>
+    /// CARD-0744. With two runners the gate after the claim follows the flag of the task's own runner,
+    /// as the question before the claim already does. The flat key is a leftover that a runner map ignores.
+    /// </summary>
+    [Test]
+    public async Task C0744_Post_claim_gate_uses_the_flag_of_the_tasks_own_runner()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var (_, probedId) = await SeedAsync(schema, workspace.Path, runnerId: "runner-a");
+        var (_, unprobedId) = await SeedAsync(schema, workspace.Path, runnerId: "runner-b");
+        var probe = new ProbeClient(new RunnerProviderAuthDto("claude", false, "none", null,
+            DateTimeOffset.UtcNow, null));
+        var settings = PhoneHome(enabled: false);
+        settings.Runners["runner-a"] = Entry("/state/runner-a/claude", claudeProbe: true);
+        settings.Runners["runner-b"] = Entry("/state/runner-b/claude", claudeProbe: false);
+
+        await CreateDispatcher(schema, probe, settings).TickAsync(CancellationToken.None);
+
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var probed = await db.AgentTasks.SingleAsync(t => t.Id == probedId);
+        probed.Status.ShouldBe(AgentTaskStatus.Failed);
+        probed.FailureCode.ShouldBe(AgentTaskFailureCode.AuthenticationRequired);
+        probed.FailureReason.ShouldNotBeNull().ShouldContain("CLAUDE_CONFIG_DIR=/state/runner-a/claude");
+        probed.WorktreePath.ShouldBeNull();
+        var unprobed = await db.AgentTasks.SingleAsync(t => t.Id == unprobedId);
+        unprobed.FailureCode.ShouldNotBe(AgentTaskFailureCode.AuthenticationRequired);
+        probe.Requests.ShouldBe(1, "runner-b turned its probe off, so only runner-a is asked");
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -145,7 +175,7 @@ public sealed class ClaudeCredentialProbeDispatcherTests
     }
 
     private static async Task<(Guid ParentId, Guid TaskId)> SeedAsync(
-        IsolatedTestSchema schema, string path, AgentKind kind = AgentKind.ClaudeCode)
+        IsolatedTestSchema schema, string path, AgentKind kind = AgentKind.ClaudeCode, string runnerId = "server2")
     {
         var now = DateTime.UtcNow;
         var parentId = Guid.NewGuid();
@@ -162,7 +192,7 @@ public sealed class ClaudeCredentialProbeDispatcherTests
             Id = taskId, RootTaskId = taskId, Title = "remote Claude", Goal = "reply",
             Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Code, AgentKind = kind,
             ModelLevel = AgentModelLevel.Frontier, Workspace = WorkspaceMode.Worktree,
-            WorkingDirectory = path, RunnerId = "server2", Status = AgentTaskStatus.Queued,
+            WorkingDirectory = path, RunnerId = runnerId, Status = AgentTaskStatus.Queued,
             ReplyTo = AgentTaskReplyTo.Session, ParentSessionId = parentId,
             CreatedAt = now, ConcurrencyToken = Guid.NewGuid(),
         });
@@ -170,7 +200,25 @@ public sealed class ClaudeCredentialProbeDispatcherTests
         return (parentId, taskId);
     }
 
-    private static AgentTaskDispatcher CreateDispatcher(IsolatedTestSchema schema, ProbeClient probe, bool enabled)
+    private static PhoneHomeRunnerSettings PhoneHome(bool enabled) => new()
+    {
+        Enabled = true, AllowedRunnerId = "server2", AllowDelegatedTasks = true,
+        HostWorkspaceRoot = @"C:\src\Antiphon", CallbackOrigin = "https://antiphon.desktop.codeperf.net",
+        SharedSecret = "x", ClaudeAuthProbeEnabled = enabled,
+    };
+
+    private static PhoneHomeRunnerEntry Entry(string claudeHome, bool claudeProbe) => new()
+    {
+        AllowDelegatedTasks = true, HostWorkspaceRoot = @"C:\src\Antiphon",
+        CallbackOrigin = "https://antiphon.desktop.codeperf.net", SharedSecret = "x",
+        ChildClaudeHome = claudeHome, ClaudeAuthProbeEnabled = claudeProbe,
+    };
+
+    private static AgentTaskDispatcher CreateDispatcher(IsolatedTestSchema schema, ProbeClient probe, bool enabled) =>
+        CreateDispatcher(schema, probe, PhoneHome(enabled));
+
+    private static AgentTaskDispatcher CreateDispatcher(
+        IsolatedTestSchema schema, ProbeClient probe, PhoneHomeRunnerSettings phoneHome)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -209,12 +257,7 @@ public sealed class ClaudeCredentialProbeDispatcherTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), $"antiphon-claude-probe-{Guid.NewGuid():N}"),
         });
-        services.AddSingleton(Options.Create(new PhoneHomeRunnerSettings
-        {
-            Enabled = true, AllowedRunnerId = "server2", AllowDelegatedTasks = true,
-            HostWorkspaceRoot = @"C:\src\Antiphon", CallbackOrigin = "https://antiphon.desktop.codeperf.net",
-            SharedSecret = "x", ClaudeAuthProbeEnabled = enabled,
-        }));
+        services.AddSingleton(Options.Create(phoneHome));
         services.AddSingleton<PhoneHomeLaunchPolicy>();
         services.AddSingleton<ISessionRunnerDirectory>(new ProbeDirectory(probe));
         services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
