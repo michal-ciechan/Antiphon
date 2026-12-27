@@ -82,13 +82,21 @@ function isLocalCommandRecord(e: TranscriptEntryDto): boolean {
 // record — nobody typed it, and counting it as activity read "working" forever.
 const MANUAL_COMPACT_MARKER = '(manual)'
 const CONTINUATION_PREFIX = 'This session is being continued from a previous conversation'
+const CONTINUATION_REMINDER_PREFIX = '<system-reminder>'
+const CONTINUATION_ARTIFACT_PREFIX = '<artifact-content-authored-by-others/>'
+const CONTINUATION_PREAMBLE_LIMIT = 512
 
 function isManualCompactBoundary(e: TranscriptEntryDto): boolean {
   return e.kind === 'CompactBoundary' && (e.text ?? '').includes(MANUAL_COMPACT_MARKER)
 }
 
 function isCompactionContinuation(e: TranscriptEntryDto): boolean {
-  return e.kind === 'UserPrompt' && (e.text ?? '').trimStart().startsWith(CONTINUATION_PREFIX)
+  if (e.kind !== 'UserPrompt') return false
+  const t = (e.text ?? '').trimStart()
+  if (t.startsWith(CONTINUATION_PREFIX)) return true
+  if (!t.startsWith(CONTINUATION_REMINDER_PREFIX) && !t.startsWith(CONTINUATION_ARTIFACT_PREFIX)) return false
+  const index = t.indexOf(CONTINUATION_PREFIX)
+  return index > 0 && index <= CONTINUATION_PREAMBLE_LIMIT
 }
 
 // Idle once the latest meaningful entry is a TurnEnd; working while activity outranks the last end.

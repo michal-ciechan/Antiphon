@@ -25,7 +25,10 @@ internal static class TranscriptWorkingStateQuery
             (a."Text" NOT LIKE '<command-name>%'
              AND a."Text" NOT LIKE '<local-command-stdout>%'
              AND a."Text" NOT LIKE 'This session is being continued from a previous conversation%'
-             AND a."Text" NOT LIKE '[Request interrupted%'))
+             AND a."Text" NOT LIKE '[Request interrupted%'
+             AND NOT ((a."Text" LIKE '<system-reminder>%'
+                       OR a."Text" LIKE '<artifact-content-authored-by-others/>%')
+                      AND strpos(a."Text", 'This session is being continued from a previous conversation') BETWEEN 2 AND 513)))
         """;
 
     private const string Sql = $"""

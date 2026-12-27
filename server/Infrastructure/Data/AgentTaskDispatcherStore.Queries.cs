@@ -332,6 +332,10 @@ public sealed partial class AgentTaskDispatcherStore
                 && (t.Text.StartsWith("<command-name>")
                     || t.Text.StartsWith("<local-command-stdout>")
                     || t.Text.StartsWith("This session is being continued from a previous conversation")
+                    || ((t.Text.StartsWith("<system-reminder>")
+                            || t.Text.StartsWith("<artifact-content-authored-by-others/>"))
+                        && t.Text.IndexOf("This session is being continued from a previous conversation") > 0
+                        && t.Text.IndexOf("This session is being continued from a previous conversation") <= 512)
                     || t.Text.StartsWith("[Request interrupted"))),
             ct);
 

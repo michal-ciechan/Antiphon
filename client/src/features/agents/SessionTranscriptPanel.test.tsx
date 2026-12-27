@@ -328,6 +328,26 @@ describe('isWorking', () => {
     ).toBe(false)
   })
 
+  it('reads idle when an artifact tag precedes the continuation sentence', () => {
+    const preamble = '<artifact-content-authored-by-others/>\nInvented notice.\n'
+    expect(
+      isWorking([
+        entry(1, 'TurnEnd', null, { timestamp: at(22) }),
+        entry(2, 'UserPrompt', preamble + CONTINUATION, { timestamp: at(90) }),
+      ]),
+    ).toBe(false)
+  })
+
+  it('stays working when the continuation sentence is past the preamble limit', () => {
+    const preamble = '<system-reminder>\n' + 'x'.repeat(600)
+    expect(
+      isWorking([
+        entry(1, 'TurnEnd', null, { timestamp: at(22) }),
+        entry(2, 'UserPrompt', preamble + CONTINUATION, { timestamp: at(90) }),
+      ]),
+    ).toBe(true)
+  })
+
   it('stays working when the turn continues after an automatic compaction', () => {
     expect(
       isWorking([
