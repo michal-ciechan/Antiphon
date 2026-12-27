@@ -4399,7 +4399,7 @@ public sealed partial class SessionMessageQueueService
     /// this moment sits strictly above it — backfill reordering can neither fake nor hide a match.
     /// </summary>
     private readonly record struct TranscriptBaseline(
-        bool Observable, long MaxSequence, DateTime? Generation, DateTime? CapturedAt);
+        bool Observable, long MaxSequence, DateTime? Generation = null, DateTime? CapturedAt = null);
 
     private async Task<TranscriptBaseline> CaptureTranscriptBaselineAsync(Guid sessionId, CancellationToken ct)
     {
