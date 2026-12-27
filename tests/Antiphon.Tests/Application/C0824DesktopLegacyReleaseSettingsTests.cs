@@ -27,6 +27,7 @@ public sealed class C0824DesktopLegacyReleaseSettingsTests
         var defaults = new WorktreeLegacyReleaseSettings();
         defaults.Enabled.ShouldBeTrue();
         defaults.Execute.ShouldBeTrue();
+        defaults.ExecuteNonCodeRetention.ShouldBeFalse();
         defaults.MinTerminalHours.ShouldBe(48);
         defaults.MaxReleasesPerTick.ShouldBe(100);
         defaults.PauseBetweenSeconds.ShouldBe(5);
@@ -55,6 +56,7 @@ public sealed class C0824DesktopLegacyReleaseSettingsTests
         var bound = provider.GetRequiredService<IOptions<WorktreeLegacyReleaseSettings>>().Value;
         bound.Enabled.ShouldBeTrue();
         bound.Execute.ShouldBeTrue();
+        bound.ExecuteNonCodeRetention.ShouldBeFalse();
         bound.MinTerminalHours.ShouldBe(48);
         bound.MaxReleasesPerTick.ShouldBe(100);
         bound.PauseBetweenSeconds.ShouldBe(5);

@@ -23,22 +23,18 @@ public sealed class ReportedWorktreeReleaseTests
         while (!File.Exists(Path.Combine(root.FullName, "Antiphon.sln"))) root = root.Parent!;
         new ConfigurationBuilder().AddJsonFile(Path.Combine(root.FullName, "server", "appsettings.json")).Build()
             .GetRequiredSection(WorktreeLegacyReleaseSettings.SectionName).Bind(settings);
-        if (activate) SetExecution(settings, true);
+        if (activate) settings.ExecuteNonCodeRetention = true;
         settings.PauseBetweenSeconds = 0;
         settings.PruneBuildOutput = false;
     }, configure: DesktopDisk.Configure);
-
-    private static void SetExecution(WorktreeLegacyReleaseSettings settings, bool enabled) =>
-        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["ExecuteNonCodeRetention"] = enabled.ToString(),
-        }).Build().Bind(settings);
 
     [Test]
     public async Task Shipped_settings_rotate_report_only_rows_but_keep_the_legacy_release_running()
     {
         await using var w = await WorldAsync(activate: false);
-        var old = await w.AddTaskAsync(ageHours: 48);
+        var old = await w.AddTaskAsync(ageHours: 47.5);
+        (await w.RowAsync((await w.TickAsync()).RunId, old)).ReasonCode.ShouldBe("land_pending");
+        w.Clock.Advance(TimeSpan.FromMinutes(30));
         var first = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Review, "base-only", ageHours: 14);
         var second = await w.AddTaskAsync(shape: "base-only", ageHours: 13);
         var origin = await w.OriginRefsAsync();
@@ -74,7 +70,7 @@ public sealed class ReportedWorktreeReleaseTests
         w.Host.RetirementCut.Pause = () =>
         {
             w.Host.RetirementCut.Cut = null;
-            SetExecution(w.Settings.Value, false);
+            w.Settings.Value.ExecuteNonCodeRetention = false;
             return Task.CompletedTask;
         };
 
@@ -88,7 +84,7 @@ public sealed class ReportedWorktreeReleaseTests
         (await retirement.TryRetireAsync(release, null, default)).Residue.ShouldBe(TaskWorktreeRetirementService.LegacyReleaseExecuteOff);
         Directory.Exists(task.Path).ShouldBeTrue();
 
-        SetExecution(w.Settings.Value, true);
+        w.Settings.Value.ExecuteNonCodeRetention = true;
         await AssertRemovedAsync(w, task, await w.TickAsync(), origin);
     }
 
@@ -318,6 +314,7 @@ public sealed class ReportedWorktreeReleaseTests
     {
         var release = (await w.ReleasesAsync(task)).Single();
         release.State.ShouldBe(WorktreeRetirementState.Complete);
+        release.DestinationFullRef.ShouldBe("refs/heads/master");
         release.ReportDigest.ShouldNotBeNull();
         release.BranchRemovedAt.ShouldBeNull();
         (await w.RowAsync(tick.RunId, task)).BranchRemoved.ShouldBe(false);

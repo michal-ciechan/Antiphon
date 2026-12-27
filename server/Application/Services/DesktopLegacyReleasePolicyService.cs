@@ -189,7 +189,7 @@ public sealed class DesktopLegacyReleasePolicyService
         foreach (var task in candidates)
         {
             if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:legacy-candidate", task.Id, ct);
-            var reason = ReleaseHold(task, facts, settings, root);
+            var reason = ReleaseHold(task, facts, settings, root, tickStarted);
             if (reason is null && DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:legacy-candidate", task.Id, ct);
             if (reason is null) eligible.Add(task);
             else await CursorRowAsync(run, rowCursors, task, WorktreeResidueCandidateOutcome.Held, reason, preview, ct);
@@ -204,6 +204,9 @@ public sealed class DesktopLegacyReleasePolicyService
         {
             var retry = RetryState.Parse(taskCursors.GetValueOrDefault(RetryCursorKey(task.Id)));
             var check = CheckState.Parse(taskCursors.GetValueOrDefault(CheckCursorKey(task.Id)), Fingerprint(task));
+            // A report-only merge-target hold must not postpone a due legacy release.
+            if (check?.Reason == "land_pending" && !UsesRunnerRetention(task, settings, tickStarted))
+                check = null;
             if (retry is not null && retry.Count >= settings.MaxRefusedAttempts)
                 await CursorRowAsync(run, rowCursors, task, WorktreeResidueCandidateOutcome.Held, "retry_exhausted", preview, ct);
             else if (retry?.NotBefore is { } notBefore && notBefore > Now())
@@ -245,7 +248,7 @@ public sealed class DesktopLegacyReleasePolicyService
         foreach (var candidate in ordered)
         {
             // G-7/G-9 (D-2): the cap bounds the pre-checks, whatever their outcome, before any per-candidate git call.
-            var reported = UsesRunnerRetention(candidate, settings);
+            var reported = UsesRunnerRetention(candidate, settings, tickStarted);
             if (prechecks >= run.ActionBudget || (reported && reportedChecks >= 10))
             {
                 await CursorRowAsync(run, rowCursors, candidate, WorktreeResidueCandidateOutcome.Deferred, "over_cap", preview, ct);
@@ -264,7 +267,7 @@ public sealed class DesktopLegacyReleasePolicyService
 
             prechecks++;
             if (reported) reportedChecks++;
-            var outcome = await ActAsync(run, candidate, settings, root, execute, rowCursors, taskCursors, preview, tickStarted, ct);
+            var outcome = await ActAsync(run, candidate, settings, root, execute, reported, rowCursors, taskCursors, preview, tickStarted, ct);
             wrote = outcome.Wrote;
             if (outcome.Filed) filed++;
             if (outcome.Retired) retired++;
@@ -434,7 +437,7 @@ public sealed class DesktopLegacyReleasePolicyService
         bool LeaseDeferred = false, long? RemovedPayloadBytes = null);
 
     private async Task<ActOutcome> ActAsync(WorktreeResidueRun run, AgentTask candidate, WorktreeLegacyReleaseSettings settings,
-        string root, bool execute, Dictionary<string, WorktreeResidueCandidateCursor> rowCursors,
+        string root, bool execute, bool reported, Dictionary<string, WorktreeResidueCandidateCursor> rowCursors,
         Dictionary<string, WorktreeResidueCandidateCursor> taskCursors, bool preview, DateTime tickStarted, CancellationToken ct)
     {
         var stage = "release_failed";
@@ -443,7 +446,7 @@ public sealed class DesktopLegacyReleasePolicyService
             // I-8 (the CARD-1677 rule): re-read the row and every server fact right before acting.
             var fresh = await _store.FindTaskAsync(candidate.Id, ct);
             var recheck = fresh is null ? "task_absent"
-                : ReleaseHold(fresh, await Facts.LoadAsync(_store, fresh.Id, ct), settings, root);
+                : ReleaseHold(fresh, await Facts.LoadAsync(_store, fresh.Id, ct), settings, root, tickStarted);
             if (recheck is not null || !string.Equals(fresh!.WorktreePath, candidate.WorktreePath, StringComparison.Ordinal))
             {
                 await CursorRowAsync(run, rowCursors, fresh ?? candidate, WorktreeResidueCandidateOutcome.Held,
@@ -466,7 +469,7 @@ public sealed class DesktopLegacyReleasePolicyService
             {
                 // Keep the classified revision across both rereads. A fresh eligible row is not
                 // permission to release a revision that this tick never classified.
-                check = await PrecheckAsync(candidate, ct);
+                check = await PrecheckAsync(candidate, reported, ct);
                 if (check.Reason is not null)
                 {
                     var previous = CheckState.Parse(taskCursors.GetValueOrDefault(CheckCursorKey(fresh.Id)), Fingerprint(fresh));
@@ -478,10 +481,6 @@ public sealed class DesktopLegacyReleasePolicyService
                         settled: check.Reason == "directory_absent" && release is null, settings, preview, ct);
                     return new(false, false, false);
                 }
-                // A dry run's pass moves the task behind the never-checked ones (its census reaches every tree). An
-                // executing pass resets a held state only once its filing stands (below).
-                if (!preview && !execute)
-                    await RecordCheck(taskCursors, fresh, "would_release", settled: false, settings, ct);
             }
 
             // CARD-1717 D-1: re-read after the pre-check (and on a command that already started, which skips it)
@@ -506,8 +505,11 @@ public sealed class DesktopLegacyReleasePolicyService
                 return new(false, false, false);
             }
             if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:legacy-action", fresh.Id, ct);
-            if (!execute)
+            if (!execute || (reported && !settings.ExecuteNonCodeRetention))
             {
+                // Rotate scheduled report-only passes behind unseen tasks. Explicit previews never move the cursor.
+                if (!preview)
+                    await RecordCheck(taskCursors, fresh, "would_release", settled: false, settings, ct);
                 await RowAsync(run, WorktreeResidueCandidateOutcome.Preview, "would_release", fresh, release?.Id, ct);
                 return new(false, false, false);
             }
@@ -515,7 +517,6 @@ public sealed class DesktopLegacyReleasePolicyService
             var filedNow = false;
             if (release is null)
             {
-                var reported = UsesRunnerRetention(fresh, settings);
                 IReadOnlyList<WorktreeHandoffDispositionDto>? dispositions = fresh.NextStage is null ? null :
                 [
                     new WorktreeHandoffDispositionDto(fresh.NextStage, WorktreeHandoffDispositionKind.Superseded, null, null,
@@ -626,7 +627,7 @@ public sealed class DesktopLegacyReleasePolicyService
     /// </summary>
     private sealed record Precheck(string? Reason, string? Head = null, string? OriginRef = null, string? OriginTip = null);
 
-    private async Task<Precheck> PrecheckAsync(AgentTask task, CancellationToken ct)
+    private async Task<Precheck> PrecheckAsync(AgentTask task, bool reported, CancellationToken ct)
     {
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:legacy-precheck", task.Id, ct);
         var current = await _store.GetTaskAsync(task.Id, ct);
@@ -686,27 +687,33 @@ public sealed class DesktopLegacyReleasePolicyService
                     || !tips.TryAdd(parts[1], parts[0]))
                     return new("remote_unverified", headSha);
             }
-            var originRef = tips.ContainsKey(source) ? source : target;
-            var reason = "unpushed";
-            if (tips.TryGetValue(originRef, out var tip))
+            async Task<Precheck> CheckRefAsync(string originRef, CancellationToken token)
             {
                 // Only compare objects already available locally. A rescue needs exact equality, never a fetch.
+                if (!tips.TryGetValue(originRef, out var tip)) return new("unpushed", headSha, originRef);
                 if (tip == headSha) return new(null, headSha, originRef, tip);
-                if (await ResolveOrNullAsync(repository, tip, ct) is null)
-                    reason = "remote_unverified";
-                else
+                if (await ResolveOrNullAsync(repository, tip, token) is null)
+                    return new("remote_unverified", headSha, originRef, tip);
+                try
                 {
-                    try
-                    {
-                        if (await repository.IsAncestorAsync(headSha, tip, ct))
-                            return new(null, headSha, originRef, tip);
-                    }
-                    catch (GitCommandException) { reason = "remote_unverified"; }
+                    var contains = await repository.IsAncestorAsync(headSha, tip, token);
+                    return new(contains ? null : "unpushed", headSha, originRef, tip);
                 }
+                catch (GitCommandException) { return new("remote_unverified", headSha, originRef, tip); }
             }
-            return tips.GetValueOrDefault(rescue) == headSha
-                ? new(null, headSha, rescue, headSha)
-                : new(reason, headSha, originRef, tip);
+
+            var published = await CheckRefAsync(tips.ContainsKey(source) ? source : target, ct);
+            if (published.Reason is not null)
+            {
+                if (tips.GetValueOrDefault(rescue) != headSha) return published;
+                if (!reported) return new(null, headSha, rescue, headSha);
+            }
+            if (!reported) return published;
+
+            // A release fences the path against a later land. Pin the merge target for guarded removal too.
+            var merged = published.OriginTip == tips.GetValueOrDefault(target)
+                ? published with { OriginRef = target } : await CheckRefAsync(target, ct);
+            return merged.Reason == "unpushed" ? merged with { Reason = "land_pending" } : merged;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or TimeoutException)
         {
@@ -714,20 +721,25 @@ public sealed class DesktopLegacyReleasePolicyService
         }
     }
 
-    private static bool UsesRunnerRetention(AgentTask task, WorktreeLegacyReleaseSettings settings) =>
-        settings.UseRunnerRetentionForNonCode && task.Role is not (AgentTaskRole.Code or AgentTaskRole.Mutation);
+    private static bool UsesRunnerRetention(AgentTask task, WorktreeLegacyReleaseSettings settings, DateTime tickStarted) =>
+        settings.UseRunnerRetentionForNonCode
+        && task.Role is AgentTaskRole.Plan or AgentTaskRole.Review or AgentTaskRole.Investigate or AgentTaskRole.TestDesign
+        // At the legacy threshold keep the existing path during rollout and for tasks without reports.
+        && ((settings.ExecuteNonCodeRetention && !string.IsNullOrWhiteSpace(task.Result))
+            || (task.CompletedAt is { } completed && tickStarted - completed < TimeSpan.FromHours(settings.MinTerminalHours)));
 
-    private string? ReleaseHold(AgentTask task, Facts facts, WorktreeLegacyReleaseSettings settings, string root)
+    private string? ReleaseHold(AgentTask task, Facts facts, WorktreeLegacyReleaseSettings settings, string root, DateTime tickStarted)
     {
-        if (!UsesRunnerRetention(task, settings))
-            return Classify(task, facts, settings.MinTerminalHours, root, Now());
+        if (!UsesRunnerRetention(task, settings, tickStarted))
+            return Classify(task, facts, settings.MinTerminalHours, root, tickStarted);
 
         int hours;
         try { hours = Math.Max(RunnerWorktreeRetentionSettings.DefaultMinTerminalHours, _retention.CurrentValue.MinTerminalHours); }
         catch (OptionsValidationException) { return "retention_invalid"; }
-        var reason = Classify(task, facts, hours, root, Now());
+        var reason = Classify(task, facts, hours, root, tickStarted);
         if (reason is not null) return reason;
         if (string.IsNullOrWhiteSpace(task.Result)) return "report_missing";
+        if (task.NextStage == PipelineHandoffKind.Land) return "land_pending";
         if (task.SourceLandingOperationId is not null || task.RepairSourceTaskId is not null
             || !DelegateBranchName.IsOwned(task.WorktreeBranch, task.Id)) return "outside_scope";
         return null;
