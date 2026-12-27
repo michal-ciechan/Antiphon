@@ -574,7 +574,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         string? projectsRoot = null,
         ISessionRunnerDirectory? directory = null,
         bool transcriptState = false,
-        DispatchBriefRecoveryAdmission? admission = null, Action<IServiceCollection>? configure = null)
+        DispatchBriefRecoveryAdmission? admission = null, Action<IServiceCollection>? configure = null,
+        bool replies = false)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -621,10 +622,13 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             services.AddSingleton<ISessionRunnerDirectory>(new UnavailableDirectory());
         else if (directory is not null)
             services.AddSingleton(directory);
-        if (!string.IsNullOrWhiteSpace(projectsRoot))
+        if (replies || !string.IsNullOrWhiteSpace(projectsRoot))
         {
             services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<AgentTaskReplyService>();
+        }
+        if (!string.IsNullOrWhiteSpace(projectsRoot))
+        {
             services.AddSingleton(Options.Create(new DelegateBindRefusalRecoverySettings
             {
                 ClaudeProjectsRoot = projectsRoot,
