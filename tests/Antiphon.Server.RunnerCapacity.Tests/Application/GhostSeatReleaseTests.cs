@@ -569,6 +569,11 @@ public sealed class GhostSeatReleaseTests
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<ISessionRunnerClient>(new ListedInventoryRunner());
             services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.AddSingleton(Options.Create(new SessionStateSettings()));
+            services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
+            services.AddSingleton<SessionStateStore>();
+            services.AddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+            services.AddSingleton<SessionRuntimeActionCoordinator>();
             services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(stopper);
