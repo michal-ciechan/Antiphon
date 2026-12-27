@@ -122,13 +122,13 @@ public sealed class GhostSeatReleaseTests
     [Arguments("unreachable")]
     [Arguments("behind")]
     [Arguments("refused")]
-    [Arguments("unused check failed")]
+    [Arguments("fresh dispatch")]
     public async Task C2773_Unconfirmed_pull_keeps_a_failed_seat_visible_until_next_sweep(string scenario)
     {
         await using var world = await World.StartAsync();
         var task = await world.SeedFailedAsync(30, Mirror("equal", false), AgentTaskFailureCode.CompletedWithoutProgress);
         var snapshot = world.Transcripts[world.SessionId];
-        if (scenario == "unused check failed")
+        if (scenario == "fresh dispatch")
             await world.ListFreshDispatchAsync();
         world.Runner.Transcript = _ => world.Runner.TranscriptPulls > 1 ? snapshot
             : scenario == "behind" ? snapshot with { Readiness = new("Behind", "binding", 20, 40) }
