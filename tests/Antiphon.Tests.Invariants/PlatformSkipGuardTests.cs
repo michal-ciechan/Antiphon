@@ -14,7 +14,7 @@ public sealed class PlatformSkipGuardTests
 {
     // Count each site once in the source project, including files linked into other assemblies.
     // Reduce both ceilings when moving a site to a shared gate. New projects start at zero.
-    private const int TotalCeiling = 334;
+    private const int TotalCeiling = 333;
     private static readonly Dictionary<string, int> Ceilings = new(StringComparer.Ordinal)
     {
         ["Antiphon.Agents.Codex.Tests"] = 7,
@@ -38,7 +38,7 @@ public sealed class PlatformSkipGuardTests
         ["Antiphon.Server.WorkspacePaths.Tests"] = 1,
         ["Antiphon.ServerStack.Tests"] = 3,
         ["Antiphon.SessionRunner.Tests"] = 27,
-        ["Antiphon.Tests"] = 147,
+        ["Antiphon.Tests"] = 146,
         ["Antiphon.Tests.Checkpoints.Contracts"] = 37,
         ["Antiphon.Tests.Scripts"] = 5,
         ["Antiphon.Tests.Support.Scripts"] = 2,
@@ -59,6 +59,7 @@ public sealed class PlatformSkipGuardTests
         {
             var path = Path.GetRelativePath(tests, files[i]).Replace('\\', '/');
             if (path is "Shared/NativeWindowsGate.cs" or "Shared/NativeLinuxOnlyAttribute.cs"
+                or "Shared/NativeUnixGate.cs"
                 or "Antiphon.Tests/TestHelpers/NativeLinuxGate.cs" or "Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs")
                 continue;
             if (texts[i].Contains("[requires:", StringComparison.Ordinal) && !MarkerFixture(path))
