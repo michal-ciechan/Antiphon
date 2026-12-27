@@ -5,7 +5,7 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed partial class AgentTaskDispatcher
 {
-    private enum MissingBriefResult { Declined, InFlight, Unclear, Relaunched, Failed, Released }
+    private enum MissingBriefResult { Declined, InFlight, Unclear, Relaunched, Failed, Released, CaughtUp, Held }
 
     // A fresh dispatch writes the same instant to DispatchedAt and StartedAt. Reuse and
     // resume cannot establish that identity. A launch owner still doing readiness wins.
@@ -44,32 +44,32 @@ public sealed partial class AgentTaskDispatcher
             var listing = await ReadDispatchRecoveryListingAsync(sessionId, session.RunnerId, generation, null, ct);
             if (listing == DispatchRecoveryListing.InFlight)
                 return MissingBriefResult.InFlight;
-            if (session.AgentKind == AgentKind.Grok
-                || listing is not (DispatchRecoveryListing.Eligible or DispatchRecoveryListing.AwaitingInput)
-                || !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct,
+            var canPull = session.AgentKind != AgentKind.Grok
+                && listing is DispatchRecoveryListing.Eligible or DispatchRecoveryListing.AwaitingInput;
+            if (!canPull || !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct,
                     allowUnbound: listing == DispatchRecoveryListing.AwaitingInput))
             {
                 if (!terminal) _admission?.SetTried(sessionId, task.Id, generation, false);
-                return MissingBriefResult.Unclear;
+                return terminal && canPull ? MissingBriefResult.Held : MissingBriefResult.Unclear;
             }
             // The handoff is a prerequisite for replacing a live dispatch. After settlement
             // there is no replacement, and the queue's durable attempt evidence survives restart.
             if (!terminal && _admission?.HasTried(sessionId, task.Id, generation) != true
                 || await _store.Tasks.HasDispatchPromptAsync(sessionId, null, ct)
                 || await _store.IsWorkingAsync(sessionId, ct))
-                return MissingBriefResult.Declined;
+                return terminal ? MissingBriefResult.CaughtUp : MissingBriefResult.Declined;
 
             if (terminal && (await _store.GhostSeatHasOpenWorkAsync(agent.Id, sessionId, ct)
                 || await _store.Tasks.HasPoolReservationAsync(agent.Id, ct)
                 || await _store.SingleAgentUntrackedAsync(agent.Id, ct) is not { Status: AgentStatus.Idle } owner
                 || !PoolDelegateRelease.CanRelease(owner) || owner.PersistentSessionId != agent.PersistentSessionId))
-                return MissingBriefResult.Declined;
+                return MissingBriefResult.Held;
 
             var current = await _store.ReadAdmissionRevisionAsync(task.Id, task.ConcurrencyToken, task.Status, ct);
             if (current is null || current.Attempt != task.Attempt || current.AgentSessionId != sessionId
                 || current.DispatchedAt != generation || current.AgentId != agent.Id
                 || _runtime.HasPendingTerminalInput(sessionId))
-                return MissingBriefResult.Declined;
+                return terminal ? MissingBriefResult.Held : MissingBriefResult.Declined;
             if (!_launchQueue.TryRegister(sessionId, generation))
                 return MissingBriefResult.InFlight;
 
@@ -77,7 +77,7 @@ public sealed partial class AgentTaskDispatcher
             try
             {
                 if (!await _sessions.KillGenerationAsync(sessionId, generation, SessionTerminationSource.SystemRequest, ct))
-                    return MissingBriefResult.Unclear;
+                    return terminal ? MissingBriefResult.Held : MissingBriefResult.Unclear;
                 if (terminal)
                     return MissingBriefResult.Released;
 

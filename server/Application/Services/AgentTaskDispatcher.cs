@@ -9854,6 +9854,7 @@ public sealed partial class AgentTaskDispatcher
                 continue;
             if (Guid.TryParse(agent.PersistentSessionId, out var sid)
                 && (recheckUnfinished.Contains(sid) || recheckFailed.ContainsKey(sid)
+                    || _runtime?.HasPendingTerminalInput(sid) == true
                     || recheckMissingBoundary.Contains(sid) || recheckWorking.GetValueOrDefault(sid)))
             {
                 agent.PoolIdleSince = now;
