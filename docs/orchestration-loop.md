@@ -2728,8 +2728,11 @@ Use the current CARD-0448 cleanup contract below for operations.
 A task branch without its worktree directory (a restart during preparation) is prepared again by the
 next dispatch of the same task when the creation record under the worktree root proves it (CARD-0695).
 A branch with no registration is attached again where it is, commits included. A registration with no
-directory gets the directory back from its own index. No branch is moved or deleted for this. Anything
-unproven or unreadable fails the task with the exact fact and the command to run, and removes nothing.
+directory gets the directory back from its own index. Only what an interrupted `git worktree add` left,
+with its branch still at the commit it started from, is deleted and made again. Anything unproven or
+unreadable fails the task with the exact fact, and removes nothing. The refusal lists the commands to run,
+one to a line, for bash or PowerShell. After them the next dispatch prepares the task or names the one
+thing still in the way.
 
 ### Preserved Gotcha #38
 
