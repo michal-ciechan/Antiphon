@@ -1514,7 +1514,8 @@ isolates each item and reports errors after processing the remaining batch.
   minutes, also the server's wait for the answer). A Linux custody placement is the exception to the
   first: once it is under way, a stop waits for it and then ends the session. The accepted generation is
   recorded before the process and is withdrawn only when the launch failed before any process could
-  exist, so that launch may be sent again; in every other case a re-send of a generation whose session
+  exist, so that launch may be sent again; a stop records the generation of the launch it ends at once,
+  so a stop lost with its connection still fences it; in every other case a re-send of a generation whose session
   the runner no longer holds is a typed 409, `phone_home_session_generation_already_accepted`, which is
   also the answer to a launch that a stop ended. From the moment a session is published as `Running`,
   cancelling its caller does not end it, over HTTP as well.

@@ -602,6 +602,62 @@ public class PhoneHomeCommandDispatcherTests
         runtime.StartCalls.ShouldBe(0);
     }
 
+    /// <summary>The stop ends the launch at once and then waits for the lock, where its connection may leave it.</summary>
+    [Test]
+    [Arguments("kill-generation")]
+    [Arguments("release-slot")]
+    public async Task C0683_A_stop_whose_connection_drops_behind_the_lock_still_fences_the_launch(string stop)
+    {
+        var runtime = new RecordingRuntime();
+        var probe = new HeldProbe();
+        var dispatcher = Dispatcher(runtime, probe: probe, claudeAuthProbeEnabled: false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.BeforeStart = () => { entered.SetResult(); return finish.Task; };
+        var other = dispatcher.DispatchAsync(Launch(Request("claude", "/work")), CancellationToken.None);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var request = WithGeneration(Request("grok", "/work"));
+        var launch = dispatcher.DispatchAsync(Launch(request), CancellationToken.None);
+        await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var connection = new CancellationTokenSource();
+        var stopping = dispatcher.DispatchAsync(Stop(stop, request), connection.Token);
+        stopping.IsCompleted.ShouldBeFalse("the other launch holds the lock");
+
+        await connection.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => stopping.WaitAsync(TimeSpan.FromSeconds(5)));
+        probe.Answer.SetResult();
+        (await AwaitReplyAsync(launch, "The stopped launch did not answer."))
+            .ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted);
+        runtime.BeforeStart = null;
+        finish.SetResult();
+        await AwaitReplyAsync(other, "The other launch did not finish.");
+
+        (await AwaitReplyAsync(dispatcher.DispatchAsync(Launch(request), CancellationToken.None), "The re-send did not answer."))
+            .ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted, "stopped, so not started again");
+        runtime.StartCalls.ShouldBe(1, "only the other launch ran");
+    }
+
+    /// <summary>The last moment at which a stop still ends a Linux custody launch: admitted, not yet placed.</summary>
+    [Test]
+    public async Task C0683_A_stop_just_before_a_linux_placement_ends_the_launch()
+    {
+        var runtime = new RecordingRuntime { CustodyBackend = VerificationCustodyBackends.LinuxCgroup };
+        var dispatcher = Dispatcher(runtime, grokAuthProbeEnabled: false);
+        var request = WithGeneration(TrackedRequest(VerificationCustodyBackends.LinuxCgroup, runtime.RunnerStoreId));
+        Task<PhoneHomeFrame>? stopping = null;
+        runtime.BeforeAcceptance = () =>
+        {
+            runtime.BeforeAcceptance = null;
+            stopping = dispatcher.DispatchAsync(Stop("kill-generation", request), CancellationToken.None);
+        };
+
+        var ended = await AwaitReplyAsync(dispatcher.DispatchAsync(Launch(request), CancellationToken.None), "The launch did not answer.");
+
+        ended.ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted, ended.ErrorDetail);
+        (await AwaitReplyAsync(stopping.ShouldNotBeNull(), "The stop did not answer.")).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        runtime.StartCalls.ShouldBe(0);
+    }
+
     /// <summary>Its host may already hold the request, so a stop waits for the session and then ends it.</summary>
     [Test]
     [Arguments("kill-generation")]
@@ -648,6 +704,43 @@ public class PhoneHomeCommandDispatcherTests
                 TrackedRequest(VerificationCustodyBackends.LinuxCgroup, Guid.NewGuid()) with { Exe = "/bin/sh" },
                 () => reported = true, CancellationToken.None));
             reported.ShouldBeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>The Herdr lane creates its pane out of the runner's sight, so everything in it may leave a process.</summary>
+    [Test]
+    public async Task C0683_A_herdr_launch_reports_a_possible_process_before_its_first_effect()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "c683-herdr-" + Guid.NewGuid().ToString("N"));
+        await using var herdr = new FakeHerdrServer { LaunchScriptAgentKind = HerdrAgentKinds.Grok };
+        herdr.Start();
+        await herdr.WaitUntilListeningAsync();
+        await using var runtime = new SessionRunnerRuntime(
+            Microsoft.Extensions.Options.Options.Create(new SessionRunnerSettings { SessionLogPath = root, CpuWatchdogEnabled = false }),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SessionRunnerRuntime>.Instance,
+            new HerdrClient(new HerdrSettings { Enabled = true, Session = herdr.Session, SocketPath = herdr.EndpointPath }),
+            new PowershellProcessProbe());
+        try
+        {
+            var reported = false;
+            bool? reportedFirst = null;
+            runtime.CreationEffectForTest = (_, _) =>
+            {
+                reportedFirst = reported;
+                throw new IOException("no space left");
+            };
+
+            await Should.ThrowAsync<IOException>(() => runtime.StartAsync(
+                new RunnerLaunchRequest(Guid.NewGuid(), "/bin/sh", [], new Dictionary<string, string>(), root, 80, 24,
+                    TranscriptFormat: TranscriptFormats.Grok, Backend: SessionBackends.Herdr,
+                    Herdr: new HerdrLaunchOptions("c683-" + Guid.NewGuid().ToString("N"), "lost", root, "lost", AgentKind: HerdrAgentKinds.Grok)),
+                () => reported = true, CancellationToken.None));
+
+            reportedFirst.ShouldBe(true);
         }
         finally
         {
@@ -1875,6 +1968,10 @@ public class PhoneHomeCommandDispatcherTests
         /// <summary>Null (the default) is a runner that advertises no custody at all.</summary>
         public string? CustodyBackend { get; init; }
         public Func<Task>? BeforeStart { get; set; }
+
+        /// <summary>Runs under the dispatcher's lock, after every admission check and before the generation is recorded.</summary>
+        public Action? BeforeAcceptance { get; set; }
+        public void RequireSupportedCodexModel(RunnerLaunchRequest request) => BeforeAcceptance?.Invoke();
         public string? VerificationCustodyBackend => CustodyBackend;
         public Guid RunnerStoreId { get; } = Guid.NewGuid();
 
