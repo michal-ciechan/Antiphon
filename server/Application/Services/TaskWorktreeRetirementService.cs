@@ -174,6 +174,8 @@ public sealed class TaskWorktreeRetirementService
             throw new ConflictException("Repair-source tasks cannot retire an owner's workspace.", "repair_source_excluded");
 
         var system = callerIdentity == SystemCallerIdentity;
+        if (system && body.Reason == DesktopLegacyReleasePolicyService.ReportedRelease && string.IsNullOrWhiteSpace(task.Result))
+            throw new ConflictException("A reported task must have a stored report.", "report_missing");
         var identity = await RequireUniqueOrdinaryOwnerAsync(task,
             system ? destinationFullRef ?? FullRef(task.WorktreeBranch) : null, ct);
         var automaticAbsence = system && CanReleaseWithoutReport(task);
@@ -396,7 +398,7 @@ public sealed class TaskWorktreeRetirementService
             // CARD-0824 S4a integration: a system release reads the S4a switch here too (it has not reached the
             // lease-time admission below) and again immediately before the remove request is sent.
             var systemRelease = string.Equals(retirement.CallerIdentity, SystemCallerIdentity, StringComparison.Ordinal);
-            if (desktop.DesktopCleanupDisposition == DesktopCleanupDisposition.NotRequired && endpointId is null
+            if (desktop.DesktopCleanupDisposition == DesktopCleanupDisposition.NotRequired && endpointId is null && !KeepsBranch(retirement)
                 && Terminal.Contains(owner.Status) && owner.Attempt == retirement.TaskAttempt
                 && SnapshotStillValid(retirement, owner)
                 && (owner.RemoteWorkspaceSlotId is null || owner.RemoteWorkspaceSlotReleasedAt is not null)
@@ -414,7 +416,7 @@ public sealed class TaskWorktreeRetirementService
         if (_leases is null)
             return new(false, false, false, "retirement_executor_unavailable");
         if (retirement.State == WorktreeRetirementState.Complete)
-            return new(true, true, true, null);
+            return CompletedRemoval(retirement);
 
         var purpose = retirement.CallerIdentity == SystemCallerIdentity
             ? RepositoryLeasePurposes.DesktopLegacyRelease : RepositoryLeasePurposes.WorktreeRetirement;
@@ -435,6 +437,12 @@ public sealed class TaskWorktreeRetirementService
         }
     }
 
+    private static bool KeepsBranch(TaskWorktreeRetirement retirement) =>
+        retirement.CallerIdentity == SystemCallerIdentity && retirement.ReleaseReason == DesktopLegacyReleasePolicyService.ReportedRelease;
+
+    private static WorktreeRemoval CompletedRemoval(TaskWorktreeRetirement retirement) =>
+        new(true, true, !KeepsBranch(retirement), null);
+
     private async Task<WorktreeRemoval> ClaimAndRetireAsync(TaskWorktreeRetirement retirement, AgentTask owner,
         Guid? runId, Guid? endpointId, RepositoryLease lease, RetirementLeaseScope scope, CancellationToken caller)
     {
@@ -445,19 +453,20 @@ public sealed class TaskWorktreeRetirementService
         // whether to issue a removal or finalize an already recorded one.
         retirement = await _store.RefreshReleaseAsync(retirement, ct);
         if (retirement.State == WorktreeRetirementState.Complete)
-            return WorktreeRemoval.Clean;
+            return CompletedRemoval(retirement);
 
         var system = string.Equals(retirement.CallerIdentity, SystemCallerIdentity, StringComparison.Ordinal);
+        scope.KeepBranch = KeepsBranch(retirement);
         // A report or obligation can arrive between filing and this attempt, including on resume.
         if (system && (retirement.ReportDigest is null || string.IsNullOrWhiteSpace(owner.Result))
             && !SnapshotStillValid(retirement, owner))
             return new(false, false, false, "release_stale");
         if (retirement.Active && retirement.CommandIntentId is Guid durableIntent
             && retirement.ClaimAttemptId is Guid durableAttempt
-            && await _store.HasCompletedRemovalAsync(retirement.Id, durableIntent, durableAttempt, ct))
+            && await _store.HasCompletedRemovalAsync(retirement.Id, durableIntent, durableAttempt, !scope.KeepBranch, ct))
         {
             if (system) await scope.ReleaseAsync();
-            return await PersistRemovalOutcomeAsync(retirement, WorktreeRemoval.Clean, endpointId, system, caller);
+            return await PersistRemovalOutcomeAsync(retirement, CompletedRemoval(retirement), endpointId, system, caller);
         }
 
         if (system)
@@ -467,6 +476,16 @@ public sealed class TaskWorktreeRetirementService
             var blocked = await LegacyReleaseAdmissionAsync(retirement.TaskId, pace: true, ct);
             if (blocked is not null)
                 return new(false, false, false, blocked);
+            if (scope.KeepBranch)
+            {
+                if (!SnapshotStillValid(retirement, owner) || owner.CompletedAt != retirement.TaskCompletedAt)
+                    return new(false, false, false, "release_stale");
+                if (owner.RemoteWorkspaceSlotId is not null && owner.RemoteWorkspaceSlotReleasedAt is null)
+                    return new(false, false, false, "slot_leased");
+                // A continuation can be queued after filing without a path or an active reservation.
+                if (await _store.HasFollowUpAsync(owner.Id, Live, ct))
+                    return new(false, false, false, "dependent_open");
+            }
         }
 
         var attempt = await GetOrCreateAttemptAsync(retirement, runId, ct);
@@ -569,9 +588,17 @@ public sealed class TaskWorktreeRetirementService
             await _commands.RecordComponentAsync(attempt.Id, null, null, null, Yielded, caller);
             return removed;
         }
-        await _commands.RecordComponentAsync(attempt.Id, removed.DirectoryGone, null, null, removed.Residue, caller);
-        await _commands.RecordComponentAsync(attempt.Id, null, removed.Unregistered, null, removed.Residue, caller);
-        await _commands.RecordComponentAsync(attempt.Id, null, null, removed.BranchDeleted, removed.Residue, caller);
+        if (scope.KeepBranch)
+        {
+            // Persist the negative branch result together with the unregister. A null result is an unfinished journal.
+            await _commands.RecordComponentAsync(attempt.Id, removed.DirectoryGone, removed.Unregistered, removed.BranchDeleted, removed.Residue, caller);
+        }
+        else
+        {
+            await _commands.RecordComponentAsync(attempt.Id, removed.DirectoryGone, null, null, removed.Residue, caller);
+            await _commands.RecordComponentAsync(attempt.Id, null, removed.Unregistered, null, removed.Residue, caller);
+            await _commands.RecordComponentAsync(attempt.Id, null, null, removed.BranchDeleted, removed.Residue, caller);
+        }
         return await PersistRemovalOutcomeAsync(retirement, removed, endpointId, system, caller);
     }
 
@@ -607,7 +634,7 @@ public sealed class TaskWorktreeRetirementService
         // CARD-0824 S4a T-D-6: a runner CARD-1677 retention owns keeps its mirror (the runner decides).
         // CARD-1717 D-1: the retention read is an await. A system switch that closed skips the mirror delete.
         var systemTaskId = retirement.TaskId;
-        if (endpointId is null && !await MirrorOwnedByRetentionAsync(systemTaskId, ct)
+        if (endpointId is null && !KeepsBranch(retirement) && !await MirrorOwnedByRetentionAsync(systemTaskId, ct)
             && await StopLegacyContinuationAsync(system, systemTaskId, ct) is null)
             await RemoveRemoteMirrorAsync(systemTaskId,
                 // CARD-1717 B-B-1: the task read and the runner description are awaits; the switch is read

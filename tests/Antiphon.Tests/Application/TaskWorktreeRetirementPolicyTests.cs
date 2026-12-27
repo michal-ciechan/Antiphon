@@ -197,7 +197,10 @@ public sealed class TaskWorktreeRetirementPolicyTests
 
         public Task<TaskWorktreeRetirement> RefreshReleaseAsync(TaskWorktreeRetirement retirement, CancellationToken ct) => Task.FromResult(retirement);
 
-        public Task<bool> HasCompletedRemovalAsync(Guid retirementId, Guid durableIntent, Guid durableAttempt, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> HasCompletedRemovalAsync(Guid retirementId, Guid durableIntent, Guid durableAttempt, bool branchRemoved, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct) =>
+            Task.FromResult(_tasks.Snapshot().Any(t => t.FollowUpOfTaskId == taskId && statuses.Contains(t.Status)));
 
         public Task<WorktreeResidueCandidateCursor?> ReadCursorAsync(string key, CancellationToken ct) => Task.FromResult<WorktreeResidueCandidateCursor?>(null);
 

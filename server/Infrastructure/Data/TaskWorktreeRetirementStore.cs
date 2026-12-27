@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -45,10 +46,13 @@ public sealed class TaskWorktreeRetirementStore(AppDbContext db) : ITaskWorktree
         return retirement;
     }
 
-    public Task<bool> HasCompletedRemovalAsync(Guid retirementId, Guid durableIntent, Guid durableAttempt, CancellationToken ct) =>
+    public Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct) =>
+        new WorkspaceSlotReleaseStore(db).HasFollowUpAsync(taskId, statuses, ct);
+
+    public Task<bool> HasCompletedRemovalAsync(Guid retirementId, Guid durableIntent, Guid durableAttempt, bool branchRemoved, CancellationToken ct) =>
         db.TaskWorktreeRetirementAttempts.AsNoTracking().AnyAsync(a =>
                 a.Id == durableAttempt && a.RetirementId == retirementId && a.CommandIntentId == durableIntent
-                && a.DirectoryRemoved == true && a.RegistrationRemoved == true && a.BranchRemoved == true
+                && a.DirectoryRemoved == true && a.RegistrationRemoved == true && a.BranchRemoved == branchRemoved
                 && a.Residue == null && a.FinishedAt != null, ct);
 
     public Task<WorktreeResidueCandidateCursor?> ReadCursorAsync(string key, CancellationToken ct) =>

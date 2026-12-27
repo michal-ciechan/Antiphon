@@ -1,4 +1,5 @@
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
 
@@ -22,7 +23,9 @@ public interface ITaskWorktreeRetirementStore
 
     Task<TaskWorktreeRetirement> RefreshReleaseAsync(TaskWorktreeRetirement retirement, CancellationToken ct);
 
-    Task<bool> HasCompletedRemovalAsync(Guid retirementId, Guid durableIntent, Guid durableAttempt, CancellationToken ct);
+    Task<bool> HasCompletedRemovalAsync(Guid retirementId, Guid durableIntent, Guid durableAttempt, bool branchRemoved, CancellationToken ct);
+
+    Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct);
 
     Task<WorktreeResidueCandidateCursor?> ReadCursorAsync(string key, CancellationToken ct);
 

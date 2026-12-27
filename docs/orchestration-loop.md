@@ -3202,18 +3202,37 @@ for a terminal desktop `card-task-<id8>` worktree and retires it through `TryRet
 (re-read before every row, so it also stops a running tick; an invalid hot reload counts as disabled); dry run
 `Execute=false`; preview `POST /api/agent-tasks/worktree-residue/desktop-legacy-release/preview` (operator only,
 always dry, runs while disabled). Settings are scalars only: a shape validator refuses an array, object or null.
-A candidate is terminal for at least `MinTerminalHours` (48), and has no land, sync debt, shared path, live
-session, open dependent (a child task, a task started from its branch, or a queued task whose requested start
+**Reported non-Code worktrees (CARD-0670).** The shipped server sets
+`WorktreeLegacyRelease:UseRunnerRetentionForNonCode=true`. For these tasks the job requires a nonblank
+stored `Result` and waits `RunnerWorktreeRetention:MinTerminalHours` from completion (default and desktop
+minimum 12 hours). Card status does not affect this decision. Up to ten such inspections count against
+the tick's existing budget, including holds. The job keeps both local and remote branches and leaves
+runner storage to the runner policy. A saved release retains that decision across restarts. Selection
+and filing run outside the repository lease. Guarded removal yields to waiters between mutations.
+An open continuation on the same agent holds the original even before it acquires a directory.
+
+Before the first activation, set `WorktreeLegacyRelease__Execute=false` on the server. As operator,
+POST the preview route above, then GET `/api/agent-tasks/worktree-residue/runs/{runId}?page=0`
+using the returned run ID. Page through the results. Inspect `would_release` paths and branches,
+`Held` reasons and `over_cap` deferrals. The preview reports candidates and the guarded remover can
+still refuse them. Scheduled dry ticks rotate through the backlog. Check their run IDs in the server
+log. Enable execution only after checking the report. An unchanged dirty or unpushed folder logs its
+reason once. Explicit previews still show the hold. Outside writes to owned worktrees are unsupported
+and can cause data loss.
+
+The legacy policy (Code, or installations without the non-Code setting) uses
+`WorktreeLegacyRelease:MinTerminalHours` (48). Both policies require no land, sync debt, shared path, live
+session, open dependent (a child task, continuation, a task started from its branch, or a queued task whose requested start
 ref or base task names it; a start or base ref names the branch in any spelling git resolves, such as
 `heads/<branch>`, `refs/heads/<branch>`, `<branch>^{commit}` or `<branch>~0`, an origin remote-tracking
 spelling, and in any letter case, CARD-1701) or leased runner slot. Its leaf matches `^card-task-<id8>\z`
 under `Git:WorktreeBasePath`, and it is a clean linked worktree with HEAD on its branch. Publication requires
 containment in its own origin branch when present, otherwise the merge target. If that proof fails,
 the exact `refs/heads/rescue/<full hyphenated task GUID>` on origin at HEAD also qualifies. The filing pins
-the selected ref separately from the merge target. Removal checks that destination under lease and deletes
-only the local branch. A reported task with a next stage gets a `Superseded` disposition naming the ref and commit.
+the selected ref separately from the merge target. Removal checks that destination under lease.
+Only the legacy policy drops the local branch. A reported task with a next stage gets a `Superseded` disposition naming the ref and commit.
 
-A blank `Result` qualifies only for SYSTEM release with no next stage, report file or declared deliverable
+Under the legacy policy a blank `Result` qualifies only for SYSTEM release with no next stage, report file or declared deliverable
 (path, bundle, PDF, ref or files). The reason records the missing report and published ref. The report digest
 stays null and `MissingReportReviewed` stays false. A new report, handoff or artifact invalidates that
 authority on the next attempt. Manual release and card-done review rules still apply independently.

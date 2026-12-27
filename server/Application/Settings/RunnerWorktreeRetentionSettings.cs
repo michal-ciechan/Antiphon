@@ -32,7 +32,8 @@ public sealed class RunnerWorktreeRetentionSettings
     public string Cron { get; set; } = "*/30 * * * *";
 
     /// <summary>D-1. A terminal task is a candidate only once its CompletedAt is at least this old.</summary>
-    public int MinTerminalHours { get; set; } = 12;
+    public int MinTerminalHours { get; set; } = DefaultMinTerminalHours;
+    public const int DefaultMinTerminalHours = 12;
 
     /// <summary>I-9. At most this many requests per runner per tick.</summary>
     public int MaxRemovalsPerTick { get; set; } = 25;
