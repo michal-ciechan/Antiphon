@@ -24747,11 +24747,11 @@
         "C2742RefundedTypingTests",
         "ChannelPromptCorrelationTests",
         "CompactionRecoveryTests",
+        "DeliveryFailurePageTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "PendingSettlementDeliveryTests",
         "RepairSourceSettlementTests",
-        "SessionGenerationDeliveryOverlapTests",
-        "SessionMessageQueueSupervisionTests"
+        "SessionGenerationDeliveryOverlapTests"
       ],
       "owedClasses": [
         "AgentSessionInterruptedLaunchResumeTests",
