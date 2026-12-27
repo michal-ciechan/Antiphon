@@ -618,6 +618,84 @@ public sealed class AgentTaskLandAdoptionTests
     }
 
     [Test]
+    [Arguments("exact", null)]
+    [Arguments("different-head", "detached_head")]
+    [Arguments("both-behind", "detached_head")]
+    [Arguments("different-branch-tip", "source_changed")]
+    [Arguments("symbolic-branch", "source_branch_mismatch")]
+    [Arguments("dirty", "source_dirty")]
+    [Arguments("rebase", "active_sequencer")]
+    [Arguments("other-checkout", "source_checked_out")]
+    public async Task C635_ReviewedRecoveryRequiresCleanDetachedHeadAtUnclaimedOwnerTip(string scenario, string? refusal)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        var reviewed = await h.AddSourceAsync();
+        await f.RequiredAsync(f.Source, "push", "origin", f.SourceRef);
+        var head = scenario is "different-head" or "both-behind" ? f.SeedSha : reviewed;
+        var branch = scenario is "different-branch-tip" or "both-behind" ? f.SeedSha : reviewed;
+        using (var repo = new Git.Repository(f.Source))
+        {
+            Git.Commands.Checkout(repo, repo.Lookup<Git.Commit>(head));
+            repo.Info.IsHeadDetached.ShouldBeTrue();
+            if (branch != reviewed) repo.Refs.Add(f.SourceRef, new Git.ObjectId(branch), true);
+            if (scenario == "rebase")
+            {
+                var state = Directory.CreateDirectory(Path.Combine(repo.Info.Path, "rebase-merge"));
+                File.WriteAllText(Path.Combine(state.FullName, "head-name"), f.SourceRef + "\n");
+            }
+        }
+        if (scenario == "other-checkout")
+            await f.RequiredAsync(f.Repository, "worktree", "add", Path.Combine(f.Root, "holder"), f.SourceRef[11..]);
+        if (scenario == "symbolic-branch")
+            await f.RequiredAsync(f.Repository, "symbolic-ref", f.SourceRef, "refs/remotes/origin/" + f.SourceRef[11..]);
+        var file = Path.Combine(f.Source, "keep.txt");
+        if (scenario == "dirty") File.WriteAllText(file, "unpublished\n");
+        var original = File.ReadAllBytes(file);
+        Tip(f.Repository, f.SourceRef).ShouldBe(branch);
+        Guid evidence;
+        await using (var db = h.CreateContext())
+        {
+            var owner = await db.AgentTasks.SingleAsync();
+            owner.Status = AgentTaskStatus.Failed;
+            owner.FailureReason = "Checkpoint also failed at base";
+            evidence = await AddReviewAsync(db, owner, reviewed);
+        }
+
+        var request = await h.RequestAsync(expectedSourceSha: reviewed, reviewEvidenceId: evidence,
+            recoverReviewedSource: true);
+        await h.RunQueuedAsync();
+
+        await using var check = h.CreateContext();
+        var saved = await check.AgentTaskLandRequests.SingleAsync(r => r.Id == request.RequestId);
+        saved.SourceRefusalReason.ShouldBe(refusal);
+        if (refusal is null)
+        {
+            var op = await check.AgentTaskLandings.SingleAsync();
+            op.Publication.ShouldBe(LandPublicationOutcome.Landed);
+            op.VerifiedSourceSha.ShouldBe(reviewed);
+            op.ReviewEvidenceId.ShouldBe(evidence);
+            op.Cleanup.ShouldBe(LandCleanupStatus.Refused);
+            op.LastReason.ShouldBe("detached_head");
+            Tip(f.Remote, f.TargetRef).ShouldBe(reviewed);
+        }
+        else
+        {
+            saved.RecoveryAdoptedAt.ShouldBeNull();
+            (await check.AgentTaskLandings.AnyAsync()).ShouldBeFalse();
+            Tip(f.Remote, f.TargetRef).ShouldBe(f.SeedSha);
+        }
+        (await check.AgentTasks.SingleAsync(t => t.Id == f.TaskId)).Status.ShouldBe(AgentTaskStatus.Failed);
+        Tip(f.Remote, f.SourceRef).ShouldBe(reviewed);
+        Tip(f.Repository, f.SourceRef).ShouldBe(branch);
+        using var checkout = new Git.Repository(f.Source);
+        checkout.Info.IsHeadDetached.ShouldBeTrue();
+        checkout.Head.Tip.Sha.ShouldBe(head);
+        File.ReadAllBytes(file).ShouldBe(original);
+    }
+
+    [Test]
     public async Task C753_DirtyOwnerCheckoutRefusesBeforeReviewedSourceMutation()
     {
         await using var h = new LandingSafetyHarness();
