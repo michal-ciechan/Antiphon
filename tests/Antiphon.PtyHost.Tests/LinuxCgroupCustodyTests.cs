@@ -449,7 +449,7 @@ public class LinuxCgroupCustodyTests
         try
         {
             var reply = await world.Host.Session.LaunchAsync(
-                world.Spec(world.Binding, "sleep 30"), CancellationToken.None);
+                world.Spec(world.Binding, "sleep 600"), CancellationToken.None);
             reply.ShouldBeOfType<ErrorMessage>();
             files.Failures.ShouldBeGreaterThan(0);
             File.Exists(world.StorePath("native-start-intent.json")).ShouldBeTrue();
@@ -459,6 +459,7 @@ public class LinuxCgroupCustodyTests
             // The host writes the release record only while it answers an explicit request, and only when it then
             // found the tree empty. On a loaded host the refused launch's helper may not have made the tree yet: a
             // missing tree is unknown, never empty, and the caller has to ask again.
+            // The payload outlives this wait: only a kill that worked can empty the tree in time.
             var waited = Stopwatch.StartNew();
             while (true)
             {
