@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "25136c4349407a03ff6d39c3a0541f4de638f13ec950984c4c52d0a5eed1d835",
+  "policyHash": "aa5bd0019dbc2689b615411d0052e69eb59a014fb7591e856383cf2c9e4f381d",
   "defaultSuites": [
     "antiphon",
     "tui",
