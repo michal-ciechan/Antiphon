@@ -121,11 +121,7 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, Func<LinuxPr
                     try { environment = await io.ReadEnvironmentAsync(pid, token).ConfigureAwait(false); }
                     catch (UnauthorizedAccessException) when (root is { Pid: > 1, LinuxStartTicks: >= 0 })
                     {
-                        if (excludeDenied is not null)
-                        {
-                            if (!excludeDenied(identity)) unknown = true;
-                            continue;
-                        }
+                        if (excludeDenied?.Invoke(identity) == true) continue;
                         // Keep the identity in rows so a foreign-UID descendant with a root chain
                         // still counts. Marker-only repository probes with no root PID stay strict.
                         if (!io.HasDisjointUserIds(pid) || !SameInstance(io.ReadIdentity(pid), identity, checkParent: true))

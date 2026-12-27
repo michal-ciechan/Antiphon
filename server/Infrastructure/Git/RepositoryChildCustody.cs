@@ -27,7 +27,8 @@ internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long G
     private static string? LocalScope(LinuxProcessIdentity identity)
     {
         var ns = new FileInfo("/proc/self/ns/pid").LinkTarget;
-        return ns is null ? null : identity.BootId + "/" + ns;
+        // The detached helper census is relative to the invoking user's credentials.
+        return ns is null ? null : $"{identity.BootId}/{ns}/{EffectiveUser()}";
     }
 
     internal async ValueTask<bool> GoneAsync(RepositoryChildJournal.ChildRecord record, bool? alive, CancellationToken ct)
@@ -86,6 +87,9 @@ internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long G
         }
         return false;
     }
+
+    [DllImport("libc", EntryPoint = "geteuid")]
+    private static extern uint EffectiveUser();
 
     [DllImport("libc", EntryPoint = "getpgrp")]
     private static extern int GetProcessGroup();
