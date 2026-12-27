@@ -25,6 +25,12 @@ public sealed partial class SessionRunnerRuntime
         // A pipe that lasted less long counts as the same loss, so a flapping pipe comes to an end.
         private static readonly TimeSpan StablePipe = TimeSpan.FromMinutes(1);
 
+        // After a reconnect the host replays the missing output and then the exit.
+        private static readonly TimeSpan ExitReplayLimit = TimeSpan.FromSeconds(5);
+
+        private readonly SemaphoreSlim _attemptNow = new(0);
+        private bool _exitAsked;
+        private bool _exitNotGiven;
         private string? _pipeName;
         private bool _reconnecting;
         private bool _lostWhileReconnecting;
@@ -75,6 +81,23 @@ public sealed partial class SessionRunnerRuntime
         };
 
         /// <summary>
+        /// CARD-2785: the agent is dead and its host lives, which alone knows the exit code and the last output.
+        /// A held session gets one attempt at once for them. Caller holds the gate.
+        /// </summary>
+        private bool HostMayStillReportTheExit()
+        {
+            if (!_reconnecting)
+                return _reconnectedAt != 0 && Environment.TickCount64 - _reconnectedAt < ExitReplayLimit.TotalMilliseconds;
+            if (_pendingReason is not null && !_exitAsked)
+            {
+                _exitAsked = true;
+                _attemptNow.Release();
+            }
+
+            return !_exitNotGiven;
+        }
+
+        /// <summary>
         /// CARD-2785: the pipe of a running session is gone, but its host lives on and serves the next
         /// client. A tracked execution is left out, because its custody evidence belongs to one connection.
         /// No command is sent again: those under way at the loss have failed, with their effect unknown.
@@ -94,6 +117,7 @@ public sealed partial class SessionRunnerRuntime
                 }
 
                 _reconnecting = true;
+                _exitAsked = _exitNotGiven = false;
                 if (Environment.TickCount64 - _reconnectedAt > StablePipe.TotalMilliseconds)
                     _reconnectAttempts = 0;
             }
@@ -112,7 +136,7 @@ public sealed partial class SessionRunnerRuntime
                     var held = _reconnectAttempts >= MaxReconnectAttempts;
                     if (held)
                         Hold();
-                    await Task.Delay(delay * (held ? HeldReconnectDelayFactor
+                    var asked = await _attemptNow.WaitAsync(delay * (held ? HeldReconnectDelayFactor
                         : Math.Min(1 << _reconnectAttempts, MaxReconnectDelayFactor)), disposed);
                     if (!HostProcessStillAlive())
                     {
@@ -125,10 +149,11 @@ public sealed partial class SessionRunnerRuntime
                     await sessionGate.WaitAsync(disposed);
                     try
                     {
-                        if (!await TryReconnectAsync(disposed))
-                            continue;
-                        _reconnectAttempts++;
-                        return;
+                        if (await TryReconnectAsync(disposed))
+                        {
+                            _reconnectAttempts++;
+                            return;
+                        }
                     }
                     catch (Exception ex) when (!disposed.IsCancellationRequested)
                     {
@@ -136,6 +161,9 @@ public sealed partial class SessionRunnerRuntime
                             _sessionId, _reconnectAttempts + 1, ex.GetType().Name);
                     }
                     finally { sessionGate.Release(); }
+
+                    if (asked)
+                        lock (_gate) _exitNotGiven = true;
                 }
             }
             catch (Exception) when (disposed.IsCancellationRequested) { }

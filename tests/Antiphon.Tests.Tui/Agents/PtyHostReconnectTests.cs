@@ -309,10 +309,10 @@ public sealed class PtyHostReconnectTests
             case "agent-ends":
                 agent.Touch("go");
                 await agent.UntilAsync(() => !agent.ChildLives, "the agent ended");
-                await runtime.SweepVanishedSessionsAsync(new SystemProcessLivenessProbe(), ct);
+                await agent.UntilAsync(() => agent.SweepAsync().Result.Count > 0 || agent.Exits.Length > 0, "the exit was reported");
                 var ended = runtime.Get(agent.Id);
-                (ended.Status, ended.Pending, ended.ExitCode).ShouldBe(("Exited", null, null));
-                await agent.UntilAsync(() => agent.Exits.Length > 0, "the exit was reported");
+                (ended.Status, ended.Pending, ended.ExitCode).ShouldBe(("Exited", null, 0));
+                agent.Exits.ShouldHaveSingleItem();
                 await agent.ShouldBeGoneAsync();
                 break;
             default:
@@ -511,6 +511,63 @@ public sealed class PtyHostReconnectTests
         agent.HasClient.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// The agent of a held session has ended. Its host may still know how, so the sweep asks for one attempt at
+    /// once, and ends the host only after that one.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    [Timeout(60_000)]
+    public async Task C2785_The_end_of_an_agent_in_a_held_session_is_asked_of_its_host_once(bool answers, CancellationToken ct)
+    {
+        await using var agent = await Agent.StartAgentAsync(
+            "while [ ! -e go ]; do sleep 0.02; done; echo bye; exit 7", ct, TimeSpan.FromMilliseconds(40)); // Held: an attempt each 9.6 s.
+        var fails = true;
+        // "connected": that client stays, and the host serves one at a time, so no later attempt reaches it.
+        agent.Session.ReconnectStepForTest = step => step == (answers ? "attached" : "connected") && Volatile.Read(ref fails)
+            ? Task.FromException(new IOException("test")) : Task.CompletedTask;
+        await agent.LosePipeAsync();
+        await agent.UntilAsync(() => agent.Runner.Runtime.Get(agent.Id).Pending == Unreachable, "the session is held");
+        Volatile.Write(ref fails, false);
+
+        agent.Touch("go");
+        await agent.UntilAsync(() => !agent.ChildLives, "the agent ended");
+        var elapsed = Stopwatch.StartNew();
+        (await agent.SweepAsync()).ShouldBeEmpty("the host may still have the exit");
+        await agent.UntilAsync(() => agent.SweepAsync().Result.Count > 0 || agent.Exits.Length > 0, "the exit was reported");
+
+        elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5), "nobody waits for the next regular attempt");
+        var exit = agent.Exits.ShouldHaveSingleItem();
+        (exit.ExitCode, exit.ExitReason == "ProcessVanished").ShouldBe(answers ? (7, false) : ((int?)null, true));
+        agent.Output.TrimEnd().ShouldBe(answers ? "bye" : "");
+        await agent.ShouldBeGoneAsync();
+    }
+
+    /// <summary>The replay of the output can take longer than the attempt, and the exit comes after it.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2785_A_sweep_right_after_a_reconnect_waits_for_the_exit_but_not_for_ever(CancellationToken ct)
+    {
+        await using var agent = await Agent.StartAgentAsync("cat", ct);
+        await agent.LosePipeAsync();
+        await agent.UntilAsync(() => agent.Connections == 2 && !agent.Session.IsReconnecting, "the runner reconnected");
+
+        agent.Runner.Runtime.SweepVanishedSessions(new Dead()).ShouldBeEmpty();
+
+        await agent.UntilAsync(() => agent.Runner.Runtime.SweepVanishedSessions(new Dead()).Count > 0, "a host that owes the exit is given up");
+        agent.Exits.ShouldHaveSingleItem().ExitReason.ShouldBe("ProcessVanished");
+        agent.SignalHost("KILL"); // The agent lives here, so the host does not end by itself.
+        await agent.ShouldBeGoneAsync();
+    }
+
+    private sealed class Dead : IProcessLivenessProbe
+    {
+        public bool IsAlive(int pid, DateTime startedAtUtc) => false;
+        public DateTime? TryGetStartTimeUtc(int pid) => null;
+        public string? TryGetProcessName(int pid) => null;
+    }
+
     /// <summary>Nothing can reach an agent again that outlives its host.</summary>
     [NativeLinuxOnly("The agent is a Unix shell script.", RunsOnMacOs = true)]
     [Test]
@@ -630,6 +687,9 @@ public sealed class PtyHostReconnectTests
         public void Touch(string name) => File.WriteAllText(Path.Combine(Runner.Request.Cwd!, name), "");
         public string Read(string name) => File.Exists(Path.Combine(Runner.Request.Cwd!, name)) ? File.ReadAllText(Path.Combine(Runner.Request.Cwd!, name)) : "";
         public Task UntilAsync(Func<bool> reached, string what) => PhoneHomeLaunchRunner.UntilAsync(reached, what);
+
+        public Task<IReadOnlyList<Guid>> SweepAsync() =>
+            Runner.Runtime.SweepVanishedSessionsAsync(new SystemProcessLivenessProbe(), CancellationToken.None);
 
         public Task<PhoneHomeFrame> SendAsync(string input) => Runner.Dispatcher.DispatchAsync(
             PhoneHomeLaunchRunner.Frame(PhoneHomeOperation.Input, new { sessionId = Id, input }), CancellationToken.None);
