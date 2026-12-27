@@ -837,7 +837,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public Func<Guid, Task<SessionRunnerTranscriptDto>>? ReadTranscript { get; set; }
         public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>
             Evidence is { } evidence ? evidence.GetTranscriptAsync(sessionId, ct)
-            : ReadTranscript?.Invoke(sessionId) ?? throw new NotSupportedException();
+            : ReadTranscript?.Invoke(sessionId).WaitAsync(ct) ?? throw new NotSupportedException();
 
         /// <summary>
         /// CARD-1153: when set, prepare, certify and transcript reads go to this production
