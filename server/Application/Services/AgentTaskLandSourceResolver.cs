@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>CARD-0488 D-3/D-4, CARD-0688 D-2: observe the remote source against the branch ref and create the
-/// schema-3 operation. Nothing here reads, fast-forwards or otherwise touches the task worktree.</summary>
+/// schema-3 operation. Only explicit reviewed recovery inspects or aligns the task worktree.</summary>
 public sealed class AgentTaskLandSourceResolver(
     IAgentTaskLandSourceStore store, IAgentTaskLandRequestStore requestStore, IUnitOfWork work, IRowLocks locks,
     ILandingGit git, IRepositoryMutationLease leases, TimeProvider clock,
@@ -297,7 +297,9 @@ public sealed class AgentTaskLandSourceResolver(
             LandRequestWriteProvenance.Stamp(request, "source-child-start", clock);
             await work.SaveAsync(startedCt);
         }
-        var inspected = await git.InspectAsync(coordinates, LandInspectionScope.IdentityAndStatus, ct);
+        // The Review and pushed source above bind expected. A detached match already has local == expected,
+        // so it cannot enter the ref move and reset below. Reset witnesses still require an attached branch.
+        var inspected = await git.InspectReviewedSourceAsync(coordinates, expected, ct);
         var interruptedReset = !inspected.Accepted && inspected.Reason == "source_dirty";
         LandRecoveryWitness? witness = null;
         if (interruptedReset)
