@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using Antiphon.TestPhase;
 
 namespace Antiphon.Scripts
 {
@@ -260,7 +261,7 @@ namespace Antiphon.Scripts
             }
         }
 
-        private sealed class LinuxDiskCensusIo : DiskCensusIo
+        internal sealed class LinuxDiskCensusIo : DiskCensusIo
         {
             private const uint FormatMask = 0xF000;
             private const uint FormatDirectory = 0x4000;
@@ -279,7 +280,7 @@ namespace Antiphon.Scripts
 
             public DiskCensusNode Stat(string path)
             {
-                if (LStat(path, out var stat) != 0)
+                if (FileIdentity.LStat(path, out var stat) != 0)
                 {
                     var error = Marshal.GetLastPInvokeError();
                     if (error == 2)
@@ -304,28 +305,13 @@ namespace Antiphon.Scripts
                     throw new IOException("unreadable stat time", ex);
                 }
                 return new DiskCensusNode(kind, unchecked((int)stat.Uid), DateTime.SpecifyKind(written, DateTimeKind.Utc), null,
-                    kind == DiskCensusKind.File ? stat.Size : 0, stat.Device) { Inode = stat.Inode, MountPoint = _mounts.Value.Contains(path) };
+                    kind == DiskCensusKind.File ? stat.Size : 0, stat.Dev) { Inode = stat.Ino, MountPoint = _mounts.Value.Contains(path) };
             }
 
             public IEnumerable<string> ListChildren(string path)
             {
                 foreach (var entry in Directory.EnumerateFileSystemEntries(path))
                     yield return Path.GetFileName(entry);
-            }
-
-            [DllImport("libc", EntryPoint = "lstat", SetLastError = true)]
-            private static extern int LStat(string path, out LinuxStat stat);
-
-            [StructLayout(LayoutKind.Explicit, Size = 144)]
-            private struct LinuxStat
-            {
-                [FieldOffset(0)] public ulong Device;
-                [FieldOffset(8)] public ulong Inode;
-                [FieldOffset(24)] public uint Mode;
-                [FieldOffset(28)] public uint Uid;
-                [FieldOffset(48)] public long Size;
-                [FieldOffset(88)] public long MtimeSeconds;
-                [FieldOffset(96)] public long MtimeNanoseconds;
             }
         }
     }
