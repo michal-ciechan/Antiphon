@@ -608,7 +608,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public async Task ReconcileAsync(SweepHost host)
         {
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
-            await SessionReconciliationServiceTests.BuildService(db, Runner, new MockEventBus(),
+            await SessionReconciliationFixture.BuildService(db, Runner, new MockEventBus(),
                 time: host.Clock, directory: this, ownership: host.Queue, admission: _admission).ScanAsync(CancellationToken.None);
         }
 
