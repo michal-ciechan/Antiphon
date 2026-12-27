@@ -37,6 +37,73 @@ public sealed class GhostSeatReleaseTests
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
+    [Arguments(AgentTaskStatus.Failed)]
+    [Arguments(AgentTaskStatus.Succeeded)]
+    [Arguments(AgentTaskStatus.Canceled)]
+    public async Task C2773_Unsent_terminal_text_keeps_a_used_seat(AgentTaskStatus status, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedFailedAsync(60, Mirror("equal", false), failure: null, status: status);
+        await world.Runtime.SendInteractiveInputAsync(world.SessionId, "draft", ct);
+        world.Runtime.HasPendingTerminalInput(world.SessionId).ShouldBeTrue();
+
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldBeEmpty();
+        world.Stopper.Killed.ShouldBeEmpty();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+
+        await world.Runtime.SendInteractiveInputAsync(world.SessionId, "\u0003", ct);
+        world.Runtime.HasPendingTerminalInput(world.SessionId).ShouldBeFalse();
+        if (status != AgentTaskStatus.Failed)
+            world.Advance(TimeSpan.FromMinutes(60));
+        await world.RetireAsync();
+        if (status == AgentTaskStatus.Failed)
+            world.Client.SlotReleases.ShouldHaveSingleItem().SessionId.ShouldBe(world.SessionId);
+        else
+            world.Stopper.Killed.ShouldBe([world.SessionId]);
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+    }
+
+    [Test]
+    [Arguments("unreachable")]
+    [Arguments("behind")]
+    [Arguments("unused check failed")]
+    public async Task C2773_Unconfirmed_pull_keeps_a_failed_seat_visible_until_next_sweep(string scenario)
+    {
+        await using var world = await World.StartAsync();
+        var task = await world.SeedFailedAsync(30, Mirror("equal", false), AgentTaskFailureCode.CompletedWithoutProgress);
+        var snapshot = world.Transcripts[world.SessionId];
+        if (scenario == "unused check failed")
+        {
+            await using var db = world.Open();
+            var session = await db.AgentSessions.SingleAsync();
+            (await db.AgentTasks.SingleAsync()).DispatchedAt = session.StartedAt;
+            await db.SaveChangesAsync();
+            world.Directory.StoreId = session.RunnerStoreId;
+            world.Directory.Listed = [new(session.Id, 1, session.StartedAt, "Running", null,
+                AgentExitReason.Unknown, 2, TranscriptBound: true, AcceptedStartedAt: session.StartedAt)];
+        }
+        world.Runner.Transcript = _ => world.Runner.TranscriptPulls > 1 ? snapshot
+            : scenario == "behind" ? snapshot with { Readiness = new("Behind", "binding", 20, 40) }
+            : throw new HttpRequestException("transcript unavailable");
+
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldBeEmpty();
+        world.Stopper.Killed.ShouldBeEmpty();
+        world.Runner.TranscriptPulls.ShouldBe(1);
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+        var held = (await world.HeldAsync()).ShouldHaveSingleItem();
+        held.TaskId.ShouldBe(task.Id);
+        held.Evidence.ShouldContain("mirror=clean-equal");
+
+        await world.RetireAsync();
+        world.Runner.TranscriptPulls.ShouldBe(2);
+        world.Client.SlotReleases.ShouldHaveSingleItem().SessionId.ShouldBe(world.SessionId);
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+        (await world.HeldAsync()).ShouldBeEmpty();
+    }
+
+    [Test]
     [Arguments(AgentTaskStatus.Succeeded)]
     [Arguments(AgentTaskStatus.Canceled)]
     public async Task C2767_Used_warm_seat_retires_at_the_pool_idle_limit(AgentTaskStatus status)
@@ -443,6 +510,9 @@ public sealed class GhostSeatReleaseTests
         private readonly string _connectionString;
         private readonly FakeTimeProvider _clock;
         public FakeSessionRunnerClient Client { get; }
+        public AgentSessionRuntime Runtime => _provider.GetRequiredService<AgentSessionRuntime>();
+        public ListedInventoryRunner Runner => (ListedInventoryRunner)_provider.GetRequiredService<ISessionRunnerClient>();
+        public Dictionary<Guid, SessionRunnerTranscriptDto> Transcripts { get; } = [];
         public SlotDirectory Directory { get; }
         public RecordingSessionStopper Stopper { get; }
         public Guid SessionId { get; private set; }
@@ -454,6 +524,7 @@ public sealed class GhostSeatReleaseTests
         {
             _schema = schema;
             _provider = provider;
+            Runner.Transcript = id => Transcripts[id];
             _connectionString = connectionString;
             _clock = clock;
             Client = client;
@@ -496,6 +567,7 @@ public sealed class GhostSeatReleaseTests
             services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.AddSingleton<ISessionRunnerClient>(new ListedInventoryRunner());
             services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
             services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
@@ -625,6 +697,10 @@ public sealed class GhostSeatReleaseTests
             db.AgentTasks.Add(task);
             await db.SaveChangesAsync();
             await SeedTranscriptAsync();
+            Transcripts[SessionId] = new(SessionId,
+                [new(SessionId, 1, TranscriptKinds.UserPrompt, "prompt", null, null, null, "Keep working", null, null, null, null, null),
+                 new(SessionId, 2, TranscriptKinds.TurnEnd, "end", null, null, null, null, null, null, null, null, "end_turn")],
+                2, AcceptedStartedAt: task.CreatedAt, Readiness: new("Ready", "binding", 40, 40));
             return task;
         }
 
@@ -682,6 +758,7 @@ public sealed class GhostSeatReleaseTests
                 Id = Guid.NewGuid(),
                 AgentSessionId = SessionId,
                 Sequence = 1,
+                Uuid = "prompt",
                 Kind = TranscriptKinds.UserPrompt,
                 Text = "Keep working",
                 CreatedAt = at,
@@ -691,6 +768,7 @@ public sealed class GhostSeatReleaseTests
                 Id = Guid.NewGuid(),
                 AgentSessionId = SessionId,
                 Sequence = 2,
+                Uuid = "end",
                 Kind = TranscriptKinds.TurnEnd,
                 StopReason = "end_turn",
                 CreatedAt = at.AddMinutes(1),
@@ -897,8 +975,9 @@ public sealed class GhostSeatReleaseTests
             Task.FromResult<SessionRunnerOwner?>(null);
         public Task<SessionRunnerBinding> GetBindingAsync(Guid sessionId, CancellationToken ct) =>
             Task.FromResult<SessionRunnerBinding>(SessionRunnerBinding.Local.Instance);
+        public IReadOnlyList<SessionRunnerSessionDto> Listed { get; set; } = [];
         public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) =>
-            Task.FromResult<RunnerInventory>(new RunnerInventory.Available([]));
+            Task.FromResult<RunnerInventory>(new RunnerInventory.Available(Listed));
         public Guid? StoreId { get; set; }
         public Guid? GetLiveStoreId(string? runnerId) => StoreId;
     }
