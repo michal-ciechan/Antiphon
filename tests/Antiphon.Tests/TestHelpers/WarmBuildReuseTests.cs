@@ -14,6 +14,7 @@ namespace Antiphon.Tests.TestHelpers;
 public sealed class WarmBuildReuseTests
 {
     private const string AnalyzersOff = "--property:RunAnalyzers=false";
+    private const string NoAppHost = "--property:UseAppHost=false";
 
     [Test]
     [Timeout(180_000)]
@@ -70,12 +71,6 @@ public sealed class WarmBuildReuseTests
     [Timeout(180_000)]
     public async Task Native_pty_host_build_does_not_recompile_its_references(CancellationToken cancellationToken)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            Skip.Test("CopyOwnedPtyHostAppHost does not run on Windows");
-            return;
-        }
-
         var root = CreateRoot("<Project />");
         try
         {
@@ -96,16 +91,19 @@ public sealed class WarmBuildReuseTests
                   <Import Project="../Shared/OwnedPtyHost.targets" />
                 </Project>
                 """);
-            await BuildAsync(root, "tests/Consumer/Consumer.csproj", [], cancellationToken);
+            // As a checkpoint builds it: on Windows only this build lacks the native executable (CARD-0683).
+            await BuildAsync(root, "tests/Consumer/Consumer.csproj", [NoAppHost], cancellationToken);
             var library = CompiledAt(root, "src/Lib", "Lib");
             var host = CompiledAt(root, "src/Antiphon.PtyHost", "Antiphon.PtyHost");
 
-            await BuildAsync(root, "tests/Consumer/Consumer.csproj", [], cancellationToken);
+            await BuildAsync(root, "tests/Consumer/Consumer.csproj", [NoAppHost], cancellationToken);
 
             CompiledAt(root, "src/Lib", "Lib").ShouldBe(library, "an unchanged build compiled the pty-host's reference");
             CompiledAt(root, "src/Antiphon.PtyHost", "Antiphon.PtyHost").ShouldBe(host, "an unchanged build compiled the pty-host");
-            var native = Path.Combine(root, "tests", "Consumer", "bin", "Debug", "net9.0", "ptyhost-native");
-            var run = await TestHelperRecordBuildTests.RunAsync(root, Path.Combine(native, "Antiphon.PtyHost"), [], cancellationToken);
+            var output = Path.Combine(root, "tests", "Consumer", "bin", "Debug", "net9.0");
+            var executable = OperatingSystem.IsWindows() ? "Antiphon.PtyHost.exe" : "Antiphon.PtyHost";
+            File.Exists(Path.Combine(output, executable)).ShouldBeTrue("the runner starts the pty-host from the test output itself");
+            var run = await TestHelperRecordBuildTests.RunAsync(root, Path.Combine(output, "ptyhost-native", executable), [], cancellationToken);
             run.Exit.ShouldBe(0, run.Text);
             run.Text.Trim().ShouldBe("1", "the staged pty-host runs with its reference beside it");
         }

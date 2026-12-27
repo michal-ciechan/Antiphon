@@ -349,11 +349,6 @@
     },
     {
       "platform": "windows",
-      "test": "Antiphon.Tests.TestHelpers.WarmBuildReuseTests.Native_pty_host_build_does_not_recompile_its_references",
-      "reasonPrefix": "CopyOwnedPtyHostAppHost does not run on Windows"
-    },
-    {
-      "platform": "windows",
       "test": "Antiphon.Tests.Checkpoints.C1981LeaseTempDriverTests.A_lease_goes_when_its_process_is_terminated",
       "reasonPrefix": "CARD-1981 the SDK temp leak was observed on Linux only"
     },
