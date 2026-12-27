@@ -155,7 +155,9 @@ public sealed class AlertDigestFlushHostedService : BackgroundService
     internal static async Task<int> PruneExpiredAsync(AppDbContext db, DateTime cutoff, CancellationToken ct)
     {
         var candidates = await StandingRecoveryQuery.ListAsync(db, ct);
-        var active = candidates.Select(c => StandingRecovery.Current(c.Agent, c.State)?.AlertKey)
+        // The first waiter can disappear long before the hold ends. Keep its one page across pruning.
+        var active = candidates.SelectMany(c => StandingRecovery.Current(c.Agent, c.State) is { } problem
+                ? new[] { problem.AlertKey, problem.HoldAlertKey(c.Agent.Id, "wait") } : [])
             .OfType<string>().ToArray();
         return await PendingNotesAgedQuery.Prunable(db, db.Alerts).Where(alert => alert.CreatedAt < cutoff
             && !active.Contains(alert.DedupKey)

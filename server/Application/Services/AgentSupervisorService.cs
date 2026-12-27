@@ -215,19 +215,18 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 if (state == null || state.ContinuityHeldAt == null && state.HerdrFailureHeldAt == null
                     && state.LivenessLatchedAt == null) continue;
 
-                var prefix = $"supervisor:standing-hold:{agent.Id:N}:{problem.Since.Ticks}:";
                 var action = state.ContinuityHeldAt != null || state.HerdrFailureHeldAt != null
                     ? StandingAgentWait.RecoveryAction(agent.Id, state)
                     : $"Boot hold. Verify the session before POST /api/agents/{agent.Id:D}/start {{}}.";
                 if (waiting[agent.Id].FirstOrDefault() is { } wait)
-                    episodes.Add($"{prefix}wait:{wait.SourceId:N}", (agent, problem with
+                    episodes.Add(problem.HoldAlertKey(agent.Id, "wait"), (agent, problem with
                     {
                         Guidance = $"Task {DelegationReportFormatter.Short(wait.TaskId)} waiting. {action}"
                     }));
                 // A late tick emits just the current day, never a backlog of missed reminders.
                 var days = (now - problem.Since).Days;
                 if (days > 0)
-                    episodes.Add($"{prefix}day:{days}", (agent, problem with { Guidance = $"Day {days}. {action}" }));
+                    episodes.Add(problem.HoldAlertKey(agent.Id, $"day:{days}"), (agent, problem with { Guidance = $"Day {days}. {action}" }));
             }
             if (episodes.Count == 0)
                 return;

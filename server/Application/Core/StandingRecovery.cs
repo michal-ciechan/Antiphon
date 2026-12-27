@@ -14,6 +14,9 @@ public sealed record StandingRecovery(
 {
     public const string MarkerPrefix = "standing-recovery:";
 
+    public string HoldAlertKey(Guid agentId, string reminder) =>
+        $"supervisor:standing-hold:{agentId:N}:{Since.Ticks}:{reminder}";
+
     public static StandingRecovery? Current(Agent agent, AgentSupervisionState? state, SupervisionSettings? settings = null)
     {
         if (!agent.AlwaysOn || agent.IsPoolDelegate || state?.Suspended == true)
