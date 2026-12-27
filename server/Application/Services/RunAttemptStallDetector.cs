@@ -9,18 +9,15 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// Marks open streaming turns that have been silent past the stall timeout. A launch whose prompt was refused is
-/// typed here once its terminal takes input, and ends at the same timeout if it never does (CARD-2785): the
-/// stranded-queue watchdog leaves the sessions of cards alone. CARD-1729 Phase 9: the stalled attempts
+/// Marks open streaming turns that have been silent past the stall timeout. A launch whose prompt was refused before
+/// any of it was typed gets it here once its terminal takes input, and one whose prompt is still unsent ends at the
+/// same timeout (CARD-2785): the stranded-queue watchdog leaves the sessions of cards alone. CARD-1729 Phase 9: the stalled attempts
 /// are read tracked (with their sessions) through <see cref="IRunAttemptStallStore"/> and saved once through
 /// <see cref="IUnitOfWork"/> when any was marked, both on the scan's own scope.
 /// </summary>
 public sealed class RunAttemptStallDetector
 {
     private const string NeverSent = "The session never received its work: its terminal took no input.";
-
-    // DeliveryVerificationSettings.InterruptedAttemptWindowMinutes: the queue itself leaves an older one alone.
-    private static readonly TimeSpan TypedWindow = TimeSpan.FromHours(1);
 
     private readonly IRunAttemptStallStore _store;
     private readonly IUnitOfWork _work;
@@ -52,9 +49,6 @@ public sealed class RunAttemptStallDetector
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var cutoff = now - TimeSpan.FromMilliseconds(_settings.StallTimeoutMs);
-        foreach (var sessionId in await _store.ListSessionsAwaitingOwnPromptAsync(now - TypedWindow, ct))
-            await _runtime.FlushQueueIfIdleAsync(sessionId, ct);
-
         var attempts = await _store.LoadStalledAsync(cutoff, ct);
 
         var stalled = 0;
@@ -101,6 +95,8 @@ public sealed class RunAttemptStallDetector
         if (stalled > 0)
             await _work.SaveAsync(ct);
 
+        // Last and side by side: typing one prompt can take a minute, and the next scan waits for this one.
+        await Task.WhenAll((await _store.ListSessionsAwaitingOwnPromptAsync(ct)).Select(id => _runtime.FlushQueueIfIdleAsync(id, ct)));
         return stalled;
     }
 

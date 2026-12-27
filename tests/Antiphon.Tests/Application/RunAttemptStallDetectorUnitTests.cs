@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Domain.StateMachine;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
@@ -84,6 +85,61 @@ public sealed class RunAttemptStallDetectorUnitTests
         work.Saves.ShouldBe(1);
     }
 
+    /// <summary>CARD-2785: an attempt that has left its input wait before was given other work, and its agent is not ours to end.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2785_A_launch_without_its_work_ends_unless_its_agent_was_given_other_work(bool otherWork)
+    {
+        var session = new AgentSession { Id = Guid.NewGuid(), Status = SessionStatus.Running };
+        var attempt = Attempt(session);
+        RunAttemptStateMachine.Transition(attempt, RunPhase.AwaitingInput, Now.UtcDateTime.AddMinutes(-4));
+        if (otherWork)
+        {
+            RunAttemptStateMachine.Transition(attempt, RunPhase.StreamingTurn, Now.UtcDateTime.AddMinutes(-3));
+            RunAttemptStateMachine.Transition(attempt, RunPhase.AwaitingInput, Now.UtcDateTime.AddMinutes(-2));
+        }
+
+        var work = new CountingWork();
+        var detector = Detector(new Store { Attempts = { attempt } }, work, new MockEventBus(), out var runtime);
+        var adapter = new FakeAgentProtocolAdapter();
+        runtime.Register(session.Id, adapter);
+
+        (await detector.ScanAsync(default)).ShouldBe(otherWork ? 0 : 1);
+
+        adapter.Killed.ShouldBe(!otherWork);
+        attempt.Phase.ShouldBe(otherWork ? RunPhase.AwaitingInput : RunPhase.Failed);
+        session.Status.ShouldBe(otherWork ? SessionStatus.Running : SessionStatus.Failed);
+        work.Saves.ShouldBe(otherWork ? 0 : 1);
+    }
+
+    /// <summary>CARD-2785: typing a prompt asks the runner and can take a minute, or time out. The stalled attempts come first.</summary>
+    [Test]
+    public async Task C2785_A_flush_that_times_out_neither_holds_up_nor_aborts_the_scan()
+    {
+        var attempt = Attempt(session: null);
+        var work = new CountingWork();
+        var store = new Store { Attempts = { attempt }, Awaiting = { Guid.NewGuid(), Guid.NewGuid() } };
+        var scopes = new TimingOutScopes(() => work.Saves);
+        var detector = Detector(store, work, new MockEventBus(), out _, scopes);
+
+        (await detector.ScanAsync(default)).ShouldBe(1);
+
+        attempt.Phase.ShouldBe(RunPhase.Stalled);
+        scopes.SavesAtFlush.ShouldBe([1, 1], "both sessions had their turn, after the stalled attempt was saved");
+    }
+
+    private sealed class TimingOutScopes(Func<int> saves) : IServiceScopeFactory
+    {
+        public List<int> SavesAtFlush { get; } = [];
+
+        public IServiceScope CreateScope()
+        {
+            SavesAtFlush.Add(saves());
+            throw new TaskCanceledException("The runner list timed out.");
+        }
+    }
+
     private static RunAttempt Attempt(AgentSession? session) => new()
     {
         Id = Guid.NewGuid(),
@@ -98,12 +154,12 @@ public sealed class RunAttemptStallDetectorUnitTests
     };
 
     private static RunAttemptStallDetector Detector(
-        Store store, CountingWork work, MockEventBus events, out AgentSessionRuntime runtime)
+        Store store, CountingWork work, MockEventBus events, out AgentSessionRuntime runtime, IServiceScopeFactory? scopes = null)
     {
         var settings = Options.Create(new AgentSessionSettings { StallTimeoutMs = 1_000, KillGraceMs = 100 });
         var clock = new FakeTimeProvider(Now);
         runtime = new AgentSessionRuntime(
-            events, settings, new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            events, settings, scopes ?? new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             clock, NullLogger<AgentSessionRuntime>.Instance);
         return new RunAttemptStallDetector(store, work, runtime, events, settings, clock,
             NullLogger<RunAttemptStallDetector>.Instance);
@@ -113,6 +169,7 @@ public sealed class RunAttemptStallDetectorUnitTests
     {
         public List<RunAttempt> Attempts { get; } = [];
         public List<DateTime> Cutoffs { get; } = [];
+        public List<Guid> Awaiting { get; } = [];
 
         public Task<List<RunAttempt>> LoadStalledAsync(DateTime cutoff, CancellationToken ct)
         {
@@ -120,7 +177,7 @@ public sealed class RunAttemptStallDetectorUnitTests
             return Task.FromResult(Attempts.ToList());
         }
 
-        public Task<List<Guid>> ListSessionsAwaitingOwnPromptAsync(DateTime typedSince, CancellationToken ct) => Task.FromResult(new List<Guid>());
+        public Task<List<Guid>> ListSessionsAwaitingOwnPromptAsync(CancellationToken ct) => Task.FromResult(Awaiting.ToList());
     }
 
     private sealed class CountingWork : IUnitOfWork

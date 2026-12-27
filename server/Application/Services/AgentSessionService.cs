@@ -353,7 +353,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             ct.ThrowIfCancellationRequested();
             return new AgentSessionStartResult(session.Id, attempt.Id, attempt.WorktreeId!.Value, false);
         }
-        catch (Exception ex) when (session?.Status == SessionStatus.Running && bootWriteInFlight && IsRefusedUnwritten(ex))
+        catch (Exception ex) when (session?.Status == SessionStatus.Running && bootWriteInFlight && IsRefusedUnwritten(ex)
+            && (session.SessionBackend == SessionBackend.PtyHost || !_herdr.IsUnreachable(ex)))
         {
             // CARD-2785: most likely the runner lost its pipe to the terminal host and connects again. The agent
             // lives and has no work. RunAttemptStallDetector types the saved prompt, or ends the launch.
@@ -3591,8 +3592,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     }
 
     /// <summary>
-    /// The runner wrote no byte of this input and the agent may well live (CARD-2785). A card session has no
-    /// Herdr pane, where the same answer can follow a write.
+    /// The runner wrote no byte of this input and the agent may well live (CARD-2785). From a Herdr pane, "unreachable"
+    /// can also follow a write, so there it does not prove that nothing was typed.
     /// </summary>
     private bool IsRefusedUnwritten(Exception ex) => _herdr.IsUnreachable(ex)
         || ex is ProviderDialogInputRefusedException { Reason: ConditionalInputOutcomes.ObservationUnknown };
