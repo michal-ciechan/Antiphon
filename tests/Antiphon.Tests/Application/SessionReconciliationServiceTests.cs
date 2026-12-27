@@ -2200,7 +2200,9 @@ public class SessionReconciliationServiceTests
     /// with the runner's reason, exactly as for the workspace and Herdr pending reasons.
     /// </summary>
     [Test]
-    public async Task Pty_identity_unproven_pending_row_is_held_and_raises_the_pending_incident()
+    [Arguments("pty_host_identity_unproven", "restart of the runner")]
+    [Arguments("pty_host_unreachable", "stop the session")] // CARD-2785
+    public async Task Pty_identity_unproven_pending_row_is_held_and_raises_the_pending_incident(string pending, string remedy)
     {
         var marker = NewMarker();
         try
@@ -2209,6 +2211,7 @@ public class SessionReconciliationServiceTests
                 marker, SessionStatus.Running, staleAgent: true);
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero));
             var pendingState = new HerdrPendingAlertState();
+            var alerts = new RecordingAlertService();
             var runner = new FakeRunnerClient
             {
                 Sessions =
@@ -2217,14 +2220,14 @@ public class SessionReconciliationServiceTests
                         sessionId, Pid: 4242, StartedAt: clock.GetUtcNow().UtcDateTime.AddHours(-1),
                         Status: "Starting", ExitCode: null, ExitReason: AgentExitReason.Unknown,
                         LastSequence: 0, Adopted: true, Backend: SessionBackends.PtyHost,
-                        Pending: "pty_host_identity_unproven")
+                        Pending: pending)
                 ]
             };
 
             await using (var db = CreateContext())
             {
                 var service = BuildService(
-                    db, runner, new MockEventBus(), pendingAlerts: pendingState, time: clock);
+                    db, runner, new MockEventBus(), alerts, pendingAlerts: pendingState, time: clock);
                 await service.ScanAsync(CancellationToken.None);
             }
 
@@ -2241,14 +2244,17 @@ public class SessionReconciliationServiceTests
             await using (var db = CreateContext())
             {
                 var service = BuildService(
-                    db, runner, new MockEventBus(), pendingAlerts: pendingState, time: clock);
+                    db, runner, new MockEventBus(), alerts, pendingAlerts: pendingState, time: clock);
                 await service.ScanAsync(CancellationToken.None);
             }
 
             await using var verify = CreateContext();
             var incident = await verify.AgentIncidents.SingleAsync(i => i.AgentId == agentId);
             incident.SessionId.ShouldBe(sessionId);
-            incident.FailureReason.ShouldBe("pty_host_identity_unproven");
+            incident.FailureReason.ShouldBe(pending);
+            incident.Message.ShouldContain(remedy);
+            var alert = alerts.For(sessionId).ShouldHaveSingleItem();
+            (alert.Title + alert.Detail).ShouldNotContain("Herdr", Case.Insensitive);
             (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status.ShouldBe(SessionStatus.Running);
         }
         finally

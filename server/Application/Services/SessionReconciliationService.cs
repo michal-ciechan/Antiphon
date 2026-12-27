@@ -486,8 +486,16 @@ public sealed class SessionReconciliationService
             var channelBound = agent is not null
                 && await IsChannelBoundAsync(agent.Id, ct);
             var severity = channelBound ? AlertSeverity.Critical : AlertSeverity.Warning;
-            var detail =
-                $"Herdr has been unreachable for session {runnerSession.SessionId} for at least "
+            // CARD-2785: a pty session that is held has no Herdr to look at.
+            var ptyHost = runnerSession.Pending!.StartsWith("pty_host_", StringComparison.Ordinal);
+            var detail = ptyHost
+                ? $"The terminal host of session {runnerSession.SessionId} has not answered, or not proven to be it, for "
+                + $"at least {_settings.HerdrPendingAlertMinutes} minute(s) (Pending={runnerSession.Pending}). "
+                + "Input is deferred with no delivery attempt charged; the agent was not killed. "
+                + (runnerSession.Pending == "pty_host_unreachable"
+                    ? "The runner tries again once a minute while the host process lives; stop the session to end it."
+                    : "The session ends with its host process; a restart of the runner checks the host again.")
+                : $"Herdr has been unreachable for session {runnerSession.SessionId} for at least "
                 + $"{_settings.HerdrPendingAlertMinutes} minute(s) (Pending={runnerSession.Pending}). "
                 + "Input is deferred with no delivery attempt charged; the session was not killed "
                 + "and will not be relaunched while herdr is down.";
@@ -512,9 +520,12 @@ public sealed class SessionReconciliationService
                 new AlertRaise(
                     severity,
                     Source: agent is null ? "reconciler" : "supervisor",
-                    Title: agent is null
-                        ? "Herdr unreachable (pending adoption)"
-                        : $"{AgentIncidentKind.HerdrUnreachable}: agent supervision",
+                    Title: (ptyHost, agent) switch
+                    {
+                        (true, _) => "Terminal host unreachable (session held)",
+                        (_, null) => "Herdr unreachable (pending adoption)",
+                        _ => $"{AgentIncidentKind.HerdrUnreachable}: agent supervision",
+                    },
                     Detail: detail,
                     DedupKey: $"herdr:pending:{runnerSession.SessionId}",
                     AgentId: agent?.Id,

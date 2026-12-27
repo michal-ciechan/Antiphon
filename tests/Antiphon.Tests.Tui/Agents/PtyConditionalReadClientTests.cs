@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
@@ -44,6 +45,19 @@ public class PtyConditionalReadClientTests
         third.Buffer.ShouldBe("two");
         fourth.Buffer.ShouldBe("three");
         handler.Matches.ShouldBe(new string?[] { null, "\"b1.one\"", "\"b1.one\"", null });
+    }
+
+    /// <summary>CARD-2785: the code defers the input; the text says which terminal and what helps.</summary>
+    [Test]
+    public async Task C2785_Http_input_to_an_unreachable_terminal_keeps_the_runners_text()
+    {
+        var handler = new ScriptedHandler();
+        handler.Enqueue(HttpStatusCode.ServiceUnavailable, """{"type":"herdr_unreachable","detail":"The terminal host does not answer."}""");
+
+        var refused = await Should.ThrowAsync<ServiceUnavailableException>(
+            () => Client(handler).SendInputAsync(SessionId, "x", CancellationToken.None));
+
+        (refused.Code, refused.Message).ShouldBe((HerdrProblemTypes.Unreachable, "The terminal host does not answer."));
     }
 
     [Test]
