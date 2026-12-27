@@ -32,6 +32,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         await using var world = await OwnerWorld.OpenAsync();
         var task = await world.SeedAsync(runnerId, Unknown, status, age: age, deliveryAttempts: deliveryAttempts);
         world.OwnerLists(runnerId, Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt));
+        world.Runner.ReadTranscript = _ => Task.FromResult(new SessionRunnerTranscriptDto(task.SessionId, [], 0, AcceptedStartedAt: task.StartedAt));
 
         await world.TickAsync();
         (await world.TaskAsync(task)).Status.ShouldBe(status, "a late report still has its grace");
@@ -127,6 +128,194 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Dispatched, await world.HistoryAsync(task));
         world.Stopper.Killed.ShouldBeEmpty();
+    }
+
+    /// <summary>The report may be among the records that did not arrive, so nothing is final yet.</summary>
+    [Test]
+    [Arguments("runner-a", "hangs")]
+    [Arguments("runner-a", "throws")]
+    [Arguments(null, "hangs")]
+    [Arguments(null, "throws")]
+    public async Task C2796_Records_that_do_not_arrive_keep_the_task_open(string? runnerId, string pull)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync(runnerId, Unknown, AgentTaskStatus.Working, deliveryAttempts: 1);
+        world.OwnerLists(runnerId, Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt));
+        world.Runner.ReadTranscript = _ => NoRecords(world, pull);
+
+        await world.PassGraceAsync();
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Working, await world.HistoryAsync(task));
+        (await world.NotesAsync(task)).ShouldBeEmpty();
+        for (var i = 0; i < 4; i++)
+            await world.PassGraceAsync();
+
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Working, await world.HistoryAsync(task));
+        if (runnerId is null)
+            (await world.NotesAsync(task)).ShouldBeEmpty();
+        else
+            (await world.NotesAsync(task)).ShouldHaveSingleItem("ten minutes are counted from the first failed pull")
+                .ShouldContain("does not deliver its last records");
+
+        world.Runner.ReadTranscript = _ => Task.FromResult(ReportAtRunner(task));
+        await world.PassGraceAsync();
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Succeeded, await world.HistoryAsync(task));
+    }
+
+    [Test]
+    [Arguments("runner-a")]
+    [Arguments(null)]
+    public async Task C2796_A_stored_report_settles_the_task_when_the_last_records_do_not_arrive(string? runnerId)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync(runnerId, Unknown, AgentTaskStatus.Working, deliveryAttempts: 1);
+        world.OwnerLists(runnerId, Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt));
+        world.Runner.ReadTranscript = _ => NoRecords(world, "throws");
+        await world.AddReportAsync(task);
+
+        await world.SweepAsync();
+        world.Clock.Advance(PastGrace);
+        await world.SweepAsync();
+
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Succeeded, await world.HistoryAsync(task));
+    }
+
+    [Test]
+    [Arguments("canceled", true)]
+    [Arguments("retried", true)]
+    [Arguments("relaunched", true)]
+    [Arguments("canceled", false)]
+    [Arguments("relaunched", false)]
+    public async Task C2796_A_change_during_the_pull_is_respected(string change, bool pulled)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", Unknown, AgentTaskStatus.Working, deliveryAttempts: 1);
+        world.OwnerLists("runner-a", Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt));
+        world.Runner.ReadTranscript = async _ =>
+        {
+            if (change == "relaunched")
+                await world.EditSessionAsync(task, row =>
+                {
+                    row.Status = SessionStatus.Running;
+                    row.StartedAt = DateTime.UtcNow;
+                    (row.FailureReason, row.EndedAt) = (null, null);
+                });
+            else
+                await world.EditTaskAsync(task, row =>
+                {
+                    row.Status = change == "canceled" ? AgentTaskStatus.Canceled : AgentTaskStatus.Queued;
+                    if (change == "retried")
+                        (row.Attempt, row.AgentSessionId) = (row.Attempt + 1, null);
+                    row.ConcurrencyToken = Guid.NewGuid();
+                });
+            return pulled ? new(task.SessionId, [], 0, AcceptedStartedAt: task.StartedAt) : throw new HttpRequestException("connection lost");
+        };
+
+        // Only this sweep: a whole tick would dispatch the queued one.
+        await world.SweepAsync();
+        world.Clock.Advance(PastGrace);
+        await world.SweepAsync();
+
+        (await world.TaskAsync(task)).Status.ShouldBe(change switch
+        {
+            "canceled" => AgentTaskStatus.Canceled,
+            "retried" => AgentTaskStatus.Queued,
+            _ => AgentTaskStatus.Working,
+        }, await world.HistoryAsync(task));
+        (await world.HistoryAsync(task)).ShouldNotContain(AgentTaskLiveness.DeadSessionFailurePrefix);
+        (await world.NotesAsync(task)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2796_One_runner_that_delivers_nothing_costs_one_limit_per_pass_and_starves_nobody()
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var tasks = new List<SeededAbsent>();
+        for (var i = 0; i < 4; i++)
+            tasks.Add(await world.SeedAsync("runner-a", Unknown, AgentTaskStatus.Working, deliveryAttempts: 1));
+        world.OwnerLists("runner-a", [.. tasks.Select(t => Listed(t.SessionId, "Exited", t.StartedAt, null, t.StartedAt))]);
+        var asked = new List<Guid>();
+        world.Runner.ReadTranscript = id =>
+        {
+            asked.Add(id);
+            return NoRecords(world, "hangs");
+        };
+
+        await world.SweepAsync();
+        world.Clock.Advance(PastGrace);
+        for (var pass = 1; pass <= tasks.Count; pass++)
+        {
+            var before = world.Clock.GetUtcNow();
+            await world.SweepAsync();
+            asked.Count.ShouldBe(pass);
+            (world.Clock.GetUtcNow() - before).ShouldBe(TimeSpan.FromSeconds(5));
+        }
+
+        asked.ShouldBe(tasks.Select(t => t.SessionId), ignoreOrder: true);
+        foreach (var task in tasks)
+            (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Working);
+    }
+
+    /// <summary>The end is proven, so a pull that fails holds nothing back. But the caller must not read "no report".</summary>
+    [Test]
+    [Arguments("runner-a", "arrive", AgentTaskStatus.Succeeded)]
+    [Arguments("runner-a", "throws", AgentTaskStatus.Failed)]
+    [Arguments("runner-a", "hangs", AgentTaskStatus.Failed)]
+    [Arguments(null, "arrive", AgentTaskStatus.Succeeded)]
+    [Arguments(null, "throws", AgentTaskStatus.Failed)]
+    public async Task C2796_A_recorded_exit_pulls_the_last_records_once(string? runnerId, string records, AgentTaskStatus expected)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync(runnerId, Unknown, AgentTaskStatus.Working, deliveryAttempts: 1);
+        await world.EditSessionAsync(task, row => row.ExitCode = 0);
+        world.OwnerLists(runnerId, Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt) with { ExitCode = 0 });
+        world.Runner.ReadTranscript = _ => records == "arrive" ? Task.FromResult(ReportAtRunner(task)) : NoRecords(world, records);
+
+        await world.SweepAsync();
+        world.Clock.Advance(PastGrace);
+        await world.SweepAsync();
+
+        var closed = await world.TaskAsync(task);
+        closed.Status.ShouldBe(expected, await world.HistoryAsync(task));
+        if (expected == AgentTaskStatus.Failed)
+            ShouldSayThatRecordsAreMissing(closed.FailureReason);
+    }
+
+    /// <summary>A runner that restarted still lists the exit, but reads no transcript of that session any more.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2796_The_failure_says_whether_the_last_records_were_read(bool hasRecords)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", Unknown, AgentTaskStatus.Working, deliveryAttempts: 1);
+        world.OwnerLists("runner-a", Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt));
+        world.Runner.ReadTranscript = _ => Task.FromResult(hasRecords
+            ? ReportAtRunner(task) with { Entries = [ReportAtRunner(task).Entries[0]], LastSequence = 1 }
+            : new(task.SessionId, [], 0, AcceptedStartedAt: task.StartedAt));
+
+        await world.PassGraceAsync();
+
+        var closed = await world.TaskAsync(task);
+        closed.Status.ShouldBe(AgentTaskStatus.Failed, await world.HistoryAsync(task));
+        if (hasRecords)
+            closed.FailureReason.ShouldNotBeNull().ShouldContain("No report is coming");
+        else
+            ShouldSayThatRecordsAreMissing(closed.FailureReason);
+    }
+
+    private static void ShouldSayThatRecordsAreMissing(string? reason)
+    {
+        reason.ShouldNotBeNull().ShouldStartWith(AgentTaskLiveness.DeadSessionFailurePrefix);
+        reason.ShouldContain("last records of the session could not be read");
+        reason.ShouldNotContain("No report is coming");
+    }
+
+    private static Task<SessionRunnerTranscriptDto> NoRecords(OwnerWorld world, string how)
+    {
+        if (how == "throws")
+            throw new HttpRequestException("connection lost");
+        _ = Task.Run(() => world.Clock.Advance(TimeSpan.FromSeconds(5)));
+        return new TaskCompletionSource<SessionRunnerTranscriptDto>().Task;
     }
 
     private static SessionRunnerTranscriptDto ReportAtRunner(SeededAbsent task)

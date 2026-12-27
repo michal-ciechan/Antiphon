@@ -95,9 +95,14 @@ public static class AgentTaskLiveness
     /// a cause the row cannot prove.
     /// </summary>
     public static DeadSessionFailure ClassifyFailure(
-        Guid? agentSessionId, SessionSnapshot? session, bool hasTranscriptEntries)
+        Guid? agentSessionId, SessionSnapshot? session, bool hasTranscriptEntries, bool recordsRead = true)
     {
         var what = Describe(agentSessionId, session);
+        string Format(string what, string evidence, Guid? sessionId) =>
+            $"{DeadSessionFailurePrefix} {what} ({evidence}). "
+            // CARD-2796: a report can be among the records that were not read.
+            + (recordsRead ? "No report is coming" : "The last records of the session could not be read, so a report may be missing here")
+            + (sessionId is Guid id ? $"; read session {id} before re-running this task." : ".");
         if (session?.LaunchBlock == SessionLaunchBlock.ProviderSignInRequired)
         {
             var named = session.Value.FailureReason is { Length: > 0 } text
@@ -162,8 +167,4 @@ public static class AgentTaskLiveness
         "; " + SessionExitPolicy.Describe(session.ExitCode, session.ExitSignal, session.TerminationSource,
             session.ExitStopIntent)
         + SourceClause(session);
-
-    private static string Format(string what, string evidence, Guid? sessionId) =>
-        $"{DeadSessionFailurePrefix} {what} ({evidence}). No report is coming"
-        + (sessionId is Guid id ? $"; read session {id} before re-running this task." : ".");
 }

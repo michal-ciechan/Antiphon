@@ -3468,6 +3468,7 @@ public sealed partial class AgentTaskDispatcher
 
         var now = UtcNow();
         var failed = 0;
+        var undelivered = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (task, session, owner, endProven) in dead)
         {
             ct.ThrowIfCancellationRequested();
@@ -3504,15 +3505,41 @@ public sealed partial class AgentTaskDispatcher
                     heldLiving = true;
                 answer = owned;
             }
+
+            // CARD-2796: the row says only that its runner did not know the session, but the end is known by now: from the
+            // row, or because the runner reports the exit of exactly this process. The runner was away before, so the
+            // last records of the session can still be missing here.
+            var unknown = session?.FailureReason?.StartsWith(
+                SessionReconciliationService.RunnerUnknownSessionReason, StringComparison.Ordinal) == true;
+            var exitReported = unknown && ReportsExit(answer, rowById[task.AgentSessionId!.Value]);
+            var records = AgentSessionRuntime.LastRecords.Read;
+            if (exitReported || unknown && endProven)
+            {
+                // One failed pull per runner and pass: it may have used up the whole limit. The others stay due.
+                if (undelivered.Contains(owner ?? ""))
+                    continue;
+                var seen = rowById[task.AgentSessionId!.Value];
+                var revision = task.ConcurrencyToken;
+                records = await PullLastRecordsAsync(seen.Id, ct);
+                if (records == AgentSessionRuntime.LastRecords.Unread)
+                    undelivered.Add(owner ?? "");
+
+                // The pull takes time. A task or a session that changed meanwhile is judged anew.
+                await _store.ReloadAsync(task, ct);
+                if (_store.IsDetached(task) || task.ConcurrencyToken != revision || task.AgentSessionId != seen.Id
+                    || task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
+                    || (await _store.ListDeadSessionSnapshotsAsync([seen.Id], ct)).SingleOrDefault() != seen)
+                {
+                    _deadSessions.Forget(task.Id);
+                    continue;
+                }
+            }
+            // The report can be among the records that did not arrive. A proven end is not held back for them.
+            var awaitsRecords = records == AgentSessionRuntime.LastRecords.Unread && !endProven;
+            if (awaitsRecords && owner is not null)
+                heldLiving = false;
             if (heldLiving is null)
                 _deadSessions.EndHold(task.Id);
-
-            // CARD-2796: the row says only that its runner did not know the session. The runner now reports the exit of
-            // exactly this process. It was away before, so the last records of the session can still be missing here.
-            var exitReported = session?.FailureReason == SessionReconciliationService.RunnerUnknownSessionReason
-                && ReportsExit(answer, rowById[task.AgentSessionId!.Value]);
-            if (exitReported)
-                await PullLastRecordsAsync(task.AgentSessionId!.Value, ct);
 
             // CARD-0085: same gate as FailNeverStartedAsync, and ONLY when this session also has
             // zero TranscriptEntries. A dead session that ingested turns is CARD-0021's "no report
@@ -3522,7 +3549,7 @@ public sealed partial class AgentTaskDispatcher
             if (task.AgentSessionId is Guid unbound)
             {
                 hasTranscript = await _store.SessionHasTranscriptAsync(unbound, ct);
-                if (!hasTranscript && heldLiving is null)
+                if (!hasTranscript && heldLiving is null && !awaitsRecords)
                 {
                     var recovery = await TryRecoverBindRefusalAsync(task, unbound, ct);
                     if (recovery.Outcome == BindRefusalOutcome.Recovered)
@@ -3557,11 +3584,17 @@ public sealed partial class AgentTaskDispatcher
 
             if (heldLiving is bool living)
             {
-                await HoldForOwnerAsync(task, owner!, living, ct);
+                await HoldForOwnerAsync(task, owner!, living, ct, endReported: awaitsRecords);
+                continue;
+            }
+            if (awaitsRecords)
+            {
+                _deadSessions.Forget(task.Id);
                 continue;
             }
 
-            var classified = AgentTaskLiveness.ClassifyFailure(task.AgentSessionId, session, hasTranscript);
+            var classified = AgentTaskLiveness.ClassifyFailure(task.AgentSessionId, session, hasTranscript,
+                recordsRead: records == AgentSessionRuntime.LastRecords.Read);
             var classifiedReason = unreportedJsonlPath is null
                 ? classified.Reason
                 : classified.Reason.TrimEnd()

@@ -957,6 +957,14 @@ public sealed partial class AgentSessionRuntime
     public async Task<bool> CatchUpTranscriptAsync(Guid sessionId, CancellationToken ct) =>
         (await PullAndPersistAsync(sessionId, ct)).Persisted.LastStoredSeq is not null;
 
+    /// <summary>CARD-2796: the pull before a dead session's task is closed, which says what it was able to read.</summary>
+    internal async Task<LastRecords> CatchUpLastRecordsAsync(Guid sessionId, CancellationToken ct)
+    {
+        var (pulled, received, persisted) = await PullAndPersistAsync(sessionId, ct);
+        return !pulled || persisted.NeedsReload || TryGetTranscriptPersistFailure(sessionId, out _) ? LastRecords.Unread
+            : received == 0 ? LastRecords.None : LastRecords.Read;
+    }
+
     /// <summary>A complete read for supervision. Only initial brief recovery can admit an unbound tailer.</summary>
     internal async Task<bool> CatchUpForCeilingAsync(
         Guid sessionId, DateTime generation, CancellationToken ct, bool allowUnbound = false,
@@ -1021,20 +1029,20 @@ public sealed partial class AgentSessionRuntime
 
     // The one pull shared by catch-up and the receipt observation. Pulled is false when the runner
     // pull itself failed; a swallowed persist failure is reported through NeedsReload/_persistFailures.
-    private async Task<(bool Pulled, PersistResult Persisted)> PullAndPersistAsync(Guid sessionId, CancellationToken ct)
+    private async Task<(bool Pulled, int Received, PersistResult Persisted)> PullAndPersistAsync(Guid sessionId, CancellationToken ct)
     {
         try
         {
             var snapshot = await _runnerClient.GetTranscriptAsync(sessionId, ct);
             await StampCodexTokenCountAsync(sessionId, snapshot.CodexTokenCountAt, ct);
-            return (true, await PersistTranscriptAsync(sessionId, snapshot.Entries, ct));
+            return (true, snapshot.Entries.Count, await PersistTranscriptAsync(sessionId, snapshot.Entries, ct));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Not live in the runner, or the runner is unreachable: the caller falls back to
             // whatever the stream has already stored, which is exactly today's behaviour.
             _logger.LogDebug(ex, "Transcript catch-up skipped for session {SessionId}", sessionId);
-            return (false, PersistResult.Empty);
+            return (false, 0, PersistResult.Empty);
         }
     }
 
@@ -1270,7 +1278,7 @@ public sealed partial class AgentSessionRuntime
     internal async Task<LandReceiptScanCache.Observation> CatchUpForReceiptAsync(
         Guid sessionId, bool destinationTerminal, CancellationToken ct)
     {
-        var (pulled, persisted) = await PullAndPersistAsync(sessionId, ct);
+        var (pulled, _, persisted) = await PullAndPersistAsync(sessionId, ct);
         if (!pulled && !destinationTerminal) return LandReceiptScanCache.Observation.Unknown("pull_failed");
         if (persisted.NeedsReload) return LandReceiptScanCache.Observation.Unknown("persist_needs_reload");
         return await ObserveReceiptStateAsync(sessionId, ct);
@@ -1386,6 +1394,9 @@ public sealed partial class AgentSessionRuntime
         public TranscriptNullUuidIdentityHash.Anchor? LastSource { get; init; }
         public string? RecoveryFenceRejection { get; init; }
     }
+
+    /// <summary>None: the runner answered without a single record, as after a restart that lost the reader.</summary>
+    internal enum LastRecords { Unread, None, Read }
 
     internal const string TranscriptStubPrefix = "[transcript text not persistable:";
 
