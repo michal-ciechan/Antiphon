@@ -25247,18 +25247,19 @@
       "reason": "cap",
       "owed": 69,
       "first": [
+        "AgentTaskDeliveryWatchdogTests",
         "CardFileGitFailureAcceptanceTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GitTreeTemplateTests",
         "RepositoryMutationLeaseOwnerTests",
         "TaskProgressGitFidelityTests",
         "WorktreeDefaultCallerTests",
-        "AgentTaskDeadSessionReconciliationTests",
-        "CodexCliObservationTests"
+        "AgentTaskDeadSessionReconciliationTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
         "AgentTaskDeadSessionReconciliationTests",
+        "AgentTaskDeliveryWatchdogTests",
         "AgentTaskDispatchFailureTests",
         "AgentTaskLandIndexLockTests",
         "AgentTaskLandVerifierTests",
@@ -25309,7 +25310,6 @@
         "RepositoryFenceObserverTests",
         "RepositoryMutationLeaseDescribeTests",
         "RepositoryMutationLeaseOwnerTests",
-        "RepositoryMutationLeaseTests",
         "ReviewEndToEndApiTests",
         "ReviewIntakeGitTests",
         "ReviewLayerReviewerCountTests",
@@ -28410,20 +28410,19 @@
       "reason": "cap",
       "owed": 34,
       "first": [
-        "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandPublicationTests",
         "C0824WorkspaceSlotServerTests",
         "C1708ReflogSalvageTests",
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
         "LandingGitBatchingTests",
-        "LandingSourceOptionalLockTests"
+        "LandingSourceOptionalLockTests",
+        "RepositoryLeaseWindowsBoundaryTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
         "AgentTaskLandBareRepositoryCleanupTests",
         "AgentTaskLandBoundaryTests",
-        "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandHoldVisibilityTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRecoveryTests",
@@ -28444,6 +28443,7 @@
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
         "InterimVerificationLandGitTests",
+        "LandVerificationWindowTests",
         "LandWorkspaceTests",
         "LandingGitBatchingTests",
         "LandingSourceOptionalLockTests",
@@ -36117,6 +36117,7 @@
         "LandVerificationWindowNativeTests",
         "LandVerificationWindowTests",
         "LandingProtocolHarnessTests",
+        "RepositoryMutationLeaseTests",
         "RunnerSyncLeaseFairnessTests"
       ]
     },
@@ -55047,6 +55048,7 @@
         "LandVerificationWindowNativeTests",
         "LandVerificationWindowTests",
         "LandWarmArtifactsTests",
+        "RepositoryMutationLeaseTests",
         "RunnerSyncLeaseFairnessTests"
       ]
     },
@@ -65116,7 +65118,6 @@
       "path": "tests/Antiphon.Tests.Support.Core/TestHelpers/ScratchGitRepo.cs",
       "classes": [
         "AgentTaskCommitEndpointTests",
-        "AgentTaskDeliveryWatchdogTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandStageOutcomeTests",
         "AgentTaskReplyIntegrationTests",
@@ -65137,6 +65138,7 @@
         "RepairSourceDispatchTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
+        "RepositoryMutationLeaseTests",
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests",
         "WorktreeResidueSweepTests"
@@ -71389,6 +71391,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
       "classes": [
+        "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandSourceFreshnessRealGitTests",
         "AgentTaskLandTargetRaceTests",
         "GitTreeTemplateTests",
@@ -71401,7 +71404,6 @@
         "LandRefRetentionTests",
         "LandSourceIdentityTests",
         "LandVerificationWindowNativeTests",
-        "LandVerificationWindowTests",
         "LandWarmArtifactsTests",
         "LandingFixtureGitInProcessTests",
         "LandingGitProcessSavingTests",
@@ -72056,7 +72058,6 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/RepositoryRecoveryCommand.cs",
       "classes": [
-        "LandVerificationWindowTests",
         "LandingGitTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
