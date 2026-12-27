@@ -1958,7 +1958,7 @@ public sealed partial class SessionMessageQueueService
             // Claude can consume an in-turn submission after the synchronous receipt window.
             if (correction && session.AgentKind == AgentKind.ClaudeCode && outcome.Verdict == DeliveryVerdict.NoTranscriptRecord)
                 throw new ConflictException(SendNowHold("Typed but unconfirmed. Do not resend", message.CreatedAt));
-            if (outcome.SubmitWithheld || outcome.AwaitingCompact)
+            if (outcome.SubmitWithheld)
             {
                 // CARD-2488: the typed body keeps custody (Sent, no verdict); recovery presses Enter only.
                 var held = await GetQueueAsync(sessionId, ct);
@@ -2798,7 +2798,7 @@ public sealed partial class SessionMessageQueueService
                 store, sessionId, interrupted, ct, ceilings, lateConfirmed);
             if (recovered != FlushResult.Nothing)
                 return recovered;
-            if (interrupted.Any(m => m.Status == QueuedMessageStatus.Sent))
+            if (interrupted.Any(m => m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null))
                 return FlushResult.Nothing;
         }
 
@@ -3314,7 +3314,7 @@ public sealed partial class SessionMessageQueueService
             return TemporaryBlock();
         }
 
-        if (outcome.SubmitWithheld || outcome.AwaitingCompact)
+        if (outcome.SubmitWithheld)
         {
             // CARD-2488: the rows keep the Sent stamp and null verdict written before typing, an
             // attempt awaiting evidence. Fresh and interrupted recovery settle it from the
@@ -3492,8 +3492,7 @@ public sealed partial class SessionMessageQueueService
             return LateConfirmCounts.Empty;
 
         // A delayed Claude tool boundary can be present in the runner before it is stored here.
-        if (kind == AgentKind.ClaudeCode && pending.Any(m => WasTyped(m, AgentKind.ClaudeCode)
-            && (IsCorrection(m) || IsCompactCommand(kind, m.Body))))
+        if (kind == AgentKind.ClaudeCode && pending.Any(m => IsCorrection(m) && WasTyped(m, AgentKind.ClaudeCode)))
             await _runtime.CatchUpTranscriptAsync(sessionId, ct);
 
         var confirmed = 0;
@@ -3509,11 +3508,11 @@ public sealed partial class SessionMessageQueueService
             if (StandingResumeNote.IsNote(m) && (currentGeneration is not { } noteGeneration
                 || !SessionGeneration.Equal(m.LastDeliveryGeneration, noteGeneration))) continue;
             var correction = IsCorrection(m);
-            var compact = IsCompactCommand(kind, m.Body);
+            var boundary = IsCompactCommand(kind, m.Body);
             if ((!_verification.TranscriptConfirmEnabled && !pointer && !StandingResumeNote.IsNote(m) && !correction)
-                || (m.DeliveryAttempts == 0 && !((pointer || correction || compact) && m.LastDeliveryStartedAt != null)))
+                || (m.DeliveryAttempts == 0 && !((pointer || correction || boundary) && m.LastDeliveryStartedAt != null)))
                 continue;
-            if (compact && !await HasCompactReceiptAsync(sessionId, new(m.LastDeliveryBaselineSequence != null,
+            if (boundary && !await HasCompactReceiptAsync(sessionId, new(m.LastDeliveryBaselineSequence != null,
                 m.LastDeliveryBaselineSequence ?? 0, m.LastDeliveryGeneration, m.LastDeliveryStartedAt), ct))
             {
                 if (m.LastDeliveryStartedAt <= UtcNow() - CompactReceiptWindow
@@ -3526,7 +3525,7 @@ public sealed partial class SessionMessageQueueService
                 }
                 continue;
             }
-            if (!compact && !PromptSubmissionMatch.RequiresTextMatch(m.Body) && !StandingResumeNote.IsNote(m))
+            if (!boundary && !PromptSubmissionMatch.RequiresTextMatch(m.Body) && !StandingResumeNote.IsNote(m))
                 continue;
 
             var userPromptOnly = StandingResumeNote.IsNote(m) || correction && kind != AgentKind.ClaudeCode;
@@ -3536,7 +3535,7 @@ public sealed partial class SessionMessageQueueService
                 if (currentGeneration is not { } generation || DeliveryGenerationChanged(m, generation)) continue;
                 match = await ReadPointerReceiptAsync(sessionId, m.Body, PointerFor(kind, m, generation)!, ct);
             }
-            else if (compact)
+            else if (boundary)
             {
                 match = new(true, true, null, TranscriptKinds.CompactBoundary);
             }
@@ -3846,14 +3845,18 @@ public sealed partial class SessionMessageQueueService
         if (await IsModalBlockedLockedAsync(store, sessionId, ct))
             return FlushResult.Nothing;
 
-        var late = await LateConfirmAttemptedMessagesAsync(store, sessionId, run, ct);
+        var kind = await TryGetSessionKindAsync(sessionId, ct);
+        var compact = IsCompactCommand(kind, run[0].Body);
+        if (compact) await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+        var late = await LateConfirmAttemptedMessagesAsync(store, sessionId, run, kind, ct);
         lateConfirmed?.Record(late);
         var remaining = run
             .Where(m => m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null)
             .ToList();
         if (remaining.Count == 0)
         {
-            if (late.Confirmed > 0)
+            // A manual boundary ends the turn. Let this same flush send the waiting brief.
+            if (late.Confirmed > 0 && !compact)
                 return FlushResult.LateConfirmed;
             return late.Truncated > 0 ? FlushResult.Failed : FlushResult.Nothing;
         }
@@ -3888,7 +3891,6 @@ public sealed partial class SessionMessageQueueService
             if (await RecoverPointerAsync(store, sessionId, remaining, ceilings, ct) is { } pointerRecovery)
                 return pointerRecovery;
             var body = ReconstructRunBody(remaining);
-            var kind = await TryGetSessionKindAsync(sessionId, ct);
             if (kind is not { } sessionKind)
                 return FlushResult.Nothing;
             var reading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(remaining[0].Id, body)], ct);
@@ -3900,7 +3902,6 @@ public sealed partial class SessionMessageQueueService
                     return FlushResult.Nothing;
                 return await EnterOnlyConfirmLockedAsync(store, sessionId, remaining, body, ct, ceilings);
             }
-            if (IsCompactCommand(sessionKind, body)) return FlushResult.Nothing;
             if (reading.Finding != TypedComposerFinding.Clear)
             {
                 _logger.LogInformation(
@@ -3911,7 +3912,7 @@ public sealed partial class SessionMessageQueueService
             }
         }
 
-        if (retainOnClear && !generationChanged)
+        if (!generationChanged && (retainOnClear || compact))
             return FlushResult.Nothing;
 
         foreach (var message in remaining.Where(m => m.Status == QueuedMessageStatus.Sent))
@@ -4081,7 +4082,7 @@ public sealed partial class SessionMessageQueueService
 
         if (sendingCorrectionNow && outcome.Verdict == DeliveryVerdict.NoTranscriptRecord)
             throw new ConflictException(SendNowHold("Typed but unconfirmed. Do not resend", head.CreatedAt));
-        if (outcome.AwaitingCompact || outcome.Verdict == DeliveryVerdict.BackendUnreachable)
+        if (outcome.Verdict == DeliveryVerdict.BackendUnreachable)
             return FlushResult.Nothing;
 
         // Success finishes the original typing. Failure consumes another bounded recovery cycle;
@@ -4246,7 +4247,7 @@ public sealed partial class SessionMessageQueueService
         DeliveryVerdict Verdict, string? RecordText = null, string ConfirmedBy = DeliveryConfirmedBy.None,
         string? UnavailabilityCode = null, bool SpillWriteFailedBeforeInput = false, bool PointerConsumed = false,
         string? TranscriptKind = null, bool SubmitWithheld = false, bool HasCompleteUserPrompt = false,
-        int? ScreenEnters = null, bool AwaitingCompact = false)
+        int? ScreenEnters = null)
     {
         public static DeliveryOutcome Delivered { get; } = new(DeliveryVerdict.Delivered);
         public static DeliveryOutcome Of(DeliveryVerdict verdict, string? recordText = null) =>
@@ -4993,9 +4994,6 @@ public sealed partial class SessionMessageQueueService
 
             if (UtcNow() >= deadline)
             {
-                // Keep the stamped attempt for boundary recovery. A raw echo is not completion.
-                if (compact)
-                    return new(DeliveryVerdict.NoTranscriptRecord, AwaitingCompact: await ClaudeBoxHoldsDraftAsync(sessionId, ct) is not true);
                 if (pointerAttempt is not null)
                 {
                     // A redraw/Working/empty composer is not a pointer receipt. Preserve
@@ -5009,7 +5007,7 @@ public sealed partial class SessionMessageQueueService
                     return DeliveryOutcome.Of(pointer.CompleteComposer && !sawPositiveSubmit
                         ? DeliveryVerdict.NoSubmitOutput : DeliveryVerdict.NoComposerEvidence);
                 }
-                if (fullInline)
+                if (fullInline || compact)
                     return DeliveryOutcome.Of(DeliveryVerdict.NoTranscriptRecord);
                 if (!observable)
                 {
@@ -5770,6 +5768,11 @@ public sealed partial class SessionMessageQueueService
                 messages = messages
                     .Where(m => !lateConfirmed.Contains(m.Id) && !lateTruncated.Contains(m.Id))
                     .ToList();
+
+                // Keep the original Sent attempt and its clock while Claude compacts.
+                if (verdict == DeliveryVerdict.NoTranscriptRecord && messages is [var command]
+                    && IsCompactCommand(failureSession?.AgentKind, command.Body)
+                    && await ClaudeBoxHoldsDraftAsync(sessionId, ct) is not true) return;
 
                 if (failureSession is { } pointerSession)
                 {
