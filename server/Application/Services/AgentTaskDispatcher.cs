@@ -2596,9 +2596,11 @@ public sealed partial class AgentTaskDispatcher
                     .Select(s => RunnerRequestIntent.CanonicalRunnerId(s.RunnerId)).OfType<string>(), ct);
                 if (ownerLists[owner] is null)
                 {
-                    await HoldForSilentOwnerAsync(task, owner, ct);
+                    await HoldForOwnerAsync(task, owner, living: false, ct);
                     continue;
                 }
+
+                _deadSessions?.EndHold(task.Id);
             }
 
             // Defer a Starting session the runner still serves: the reconciler's pass 1c will
@@ -3426,9 +3428,10 @@ public sealed partial class AgentTaskDispatcher
                 // A task without a session, or with one on the desktop, is judged by the local list.
                 dead.Add((task, session, task.AgentSessionId is null ? null
                     : RunnerRequestIntent.CanonicalRunnerId(row is null ? task.RunnerId : row.RunnerId), EndIsProven(row)));
-            else
+            else if (row?.Status != SessionStatus.Starting || _deadSessions.HoldOf(task.Id) is null)
                 // It recovered (or never was). Drop the burned grace: a later, unrelated death must
                 // start its own window rather than be acted on the instant it is first seen.
+                // A launch that the delivery watchdog holds has no grace to drop.
                 _deadSessions.Forget(task.Id);
         }
 
@@ -3487,26 +3490,17 @@ public sealed partial class AgentTaskDispatcher
             if (InDeadSessionGrace(task.Id, grace))
                 continue;
 
+            // CARD-2792: why the task may not be failed in this pass. Its own report can still settle it.
+            bool? heldLiving = null;
             if (owner is not null && !endProven)
             {
                 // Due only since the question was sent: the next tick asks.
                 if (!owners.TryGetValue(owner, out var owned))
                     continue;
                 if (owned is null)
-                {
-                    // The grace restarts, so that a report which was waiting on the runner can still settle the task.
-                    _deadSessions.Forget(task.Id);
-                    await HoldForSilentOwnerAsync(task, owner, ct);
-                    continue;
-                }
-                if (owned.Any(s => s.SessionId == task.AgentSessionId && EarlierSessionGuard.Lives(s)))
-                {
-                    _deadSessions.Forget(task.Id);
-                    _logger.LogWarning(
-                        "Task {ShortId} reads dead-session but runner {RunnerId} still serves session {SessionId}; it is not failed",
-                        DelegationReportFormatter.Short(task.Id), owner, task.AgentSessionId);
-                    continue;
-                }
+                    heldLiving = false;
+                else if (owned.Any(s => s.SessionId == task.AgentSessionId && EarlierSessionGuard.Lives(s)))
+                    heldLiving = true;
             }
 
             // CARD-0085: same gate as FailNeverStartedAsync, and ONLY when this session also has
@@ -3517,7 +3511,7 @@ public sealed partial class AgentTaskDispatcher
             if (task.AgentSessionId is Guid unbound)
             {
                 hasTranscript = await _store.SessionHasTranscriptAsync(unbound, ct);
-                if (!hasTranscript)
+                if (!hasTranscript && heldLiving is null)
                 {
                     var recovery = await TryRecoverBindRefusalAsync(task, unbound, ct);
                     if (recovery.Outcome == BindRefusalOutcome.Recovered)
@@ -3548,6 +3542,12 @@ public sealed partial class AgentTaskDispatcher
                 }
                 if (admissionDeferred)
                     continue;
+            }
+
+            if (heldLiving is bool living)
+            {
+                await HoldForOwnerAsync(task, owner!, living, ct);
+                continue;
             }
 
             var classified = AgentTaskLiveness.ClassifyFailure(task.AgentSessionId, session, hasTranscript);

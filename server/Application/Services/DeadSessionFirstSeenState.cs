@@ -21,7 +21,8 @@ public sealed class DeadSessionFirstSeenState
 {
     private readonly ConcurrentDictionary<Guid, long> _firstSeen = new();
     private readonly ConcurrentDictionary<string, long> _slowRunners = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<Guid, byte> _callerTold = new();
+    private readonly ConcurrentDictionary<Guid, DeadSessionHold> _holds = new();
+    private readonly ConcurrentDictionary<(Guid SessionId, bool Living), byte> _callerTold = new();
 
     /// <summary>
     /// Records the <see cref="TimeProvider"/> timestamp from the first sweep that saw this task
@@ -34,7 +35,33 @@ public sealed class DeadSessionFirstSeenState
     /// failed. Without this a session that recovered would keep the grace it had already burned and
     /// a later, unrelated death would be acted on instantly.
     /// </summary>
-    public void Forget(Guid taskId) => _firstSeen.TryRemove(taskId, out _);
+    public void Forget(Guid taskId)
+    {
+        _firstSeen.TryRemove(taskId, out _);
+        _holds.TryRemove(taskId, out _);
+    }
+
+    /// <summary>
+    /// CARD-2792. The task stays open for this reason, and its grace starts again. <see cref="DeadSessionHold.Since"/>
+    /// stays with the first hold for the same reason, so it measures the whole wait. True when the hold is a new one.
+    /// </summary>
+    public bool Hold(Guid taskId, Guid sessionId, string runnerId, bool living, long timestamp, out DeadSessionHold hold)
+    {
+        _firstSeen.TryRemove(taskId, out _);
+        if (_holds.TryGetValue(taskId, out var before)
+            && before.SessionId == sessionId && before.RunnerId == runnerId && before.Living == living)
+        {
+            hold = before;
+            return false;
+        }
+
+        _holds[taskId] = hold = new(sessionId, runnerId, living, timestamp);
+        return true;
+    }
+
+    public DeadSessionHold? HoldOf(Guid taskId) => _holds.GetValueOrDefault(taskId);
+
+    public void EndHold(Guid taskId) => _holds.TryRemove(taskId, out _);
 
     /// <summary>Is this task currently being timed? (Diagnostics and tests.)</summary>
     public bool IsTracking(Guid taskId) => _firstSeen.ContainsKey(taskId);
@@ -44,9 +71,18 @@ public sealed class DeadSessionFirstSeenState
 
     public void MarkSlow(string runnerId, long timestamp) => _slowRunners[runnerId] = timestamp;
 
-    /// <summary>
-    /// CARD-2792. True once per session: its caller hears one time that nobody can confirm the end of its process.
-    /// A server restart repeats the note.
-    /// </summary>
-    public bool TellCallerOnce(Guid sessionId) => _callerTold.TryAdd(sessionId, 0);
+    /// <summary>CARD-2792. The caller hears of each reason once per session. A server restart repeats the note.</summary>
+    public bool CallerTold(Guid sessionId, bool living) => _callerTold.ContainsKey((sessionId, living));
+
+    public void MarkCallerTold(Guid sessionId, bool living) => _callerTold[(sessionId, living)] = 0;
+}
+
+/// <summary>
+/// CARD-2792. Why a task with a dead session row is not failed: its runner still runs the process
+/// (<paramref name="Living"/>) or does not answer. <paramref name="Since"/> is a <see cref="TimeProvider"/> timestamp.
+/// </summary>
+public sealed record DeadSessionHold(Guid SessionId, string RunnerId, bool Living, long Since)
+{
+    /// <summary>For the caller's note and the attention row.</summary>
+    public string Why => Living ? $"runner '{RunnerId}' still runs its process" : $"runner '{RunnerId}' does not answer";
 }
