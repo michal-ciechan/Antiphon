@@ -468,11 +468,11 @@
       "reason": "cap",
       "owed": 169,
       "first": [
+        "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",
         "QualificationCheckoutSourceTests",
         "RunnerInProcessGitTests",
-        "VolumeRetirementContentTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "CardFilePrivacyOwnershipTests",
         "CardFilePrivacyPersistenceTests"
@@ -559,6 +559,7 @@
         "CompletedCardWorkspaceRemovalTests",
         "DelegateCheckProbeTests",
         "DelegationTestServicesTests",
+        "DelegationWorktreeTests",
         "DeliverableBundleServiceTests",
         "DispatchBaseWarningDeliveryE2ETests",
         "ExpectedPlatformSkipRosterInvariantTests",
@@ -636,7 +637,6 @@
         "TaskProgressPolicyFileArmTests",
         "TerminalTaskResidueTests",
         "TestTimingChokePointTests",
-        "VolumeRetirementContentTests",
         "VolumeRetirementHostProofTests",
         "VolumeRetirementPublicationTests",
         "VolumeRetirementReceiptTests",
@@ -921,7 +921,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 456,
+      "classes": 458,
       "reason": "allowlist"
     },
     {
@@ -14534,9 +14534,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 182,
+      "classes": 183,
       "reason": "cap",
-      "owed": 157,
+      "owed": 158,
       "first": [
         "DelegateCheckProbeTests",
         "GhostSeatReleaseTests",
@@ -14679,6 +14679,7 @@
         "SessionRuntimeActionTests",
         "SessionStatePinQueryTests",
         "SessionStateProjectionTests",
+        "SessionStateSnapshotCompactionTests",
         "SessionStateWarmupTests",
         "SiblingToolReportBoundaryTests",
         "SpecialistAttemptEvidenceTests",
@@ -23904,9 +23905,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 551,
+      "classes": 552,
       "reason": "cap",
-      "owed": 526,
+      "owed": 527,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -24377,6 +24378,7 @@
         "SessionRuntimeActionLogVolumeTests",
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTemporaryBlockTests",
+        "SessionStateSnapshotCompactionTests",
         "SessionTranscriptTraceServiceUnitTests",
         "SiblingToolReportBoundaryTests",
         "SourceLandingAdmissionTests",
@@ -25499,9 +25501,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Application/DelegateScriptRunner.cs",
-      "classes": 93,
+      "classes": 94,
       "reason": "cap",
-      "owed": 68,
+      "owed": 69,
       "first": [
         "InstructionBundleTests",
         "NightlyReportTests",
@@ -25576,6 +25578,7 @@
         "VerifyDindRunnerScriptTests",
         "VerifyPhoneHomeGrokScriptTests",
         "VolumeRetirementHostProofTests",
+        "VolumeRetirementMetadataReadTests",
         "VolumeRetirementWrapperTests",
         "WatchQualTests",
         "WindowsSuiteFilterTests",
@@ -28014,8 +28017,8 @@
       "reason": "cap",
       "owed": 43,
       "first": [
+        "TimingJournalTests",
         "ProjectReportTests",
-        "RowRedirectTests",
         "CheckpointCleanSourceTests",
         "PlanCoverageCommandTests",
         "RowStreamingTests",
@@ -28060,20 +28063,20 @@
         "ProcessSpawnLimitTests",
         "ProjectReportTests",
         "RerunFilterHostTests",
-        "RowRedirectTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
         "ScriptModelSpawnLaneTests",
         "ScriptsLaneRepairTests",
+        "TimingJournalTests",
         "TrxReportTests",
         "WaitCommandTests"
       ]
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 147,
+      "classes": 148,
       "reason": "cap",
-      "owed": 122,
+      "owed": 123,
       "first": [
         "RunnerLinuxCompilerPolicyTests",
         "ScheduleCardActionTests",
@@ -28146,6 +28149,7 @@
         "OsWitnessCheckInvariantTests",
         "PackageVersionPinContractTests",
         "PlanCheckpointClassSelectionGuardTests",
+        "PlatformSkipGuardTests",
         "PostgresConnectionPolicyGuardTests",
         "PostgresRollingStartupTests",
         "PostgresSnapshotJobInvariantTests",
@@ -29899,13 +29903,13 @@
         "CheckpointGitFidelityTests",
         "CheckpointHeadSourceInProcessTests",
         "CheckpointSourceStateTests",
-        "DelegationWorktreeTests",
         "GatedCommitServiceTests",
         "GitIgnorePreviewTests",
         "LandGraphEvaluationTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "ProjectSetupServiceTests",
         "ReleaseImpactEvaluationTests",
+        "VolumeRetirementContentTests",
         "WorktreeDefaultCallerTests"
       ]
     },
@@ -33100,6 +33104,7 @@
         "DelegationDispatchRecoveryBoundaryTests",
         "LandReceiptScanCacheTests",
         "ReceiptScanDestinationTests",
+        "SessionStateSnapshotCompactionTests",
         "SessionStateWarmupTests",
         "SessionTranscriptSummaryAppendTests",
         "TerminalRunnerSeatReservationPolicyTests"
@@ -49132,6 +49137,7 @@
         "AuditArchiveEndpointTests",
         "BootPromptDeliveryHistoryUnitTests",
         "DataRetentionServiceTests",
+        "DeliveryFailurePageTests",
         "Phase9ApiKeyStoreTests",
         "Phase9AuditStoreTests",
         "Phase9BootPromptDeliveryHistoryStoreTests"
@@ -55361,6 +55367,7 @@
       "classes": [
         "ExpectationObservationAdapterTests",
         "RepositoryChildJournalInspectorTests",
+        "RepositoryChildRecoveryTests",
         "RepositoryMutationLeaseInvariantTests",
         "RunnerAlarmCoordinatorTests",
         "RunnerAlarmCoordinatorUnitTests",
@@ -59729,7 +59736,8 @@
         "Card1619LinuxStopIntentTests",
         "HerdrAdoptionSweepTests",
         "HerdrPaneChildKillTests",
-        "LinuxRunnerCustodyLifecycleTests"
+        "LinuxRunnerCustodyLifecycleTests",
+        "RepositoryChildRecoveryTests"
       ]
     },
     {
@@ -59871,6 +59879,7 @@
         "CodexComposerContractTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "FakeClaudeContractTests",
+        "GhostSeatReleaseTests",
         "GrokCanaryTests",
         "GrokDeliveryShapeTests",
         "PtyBracketedPasteContractTests",
@@ -64230,6 +64239,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueueDeliveryVerificationTests.C561.cs",
+      "classes": [
+        "DeliveryFailurePageTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueueDeliveryVerificationTests.cs",
+      "classes": [
+        "DeliveryFailurePageTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueuePhoneHomeDropTests.cs",
       "classes": [
         "ReleaseImpactRuntimeTests"
@@ -65587,6 +65608,7 @@
         "C0824BranchDeletionRecycleAuditTests",
         "RetiredTempContainerHostTests",
         "RollingVolumeRecycleScriptTests",
+        "VolumeRetirementMetadataReadTests",
         "VolumeRetirementPublicationTests"
       ]
     },
@@ -69646,12 +69668,12 @@
         "OutputCleanupTests",
         "PhaseJournalKillDiagnosticTests",
         "RerunPolicyTests",
+        "RowRedirectTests",
         "RowRunnerTests",
         "RowVerbTests",
         "RunSchedulerTests",
         "TestSetTimingTests",
         "TimeoutTests",
-        "TimingJournalTests",
         "WorktreeOutputLockTests"
       ]
     },
@@ -71106,6 +71128,7 @@
         "ExpectedDurationSyncTests",
         "HostedPumpCancellationGuardTests",
         "LinkedTestHelperClosureTests",
+        "PlatformSkipGuardTests",
         "PostgresConnectionPolicyGuardTests"
       ]
     },
@@ -71799,6 +71822,7 @@
         "C0824BranchDeletionRecycleAuditTests",
         "C0824BranchRefsDeliveryTests",
         "CodexRootExecContractTests",
+        "DelegateWatchScriptTests",
         "GitMinimumVersionGuardTests",
         "GrokSha256PinTests",
         "HostJqPrerequisiteScriptTests",
@@ -71808,6 +71832,7 @@
         "RollingVolumeRecycleDockerTests",
         "VolumeRetirementContentTests",
         "VolumeRetirementDockerTests",
+        "VolumeRetirementMetadataReadTests",
         "VolumeRetirementPublicationTests",
         "VolumeRetirementReceiptTests",
         "VolumeRetirementWrapperTests",
@@ -72298,8 +72323,10 @@
       "path": "tests/Antiphon.Tests/TestHelpers/RepositoryRecoveryCommand.cs",
       "classes": [
         "LandingGitTests",
+        "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
-        "RepositoryMutationLeaseTests"
+        "RepositoryMutationLeaseTests",
+        "RunnerAlarmCoordinatorTests"
       ]
     },
     {
@@ -73058,6 +73085,7 @@
     {
       "path": "tests/Shared/NativeWindowsGate.cs",
       "classes": [
+        "AgentTaskLandPublicationTests",
         "C0824WindowsSlotHolderTests",
         "C0824WorkspaceSlotServerTests",
         "DesktopAppHostProcessLifetimeTests",
@@ -73065,6 +73093,9 @@
         "NativeWindowsFixtureGateTests",
         "NightlyTestsRunTests",
         "OutputDistillationApplyCanaryTests",
+        "ScriptHarnessWindowsOwnershipTests",
+        "SessionMessageQueueGrokPtyIntegrationTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "WorktreeLockDiagnosticsWindowsTests"
       ]
     },
