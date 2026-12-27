@@ -69,7 +69,7 @@ public sealed class C1008PlatformContractTests
         {
             observed.ShouldNotBeNull("c1050-native-admission: non-Linux explicitly skips");
             observed.GetType().ShouldBe(typeof(SkipTestException), "c1050-native-admission: exact skip type");
-            observed.Message.ShouldBe(ExpectedReason, "c1050-native-admission: exact reason");
+            observed.Message.ShouldBe(ExpectedReason + " [requires:linux]", "c1050-native-admission: exact reason");
         }
     }
 
@@ -217,7 +217,7 @@ public sealed class C1008PlatformContractTests
         var actualHosts = observations.Where(item => !portableNames.Contains(item.Identity, StringComparer.Ordinal))
             .OrderBy(item => item.Identity, StringComparer.Ordinal).ThenBy(item => item.Outcome, StringComparer.Ordinal)
             .ThenBy(item => item.Reason, StringComparer.Ordinal).ToArray();
-        var expectedHosts = hosts.Select(name => new Observation(Namespace + name, "NotExecuted", "Skipped: " + ExpectedReason))
+        var expectedHosts = hosts.Select(name => new Observation(Namespace + name, "NotExecuted", "Skipped: " + ExpectedReason + " [requires:linux]"))
             .OrderBy(item => item.Identity, StringComparer.Ordinal).ToArray();
         actualHosts.ShouldBe(expectedHosts, "c1050-host-roster: exact identity/outcome/result-local reason multiset");
         var actualPortable = observations.Where(item => portableNames.Contains(item.Identity, StringComparer.Ordinal))
@@ -275,7 +275,7 @@ public sealed class C1008PlatformContractTests
         return new XDocument(new XElement(Trx + "TestRun",
             new XElement(Trx + "Results", names.Select((name, i) => new XElement(Trx + "UnitTestResult",
                 new XAttribute("testId", "id-" + i), new XAttribute("outcome", i < hosts.Length ? "NotExecuted" : "Passed"),
-                i < hosts.Length ? new XElement(Trx + "Output", new XElement(Trx + "DebugTrace", "Skipped: " + ExpectedReason)) : null))),
+                i < hosts.Length ? new XElement(Trx + "Output", new XElement(Trx + "DebugTrace", "Skipped: " + ExpectedReason + " [requires:linux]")) : null))),
             new XElement(Trx + "TestDefinitions", names.Select((name, i) => new XElement(Trx + "UnitTest",
                 new XAttribute("id", "id-" + i), new XElement(Trx + "TestMethod",
                     new XAttribute("className", Namespace + name[..name.LastIndexOf('.')]),

@@ -32,7 +32,7 @@ public sealed class NativeWindowsFixtureGateTests
     public void C588_Gate_skips_off_windows_with_named_reason()
     {
         Should.Throw<SkipTestException>(() => NativeWindowsGate.Require("c588-literal", isWindows: false))
-            .Message.ShouldBe("c588-literal");
+            .Message.ShouldBe("c588-literal [requires:windows]");
         Should.NotThrow(() => NativeWindowsGate.Require("c588-literal", isWindows: true));
     }
 
@@ -46,8 +46,8 @@ public sealed class NativeWindowsFixtureGateTests
             return;
         }
         var fixture = new WorktreeLockDiagnosticsWindowsTests();
-        (await Should.ThrowAsync<SkipTestException>(() => fixture.C443_NativeFileSharing32())).Message.ShouldBe(WorktreeLockReason);
-        (await Should.ThrowAsync<SkipTestException>(() => fixture.C443_NativeRootDirectorySharing32())).Message.ShouldBe(WorktreeLockReason);
+        (await Should.ThrowAsync<SkipTestException>(() => fixture.C443_NativeFileSharing32())).Message.ShouldBe(WorktreeLockReason + " [requires:windows]");
+        (await Should.ThrowAsync<SkipTestException>(() => fixture.C443_NativeRootDirectorySharing32())).Message.ShouldBe(WorktreeLockReason + " [requires:windows]");
     }
 
     [Test]
