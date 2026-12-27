@@ -5300,13 +5300,53 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void C0746_Both_deploy_gates_allow_one_drop_and_refuse_a_register_drop_loop()
+    {
+        const string ended = "Phone-home connection ended:";
+        var service = File.ReadAllText(Path.Combine(
+            DelegateScriptRunner.RepoRoot, "src", "Antiphon.SessionRunner", "PhoneHomeConnectionService.cs"));
+        // Both normal and transport-fault closes must leave the same mark.
+        Executable(service, $"\"{ended} epoch={{Epoch}}").Count.ShouldBe(2);
+
+        var remote = Remote();
+        var script = new StringBuilder("""
+            set -eu
+            CASE_DIR="$(mktemp -d)"
+            trap 'rm -f "$CASE_DIR"/phone-home-{window.log,server-state.txt,failures.txt}; rmdir "$CASE_DIR"' EXIT
+            echo enabled > "$CASE_DIR/phone-home-server-state.txt"
+            write_result() { echo "$@"; }
+            """);
+        foreach (var name in new[] { "case_deploy_parent", "case_deploy_temp_runner" })
+        {
+            var gate = "phone_home_failures=" + Between(Block(remote, name), "phone_home_failures=", "verify_runner_git_identity");
+            script.AppendLine().AppendLine($$"""
+                : > "$CASE_DIR/phone-home-window.log"
+                for epoch in 1 2; do
+                    echo "Phone-home registered" >> "$CASE_DIR/phone-home-window.log"
+                    echo "{{ended}} epoch=$epoch loop=receive" >> "$CASE_DIR/phone-home-window.log"
+                    {{gate}}
+                    echo "{{name}} $epoch $phone_home_failures"
+                done
+                """);
+        }
+
+        var (exit, output) = LinuxShellResult(script.ToString());
+        exit.ShouldBe(0);
+        output.Trim().Split('\n').ShouldBe(new[]
+        {
+            "case_deploy_parent 1 1", "false PhoneHomeUnreachable 2", "case_deploy_parent 2 2",
+            "case_deploy_temp_runner 1 1", "false PhoneHomeUnreachable 2", "case_deploy_temp_runner 2 2"
+        });
+    }
+
+    [Test]
     public void Deploy_parent_refuses_a_runner_whose_phone_home_keeps_failing()
     {
         var deploy = Block(Remote(), "case_deploy_parent");
 
         // The window opens after the health wait (i.e. past the compose start_period), so a
-        // single cold-start reconnect is not a verdict, and it is long enough for the 15s
-        // backoff (capped at 5s) to leave more than one mark if the loop can only fail.
+        // single cold-start reconnect is allowed. Repeated drops in the window fail the gate.
         deploy.ShouldContain("phone_home_since=\"$(date -u +%Y-%m-%dT%H:%M:%S)\"");
         deploy.ShouldContain("docker logs --since \"$phone_home_since\" \"$container\"");
         // The current runner logs a rejected/unreachable registration as "registration failed";
