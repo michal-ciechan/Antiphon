@@ -640,6 +640,12 @@ public class BootStallDetectionTests
             // an actual failed delivery, below the attempts cap, to reach the watchdog's write.
             if (!working)
             {
+                // The inherited prompt belongs to a reused seat. A fresh launch at dispatch
+                // hands this ambiguous Pending row to missing-brief recovery instead.
+                var session = await seed.AgentSessions.SingleAsync(s => s.Id == world.SessionId);
+                session.CreatedAt = session.StartedAt = world.PromptAt.AddMinutes(-1);
+                if (world.Runner.Sessions is [var listed])
+                    world.Runner.Sessions[0] = listed with { StartedAt = session.StartedAt, AcceptedStartedAt = session.StartedAt };
                 var brief = await seed.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == world.SessionId);
                 brief.DeliveryAttempts = 1;
                 brief.LastDeliveryStartedAt = world.Now0.AddMinutes(-11);
