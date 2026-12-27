@@ -924,7 +924,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 454,
+      "classes": 455,
       "reason": "allowlist"
     },
     {
@@ -12101,9 +12101,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 369,
+      "classes": 370,
       "reason": "cap",
-      "owed": 344,
+      "owed": 345,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "SessionRuntimeActionRoutingTests",
@@ -12367,6 +12367,7 @@
         "RemoteControlModalWatchTests",
         "RemoteControlRecoveryServiceUnitTests",
         "RemotePoolFollowUpAdmissionTests",
+        "ReportedWorktreeReleaseTests",
         "RestartFailureClassificationTests",
         "ResumeAfterRunnerMoveTests",
         "RetentionEvidenceOwnerQueryTests",
@@ -28299,9 +28300,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 166,
+      "classes": 167,
       "reason": "cap",
-      "owed": 141,
+      "owed": 142,
       "first": [
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
@@ -28426,6 +28427,7 @@
         "RepairSourceLandRefusalTests",
         "RepairSourceRecoveryLandingTests",
         "RepoToplevelFidelityTests",
+        "ReportedWorktreeReleaseTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryFenceObserverTests",
         "ReviewEvidenceRebindingTests",
@@ -42937,7 +42939,8 @@
         "C0824RefOnlyCleanupTests",
         "C1708ReflogSalvageTests",
         "C2244WorktreeRootResolutionTests",
-        "DesktopLegacyReleasePolicyUnitTests"
+        "DesktopLegacyReleasePolicyUnitTests",
+        "ReportedWorktreeReleaseTests"
       ]
     },
     {
@@ -48199,6 +48202,7 @@
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824RefOnlyCleanupTests",
         "DesktopLegacyReleasePolicyUnitTests",
+        "ReportedWorktreeReleaseTests",
         "RetirementLeaseTests"
       ]
     },
@@ -68575,7 +68579,8 @@
     {
       "path": "tests/Antiphon.Tests/Application/DesktopLegacyReleasePolicyUnitTests.cs",
       "classes": [
-        "C0824DesktopLegacyReleasePolicyTests"
+        "C0824DesktopLegacyReleasePolicyTests",
+        "ReportedWorktreeReleaseTests"
       ]
     },
     {
@@ -68588,6 +68593,7 @@
         "C0824RefOnlyCleanupTests",
         "C1708ReflogSalvageTests",
         "C2696BuildOutputPruneTests",
+        "ReportedWorktreeReleaseTests",
         "WorktreeResidueSweepTests"
       ]
     },
