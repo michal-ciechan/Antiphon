@@ -274,7 +274,8 @@ public sealed partial class AgentTaskDispatcher
 
             // The candidate snapshot is not release authority. Pull missed transcript activity,
             // then re-read custody and activity before the final settlement-record read.
-            if (_runtime is null || !caughtUp && !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct))
+            if (_runtime is null || !caughtUp && !await _runtime.CatchUpForCeilingAsync(
+                    sessionId, generation, ct, allowHistoryWithoutReadiness: true))
                 continue;
             var session = await _store.Tasks.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
             if (session is null || session.Status != SessionStatus.Running
