@@ -27,6 +27,68 @@ public sealed partial class AgentTaskLandPublicationTests
     }
 
     [Test]
+    [Arguments("same")]
+    [Arguments("next")]
+    [Arguments("edited")]
+    [Arguments("reapplied")]
+    public async Task C2770_OnlyAnOutstandingRevertNeedsResolutionAfterAnEdit(string history)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        // 9c0411fd55, f03eed71fa, c21f42b4c8 in miniature. No revert message to rely on.
+        foreach (var path in new[] { f.Repository, f.Source })
+            await CommitTextAsync(f, path, "keep.txt", "reviewed\n", path == f.Source ? "source" : "landed");
+        if (history != "edited")
+            await CommitTextAsync(f, f.Repository, "keep.txt", "seed\n", "undo");
+        if (history == "reapplied")
+            await CommitTextAsync(f, f.Repository, "keep.txt", "reviewed\n", "land again");
+        var later = history == "next" ? "seed\nnext\n" : "later\n";
+        await CommitTextAsync(f, f.Repository, "keep.txt", later, "later edit");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        var reviewedSha = await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        if (history is "edited" or "reapplied")
+        {
+            op.Publication.ShouldBe(LandPublicationOutcome.Landed);
+            (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).ShouldBe(later);
+            (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).ShouldBe("valuable feature\n");
+            return;
+        }
+        op.Publication.ShouldBe(LandPublicationOutcome.Refused);
+        op.LastReason.ShouldBe("rebase_conflict");
+        op.PushStartedAt.ShouldBeNull();
+        h.Verifier.Calls.ShouldBe(0);
+        (await f.RequiredAsync(f.Remote, "rev-parse", "master")).Trim().ShouldBe(op.TargetBeforeSha);
+        await using var db = h.CreateContext();
+        var helper = await db.AgentTasks.SingleAsync(t => t.ParentTaskId == f.TaskId);
+        helper.Goal.ShouldContain($"git merge {reviewedSha}");
+        helper.WorktreeBaseRequestedRef.ShouldBe(op.TargetBeforeSha);
+    }
+
+    [Test]
+    public async Task C2770_DeletionOfAnEntireAdditionStillCountsAsAFullUndo()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        foreach (var path in new[] { f.Repository, f.Source })
+            await CommitTextAsync(f, path, "added.txt", "reviewed\n", path == f.Source ? "source" : "landed");
+        await f.RequiredAsync(f.Repository, "rm", "added.txt");
+        await f.RequiredAsync(f.Repository, "commit", "-m", "retire file");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        (await h.OperationAsync()).ShouldNotBeNull().Publication.ShouldBe(LandPublicationOutcome.Landed);
+        (await f.RequiredAsync(f.Remote, "show", "master:added.txt")).ShouldBe("reviewed\n");
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task C2762_LandsAfterTwoStackedPatchesAlreadyOnMaster(bool hasNewCommit)
