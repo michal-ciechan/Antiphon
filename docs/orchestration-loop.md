@@ -2322,6 +2322,8 @@ existing operation and evidence.
 
 If the target fully undid a patch that Git skipped, landing retries once with `--reapply-cherry-picks`. A retry conflict stops publication with `rebase_conflict`. Use the Merge-role task to resolve it and keep the reverted change.
 
+`skipped_patch_history_unreadable` means Git objects needed to check a skipped patch are missing or unreadable. Fetch the missing objects, repair the repository, or use a Merge-role task.
+
 ### Landing toolchain recovery and FT-2 rollback (CARD-2022, CARD-2036)
 
 The server Dockerfile ships the ASP.NET runtime and pinned Git. The SDK stays in the

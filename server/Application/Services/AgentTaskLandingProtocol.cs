@@ -1095,41 +1095,20 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         if (plain.SkippedCherryPicks.Count == 0 || !plain.Succeeded && !DerivedImpactIndexRegen.IsOnlyIndex(files))
             return (plain, files, false);
 
-        var reverted = await HasUndoneSkipAsync(land, InputSha(op), target, plain.SkippedCherryPicks, ct);
+        var reverted = await git.HasRevertedPatchAsync(land, InputSha(op), target, plain.SkippedCherryPicks,
+            DerivedImpactIndexRegen.RelativePath, ct);
         if (reverted == false)
             return (plain, files, false);
         if (!plain.Succeeded)
             await AbortRebaseAsync(op, land, ct);
-        Require(reverted.HasValue, "skipped_patch_history_unreadable");
+        Require(reverted.HasValue, "skipped_patch_history_unreadable",
+            "Git objects needed to check skipped patches are missing or unreadable. Fetch the missing objects, "
+            + "repair the repository, or use a Merge-role task.");
         var reset = await MutateAsync(op, land, ["reset", "--hard", InputSha(op)], ct);
         Require(reset.Succeeded, "land_worktree_reset_failed");
         var retry = await MutateAsync(op, land,
             ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", "--reapply-cherry-picks", target], ct);
         return (retry, retry.Succeeded ? [] : await UnmergedAsync(land, ct) ?? [], true);
-    }
-
-    private async Task<bool?> HasUndoneSkipAsync(string land, string source, string target,
-        IReadOnlyList<string> skipped, CancellationToken ct)
-    {
-        // A clean no-op proves a full undo even when one target commit undid several patches.
-        // A conflict can mean either a live edit or an edit over a revert. Check those together.
-        var tree = await git.RunAsync(land, ["rev-parse", "--verify", target + "^{tree}"], ct);
-        var targetTree = tree.Output.Trim();
-        if (!tree.Succeeded || !GitObjectId.IsFull(targetTree))
-            return null;
-        var conflicts = new List<string>();
-        foreach (var commit in skipped)
-        {
-            var reverse = await git.RunAsync(land,
-                ["merge-tree", "--write-tree", "--merge-base=" + commit, target, commit + "^"], ct);
-            if (reverse.ExitCode == 1)
-                conflicts.Add(commit);
-            else if (!reverse.Succeeded)
-                return null;
-            else if (reverse.Output.Trim() == targetTree)
-                return true;
-        }
-        return conflicts.Count == 0 ? false : await git.HasRevertedPatchAsync(land, source, target, conflicts, ct);
     }
 
     private const int IndexRebaseRoundLimit = 32;
