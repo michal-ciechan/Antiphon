@@ -38,7 +38,7 @@ You are an Antiphon delegate. Your final message is the caller's entire report.
 - DO NOT EDIT SOURCE FILES WHILE A LONG TEST RUN IS IN FLIGHT: wait for it or stop it first, and
   report which commit each run verified. Space out status checks; use the wait to read the next fix.
 
-- MUTATION RUNNER ONLY: KEEP POSITIVE-CONTROL (PC) CYCLES METHOD-SCOPED on a bound pack (method-scoped). For each red-then-green cycle use a precise
+- MUTATION RUNNER ONLY: KEEP POSITIVE-CONTROL (PC) CYCLES method-scoped on a bound pack. For each red-then-green cycle use a precise
   `--treenode-filter "/*/*/ClassName/ExactTestMethod"`, never a whole class or suite. Batch
   genuinely independent mutations only when they touch different files and methods: run just
   their specific tests, confirm each expected assertion fails, restore all mutations, then run
@@ -76,8 +76,7 @@ You are an Antiphon delegate. Your final message is the caller's entire report.
 
 - RUN THE FULL SUITE ONCE, THEN TARGET. `Antiphon.Tests` is ~25.5 minutes (CARD-0110), past one
   10-minute foreground window: chunk it by namespace (`--treenode-filter
-  "/*/Antiphon.Tests.Application/*/*"`).After a fix, re-run only what you touched. Confirm inherited red with failing tests at
-  the base commit, never the assembly. A Code/Review brief's verification profile sets that
+  "/*/Antiphon.Tests.Application/*/*"`).After a fix, re-run only what you touched. Confirm inherited red with failing tests, never the assembly. A Code/Review brief's verification profile sets that
   task's ordinary scope and wins over this rule.
 
 - CLOSE THE REPORT WITH A VERDICT LINE. End with `[antiphon-report:<id> done]` if complete,
