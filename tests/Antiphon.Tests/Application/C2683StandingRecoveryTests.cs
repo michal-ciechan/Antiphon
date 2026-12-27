@@ -14,7 +14,6 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Supervision;
-using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -47,7 +46,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
     [Arguments("blocked", "Blocked", "delegate reply")]
     [Arguments("working", "Working", "delegate status")]
     [Arguments("adopted", "adopted", "/stop")]
-    public async Task Standing_wait_reaches_one_caller_and_clears_on_release(string cause, string state, string remedy)
+    public async Task Standing_wait_shows_in_attention_without_notifying_the_caller_and_clears_on_release(string cause, string state, string remedy)
     {
         await using var f = await Scenario.CreateAsync(receiver);
         var start = f.Now;
@@ -94,29 +93,19 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         (await f.Db.TaskSupervisionNotices.CountAsync(Ct)).ShouldBe(0);
         f.Clock.Advance(TimeSpan.FromSeconds(1));
         await f.TickAsync();
-        var notice = (await f.Db.TaskSupervisionNotices.AsNoTracking().ToListAsync(Ct)).ShouldHaveSingleItem();
-        notice.TaskId.ShouldBe(task.Id);
-        notice.RecipientSessionId.ShouldBe(caller.Id);
-        notice.RecipientStartedAt.ShouldBe(caller.StartedAt);
-        notice.State.ShouldBe(TaskSupervisionNoticeState.Pending);
-        notice.Body.ShouldContain($"{start:O}");
+        (await f.Db.TaskSupervisionNotices.CountAsync(Ct)).ShouldBe(0);
         var item = (await FeedAsync()).ShouldHaveSingleItem();
         item.SinceUtc.ShouldBe(start);
         item.AgentId.ShouldBe(seat.Id);
-        foreach (var text in new[] { item.Headline, notice.Body })
-        {
-            text.ShouldContain(seat.Name);
-            text.ShouldContain(state);
-            text.ShouldContain(remedy);
-            text.ShouldNotContain(Canary);
-            if (blocker != null) text.ShouldContain(DelegationReportFormatter.Short(blocker.Id));
-        }
-        var store = new TaskSupervisionNoticeStore(f.Db);
-        (await TaskSupervisionNoticeService.CanSendAsync(store, notice, Ct)).ShouldBeTrue();
+        item.Headline.ShouldContain(seat.Name);
+        item.Headline.ShouldContain(state);
+        item.Headline.ShouldContain(remedy);
+        item.Headline.ShouldNotContain(Canary);
+        if (blocker != null) item.Headline.ShouldContain(DelegationReportFormatter.Short(blocker.Id));
         await f.RestartAsync();
         f.Clock.Advance(TimeSpan.FromMinutes(15));
         await f.TickAsync();
-        (await f.Db.TaskSupervisionNotices.SingleAsync(Ct)).Id.ShouldBe(notice.Id);
+        (await f.Db.TaskSupervisionNotices.CountAsync(Ct)).ShouldBe(0);
         (await FeedAsync()).ShouldHaveSingleItem().ConditionKey.ShouldBe(item.ConditionKey);
         if (cause != "continuity") (await f.ErrorsAsync(seat)).ShouldBeEmpty();
         (await f.Db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id, Ct)).Status.ShouldBe(task.Status);
@@ -128,8 +117,6 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         live.Status = SessionStatus.Running;
         await f.Db.SaveChangesAsync(Ct);
         await AssertGenericOnlyAsync();
-        (await TaskSupervisionNoticeService.CanSendAsync(store, notice, Ct)).ShouldBeFalse();
-        notice.State.ShouldBe(TaskSupervisionNoticeState.Superseded);
         task.Status = AgentTaskStatus.Dispatched;
         await f.Db.SaveChangesAsync(Ct);
         (await FeedAsync()).ShouldBeEmpty();
@@ -183,16 +170,10 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             && i.TaskId == task.Id).ShouldHaveSingleItem();
         item.SinceUtc.ShouldBe(first.At);
         item.Headline.ShouldContain(seat.Name);
-        (await f.Db.TaskSupervisionNotices.SingleAsync(Ct)).SourceEventId.ShouldBe(first.Id);
     }
 
     [Test]
-    [Arguments("unchanged")]
-    [Arguments("restart")]
-    [Arguments("source")]
-    [Arguments("cap")]
-    [Arguments("different caller")]
-    public async Task Queued_caller_gets_the_withholding_session_once(string change)
+    public async Task Withheld_input_points_to_the_blocking_session_in_attention()
     {
         await using var f = await Scenario.CreateAsync(receiver);
         var caller = f.Session(f.Add(AgentStatus.Running), SessionStatus.Running);
@@ -203,7 +184,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         busy.AgentSessionId = live.Id;
         busy.DispatchedAt = f.Now;
         var task = Waiter(f, seat, caller);
-        var held = Hold(f, task, DispatchHoldDetails.StandingAgentBusy(seat.Name, DelegationReportFormatter.Short(busy.Id), busy.Status));
+        Hold(f, task, DispatchHoldDetails.StandingAgentBusy(seat.Name, DelegationReportFormatter.Short(busy.Id), busy.Status));
         f.Db.SessionQueuedMessages.Add(new SessionQueuedMessage
         {
             Id = Guid.NewGuid(), AgentSessionId = live.Id, ExecutionTaskId = busy.Id,
@@ -211,91 +192,15 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             Body = Canary, Sequence = 1, CreatedAt = f.Now, WithholdCount = 1, FirstWithheldAt = f.Now,
         });
         await f.Db.SaveChangesAsync(Ct);
-        await using var recipient = await BridgeQueueHarness.CreateAsync(new()
-        {
-            ConnectionString = f.ConnectionString, PreserveDatabaseOnDispose = true, ClaudeDialogObservation = true,
-            AttachSessionId = caller.Id, AttachAgentId = caller.StandingAgentId,
-        });
-        await recipient.MarkWorkingAsync();
         f.Clock.Advance(TimeSpan.FromMinutes(5));
         await f.TickAsync();
-        await TaskSupervisionReceiptTests.RecoverAsync(recipient, f.Clock);
-        var notice = await NoticeAsync();
-        var message = await f.Db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == caller.Id, Ct);
-        message.SourceTaskSupervisionNoticeId.ShouldBe(notice.Id);
-        message.DeliveryAttempts.ShouldBe(0);
-        notice.State.ShouldBe(TaskSupervisionNoticeState.Pending);
-        notice.SourceEventId.ShouldBe(held.Id);
-        message.Body.ShouldContain($"/api/sessions/{live.Id:D}/messages");
-        message.Body.ShouldNotContain(Canary);
         var rows = (await f.FeedAsync()).Items.Where(i => i.Kind == AttentionKind.DispatchHeld).ToList();
-        rows.Single(i => i.TaskId == task.Id).HoldingTaskId.ShouldBe(busy.Id);
+        var waiting = rows.Single(i => i.TaskId == task.Id);
+        waiting.HoldingTaskId.ShouldBe(busy.Id);
+        waiting.Headline.ShouldContain($"/api/sessions/{live.Id:D}/messages");
+        waiting.Headline.ShouldNotContain(Canary);
         rows.Single(i => i.TaskId == busy.Id).HoldingTaskId.ShouldBeNull();
-
-        f.Clock.Advance(TimeSpan.FromMinutes(1));
-        if (change == "restart")
-        {
-            caller.StartedAt = f.Now;
-            recipient.Adapter.AcceptedStartedAt = caller.StartedAt;
-            await recipient.MarkWorkingAsync();
-        }
-        if (change == "source")
-        {
-            // The next standing observation has a different source after event retention.
-            f.Db.AgentTaskEvents.Remove(held);
-            Hold(f, task, held.Detail);
-        }
-        if (change == "cap") Hold(f, task, DispatchHoldDetails.ConcurrencyCap(1));
-        if (change == "different caller")
-            task.ParentSessionId = f.Session(f.Add(AgentStatus.Running), SessionStatus.Running).Id;
-        await f.Db.SaveChangesAsync(Ct);
-        await TaskSupervisionReceiptTests.RecoverAsync(recipient, f.Clock);
-        recipient.Adapter.SubmittedBodies.ShouldBeEmpty();
-        var pending = await NoticeAsync();
-        pending.Id.ShouldBe(notice.Id);
-        pending.RecipientSessionId.ShouldBe(caller.Id);
-        if (change == "different caller")
-        {
-            pending.State.ShouldBe(TaskSupervisionNoticeState.Superseded);
-            await recipient.MarkIdleAsync();
-            await recipient.Queue.OnTurnEndAsync(caller.Id, Ct);
-            await f.TickAsync();
-            await TaskSupervisionReceiptTests.RecoverAsync(recipient, f.Clock);
-            (await NoticeAsync()).Id.ShouldBe(notice.Id);
-            recipient.Adapter.SubmittedBodies.ShouldBeEmpty();
-            (await f.Db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == task.ParentSessionId, Ct)).ShouldBeFalse();
-            return;
-        }
-        pending.State.ShouldBe(TaskSupervisionNoticeState.Pending);
-        pending.RecipientStartedAt.ShouldBe(caller.StartedAt);
-        pending.ParentStartedAt.ShouldBe(caller.StartedAt);
-        if (change == "restart") pending.RecipientFloor.ShouldBe(await recipient.CurrentTranscriptMaxSequenceAsync());
-        pending.QueueMessageId.ShouldBe(message.Id);
-        await recipient.MarkIdleAsync();
-        if (change == "cap")
-        {
-            await recipient.Queue.OnTurnEndAsync(caller.Id, Ct);
-            recipient.Adapter.SubmittedBodies.ShouldBeEmpty();
-            f.Clock.Advance(TimeSpan.FromSeconds(10));
-            Hold(f, task, held.Detail);
-            await f.Db.SaveChangesAsync(Ct);
-        }
-        await recipient.Queue.OnTurnEndAsync(caller.Id, Ct);
-        f.Clock.Advance(TimeSpan.FromMinutes(5));
-        await f.TickAsync();
-        await TaskSupervisionReceiptTests.RecoverAsync(recipient, f.Clock);
-        var receipt = await f.Db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == caller.Id
-            && t.Kind == TranscriptKinds.UserPrompt, Ct);
-        receipt.Text.ShouldContain(notice.Body);
-        receipt.Sequence.ShouldBeGreaterThan(pending.RecipientFloor);
-        var told = await NoticeAsync();
-        told.Id.ShouldBe(notice.Id);
-        told.State.ShouldBe(TaskSupervisionNoticeState.Told);
-        told.ConfirmingPromptSequence.ShouldBe(receipt.Sequence);
-        (await f.Db.SessionQueuedMessages.SingleAsync(m => m.SourceTaskSupervisionNoticeId == notice.Id, Ct))
-            .LastDeliveryGeneration.ShouldBe(caller.StartedAt);
-
-        Task<TaskSupervisionNotice> NoticeAsync() => f.Db.TaskSupervisionNotices.AsNoTracking().SingleAsync(Ct);
+        (await f.Db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == caller.Id, Ct)).ShouldBeFalse();
     }
 
     [Test]
