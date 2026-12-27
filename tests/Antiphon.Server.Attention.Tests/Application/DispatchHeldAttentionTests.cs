@@ -163,6 +163,49 @@ public sealed class DispatchHeldAttentionTests
     }
 
     [Test]
+    public async Task C2779_healthy_verification_names_the_landing_without_asking_to_inspect()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var now = UtcMs();
+        var since = now.AddMinutes(-2);
+        var detail = DispatchHoldDetails.LeaseFenced(
+            DispatchHoldDetails.VerificationRunningLead + "abcd1234 " + DispatchHoldDetails.VerificationRunningMarker
+            + since.ToString("O") + " (verification_window_active_or_recovery_required; "
+            + DispatchHoldDetails.VerificationNoRecovery + ")");
+        var (task, _) = await SeedQueuedHeldAsync(schema, now.AddMinutes(-6), now.AddSeconds(-301), detail);
+        var item = (await ReadAsync(schema, now)).ShouldHaveSingleItem();
+        item.TaskId.ShouldBe(task.Id);
+        item.HoldClass.ShouldBe("lease");
+        item.Headline.ShouldContain("the landing of task abcd1234");
+        item.Headline.ShouldContain(since.ToString("O"));
+        item.Headline.Contains("inspect", StringComparison.OrdinalIgnoreCase).ShouldBeFalse(item.Headline);
+        item.Headline.Contains("fenced", StringComparison.OrdinalIgnoreCase).ShouldBeFalse(item.Headline);
+        item.Evidence.ShouldContain("class=lease");
+        item.Evidence.ShouldNotContain(nameof(ExpectationHoldClass.RepositoryVerification));
+    }
+
+    [Test]
+    public async Task C2779_owner_dead_and_a_real_fence_keep_the_recorded_message()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var now = UtcMs();
+        var ownerDead = DispatchHoldDetails.LeaseFenced(
+            "verification_window_active_or_recovery_required; inspect /repo/antiphon/verification-window.json");
+        await SeedQueuedHeldAsync(schema, now.AddMinutes(-6), now.AddSeconds(-301), ownerDead);
+        var dead = (await ReadAsync(schema, now)).ShouldHaveSingleItem();
+        dead.HoldClass.ShouldBe("lease");
+        dead.Headline.ShouldContain("inspect /repo/antiphon/verification-window.json");
+
+        await using var fenced = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var journal = DispatchHoldDetails.LeaseFenced(
+            "unfinished repository child journal under /repo/antiphon/children; run scripts/antiphon recover-repository-children");
+        await SeedQueuedHeldAsync(fenced, now.AddMinutes(-6), now.AddSeconds(-301), journal);
+        var fence = (await ReadAsync(fenced, now)).ShouldHaveSingleItem();
+        fence.Headline.ShouldContain("unfinished repository child journal");
+        fence.Headline.ShouldContain("recover-repository-children");
+    }
+
+    [Test]
     public async Task C672_dispatch_held_item_names_the_dominant_hold_class()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

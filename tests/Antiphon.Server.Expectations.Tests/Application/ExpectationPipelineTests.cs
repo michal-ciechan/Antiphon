@@ -111,6 +111,74 @@ public sealed class ExpectationPipelineTests
         await Task.CompletedTask;
     }
 
+    /// <summary>
+    /// CARD-2779. A current healthy verification names the landing and when it opened. A real fence,
+    /// a window whose owner is gone, one open for 48 hours, and a mix of those with a healthy window
+    /// keep the inspect wording.
+    /// </summary>
+    [Test]
+    public async Task C2779_Healthy_verification_names_the_landing_and_the_others_stay_fenced()
+    {
+        var healthySince = Now.AddMinutes(-2);
+        var healthy = Held(LocalTaskId, HealthyVerification(healthySince));
+        healthy.HoldClass.ShouldBe(ExpectationHoldClass.RepositoryVerification);
+        DispatchHoldDetails.ClassOf(healthy.HoldDetail!).ShouldBe(DispatchHoldClass.Lease);
+
+        var evaluation = ExpectationWatchdogPolicy.Evaluate(Snap(Now, [healthy]), Directive());
+        var fence = evaluation.DispatchFence.ShouldNotBeNull();
+        fence.ReasonCode.ShouldBe("verification-running");
+        fence.IsDue.ShouldBeTrue();
+        fence.Immediate.ShouldBeTrue();
+        fence.Evidence.ShouldContain("the landing of task abcd1234");
+        fence.Evidence.ShouldContain(healthySince.ToString("O"));
+        DoesNotAskToInspect(fence.Evidence);
+        fence.Evidence.ShouldNotContain(nameof(ExpectationHoldClass.RepositoryVerification));
+        evaluation.ScopedFences.ShouldBeEmpty();
+
+        var ownerDead = Held(LocalTaskId, DispatchHoldDetails.LeaseFenced(
+            "verification_window_active_or_recovery_required; inspect /repo/antiphon/verification-window.json"));
+        ownerDead.HoldClass.ShouldBe(ExpectationHoldClass.RepositoryFenced);
+        AsksToInspect(ExpectationWatchdogPolicy.Evaluate(Snap(Now, [ownerDead]), Directive()).DispatchFence);
+
+        var realFence = Held(LocalTaskId, DispatchHoldDetails.LeaseFenced(
+            "unfinished repository child journal under /repo/antiphon/children; run scripts/antiphon recover-repository-children"));
+        realFence.HoldClass.ShouldBe(ExpectationHoldClass.RepositoryFenced);
+        AsksToInspect(ExpectationWatchdogPolicy.Evaluate(Snap(Now, [realFence]), Directive()).DispatchFence);
+
+        var tooLong = Held(RemoteTaskId, HealthyVerification(Now - DispatchHoldDetails.HealthyVerificationMaxAge));
+        tooLong.HoldClass.ShouldBe(ExpectationHoldClass.RepositoryFenced);
+        AsksToInspect(ExpectationWatchdogPolicy.Evaluate(Snap(Now, [tooLong]), Directive()).DispatchFence);
+
+        var mixed = ExpectationWatchdogPolicy.Evaluate(Snap(Now, [healthy, realFence with { TaskId = RemoteTaskId }]), Directive());
+        mixed.DispatchFence.ShouldNotBeNull().ReasonCode.ShouldBe("repository-fenced");
+        AsksToInspect(mixed.DispatchFence);
+        await Task.CompletedTask;
+    }
+
+    private static void AsksToInspect(ExpectationCondition? fence)
+    {
+        var evidence = fence.ShouldNotBeNull().Evidence;
+        evidence.Contains("inspect", StringComparison.OrdinalIgnoreCase).ShouldBeTrue(evidence);
+    }
+
+    private static void DoesNotAskToInspect(string evidence) =>
+        evidence.Contains("inspect", StringComparison.OrdinalIgnoreCase).ShouldBeFalse(evidence);
+
+    private static ExpectationQueuedTask Held(Guid id, string detail) => new()
+    {
+        TaskId = id,
+        RepositoryScope = Repo,
+        StintStartedAt = Now.AddMinutes(-1),
+        HoldClass = DispatchHoldDetails.Classify(detail, Now).Class,
+        HoldDetail = detail,
+        HoldObservedAt = Now.AddMinutes(-1),
+    };
+
+    private static string HealthyVerification(DateTime since) =>
+        DispatchHoldDetails.VerificationRunningLead + "abcd1234 " + DispatchHoldDetails.VerificationRunningMarker
+        + since.ToString("O") + " (verification_window_active_or_recovery_required; "
+        + DispatchHoldDetails.VerificationNoRecovery + ")";
+
     [Test]
     public async Task C650_All_paths_fenced_is_immediate()
     {
