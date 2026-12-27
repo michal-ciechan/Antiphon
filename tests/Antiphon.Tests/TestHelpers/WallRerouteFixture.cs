@@ -283,11 +283,13 @@ internal static class WallRerouteFixture
     {
         private readonly ServiceProvider _provider;
 
-        public RecordingSessionStopper Stopper { get; } = new();
+        /// <summary>A confirmed stop ends the row. The next attempt waits for that (CARD-2806).</summary>
+        public RecordingSessionStopper Stopper { get; }
         public AgentTaskReplyService Reply { get; }
 
         public WallRerouteHarness(string connectionString, string workspace)
         {
+            Stopper = new RecordingSessionStopper { StopsSessionsIn = connectionString };
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString));

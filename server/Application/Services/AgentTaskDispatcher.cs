@@ -395,6 +395,7 @@ public sealed partial class AgentTaskDispatcher
         // CARD-0672 D-3: the current stint's Held rows and its floor, for the per-class ledger.
         public Dictionary<Guid, List<(DateTime At, string Detail)>> HeldRows { get; } = new();
         public Dictionary<Guid, DateTime> Floor { get; } = new();
+        public Dictionary<Guid, UnendedWalledSession> Walled { get; } = new();
     }
 
     internal async Task<int> DispatchReadyWaitersAsync(CancellationToken ct)
@@ -1705,7 +1706,7 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task<bool> HoldForWalledSessionAsync(AgentTask task, QueuedHoldIndex index, CancellationToken ct)
     {
-        if (task.Attempt < 2 || await _store.FindUnendedWalledSessionAsync(task.Id, ct) is not { } old)
+        if (index.Walled.GetValueOrDefault(task.Id) is not { } old)
             return false;
         var since = index.HeldRows.GetValueOrDefault(task.Id)?
             .Where(row => row.Detail.StartsWith(DispatchHoldDetails.WalledSessionPrefix, StringComparison.Ordinal))
@@ -1737,6 +1738,8 @@ public sealed partial class AgentTaskDispatcher
         var index = new QueuedHoldIndex();
         if (queuedIds.Count == 0)
             return index;
+        foreach (var walled in await _store.Tasks.ListUnendedWalledSessionsAsync(queuedIds, ct))
+            index.Walled[walled.TaskId] = walled;
         var rows = await _store.ListHoldEventsAsync(queuedIds, ct);
         foreach (var group in rows.GroupBy(e => e.AgentTaskId))
         {
