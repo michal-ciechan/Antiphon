@@ -237,6 +237,7 @@ public sealed partial class AgentTaskDispatcher
             // The idle row is the retry record until a generation stop takes ownership.
             // Remote Stopping has a durable runner-slot intent and its own retry deadline.
             var generation = sessionStartedAt[sessionId];
+            var caughtUp = false;
             if (owner.AgentId == row.Agent.Id && task.Kind == AgentTaskKind.Worker
                 && task.DispatchedAt == generation && task.AgentSessionId == sessionId)
             {
@@ -249,9 +250,9 @@ public sealed partial class AgentTaskDispatcher
                         released++;
                         continue;
                     }
-                    // Unclear only withholds the unused-generation stop. CARD-1719
-                    // independently proves a completed, idle turn and clean mirror.
-                    if (result is not (MissingBriefResult.Declined or MissingBriefResult.Unclear))
+                    // Reuse the pull for this generation. A failed read holds the seat until the next sweep.
+                    caughtUp = result == MissingBriefResult.CaughtUp;
+                    if (!caughtUp && result is not (MissingBriefResult.Declined or MissingBriefResult.Unclear))
                         continue;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -273,13 +274,13 @@ public sealed partial class AgentTaskDispatcher
 
             // The candidate snapshot is not release authority. Pull missed transcript activity,
             // then re-read custody and activity before the final settlement-record read.
-            if (_runtime is not null)
-                await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+            if (_runtime is null || !caughtUp && !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct))
+                continue;
             var session = await _store.Tasks.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
             if (session is null || session.Status != SessionStatus.Running
                 || !SessionGeneration.Equal(session.StartedAt, sessionStartedAt.GetValueOrDefault(sessionId))
                 || session.RunnerId != sessionRunnerIds.GetValueOrDefault(sessionId)
-                || _runtime?.RemoteInventoryPending(session.RunnerId) == true)
+                || _runtime.RemoteInventoryPending(session.RunnerId))
                 continue;
             var agent = await _store.SingleAgentUntrackedAsync(row.Agent.Id, ct);
             if (agent is null || !PoolDelegateRelease.CanRelease(agent)
@@ -317,7 +318,7 @@ public sealed partial class AgentTaskDispatcher
             // loop can refresh it, so taking max(completion, PoolIdleSince) would postpone forever.
             var since = new DateTime?[] { current.CompletedAt ?? agent.PoolIdleSince,
                 activity.LastTranscript, activity.LastSeenAt, activity.CodexTokenCountAt }.Max();
-            if (!GhostSeatRelease.IdleElapsed(since, UtcNow()))
+            if (!GhostSeatRelease.IdleElapsed(since, UtcNow()) || _runtime.HasPendingTerminalInput(sessionId))
                 continue;
 
             var runnerId = session.RunnerId;
