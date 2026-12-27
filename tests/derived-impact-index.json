@@ -29613,20 +29613,21 @@
       "reason": "cap",
       "owed": 36,
       "first": [
+        "CodexProviderEndpointProjectionTests",
         "DelegationBriefCeilingPtyTests",
         "DerivedImpactIndexTests",
         "DesktopSlotProvisionTests",
         "FakeGrokContractTests",
         "FakeVsRealClipParityTests",
         "FileUseCaptureTests",
-        "GrokDelegateDispatchTests",
-        "GrokSignInRuntimeTests"
+        "GrokDelegateDispatchTests"
       ],
       "owedClasses": [
         "Card1277PtyHostFixtureTests",
         "CheckpointRepeatHostTests",
         "CheckpointTempLifecycleTests",
         "CheckpointTerminalReceiptTests",
+        "CodexProviderEndpointProjectionTests",
         "DelegationBriefCeilingPtyTests",
         "DerivedImpactIndexTests",
         "DesktopSlotProvisionTests",
@@ -29637,7 +29638,6 @@
         "GrokDelegateDispatchTests",
         "GrokSignInRuntimeTests",
         "LandGraphCanaryToleranceTests",
-        "LandGraphEvaluationTests",
         "LandingGitTests",
         "NativeLinuxPolicyExecutionTests",
         "NightlyHostTests",
@@ -62647,6 +62647,14 @@
       ]
     },
     {
+      "path": "tests/Antiphon.CustodyTestChild/LandGraphEvaluatorStartupHook.cs",
+      "classes": [
+        "RepositoryChildAdmissionTests",
+        "RepositoryChildRecoveryTests",
+        "WorktreeResidueRecoveryTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.CustodyTestChild/Program.cs",
       "classes": [
         "IncrementalSelectionSoundnessInvariantTests",
@@ -72804,6 +72812,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/ShellHold.cs",
+      "classes": [
+        "AgentTaskDispatchFailureTests",
+        "DelegationWorktreeTests",
+        "LandGraphEvaluationTests",
+        "LandingGitTests",
+        "RepositoryMaintenanceTests",
+        "RepositoryMutationLeaseTests",
+        "WorktreeManagerFilterChildTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/SiblingInspectionFixture.cs",
       "classes": [
         "DispatchBaseInspectionDiagnosticsTests",
@@ -73360,6 +73380,12 @@
       ]
     },
     {
+      "path": "tests/Shared/NativeUnixGate.cs",
+      "classes": [
+        "UnixPtyArgvAdmissionTests"
+      ]
+    },
+    {
       "path": "tests/Shared/NativeWindowsGate.cs",
       "classes": [
         "AgentTaskLandPublicationTests",
@@ -73501,10 +73527,10 @@
         "CheckpointReceiptStallBudgetTests",
         "ClaudeVerifiedDeliveryTests",
         "CodexContractTests",
-        "CodexProviderEndpointProjectionTests",
         "FakeClaudeContractTests",
         "GrokDelegateEndToEndTests",
         "HerdrAlwaysOnChannelParityTests",
+        "LandGraphEvaluationTests",
         "PtyCustodyTests",
         "ReleaseImpactEvaluationTests",
         "ServerTestsCommandTests",
