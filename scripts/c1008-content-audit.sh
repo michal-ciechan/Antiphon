@@ -132,8 +132,8 @@ c1609_consider_test_output() {
         c1609_refuse_reason linked "$rep"
     [ ! -e "$top/objects/info/alternates" ] && [ ! -e "$top/BISECT_HEAD" ] && [ ! -e "$top/REBASE_HEAD" ] ||
         c1609_refuse_reason layout "$rep"
-    # The volume walk prunes .git. Even opaque admin directories (hooks,
-    # objects, etc.) and ignored output must not hide a second repository.
+    # The fixture waiver also forbids lone HEAD files, links in the admin
+    # directory and nested checkouts even in ignored output.
     nested="$(cd "$rep" && find . -xdev \( -name .git ! -path './.git' -o \
         -name HEAD ! -path './.git/HEAD' ! -path './.git/logs/HEAD' -o \
         -type l -path './.git/*' \) -print -quit 2>/dev/null)" || c1609_refuse_reason layout "$rep"
@@ -625,15 +625,19 @@ c1609_scan_hooks() {
 c1609_scan_volume() {
     local base="$1" role="$2" path dir
     local -A tmp_bare=()
+    local -a roster=( -type l -fprint0 "$scratch/offender-links" )
+    if [ "$role" = work ]; then roster=("${work_roster[@]}"); fi
     audit_check=find-repositories
     audit_repo="$base"
     find -P "$base" -xdev \
+        "${roster[@]}" , \
         \( -name .git -fprint0 "$scratch/offender-git" \) -o \
-        \( -type l -fprint0 "$scratch/offender-links" \) -o \
         \( -type f \( -name HEAD -o -name ORIG_HEAD -o -name FETCH_HEAD -o -name REBASE_HEAD -o -name BISECT_HEAD -o -name MERGE_HEAD \) \
             -fprint0 "$scratch/offender-evidence" \) , \
         \( -type f -path '*/.git/hooks/*' -fprint0 "$scratch/offender-hooks" \) 2>/dev/null || fail $?
-    if [ "$role" = tmp ]; then
+    if [ "$role" = work ]; then
+        check_work_admin || fail $?
+    else
         while IFS= read -r -d '' path; do
             case "$path" in */.git/HEAD) continue ;; */HEAD) ;; *) continue ;; esac
             dir="${path%/HEAD}"

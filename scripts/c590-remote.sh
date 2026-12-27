@@ -8559,12 +8559,46 @@ else
 fi
 declare -A tmp_verified=()
 tmp_pointers=()
-# Capture enumeration before reading it: process substitution loses find failures.
+# CARD-2771. Share the physical walk with link discovery and v2 findings.
+# Keep admin candidates out of git -C: it could open the enclosing checkout.
+work_roster=(
+    \( -name .git -o -name HEAD ! -path '*/.git/HEAD' \( -type f -o -type l \) \)
+    \( -path '*/.git/*' -fprint0 "$scratch/admin-candidates" -o
+       \( -name .git -o -type f \) -fprint0 "$scratch/repositories" \)
+    , -type l -fprint0 "$scratch/links"
+)
+check_work_admin() {
+    local path admin rel dir marker
+    while IFS= read -r -d '' path; do
+        admin="${path%%/.git/*}/.git"
+        rel="${path#"$admin"/}"
+        case "$rel" in
+            antiphon-evidence/*|review-evidence/*)
+                audit_repo="${admin%/.git}"
+                refuse_evidence_entry "$admin" "$path" ;;
+            .git|*/.git) refuse_unknown git-dir-shape 0 "$path" reason=layout ;;
+        esac
+        dir="${path%/HEAD}"
+        # The common pass owns module roots and linked admins, never a
+        # second store below them. A linked admin borrows its objects.
+        if [ "${dir%/*}" = "$admin/modules" ]; then continue; fi
+        for marker in objects commondir packed-refs refs; do
+            # logs/HEAD beside logs/refs is a normal reflog.
+            if [ "$marker" = refs ] && [ "${dir##*/}" = logs ]; then continue; fi
+            if [ "$marker" != objects ] && [ "${dir%/*}" = "$admin/worktrees" ]; then continue; fi
+            if [ -e "$dir/$marker" ] || [ -L "$dir/$marker" ]; then
+                refuse_unknown git-dir-shape 0 "$dir" reason=layout
+            fi
+        done
+    done < "$scratch/admin-candidates"
+}
 audit_check=find-repositories
-find "$root" -xdev -name .git -print0 -prune -o -type f -name HEAD -print0 > "$scratch/repositories" 2>/dev/null || fail $?
-c1609_list_offenders || fail $?
-audit_check=find-links
-find "$root" -xdev -type l -print0 > "$scratch/links" 2>/dev/null || fail $?
+if [ "${C1609_CONTENT_V2:-}" = 1 ]; then
+    c1609_list_offenders || fail $?
+else
+    find -P "$root" -xdev "${work_roster[@]}" 2>/dev/null || fail $?
+    check_work_admin || fail $?
+fi
 # Per entry: its own Git directory and checkout. Common directories are audited
 # once each afterwards.
 while IFS= read -r -d '' entry; do
