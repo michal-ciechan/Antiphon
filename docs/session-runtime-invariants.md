@@ -2312,13 +2312,21 @@ checks the current and the selected conversation only; an older local process do
 The end is recorded on the session row, because the incidents of a stop are pruned and a runner can leave the
 configuration. An exit code, a signal, or `SessionEndProof.Runner` at the end of `FailureReason` settles it for good: a
 runner that releases a process forgets its exit code, so a confirmed kill, deferred kill, launch cancellation or slot
-release of a standing conversation writes that sentence, for the generation it observed, and so does an exit that the
+release of a remote session writes that sentence, for the generation it observed, and so does an exit that the
 runner reports without code or signal (not for a pane that keeps a process). A slot release proves only the generation
 that its answer names; one that is finished later from the runner's list proves nothing and leaves a launch that began
 after it open. A runner that does not answer is
 also settled by `SessionEndProof.Operator` (a kill intent that an operator closed with evidence), by "not known to the
 runner", by an operator's forced retirement, and by a stored retirement (`SessionRunnerStates`) that is not older than
 the conversation's start, unless the runner was retired while disconnected. A resume clears the reason.
+
+A task follows the same rule (CARD-2798): a retry or an escalation of a task whose session row is Stopped or Failed on
+a remote runner is refused with the same codes before anything changes, for every caller. Nobody is asked when the end
+is recorded, when the seat was released with a confirmed receipt, for a session on the desktop, or while the row is
+live, because the requeue stops that session. `acceptUnverifiedRunner:true` in the body works as above. The automatic
+escalation of stalled tasks leaves a task with a dead session row to the dead-session sweep. A reroute after a usage
+wall is not asked: it stops the session itself, and owes the stop to a runner that is away.
+Pinned by `AgentTaskRetryLivingSessionTests` and `AgentTaskStallEscalationTests`.
 
 An older conversation than the current one refuses only when a runner lists it alive. The pointer moves on only with
 proof or with that acceptance, so silence about an older one is no new question.

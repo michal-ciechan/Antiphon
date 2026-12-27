@@ -767,14 +767,19 @@ public sealed record ReviewEvidenceDto(
     StageOutcomeKind Outcome,
     bool? ReviewedSourceClean = null);
 
-/// <summary>Manual tier bump. Null takes the next rung up (or the role policy's target).</summary>
-public sealed record EscalateAgentTaskRequest(AgentModelLevel? ModelLevel = null);
+/// <summary>
+/// Manual tier bump. Null takes the next rung up (or the role policy's target).
+/// <c>AcceptUnverifiedRunner</c> is the one of <see cref="RetryAgentTaskRequest"/>.
+/// </summary>
+public sealed record EscalateAgentTaskRequest(AgentModelLevel? ModelLevel = null, bool AcceptUnverifiedRunner = false);
 
 /// <summary>
 /// CARD-0547 D-4. Optional retry body. <c>AbandonCommitRecovery</c> discards an unresolved
 /// commit-recovery obligation (recorded by name); without it such a retry is 409 <c>commit_recovery_pending</c>.
+/// CARD-2798: <c>AcceptUnverifiedRunner</c> accepts that the old process may still work beside the new one, because its
+/// runner cannot be asked. It needs the operator token and never overrides a process that a runner reports alive.
 /// </summary>
-public sealed record RetryAgentTaskRequest(bool AbandonCommitRecovery = false);
+public sealed record RetryAgentTaskRequest(bool AbandonCommitRecovery = false, bool AcceptUnverifiedRunner = false);
 
 /// <summary>
 /// One named area of a repo, as the areas endpoint reports it (CARD-0063 S2).
