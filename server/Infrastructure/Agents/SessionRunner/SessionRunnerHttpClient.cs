@@ -1115,11 +1115,11 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
 
     public async Task SendTaskInputAsync(Guid sessionId, RunnerInputRequest request, CancellationToken ct)
     {
-        var response = await _httpClient.PostAsJsonAsync(
+        var response = await InputWriteTrace.WriteAsync(request.Input, () => _httpClient.PostAsJsonAsync(
             $"sessions/{sessionId:D}/input",
             request,
             JsonOptions,
-            ct);
+            ct));
         await EnsureRunnerSuccessAsync(response, ct);
     }
 
@@ -1132,11 +1132,11 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         HttpResponseMessage response;
         try
         {
-            response = await _httpClient.PostAsJsonAsync(
+            response = await InputWriteTrace.WriteAsync(request.Input, () => _httpClient.PostAsJsonAsync(
                 $"sessions/{sessionId:D}/conditional-input",
                 request,
                 JsonOptions,
-                ct);
+                ct));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
