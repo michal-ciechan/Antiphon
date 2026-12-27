@@ -6081,7 +6081,7 @@ public sealed partial class AgentTaskDispatcher
         }
 
         if (claimed.RunnerId is not null && program.Kind == AgentKind.ClaudeCode
-            && _phoneHome?.ClaudeAuthProbeEnabled == true
+            && _phoneHome?.ClaudeAuthProbeEnabledFor(claimed.RunnerId) == true
             && await TryFailClaudeCredentialProbeAsync(claimed, claudeAuth,
                 token => CommitClaimWithoutLaunchAsync(claimed, token), ct))
         {

@@ -64,6 +64,87 @@ public sealed class CodexPhoneHomeCreateTests
         (await verify.AgentTasks.CountAsync()).ShouldBe(0, "a refused create inserts nothing");
     }
 
+    /// <summary>
+    /// CARD-0744. The runner a create has selected, whether named or taken from the default placement,
+    /// decides both whether Codex is asked about and which home the refusal names.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C0744_Codex_create_uses_the_entry_of_the_selected_runner(bool defaultPlacement)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var kit = TwoRunnerKit(schema, "codex");
+        await using var db = kit.Context();
+
+        var off = await CreateOnAsync(RunnerA, "c744 probe off");
+
+        off.Status.ShouldBe(AgentTaskStatus.Queued);
+        (await db.AgentTasks.SingleAsync(t => t.Id == off.Id)).RunnerId.ShouldBe(RunnerA);
+        kit.Client.Calls.ShouldBeEmpty("runner-a turned its Codex probe off");
+
+        var ex = await Should.ThrowAsync<ProviderSignInRequiredException>(() => CreateOnAsync(RunnerB, "c744 probe on"));
+
+        ex.CodexHome.ShouldBe("/state/runner-b/codex");
+        ex.RunnerId.ShouldBe(RunnerB);
+        kit.Client.Calls.ShouldBe([(RunnerB, "codex")]);
+
+        Task<AgentTaskCreatedDto> CreateOnAsync(string runner, string goal)
+        {
+            // The service reads the default when it is built.
+            kit.Settings.DefaultRunnerId = defaultPlacement ? runner : null;
+            return kit.Service(db).CreateAsync(
+                Remote(goal) with { RunnerId = defaultPlacement ? null : runner }, kit.Caller, CancellationToken.None);
+        }
+    }
+
+    /// <summary>CARD-0744. The Grok refusal names the home of the runner that is signed out.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C0744_Grok_create_refusal_names_the_home_of_the_selected_runner(bool defaultPlacement)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var kit = TwoRunnerKit(schema, "grok");
+        if (defaultPlacement)
+            kit.Settings.DefaultRunnerId = RunnerB;
+        await using var db = kit.Context();
+
+        var ex = await Should.ThrowAsync<ProviderSignInRequiredException>(() =>
+            kit.Service(db).CreateAsync(
+                Remote("c744 grok") with { AgentKind = AgentKind.Grok, RunnerId = defaultPlacement ? null : RunnerB },
+                kit.Caller, CancellationToken.None));
+
+        ex.GrokHome.ShouldBe("/state/runner-b/grok");
+        ex.RunnerId.ShouldBe(RunnerB);
+        kit.Client.Calls.ShouldBe([(RunnerB, "grok")]);
+    }
+
+    private const string RunnerA = "runner-a";
+    private const string RunnerB = "runner-b";
+
+    /// <summary>Two mapped runners, both signed out, with their own homes; runner-a asks nothing about Codex.</summary>
+    private static Kit TwoRunnerKit(IsolatedTestSchema schema, string provider)
+    {
+        var kit = Kit.Create(schema, (_, _) => Task.FromResult<RunnerProviderAuthDto?>(
+            new RunnerProviderAuthDto(provider, false, null, null, DateTimeOffset.UtcNow, null)));
+        foreach (var name in new[] { RunnerA, RunnerB })
+        {
+            kit.PhoneHome.Runners[name] = new PhoneHomeRunnerEntry
+            {
+                AllowDelegatedTasks = true,
+                HostWorkspaceRoot = kit.RepoRoot,
+                CallbackOrigin = "https://antiphon.test",
+                SharedSecret = "x",
+                ChildGrokHome = $"/state/{name}/grok",
+                ChildCodexHome = $"/state/{name}/codex",
+                CodexAuthProbeEnabled = name == RunnerB,
+            };
+        }
+
+        return kit;
+    }
+
     [Test]
     public async Task Present_unknown_and_unavailable_probe_admit()
     {

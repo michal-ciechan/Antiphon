@@ -63,18 +63,17 @@ public sealed class PhoneHomeLaunchPolicy
             ? one[0].Entry.AllowDelegatedTasks
             : _settings.Enabled && _settings.AllowDelegatedTasks;
     public IReadOnlyList<string> RawExeAllowList => EntryFor(null).RawExeAllowList;
-    public bool ClaudeAuthProbeEnabled => ClaudeAuthProbeEnabledFor(null);
     public string ChildClaudeHome => ChildClaudeHomeFor(null);
-    public string ChildGrokHome => ChildGrokHomeFor(null);
     public string ChildCodexHome => ChildCodexHomeFor(null);
     public bool CodexAuthProbeEnabled => EntryFor(null).CodexAuthProbeEnabled;
 
     /// <summary>
-    /// The entry the runnerless accessors above read (<c>EntryFor(null)</c>): the single resolved
-    /// runner, else the legacy flat settings. A kind's runner sign-in preflight reads it
-    /// (<see cref="IAgentKindIntegration.RunnerAuthProbeEnabled"/>).
+    /// CARD-0744. The entry of the runner a task or session is bound to. A kind's runner sign-in
+    /// preflight reads it (<see cref="IAgentKindIntegration.RunnerAuthProbeEnabled"/>). An id that is
+    /// no longer configured gives the same entry as the runnerless accessors above: the single
+    /// resolved runner, else the legacy flat settings.
     /// </summary>
-    public PhoneHomeRunnerEntry DefaultRunnerEntry => EntryFor(null);
+    public PhoneHomeRunnerEntry RunnerEntryFor(string? runnerId) => EntryFor(runnerId);
 
     public string ChildGrokHomeFor(string? runnerId) => EntryFor(runnerId).ChildGrokHome;
     public string ChildClaudeHomeFor(string? runnerId) => EntryFor(runnerId).ChildClaudeHome;
@@ -167,7 +166,7 @@ public sealed class PhoneHomeLaunchPolicy
                 throw new ConflictException("The pinned phone-home agent must be named, non-pool, and not AlwaysOn.", "phone_home_pool_refused");
             if (kind != AgentKind.Grok)
                 throw new ConflictException("The pinned phone-home agent must be Grok.", "phone_home_kind_refused");
-            EnsureExactHostRoot(agent.WorkingDirectory);
+            EnsureExactHostRoot(agent.WorkingDirectory, BoundRunnerId(agent));
             return;
         }
 
@@ -206,9 +205,10 @@ public sealed class PhoneHomeLaunchPolicy
             throw new ConflictException("A runner-bound named agent must be named, non-pool, and not AlwaysOn.", "phone_home_pool_refused");
     }
 
-    public void EnsureExactHostRoot(string hostCwd)
+    /// <summary>The host root is the one of <paramref name="runnerId"/>, the runner the agent is pinned to (CARD-0744).</summary>
+    public void EnsureExactHostRoot(string hostCwd, string? runnerId = null)
     {
-        var configured = CanonicalHost(EntryFor(null).HostWorkspaceRoot);
+        var configured = CanonicalHost(EntryFor(runnerId).HostWorkspaceRoot);
         var actual = CanonicalHost(hostCwd);
         if (!string.Equals(configured, actual, StringComparison.OrdinalIgnoreCase))
             throw new ConflictException("Only the configured host workspace root maps to /work.", "phone_home_cwd_refused");
@@ -227,8 +227,9 @@ public sealed class PhoneHomeLaunchPolicy
             return spec;
 
         var pinned = IsPinnedAgent(agent.Id);
+        var runnerId = BoundRunnerId(agent);
         if (pinned)
-            EnsureExactHostRoot(agent.WorkingDirectory);
+            EnsureExactHostRoot(agent.WorkingDirectory, runnerId);
 
         if (spec.Kind == AgentKind.ClaudeCode)
         {
@@ -248,7 +249,7 @@ public sealed class PhoneHomeLaunchPolicy
                 throw new ConflictException($"Credential environment name {name} is refused for runner-bound {spec.Kind}.", "phone_home_env_refused");
         }
 
-        var entry = EntryFor(agent.RunnerId ?? BoundRunnerId(agent));
+        var entry = EntryFor(runnerId);
         var env = new Dictionary<string, string>(spec.Env, StringComparer.Ordinal)
         {
             ["GROK_HOME"] = entry.ChildGrokHome,
