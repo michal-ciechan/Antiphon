@@ -67,8 +67,6 @@ public sealed partial class SessionMessageQueueService
                     if (audit.FullContent is null || JsonSerializer.Deserialize<ReportableDelivery>(audit.FullContent)
                         is not { MessageIds.Count: > 0 } failure)
                         throw new JsonException("Missing queue delivery verdict");
-                    if (failure.AgentId is { } owner && !await store.AgentExistsAsync(owner, ct))
-                        failure = failure with { AgentId = null };
                     await TryReportAsync(audit.Id, failure, ct);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -93,8 +91,6 @@ public sealed partial class SessionMessageQueueService
             // An incident save failure must not poison the context that continues recovery.
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-            if (failure.Kind == AgentIncidentKind.DeliveryUnverified)
-                failure = failure with { AgentId = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, failure.SessionId, ct) };
             var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
             FailureIncident? incident;
             await using (var tx = await store.BeginAsync(ct))
@@ -104,6 +100,16 @@ public sealed partial class SessionMessageQueueService
                 if (auditId is Guid id && await store.SetBased.DeleteAsync<AuditRecord>(
                     a => a.Id == id && a.EventType == AuditEventType.QueueDeliveryPendingReport, ct) == 0)
                     return;
+
+                // Failing a wedged task can release its pool agent before even the first report.
+                // Keep the session as the subject when the verdict outlives its owner.
+                if (failure.AgentId is Guid owner && !await store.AgentExistsAsync(owner, ct))
+                    failure = failure with { AgentId = null };
+                else if (failure.AgentId is null && failure.Kind == AgentIncidentKind.DeliveryUnverified)
+                {
+                    var resolved = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, failure.SessionId, ct);
+                    failure = failure with { AgentId = resolved };
+                }
 
                 incident = await DescribeFailureAsync(store, failure, working, restart, ct);
                 if (incident is not null)
@@ -133,13 +139,13 @@ public sealed partial class SessionMessageQueueService
         ReportableDelivery f, bool working, bool kill, CancellationToken ct)
     {
         var queued = f.MessageIds is { Count: > 0 };
+        if (!queued && f.AgentId is null) return null;
         if (f.Kind == AgentIncidentKind.DeliveryUnverified)
         {
-            if (f.AgentId is not Guid owner) return null;
             var last = await store.LatestIncidentCreatedAtAsync(f.SessionId, f.Kind, ct);
             if (last is DateTime at && UtcNow() - at < TimeSpan.FromMinutes(DeliveryUnverifiedDedupMinutes))
                 return null;
-            var channel = await store.AgentHasChatChannelAsync(owner, ct);
+            var channel = f.AgentId is Guid owner && await store.AgentHasChatChannelAsync(owner, ct);
             return new(channel ? AlertSeverity.Critical : AlertSeverity.Warning,
                 $"A message was typed and {f.ScreenEnters} Enter(s) sent, but no matching complete UserPrompt "
                 + "transcript record arrived within the "
@@ -162,7 +168,7 @@ public sealed partial class SessionMessageQueueService
 
         if (f.Kind == AgentIncidentKind.BootWedged)
         {
-            if (f.AgentId is null || await store.HasIncidentKindAsync(f.SessionId, f.Kind, ct)) return null;
+            if (await store.HasIncidentKindAsync(f.SessionId, f.Kind, ct)) return null;
             return new(AlertSeverity.Warning, "No submission was confirmed within the submit window"
                 + (f.ConsumedPointer ? " after complete pointer consumption" : "; brief still in composer")
                 + (f.BootHint is not null ? "; " + f.BootHint : "") + ".", Alert: true);
@@ -170,9 +176,8 @@ public sealed partial class SessionMessageQueueService
 
         if (f.Kind is AgentIncidentKind.TruncatedTerminalDelivery or AgentIncidentKind.ForbiddenTerminalBody)
         {
-            if (f.AgentId is not Guid owner) return null;
             List<string> keys = queued ? f.MessageIds!.Select(id => id.ToString("D")).ToList() : [$"now:{f.SessionId:D}"];
-            var already = await store.ListIncidentFailureReasonsAsync(owner, f.Kind, ct);
+            var already = await store.ListIncidentFailureReasonsAsync(f.AgentId, f.SessionId, f.Kind, ct);
             if (keys.All(key => already.Any(reason => reason.Contains(key, StringComparison.Ordinal)))) return null;
             var reason = string.Join(",", keys.OrderBy(k => k, StringComparer.Ordinal));
             if (f.Verdict == DeliveryVerdict.ForbiddenBody)
@@ -181,7 +186,7 @@ public sealed partial class SessionMessageQueueService
                     + (queued ? " The message is PARKED; retrying a body we refuse to type is pointless." : string.Empty),
                     reason, Alert: true);
 
-            var channel = await store.AgentHasChatChannelAsync(owner, ct);
+            var channel = f.AgentId is Guid owner && await store.AgentHasChatChannelAsync(owner, ct);
             return new(channel ? AlertSeverity.Critical : AlertSeverity.Warning,
                 $"A {f.SentLength:N0}-character message reached this terminal as {f.RecordedLength:N0} "
                 + "characters in the UserPrompt record (normalized). The submit happened — the "
@@ -191,7 +196,6 @@ public sealed partial class SessionMessageQueueService
                 reason, Alert: true);
         }
 
-        if (f.AgentId is null && !queued) return null;
         if (f.RefundedSince is { } since && await store.HasIncidentKindSinceAsync(f.SessionId, f.Kind, since, ct))
             return null;
 
