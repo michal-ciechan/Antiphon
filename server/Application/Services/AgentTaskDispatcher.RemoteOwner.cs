@@ -66,17 +66,21 @@ public sealed partial class AgentTaskDispatcher
         answer?.Any(s => s.SessionId == row.Id && !EarlierSessionGuard.Lives(s)
             && s.AcceptedStartedAt is { } generation && SessionGeneration.Equal(generation, row.StartedAt)) == true;
 
-    private async Task PullLastRecordsAsync(Guid sessionId, CancellationToken ct)
+    private async Task<AgentSessionRuntime.LastRecords> PullLastRecordsAsync(Guid sessionId, CancellationToken ct)
     {
         using var limit = new CancellationTokenSource(OwnerAnswerLimit, _timeProvider);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {
+            if (_runtime is not null && CatchUpOverride is null)
+                return await _runtime.CatchUpLastRecordsAsync(sessionId, bounded.Token);
             await CatchUpTranscriptAsync(sessionId, bounded.Token);
+            return AgentSessionRuntime.LastRecords.Read;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogDebug("The runner did not deliver the last records of session {SessionId} in time", sessionId);
+            _logger.LogDebug(ex, "The last records of session {SessionId} did not arrive", sessionId);
+            return AgentSessionRuntime.LastRecords.Unread;
         }
     }
 
@@ -85,7 +89,8 @@ public sealed partial class AgentTaskDispatcher
     /// process still runs, or the runner is retired, disabled or not configured), otherwise after a fixed silence. That
     /// does not lean on <see cref="RunnerAlarmCoordinator"/>, which knows neither a slow runner nor short outages.
     /// </summary>
-    private async Task HoldForOwnerAsync(AgentTask task, string runnerId, bool living, CancellationToken ct)
+    private async Task HoldForOwnerAsync(
+        AgentTask task, string runnerId, bool living, CancellationToken ct, bool endReported = false)
     {
         if (_deadSessions is null)
             return;
@@ -113,6 +118,10 @@ public sealed partial class AgentTaskDispatcher
                 ? $"Task {shortId} (\"{task.Title}\"): session {sessionId:D} is recorded as ended, but {hold.Why}. "
                     + "The task was not failed, because the delegate may still be working there. Its report still settles the task. "
                     + $"If you do not want to wait for it, {cancel}; that also stops the process."
+                : endReported ? $"Task {shortId} (\"{task.Title}\") cannot finish: runner '{runnerId}' reports that the process of "
+                    + $"session {sessionId:D} has ended, but it does not deliver its last records. "
+                    + "The task was not failed, because its report may be among them. It stays open until they are read. "
+                    + $"If you do not want to wait for them, {cancel}."
                 : $"Task {shortId} (\"{task.Title}\") cannot finish: runner '{runnerId}' {lost ?? "has not answered for a while"}, "
                     + $"so nobody can confirm whether the process of session {sessionId:D} still runs. "
                     + "The task was not failed, because the delegate may still be working there. It stays open until the runner answers. "
