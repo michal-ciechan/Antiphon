@@ -974,7 +974,7 @@ the per-file limit. Any other entry in that folder (a dll, another file, a subfo
 `bin*` folder anywhere in the pack is still `evidence_forbidden_path`.
 When either receipt would exceed its limit, the writer publishes a compact pair with the row counts,
 failure identities and refusal reason. The qualification server runs the pack guard before validating a receipt.
-With `--verify-pack`, a row's planned Windows-only skips are qualified from the pack's own TRX copy
+With `--verify-pack`, a row's platform skips are qualified from the pack's own TRX copy
 (`rows/<CP>/run.trx` beside `report.json`, or `run.trx` beside a one-row report) and the recorded absolute
 path is only the fallback, so a copied pack still validates after the original mirror is retired (CARD-2446).
 The copy must agree with the report's row counts, outcomes and TRX counters.
@@ -1220,6 +1220,14 @@ Fail-closed approximations, which over-count rather than launder:
 - Method roots (the Pty walk) declare no walked types, so every receiver helper call there that carries taint counts.
 
 ## OS branch witnesses
+
+For a platform-only test, call `NativeWindowsGate.Require(reason)` or
+`NativeLinuxGate.Require(reason)` before any native work, or use `[NativeLinuxOnly(reason)]`
+to skip before fixture setup. Keep the reason literal and the release roster and policy in sync.
+The gate appends ` [requires:windows]` or ` [requires:linux]` to the TRX reason. Only a skip
+for the other host reduces the checkpoint minimum, and at least one test must run.
+Keep missing tools and privileges separate and unmarked. When converting a raw OS skip,
+lower that project's ceiling in `PlatformSkipGuardTests`.
 
 For each changed OS-selected production behavior, Code and Review must identify
 its real runtime object from the **production factory/property**, the selected

@@ -16,6 +16,28 @@ public sealed class PlatformSkipGuardTests
     // Reduce the ceiling when moving a site to a shared gate. New projects start at zero.
     private static readonly Dictionary<string, int> Ceilings = new(StringComparer.Ordinal)
     {
+        ["Antiphon.Agents.Codex.Tests"] = 7,
+        ["Antiphon.Agents.Pty.Tests"] = 43,
+        ["Antiphon.E2E"] = 3,
+        ["Antiphon.GitInProcess.Tests"] = 1,
+        ["Antiphon.Herdr.Tests"] = 6,
+        ["Antiphon.LiveClaude.Tests"] = 1,
+        ["Antiphon.MarkdownPdf.Tests"] = 1,
+        ["Antiphon.PtyHost.Tests"] = 26,
+        ["Antiphon.Review.Extensions.Scripts.Tests"] = 2,
+        ["Antiphon.Server.AgentInstructions.Tests"] = 1,
+        ["Antiphon.Server.AgentTui.Tests"] = 3,
+        ["Antiphon.Server.Git.Tests"] = 1,
+        ["Antiphon.Server.LandCleanup.Tests"] = 3,
+        ["Antiphon.Server.RemoteControl.Tests"] = 1,
+        ["Antiphon.Server.Runners.Tests"] = 1,
+        ["Antiphon.Server.Settings.Tests"] = 1,
+        ["Antiphon.Server.WorkspacePaths.Tests"] = 1,
+        ["Antiphon.SessionRunner.Tests"] = 27,
+        ["Antiphon.Tests"] = 162,
+        ["Antiphon.Tests.Checkpoints.Contracts"] = 37,
+        ["Antiphon.Tests.Scripts"] = 5,
+        ["Antiphon.Tests.Tui"] = 2,
     };
 
     [Test]
@@ -31,19 +53,23 @@ public sealed class PlatformSkipGuardTests
         {
             var path = Path.GetRelativePath(tests, files[i]).Replace('\\', '/');
             if (path is "Shared/NativeWindowsGate.cs" or "Antiphon.Tests/TestHelpers/NativeLinuxGate.cs"
-                or "Shared/NativeLinuxOnlyAttribute.cs" or "Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs")
+                or "Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs")
                 continue;
             foreach (var line in RawSites(texts[i]))
                 sites.Add((path.Split('/')[0], $"tests/{path}:{line}"));
         }
 
         var problems = new List<string>();
-        foreach (var group in sites.GroupBy(site => site.Project).OrderBy(group => group.Key))
+        var byProject = sites.ToLookup(site => site.Project);
+        foreach (var project in Ceilings.Keys.Union(byProject.Select(group => group.Key)).Order(StringComparer.Ordinal))
         {
-            var limit = Ceilings.GetValueOrDefault(group.Key);
+            var group = byProject[project];
+            var limit = Ceilings.GetValueOrDefault(project);
+            if (group.Count() < limit)
+                problems.Add($"Lower the raw OS skip ceiling for {project} from {limit} to {group.Count()}.");
             if (group.Count() <= limit) continue;
-            problems.Add($"{group.Key} has {group.Count()} raw OS skips (limit {limit}). Use NativeWindowsGate.Require(reason), "
-                + "NativeLinuxGate.Require(reason) or the NativeLinuxOnly attribute.");
+            problems.Add($"{project} has {group.Count()} raw OS skips (limit {limit}). Use NativeWindowsGate.Require(reason) "
+                + "or NativeLinuxGate.Require(reason).");
             problems.AddRange(group.Select(site => site.Location).Order(StringComparer.Ordinal));
         }
         problems.ShouldBeEmpty(string.Join(Environment.NewLine, problems));

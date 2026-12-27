@@ -1,5 +1,6 @@
 using Win32Exception = System.ComponentModel.Win32Exception;
 using Microsoft.Win32.SafeHandles;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -14,8 +15,7 @@ public sealed class ScriptHarnessWindowsOwnershipTests
     [Before(Test)]
     public void RequireNativeWindows()
     {
-        if (!OperatingSystem.IsWindows())
-            throw new TUnit.Core.Exceptions.SkipTestException("Native Windows job ownership qualification requires Windows.");
+        NativeWindowsGate.Require("Native Windows job ownership qualification requires Windows.");
     }
 
     [Test]

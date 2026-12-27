@@ -41,7 +41,7 @@ public sealed record InspectionReport(IReadOnlyList<WitnessDiagnostic> Diagnosti
 
 public static class NativeLinuxPolicyWitness
 {
-    public const string AttributeSha256 = "31ca5740f4127fe7b3b0fc18639e75262cdb3ae49c3bc545e62a130b99d68ac4";
+    public const string AttributeSha256 = "c04a420e0b203a7a564f11a538dff0bcaa261b678272dccba79e503efe0d4fa8";
     // Includes CARD-1614 tracked-linger and the separately commissioned CARD-1545 parity / CARD-1605 load obligations.
     // Exact two-record addition: docs/superpowers/plans/2026-11-05-rc-coverage-admission-repair.md.
     // CARD-1811 one-record addition (Linux CapabilityScriptTests DPAPI row): docs/investigations/2026-11-09-why-missed-capability-script-dpapi-linux.md.

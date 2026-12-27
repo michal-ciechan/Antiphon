@@ -9,7 +9,7 @@ namespace Antiphon.TestSupport;
 public sealed class NativeLinuxOnlyAttribute : SkipAttribute
 {
     public NativeLinuxOnlyAttribute(string reason)
-        : base(RequireReason(reason))
+        : base(RequireReason(reason) + " [requires:linux]")
     {
     }
 
