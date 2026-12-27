@@ -25,6 +25,13 @@ public sealed class PhoneHomeLaunchGenerationStore
     private readonly string? _directory;
     private readonly ConcurrentDictionary<Guid, DateTime> _accepted = new();
 
+    // CARD-0683: the newest generation below the watermark, which a withdrawal goes back to. Memory
+    // only: a launch of this process is the only thing that can be withdrawn.
+    private readonly Dictionary<Guid, DateTime> _below = [];
+
+    // A stop records from outside the dispatcher's mutation lock.
+    private readonly object _gate = new();
+
     public PhoneHomeLaunchGenerationStore(string? directory)
     {
         _directory = string.IsNullOrWhiteSpace(directory) ? null : directory;
@@ -36,6 +43,11 @@ public sealed class PhoneHomeLaunchGenerationStore
 
     /// <summary>The accepted watermark for <paramref name="sessionId"/>, or null when none was recorded.</summary>
     public DateTime? Read(Guid sessionId)
+    {
+        lock (_gate) return ReadUnderGate(sessionId);
+    }
+
+    private DateTime? ReadUnderGate(Guid sessionId)
     {
         if (_accepted.TryGetValue(sessionId, out var cached))
             return cached;
@@ -57,9 +69,22 @@ public sealed class PhoneHomeLaunchGenerationStore
     public void Record(Guid sessionId, DateTime generation)
     {
         var normalized = SessionGeneration.Normalize(generation);
-        if (Read(sessionId) is { } current && SessionGeneration.Compare(current, normalized) >= 0)
-            return;
-        Write(sessionId, normalized);
+        lock (_gate)
+        {
+            if (ReadUnderGate(sessionId) is { } current)
+            {
+                var order = SessionGeneration.Compare(current, normalized);
+                if (order == 0)
+                    return;
+                var older = order > 0 ? normalized : current;
+                if (!_below.TryGetValue(sessionId, out var below) || SessionGeneration.Compare(older, below) > 0)
+                    _below[sessionId] = older;
+                if (order > 0)
+                    return;
+            }
+
+            Write(sessionId, normalized);
+        }
     }
 
     private void Write(Guid sessionId, DateTime normalized)
@@ -82,21 +107,25 @@ public sealed class PhoneHomeLaunchGenerationStore
 
     /// <summary>
     /// CARD-0683: takes back <paramref name="generation"/>, whose launch ended before any process
-    /// existed, and restores the watermark it replaced. A newer record stays.
+    /// existed, and restores the newest one recorded below it. A newer record stays.
     /// </summary>
-    public void Withdraw(Guid sessionId, DateTime generation, DateTime? previous)
+    public void Withdraw(Guid sessionId, DateTime generation)
     {
-        if (!SessionGeneration.Equal(Read(sessionId), generation))
-            return;
-        if (previous is { } older)
+        lock (_gate)
         {
-            Write(sessionId, older);
-            return;
-        }
+            if (!SessionGeneration.Equal(ReadUnderGate(sessionId), generation))
+                return;
+            if (_below.TryGetValue(sessionId, out var older))
+            {
+                Write(sessionId, older);
+                _below.Remove(sessionId);
+                return;
+            }
 
-        if (_directory is not null)
-            File.Delete(PathFor(sessionId));
-        _accepted.TryRemove(sessionId, out _);
+            if (_directory is not null)
+                File.Delete(PathFor(sessionId));
+            _accepted.TryRemove(sessionId, out _);
+        }
     }
 
     private string PathFor(Guid sessionId) => Path.Combine(_directory!, sessionId.ToString("N") + Extension);

@@ -319,6 +319,57 @@ public sealed class PhoneHomeLaunchConnectionLossTests
             .ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted);
     }
 
+    /// <summary>The launch withdraws its generation when no process existed, but not one that a stop ended.</summary>
+    [Test]
+    [Arguments("kill-generation")]
+    [Arguments("release-slot")]
+    public async Task C0683_A_stop_lost_with_its_connection_still_fences_a_launch_without_a_process(string stop)
+    {
+        await using var runner = new PhoneHomeLaunchRunner();
+        var gate = runner.HoldBeforeProcess();
+        var launch = runner.LaunchAsync(CancellationToken.None);
+        await gate.Entered.WaitAsync(Wait);
+        using var connection = new CancellationTokenSource();
+        // Called here, not on the pool: it has ended the launch once it waits for the lock.
+        var stopping = runner.Dispatcher.DispatchAsync(StopFrame(runner, stop), connection.Token);
+
+        connection.Cancel();
+        await ShouldEndWithItsConnectionAsync(stopping);
+        gate.Release();
+
+        (await launch.WaitAsync(Wait)).ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted);
+        runner.Runtime.List().ShouldBeEmpty();
+        // A runner that restarts reads the same answer from its file.
+        foreach (var dispatcher in new[] { runner.Dispatcher, runner.NewDispatcher() })
+            (await dispatcher.DispatchAsync(PhoneHomeLaunchRunner.Frame(PhoneHomeOperation.Launch, runner.Request), CancellationToken.None)
+                .WaitAsync(Wait)).ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted, "stopped, so not started again");
+    }
+
+    [Test]
+    public async Task C0683_A_stopped_older_generation_stays_fenced_when_the_newer_one_is_withdrawn()
+    {
+        await using var runner = new PhoneHomeLaunchRunner();
+        var gate = runner.HoldBeforeProcess(new IOException("no space left"));
+        var newer = runner.Request with { AcceptedStartedAt = SessionGeneration.Next(runner.Generation, runner.Generation) };
+        var newerLaunch = runner.LaunchAsync(newer, CancellationToken.None);
+        await gate.Entered.WaitAsync(Wait);
+        var older = runner.Dispatcher.DispatchAsync(
+            PhoneHomeLaunchRunner.Frame(PhoneHomeOperation.Launch, runner.Request), CancellationToken.None);
+        using var connection = new CancellationTokenSource();
+        var stopping = runner.Dispatcher.DispatchAsync(StopFrame(runner, "kill-generation"), connection.Token);
+        connection.Cancel();
+        await ShouldEndWithItsConnectionAsync(stopping);
+        (await older.WaitAsync(Wait)).ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted);
+
+        gate.Release();
+        (await newerLaunch.WaitAsync(Wait)).Kind.ShouldBe(PhoneHomeFrameKind.Error);
+
+        (await runner.LaunchAsync(CancellationToken.None).WaitAsync(Wait))
+            .ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted, "stopped, so not started again");
+        // The stop of the older one did not fence the newer one.
+        (await runner.LaunchAsync(newer, CancellationToken.None).WaitAsync(Wait)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+    }
+
     [Test]
     public async Task C0683_A_forced_retire_ends_the_launch_under_way_and_counts_it()
     {
