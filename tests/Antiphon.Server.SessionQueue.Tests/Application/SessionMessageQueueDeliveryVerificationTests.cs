@@ -2047,6 +2047,8 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     public async Task Claude_auto_compact_still_enqueues_and_delivers_through_the_normal_path()
     {
         await using var h = await CreateHarnessAsync(alwaysOn: true);
+        h.Adapter.OnSubmitted = _ => h.InsertTranscriptEntryAsync(
+            TranscriptKinds.CompactBoundary, "Context compacted (manual)", timestamp: h.Now);
 
         var dto = await h.Queue.EnqueueAsync(
             h.SessionId, ContextCompactionService.CompactTriggerBody,
@@ -2125,6 +2127,8 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     {
         await using var h = await ObservableHarnessAsync(rePressMargin: true);
         h.Adapter.SwallowSubmits = 1;
+        h.Adapter.OnSubmitted = _ => h.InsertTranscriptEntryAsync(
+            TranscriptKinds.CompactBoundary, "Context compacted (manual)", timestamp: h.Now);
 
         await h.Queue.EnqueueAsync(
             h.SessionId, ContextCompactionService.CompactTriggerBody,

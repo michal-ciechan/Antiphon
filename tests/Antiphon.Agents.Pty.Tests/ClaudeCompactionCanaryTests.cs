@@ -15,7 +15,7 @@ namespace Antiphon.Agents.Pty.Tests;
 ///     pinned against <c>tests/Antiphon.Tests/Agents/Fixtures/compact-boundary.jsonl</c>, the single
 ///     source of truth for both <c>TranscriptNormalizer</c> and fakeclaude);
 ///  2. the <c>Compacted (ctrl+o to see full summary)</c> screen line the fallback detector regexes; and
-///  3. (CARD-0041) the FULL record set a manual <c>/compact WITH ARGUMENTS</c> writes — raw typed
+///  3. (CARD-0041) the record set a manual <c>/compact WITH ARGUMENTS</c> writes — optional raw typed
 ///     prompt, boundary with <c>trigger:"manual"</c>, <c>isCompactSummary</c> continuation, caveat,
 ///     and the command-wrapper pair — plus the decisive negative that NONE of them carries a
 ///     stop_reason. That set is <c>Fixtures/compact-full-manual.jsonl</c>. The sibling
@@ -121,15 +121,9 @@ public class ClaudeCompactionCanaryTests
     }
 
     /// <summary>
-    /// CARD-0041's surface: a manual <c>/compact WITH ARGUMENTS</c> — the shape that left a session
-    /// reading "working" for two days — writes SIX records, and the two that matter carry no marker
-    /// any pre-existing rule recognised: the RAW typed prompt (a plain user record, in ADDITION to
-    /// the <c>&lt;command-name&gt;</c> wrapper) and the continuation summary. The decisive negative
-    /// is pinned too: NO record after the raw prompt carries a stop_reason, i.e. no TurnEnd is ever
-    /// coming, which is why the boundary itself has to end the turn.
-    ///
-    /// Sibling canary: <c>ClaudeLocalCommandCanaryTests</c> pinned the wrapper records on
-    /// 2026-07-31 and missed exactly this shape.
+    /// CARD-1529: Claude 2.1.327 and 2.1.354 omit the raw prompt seen on 2.1.228.
+    /// Keep the registered canary name and compare the common slice from the manual boundary.
+    /// No record in this command carries a stop_reason, so the boundary itself ends the turn.
     /// </summary>
     [Test]
     public async Task Manual_compact_with_args_writes_raw_prompt_boundary_and_continuation_with_no_turn_end()
@@ -174,21 +168,15 @@ public class ClaudeCompactionCanaryTests
         var all = (await LiveFixtureText.ReadLinesWithRetryAsync(jsonlPath!)).Where(l => !string.IsNullOrWhiteSpace(l)).ToArray();
         var rawIndex = Array.FindIndex(all, l => IsRawTypedCompactPrompt(l, typed));
         Console.WriteLine($"raw typed record index: {rawIndex} of {all.Length}");
-        rawIndex.ShouldBeGreaterThanOrEqualTo(0,
-            "Claude must record the literal typed text as a plain user record — this is shape 1 of "
-            + "CARD-0041, the record no exclusion matched");
-
-        // The compaction's own slice: from the typed prompt through its <local-command-stdout>
-        // record. Everything after belongs to the next thing the session does (/exit here).
-        var afterRaw = all.Skip(rawIndex).ToArray();
-        var stdoutIndex = Array.FindIndex(
-            afterRaw, l => (UserContent(l) ?? "").Contains("<local-command-stdout>"));
-        var tail = stdoutIndex >= 0 ? afterRaw.Take(stdoutIndex + 1).ToArray() : afterRaw;
+        var boundaryIndex = Array.FindIndex(all, l => GetStringAt(l, "subtype") == "compact_boundary");
+        boundaryIndex.ShouldBeGreaterThanOrEqualTo(0, "a manual /compact must write a compact_boundary record");
+        if (rawIndex >= 0) rawIndex.ShouldBeLessThan(boundaryIndex);
+        var stdoutIndex = Array.FindIndex(all, boundaryIndex, l => (UserContent(l) ?? "").Contains("<local-command-stdout>"));
+        stdoutIndex.ShouldBeGreaterThan(boundaryIndex);
+        var tail = all[boundaryIndex..(stdoutIndex + 1)];
 
         // The boundary, with its MANUAL trigger — the fact the whole fix keys on.
-        var boundary = tail.FirstOrDefault(l => GetStringAt(l, "subtype") == "compact_boundary");
-        boundary.ShouldNotBeNull("a manual /compact must write a compact_boundary record");
-        using (var doc = JsonDocument.Parse(boundary!))
+        using (var doc = JsonDocument.Parse(tail[0]))
         {
             doc.RootElement.TryGetProperty("compactMetadata", out var meta).ShouldBeTrue();
             GetString(meta, "trigger").ShouldBe("manual",
@@ -201,20 +189,18 @@ public class ClaudeCompactionCanaryTests
         var continuationText = UserContent(continuation!);
         Console.WriteLine($"CONTINUATION TEXT (first 160): {Truncate(continuationText ?? "", 160)}");
         continuationText.ShouldNotBeNull();
-        continuationText!.TrimStart().ShouldStartWith(
-            Antiphon.SessionRunner.Contracts.TranscriptKinds.CompactionContinuationPromptPrefix,
-            customMessage: "the prefix the working rules match on has drifted — re-pin it in TranscriptKinds");
         Antiphon.SessionRunner.Contracts.TranscriptKinds
-            .IsCompactionContinuationPrompt("UserPrompt", continuationText).ShouldBeTrue();
+            .IsCompactionContinuationPrompt("UserPrompt", continuationText).ShouldBeTrue(
+                "the continuation prefix or its supported preamble has drifted");
 
         // The local-command wrapper pair (the 2026-07-31 canary's shape) rides along.
-        tail.ShouldContain(l => (UserContent(l) ?? "").Contains("<command-name>"));
+        tail.ShouldContain(l => (UserContent(l) ?? "").Contains("<command-name>/compact</command-name>"));
         tail.ShouldContain(l => (UserContent(l) ?? "").Contains("<local-command-stdout>"));
         // Reported, not asserted: the isMeta caveat is dropped by the normalizer either way.
-        Console.WriteLine($"isMeta records after the raw prompt: {tail.Count(IsMetaRecord)}");
+        Console.WriteLine($"isMeta records after the boundary: {tail.Count(IsMetaRecord)}");
 
         // THE fact the card rests on: nothing after the typed prompt ends a turn.
-        foreach (var line in tail)
+        foreach (var line in all[(rawIndex >= 0 ? rawIndex : boundaryIndex)..(stdoutIndex + 1)])
             StopReasonOf(line).ShouldBeNull($"no stop_reason may follow the /compact prompt. Line: {Truncate(line, 300)}");
 
         CaptureOrPinFullFixture(tail);
@@ -297,6 +283,7 @@ public class ClaudeCompactionCanaryTests
             repoRoot, "tests", "Antiphon.Tests", "Agents", "Fixtures", "compact-full-manual.jsonl");
 
         static string[] Shapes(IEnumerable<string> lines) => lines
+            .SkipWhile(l => GetStringAt(l, "subtype") != "compact_boundary")
             .Where(l => GetStringAt(l, "type") is "user" or "system")
             .Select(l => $"{GetStringAt(l, "type")}/{GetStringAt(l, "subtype") ?? "-"}"
                 + $"/summary={BoolAt(l, "isCompactSummary")}/meta={BoolAt(l, "isMeta")}")
