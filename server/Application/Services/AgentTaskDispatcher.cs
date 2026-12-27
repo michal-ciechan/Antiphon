@@ -1810,8 +1810,16 @@ public sealed partial class AgentTaskDispatcher
     {
         if (owner is not { Purpose: RepositoryLeasePurposes.Land, TaskId: Guid landing, AcquiredAt: { } acquired })
             return null;
-        var progress = await _store.FindLandProgressAsync(landing, ct);
-        return LandingCurrentStep.Find(progress?.Request, progress?.Landing, acquired);
+        try
+        {
+            return LandingCurrentStep.Find(await _store.FindLandProgressAsync(landing, ct), acquired);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && IsAdmissionStorageFailure(ex))
+        {
+            // The step only describes the hold; a failed read of it must not cost the task an admission retry.
+            _logger.LogDebug(ex, "The current step of the landing of task {TaskId} could not be read", landing);
+            return null;
+        }
     }
 
     private async Task<RunningLandMatch?> FindRunningLandMatchAsync(AgentTask task, CancellationToken ct)

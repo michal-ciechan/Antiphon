@@ -19,7 +19,7 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
 
     private readonly object _ownersGate = new();
     private readonly Dictionary<string, OwnerSlot> _owners = new(PathKeyComparer);
-    private readonly RepositoryVerificationWindows _windows = new(git);
+    private readonly RepositoryVerificationWindows _windows = new(git, clock ?? TimeProvider.System);
     public bool SupportsVerificationWindows => true;
 
     public Task<RepositoryLease?> TryAcquirePreflightAsync(string repository, RepositoryPreflight preflight,
@@ -129,8 +129,18 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
     public async Task<string?> DescribeUnavailableAsync(string repository, CancellationToken ct)
     {
         var common = await git.CommonDirectoryAsync(repository, ct);
-        if (!(await _windows.InspectAsync(common, null, ct)).Allowed)
-            return "verification_window_active_or_recovery_required; inspect " + Path.Combine(common, "antiphon", "verification-window.json");
+        var admission = await _windows.InspectAsync(common, null, ct);
+        if (!admission.Allowed)
+        {
+            // CARD-0743: a landing's build runs with the lease released, behind this window. Only a window this
+            // provider itself holds open, with no other unfinished child, is known to need no recovery.
+            const string code = "verification_window_active_or_recovery_required";
+            if (admission.Active is { } window
+                && await RepositoryChildJournal.FirstFencingAsync(common, git, ct, window.Id, window.TaskId) is null)
+                return $"the landing of task {DelegationReportIdentity.Short(window.TaskId)} is building and testing the "
+                    + $"commit to land, since {window.OpenedAt.UtcDateTime:O} ({code}; no recovery needed now)";
+            return code + "; inspect " + Path.Combine(common, "antiphon", "verification-window.json");
+        }
         var fence = await RepositoryChildJournal.FirstFencingAsync(common, git, ct);
         if (fence is null)
             return null;

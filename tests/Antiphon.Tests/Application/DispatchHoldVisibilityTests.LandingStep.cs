@@ -1,9 +1,11 @@
+using System.Data.Common;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -62,7 +64,7 @@ public sealed partial class DispatchHoldVisibilityTests
                 "fetching and checking the branches",
                 "preparing the land worktree",
                 "rebasing onto the target",
-                "verifying the commit to land",
+                "preparing the verification build",
                 "last checks before the push",
                 "pushing to the remote",
                 "updating the main checkout",
@@ -155,6 +157,51 @@ public sealed partial class DispatchHoldVisibilityTests
         // The same task may hold the lease for something that is not a landing.
         (await HoldAsync(rebasing.Id, RepositoryLeasePurposes.WorktreeSettlement))
             .ShouldBe(Plain(rebasing.Id, RepositoryLeasePurposes.WorktreeSettlement));
+    }
+
+    /// <summary>The step only describes the hold: a failed read of it must not cost the task an admission retry.</summary>
+    [Test]
+    public async Task C0743_a_failed_step_read_leaves_the_plain_hold()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var t0 = UtcMs();
+        var lease = new FakeLease { Held = true };
+        var failure = new StepReadFailure();
+        await using var world = CreateWorld(schema.ConnectionString,
+            new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero)), lease, interceptor: failure);
+        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+            schema.ConnectionString, workspace.Path);
+        var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, repoPath: workspace.Path);
+        var holder = await SeedSucceededAsync(schema, workspace.Path, t0, "rebasing land");
+        await SeedRunningLandAsync(schema, holder, t0.AddSeconds(-90));
+        await SeedLandingAsync(schema, holder, LandPhase.RebaseStarted, t0.AddSeconds(-40));
+        var acquired = new DateTimeOffset(t0.AddSeconds(-100), TimeSpan.Zero);
+        lease.Owner = new RepositoryLeaseOwner(
+            RepositoryLeaseOwnerState.Known, holder.Id, RepositoryLeasePurposes.Land, Guid.NewGuid(), acquired);
+
+        var tick = await world.Dispatcher.TickAsync(CancellationToken.None);
+
+        failure.Thrown.ShouldBe(1);
+        tick.HeldOnLease.ShouldBe(1);
+        await using var verify = CreateContext(schema);
+        (await HeldAsync(verify, queued.Id)).ShouldHaveSingleItem().Detail
+            .ShouldBe(DispatchHoldDetails.LeaseHeldByOwner(holder.Id, RepositoryLeasePurposes.Land, acquired));
+        (await verify.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == queued.Id)
+            .Select(e => e.Type).Distinct().ToListAsync()).ShouldBe([AgentTaskEventType.Held]);
+    }
+
+    private sealed class StepReadFailure : DbCommandInterceptor
+    {
+        public int Thrown { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (!command.CommandText.Contains("\"CanonicalAdvanceStartedAt\"", StringComparison.Ordinal)) return ValueTask.FromResult(result);
+            Thrown++;
+            throw new Npgsql.NpgsqlException("injected step read failure", new TimeoutException());
+        }
     }
 
     private static async Task<bool> LandHoldsLeaseAsync(LandingProtocolHarness land) =>
