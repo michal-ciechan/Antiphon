@@ -376,8 +376,10 @@ public sealed partial class SessionMessageQueueStore
     public Task<bool> AgentHasChatChannelAsync(Guid agentId, CancellationToken ct) =>
         db.ChatChannels.AnyAsync(c => c.AgentId == agentId, ct);
 
-    public Task<List<string>> ListIncidentFailureReasonsAsync(Guid agentId, AgentIncidentKind kind, CancellationToken ct) =>
-        db.AgentIncidents.Where(i => i.AgentId == agentId && i.Kind == kind && i.FailureReason != null)
+    public Task<List<string>> ListIncidentFailureReasonsAsync(
+        Guid? agentId, Guid sessionId, AgentIncidentKind kind, CancellationToken ct) =>
+        db.AgentIncidents.Where(i => (agentId != null ? i.AgentId == agentId : i.SessionId == sessionId)
+                && i.Kind == kind && i.FailureReason != null)
             .Select(i => i.FailureReason!).ToListAsync(ct);
 
     public Task<bool> HasIncidentKindSinceAsync(

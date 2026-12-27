@@ -209,7 +209,8 @@ public partial interface ISessionMessageQueueStore
 
     Task<bool> AgentHasChatChannelAsync(Guid agentId, CancellationToken ct);
 
-    Task<List<string>> ListIncidentFailureReasonsAsync(Guid agentId, AgentIncidentKind kind, CancellationToken ct);
+    Task<List<string>> ListIncidentFailureReasonsAsync(
+        Guid? agentId, Guid sessionId, AgentIncidentKind kind, CancellationToken ct);
 
     Task<bool> HasIncidentKindSinceAsync(Guid sessionId, AgentIncidentKind kind, DateTime since, CancellationToken ct);
 
