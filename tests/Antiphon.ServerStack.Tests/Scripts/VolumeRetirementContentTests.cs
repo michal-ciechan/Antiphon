@@ -9,16 +9,28 @@ using static Antiphon.Tests.TestHelpers.RemoteScriptContractSupport;
 
 namespace Antiphon.Tests.Scripts;
 
+// Each case owns its paths, locks, child environment and file-backed Docker
+// state. No ports, live containers, PTYs or checkout writes. Keep a separate
+// TUnit limiter for this class, within the Linux build slot's CPU allowance.
+public sealed class VolumeRetirementContentLimit : TUnit.Core.Interfaces.IParallelLimit
+{
+    public int Limit { get; } = OperatingSystem.IsLinux()
+        ? Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("ANTIPHON_BUILD_SLOT_MAXCPUCOUNT"), out var cpus)
+            ? cpus : Environment.ProcessorCount / 4, 1, 6)
+        : 1;
+}
+
 [NativeLinuxOnly(NativeLinuxReason)]
 [Timeout(600_000)]
 [Category("Unit")]
-public sealed class VolumeRetirementContentTests
+[ParallelLimiter<VolumeRetirementContentLimit>]
+[ClassDataSource<VolumeRetirementContentSeed>(Shared = SharedType.PerClass)]
+public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed repositories)
 {
     internal const string NativeLinuxReason = WindowsUnitSkipRoster.VolumeRetirementNativeLinuxReason;
     private const string NestedScratchPath = "claude-1654/-work-worktrees-ws-01/finished-task/scratchpad/cp11-wt";
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Tmp_orphan_with_uncommitted_content_refuses_retirement()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -39,12 +51,11 @@ public sealed class VolumeRetirementContentTests
     [Arguments("unpublished")]
     [Arguments("bare")]
     [Arguments("absent-work")]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Tmp_repository_needs_its_own_publication_proof(string shape)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var host = new C1008HostFixture(main: false);
-        var (bare, outer) = await VolumeRetirementFixture.SeedPublishedOuter(host);
+        var (bare, outer) = await repositories.CopyInto(host);
         var tmp = Path.Combine(VolumeRetirementFixture.TmpMount(host), "standalone");
         const string relative = "./tmp/standalone";
         using var fixture = VolumeRetirementPublicationFixture.Attach(host, relative, bare);
@@ -82,12 +93,11 @@ public sealed class VolumeRetirementContentTests
     // HEAD under the registered bare repository was treated as its own pseudoref.
     // D-1b: HEAD plus commondir is that store too, except exactly <bare>/worktrees/<id>.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Tmp_published_bare_repository_refuses_a_hidden_store()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var host = new C1008HostFixture(main: false);
-        var (origin, outer) = await VolumeRetirementFixture.SeedPublishedOuter(host);
+        var (origin, outer) = await repositories.CopyInto(host);
         var tmp = Path.Combine(VolumeRetirementFixture.TmpMount(host), "b");
         const string relative = "./tmp/b";
         using var fixture = VolumeRetirementPublicationFixture.Attach(host, relative, origin);
@@ -241,7 +251,6 @@ public sealed class VolumeRetirementContentTests
     [Arguments("foreign")]
     [Arguments("elsewhere")]
     [Arguments("symlink")]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Tmp_fixture_waiver_requires_location_and_local_proof(string shape)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -285,7 +294,6 @@ public sealed class VolumeRetirementContentTests
     [Test]
     [Arguments("audit-helper-missing", "missing-executable:audit-helper-missing")]
     [Arguments("SENTINEL_PASSWORD", "redacted")]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Nested_scratch_status_failure_reports_safe_stderr(string program, string expected)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -316,7 +324,6 @@ public sealed class VolumeRetirementContentTests
     [Test]
     [Arguments("fsmonitor")]
     [Arguments("filter")]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Nested_scratch_audit_does_not_execute_repository_commands(string vector)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -351,7 +358,6 @@ public sealed class VolumeRetirementContentTests
     [Arguments("dirty", "RecycleWorktreeDirty")]
     [Arguments("unpublished", "RecycleUnpublishedWork")]
     [Arguments("reflog", "RecycleUnpublishedWork")]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Nested_scratch_requires_clean_content_and_published_recovery_tips(string vector, string expected)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -373,9 +379,9 @@ public sealed class VolumeRetirementContentTests
         fixture.Removed.ShouldBeEmpty();
     }
 
-    private static async Task<(string Repo, string Scratch)> SeedNestedScratch(C1008HostFixture fixture, string vector = "published")
+    private async Task<(string Repo, string Scratch)> SeedNestedScratch(C1008HostFixture fixture, string vector = "published")
     {
-        var (_, repo) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (_, repo) = await repositories.CopyInto(fixture);
         var mount = VolumeRetirementFixture.TmpMount(fixture);
         var scratch = Path.Combine(mount, NestedScratchPath);
         var q = VolumeRetirementFixture.Quote;
@@ -409,12 +415,11 @@ public sealed class VolumeRetirementContentTests
     [Arguments("not-ignored", "RecycleGitAuditUnknown")]
     [Arguments("dirty", "RecycleWorktreeDirty")]
     [Arguments("unpublished", "RecycleUnpublishedWork")]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Selector_fixture_requires_ignored_scratch_no_remote_and_safe_parent(string vector, string expected)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (_, outer) = await repositories.CopyInto(fixture);
         if (vector == "linked")
         {
             var linked = Path.Combine(VolumeRetirementFixture.WorkMount(fixture), "worktrees", "task-selector");
@@ -473,12 +478,11 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Selector_fixture_cannot_use_disposable_seed_parent_as_publication_proof()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (_, outer) = await repositories.CopyInto(fixture);
         var seed = Path.Combine(outer, ".antiphon/test-output/card-1605/template");
         var template = await SeedTemplate(seed, "exact");
         template.Exit.ShouldBe(0, template.Output);
@@ -494,7 +498,6 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Current_tooling_and_missing_history_do_not_block()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -587,7 +590,6 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task State_credentials_refuse_before_removal()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -644,7 +646,6 @@ public sealed class VolumeRetirementContentTests
     private static readonly string SessionHash = string.Concat(Enumerable.Repeat("0123456789abcdef", 4));
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Claude_session_keys_are_disposable_state_bound_into_the_inventory()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -747,7 +748,6 @@ public sealed class VolumeRetirementContentTests
     // data: containers/ empty, volumes/ holding docker's files and empty anonymous
     // volumes, engine-id a 36-byte file. Everything else stays dind-unknown.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Pristine_inner_docker_layout_is_disposable_and_bound_into_the_inventory()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -885,7 +885,6 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Private_origin_advanced_head_uses_real_host_proof()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1040,12 +1039,11 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Every_ref_recovery_tip_and_tag_object_requires_publication()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (_, outer) = await repositories.CopyInto(fixture);
         var planted = await VolumeRetirementFixture.Bash(
             "set -euo pipefail\n" +
             "git -C " + VolumeRetirementFixture.Quote(outer) + " checkout -q -b private\n" +
@@ -1096,12 +1094,11 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Worktree_content_and_admin_closure_are_complete()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (_, outer) = await repositories.CopyInto(fixture);
         await File.WriteAllTextAsync(Path.Combine(outer, "dirty.txt"), "dirty\n");
         var dirty = await VolumeRetirementFixture.Preview(fixture);
         var dirtyText = dirty.Output + await VolumeRetirementFixture.AuditText(fixture);
@@ -1148,12 +1145,11 @@ public sealed class VolumeRetirementContentTests
     [Arguments("linked-info-attributes")]
     [Arguments("staged-attributes")]
     [Arguments("oversized-crlf")]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(string vector)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (_, outer) = await repositories.CopyInto(fixture);
         var work = VolumeRetirementFixture.WorkMount(fixture);
         var linked = Path.Combine(work, "worktrees", "ws-crlf");
         var q = VolumeRetirementFixture.Quote;
@@ -1312,12 +1308,11 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Evidence_names_and_filesystem_shapes_fail_closed()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (_, outer) = await repositories.CopyInto(fixture);
         var evidence = Path.Combine(VolumeRetirementFixture.WorkMount(fixture), "test-evidence", "nested");
         Directory.CreateDirectory(evidence);
         await File.WriteAllTextAsync(Path.Combine(evidence, "HEAD"), "ref: refs/heads/main\n");
@@ -1339,12 +1334,11 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task All_target_roles_are_classified()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var clean = new C1008HostFixture(main: false);
-        await VolumeRetirementFixture.SeedPublishedOuter(clean);
+        await repositories.CopyInto(clean);
         var ok = await VolumeRetirementFixture.Preview(clean);
         var okText = ok.Output + await VolumeRetirementFixture.AuditText(clean);
         ok.Exit.ShouldBe(0, "c1609-c6: recognized layout; " + VolumeRetirementFixture.Truncate(okText));
@@ -1352,7 +1346,7 @@ public sealed class VolumeRetirementContentTests
         clean.Removed.ShouldBeEmpty();
 
         using var dind = new C1008HostFixture(main: false);
-        await VolumeRetirementFixture.SeedPublishedOuter(dind);
+        await repositories.CopyInto(dind);
         var store = Path.Combine(VolumeRetirementFixture.DindMount(dind), "custom-store");
         Directory.CreateDirectory(store);
         await File.WriteAllTextAsync(Path.Combine(store, "data"), "persistent\n");
@@ -1365,12 +1359,11 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Read_failures_and_incomplete_inventory_refuse()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (_, outer) = await repositories.CopyInto(fixture);
         await File.WriteAllTextAsync(Path.Combine(outer, ".git", "packed-refs"), "not a packed-refs file\n");
         var refused = await VolumeRetirementFixture.Preview(fixture);
         var text = refused.Output + await VolumeRetirementFixture.AuditText(fixture);
@@ -1381,12 +1374,11 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Audit_identity_and_namespace_are_stable()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        await repositories.CopyInto(fixture);
         var run = await VolumeRetirementFixture.Preview(fixture);
         run.Exit.ShouldBe(0, "c1609-c8: preview; " + run.Output);
         var trace = string.Join('\n', fixture.Trace.Select(row => string.Join(' ', row)));
@@ -1405,17 +1397,14 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task No_content_or_credentials_are_executed_or_exported()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (_, outer) = await repositories.CopyInto(fixture);
         var hook = Path.Combine(outer, ".git", "hooks", "post-checkout");
-        await File.WriteAllTextAsync(hook, "#!/bin/sh\nprintf 'HOOK-SENTINEL-1609\\n' > " +
+        await FixtureExecutable.WriteAsync(hook, "#!/bin/sh\nprintf 'HOOK-SENTINEL-1609\\n' > " +
             VolumeRetirementFixture.Quote(Path.Combine(fixture.Root, "hook-ran")) + "\n");
-        var mode = await VolumeRetirementFixture.Bash("chmod 0755 " + VolumeRetirementFixture.Quote(hook));
-        mode.Exit.ShouldBe(0, "c1609-c9: hook mode; " + mode.Output);
         var run = await VolumeRetirementFixture.Preview(fixture);
         var text = run.Output + await VolumeRetirementFixture.AuditText(fixture);
         File.Exists(Path.Combine(fixture.Root, "hook-ran")).ShouldBeFalse("c1609-c9: a repository hook must not run");
@@ -1426,7 +1415,6 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Absent_work_does_not_skip_other_volumes()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1454,12 +1442,11 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Preview_lists_every_offender_without_effects()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture, "work-repo");
+        var (_, outer) = await repositories.CopyInto(fixture, "work-repo");
         var tmpRepo = Path.Combine(VolumeRetirementFixture.TmpMount(fixture), "scratch-repo");
         var planted = await VolumeRetirementFixture.Bash($$"""
             set -euo pipefail
@@ -1514,12 +1501,11 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Fetch_head_requires_proven_objects_not_fresh_names()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (bare, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (bare, outer) = await repositories.CopyInto(fixture);
         var published = await VolumeRetirementFixture.Bash(
             "set -euo pipefail\n" +
             "oid=$(git -C " + VolumeRetirementFixture.Quote(outer) + " rev-parse HEAD)\n" +
@@ -1668,7 +1654,6 @@ public sealed class VolumeRetirementContentTests
     [Arguments("mailmap")]
     [Arguments("pseudoref")]
     [Arguments("origin")]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Test_output_preserves_local_work_and_routes_origins(string shape)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1766,12 +1751,11 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Only_exact_known_seed_fixtures_are_disposable()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (_, outer) = await repositories.CopyInto(fixture);
         var template = Path.Combine(outer, ".antiphon", "test-output", "card-1605", "template");
         var exact = await SeedTemplate(template, "exact");
         exact.Exit.ShouldBe(0, "c1609-c13: exact seed; " + exact.Output);
@@ -1839,13 +1823,12 @@ public sealed class VolumeRetirementContentTests
     // logs, hooks or other refs. The same cache can leave just a regular HEAD.
     // Dirty scratch must block independently of the two disposable snapshots.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Claude_bash_edit_diff_snapshots_are_disposable_tool_scratch()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (_, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
-        var (_, seeded) = await VolumeRetirementFixture.SeedPublishedOuter(fixture, "seeded");
+        var (_, outer) = await repositories.CopyInto(fixture);
+        var (_, seeded) = await repositories.CopyInto(fixture, "seeded");
         var tmp = VolumeRetirementFixture.TmpMount(fixture);
         var snapshots = Path.Combine(tmp, "claude-1654", "bash-edit-diff");
         var scratch = Path.Combine(tmp, "claude-1654", "-work-task", "scratchpad", "repository with spaces");
@@ -1991,12 +1974,11 @@ public sealed class VolumeRetirementContentTests
         """;
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Gone_tracking_retains_original_commit_protection()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var fixture = new C1008HostFixture(main: false);
-        var (bare, outer) = await VolumeRetirementFixture.SeedPublishedOuter(fixture);
+        var (bare, outer) = await repositories.CopyInto(fixture);
         var reachable = await VolumeRetirementFixture.Bash($$"""
             set -euo pipefail
             git -C {{VolumeRetirementFixture.Quote(outer)}} checkout -q -b feature
@@ -2163,7 +2145,6 @@ public sealed class VolumeRetirementContentTests
     // re-running the setup there would wrap this renamed write_result around its own
     // wrapper, so the final result would recurse instead of being written once.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Fixture_setup_runs_once_across_audit_traps()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2192,7 +2173,6 @@ public sealed class VolumeRetirementContentTests
     // exact-ID retire-temp-containers phase) before the lock, any stop or any audit.
     // C1364 pins the reachable case (no container, one scan); this pins the other branch shut.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Temp_recycle_refuses_a_present_owned_container_before_any_audit()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2218,7 +2198,6 @@ public sealed class VolumeRetirementContentTests
     // it answers before the topology layer (c1008_owned_mounts) is ever called, so that layer cannot
     // mask its loss. The wrapper only records that the topology layer was reached.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Temp_recycle_generation_binding_refuses_a_present_owned_container_alone()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2245,7 +2224,6 @@ public sealed class VolumeRetirementContentTests
     // owned-container topology at the recycle (the temp model declares no services) still refuses
     // with the same diagnosis before any run, stop or rm and before the journal.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Temp_recycle_topology_layer_refuses_a_present_owned_container_alone()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2282,7 +2260,6 @@ public sealed class VolumeRetirementContentTests
     // the deploy-server2 command's transport (Server2RollingOs) with the output witness's fake ssh first on its children's PATH; the
     // hold-lift cases of that witness are Server2RollingWitnessTests.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Real_census_read_returns_only_the_census_text()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2323,7 +2300,6 @@ public sealed class VolumeRetirementContentTests
         " originHash=" + new string('1', 64) + " proofName=" + new string('2', 64);
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Exchange_inventory_refusal_names_its_check_and_detail_file()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2352,7 +2328,6 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Exchange_registry_refusals_name_the_registry_cause()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2394,7 +2369,6 @@ public sealed class VolumeRetirementContentTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Exchange_proof_failure_names_its_stage()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2429,7 +2403,6 @@ public sealed class VolumeRetirementContentTests
     // CARD-1689 Mutation X-3a/X-3b: a canonical, private registry that names this
     // project and lists the origin is still refused when its shape is wrong.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Exchange_registry_with_a_wrong_shape_is_invalid_before_the_exchange()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2472,7 +2445,6 @@ public sealed class VolumeRetirementContentTests
     // CARD-1689 Mutation X-7: the desktop approves origins from trusted-origins.json,
     // so the export carries this project's registered origins and no other project's.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Exchange_exports_only_this_projects_registered_origins()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2526,7 +2498,6 @@ public sealed class VolumeRetirementContentTests
     // CARD-1689 Mutation X-8: git error text ahead of the audit line never reaches the
     // console diagnosis; only the first `audit check=` line does.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Exchange_inventory_diagnosis_skips_git_error_lines()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2554,7 +2525,6 @@ public sealed class VolumeRetirementContentTests
     // CARD-1689 Mutation X-6: a request line that does not have the exact private-origin
     // shape is never approved. jq's all() treats an unmatched capture as vacuously true.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Exchange_malformed_private_origin_lines_are_never_approved()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -2599,7 +2569,6 @@ public sealed class VolumeRetirementContentTests
     [Arguments("build-output-lock-bytes")]
     [Arguments("build-output-lock-held")]
     [Arguments("build-output-lock-other")]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public void Checkpoint_build_output_lock_is_idle_only_when_empty_and_unheld(string variant)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
