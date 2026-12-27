@@ -200,6 +200,7 @@ public sealed class ProjectReportTests : CheckpointTestBase
         var runtime = new CheckpointApp.Runtime
         {
             Driver = driver, Slots = new FixedSlotClient("off"), SourceCapture = _ => current,
+            EnvironmentLookup = _ => null, // The simulated run has no assignment from the enclosing task.
             HostSnapshotText = "fixture", GitSnapshotText = "fixture", Output = TextWriter.Null,
             CleanupContext = context ?? CheckpointCleanupDefaults.Context,
         };
