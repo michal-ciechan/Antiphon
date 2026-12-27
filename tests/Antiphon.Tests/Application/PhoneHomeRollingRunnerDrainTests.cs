@@ -876,7 +876,8 @@ public sealed partial class PhoneHomeRollingRunnerTests
     {
         await using var world = await RollingWorld.StartAsync(new RollingOptions
         {
-            Directory = host => new DrainAfterClaimCheckDirectory(host.Directory),
+            Directory = host => new AfterClaimCheckDirectory(host.Directory, () =>
+                host.Directory.ApplyState(RollingRunnerSettings.Server2, Draining(null, "after claim check"))),
         });
         var id = await world.SeedQueuedAsync(RollingRunnerSettings.Server2, "late-drain");
         await world.TickAsync();
@@ -888,6 +889,28 @@ public sealed partial class PhoneHomeRollingRunnerTests
         saved.Task.FailureReason.ShouldBeNull();
         (await world.EventTextAsync(id)).ShouldContain(text =>
             text.Contains("draining", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Test]
+    public async Task C0750_Disconnect_after_claim_check_records_a_warning_without_starting_remote_prep()
+    {
+        const string runner = RollingRunnerSettings.Server2;
+        await using var world = await RollingWorld.StartAsync(new RollingOptions
+        {
+            Directory = host => new AfterClaimCheckDirectory(host.Directory, () =>
+                host.Directory.Disconnect(host.Directory.SnapshotLive(runner)!, "transport_abort")),
+        });
+        var id = await world.SeedQueuedAsync(runner, "late-disconnect");
+        await world.TickAsync();
+        await world.WaitPrepAsync();
+
+        var saved = await world.ReadTaskAsync(id);
+        saved.Warnings.ShouldContain(text => text.Contains(
+            $"RunnerUnavailable: runner '{runner}' is not dispatch-eligible", StringComparison.Ordinal));
+        saved.Task.Status.ShouldBe(AgentTaskStatus.Queued);
+        saved.Task.RemoteWorktreePath.ShouldBeNull();
+        saved.Task.RemotePrepFailures.ShouldBe(0);
+        world.PeerA.RequestCount(PhoneHomeOperation.WorkspaceMirror).ShouldBe(0);
     }
 
     [Test]
