@@ -472,11 +472,25 @@ c1609_scan_evidence() {
             parent="${path%/*}"
             while [[ "$parent/" == "$base/"* ]]; do
                 if [ -n "${tmp_bare[$parent]+x}" ]; then
-                    # A HEAD beside its own objects directory is another store.
+                    # A HEAD beside its own objects directory, or beside a
+                    # commondir file or link, is another store. The objects
+                    # refusal stays unconditional. A commondir is exempt only
+                    # at exactly <bare>/worktrees/<id>.
                     dir="${path%/*}"
-                    if [ "${path##*/}" = HEAD ] && [ -z "${tmp_bare[$dir]+x}" ] &&
-                        [ ! -L "$dir/objects" ] && [ -d "$dir/objects" ]; then
-                        refuse_unknown git-dir-shape 0 "$dir"
+                    if [ "${path##*/}" = HEAD ] && [ -z "${tmp_bare[$dir]+x}" ]; then
+                        if [ ! -L "$dir/objects" ] && [ -d "$dir/objects" ]; then
+                            refuse_unknown git-dir-shape 0 "$dir"
+                        fi
+                        if [ -e "$dir/commondir" ] || [ -L "$dir/commondir" ]; then
+                            prefix="$parent/worktrees/"
+                            id="$dir"
+                            case "$dir" in
+                                "$prefix"*) id="${dir:${#prefix}}" ;;
+                            esac
+                            case "$id" in
+                                ""|"$dir"|*/*) refuse_unknown git-dir-shape 0 "$dir" ;;
+                            esac
+                        fi
                     fi
                     continue 2
                 fi
