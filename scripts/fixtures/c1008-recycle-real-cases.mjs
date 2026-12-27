@@ -436,16 +436,17 @@ async function main(){
     payload=payload.split('antiphon-runner-temp').join(cfg.temp).split('antiphon-runner-cache-').join(cfg.prefix+'cache-').split('antiphon-runner').join(cfg.main);
     packet=packet.split(encoded[0]).join(Buffer.from(payload,'utf8').toString('base64'));
     packet=packet.split('/home/mc/antiphon-server2').join(cfg.root+'/server').split('C1008_PROJECT=antiphon-runner-temp').join('C1008_PROJECT='+cfg.temp);
-    const census=cp.spawnSync('bash',['-c',packet],{stdio:['inherit','pipe','inherit'],encoding:'utf8',env});
+    const census=cp.spawnSync('bash',[],{input:packet,stdio:['pipe','pipe','inherit'],encoding:'utf8',env});
     if(census.error)throw census.error;
     code=census.status??1;
     for(const line of lines(census.stdout))process.stdout.write(line.split('"'+cfg.temp+'_').join('"antiphon-runner-temp_')+'\\n');
+    // Read manifests carry no evidenceRoot. Propagate the real census and its exit.
+    return code;
   }else if(kase==='deploy-temp-runner'){
     code=inherit('docker',['compose','-p',cfg.temp,'-f',cfg.root+'/'+cfg.temp+'.json','up','-d'],env);
     await post(cfg.originUrl+'/fixture/register',JSON.stringify({available:true,dispatchEligible:true,acceptingNewWork:true,buildVersion:cfg.source}));
   }else if(kase==='runner-cache-seed'||kase==='verify-runner-caches')return 0;
   else return 2;
-  // The PowerShell epilogue: a case without an evidence root (the two reads) failed at its Join-Path, exit 1.
   if(m.evidenceRoot===undefined||m.evidenceRoot===null||m.evidenceRoot===''){process.stderr.write("Cannot bind argument to parameter 'Path' because it is null.\\n");return 1;}
   const dest=path.join(String(m.evidenceRoot),kase);fs.mkdirSync(dest,{recursive:true});
   if(fs.existsSync(cfg.root+'/evidence/'+kase))fs.cpSync(cfg.root+'/evidence/'+kase,dest,{recursive:true,force:true});
