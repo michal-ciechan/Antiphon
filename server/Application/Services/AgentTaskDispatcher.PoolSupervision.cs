@@ -249,7 +249,9 @@ public sealed partial class AgentTaskDispatcher
                         released++;
                         continue;
                     }
-                    if (result != MissingBriefResult.Declined)
+                    // Unclear only withholds the unused-generation stop. CARD-1719
+                    // independently proves a completed, idle turn and clean mirror.
+                    if (result is not (MissingBriefResult.Declined or MissingBriefResult.Unclear))
                         continue;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
