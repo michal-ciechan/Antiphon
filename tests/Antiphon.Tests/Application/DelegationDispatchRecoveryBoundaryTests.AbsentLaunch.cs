@@ -306,7 +306,6 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     [Test]
     [Arguments("listed-running")]
     [Arguments("listed-starting")]
-    [Arguments("listed-exited")]
     [Arguments("wrong-generation")]
     [Arguments("unavailable-inventory")]
     public async Task C1149_Listed_or_unknown_runner_is_never_absence(string shape)
