@@ -1,5 +1,7 @@
 using System.IO.Pipes;
+using System.Numerics;
 using System.Reflection;
+using System.Text.Json;
 using System.Threading.Channels;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
@@ -18,6 +20,8 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()
             ?.InformationalVersion ?? "0.0.0";
 
+    private static readonly TimeSpan BadPeerDelay = TimeSpan.FromMilliseconds(250);
+
     public async Task RunAsync(CancellationToken ct)
     {
         session.StartLaunchTimeout();
@@ -25,8 +29,14 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _ = session.ExitRequested.ContinueWith(_ => lifetime.Cancel(), TaskScheduler.Default);
 
+        // CARD-2785: consecutive connections that ended in a frame the host could not read.
+        var unreadable = 0;
         while (!lifetime.IsCancellationRequested)
         {
+            // The first one costs a runner nothing; a peer that only sends such frames must not spin the host.
+            if (unreadable > 1)
+                await Task.Delay(BadPeerDelay, lifetime.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
             // CurrentUserOnly on Unix runs SO_PEERCRED after accept. In Docker that check
             // can hang or reject the same-UID runner, so the client Connect waits out the
             // 15s timeout while the host sits in WaitForConnection (CARD-0490 V-7). Windows
@@ -54,7 +64,12 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
                 break;
             }
 
-            log.Info("Runner connected");
+            // Nor may it flood the log: such a run is logged at 1, 2, 4, 8, ... connections.
+            var quiet = unreadable > 0 && !BitOperations.IsPow2(unreadable + 1);
+            if (!quiet)
+                log.Info("Runner connected");
+            var before = unreadable;
+            unreadable = 0;
             try
             {
                 await ServeConnectionAsync(pipe, lifetime.Token);
@@ -62,14 +77,21 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
             catch (OperationCanceledException)
             {
             }
-            catch (Exception ex) when (ex is IOException or EndOfStreamException or InvalidDataException)
+            catch (InvalidDataException ex)
+            {
+                unreadable = before + 1;
+                if (!quiet)
+                    log.Error($"Connection dropped, unreadable frame ({unreadable} in a row)", ex);
+            }
+            catch (IOException ex)
             {
                 log.Error("Connection dropped", ex);
             }
             finally
             {
                 await pipe.DisposeAsync();
-                log.Info($"Runner disconnected{HostContext()}");
+                if (!quiet || unreadable == 0)
+                    log.Info($"Runner disconnected{HostContext()}");
             }
         }
 
@@ -80,6 +102,22 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
     private string HostContext() => OperatingSystem.IsLinux()
         ? $", session {options.SessionId}, {LinuxHostDiagnostics.Describe(Environment.ProcessId)}"
         : "";
+
+    /// <summary>
+    /// CARD-2785: a frame that is no known message costs the peer its connection, not the session its host.
+    /// It gets no error frame: that names no request, so the client would fail another one with it.
+    /// </summary>
+    private static async Task<PtyHostMessage?> ReadFrameAsync(Stream pipe, CancellationToken ct)
+    {
+        try
+        {
+            return await PtyHostFraming.ReadAsync(pipe, ct);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            throw new InvalidDataException("The frame is not a pty-host message.", ex);
+        }
+    }
 
     private async Task ServeConnectionAsync(NamedPipeServerStream pipe, CancellationToken ct)
     {
@@ -109,7 +147,7 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
 
         try
         {
-            var hello = await PtyHostFraming.ReadAsync(pipe, connectionCts.Token);
+            var hello = await ReadFrameAsync(pipe, connectionCts.Token);
             if (hello is not HelloMessage clientHello)
             {
                 outbound.Writer.TryWrite(new ErrorMessage("protocol", "First frame must be hello."));
@@ -123,7 +161,7 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
 
             while (true)
             {
-                var message = await PtyHostFraming.ReadAsync(pipe, connectionCts.Token);
+                var message = await ReadFrameAsync(pipe, connectionCts.Token);
                 if (message is null)
                     return;
 
