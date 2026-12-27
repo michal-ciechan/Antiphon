@@ -2,6 +2,8 @@ using Antiphon.Server.Domain.Entities;
 
 namespace Antiphon.Server.Application.Interfaces;
 
+public enum StandingWaitStatus { Ended, Deferred, Current }
+
 /// <summary>
 /// CARD-1729 Phase 9, round (d): the persistence behind <c>TaskSupervisionNoticeService</c>. It extends the writer's
 /// store because recovery writes the missing failure notices itself. Reads are untracked unless they say tracked;
@@ -29,7 +31,11 @@ public interface ITaskSupervisionNoticeStore : ITaskSupervisionNoticeWriterStore
 
     Task<AgentTask?> FindTaskAsync(Guid id, CancellationToken ct);
 
-    Task<bool> StandingWaitCurrentAsync(Guid agentId, Guid taskId, Guid sourceId, CancellationToken ct) =>
+    Task<StandingWaitStatus> ReadStandingWaitAsync(Guid agentId, Guid taskId, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    /// <summary>Move a pending standing notice to the next generation of its original caller and refresh the tracked row.</summary>
+    Task<bool> RebindStandingRecipientAsync(TaskSupervisionNotice notice, DateTime startedAt, long floor, CancellationToken ct) =>
         throw new NotSupportedException();
 
     /// <summary>The queued message created for this supervision notice, or null.</summary>

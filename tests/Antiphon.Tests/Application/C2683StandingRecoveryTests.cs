@@ -268,6 +268,8 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         }
         pending.State.ShouldBe(TaskSupervisionNoticeState.Pending);
         pending.RecipientStartedAt.ShouldBe(caller.StartedAt);
+        pending.ParentStartedAt.ShouldBe(caller.StartedAt);
+        if (change == "restart") pending.RecipientFloor.ShouldBe(await recipient.CurrentTranscriptMaxSequenceAsync());
         pending.QueueMessageId.ShouldBe(message.Id);
         await recipient.MarkIdleAsync();
         if (change == "cap")

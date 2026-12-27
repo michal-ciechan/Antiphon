@@ -7,7 +7,11 @@ namespace Antiphon.Server.Infrastructure.Data;
 /// <summary>Shared by attention, the supervisor and the pre-delivery check. No goals, prompts or reports.</summary>
 internal static class StandingAgentWaitQuery
 {
-    public static async Task<List<StandingAgentWait>> ListAsync(AppDbContext db, Guid? agentId, CancellationToken ct)
+    public static async Task<List<StandingAgentWait>> ListAsync(AppDbContext db, CancellationToken ct) =>
+        (await ReadAsync(db, null, ct)).Current;
+
+    public static async Task<(List<StandingAgentWait> Current, HashSet<Guid> Deferred)> ReadAsync(
+        AppDbContext db, Guid? agentId, CancellationToken ct)
     {
         var tasks = await (
             from t in db.AgentTasks.AsNoTracking()
@@ -19,7 +23,7 @@ internal static class StandingAgentWaitQuery
                 Parent = t.ReplyTo == AgentTaskReplyTo.Session ? t.ParentSessionId : null,
                 AgentId = a.Id, a.Name, a.AlwaysOn, a.PersistentSessionId }).ToListAsync(ct);
         var candidates = tasks.Where(t => t.Status is AgentTaskStatus.Queued or AgentTaskStatus.Dispatched).ToList();
-        if (candidates.Count == 0) return [];
+        if (candidates.Count == 0) return ([], []);
 
         var queued = candidates.Where(t => t.Status == AgentTaskStatus.Queued).Select(t => t.Id).ToArray();
         var holds = (await db.AgentTaskEvents.AsNoTracking()
@@ -46,6 +50,7 @@ internal static class StandingAgentWaitQuery
             .OrderBy(m => m.CreatedAt).ToListAsync(ct)).ToLookup(m => (m.AgentSessionId, m.ExecutionTaskId));
 
         var result = new List<StandingAgentWait>();
+        var deferred = new HashSet<Guid>();
         foreach (var t in candidates)
         {
             Guid.TryParse(t.PersistentSessionId, out var sessionId);
@@ -70,8 +75,13 @@ internal static class StandingAgentWaitQuery
                 // A cap can briefly take precedence without restarting the standing wait.
                 var stint = holds[t.Id].OrderByDescending(e => e.At).ThenByDescending(e => e.Id)
                     .TakeWhile(e => e.Type == AgentTaskEventType.Held).ToList();
-                if (stint.Count == 0 || !Standing(stint[0].Detail)) continue;
-                var first = stint.Last(e => Standing(e.Detail));
+                var first = stint.LastOrDefault(e => Standing(e.Detail));
+                if (first == null) continue;
+                if (!Standing(stint[0].Detail))
+                {
+                    deferred.Add(t.Id);
+                    continue;
+                }
                 source = first.Id;
                 since = first.At;
             }
@@ -79,7 +89,7 @@ internal static class StandingAgentWaitQuery
                 t.DispatchedAt, source, since, states.GetValueOrDefault(t.AgentId),
                 busy?.Id == t.Id ? null : busy?.Id, busy?.Status, withheld ? sessionId : null, adopted));
         }
-        return result;
+        return (result, deferred);
 
         static bool Standing(string detail) => detail.StartsWith(StandingAgentWait.HoldPrefix, StringComparison.Ordinal);
     }

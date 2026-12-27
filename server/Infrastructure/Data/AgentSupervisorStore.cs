@@ -18,7 +18,7 @@ public sealed class AgentSupervisorStore(AppDbContext db) : IAgentSupervisorStor
         StandingRecoveryQuery.ListAsync(db, ct);
 
     public Task<List<StandingAgentWait>> ListStandingWaitsAsync(CancellationToken ct) =>
-        StandingAgentWaitQuery.ListAsync(db, null, ct);
+        StandingAgentWaitQuery.ListAsync(db, ct);
 
     public Task<List<StandingWaitRecipient>> ListUnnotifiedCallersAsync(Guid[] taskIds, CancellationToken ct) =>
         (from t in db.AgentTasks.AsNoTracking()

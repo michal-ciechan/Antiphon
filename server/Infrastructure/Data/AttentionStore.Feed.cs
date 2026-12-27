@@ -406,7 +406,7 @@ public sealed partial class AttentionStore
         StandingRecoveryQuery.ListAsync(db, ct);
 
     public Task<List<StandingAgentWait>> ListStandingWaitsAsync(CancellationToken ct) =>
-        StandingAgentWaitQuery.ListAsync(db, null, ct);
+        StandingAgentWaitQuery.ListAsync(db, ct);
 
     public Task<string?> FindHerdrHoldEvidenceAsync(Guid agentId, DateTime heldAt, CancellationToken ct) =>
         db.AgentIncidents.AsNoTracking()
