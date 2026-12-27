@@ -232,6 +232,9 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Scripts", "C0824BranchDeletionRecycleAuditTests", "C0824_legacy_mirror_blocks_runner_refs_and_origin_kept", 1, "CARD-0824 S2 V-43: the CARD-1008 recycle audit requires native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "C0824BranchDeletionRecycleAuditTests", "C0824_after_runner_refs_and_origin_delete_audit_passes", 1, "CARD-0824 S2 V-43: the CARD-1008 recycle audit requires native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "C0824BranchDeletionRecycleAuditTests", "C0824_origin_delete_without_runner_refs_audit_refuses", 1, "CARD-0824 S2 V-43: the CARD-1008 recycle audit requires native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementMetadataReadTests", "Metadata_records_empty_unusual_and_raced_files_as_today", 1, "Linux-only by construction: git metadata inventory proofs require native Linux (bash, GNU stat, sha256sum and POSIX links). The case remains required on Linux."),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementMetadataReadTests", "Metadata_refuses_a_link_that_appears_before_the_digest_open", 1, "Linux-only by construction: git metadata inventory proofs require native Linux (bash, GNU stat, sha256sum and POSIX links). The case remains required on Linux."),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementMetadataReadTests", "Metadata_reads_ordinary_names_in_one_batch", 1, "Linux-only by construction: git metadata inventory proofs require native Linux (bash, GNU stat, sha256sum and POSIX links). The case remains required on Linux."),
     ];
 
     // Legacy call sites are source-closure accounting, outside the S1 child runtime roster.
