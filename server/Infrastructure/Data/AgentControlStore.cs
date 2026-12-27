@@ -151,7 +151,9 @@ public sealed class AgentControlStore(AppDbContext db) : IAgentControlStore
     public Task<List<Guid>> ListUnresolvedSentIdsAsync(Guid sessionId, CancellationToken ct) =>
         db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId
                 && m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null
-                && m.DeliveryAttempts > 0)
+                && m.DeliveryAttempts > 0
+                && !(m.Origin == QueuedMessageOrigin.System && m.RuntimeActionKey != null
+                    && m.RuntimeActionKey.StartsWith(LaunchNote.KeyPrefix)))
             .OrderBy(m => m.Sequence).ThenBy(m => m.Id).Select(m => m.Id).ToListAsync(ct);
 
     public async Task<long> MaxMessageSequenceAsync(Guid sessionId, CancellationToken ct) =>

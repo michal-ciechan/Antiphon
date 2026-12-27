@@ -372,6 +372,9 @@ public sealed class AgentSessionStore : IAgentSessionStore, IDisposable
     public Task<bool> BlocksGenericLaunchResumeAsync(Guid sessionId, DateTime startedAt, CancellationToken ct) =>
         CheckCompactionAdmission.BlocksGenericLaunchResumeAsync(db, sessionId, startedAt, ct);
 
+    public Task<SessionQueuedMessage?> FindQueuedMessageUntrackedAsync(Guid messageId, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == messageId, ct);
+
     public Task<SessionQueuedMessage> RequireDeferredMessageAsync(Guid attemptId, CancellationToken ct) =>
         db.SessionQueuedMessages.SingleAsync(m => m.DeferredFromRunAttemptId == attemptId, ct);
 

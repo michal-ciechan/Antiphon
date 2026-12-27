@@ -982,6 +982,7 @@ Selecting older history refuses live/queued sessions, pending card work and open
 assignments. Only never-attempted pending non-rules input moves, appended in source order
 after the target queue. Any delivery baseline, timestamp, verdict or settlement evidence
 refuses the switch (including manual Fresh) with `standing_resume_delivery_pending`.
+Only the launch note of the source is excepted: the accepted switch cancels it (CARD-2800).
 Resolve that input using existing queue controls. Transcript and task history stay separate.
 CARD-2685 exception: a manual plain or Fresh Start whose locked hold is `NativeSessionMissing` on the
 current pointer skips only this veto. Never-attempted rows move; unconfirmed Sent and attempted Pending
