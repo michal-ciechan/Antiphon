@@ -25,6 +25,7 @@ using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
 using System.Text.Json;
+using Antiphon.SessionRunner;
 
 namespace Antiphon.Nightly
 {
@@ -60,7 +61,7 @@ namespace Antiphon.Nightly
     /// A recorded child's identity now: "alive" (that PID runs with that start time), "dead" (no such process, or it has
     /// exited), "reused" (the PID runs with another start time) or "unknown" (it could not be read).
     /// </summary>
-    public delegate string RepositoryChildIdentity(int processId, long startTicks);
+    public delegate string RepositoryChildIdentity(int processId, long startTicks, string kernelIdentity);
 
     /// <summary>The repository child journal recovery (recover-repository-children.ps1).</summary>
     public static class RepositoryChildRecovery
@@ -154,8 +155,16 @@ namespace Antiphon.Nightly
         /// The production identity: the PID looked up now. No such process or an exited one is "dead", another start time
         /// "reused", the recorded start time "alive", and anything that cannot be read "unknown".
         /// </summary>
-        public static string Identify(int processId, long startTicks)
+        public static string Identify(int processId, long startTicks, string kernelIdentity)
         {
+            if (OperatingSystem.IsLinux())
+                return LinuxProcessIdentity.ObserveJournal(processId, kernelIdentity) switch
+                {
+                    LinuxChildState.Alive => "alive",
+                    LinuxChildState.Dead => "dead",
+                    LinuxChildState.Reused => "reused",
+                    _ => "unknown"
+                };
             try
             {
                 Process process;
@@ -229,7 +238,9 @@ namespace Antiphon.Nightly
             if (start.ValueKind == JsonValueKind.Null)
                 return record.TryGetProperty("Completed", out var completed) && completed.ValueKind == JsonValueKind.True ? "completed" : "unknown";
             if (start.ValueKind != JsonValueKind.Number || !start.TryGetInt64(out var ticks) || ticks <= 0) return "unknown";
-            return identify(processId, ticks);
+            if (!record.TryGetProperty("KernelIdentity", out var kernel) || kernel.ValueKind == JsonValueKind.Null)
+                return identify(processId, ticks, null);
+            return kernel.ValueKind == JsonValueKind.String ? identify(processId, ticks, kernel.GetString()) : "unknown";
         }
 
         /// <summary>A record's tag: " purpose=&lt;Purpose&gt;" and " task=&lt;TaskId as 32 hex digits&gt;" for each that is set (the lease fence sentence's form, CARD-1092).</summary>

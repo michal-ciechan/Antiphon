@@ -45,13 +45,14 @@ public sealed class RepositoryChildRecoveryCommandTests
     [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@","ProcessId":7,"StartTicks":null,"Completed":false}""", "unknown")]
     [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@","ProcessId":7,"StartTicks":null}""", "unknown")]
     [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@","ProcessId":7,"StartTicks":0}""", "unknown")]
+    [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@","ProcessId":7,"StartTicks":5,"KernelIdentity":7}""", "unknown")]
     [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@","ProcessId":7,"StartTicks":5,"Completed":true}""", "identity")]
     [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@UPPER/","ProcessId":7,"StartTicks":5}""", "identity")]
     [Arguments("""{"schemaVersion":1,"commonDirectory":"@","processId":7,"startTicks":5}""", "unknown")]
     public void A_record_is_looked_up_only_when_it_is_well_formed_and_names_this_repository(string json, string expected)
     {
         var lookups = new List<(int, long)>();
-        string Identity(int pid, long ticks) { lookups.Add((pid, ticks)); return "reused"; }
+        string Identity(int pid, long ticks, string? kernel) { lookups.Add((pid, ticks)); return "reused"; }
         var common = Common.TrimEnd('/', '\\');
         var commonText = JsonSerializer.Serialize(common)[1..^1];
         var upper = JsonSerializer.Serialize(common.ToUpperInvariant() + Path.DirectorySeparatorChar)[1..^1];
@@ -193,7 +194,7 @@ public sealed class RepositoryChildRecoveryCommandTests
             Trace = TextWriter.Null,
         };
         var exit = RepositoryChildRecovery.Run(RepositoryChildRecoveryOptions.Parse(["--repository", repository, .. options]), host,
-            new System.IO.Abstractions.FileSystem(), (pid, _) => answers.TryGetValue(pid, out var state) ? state : "unknown");
+            new System.IO.Abstractions.FileSystem(), (pid, _, _) => answers.TryGetValue(pid, out var state) ? state : "unknown");
         return (exit, output.ToString(), error.ToString());
     }
 }

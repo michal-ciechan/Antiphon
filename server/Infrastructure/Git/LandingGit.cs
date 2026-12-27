@@ -10,6 +10,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
+using Antiphon.SessionRunner;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Git;
@@ -125,6 +126,19 @@ public class LandingGit : ILandingGit
     public virtual async Task<LandingGitResult> RunOwnedAsync(string repository, IReadOnlyList<string> arguments,
         Func<int, long, CancellationToken, Task> started, CancellationToken ct)
         => await ExecuteAsync(repository, arguments, started, new LandingGitRunOptions(), ct);
+
+    public virtual Task<bool?> IsJournalChildAliveAsync(int processId, long startTicks, string? kernelIdentity, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux()) return IsProcessAliveAsync(processId, startTicks, ct);
+        ct.ThrowIfCancellationRequested();
+        if (startTicks <= 0) return Task.FromResult<bool?>(null);
+        return Task.FromResult<bool?>(LinuxProcessIdentity.ObserveJournal(processId, kernelIdentity) switch
+        {
+            LinuxChildState.Alive => true,
+            LinuxChildState.Dead or LinuxChildState.Reused => false,
+            _ => null
+        });
+    }
 
     public Task<bool?> IsProcessAliveAsync(int processId, long startTicks, CancellationToken ct)
     {

@@ -30,6 +30,9 @@ public interface ILandingGit : Antiphon.GitApi.IGitCommandRunner
     Task<LandingGitResult> RunOwnedAsync(string repository, IReadOnlyList<string> arguments,
         Func<int, long, CancellationToken, Task> started, CancellationToken ct);
     Task<bool?> IsProcessAliveAsync(int processId, long startTicks, CancellationToken ct);
+    /// <summary>Journal records can carry a Linux kernel identity. UTC-only landing rows and markers use IsProcessAliveAsync.</summary>
+    Task<bool?> IsJournalChildAliveAsync(int processId, long startTicks, string? kernelIdentity, CancellationToken ct)
+        => Task.FromResult<bool?>(null);
     Task<string> CanonicalDirectoryAsync(string path, CancellationToken ct);
     Task<string> CommonDirectoryAsync(string repository, CancellationToken ct);
     Task<bool> HasActiveSequencerAsync(string repository, CancellationToken ct);

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.SessionRunner;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
@@ -91,7 +93,11 @@ internal sealed class RepositoryChildJournal
 
     public async Task StartedAsync(int processId, long startTicks, CancellationToken ct)
     {
-        _record = _record with { ProcessId = processId, StartTicks = startTicks };
+        _record = _record with
+        {
+            ProcessId = processId, StartTicks = startTicks,
+            KernelIdentity = LinuxProcessIdentity.TryRead(processId)?.ToJournalIdentity()
+        };
         await SaveAsync(ct);
     }
 
@@ -111,8 +117,7 @@ internal sealed class RepositoryChildJournal
 
     public async Task ExitedAsync(CancellationToken ct)
     {
-        if (_record.ProcessId is null || _record.StartTicks is null
-            || await new LandingGit().IsProcessAliveAsync(_record.ProcessId.Value, _record.StartTicks.Value, ct) != false)
+        if (await _record.IsAliveAsync(new LandingGit(), ct) != false)
             throw new InvalidOperationException("owned_child_exit_unconfirmed");
         Remove();
     }
@@ -259,10 +264,10 @@ internal sealed class RepositoryChildJournal
                 if (!path.EndsWith(".json", StringComparison.Ordinal)) return FencingRecord.Untagged;
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                 var record = await JsonSerializer.DeserializeAsync<ChildRecord>(stream, cancellationToken: ct);
-                if (record is { SchemaVersion: 1, ProcessId: int processId, StartTicks: long startTicks }
+                if (record is { SchemaVersion: 1, CommonDirectory.Length: > 0 }
                     && LandingGit.PathsEqual(record.CommonDirectory, common))
                 {
-                    var alive = await git.IsProcessAliveAsync(processId, startTicks, ct);
+                    var alive = await record.IsAliveAsync(git, ct);
                     if (alive == true && !record.Completed && windowId is not null
                         && record.WindowId == windowId && record.TaskId == taskId && record.Purpose == "land-verifier")
                         continue;
@@ -287,5 +292,12 @@ internal sealed class RepositoryChildJournal
 
     internal sealed record ChildRecord(int SchemaVersion, string CommonDirectory, int? ProcessId, long? StartTicks,
         bool Completed = false, string? Purpose = null, Guid? TaskId = null, Guid? WindowId = null,
-        string? CleanupFailure = null);
+        string? CleanupFailure = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? KernelIdentity = null)
+    {
+        internal Task<bool?> IsAliveAsync(ILandingGit git, CancellationToken ct) =>
+            ProcessId is int pid && StartTicks is long ticks
+                ? git.IsJournalChildAliveAsync(pid, ticks, KernelIdentity, ct)
+                : Task.FromResult<bool?>(null);
+    }
 }
