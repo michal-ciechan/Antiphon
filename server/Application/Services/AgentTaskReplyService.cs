@@ -2523,6 +2523,15 @@ public sealed partial class AgentTaskReplyService
         return true;
     }
 
+    // A progress probe replaces the Git observation, but a reply reopens the same attempt.
+    private static void RecordProgress(AgentTask task, CompletionProgressEvidence evidence)
+    {
+        var missed = TaskProgressJson.UndeliveredRefinements(task.CompletionProgressEvidenceJson, task.Attempt);
+        if (missed is not null)
+            evidence = evidence with { Refinements = new(task.Attempt, missed) };
+        task.CompletionProgressEvidenceJson = TaskProgressJson.SerializeEvidence(evidence);
+    }
+
     /// <summary>
     /// CARD-0657 D-4. Persist the prepared sync facts (and the progress read against them) for a
     /// runner task whose status the Code no-progress rule does not decide. Never changes status.
@@ -2541,13 +2550,13 @@ public sealed partial class AgentTaskReplyService
             var evidence = completion is null
                 ? fallback
                 : (await completion.EvaluateAsync(task, body, prepared, ct)).Evidence;
-            task.CompletionProgressEvidenceJson = TaskProgressJson.SerializeEvidence(evidence);
+            RecordProgress(task, evidence);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Runner progress evidence unavailable for task {ShortId}",
                 DelegationReportFormatter.Short(task.Id));
-            task.CompletionProgressEvidenceJson = TaskProgressJson.SerializeEvidence(fallback);
+            RecordProgress(task, fallback);
         }
     }
 
@@ -3235,8 +3244,8 @@ public sealed partial class AgentTaskReplyService
         public void Dispose() => Interlocked.Exchange(ref _gate, null)?.Release();
     }
 
-    // CARD-0731. The queue's verdict can lag the transcript or confirm a later turn. Freeze
-    // the result against the selected report and retire retryable rows in the same commit.
+    // CARD-0731. The queue's verdict can lag the transcript or confirm a later turn.
+    // A Blocked report warns the caller but leaves unseen corrections deliverable.
     private static async Task<RefinementHold?> SettleRefinementsAsync(
         IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, BoundaryFacts? boundary,
         DateTime now, CancellationToken ct)
@@ -3251,30 +3260,30 @@ public sealed partial class AgentTaskReplyService
             var interrupt = MidTurnInterruptPolicy.ConversationKeyPrefix + task.Id.ToString("N") + ":";
             var input = AgentTaskInputService.ConversationKeyPrefix(task.Id);
             var rows = await db.QueueOnSameContext().ListTrackedForSessionAsync(session,
-                m => m.Origin == QueuedMessageOrigin.Delegation && m.Status != QueuedMessageStatus.Canceled
+                m => m.Origin == QueuedMessageOrigin.Delegation
                     && (task.DispatchedAt == null || m.CreatedAt >= task.DispatchedAt)
                     && m.ConversationKey != null && (m.ConversationKey.StartsWith(interrupt) || m.ConversationKey.StartsWith(input)),
                 orderBySequence: true, ct);
             if (rows.Count == 0) return null;
             var refined = (await db.ListRefinedEventIdsAsync(task.Id, ct)).ToHashSet();
-            rows.RemoveAll(row => !IsRefinement(row, refined));
+            var previous = TaskProgressJson.UndeliveredRefinements(task.CompletionProgressEvidenceJson, task.Attempt)?.ToList() ?? [];
+            // Older Blocked settlements canceled the very rows they counted. Ignore other withdrawals.
+            rows.RemoveAll(row => !IsRefinement(row, refined)
+                || row.Status == QueuedMessageStatus.Canceled && !previous.Contains(row.CreatedAt));
             if (rows.Count == 0) return null;
 
             var prompts = boundary?.Prompts ?? (await LoadPromptsInSpanAsync(db, session, task.DispatchedAt, ct)).TurnPrompts;
             var before = boundary?.Sequence ?? long.MaxValue;
             // One complete prompt can satisfy only one submission, even for identical corrections.
-            var receipts = prompts.Where(p => p.Sequence < before && p.Text is not null)
-                .GroupBy(p => SpecialistInputPolicy.NormalizePrompt(p.Text!), StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => new Queue<long>(g.Select(p => p.Sequence)), StringComparer.Ordinal);
+            var receipts = prompts.Where(p => p.Sequence < before && p.Text is not null).ToList();
             var missed = new List<DateTime>();
             foreach (var row in rows)
             {
-                receipts.TryGetValue(SpecialistInputPolicy.NormalizePrompt(row.Body), out var matches);
-                while (matches?.TryPeek(out var seq) == true && seq <= row.LastDeliveryBaselineSequence)
-                    matches.Dequeue();
-                var seen = matches?.TryDequeue(out _) == true;
+                previous.Remove(row.CreatedAt);
+                var seen = TakeRefinementPrompt(receipts, row);
                 if (!seen) missed.Add(row.CreatedAt);
-                if (row.Status == QueuedMessageStatus.Sent && row.DeliveryVerdict != null) continue;
+                if (row.Status == QueuedMessageStatus.Canceled
+                    || row.Status == QueuedMessageStatus.Sent && row.DeliveryVerdict != null) continue;
                 if (seen)
                 {
                     row.Status = QueuedMessageStatus.Sent;
@@ -3282,11 +3291,17 @@ public sealed partial class AgentTaskReplyService
                     row.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
                     row.DeliveryVerdictAt = now;
                 }
-                else
+                else if (task.Status != AgentTaskStatus.Blocked)
                 {
                     row.Status = QueuedMessageStatus.Canceled;
                     row.CanceledAt = now;
                 }
+            }
+            // A missing queue row supplies no proof of delivery. Keep its original warning.
+            if (previous.Count > 0)
+            {
+                missed.AddRange(previous);
+                missed.Sort();
             }
             task.CompletionProgressEvidenceJson = TaskProgressJson.RecordRefinements(
                 task.CompletionProgressEvidenceJson, task.Attempt, missed);
@@ -3297,6 +3312,20 @@ public sealed partial class AgentTaskReplyService
         {
             if (!keep) gate.Release();
         }
+    }
+
+    private static bool TakeRefinementPrompt(List<TranscriptPromptSpan.PromptRow> prompts, SessionQueuedMessage row)
+    {
+        var floor = row.LastDeliveryBaselineSequence ?? long.MinValue;
+        // Take the earliest complete receipt, even if a draft came with it. A later receipt
+        // may be the only one above the next submission's floor. Short bodies need equality.
+        var identifiable = PromptSubmissionMatch.RequiresTextMatch(row.Body);
+        var index = prompts.FindIndex(p => p.Sequence > floor
+            && (SpecialistInputPolicy.CompletePromptEquals(row.Body, p.Text)
+                || identifiable && PromptSubmissionMatch.IsCompleteIn(row.Body, p.Text)));
+        if (index < 0) return false;
+        prompts.RemoveAt(index);
+        return true;
     }
 
     /// <summary>
@@ -4201,7 +4230,7 @@ public sealed partial class AgentTaskReplyService
                     if (probe is not null)
                     {
                         var observed = await probe.EvaluateAsync(task, body, null, ct);
-                        task.CompletionProgressEvidenceJson = TaskProgressJson.SerializeEvidence(observed.Evidence);
+                        RecordProgress(task, observed.Evidence);
                     }
                 }
                 catch (OperationCanceledException) { throw; }
@@ -4246,11 +4275,11 @@ public sealed partial class AgentTaskReplyService
                 DelegationReportFormatter.Short(task.Id), task.WorktreePath);
             var unavailable = new CompletionProgressEvidence(
                 1, CompletionProgressAssessment.Indeterminate, "primary_status_unavailable");
-            task.CompletionProgressEvidenceJson = TaskProgressJson.SerializeEvidence(unavailable);
+            RecordProgress(task, unavailable);
             return null;
         }
 
-        task.CompletionProgressEvidenceJson = TaskProgressJson.SerializeEvidence(evaluated.Evidence);
+        RecordProgress(task, evaluated.Evidence);
         if (evaluated.IsProgress || evaluated.IsIndeterminate)
             return null;
 
