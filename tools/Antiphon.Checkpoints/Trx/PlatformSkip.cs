@@ -1,9 +1,6 @@
-#nullable enable
-using System;
+namespace Antiphon.Checkpoints;
 
-namespace Antiphon;
-
-// The TUnit DebugTrace contract shared by the checkpoint and nightly readers.
+// TUnit puts the skip reason in Output/DebugTrace. Only the final, single gate suffix counts.
 internal static class PlatformSkip
 {
     private const string Prefix = "Skipped: ";
@@ -20,13 +17,5 @@ internal static class PlatformSkip
             && trace.Length > Prefix.Length + suffix.Length
             && trace.EndsWith(suffix, StringComparison.Ordinal)
             && trace.IndexOf(Marker, StringComparison.Ordinal) == trace.Length - suffix.Length;
-    }
-
-    // The release roster still requires the exact identity and reason. Only the gate's suffix is optional.
-    internal static bool MatchesRoster(string trace, string reason, string platform, string reasonClass)
-    {
-        var expected = Prefix + reason;
-        return trace == expected || (reasonClass == "platform" && platform is "windows" or "linux"
-            && trace == expected + (platform == "windows" ? Linux : Windows));
     }
 }

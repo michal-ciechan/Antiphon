@@ -164,9 +164,17 @@ namespace Antiphon.Nightly
                 var entryPlatform = PsValue.Str(PsValue.Prop(entry, "platform"));
                 if (entryPlatform != "windows" && entryPlatform != "linux") continue;
                 if (reasonClass == "platform" && entryPlatform != platform) continue;
-                if (PlatformSkip.MatchesRoster(trace, PsValue.Str(PsValue.Prop(entry, "reasonPrefix")), platform, reasonClass)) return entry;
+                if (MatchesSkipReason(trace, PsValue.Str(PsValue.Prop(entry, "reasonPrefix")), platform, reasonClass)) return entry;
             }
             return null;
+        }
+
+        // Release qualification still requires the exact roster reason. Only the gate's suffix is optional.
+        internal static bool MatchesSkipReason(string trace, string reason, string platform, string reasonClass)
+        {
+            var expected = "Skipped: " + reason;
+            return trace == expected || (reasonClass == "platform" && platform is "windows" or "linux"
+                && trace == expected + (platform == "windows" ? " [requires:linux]" : " [requires:windows]"));
         }
 
         // ---- verdicts ---------------------------------------------------------------------------------------------
