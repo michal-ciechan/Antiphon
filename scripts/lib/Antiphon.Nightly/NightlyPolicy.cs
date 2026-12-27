@@ -81,6 +81,9 @@ namespace Antiphon.Nightly
 
     public static class NightlyPolicy
     {
+        /// <summary>"never" makes an E2E run serve only a current client/dist instead of building a page of its own.</summary>
+        public const string E2EPageBuildVariable = "ANTIPHON_E2E_PAGE_BUILD";
+
         private static readonly int[] SupportedSchemaVersions = { 1, 2, 3, 4 };
         private static readonly string[] Profiles = { "nightly", "rc" };
         private static readonly string[] FallbackSuites = { "antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "client", "scripts" };
@@ -297,7 +300,8 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// The base environment (the process's when null) with safeEnvironment.clear emptied and safeEnvironment.set
-        /// applied; messaging also gets ANTIPHON_BROKER_TESTS=1. Names ignore case.
+        /// applied; messaging also gets ANTIPHON_BROKER_TESTS=1, and e2e may serve only the client/dist that this run built and
+        /// recorded (ANTIPHON_E2E_PAGE_BUILD=never). Names ignore case.
         /// </summary>
         public static Hashtable SafeChildEnvironment(ExecutionPolicy policy, string suiteId, IDictionary baseEnvironment)
         {
@@ -310,6 +314,7 @@ namespace Antiphon.Nightly
                 foreach (var pair in policy.SafeEnvironment.Set) env[pair.Key] = pair.Value;
             }
             if (Same(suiteId, "messaging")) env["ANTIPHON_BROKER_TESTS"] = "1";
+            if (Same(suiteId, "e2e")) env[E2EPageBuildVariable] = "never";
             return env;
         }
 

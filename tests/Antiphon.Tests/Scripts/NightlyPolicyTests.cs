@@ -144,6 +144,9 @@ public sealed class NightlyPolicyTests
         env["PATH"].ShouldBe("p", "the rest kept");
         env["ANTIPHON_BROKER_TESTS"].ShouldBe("1", "messaging gets the broker");
         NightlyPolicy.SafeChildEnvironment(parsed, "antiphon", new System.Collections.Hashtable()).ContainsKey("ANTIPHON_BROKER_TESTS").ShouldBeFalse("only messaging gets the broker");
+        // A page the tests built themselves would stand in for the client/dist that the run built and recorded.
+        NightlyPolicy.SafeChildEnvironment(parsed, "e2e", new System.Collections.Hashtable())[NightlyPolicy.E2EPageBuildVariable].ShouldBe("never", "e2e serves the recorded dist");
+        env.ContainsKey(NightlyPolicy.E2EPageBuildVariable).ShouldBeFalse("only e2e serves a page");
         NightlyPolicy.CredentialLeak("log SECRET", new[] { "", "SECRET" }).ShouldBeTrue("leak found");
         NightlyPolicy.CredentialLeak("log", new[] { "", "SECRET" }).ShouldBeFalse("no leak");
     }
