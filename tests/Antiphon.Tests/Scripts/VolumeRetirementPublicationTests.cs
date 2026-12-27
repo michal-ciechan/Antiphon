@@ -154,13 +154,14 @@ public sealed class VolumeRetirementPublicationTests
         await f.Git(f.Bare, "update-ref", "-d", VolumeRetirementPublicationFixture.Canonical(f.U));
         (await f.WriteProof([(f.U, "commit")], previous: first.File)).Exit.ShouldBe(2, "H3 removed origin root cannot reuse old authority");
 
-        // Real origin changes between fetch and the second advertisement. The
+        // Real origin changes between fetch and the final advertisement. The
         // only retryable failure is snapshot; the next fetch must prune U.
         await f.Publish(f.U);
-        var reads = 0;
+        var fetched = false;
         var raced = await f.WriteProof([(f.U, "commit")], shim: (gitArgs, _, run) =>
         {
-            if (gitArgs.Contains("ls-remote") && ++reads == 2)
+            if (gitArgs.Contains("fetch")) fetched = true;
+            if (gitArgs.Contains("ls-remote") && fetched)
                 f.Git(f.Bare, "update-ref", "-d", VolumeRetirementPublicationFixture.Canonical(f.U)).GetAwaiter().GetResult();
             return run();
         });

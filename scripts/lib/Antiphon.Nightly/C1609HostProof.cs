@@ -770,7 +770,9 @@ namespace Antiphon.Nightly
         /// Read-C1609Advertisement: the ref lines (oid TAB ref), each a head, a tag or a salvage ref naming its own object, no ref twice,
         /// no credential word, at least one head; sorted ordinally. Anything else throws advertisement.
         /// </summary>
-        public static string[] ReadAdvertisement(string text)
+        public static string[] ReadAdvertisement(string text) => ParseRefs(text, requireHead: true);
+
+        private static string[] ParseRefs(string text, bool requireHead = false)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var rows = new List<string>();
@@ -790,7 +792,7 @@ namespace Antiphon.Nightly
                 if (Credential.IsMatch(line.ToLowerInvariant())) throw new C1609Refusal("advertisement");
                 rows.Add(line);
             }
-            if (rows.Count == 0 || !rows.Any(r => r.Contains("\trefs/heads/", StringComparison.Ordinal))) throw new C1609Refusal("advertisement");
+            if (requireHead && !rows.Any(r => r.Contains("\trefs/heads/", StringComparison.Ordinal))) throw new C1609Refusal("advertisement");
             var array = rows.ToArray();
             Array.Sort(array, StringComparer.Ordinal);
             return array;
@@ -860,7 +862,7 @@ namespace Antiphon.Nightly
         private static readonly StringComparer SortObject = StringComparer.Create(CultureInfo.CurrentCulture, true);
 
         /// <summary>
-        /// Select-C1986DependencyAdvertisement: the advertisement rows a renewal binds: every tag, the first covering root (master,
+        /// Select-C1986DependencyAdvertisement: the advertisement rows a renewal binds: tags naming required objects, the first covering root (master,
         /// main, then the rest by name) of each required commit (or a tag's peeled commit), the first root that holds each unadvertised
         /// required tree, and a head when none was selected. No required object: the whole advertisement.
         /// </summary>
@@ -870,8 +872,14 @@ namespace Antiphon.Nightly
             if (requiredObjects == null || requiredObjects.Count == 0) return advertisement;
             var selected = new HashSet<string>(StringComparer.Ordinal);
             var commits = new HashSet<string>(StringComparer.Ordinal);
+            var required = requiredObjects.Select(r => r.ObjectId).ToHashSet(StringComparer.Ordinal);
             foreach (var line in advertisement)
-                if (line.Contains("\trefs/tags/", StringComparison.Ordinal)) selected.Add(line.Substring(41));
+            {
+                if (!line.Contains("\trefs/tags/", StringComparison.Ordinal) || !required.Contains(line.Substring(0, 40))) continue;
+                // Keep both the exact tag and its peeled row when either names protected work.
+                var reference = line.Substring(41);
+                selected.Add(reference.EndsWith("^{}", StringComparison.Ordinal) ? reference[..^3] : reference);
+            }
             foreach (var row in requiredObjects)
             {
                 if (string.Equals(row.Type, "commit", StringComparison.Ordinal)) commits.Add(row.ObjectId);
@@ -936,7 +944,7 @@ namespace Antiphon.Nightly
                 var head = advertisement.First(a => a.Contains("\trefs/heads/", StringComparison.Ordinal));
                 selected.Add(head.Substring(41));
             }
-            return advertisement.Where(a => selected.Contains(a.Substring(41))).ToArray();
+            return advertisement.Where(a => selected.Contains(a.EndsWith("^{}", StringComparison.Ordinal) ? a[41..^3] : a[41..])).ToArray();
         }
 
         /// <summary>Stop-C1986WithdrawnRef: records the withdrawn-ref diagnosis (an unsafe ref name redacted) and throws withdrawn-ref.</summary>
@@ -983,6 +991,7 @@ namespace Antiphon.Nightly
             if (request == null) throw new ArgumentNullException(nameof(request));
             var budget = Stopwatch.StartNew();
             OriginMovedDiagnosis = "";
+            IReadOnlyList<string> dependencies = null;
             var scratch = _files.Path.Combine(_files.Path.GetTempPath(), "c1609-host-" + _newGuid().ToString("N"));
             try
             {
@@ -992,7 +1001,7 @@ namespace Antiphon.Nightly
                     var remaining = request.NetworkBudgetMs - Elapsed(budget);
                     try
                     {
-                        return Attempt(request, remaining, scratch);
+                        return Attempt(request, remaining, scratch, ref dependencies);
                     }
                     catch (C1609Refusal)
                     {
@@ -1016,7 +1025,7 @@ namespace Antiphon.Nightly
             }
         }
 
-        private string Attempt(C1609ProofRequest r, int networkBudgetMs, string scratch)
+        private string Attempt(C1609ProofRequest r, int networkBudgetMs, string scratch, ref IReadOnlyList<string> dependencies)
         {
             var bundle = "";
             var proofFile = "";
@@ -1065,16 +1074,12 @@ namespace Antiphon.Nightly
                 if (_files.File.Exists(bundle) || _files.File.Exists(proofFile)) throw new C1609Refusal("existing");
                 if (fresh) HostGit(repo, new[] { "init", "-q", "--bare", "--template=", scratch }, workingDirectory: scratch);
                 var common = new[] { "--git-dir", scratch };
-                var cap = Math.Min(30000, networkBudgetMs - Elapsed(watch));
-                if (cap <= 0) throw new C1609Refusal("deadline");
                 var lsRemote = new[] { "ls-remote", origin, "refs/heads/*", "refs/tags/*", "refs/antiphon/salvage/*" };
-                var before = ReadAdvertisement(HostGit(repo, common.Concat(lsRemote), cap, scratch));
+                var staged = _files.Path.Combine(scratch, "c1609-proof.bundle");
                 var reuse = false;
-                string[] old = null;
-                IReadOnlyList<string> dependencies = null;
-                if (!string.IsNullOrEmpty(r.PreviousProofFile))
+                if (fresh && !string.IsNullOrEmpty(r.PreviousProofFile))
                 {
-                    old = _files.File.ReadAllLines(r.PreviousProofFile);
+                    var old = _files.File.ReadAllLines(r.PreviousProofFile);
                     if (old.Length < 12 || !string.Equals(old[0], "c1008-host-proof 2", StringComparison.Ordinal) || !string.Equals(old[1], "operation " + r.OperationId, StringComparison.Ordinal)
                         || !string.Equals(old[2], "origin " + originHash, StringComparison.Ordinal) || !Regex.IsMatch(old[7], "^bundle [0-9a-f]{64}$")
                         || IsReparse(_files.FileInfo.New(r.PreviousProofFile).Attributes)
@@ -1092,57 +1097,44 @@ namespace Antiphon.Nightly
                     _files.File.Copy(r.PreviousProofFile + ".bundle", priorBundle, true);
                     var oldRefs = HostGit(repo, common.Concat(new[] { "bundle", "unbundle", priorBundle }), Remaining(watch, networkBudgetMs), scratch);
                     AssertBundleAdvertisement(oldRefs, oldAdvertisement);
-                    SetScratchRefs(oldAdvertisement, scratch, repo, watch, networkBudgetMs);
                     dependencies = SelectDependencies(r.RequiredObjects, oldAdvertisement, scratch, repo, watch, networkBudgetMs);
-                    reuse = !r.FreshGraph && fresh && string.Equals(string.Join("\n", oldAdvertisement), string.Join("\n", before), StringComparison.Ordinal);
+                    SetScratchRefs(dependencies, scratch, repo, watch, networkBudgetMs);
+                    var before = ParseRefs(HostGit(repo, common.Concat(lsRemote), Remaining(watch, networkBudgetMs, 30000), scratch));
+                    var names = before.Select(line => line[41..]).ToHashSet(StringComparer.Ordinal);
+                    foreach (var line in dependencies)
+                        if (!line.EndsWith("^{}", StringComparison.Ordinal) && !names.Contains(line[41..]))
+                            StopWithdrawnRef(repo, line[41..], line[..40], "deleted");
+                    reuse = !r.FreshGraph && dependencies.SequenceEqual(oldAdvertisement) && before.SequenceEqual(oldAdvertisement);
+                    if (reuse) _files.File.Move(priorBundle, staged);
                 }
-                cap = Math.Min(300000, networkBudgetMs - Elapsed(watch));
-                if (cap <= 0) throw new C1609Refusal("deadline");
-                // CARD-1693: Git reads and writes a bundle only inside the short scratch directory (a desktop proof directory is long
-                // enough that every bundle lock is past MAX_PATH for Git for Windows without core.longpaths). .NET moves the bytes.
-                var staged = _files.Path.Combine(scratch, "c1609-proof.bundle");
-                if (reuse)
+                // The fetch is the snapshot. A renewal negotiates only its pinned refs against
+                // the imported graph. Retries retain that scratch, including any new objects.
+                if (!reuse)
                 {
-                    _files.File.Copy(r.PreviousProofFile + ".bundle", staged, false);
-                    if (!string.Equals(FileSha256(staged), old[7].Substring(7), StringComparison.Ordinal)) throw new C1609Refusal("previous-proof");
-                    var bundleRefs = HostGit(repo, common.Concat(new[] { "bundle", "unbundle", staged }), cap, scratch);
-                    AssertBundleAdvertisement(bundleRefs, before);
-                    var updates = before.Where(b => !b.EndsWith("^{}", StringComparison.Ordinal)).Select(b => "update " + b.Substring(41) + " " + b.Substring(0, 40));
-                    HostGit(repo, common.Concat(new[] { "update-ref", "--stdin" }), cap, scratch, string.Join("\n", updates) + "\n");
-                }
-                else
-                {
+                    var specs = dependencies == null
+                        ? new[] { "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*", "+refs/antiphon/salvage/*:refs/antiphon/salvage/*" }
+                        : dependencies.Where(l => !l.EndsWith("^{}", StringComparison.Ordinal)).Select(l => "+" + l[41..] + ":" + l[41..]);
                     HostGit(repo, common.Concat(new[]
                     {
-                        "fetch", "-q", "--prune", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", origin,
-                        "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*", "+refs/antiphon/salvage/*:refs/antiphon/salvage/*",
-                    }), cap, scratch);
+                        "fetch", "-q", "--prune", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--stdin", origin,
+                    }), Remaining(watch, networkBudgetMs), scratch, string.Join("\n", specs) + "\n");
                 }
-                var actual = ReadAdvertisement(HostGit(repo, common.Concat(new[] { "show-ref", "--dereference" }), workingDirectory: scratch).Replace(" ", "\t"));
-                if (!string.Equals(string.Join("\n", before), string.Join("\n", actual), StringComparison.Ordinal)) throw new C1609Refusal("snapshot");
-                cap = Math.Min(300000, networkBudgetMs - Elapsed(watch));
-                if (cap <= 0) throw new C1609Refusal("deadline");
-                AssertCommitRoots(before, scratch, repo, cap);
-                if (!string.IsNullOrEmpty(r.PreviousProofFile)) AssertPublicationRefs(dependencies, before, scratch, repo, watch, networkBudgetMs);
-                cap = Math.Min(300000, networkBudgetMs - Elapsed(watch));
-                if (cap <= 0) throw new C1609Refusal("deadline");
-                AssertRequiredObjects(r.RequiredObjects, before, scratch, repo, cap);
-                var proven = SelectDependencies(r.RequiredObjects, before, scratch, repo, watch, networkBudgetMs);
-                if (!string.Equals(string.Join("\n", proven), string.Join("\n", before), StringComparison.Ordinal))
-                {
-                    SetScratchRefs(proven, scratch, repo, watch, networkBudgetMs);
-                    reuse = false;
-                }
+                var actual = ReadAdvertisement(HostGit(repo, common.Concat(new[] { "show-ref", "--dereference" }),
+                    Remaining(watch, networkBudgetMs), scratch).Replace(" ", "\t"));
+                AssertCommitRoots(actual, scratch, repo, Remaining(watch, networkBudgetMs));
+                if (dependencies != null) AssertPublicationRefs(dependencies, actual, scratch, repo, watch, networkBudgetMs);
+                var proven = dependencies == null ? SelectDependencies(r.RequiredObjects, actual, scratch, repo, watch, networkBudgetMs) : actual;
                 AssertRequiredObjects(r.RequiredObjects, proven, scratch, repo, Remaining(watch, networkBudgetMs));
-                cap = Math.Min(300000, networkBudgetMs - Elapsed(watch));
-                if (cap <= 0) throw new C1609Refusal("deadline");
-                bundleCreated = true;
-                if (!reuse) HostGit(repo, common.Concat(new[] { "bundle", "create", staged, "--all" }), cap, scratch);
+                if (proven.Count != actual.Length) SetScratchRefs(proven, scratch, repo, watch, networkBudgetMs);
+
+                // Keep Git's lock files in the short scratch directory (Git for Windows, CARD-1693).
+                if (!reuse) HostGit(repo, common.Concat(new[] { "bundle", "create", staged, "--all" }), Remaining(watch, networkBudgetMs), scratch);
+                var after = ParseRefs(HostGit(repo, common.Concat(lsRemote), Remaining(watch, networkBudgetMs, 30000), scratch));
+                // A retry may not substitute another covering branch for an audited dependency.
+                if (r.RequiredObjects?.Count > 0) dependencies = proven;
+                CheckSnapshot(proven, after, actual, scratch, repo, origin, watch, networkBudgetMs);
                 _files.File.Move(staged, bundle);
-                cap = Math.Min(30000, networkBudgetMs - Elapsed(watch));
-                if (cap <= 0) throw new C1609Refusal("deadline");
-                var after = ReadAdvertisement(HostGit(repo, common.Concat(lsRemote), cap, scratch));
-                if (!string.Equals(string.Join("\n", before), string.Join("\n", after), StringComparison.Ordinal)) throw new C1609Refusal("snapshot");
+                bundleCreated = true;
                 var completed = _utcNow().ToUnixTimeSeconds();
                 if (Math.Abs((completed - now) * 1000 - watch.ElapsedMilliseconds) > 60000) throw new C1609Refusal("clock");
                 var bundleHash = FileSha256(bundle);
@@ -1169,6 +1161,25 @@ namespace Antiphon.Nightly
                 }
                 if (string.Equals(reason, "withdrawn-ref", StringComparison.Ordinal)) throw new C1609Refusal(OriginMovedDiagnosis);
                 throw new C1609Refusal(LsRemoteDiagnosis(r.RepoRelative, 2));
+            }
+        }
+
+        // Fetch missing tips by object ID only, without changing a single ref of the
+        // sealed graph. A head may advance if its exact observed tip contains the old one.
+        private void CheckSnapshot(IReadOnlyList<string> proven, string[] after, string[] fetched, string scratch,
+            string repo, string origin, Stopwatch watch, int budgetMs)
+        {
+            var heads = proven.Where(l => l.Contains("\trefs/heads/", StringComparison.Ordinal)).Select(l => l[41..]).ToHashSet(StringComparer.Ordinal);
+            var known = fetched.Select(l => l[..40]).ToHashSet(StringComparer.Ordinal);
+            var missing = after.Where(l => heads.Contains(l[41..]) && !known.Contains(l[..40])).Select(l => l[..40]).Distinct().ToArray();
+            if (missing.Length > 0)
+                HostGit(repo, new[] { "--git-dir", scratch, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--stdin", origin },
+                    Remaining(watch, budgetMs), scratch, string.Join("\n", missing) + "\n");
+            try { AssertPublicationRefs(proven, after, scratch, repo, watch, budgetMs); }
+            catch (C1609Refusal e) when (e.Message == "withdrawn-ref")
+            {
+                OriginMovedDiagnosis = "";
+                throw new C1609Refusal("snapshot");
             }
         }
 
