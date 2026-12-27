@@ -184,6 +184,43 @@ public class TranscriptWorkingStateTests
         ]).ShouldBeFalse();
     }
 
+    // Newer CLIs write a structural preamble before the continuation sentence. Made-up text only.
+    private const string InventedPreamble =
+        "<system-reminder>\n<made-up-notice/>\nInvented notice that is not a user prompt.\n";
+
+    [Test]
+    public void Preamble_before_the_continuation_sentence_is_still_idle()
+    {
+        TranscriptWorkingState.IsProvenIdle(
+        [
+            Evt(1, TranscriptKinds.TurnEnd, stopReason: "end_turn"),
+            Evt(2, TranscriptKinds.UserPrompt, InventedPreamble + Continuation),
+        ]).ShouldBeTrue();
+    }
+
+    [Test]
+    public void Work_after_an_automatic_compaction_stays_unproven_as_idle()
+    {
+        TranscriptWorkingState.IsProvenIdle(
+        [
+            Evt(1, TranscriptKinds.TurnEnd, stopReason: "end_turn"),
+            Evt(2, TranscriptKinds.UserPrompt, "now do the big thing"),
+            Evt(3, TranscriptKinds.CompactBoundary, "Context compacted (auto)"),
+            Evt(4, TranscriptKinds.UserPrompt, InventedPreamble + Continuation),
+            Evt(5, TranscriptKinds.AssistantText, "still working on the turn"),
+        ]).ShouldBeFalse();
+    }
+
+    [Test]
+    public void A_real_prompt_that_quotes_the_continuation_sentence_stays_working()
+    {
+        TranscriptWorkingState.IsProvenIdle(
+        [
+            Evt(1, TranscriptKinds.TurnEnd, stopReason: "end_turn"),
+            Evt(2, TranscriptKinds.UserPrompt, "Invented request. " + Continuation),
+        ]).ShouldBeFalse();
+    }
+
     private static RunnerTranscriptEvent Evt(long seq, string kind, string? text = null, string? stopReason = null) =>
         new(
             Guid.Empty, seq, kind,

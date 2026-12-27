@@ -71,6 +71,25 @@ public class TranscriptWorkingStateQueryTests
             new("UserPrompt", 2, 30, " this session is being continued from a previous conversation...")]));
 
     [Test]
+    public async Task Structural_preamble_is_idle_and_later_work_is_not()
+    {
+        const string preamble =
+            "<system-reminder>\n<made-up-notice/>\nInvented notice that is not a user prompt.\n";
+        const string sentence = "This session is being continued from a previous conversation";
+        await CheckAsync(
+            new(false, [new("TurnEnd", 1), new("UserPrompt", 2, Text: preamble + sentence)]),
+            new(true,
+            [
+                new("TurnEnd", 1),
+                new("UserPrompt", 2, Text: "now do the big thing"),
+                new("CompactBoundary", 3, Text: "Context compacted (auto)"),
+                new("UserPrompt", 4, Text: preamble + sentence),
+                new("AssistantText", 5, Text: "still working on the turn"),
+            ]),
+            new(true, [new("TurnEnd", 1), new("UserPrompt", 2, Text: "Invented request. " + sentence)]));
+    }
+
+    [Test]
     public async Task Auto_and_unknown_compact_do_not_end_work() => await CheckAsync(
         new(true, [new("AssistantText", 1), new("CompactBoundary", 2, Text: "Compacted (auto)")]),
         new(true, [new("AssistantText", 1), new("CompactBoundary", 2)]),
