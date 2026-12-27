@@ -29,7 +29,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.Tests.Scripts" />
     <Compile Include="../GitIndexFlags.cs" Link="GitIndexFlags.cs" />
-    <Compile Include="../PlatformSkip.cs" Link="PlatformSkip.cs" />
     <Compile Include="../ReleaseGateTag.cs" Link="ReleaseGateTag.cs" />
     <Compile Include="../SourceGrep.cs" Link="SourceGrep.cs" />
     <!-- CARD-1313: the selector identity (TestSelection.SelectorFiles). The running selector compares its own sources
