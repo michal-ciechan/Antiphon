@@ -115,9 +115,19 @@ public sealed partial class AgentTaskDispatcherStore
                     || s.Status == SessionStatus.Starting
                     || s.Status == SessionStatus.Running
                     || s.Status == SessionStatus.Stopping))
-            .Select(s => new RunnerSeatRow(s.Id, db.AgentTasks.Any(t => t.AgentSessionId == s.Id
-                && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
-                    || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked))))
+            // All seats count. Only name a non-standing seat with no open task and
+            // a Failed or Canceled latest owner (same order as FailedTaskSessionOwnership).
+            .Select(s => new RunnerSeatRow(s.Id, s.StandingAgentId == null
+                && !db.AgentTasks.Any(t => t.AgentSessionId == s.Id
+                    && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
+                        || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked))
+                && db.AgentTasks.Where(t => t.AgentSessionId == s.Id)
+                    .OrderByDescending(t => t.DispatchedAt ?? t.CreatedAt).ThenByDescending(t => t.CreatedAt)
+                    .ThenByDescending(t => t.Id)
+                    .Select(t => (t.Status == AgentTaskStatus.Failed || t.Status == AgentTaskStatus.Canceled)
+                        && !db.Agents.Any(a => a.Id == t.AgentId && (!a.IsPoolDelegate || a.AlwaysOn
+                            || a.BoardId != null || a.StandingSpecialistRole != null || a.StandingSpecialistOwnerId != null)))
+                    .FirstOrDefault()))
             .ToListAsync(ct);
 
     public Task<int> CountPendingLaunchTasksAsync(string runnerId, Guid exceptTaskId, CancellationToken ct) =>
