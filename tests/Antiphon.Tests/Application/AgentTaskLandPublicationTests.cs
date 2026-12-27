@@ -69,6 +69,99 @@ public sealed partial class AgentTaskLandPublicationTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task C2770_SourceUndoNeedsNoRetryUnlessReapplied(bool laterEdit, bool reapplied)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        foreach (var path in new[] { f.Repository, f.Source })
+        {
+            var branch = path == f.Source ? "source" : "master";
+            await CommitTextAsync(f, path, "keep.txt", "reviewed\n", branch + " changes");
+            await CommitTextAsync(f, path, "keep.txt", "seed\n", branch + " undoes");
+        }
+        if (laterEdit)
+            await CommitTextAsync(f, f.Repository, "keep.txt", "later\n", "edit after undo");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        if (reapplied)
+            await CommitTextAsync(f, f.Source, "keep.txt", "reviewed\n", "restore on source");
+        await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        if (reapplied)
+        {
+            op.Publication.ShouldBe(LandPublicationOutcome.Refused);
+            op.LastReason.ShouldBe("rebase_conflict");
+            op.PushStartedAt.ShouldBeNull();
+            return;
+        }
+        op.Publication.ShouldBe(LandPublicationOutcome.Landed);
+        f.Git.Trace.ShouldNotContain(args => args.Contains("--reapply-cherry-picks"));
+        (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).ShouldBe(laterEdit ? "later\n" : "seed\n");
+        (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).ShouldBe("valuable feature\n");
+    }
+
+    [Test]
+    public async Task C2770_SkippedIndexOnlyCommitDoesNotRestoreAnOldGeneration()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        const string index = DerivedImpactIndexRegen.RelativePath;
+        foreach (var path in new[] { f.Repository, f.Source })
+        {
+            Directory.CreateDirectory(Path.Combine(path, "tests"));
+            await CommitTextAsync(f, path, index, "original\n", path == f.Source ? "source" : "master");
+        }
+        await f.RequiredAsync(f.Repository, "rm", index);
+        await f.RequiredAsync(f.Repository, "commit", "-m", "undo index");
+        Directory.CreateDirectory(Path.Combine(f.Repository, "tests"));
+        await CommitTextAsync(f, f.Repository, index, "current\n", "regenerate");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await CommitTextAsync(f, f.Source, "keep.txt", "valuable feature\n", "feature");
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        (await h.OperationAsync()).ShouldNotBeNull().Publication.ShouldBe(LandPublicationOutcome.Landed);
+        f.Git.Trace.ShouldNotContain(args => args.Contains("--reapply-cherry-picks"));
+        (await f.RequiredAsync(f.Remote, "show", "master:" + index)).ShouldBe("current\n");
+        (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).ShouldBe("valuable feature\n");
+    }
+
+    [Test]
+    public async Task C2770_UnreadableSkippedPatchHistoryExplainsRecovery()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        foreach (var path in new[] { f.Repository, f.Source })
+            await CommitTextAsync(f, path, "keep.txt", "reviewed\n", path == f.Source ? "source" : "master");
+        await CommitTextAsync(f, f.Repository, "keep.txt", "later\n", "later edit");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await h.AddSourceAsync();
+        f.Git.BeforeCommand = (_, args) => Task.FromResult<LandingGitResult?>(
+            args.Contains("--cherry-mark") ? new(128, "", "missing object") : null);
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.Publication.ShouldBe(LandPublicationOutcome.Refused);
+        op.LastReason.ShouldBe("skipped_patch_history_unreadable");
+        op.PushStartedAt.ShouldBeNull();
+        var detail = (await TerminalAsync(h)).Detail;
+        detail.ShouldContain("missing", Case.Insensitive);
+        detail.ShouldContain("objects", Case.Insensitive);
+        detail.ShouldContain("fetch", Case.Insensitive);
+        detail.ShouldContain("repair", Case.Insensitive);
+        detail.ShouldContain("Merge-role");
+    }
+
+    [Test]
     public async Task C2770_DeletionOfAnEntireAdditionStillCountsAsAFullUndo()
     {
         await using var h = new LandingSafetyHarness();
