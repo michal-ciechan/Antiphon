@@ -46,6 +46,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
     private readonly ISessionRunnerClient _runnerClient;
     private readonly IEventBus _eventBus;
     private readonly IAlertService _alerts;
+    private readonly SessionMessageQueueService _queue;
     private readonly SupervisionSettings _settings;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AgentSupervisorService> _logger;
@@ -71,6 +72,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         ISessionRunnerClient runnerClient,
         IEventBus eventBus,
         IAlertService alerts,
+        SessionMessageQueueService queue,
         IOptions<SupervisionSettings> settings,
         TimeProvider timeProvider,
         ILogger<AgentSupervisorService> logger,
@@ -96,6 +98,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         _runnerClient = runnerClient;
         _eventBus = eventBus;
         _alerts = alerts;
+        _queue = queue;
         _settings = settings.Value;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -111,7 +114,8 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         if (!_settings.Enabled)
             return 0;
 
-        await ObserveStandingRecoveryAsync(ct);
+        var waits = await ObserveStandingWaitsAsync(ct);
+        await ObserveStandingRecoveryAsync(waits, ct);
 
         // Never restart-storm through a runner outage/restart window: while the runner is
         // unreachable the truth about sessions is unknowable — skip and let the reconciler
@@ -157,17 +161,73 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         return actions;
     }
 
+    private async Task<List<StandingAgentWait>> ObserveStandingWaitsAsync(CancellationToken ct)
+    {
+        List<StandingAgentWait> waits = [];
+        try
+        {
+            waits = await _store.ListStandingWaitsAsync(ct);
+            var now = UtcNow();
+            var due = waits.Where(w => w.ParentId != null
+                && (now - w.Since).TotalSeconds >= _delegation.DispatchHeldWarningSeconds).ToDictionary(w => w.TaskId);
+            if (due.Count == 0) return waits;
+            var callers = await _store.ListUnnotifiedCallersAsync([.. due.Keys], ct);
+            if (callers.Count == 0) return waits;
+            foreach (var parent in callers)
+            {
+                var wait = due[parent.TaskId];
+                var body = $"[task {DelegationReportFormatter.Short(wait.TaskId)} waiting since {wait.Since:O}] {wait.Describe()}";
+                _store.AddNotice(new TaskSupervisionNotice
+                {
+                    Id = Guid.NewGuid(), TaskId = wait.TaskId, Attempt = wait.Attempt, SourceEventId = wait.SourceId,
+                    Purpose = TaskSupervisionNoticePurpose.StandingWaitParent,
+                    SessionId = wait.SessionId, DispatchedAt = wait.DispatchedAt,
+                    ParentSessionId = parent.SessionId, ParentStartedAt = parent.StartedAt,
+                    RecipientSessionId = parent.SessionId, RecipientStartedAt = parent.StartedAt, RecipientFloor = parent.Floor,
+                    Body = body, Digest = DelegationNoteDigest.Compute(body), CreatedAt = now,
+                    NextAttemptAt = now, State = TaskSupervisionNoticeState.Pending,
+                });
+            }
+            await _work.SaveAsync(ct);
+            foreach (var parent in callers) _queue.SupervisionChanged(parent.TaskId);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _work.Discard();
+            _logger.LogWarning(ex, "Standing wait observation failed");
+        }
+        return waits;
+    }
+
     // The hosted loop serializes ticks. Intake is durable even when routing has no eligible destinations.
-    private async Task ObserveStandingRecoveryAsync(CancellationToken ct)
+    private async Task ObserveStandingRecoveryAsync(List<StandingAgentWait> waits, CancellationToken ct)
     {
         try
         {
             var candidates = await _store.ListStandingRecoveryCandidatesAsync(ct);
             var episodes = new Dictionary<string, (Agent, StandingRecovery)>();
+            var waiting = waits.OrderBy(w => w.Since).ThenBy(w => w.TaskId).ToLookup(w => w.AgentId);
+            var now = UtcNow();
             foreach (var (agent, state) in candidates)
             {
-                if (StandingRecovery.Current(agent, state, _settings) is { AlertKey: { } key } problem)
-                    episodes.Add(key, (agent, problem));
+                if (StandingRecovery.Current(agent, state, _settings) is not { } problem) continue;
+                if (problem.AlertKey is { } key) episodes.Add(key, (agent, problem));
+                if (state == null || state.ContinuityHeldAt == null && state.HerdrFailureHeldAt == null
+                    && state.LivenessLatchedAt == null) continue;
+
+                var prefix = $"supervisor:standing-hold:{agent.Id:N}:{problem.Since.Ticks}:";
+                var action = state.ContinuityHeldAt != null || state.HerdrFailureHeldAt != null
+                    ? StandingAgentWait.RecoveryAction(agent.Id, state)
+                    : $"Boot hold. Verify the session before POST /api/agents/{agent.Id:D}/start {{}}.";
+                if (waiting[agent.Id].FirstOrDefault() is { } wait)
+                    episodes.Add($"{prefix}wait:{wait.SourceId:N}", (agent, problem with
+                    {
+                        Guidance = $"Task {DelegationReportFormatter.Short(wait.TaskId)} waiting. {action}"
+                    }));
+                // A late tick emits just the current day, never a backlog of missed reminders.
+                var days = (now - problem.Since).Days;
+                if (days > 0)
+                    episodes.Add($"{prefix}day:{days}", (agent, problem with { Guidance = $"Day {days}. {action}" }));
             }
             if (episodes.Count == 0)
                 return;

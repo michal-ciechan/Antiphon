@@ -43,6 +43,9 @@ public sealed class TaskSupervisionNoticeStore(AppDbContext db) : TaskSupervisio
     public Task<AgentTask?> FindTaskAsync(Guid id, CancellationToken ct) =>
         Db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct);
 
+    public async Task<bool> StandingWaitCurrentAsync(Guid agentId, Guid taskId, Guid sourceId, CancellationToken ct) =>
+        (await StandingAgentWaitQuery.ListAsync(Db, agentId, ct)).Any(w => w.TaskId == taskId && w.SourceId == sourceId);
+
     public Task<SessionQueuedMessage?> FindNoticeMessageAsync(Guid noticeId, CancellationToken ct) =>
         Db.SessionQueuedMessages.AsNoTracking()
             .SingleOrDefaultAsync(m => m.SourceTaskSupervisionNoticeId == noticeId, ct);

@@ -17,6 +17,21 @@ public sealed class AgentSupervisorStore(AppDbContext db) : IAgentSupervisorStor
     public Task<List<StandingRecoveryCandidate>> ListStandingRecoveryCandidatesAsync(CancellationToken ct) =>
         StandingRecoveryQuery.ListAsync(db, ct);
 
+    public Task<List<StandingAgentWait>> ListStandingWaitsAsync(CancellationToken ct) =>
+        StandingAgentWaitQuery.ListAsync(db, null, ct);
+
+    public Task<List<StandingWaitRecipient>> ListUnnotifiedCallersAsync(Guid[] taskIds, CancellationToken ct) =>
+        (from t in db.AgentTasks.AsNoTracking()
+         join parent in db.AgentSessions on t.ParentSessionId equals parent.Id
+         where taskIds.Contains(t.Id) && t.ReplyTo == AgentTaskReplyTo.Session
+            && !db.TaskSupervisionNotices.Any(n => n.TaskId == t.Id && n.Attempt == t.Attempt
+                && n.Purpose == TaskSupervisionNoticePurpose.StandingWaitParent)
+         select new StandingWaitRecipient(t.Id, parent.Id, parent.StartedAt,
+             db.TranscriptEntries.Where(e => e.AgentSessionId == parent.Id).Max(e => (long?)e.Sequence) ?? 0))
+        .ToListAsync(ct);
+
+    public void AddNotice(TaskSupervisionNotice notice) => db.TaskSupervisionNotices.Add(notice);
+
     public Task<HashSet<string>> ExistingAlertKeysAsync(string[] keys, CancellationToken ct) =>
         db.Alerts.Where(a => keys.Contains(a.DedupKey)).Select(a => a.DedupKey).ToHashSetAsync(ct);
 

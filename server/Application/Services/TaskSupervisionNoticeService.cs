@@ -176,29 +176,33 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
     {
         if (notice.State != TaskSupervisionNoticeState.Pending) return false;
         var task = await store.FindTaskAsync(notice.TaskId, ct);
+        var standing = notice.Purpose == TaskSupervisionNoticePurpose.StandingWaitParent;
         if (task is null || task.Attempt != notice.Attempt || task.DispatchedAt != notice.DispatchedAt
             || task.AgentSessionId != notice.SessionId || task.ParentSessionId != notice.ParentSessionId
+            || standing && (task.ReplyTo != AgentTaskReplyTo.Session || task.AgentId is not Guid agent
+                || !await store.StandingWaitCurrentAsync(agent, task.Id, notice.SourceEventId, ct))
             || notice.Purpose == TaskSupervisionNoticePurpose.CeilingParent
                 && (task.Status != AgentTaskStatus.Working || !CeilingHoldFacts.Active(task)
                     || task.CeilingHoldEpisodeId != notice.EpisodeId)
-            || notice.Purpose != TaskSupervisionNoticePurpose.CeilingParent && task.Status != AgentTaskStatus.Failed)
+            || !standing && notice.Purpose != TaskSupervisionNoticePurpose.CeilingParent && task.Status != AgentTaskStatus.Failed)
         {
             notice.State = TaskSupervisionNoticeState.Superseded;
             notice.ReasonCode = "task_attempt_or_episode_changed";
             return false;
         }
-        if (notice.SessionStartedAt is not { } sourceGeneration || sourceGeneration == default
+        // A queued wait has no accepted execution generation. Its source is the current hold.
+        if (!standing && (notice.SessionStartedAt is not { } sourceGeneration || sourceGeneration == default)
             || notice.RecipientStartedAt is null || notice.RecipientSessionId is null)
         {
             notice.ReasonCode = "accepted_identity_unavailable";
             return false;
         }
-        if (!await store.SessionExistsAsync(notice.SessionId, ct))
+        if (!standing && !await store.SessionExistsAsync(notice.SessionId, ct))
         {
             notice.ReasonCode = "source_session_unavailable";
             return false;
         }
-        if (!await SourceCurrentAsync(store, task, notice, ct))
+        if (!standing && !await SourceCurrentAsync(store, task, notice, ct))
         {
             notice.State = TaskSupervisionNoticeState.Superseded;
             notice.ReasonCode = "source_generation_or_owner_changed";

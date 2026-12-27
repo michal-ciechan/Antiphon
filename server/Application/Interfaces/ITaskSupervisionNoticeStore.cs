@@ -29,6 +29,9 @@ public interface ITaskSupervisionNoticeStore : ITaskSupervisionNoticeWriterStore
 
     Task<AgentTask?> FindTaskAsync(Guid id, CancellationToken ct);
 
+    Task<bool> StandingWaitCurrentAsync(Guid agentId, Guid taskId, Guid sourceId, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     /// <summary>The queued message created for this supervision notice, or null.</summary>
     Task<SessionQueuedMessage?> FindNoticeMessageAsync(Guid noticeId, CancellationToken ct);
 

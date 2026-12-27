@@ -641,7 +641,9 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         await f.TickAsync();
         f.CheckSweep();
         f.Events(failed).ShouldBe([first.Id]);
-        f.Events(held).ShouldBe([h.Id]);
+        var reminder = (await f.ErrorsAsync(held)).Single(a => a.Id != h.Id);
+        reminder.DedupKey.ShouldEndWith(":day:31");
+        f.Events(held).ShouldBe([h.Id, reminder.Id]);
         failed.Status = AgentStatus.Running;
         var session = f.Session(failed, SessionStatus.Running);
         await f.Db.SaveChangesAsync(Ct);
@@ -682,7 +684,9 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             await f.HoldAsync(held, target, reason);
             await f.TickAsync();
             await f.TickAsync();
-            var errors = await f.ErrorsAsync(held);
+            var all = await f.ErrorsAsync(held);
+            all.Count.ShouldBe(expected + 1);
+            var errors = all.Where(a => a.Id != reminder.Id).ToList();
             errors.Count.ShouldBe(expected);
             errors.Select(a => a.DedupKey).Distinct().Count().ShouldBe(expected);
             errors.ShouldAllBe(a => a.DedupKey.Length <= Alert.DedupKeyMaxLength);

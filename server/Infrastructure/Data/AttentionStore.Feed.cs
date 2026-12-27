@@ -405,6 +405,9 @@ public sealed partial class AttentionStore
     public Task<List<StandingRecoveryCandidate>> ListStandingRecoveryCandidatesAsync(CancellationToken ct) =>
         StandingRecoveryQuery.ListAsync(db, ct);
 
+    public Task<List<StandingAgentWait>> ListStandingWaitsAsync(CancellationToken ct) =>
+        StandingAgentWaitQuery.ListAsync(db, null, ct);
+
     public Task<string?> FindHerdrHoldEvidenceAsync(Guid agentId, DateTime heldAt, CancellationToken ct) =>
         db.AgentIncidents.AsNoTracking()
             .Where(i => i.AgentId == agentId && i.Kind == AgentIncidentKind.HerdrSupervisionHeld

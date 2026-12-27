@@ -1416,6 +1416,17 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildDispatchHeldItemsAsync(DateTime now, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
+        foreach (var wait in await _store.ListStandingWaitsAsync(ct))
+        {
+            var seconds = (now - wait.Since).TotalSeconds;
+            if (seconds < _delegation.DispatchHeldWarningSeconds) continue;
+            items.Add(new(AttentionKind.DispatchHeld,
+                seconds >= _delegation.DispatchHeldErrorSeconds ? AlertSeverity.Error : AlertSeverity.Warning,
+                wait.TaskId, wait.SessionId, wait.AgentId, null, wait.Title, wait.Describe(),
+                $"task={wait.TaskId:N}; heldSince={wait.Since:O}", wait.Since, null,
+                [AttentionAction.OpenDrawer, AttentionAction.OpenAgent], wait.CardId,
+                ConditionKey: $"dispatch-held:{wait.TaskId:N}", HoldingTaskId: wait.OccupantId, HoldClass: "agent"));
+        }
         var queued = await _store.ListQueuedTasksAsync(ct);
         if (queued.Count == 0)
             return items;
@@ -1447,7 +1458,8 @@ public sealed partial class AttentionService
                 .FirstOrDefault();
             if (lastHeld is null)
                 continue;
-            if (lastHeld.Detail.StartsWith(DispatchHoldDetails.RoutingPinPrefix, StringComparison.Ordinal))
+            if (lastHeld.Detail.StartsWith(DispatchHoldDetails.RoutingPinPrefix, StringComparison.Ordinal)
+                || lastHeld.Detail.StartsWith(StandingAgentWait.HoldPrefix, StringComparison.Ordinal))
                 continue;
             var floor = DateTime.MinValue;
             foreach (var row in rows)

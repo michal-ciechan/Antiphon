@@ -33,6 +33,9 @@ public sealed class SupervisionSettings
     /// </summary>
     public int AutomaticFreshAfterResumeFailures { get; set; } = 3;
 
+    /// <summary>Physical Check owners whose fixed instructions permit the bounded automatic fresh path.</summary>
+    public Guid[] FixedInstructionAgentIds { get; set; } = [];
+
     /// <summary>
     /// Consecutive non-infrastructure supervised resume failures that trip the CARD-0466 continuity
     /// hold with reason <c>RepeatedResumeFailure</c>. 0 disables the trip and restores the

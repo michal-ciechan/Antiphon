@@ -301,6 +301,7 @@ public interface IAttentionStore
     Task<List<Guid>> ListSessionsWithUiQueueAsync(List<Guid> ownedIds, CancellationToken ct) => throw new NotSupportedException();
 
     Task<List<StandingRecoveryCandidate>> ListStandingRecoveryCandidatesAsync(CancellationToken ct) => throw new NotSupportedException();
+    Task<List<StandingAgentWait>> ListStandingWaitsAsync(CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>The newest HerdrSupervisionHeld message for <paramref name="agentId"/> at or after <paramref name="heldAt"/>.</summary>
     Task<string?> FindHerdrHoldEvidenceAsync(Guid agentId, DateTime heldAt, CancellationToken ct) => throw new NotSupportedException();

@@ -102,6 +102,19 @@ namespace Antiphon.Nightly
                     }
                 }
             }
+            // Specialist tasks have no pipeline stage or card. Keep their standing waits in the same task list.
+            var attention = List(get, AttentionPath, errors);
+            foreach (var row in Rows(attention))
+            {
+                var id = Text(row, "taskId");
+                if (Text(row, "kind") != "DispatchHeld" || Text(row, "holdClass") != "agent"
+                    || !Guid.TryParse(id, out _) || FirstLine(Text(row, "headline")) is not string reason
+                    || !reason.StartsWith("Standing agent '", StringComparison.Ordinal)) continue;
+                if (!projected.TryGetValue(id, out var task))
+                    projected[id] = task = Task(null, row, id);
+                task["reason"] = reason;
+                task["sinceUtc"] = Text(row, "sinceUtc");
+            }
             var fleetTasks = projected.Values.OrderBy(task => Text(task, "role"), StringComparer.Ordinal)
                 .ThenBy(task => Text(task, "state"), StringComparer.Ordinal)
                 .ThenBy(task => Text(task, "shortId"), StringComparer.Ordinal).ToArray();
@@ -162,7 +175,6 @@ namespace Antiphon.Nightly
                     errors.Add("Runner " + id + " slot census unavailable (invalid shape).");
             }
 
-            var attention = List(get, AttentionPath, errors);
             if (attention != null)
             {
                 var risks = attention.Where(row => Field(row, "cardId") != null)
@@ -373,6 +385,7 @@ namespace Antiphon.Nightly
                 + " " + Show(task, "shortId") + " " + (Text(task, "card") ?? "(no card)") + " " + Show(task, "title")
                 + (next != null || state == "Succeeded" ? " next=" + (next ?? "unknown") : "")
                 + (Text(task, "handoff") is string handoff ? " handoff=" + handoff : "")
+                + (Text(task, "sinceUtc") is string since ? " since=" + since : "")
                 + (reason != null ? " reason=" + reason : ""));
         }
 

@@ -12,6 +12,9 @@ namespace Antiphon.Server.Application.Interfaces;
 public interface IAgentSupervisorStore
 {
     Task<List<StandingRecoveryCandidate>> ListStandingRecoveryCandidatesAsync(CancellationToken ct);
+    Task<List<StandingAgentWait>> ListStandingWaitsAsync(CancellationToken ct);
+    Task<List<StandingWaitRecipient>> ListUnnotifiedCallersAsync(Guid[] taskIds, CancellationToken ct);
+    void AddNotice(TaskSupervisionNotice notice);
     Task<HashSet<string>> ExistingAlertKeysAsync(string[] keys, CancellationToken ct);
     Task<List<PendingNotesAgedRow>> ListAgedPendingNotesAsync(DateTime cutoff, CancellationToken ct);
 
