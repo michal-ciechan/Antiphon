@@ -343,22 +343,18 @@ function mirrorStamp(text) {
 function holdCheckpointLock(rel) {
     const file = gd(rel);
     fs.mkdirSync(path.dirname(file), {recursive: true});
-    fs.writeFileSync(file, '');
-    const child = cp.spawn('perl', ['-MFcntl=:flock', '-e',
-        'use Fcntl qw(:flock); open my $h, "+<", shift or die $!; flock($h, LOCK_EX|LOCK_NB) or die $!; sleep 120 while 1;',
-        file],
-        {stdio: ['ignore', 'ignore', 'pipe']});
-    let err = '';
-    child.stderr.on('data', chunk => { err += chunk; });
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-        const probe = cp.spawnSync('flock', ['-n', '-x', '--', file, 'true']);
-        if (probe.status === 1) return () => { try { child.kill('SIGTERM'); } catch { /* already gone */ } };
-        if (child.exitCode !== null) break;
-        cp.spawnSync('sleep', ['0.05']);
+    // Linux flock stays with the open file description shared with child fd 3.
+    // Acquire synchronously so the probe cannot win a race with the holder.
+    const fd = fs.openSync(file, 'w+');
+    try {
+        run('flock', ['-n', '-x', '3'], {stdio: ['ignore', 'pipe', 'pipe', fd], timeout: 5000});
+        const probe = cp.spawnSync('flock', ['-n', '-x', '--', file, 'true'], {timeout: 5000});
+        assert.equal(probe.status, 1, 'checkpoint lock was not held');
+        return () => fs.closeSync(fd);
+    } catch (error) {
+        fs.closeSync(fd);
+        throw error;
     }
-    try { child.kill('SIGTERM'); } catch { /* already gone */ }
-    throw new Error('checkpoint lock was not held: ' + err);
 }
 let releaseCheckpointLock = () => {};
 // CARD-1594. The tree a delegate wrote under the common git directory: logs, TRX,
