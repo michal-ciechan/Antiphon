@@ -1848,6 +1848,9 @@ public sealed partial class SessionMessageQueueService
                 }
                 if (reading.Finding != TypedComposerFinding.Clear)
                     throw new ConflictException(SendNowHold("Claude has a draft or no readable empty composer", message.CreatedAt));
+                if (typed && IsCompactCommand(session.AgentKind, message.Body)
+                    && !DeliveryGenerationChanged(message, session.StartedAt))
+                    throw new ConflictException("This /compact was already typed in this session generation.");
             }
             else if (correction)
             {
@@ -1955,7 +1958,7 @@ public sealed partial class SessionMessageQueueService
             // Claude can consume an in-turn submission after the synchronous receipt window.
             if (correction && session.AgentKind == AgentKind.ClaudeCode && outcome.Verdict == DeliveryVerdict.NoTranscriptRecord)
                 throw new ConflictException(SendNowHold("Typed but unconfirmed. Do not resend", message.CreatedAt));
-            if (outcome.SubmitWithheld)
+            if (outcome.SubmitWithheld || outcome.AwaitingCompact)
             {
                 // CARD-2488: the typed body keeps custody (Sent, no verdict); recovery presses Enter only.
                 var held = await GetQueueAsync(sessionId, ct);
@@ -2462,6 +2465,12 @@ public sealed partial class SessionMessageQueueService
                 session.GrokRulesState == GrokRulesState.Failed
                     ? (session.GrokRulesFailure?.Split(':')[0] ?? "grok_rules_initialization_failed")
                     : "grok_rules_initialization_pending");
+        if (session.AgentKind != AgentKind.ClaudeCode) return;
+        var floor = UtcNow() - CompactReceiptWindow;
+        var attempts = await store.ListTrackedForSessionAsync(sessionId, m => m.LastDeliveryStartedAt > floor
+            && (m.Status == QueuedMessageStatus.Pending || m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null), false, ct);
+        if (attempts.Any(m => IsCompactCommand(session.AgentKind, m.Body) && !DeliveryGenerationChanged(m, session.StartedAt)))
+            throw new ConflictException("Waiting for Claude to finish /compact.");
     }
 
     // Claims and delivers the oldest pending message (caller holds the per-session lock). With
@@ -3130,6 +3139,7 @@ public sealed partial class SessionMessageQueueService
                     sessionId);
                 return FlushResult.Nothing;
             }
+            if (IsCompactCommand(sessionKind, body)) return FlushResult.Nothing;
         }
 
         // Recheck after composing the run, while the delivery lock is still held and before an
@@ -3304,7 +3314,7 @@ public sealed partial class SessionMessageQueueService
             return TemporaryBlock();
         }
 
-        if (outcome.SubmitWithheld)
+        if (outcome.SubmitWithheld || outcome.AwaitingCompact)
         {
             // CARD-2488: the rows keep the Sent stamp and null verdict written before typing, an
             // attempt awaiting evidence. Fresh and interrupted recovery settle it from the
@@ -3482,7 +3492,8 @@ public sealed partial class SessionMessageQueueService
             return LateConfirmCounts.Empty;
 
         // A delayed Claude tool boundary can be present in the runner before it is stored here.
-        if (kind == AgentKind.ClaudeCode && pending.Any(m => IsCorrection(m) && WasTyped(m, AgentKind.ClaudeCode)))
+        if (kind == AgentKind.ClaudeCode && pending.Any(m => WasTyped(m, AgentKind.ClaudeCode)
+            && (IsCorrection(m) || IsCompactCommand(kind, m.Body))))
             await _runtime.CatchUpTranscriptAsync(sessionId, ct);
 
         var confirmed = 0;
@@ -3498,14 +3509,24 @@ public sealed partial class SessionMessageQueueService
             if (StandingResumeNote.IsNote(m) && (currentGeneration is not { } noteGeneration
                 || !SessionGeneration.Equal(m.LastDeliveryGeneration, noteGeneration))) continue;
             var correction = IsCorrection(m);
+            var compact = IsCompactCommand(kind, m.Body);
             if ((!_verification.TranscriptConfirmEnabled && !pointer && !StandingResumeNote.IsNote(m) && !correction)
-                || (m.DeliveryAttempts == 0 && !((pointer || correction) && m.LastDeliveryStartedAt != null)))
+                || (m.DeliveryAttempts == 0 && !((pointer || correction || compact) && m.LastDeliveryStartedAt != null)))
                 continue;
-            var boundary = IsCompactCommand(kind, m.Body) && m.LastDeliveryGeneration is { } compactGeneration
-                && m.LastDeliveryStartedAt is { } compactStart
-                && await store.HasManualCompactReceiptAsync(
-                    sessionId, compactGeneration, m.LastDeliveryBaselineSequence ?? 0, compactStart, ct);
-            if (!boundary && !PromptSubmissionMatch.RequiresTextMatch(m.Body) && !StandingResumeNote.IsNote(m))
+            if (compact && !await HasCompactReceiptAsync(sessionId, new(m.LastDeliveryBaselineSequence != null,
+                m.LastDeliveryBaselineSequence ?? 0, m.LastDeliveryGeneration, m.LastDeliveryStartedAt), ct))
+            {
+                if (m.LastDeliveryStartedAt <= UtcNow() - CompactReceiptWindow
+                    && (m.Status == QueuedMessageStatus.Sent || m.DeliveryAttempts < MaxAttempts)
+                    && await CaptureSessionGenerationAsync(sessionId, ct) is { } current && !DeliveryGenerationChanged(m, current))
+                {
+                    m.DeliveryAttempts = MaxAttempts;
+                    StampAttemptVerdict([m], DeliveryVerdict.NoTranscriptRecord, UtcNow());
+                    await RevertRunAsync(store, [m]);
+                }
+                continue;
+            }
+            if (!compact && !PromptSubmissionMatch.RequiresTextMatch(m.Body) && !StandingResumeNote.IsNote(m))
                 continue;
 
             var userPromptOnly = StandingResumeNote.IsNote(m) || correction && kind != AgentKind.ClaudeCode;
@@ -3515,7 +3536,7 @@ public sealed partial class SessionMessageQueueService
                 if (currentGeneration is not { } generation || DeliveryGenerationChanged(m, generation)) continue;
                 match = await ReadPointerReceiptAsync(sessionId, m.Body, PointerFor(kind, m, generation)!, ct);
             }
-            else if (boundary)
+            else if (compact)
             {
                 match = new(true, true, null, TranscriptKinds.CompactBoundary);
             }
@@ -3879,6 +3900,7 @@ public sealed partial class SessionMessageQueueService
                     return FlushResult.Nothing;
                 return await EnterOnlyConfirmLockedAsync(store, sessionId, remaining, body, ct, ceilings);
             }
+            if (IsCompactCommand(sessionKind, body)) return FlushResult.Nothing;
             if (reading.Finding != TypedComposerFinding.Clear)
             {
                 _logger.LogInformation(
@@ -4059,7 +4081,7 @@ public sealed partial class SessionMessageQueueService
 
         if (sendingCorrectionNow && outcome.Verdict == DeliveryVerdict.NoTranscriptRecord)
             throw new ConflictException(SendNowHold("Typed but unconfirmed. Do not resend", head.CreatedAt));
-        if (outcome.Verdict == DeliveryVerdict.BackendUnreachable)
+        if (outcome.AwaitingCompact || outcome.Verdict == DeliveryVerdict.BackendUnreachable)
             return FlushResult.Nothing;
 
         // Success finishes the original typing. Failure consumes another bounded recovery cycle;
@@ -4224,7 +4246,7 @@ public sealed partial class SessionMessageQueueService
         DeliveryVerdict Verdict, string? RecordText = null, string ConfirmedBy = DeliveryConfirmedBy.None,
         string? UnavailabilityCode = null, bool SpillWriteFailedBeforeInput = false, bool PointerConsumed = false,
         string? TranscriptKind = null, bool SubmitWithheld = false, bool HasCompleteUserPrompt = false,
-        int? ScreenEnters = null)
+        int? ScreenEnters = null, bool AwaitingCompact = false)
     {
         public static DeliveryOutcome Delivered { get; } = new(DeliveryVerdict.Delivered);
         public static DeliveryOutcome Of(DeliveryVerdict verdict, string? recordText = null) =>
@@ -4331,6 +4353,8 @@ public sealed partial class SessionMessageQueueService
         _ => "delivered",
     };
 
+    private static readonly TimeSpan CompactReceiptWindow = TimeSpan.FromMinutes(5);
+
     private TimeSpan InterruptedAttemptAge =>
         TimeSpan.FromSeconds(
             Math.Max(0, _verification.TranscriptConfirmTimeoutSeconds)
@@ -4431,7 +4455,9 @@ public sealed partial class SessionMessageQueueService
             return false;
         await using var scope = _scopeFactory.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>()
-            .HasManualCompactReceiptAsync(sessionId, generation, baseline.MaxSequence, since, ct);
+            .HasManualCompactReceiptAsync(sessionId, generation, baseline.MaxSequence, since, ct)
+            && await ClaudeBoxHoldsDraftAsync(sessionId, ct) == false
+            && await ComposerStaysEmptyAsync(AgentKind.ClaudeCode, sessionId, ct);
     }
 
     // Inject text into the session terminal and submit it, reusing the runtime's input path (which also
@@ -4878,7 +4904,7 @@ public sealed partial class SessionMessageQueueService
         {
             if (compact && await HasCompactReceiptAsync(sessionId, baseline, ct))
                 return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, TranscriptKinds.CompactBoundary);
-            var match = pointerAttempt is not null
+            var match = compact ? TranscriptConfirm.None : pointerAttempt is not null
                 ? await ReadPointerReceiptAsync(sessionId, body, pointerAttempt, ct)
                 : observable
                 ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct, userPromptOnly)
@@ -4967,6 +4993,9 @@ public sealed partial class SessionMessageQueueService
 
             if (UtcNow() >= deadline)
             {
+                // Keep the stamped attempt for boundary recovery. A raw echo is not completion.
+                if (compact)
+                    return new(DeliveryVerdict.NoTranscriptRecord, AwaitingCompact: await ClaudeBoxHoldsDraftAsync(sessionId, ct) is not true);
                 if (pointerAttempt is not null)
                 {
                     // A redraw/Working/empty composer is not a pointer receipt. Preserve
@@ -5048,7 +5077,7 @@ public sealed partial class SessionMessageQueueService
             // their observable retry schedule even after a redraw.
             var mayReEnter = canRetry && entersSent < _verification.SubmitAttempts
                 && UtcNow() - lastEnter >= reEnterAfter
-                && (observable || !sawPositiveSubmit);
+                && (observable || compact || !sawPositiveSubmit);
             if (mayReEnter)
             {
                 await using var receiptScope = _scopeFactory.CreateAsyncScope();
@@ -5159,7 +5188,7 @@ public sealed partial class SessionMessageQueueService
             await _runtime.CatchUpTranscriptAsync(sessionId, ct);
             if (IsCompactCommand(kind, body) && await HasCompactReceiptAsync(sessionId, baseline, ct))
                 return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, TranscriptKinds.CompactBoundary);
-            var match = baseline.Observable
+            var match = IsCompactCommand(kind, body) ? TranscriptConfirm.None : baseline.Observable
                 ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct)
                 : await TryFindUnobservableConfirmingRecordAsync(
                     sessionId, body, unobservableConfirmFrom ?? DateTime.MinValue, ct);
