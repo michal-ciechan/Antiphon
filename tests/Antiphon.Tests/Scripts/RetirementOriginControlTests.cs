@@ -517,6 +517,8 @@ public sealed partial class RetirementOriginControlTests
         public Action? OnExit { get; init; }
         public Action<string>? OnRead { get; init; }
         public string? WithdrawAt { get; init; }
+        public bool Rewind { get; init; }
+        public List<string[]> Patterns { get; } = [];
         public bool FailBundle { get; init; }
         public bool DuplicateExport { get; init; }
         public bool StallWrite { get; init; }
@@ -626,9 +628,18 @@ public sealed partial class RetirementOriginControlTests
             {
                 var fields = _requests[Replies.Count].Split(' ');
                 if (RealGraph && fields[0] == "C1609_PROOF_REQUEST") return GraphGit(call);
+                if (Rewind && !call.Arguments.Contains("ls-remote"))
+                {
+                    if (call.Arguments.Contains("unbundle")) return new(0, Second.Replace('\t', ' '));
+                    if (call.Arguments.Contains("show-ref")) return new(0, Main.Replace("main", "second").Replace('\t', ' '));
+                    if (call.Arguments.Contains("--count")) return new(0, "1\n");
+                    return new(0, "");
+                }
+                Patterns.Add(call.Arguments.SkipWhile(a => a != "ls-remote").Skip(2).ToArray());
                 _reads.Add((fields[1], call.Arguments.SkipWhile(a => a != "ls-remote").Skip(1).First()));
                 OnRead?.Invoke(fields[2]);
-                return new C1609ProcessResult(0, fields[2] == WithdrawAt ? Main : Main + Second);
+                if (fields[2] != WithdrawAt) return new(0, Main + Second);
+                return new(0, Rewind ? Main + Main.Replace("main", "second") : Main);
             };
             desktop.Session.ProofExports = RealGraph ? null : (root, run, op, remote, project, coordinated, grant, previous, objects, cover, phase) =>
             {

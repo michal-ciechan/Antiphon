@@ -51,4 +51,26 @@ public sealed class C1609PublicationRaceTests
         run.Output.Trim().ShouldMatch(@"reason=deadline: 1 attempts, [0-9]+ seconds$");
         C1609HostProof.SafeAuditDiagnosis(run.Output.Trim()).ShouldBeTrue();
     }
+
+    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Live_query_names_the_branch_and_unpeeled_tag_and_detects_the_last_head_disappearing()
+    {
+        using var f = await VolumeRetirementPublicationFixture.Create();
+        await f.Git(f.Repo, "tag", "-a", "v1", "-m", "release");
+        await f.Publish("refs/tags/v1", "refs/tags/v1");
+        var proof = await f.WriteProof();
+        proof.Exit.ShouldBe(0, proof.Output);
+        var patterns = new List<string>();
+        var live = await f.WriteProof(previous: proof.File, finalCheck: true, shim: (args, _, run) =>
+        {
+            patterns.AddRange(args.SkipWhile(a => a != "ls-remote").Skip(2));
+            return run();
+        });
+        live.Exit.ShouldBe(0, live.Output);
+        patterns.Order().ShouldBe(["refs/heads/main", "refs/tags/v1"]);
+        await f.Git(f.Bare, "update-ref", "-d", "refs/heads/main");
+        var refused = await f.WriteProof(previous: proof.File, finalCheck: true);
+        refused.Exit.ShouldBe(2);
+        refused.Output.ShouldContain("ref=refs/heads/main old=" + f.A + " new=deleted");
+    }
 }
