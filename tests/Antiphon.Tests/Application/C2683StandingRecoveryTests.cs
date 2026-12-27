@@ -162,6 +162,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         f.Clock.Advance(TimeSpan.FromMinutes(5));
         await f.TickAsync();
         var notice = await f.Db.TaskSupervisionNotices.AsNoTracking().SingleAsync(Ct);
+        f.Harness.Runner.ListOverride = null; // Use the fake's empty live list during queue admission.
         var queue = f.Harness.Provider.GetRequiredService<SessionMessageQueueService>();
         for (var i = 0; i < 2; i++)
             await queue.EnqueueSupervisionNoticeAsync(notice, _ => { }, Ct);
