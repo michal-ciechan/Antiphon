@@ -665,6 +665,7 @@ namespace Antiphon.Nightly
                 if (result.ExitCode != 0) throw new C1609Refusal("git");
                 return result.Stdout;
             }
+            catch (C1609Refusal e) when (e.Message == "deadline") { throw; }
             catch (Exception)
             {
                 throw new C1609Refusal(LsRemoteDiagnosis(repo, 2));
@@ -1027,7 +1028,13 @@ namespace Antiphon.Nightly
                             }
                             catch (Exception) { }
                         }
-                        if (!string.Equals(reason, "snapshot", StringComparison.Ordinal) || attempt >= 5 || request.NetworkBudgetMs - Elapsed(budget) <= 0) throw;
+                        if (reason != "snapshot" && reason != "deadline") throw;
+                        var elapsed = Elapsed(budget);
+                        if (reason == "snapshot" && elapsed < request.NetworkBudgetMs && attempt < 5) continue;
+                        var cause = reason == "deadline" || elapsed >= request.NetworkBudgetMs
+                            ? "deadline" : "GitHub changed during every attempt";
+                        var unit = attempt == 1 ? "attempt" : "attempts";
+                        throw new C1609Refusal(FormattableString.Invariant($"RecycleGitAuditUnknown reason={cause}: {attempt} {unit}, {elapsed / 1000} seconds"));
                     }
                 }
             }

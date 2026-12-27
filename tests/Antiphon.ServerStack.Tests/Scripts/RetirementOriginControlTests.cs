@@ -517,6 +517,7 @@ public sealed partial class RetirementOriginControlTests
         public Action? OnExit { get; init; }
         public Action<string>? OnRead { get; init; }
         public string? WithdrawAt { get; init; }
+        public string? ProofLimit { get; init; }
         public bool Rewind { get; init; }
         public List<string[]> Patterns { get; } = [];
         public bool FailBundle { get; init; }
@@ -644,6 +645,7 @@ public sealed partial class RetirementOriginControlTests
             desktop.Session.ProofExports = RealGraph ? null : (root, run, op, remote, project, coordinated, grant, previous, objects, cover, phase) =>
             {
                 ExportRoots.Add(root);
+                if (ProofLimit != null) throw new C1609Refusal(ProofLimit);
                 Grants.Add(grant);
                 _calls.Add((phase, previous, objects, cover, coordinated));
                 var proof = _proofs[_calls.Count - 1];

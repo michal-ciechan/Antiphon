@@ -7,6 +7,19 @@ namespace Antiphon.Tests.Scripts;
 public sealed partial class RetirementOriginControlTests
 {
     [Test]
+    public void C2776_Proof_limit_reaches_the_host_and_desktop()
+    {
+        using var desktop = new Desktop();
+        const string limit = "RecycleGitAuditUnknown reason=GitHub changed during every attempt: 5 attempts, 412 seconds";
+        var peer = new Peer(desktop) { ProofLimit = limit };
+        peer.Proof();
+        peer.Run();
+        peer.EscapedExit.ShouldBe(2);
+        peer.Replies.Single().ShouldBe($"C1609_PROOF_REFUSED {peer.Expected.Single().Split(' ')[1]} {limit}");
+        File.ReadAllText(Path.Combine(peer.ExportRoots.Single(), "c590-result.json")).ShouldContain(limit);
+    }
+
+    [Test]
     [Arguments("ready")]
     [Arguments("audit")]
     [Arguments("apply")]
