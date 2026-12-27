@@ -5,7 +5,8 @@ using TUnit.Core;
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>The background clone pool: fills to capacity, refills on take, stops cleanly. No database.</summary>
-[Category("Unit")]
+// Integration: these fakes call EnsureReadyAsync, which the shared-store walk treats as the real fixture, so Unit would start PostgreSQL.
+[Category("Integration")]
 public sealed class TestDbClonePoolTests
 {
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);

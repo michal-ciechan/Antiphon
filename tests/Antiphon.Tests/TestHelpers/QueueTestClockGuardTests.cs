@@ -11,7 +11,7 @@ using Shouldly;
 
 namespace Antiphon.Tests.TestHelpers;
 
-[Category("Unit")]
+[Category("Integration")]
 public sealed class QueueTestClockGuardTests
 {
     [Test]

@@ -173,7 +173,8 @@ internal sealed class ControlledTestDbOperations : TestDbOperations
     }
 }
 
-[Category("Unit")]
+// Integration: these fakes call lifecycle store members, which the shared-store walk treats as the real fixture, so Unit would start PostgreSQL.
+[Category("Integration")]
 [NotInParallel]
 public sealed class TestDbFixtureLifecycleTests
 {
