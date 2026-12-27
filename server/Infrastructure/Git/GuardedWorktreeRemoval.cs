@@ -35,7 +35,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
             return cleanup is null ? new(false, false, false, "cleanup_journal_required")
                 : await cleanup.RemoveAsync(request, this, ct);
         var directory = await RemoveDirectoryAsync(request, null, TimeProvider.System, ct);
-        return directory.Result.Residue is not null ? directory.Result
+        return directory.Result.Residue is not null || request.Retirement is { KeepBranch: true } ? directory.Result
             : await CompleteBranchAsync(request, directory.Result, ct);
     }
 

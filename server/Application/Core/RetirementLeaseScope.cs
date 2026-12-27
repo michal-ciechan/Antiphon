@@ -17,6 +17,7 @@ internal sealed class RetirementLeaseScope(IRepositoryMutationLease leases, stri
 
     public CancellationToken Token => _budget.Token;
     public RetirementCommand? Command { get; set; }
+    public bool KeepBranch { get; set; }
     public Guid ReleaseToken { get; set; }
 
     public async Task<RepositoryLease?> AcquireAsync(CancellationToken ct)

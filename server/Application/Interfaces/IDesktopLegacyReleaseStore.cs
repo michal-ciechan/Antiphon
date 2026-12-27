@@ -84,6 +84,6 @@ public sealed record DesktopLegacyReleaseKey(Guid TaskId, int TaskAttempt);
 
 public sealed record DesktopLegacyOpenTaskRow(Guid Id, string? WorktreePath, Guid? ParentTaskId, string? WorktreeBaseRef,
     string? WorktreeBaseRequestedRef, Guid? RequestedWorktreeBaseTaskId,
-    Guid? ReviewSubjectTaskId = null, Guid? VerificationSubjectTaskId = null);
+    Guid? ReviewSubjectTaskId = null, Guid? VerificationSubjectTaskId = null, Guid? FollowUpOfTaskId = null);
 
 public sealed record DesktopLegacyReleaseState(Guid TaskId, WorktreeRetirementState State, DateTime? RetirementCompletedAt);

@@ -79,7 +79,7 @@ public sealed class DesktopLegacyReleaseStore(AppDbContext db) : IDesktopLegacyR
         db.AgentTasks.AsNoTracking().Where(t => Open.Contains(t.Status))
             .Select(t => new DesktopLegacyOpenTaskRow(t.Id, t.WorktreePath, t.ParentTaskId, t.WorktreeBaseRef,
                 t.WorktreeBaseRequestedRef, t.RequestedWorktreeBaseTaskId, t.ReviewSubjectTaskId,
-                t.VerificationSubjectTaskId)).ToListAsync(ct);
+                t.VerificationSubjectTaskId, t.FollowUpOfTaskId)).ToListAsync(ct);
 
     public Task<List<Guid>> ListLiveSessionIdsAsync(CancellationToken ct) =>
         db.AgentSessions.AsNoTracking().Where(s => LiveSession.Contains(s.Status)).Select(s => s.Id).ToListAsync(ct);

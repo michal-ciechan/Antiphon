@@ -47,6 +47,8 @@ public sealed class DesktopLegacyReleasePolicyService
     public const string PruneScope = "desktop-legacy-prune";
     public const string PruneLane = "DesktopLegacyPrune";
     public const string ReleaseReason = "CARD-0824 S4a terminal>=48h";
+    // Durable disposition. A retry must keep the branch even after a restart or a settings change.
+    internal const string ReportedRelease = "CARD-0670 reported non-Code task, keep branch";
     public const string MirrorOwnedReason = "runner_mirror_owned_by_retention";
     /// <summary>CARD-1714: the guarded removal refused before the move: a path the no-follow delete cannot open.</summary>
     public const string PathTooLong = WorktreeRemovalReasons.PathTooLong;
@@ -187,7 +189,7 @@ public sealed class DesktopLegacyReleasePolicyService
         foreach (var task in candidates)
         {
             if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:legacy-candidate", task.Id, ct);
-            var reason = Classify(task, facts, settings.MinTerminalHours, root, Now());
+            var reason = ReleaseHold(task, facts, settings, root);
             if (reason is null && DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:legacy-candidate", task.Id, ct);
             if (reason is null) eligible.Add(task);
             else await CursorRowAsync(run, rowCursors, task, WorktreeResidueCandidateOutcome.Held, reason, preview, ct);
@@ -232,6 +234,7 @@ public sealed class DesktopLegacyReleasePolicyService
         ordered.AddRange(due.OrderBy(r => r.Last).ThenBy(r => r.Task.CompletedAt).Select(r => r.Task));
 
         var prechecks = 0;
+        var reportedChecks = 0;
         var wrote = false;
         var filed = 0;
         var retired = 0;
@@ -242,7 +245,8 @@ public sealed class DesktopLegacyReleasePolicyService
         foreach (var candidate in ordered)
         {
             // G-7/G-9 (D-2): the cap bounds the pre-checks, whatever their outcome, before any per-candidate git call.
-            if (prechecks >= run.ActionBudget)
+            var reported = UsesRunnerRetention(candidate, settings);
+            if (prechecks >= run.ActionBudget || (reported && reportedChecks >= 10))
             {
                 await CursorRowAsync(run, rowCursors, candidate, WorktreeResidueCandidateOutcome.Deferred, "over_cap", preview, ct);
                 continue;
@@ -259,6 +263,7 @@ public sealed class DesktopLegacyReleasePolicyService
             }
 
             prechecks++;
+            if (reported) reportedChecks++;
             var outcome = await ActAsync(run, candidate, settings, root, execute, rowCursors, taskCursors, preview, tickStarted, ct);
             wrote = outcome.Wrote;
             if (outcome.Filed) filed++;
@@ -438,7 +443,7 @@ public sealed class DesktopLegacyReleasePolicyService
             // I-8 (the CARD-1677 rule): re-read the row and every server fact right before acting.
             var fresh = await _store.FindTaskAsync(candidate.Id, ct);
             var recheck = fresh is null ? "task_absent"
-                : Classify(fresh, await Facts.LoadAsync(_store, fresh.Id, ct), settings.MinTerminalHours, root, Now());
+                : ReleaseHold(fresh, await Facts.LoadAsync(_store, fresh.Id, ct), settings, root);
             if (recheck is not null || !string.Equals(fresh!.WorktreePath, candidate.WorktreePath, StringComparison.Ordinal))
             {
                 await CursorRowAsync(run, rowCursors, fresh ?? candidate, WorktreeResidueCandidateOutcome.Held,
@@ -464,9 +469,11 @@ public sealed class DesktopLegacyReleasePolicyService
                 check = await PrecheckAsync(candidate, ct);
                 if (check.Reason is not null)
                 {
-                    _logger.LogInformation(
-                        "Desktop legacy release held task {TaskId} path {Path} branch {Branch} head {Head} origin {Origin}: {Reason}",
-                        fresh.Id, fresh.WorktreePath, fresh.WorktreeBranch, check.Head ?? "-", check.OriginTip ?? "-", check.Reason);
+                    var previous = CheckState.Parse(taskCursors.GetValueOrDefault(CheckCursorKey(fresh.Id)), Fingerprint(fresh));
+                    if (!preview && previous?.Reason != check.Reason)
+                        _logger.LogInformation(
+                            "Desktop legacy release held task {TaskId} path {Path} branch {Branch} head {Head} origin {Origin}: {Reason}",
+                            fresh.Id, fresh.WorktreePath, fresh.WorktreeBranch, check.Head ?? "-", check.OriginTip ?? "-", check.Reason);
                     await HoldAsync(run, rowCursors, taskCursors, fresh, check.Reason,
                         settled: check.Reason == "directory_absent" && release is null, settings, preview, ct);
                     return new(false, false, false);
@@ -508,15 +515,18 @@ public sealed class DesktopLegacyReleasePolicyService
             var filedNow = false;
             if (release is null)
             {
+                var reported = UsesRunnerRetention(fresh, settings);
                 IReadOnlyList<WorktreeHandoffDispositionDto>? dispositions = fresh.NextStage is null ? null :
                 [
                     new WorktreeHandoffDispositionDto(fresh.NextStage, WorktreeHandoffDispositionKind.Superseded, null, null,
-                        $"CARD-0824 S4a: terminal >= 48h; branch {check!.OriginRef} on origin at {check.OriginTip}"),
+                        (reported ? ReportedRelease : "CARD-0824 S4a: terminal >= 48h")
+                        + $"; branch {check!.OriginRef} on origin at {check.OriginTip}"),
                 ];
                 try
                 {
                     var dto = await _retirement.ReleaseSystemAsync(fresh.Id,
-                        new SystemReleaseRequest(fresh.ConcurrencyToken, check!.Head!, ReleaseReason, dispositions, check.OriginRef), ct);
+                        new SystemReleaseRequest(fresh.ConcurrencyToken, check!.Head!, reported ? ReportedRelease : ReleaseReason,
+                            dispositions, check.OriginRef), ct);
                     filedNow = true;
                     release = await _store.GetRetirementAsync(dto.Id, ct);
                 }
@@ -704,6 +714,25 @@ public sealed class DesktopLegacyReleasePolicyService
         }
     }
 
+    private static bool UsesRunnerRetention(AgentTask task, WorktreeLegacyReleaseSettings settings) =>
+        settings.UseRunnerRetentionForNonCode && task.Role is not (AgentTaskRole.Code or AgentTaskRole.Mutation);
+
+    private string? ReleaseHold(AgentTask task, Facts facts, WorktreeLegacyReleaseSettings settings, string root)
+    {
+        if (!UsesRunnerRetention(task, settings))
+            return Classify(task, facts, settings.MinTerminalHours, root, Now());
+
+        int hours;
+        try { hours = Math.Max(RunnerWorktreeRetentionSettings.DefaultMinTerminalHours, _retention.CurrentValue.MinTerminalHours); }
+        catch (OptionsValidationException) { return "retention_invalid"; }
+        var reason = Classify(task, facts, hours, root, Now());
+        if (reason is not null) return reason;
+        if (string.IsNullOrWhiteSpace(task.Result)) return "report_missing";
+        if (task.SourceLandingOperationId is not null || task.RepairSourceTaskId is not null
+            || !DelegateBranchName.IsOwned(task.WorktreeBranch, task.Id)) return "outside_scope";
+        return null;
+    }
+
     /// <summary>The server facts, in reason order. Null means the task may be pre-checked.</summary>
     private static string? Classify(AgentTask task, Facts facts, int minTerminalHours, string root, DateTime now)
     {
@@ -712,7 +741,7 @@ public sealed class DesktopLegacyReleasePolicyService
         if (!Terminal.Contains(task.Status))
             return "live_owner";
         // G-11/G-12: >= the phase's hours (MinTerminalHours, or PruneMinTerminalHours for the prune), and a null CompletedAt is the age floor's refusal.
-        if (task.CompletedAt is not { } completed || now - completed < TimeSpan.FromHours(minTerminalHours))
+        if (task.CompletedAt is not { } completed || (now - completed).TotalHours < minTerminalHours)
             return "settling";
         var path = task.WorktreePath ?? "";
         // G-37: control characters are refused before any pattern sees the name.
@@ -750,7 +779,7 @@ public sealed class DesktopLegacyReleasePolicyService
         // CARD-2696: an open Review or verification of this task still reads its tree.
         var branch = BranchName(task.WorktreeBranch);
         if (facts.OpenTasks.Any(t => t.Id != task.Id
-                && (t.ParentTaskId == task.Id || t.RequestedWorktreeBaseTaskId == task.Id
+                && (t.ParentTaskId == task.Id || t.FollowUpOfTaskId == task.Id || t.RequestedWorktreeBaseTaskId == task.Id
                     || t.ReviewSubjectTaskId == task.Id || t.VerificationSubjectTaskId == task.Id
                     || (branch.Length > 0 && (NamesBranch(t.WorktreeBaseRef, branch) || NamesBranch(t.WorktreeBaseRequestedRef, branch))))))
             return "dependent_open";

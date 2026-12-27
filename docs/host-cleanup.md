@@ -18,6 +18,8 @@ compare-and-swap for one bounded operation. Pending intent blocks admission; unc
 requires a positive injected probe, with no TTL expiry. These services are not registered in the HTTP,
 scheduler or runner graph. Worktree inventory rows never confer deletion
 authority. The classifier has no repository mutation lease, Git mutation, or retirement dependency.
+For finished desktop tasks on open cards, see [automatic desktop release and the CARD-0670 preview](orchestration-loop.md#what-a-guarded-removal-reads)
+in the orchestration guide. The historical CARD-0826 inventory below predates that policy.
 These facts do **not** establish the plan's full transitive no-lease invariant; the scheduled call
 graph does not exist yet.
 
