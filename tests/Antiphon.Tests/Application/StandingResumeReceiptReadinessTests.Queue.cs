@@ -236,7 +236,8 @@ public partial class StandingResumeReceiptReadinessTests
         AgentSystemPromptLaunchTests.Factory(fresh).Created.ShouldHaveSingleItem().SubmittedBodies.ShouldBe(
             [ChannelPreamble.WithSessionTag(ChannelPreamble.BootstrapBody, freshId)]);
         await using var freshDb = fresh.CreateObserverContext();
-        (await freshDb.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == freshId && m.RuntimeActionKey != null)).ShouldBeFalse();
+        (await freshDb.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == freshId
+            && m.RuntimeActionKey != null && !m.RuntimeActionKey.StartsWith("launch-note:"))).ShouldBeFalse();
     }
 
     [Test]

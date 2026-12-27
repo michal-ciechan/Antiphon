@@ -167,6 +167,60 @@ public partial class StandingRestartEscalationTests
         finally { await AgentSupervisionHarness.CleanupAsync(root); }
     }
 
+    /// <summary>
+    /// CARD-2800. A connection that is lost during a launch leaves its note with an unknown result. That alone must not
+    /// keep an always-on agent down. An unknown message of any other kind still does.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2800_an_unknown_launch_note_does_not_stop_the_automatic_fresh_start(bool launchNote)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var root = AgentSupervisionHarness.NewTempRoot();
+        try
+        {
+            var fresh = new FakeAgentProtocolAdapter();
+            await using var h = Harness(root, schema, [fresh]);
+            var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
+            var oldId = Guid.NewGuid();
+            var messageId = Guid.NewGuid();
+            var generation = h.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
+            await using (var db = CapacityRecoveryTestSupport.CreateContext(schema))
+            {
+                var owner = (await db.Agents.FindAsync(agent.Id))!;
+                owner.Kind = AgentKind.ClaudeCode;
+                owner.PersistentSessionId = oldId.ToString("D");
+                db.AgentSessions.Add(Session(oldId, agent.Id, owner.WorkingDirectory, generation));
+                db.AgentSupervisionStates.Add(Eligible(agent.Id, oldId, generation, h));
+                var message = Untouched(messageId, oldId, "a message without an answer", 1, generation);
+                message.Origin = QueuedMessageOrigin.System;
+                message.RuntimeActionKey = launchNote ? "launch-note:" + Guid.NewGuid().ToString("N") : null;
+                message.Status = QueuedMessageStatus.Sent;
+                message.DeliveryAttempts = 1;
+                message.SentAt = message.LastDeliveryStartedAt = generation;
+                db.SessionQueuedMessages.Add(message);
+                await db.SaveChangesAsync();
+            }
+
+            await h.Supervisor().TickAsync(default);
+            await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
+
+            fresh.Started.ShouldBe(launchNote, string.Join(Environment.NewLine, h.SupervisorLog));
+            await using var verify = CapacityRecoveryTestSupport.CreateContext(schema);
+            var row = (await verify.SessionQueuedMessages.FindAsync(messageId))!;
+            row.AgentSessionId.ShouldBe(oldId);
+            row.DeliveryVerdict.ShouldBeNull();
+            row.Status.ShouldBe(launchNote ? QueuedMessageStatus.Canceled : QueuedMessageStatus.Sent);
+            if (launchNote)
+                await AssertFreshAuditAsync(schema, agent.Id, oldId, fresh.StartedSessionId, queueIds: []);
+            else
+                (await verify.AgentSupervisionStates.FindAsync(agent.Id))!.ContinuityReason
+                    .ShouldBe(StandingContinuityReason.AutomaticFreshRefused);
+        }
+        finally { await AgentSupervisionHarness.CleanupAsync(root); }
+    }
+
     [Test]
     public async Task C510_S3_later_episode_raises_one_warning_per_reservation()
     {
