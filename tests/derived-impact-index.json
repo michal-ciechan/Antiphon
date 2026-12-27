@@ -5197,9 +5197,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.Admission.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5225,6 +5225,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -5338,9 +5339,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5366,6 +5367,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -5479,9 +5481,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.BootStall.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5507,6 +5509,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -5620,9 +5623,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.CeilingHold.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5648,6 +5651,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -5761,9 +5765,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5789,6 +5793,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -5902,9 +5907,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.MissingBrief.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5930,6 +5935,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -6043,9 +6049,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PermissionWait.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -6071,6 +6077,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -6184,9 +6191,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -6212,6 +6219,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -6325,9 +6333,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.RemoteOwner.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -6353,6 +6361,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -6466,9 +6475,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.ReviewPickup.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -6494,6 +6503,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -6607,9 +6617,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -6636,6 +6646,7 @@
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -33127,6 +33138,7 @@
     {
       "path": "server/Application/Core/ServerBootClock.cs",
       "classes": [
+        "AgentTaskReplyIntegrationTests",
         "ServerOutageRecoveryUnitTests"
       ]
     },
@@ -42958,6 +42970,7 @@
       "path": "server/Application/Services/DeferredReportSweepMarks.cs",
       "classes": [
         "AgentTaskDeliveryWatchdogTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskSettlementRaceTests",
         "DeliveryWatchdogConditionalFailTests"
       ]
@@ -68202,6 +68215,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/AgentTaskSettlementRaceTests.cs",
       "classes": [
+        "AgentTaskReplyIntegrationTests",
         "OutputDistillationApplyRaceTests",
         "OutputDistillationDeliveryTests",
         "OutputDistillationProducerTests"
