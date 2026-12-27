@@ -59,6 +59,12 @@ retains explicit attention naming a fresh start (`fresh=true`); that generation
 stays closed. A late prompt or rules refresh does not reopen the canceled read.
 A new rules generation removes that notice. This is an operator decision, and
 listing or abandoning never sends input.
+A caller that leaves, for example because its phone-home connection dropped, cancels a
+pty-host command only before the first byte of its frame. After that the frame is completed
+without the caller, so the text may still be typed; the attempt stays unknown. A host that
+does not read the whole frame within 30 seconds loses its connection and drops the cut
+frame, so that text is not typed; later commands of that session fail until the runner
+restarts and adopts the host again (CARD-2780).
 Input and ConditionalInput use the runtime's per-session gate, independently of
 the workspace mutation gate. Retention remains serialized with Launch/Mirror and
 keeps its live/recent-use and holder checks. Slow workspace gate owners log their
