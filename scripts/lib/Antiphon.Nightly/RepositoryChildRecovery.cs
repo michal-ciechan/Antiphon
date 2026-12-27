@@ -2,21 +2,9 @@
 // (unit 23 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md; the .ps1 is now the cutover's thin launcher); the CLI runs it as
 // `antiphon-scripts recover-repository-children --repository <checkout> [--execute] [--confirm-descendants-exited]`.
 //
-// Preview is the default. Executing needs an explicit confirmation that the surviving descendants of the recorded children
-// have exited: a dead or reused root PID alone cannot prove that, nor can a completed record (its root exited before its start
-// identity was read; CARD-0661, its PID is never looked up). Live or ambiguous records are always retained. No process is
-// killed, and no Git lock, worktree or landing evidence is removed.
-//
-// The repository's Git common directory is git's answer canonicalised the way the server's LandingGit does (each reparse
-// point resolved to its final target), so a record the server wrote compares equal. The command holds the server's
-// RepositoryMutationLease for the whole pass: <common>/antiphon/landing.lock opened with no sharing (never unlinked: the open
-// handle, not the file, is the exclusion). Each file in <common>/antiphon/children is one record; only a plain *.json file
-// whose schema 1 record names this common directory and a positive PID is read, and the PID is looked up by its exact start
-// identity. Prints "recovered (<state>): <path>" or "retained (<state>): <path>[ purpose=<p>][ task=<32 hex>]" per file, then
-// the hint when anything was retained. Exit 0 no record retained; 3 busy, retained or unconfirmed evidence, or refused (one
-// "WARNING: Repository recovery refused: <reason>" line on stderr). Usage errors are NightlyUsageException (the CLI's exit 2).
-// Git runs on the host's git seam, files on IFileSystem, and the PID lookup on the identity delegate. Plain C#: no PowerShell
-// types. ASCII only.
+// Preview by default. Both switches are required, even after the last lock holder exits.
+// The pass holds landing.lock and never kills processes or removes Git locks.
+// Linux uses only the inherited lock. Other platforms also check the recorded root.
 #nullable disable
 using System;
 using System.Collections.Generic;
@@ -73,7 +61,10 @@ namespace Antiphon.Nightly
         public const int Retained = 3;
 
         /// <summary>The line printed after any retained record.</summary>
-        public const string Hint = "After inspecting descendants, use --execute --confirm-descendants-exited to recover only dead/reused/completed records.";
+        public static string Hint(string repository) =>
+            "After confirming descendants have exited, run "
+            + (OperatingSystem.IsWindows() ? @"scripts\antiphon.cmd" : "scripts/antiphon")
+            + " recover-repository-children --repository \"" + repository + "\" --execute --confirm-descendants-exited";
 
         /// <summary>The states a confirmed execute removes.</summary>
         public static readonly IReadOnlyList<string> Recoverable = Array.AsReadOnly(new[] { "dead", "reused", "completed" });
@@ -106,20 +97,28 @@ namespace Antiphon.Nightly
                     foreach (var path in files.Directory.EnumerateFiles(directory).OrderBy(path => path, StringComparer.Ordinal))
                     {
                         var state = "unknown";
-                        var tag = "";
+                        var detail = " pid=none";
+                        var written = "unknown";
                         try
                         {
+                            written = files.File.GetLastWriteTimeUtc(path).ToString("O");
                             if (string.Equals(files.Path.GetExtension(path), ".json", StringComparison.Ordinal)
                                 && (files.File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
                             {
                                 using var record = JsonDocument.Parse(files.File.ReadAllText(path));
-                                state = State(record.RootElement, common, files, identify);
-                                tag = Tag(record.RootElement);
+                                var root = record.RootElement;
+                                if (root.ValueKind == JsonValueKind.Object)
+                                {
+                                    var pid = Text(root, "ProcessId");
+                                    detail = Tag(root) + " pid=" + (pid.Length == 0 ? "none" : pid);
+                                    state = State(root, common, files, identify, RepositoryChildLock.Read(path));
+                                }
                             }
                             if (Recoverable.Contains(state, StringComparer.Ordinal) && options.Execute && options.ConfirmDescendantsExited)
                             {
                                 Remove(files, path);
-                                host.Out.WriteLine("recovered (" + state + "): " + path);
+                                RepositoryChildLock.Delete(path);
+                                host.Out.WriteLine($"recovered ({state}): {path}{detail} written={written}");
                                 continue;
                             }
                         }
@@ -129,12 +128,12 @@ namespace Antiphon.Nightly
                             state = "unknown";
                         }
                         retained++;
-                        host.Out.WriteLine("retained (" + state + "): " + path + tag);
+                        host.Out.WriteLine($"retained ({state}): {path}{detail} written={written}");
                     }
                 }
                 if (retained > 0)
                 {
-                    host.Out.WriteLine(Hint);
+                    host.Out.WriteLine(Hint(options.Repository));
                     return Retained;
                 }
                 return Clear;
@@ -157,14 +156,7 @@ namespace Antiphon.Nightly
         /// </summary>
         public static string Identify(int processId, long startTicks, string kernelIdentity)
         {
-            if (OperatingSystem.IsLinux())
-                return LinuxProcessIdentity.ObserveJournal(processId, kernelIdentity) switch
-                {
-                    LinuxChildState.Alive => "alive",
-                    LinuxChildState.Dead => "dead",
-                    LinuxChildState.Reused => "reused",
-                    _ => "unknown"
-                };
+
             try
             {
                 Process process;
@@ -211,36 +203,33 @@ namespace Antiphon.Nightly
             return files.Path.TrimEndingDirectorySeparator(files.Path.GetFullPath(current));
         }
 
-        /// <summary>
-        /// A record's state against the canonical common directory: "unknown" unless it is a schema 1 object with a positive
-        /// PID and a CommonDirectory equal to common (ignoring case and a trailing separator); then "completed" for a record
-        /// with no start ticks whose owner saw its root exit (Completed true), "unknown" for one without positive start ticks,
-        /// and otherwise the identity's answer. The keys are the server's spelling (RepositoryChildJournal.ChildRecord).
-        /// </summary>
-        public static string State(JsonElement record, string common, IFileSystem files, RepositoryChildIdentity identify)
+        /// <summary>Only a valid intent, started child or completed root can be recovered.</summary>
+        public static string State(JsonElement record, string common, IFileSystem files, RepositoryChildIdentity identify,
+            ChildLockState state)
         {
-            if (files == null) throw new ArgumentNullException(nameof(files));
-            if (identify == null) throw new ArgumentNullException(nameof(identify));
-            if (record.ValueKind != JsonValueKind.Object) return "unknown";
-            if (!record.TryGetProperty("SchemaVersion", out var schema) || schema.ValueKind != JsonValueKind.Number
-                || !schema.TryGetInt32(out var version) || version != 1)
-                return "unknown";
-            if (!record.TryGetProperty("ProcessId", out var pid) || pid.ValueKind != JsonValueKind.Number
-                || !pid.TryGetInt32(out var processId) || processId <= 0)
-                return "unknown";
-            if (!record.TryGetProperty("CommonDirectory", out var recorded) || recorded.ValueKind != JsonValueKind.String
+            if (record.ValueKind != JsonValueKind.Object
+                || !record.TryGetProperty("SchemaVersion", out var schema) || schema.ValueKind != JsonValueKind.Number
+                || !schema.TryGetInt32(out var version) || version != 1
+                || !record.TryGetProperty("ProcessId", out var pid) || !record.TryGetProperty("StartTicks", out var start)
+                || !record.TryGetProperty("CommonDirectory", out var recorded) || recorded.ValueKind != JsonValueKind.String
                 || !string.Equals(files.Path.GetFullPath(recorded.GetString()).TrimEnd('\\', '/'), (common ?? "").TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
                 return "unknown";
-            // CARD-0661: the owner saw this child's exact handle exit before it could read a start identity, then died before
-            // draining output. The root is gone; its PID may be reused and is never looked up. Only descendants remain in
-            // question, as for a dead record.
-            if (!record.TryGetProperty("StartTicks", out var start)) return "unknown";
+            if (state == ChildLockState.Held) return "alive";
+            if (state == ChildLockState.Unknown || state == ChildLockState.Missing && OperatingSystem.IsLinux())
+                return "unknown";
+            var completed = record.TryGetProperty("Completed", out var flag) && flag.ValueKind == JsonValueKind.True;
+            if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Undefined)) return "unknown";
+            var kernel = record.TryGetProperty("KernelIdentity", out var key) && key.ValueKind != JsonValueKind.Null;
+            if (kernel && key.ValueKind != JsonValueKind.String) return "unknown";
+            if (pid.ValueKind == JsonValueKind.Null)
+                return state == ChildLockState.Free && !completed && !kernel && start.ValueKind == JsonValueKind.Null ? "dead" : "unknown";
+            if (pid.ValueKind != JsonValueKind.Number || !pid.TryGetInt32(out var processId) || processId <= 0)
+                return "unknown";
             if (start.ValueKind == JsonValueKind.Null)
-                return record.TryGetProperty("Completed", out var completed) && completed.ValueKind == JsonValueKind.True ? "completed" : "unknown";
-            if (start.ValueKind != JsonValueKind.Number || !start.TryGetInt64(out var ticks) || ticks <= 0) return "unknown";
-            if (!record.TryGetProperty("KernelIdentity", out var kernel) || kernel.ValueKind == JsonValueKind.Null)
-                return identify(processId, ticks, null);
-            return kernel.ValueKind == JsonValueKind.String ? identify(processId, ticks, kernel.GetString()) : "unknown";
+                return completed && !kernel ? "completed" : "unknown";
+            if (completed || start.ValueKind != JsonValueKind.Number || !start.TryGetInt64(out var ticks) || ticks <= 0)
+                return "unknown";
+            return OperatingSystem.IsLinux() ? "dead" : identify(processId, ticks, kernel ? key.GetString() : null);
         }
 
         /// <summary>A record's tag: " purpose=&lt;Purpose&gt;" and " task=&lt;TaskId as 32 hex digits&gt;" for each that is set (the lease fence sentence's form, CARD-1092).</summary>

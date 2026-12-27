@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Antiphon.Nightly;
+using Antiphon.SessionRunner;
 using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
@@ -46,7 +47,7 @@ public sealed class RepositoryChildRecoveryCommandTests
     [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@","ProcessId":7,"StartTicks":null}""", "unknown")]
     [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@","ProcessId":7,"StartTicks":0}""", "unknown")]
     [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@","ProcessId":7,"StartTicks":5,"KernelIdentity":7}""", "unknown")]
-    [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@","ProcessId":7,"StartTicks":5,"Completed":true}""", "identity")]
+    [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@","ProcessId":7,"StartTicks":5,"Completed":true}""", "unknown")]
     [Arguments("""{"SchemaVersion":1,"CommonDirectory":"@UPPER/","ProcessId":7,"StartTicks":5}""", "identity")]
     [Arguments("""{"schemaVersion":1,"commonDirectory":"@","processId":7,"startTicks":5}""", "unknown")]
     public void A_record_is_looked_up_only_when_it_is_well_formed_and_names_this_repository(string json, string expected)
@@ -58,15 +59,15 @@ public sealed class RepositoryChildRecoveryCommandTests
         var upper = JsonSerializer.Serialize(common.ToUpperInvariant() + Path.DirectorySeparatorChar)[1..^1];
         json = json.Replace("\"@UPPER/\"", "\"" + upper + "\"").Replace("\"@\"", "\"" + commonText + "\"");
         using var record = JsonDocument.Parse(json);
-        var state = RepositoryChildRecovery.State(record.RootElement, common, new System.IO.Abstractions.FileSystem(), Identity);
-        if (expected == "identity")
+        var state = RepositoryChildRecovery.State(record.RootElement, common, new System.IO.Abstractions.FileSystem(), Identity, ChildLockState.Free);
+        if (expected == "identity" && !OperatingSystem.IsLinux())
         {
             state.ShouldBe("reused");
             lookups.ShouldHaveSingleItem().ShouldBe((7, 5L));
         }
         else
         {
-            state.ShouldBe(expected);
+            state.ShouldBe(expected == "identity" ? "dead" : expected);
             lookups.ShouldBeEmpty("a completed or ambiguous record never looks its PID up (CARD-0661)");
         }
     }
@@ -112,6 +113,9 @@ public sealed class RepositoryChildRecoveryCommandTests
         var reused = Write("c-reused.json", 13, 100);
         var unreadable = Write("d-unknown.json", 14, 100);
         var completed = Write("e-completed.json", 15, null, completed: true);
+        using var owner = RepositoryChildLock.Create(alive);
+        foreach (var path in new[] { dead, reused, completed }) RepositoryChildLock.Create(path).Dispose();
+        var written = Directory.EnumerateFiles(children).ToDictionary(path => path, path => File.GetLastWriteTimeUtc(path).ToString("O"));
         File.SetAttributes(dead, File.GetAttributes(dead) | FileAttributes.ReadOnly);
 
         foreach (var options in new[] { Array.Empty<string>(), ["--execute"], ["--confirm-descendants-exited"] })
@@ -121,19 +125,19 @@ public sealed class RepositoryChildRecoveryCommandTests
             preview.Output.ShouldNotContain("recovered (");
             preview.Output.ShouldContain("retained (dead): " + dead);
             preview.Output.ShouldContain("retained (completed): " + completed);
-            preview.Output.TrimEnd().ShouldEndWith(RepositoryChildRecovery.Hint);
+            preview.Output.TrimEnd().ShouldEndWith(RepositoryChildRecovery.Hint(repo.Path));
             Directory.EnumerateFiles(children).Count().ShouldBe(5);
         }
 
         var confirmed = Run(repo.Path, answers, "--execute", "--confirm-descendants-exited");
         confirmed.Exit.ShouldBe(3, confirmed.Error);
         confirmed.Output.Replace("\r\n", "\n").ShouldBe(
-            "retained (alive): " + alive + "\n"
-            + "recovered (dead): " + dead + "\n"
-            + "recovered (reused): " + reused + "\n"
-            + "retained (unknown): " + unreadable + "\n"
-            + "recovered (completed): " + completed + "\n"
-            + RepositoryChildRecovery.Hint + "\n");
+            $"retained (alive): {alive} pid=11 written={written[alive]}\n"
+            + $"recovered (dead): {dead} pid=12 written={written[dead]}\n"
+            + $"recovered ({(OperatingSystem.IsLinux() ? "dead" : "reused")}): {reused} pid=13 written={written[reused]}\n"
+            + $"retained (unknown): {unreadable} pid=14 written={written[unreadable]}\n"
+            + $"recovered (completed): {completed} pid=15 written={written[completed]}\n"
+            + RepositoryChildRecovery.Hint(repo.Path) + "\n");
         Directory.EnumerateFiles(children).Order(StringComparer.Ordinal).ShouldBe([alive, unreadable]);
         File.Exists(Path.Combine(common, "antiphon", "landing.lock")).ShouldBeTrue("the lock file stays; its handle was the exclusion");
 

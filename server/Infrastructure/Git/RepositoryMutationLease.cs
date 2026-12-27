@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
+using Antiphon.SessionRunner;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Infrastructure.Git;
@@ -19,8 +20,6 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
 
     private readonly object _ownersGate = new();
     private readonly Dictionary<string, OwnerSlot> _owners = new(PathKeyComparer);
-    private readonly Dictionary<string, long> _lastRecovery = new(PathKeyComparer);
-    private readonly HashSet<string> _reportedWindowsJournals = new(PathKeyComparer);
     private readonly RepositoryVerificationWindows _windows = new(git, clock ?? TimeProvider.System);
     public bool SupportsVerificationWindows => true;
 
@@ -76,7 +75,7 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
                     || admission.WindowId is not null && preflight is not null
                         && leaseWaiters?.AllowsPreflightTurn(common, preflight.Identity) == false
                     || await RepositoryChildJournal.FirstFencingAsync(common, git, ct,
-                        admission.WindowId, admission.TaskId, () => BeginRecovery(common), TryReleaseJournal) is not null)
+                        admission.WindowId, admission.TaskId, ReleaseJournal) is not null)
                 {
                     await stream.DisposeAsync();
                     NotifyFenced(common);
@@ -120,7 +119,7 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
                 await using var stream = new FileStream(Path.Combine(directory, "landing.lock"),
                     FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 await RepositoryChildJournal.FirstFencingAsync(common, git, ct,
-                    beginRecovery: () => BeginRecovery(common), tryRelease: TryReleaseJournal);
+                    release: ReleaseJournal);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -129,38 +128,12 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
         }
     }
 
-    private bool BeginRecovery(string common)
-    {
-        var key = PathKey(common);
-        lock (_ownersGate)
-        {
-            var now = _clock.GetTimestamp();
-            if (_lastRecovery.TryGetValue(key, out var last) && _clock.GetElapsedTime(last, now) < TimeSpan.FromSeconds(30))
-                return false;
-            _lastRecovery[key] = now;
-            return true;
-        }
-    }
-
-    private bool TryReleaseJournal(string path)
+    private void ReleaseJournal(string path)
     {
         LandArtifactPaths.RequireNoLinks(path);
-        if (OperatingSystem.IsWindows())
-        {
-            ReportWindowsCandidate(path);
-            return false;
-        }
-
         File.Delete(path);
-        logger?.LogInformation("Recovered repository child journal {Journal} after process tree exit", path);
-        return true;
-    }
-
-    internal void ReportWindowsCandidate(string path)
-    {
-        lock (_ownersGate)
-            if (!_reportedWindowsJournals.Add(path)) return;
-        logger?.LogInformation("Windows would release repository child journal {Journal} because the writer exited and no possible descendant remains", path);
+        RepositoryChildLock.Delete(path);
+        logger?.LogInformation("Recovered repository child journal {Journal} after the last lock holder exited", path);
     }
 
     private bool HasPriorityOwner(string common)
@@ -218,7 +191,7 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
                     sentence += $" (owner={slot.Tag.Purpose} task={slot.Tag.TaskId:N})";
             return sentence + "; child is running, wait for it to finish";
         }
-        return sentence + "; run scripts/antiphon recover-repository-children";
+        return sentence + $"; run scripts/antiphon recover-repository-children --repository \"{repository}\"";
     }
 
     private void ReleaseOwner(string common, Guid acquisitionId)
