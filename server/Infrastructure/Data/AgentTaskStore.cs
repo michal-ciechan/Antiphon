@@ -515,6 +515,20 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
             && (other.Status == AgentTaskStatus.Queued || other.Status == AgentTaskStatus.Dispatched
                 || other.Status == AgentTaskStatus.Working || other.Status == AgentTaskStatus.Blocked), ct);
 
+    public Task<List<UnendedWalledSession>> ListUnendedWalledSessionsAsync(IReadOnlyList<Guid> taskIds, CancellationToken ct) =>
+        (from wall in db.AgentTaskEvents.AsNoTracking()
+         join s in db.AgentSessions on wall.AgentSessionId equals s.Id
+         where taskIds.Contains(wall.AgentTaskId)
+            && (wall.Type == AgentTaskEventType.Rerouted || wall.Type == AgentTaskEventType.Blocked)
+            && !db.AgentTaskEvents.Any(later => later.AgentTaskId == wall.AgentTaskId && later.At > wall.At
+                && (later.Type == AgentTaskEventType.Dispatched || later.Type == AgentTaskEventType.Failed
+                    || later.Type == AgentTaskEventType.Retried && later.AgentSessionId == wall.AgentSessionId))
+            && s.StartedAt <= wall.At
+            && (s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed
+                || db.AgentIncidents.Any(i => i.SessionId == s.Id && i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent
+                    && i.FailureReason!.StartsWith(RunnerSlotIntentMarkers.KillGeneration)))
+         select new UnendedWalledSession(wall.AgentTaskId, s.Id, s.RunnerId)).ToListAsync(ct);
+
     public Task<int> CountReroutedEventsAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Rerouted, ct);
 

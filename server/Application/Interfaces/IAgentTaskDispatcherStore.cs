@@ -30,9 +30,6 @@ public sealed record BusyScopeRow(
     WorkspaceMode Workspace, string? WorktreeBranch);
 
 /// <summary>Hold-index event columns. Untracked.</summary>
-/// <summary>CARD-2806: a session that a usage wall took from its task and whose end is not proven.</summary>
-public sealed record UnendedWalledSession(Guid SessionId, string? RunnerId);
-
 public sealed record HoldEventRow(Guid AgentTaskId, DateTime At, Guid Id, AgentTaskEventType Type, string Detail);
 
 /// <summary>A running land request and its holder. Both untracked.</summary>
@@ -529,12 +526,6 @@ public interface IAgentTaskDispatcherStore
         Guid sessionId, Guid exceptTaskId, DateTime? dispatchedBefore, CancellationToken ct);
 
     Task<ReuseSessionColumns?> ReadReuseSessionColumnsAsync(Guid sessionId, CancellationToken ct);
-
-    /// <summary>
-    /// CARD-2806: the session the last usage wall ended, while its row is live or its stop is still owed, and only until
-    /// the task was dispatched again or has failed. A newer generation of the session is not the one that was stopped.
-    /// </summary>
-    Task<UnendedWalledSession?> FindUnendedWalledSessionAsync(Guid taskId, CancellationToken ct);
 
     /// <summary>Tracked pool delegates the release sweep may own. No <c>AsNoTracking</c>.</summary>
     Task<List<Agent>> ListUnownedPoolCandidatesAsync(CancellationToken ct);

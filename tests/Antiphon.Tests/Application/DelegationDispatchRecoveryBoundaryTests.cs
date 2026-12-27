@@ -68,7 +68,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     // CARD-0824's RefOnly owner SELECT when the normalized key has no ref.
     // This fixture is Shared, with no branch, so SourceFullRef is empty.
     // The claim's workspace reservation replaces the task's earlier Launch rows: one UPDATE, 44 + 1.
-    [Arguments("initial-refused-dispatch", 45)]
+    // CARD-2806: a tick with queued tasks reads their sessions from a usage wall, once for all of them, 45 + 1.
+    [Arguments("initial-refused-dispatch", 46)]
     // Measured 5. The plan's 6 counted a commit or alert this interceptor does not see.
     // Live select, FOR UPDATE, reload, the close UPDATE, then the Agents select. No AgentTasks query.
     [Arguments("runner-unknown-close-scan", 5)]

@@ -677,6 +677,111 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
         (await HoldsAsync(task)).ShouldHaveSingleItem().ShouldContain(task.SessionId.ToString("D"));
     }
 
+    /// <summary>The server resumes a task that waits for a free model by itself, and that is no new attempt.</summary>
+    [Test]
+    public async Task After_a_block_at_the_wall_the_resume_by_the_server_waits_too()
+    {
+        var task = await SeedWalledAsync();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            foreach (var level in new[] { AgentModelLevel.High, AgentModelLevel.Low })
+                db.ModelAvailabilityHolds.Add(new ModelAvailabilityHold
+                {
+                    Id = Guid.NewGuid(), Kind = AgentKind.ClaudeCode, ModelAlias = ModelLevelAliases.For(AgentKind.ClaudeCode, level),
+                    HitAt = DateTime.UtcNow, DisabledUntil = DateTime.UtcNow.AddHours(1), Reason = task.Id.ToString(),
+                });
+            await db.SaveChangesAsync();
+        }
+        try
+        {
+            factory.Directory.Silent(A);
+            await RerouteAsync(task, AgentTaskService.WallRerouteKind.Blocked);
+        }
+        finally
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().ModelAvailabilityHolds
+                .Where(h => h.Reason == task.Id.ToString()).ExecuteDeleteAsync();
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(default);
+
+        var row = await TaskAsync(task);
+        (row.Status, row.Attempt).ShouldBe((AgentTaskStatus.Queued, 1), row.FailureReason);
+        (await HoldsAsync(task)).ShouldHaveSingleItem().ShouldContain(task.SessionId.ToString("D"));
+    }
+
+    /// <summary>The task has lost its session, so the acceptance is about the one that the wall ended.</summary>
+    [Test]
+    [Arguments("blocked")]
+    [Arguments("held and canceled")]
+    public async Task After_a_wall_an_accepted_risk_ends_the_wait(string state)
+    {
+        var blocked = state == "blocked";
+        var task = await SeedWalledAsync(reroutes: blocked ? 2 : 0);
+        factory.Directory.Silent(A);
+        await RerouteAsync(task, blocked ? AgentTaskService.WallRerouteKind.Blocked : AgentTaskService.WallRerouteKind.Rerouted);
+        if (!blocked)
+        {
+            await DispatchAsync();
+            (await HoldsAsync(task)).ShouldHaveSingleItem();
+            (await PostAsync(task, "cancel", "{}")).Status.ShouldBe(HttpStatusCode.OK);
+        }
+        (await PostAsync(task, "retry", "{\"acceptUnverifiedRunner\":true}")).Status.ShouldBe(HttpStatusCode.Forbidden);
+
+        var sent = await PostAsync(task, "retry", "{\"acceptUnverifiedRunner\":true}", OperatorToken);
+        await DispatchAsync();
+
+        sent.Status.ShouldBe(HttpStatusCode.OK, sent.Text);
+        await ShouldRunAgainAsync(task);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var retried = await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentTaskEvents.AsNoTracking()
+            .SingleAsync(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Retried);
+        retried.AgentSessionId.ShouldBe(task.SessionId);
+        retried.Detail.ShouldContain(task.SessionId.ToString("D"));
+    }
+
+    /// <summary>As before a wall: accepting is for an unknown end, and never for a process that its runner reports alive.</summary>
+    [Test]
+    public async Task After_a_wall_nobody_accepts_a_process_that_is_reported_alive()
+    {
+        var task = await SeedWalledAsync(reroutes: 2);
+        factory.Directory.StopsSlowly = true;
+        await RerouteAsync(task, AgentTaskService.WallRerouteKind.Blocked);
+
+        var sent = await PostAsync(task, "retry", "{\"acceptUnverifiedRunner\":true}", OperatorToken);
+
+        (sent.Status, sent.Code).ShouldBe((HttpStatusCode.ServiceUnavailable, "standing_resume_runner_unavailable"), sent.Text);
+        (await TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Blocked);
+    }
+
+    [Test]
+    public async Task After_a_wall_the_acceptance_for_another_session_does_not_count()
+    {
+        var other = await SeedLiveAsync(SessionStatus.Running);
+        var task = await SeedWalledAsync(reroutes: 2);
+        factory.Directory.Silent(A);
+        await RerouteAsync(task, AgentTaskService.WallRerouteKind.Blocked);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.AgentTaskEvents.Add(new AgentTaskEvent
+            {
+                Id = Guid.NewGuid(), AgentTaskId = task.Id, AgentSessionId = other.SessionId, Type = AgentTaskEventType.Retried,
+                Detail = "accepted for another session", At = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        (await PostAsync(task, "retry", "{}")).Status.ShouldBe(HttpStatusCode.OK);
+        await DispatchAsync();
+
+        (await TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Queued);
+        (await HoldsAsync(task)).ShouldHaveSingleItem().ShouldContain(task.SessionId.ToString("D"));
+    }
+
     /// <summary>Another open task works in the session, so it is not stopped, and there is no end to wait for.</summary>
     [Test]
     public async Task After_a_wall_nobody_waits_for_a_session_that_others_use()

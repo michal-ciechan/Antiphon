@@ -42,6 +42,9 @@ public sealed record AgentTaskBoardScopeRow(Guid Id, string Name, Guid ProjectId
 /// <summary>A project's display name.</summary>
 public sealed record AgentTaskProjectNameRow(Guid Id, string Name);
 
+/// <summary>CARD-2806: a session that a usage wall took from its task and whose end is not proven.</summary>
+public sealed record UnendedWalledSession(Guid TaskId, Guid SessionId, string? RunnerId);
+
 /// <summary>A running writer the scope-overlap check compares in memory.</summary>
 public sealed record RunningWriterRow(
     Guid Id, string Title, string WorkingDirectory, string? RepoPath, string? Scope,
@@ -288,6 +291,13 @@ public interface IAgentTaskStore
     Task<bool> SessionHasOtherOpenTaskAsync(Guid sessionId, Guid taskId, CancellationToken ct);
 
     Task<int> CountReroutedEventsAsync(Guid taskId, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2806: the session the last usage wall of each task ended, while its row is live or its stop is still owed.
+    /// That is over when the task was dispatched again or has failed, or when the operator accepted the risk for that
+    /// session at a retry. A newer generation of the session is not the one that was stopped.
+    /// </summary>
+    Task<List<UnendedWalledSession>> ListUnendedWalledSessionsAsync(IReadOnlyList<Guid> taskIds, CancellationToken ct);
 
     Task<bool> HasUsageWallIncidentAsync(Guid sid, CancellationToken ct);
 

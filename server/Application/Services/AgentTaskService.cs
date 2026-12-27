@@ -3419,6 +3419,7 @@ public sealed class AgentTaskService
         }
 
         var confirmStop = await RequireOldSessionGoneAsync(task, "retry", body, acceptUnverifiedRunner, ct);
+        var accepted = acceptUnverifiedRunner ? await AcceptWalledSessionAsync(task, body, ct) : null;
 
         await RefuseUnauthenticatedGrokAsync(
             task.AgentKind, task.AgentId,
@@ -3429,7 +3430,9 @@ public sealed class AgentTaskService
             task.AgentKind, allowUnauthenticated: false, task.RunnerId, ct);
         await RequeueAsync(
             task, AgentTaskEventType.Retried, task.ModelLevel,
-            $"Retried at {ModelLevelAliases.For(task.AgentKind, task.ModelLevel)}.", ct, abandonCommitRecovery, admissionWait, confirmStop);
+            $"Retried at {ModelLevelAliases.For(task.AgentKind, task.ModelLevel)}."
+                + (accepted is null ? "" : $" The operator accepted that session {accepted:D} may still run."),
+            ct, abandonCommitRecovery, admissionWait, confirmStop, acceptedSession: accepted);
         return await SummaryOfAsync(task, ct);
     }
 
@@ -4185,6 +4188,22 @@ public sealed class AgentTaskService
     }
 
     /// <summary>
+    /// CARD-2806: a usage wall has taken the session from the task, so <see cref="RequireOldSessionGoneAsync"/> asks
+    /// nobody. The acceptance is then for the session that the next dispatch would wait for, by the same rule: it never
+    /// covers a process that the runner reports alive.
+    /// </summary>
+    private async Task<Guid?> AcceptWalledSessionAsync(AgentTask task, string body, CancellationToken ct)
+    {
+        if (task.AgentSessionId is not null
+            || (await _store.ListUnendedWalledSessionsAsync([task.Id], ct)).FirstOrDefault() is not { } walled)
+            return null;
+        if (_earlierSessions is not null)
+            await _earlierSessions.RequireStoppedAsync(
+                walled.SessionId, new EarlierSessionCall($"POST /api/agent-tasks/{task.Id:D}/retry", body, Accept: true), ct);
+        return walled.SessionId;
+    }
+
+    /// <summary>
     /// CARD-2798: the block of a repeat takes the session from the task, so nobody would ask about its process again.
     /// It starts nothing, so it stops nothing either: a person or another task can use that session by now.
     /// Without a proven end the retry is therefore refused and changes nothing.
@@ -4230,7 +4249,7 @@ public sealed class AgentTaskService
     private async Task RequeueAsync(
         AgentTask task, AgentTaskEventType type, AgentModelLevel level, string detail, CancellationToken ct,
         bool abandonCommitRecovery = false, WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background,
-        EarlierSessionCall? confirmStop = null, bool atWall = false)
+        EarlierSessionCall? confirmStop = null, bool atWall = false, Guid? acceptedSession = null)
     {
         var sourceSession = task.ReleasedSeatAnswerId is not null
             ? await _store.FindSeatReleaseSessionAsync(task.ReleasedSeatAnswerReleaseId, ct)
@@ -4246,7 +4265,7 @@ public sealed class AgentTaskService
             if (release?.State == RunnerSeatReleaseState.Unresolved)
                 throw new ConflictException("The seat release is awaiting reconciliation.", "runner_seat_release_pending");
             await RequeueCoreAsync(task, type, level, detail, ct, abandonCommitRecovery, admissionWait: admissionWait, confirmStop: confirmStop,
-                atWall: atWall);
+                atWall: atWall, acceptedSession: acceptedSession);
         }
         finally { gate?.Release(); }
     }
@@ -4255,7 +4274,7 @@ public sealed class AgentTaskService
         AgentTask task, AgentTaskEventType type, AgentModelLevel level, string detail, CancellationToken ct,
         bool abandonCommitRecovery = false, Guid? acceptedAnswerId = null, bool workspaceAdmitted = false,
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background,
-        EarlierSessionCall? confirmStop = null, bool atWall = false)
+        EarlierSessionCall? confirmStop = null, bool atWall = false, Guid? acceptedSession = null)
     {
         // CARD-0547 D-4: every requeue nulls the session and dispatch time the settlement digest is
         // built from, so an unresolved commit-recovery obligation could never be recovered after it.
@@ -4312,7 +4331,7 @@ public sealed class AgentTaskService
         if (task.Attempt > task.MaxAttempts)
             task.MaxAttempts = task.Attempt;
         task.Status = AgentTaskStatus.Queued;
-        var walledSession = atWall ? await FindOwnSessionAsync(task, ct) : null;
+        var walledSession = atWall ? await FindOwnSessionAsync(task, ct) : acceptedSession;
         // --model is a LAUNCH argument, so a new tier needs a new process. An ephemeral delegate is
         // discarded — row included, or every retry leaks a dead agent; a pinned agent is the
         // caller's explicit choice and stays. CARD-0537 R2 treats a null AgentSessionId as never-ran,
@@ -5751,7 +5770,8 @@ public sealed class AgentTaskService
                 .ToList());
     }
 
-    /// <param name="walledSession">CARD-2806: the session a usage wall ended. The next dispatch waits for its end.</param>
+    /// <param name="walledSession">CARD-2806: the session a usage wall ended. The next dispatch waits for its end, until
+    /// a Retried event names it too: then the operator accepted that it may still run.</param>
     private void AddEvent(Guid taskId, AgentTaskEventType type, AgentModelLevel? level, string detail, DateTime at,
         Guid? walledSession = null) =>
         _store.AddTaskEvent(new AgentTaskEvent

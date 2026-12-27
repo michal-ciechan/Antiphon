@@ -2351,7 +2351,9 @@ again on the next tick when the guard refuses.
 The reroute and the block after a usage wall (`RequeueOnWallAsync`, `BlockOnWallAsync`) have no caller that could read a
 refusal (CARD-2806). Their event names the stopped session, and the dispatcher holds the queued task while that row is
 live or its stop is still owed. The hold is visible as any other, asks no runner, and ends by itself with the proof.
-After 30 minutes the task fails with its old session, so a retry asks about it first.
+After 30 minutes the task fails with its old session, so a retry asks about it first. A retry with
+`acceptUnverifiedRunner:true` of the blocked task, or of the held task after its cancel, ends the hold for that session
+only, and its Retried event names the session. It is refused as above while the runner reports the process alive.
 Pinned by `AgentTaskRetryLivingSessionTests` and `AgentTaskStallEscalationTests`.
 
 An older conversation than the current one refuses only when a runner lists it alive. The pointer moves on only with
