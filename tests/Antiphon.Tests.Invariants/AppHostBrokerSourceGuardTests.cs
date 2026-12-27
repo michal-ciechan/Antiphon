@@ -9,7 +9,7 @@ namespace Antiphon.Tests.Invariants;
 /// <summary>
 /// CARD-0185 — the AppHost must never re-commit a broker hostname, and the tracked defaults
 /// stay on the local Redpanda. Reads files relative to the repo root the way
-/// <c>AntiphonAppFixture.EnsureClientBundleIsCurrent</c> does.
+/// <c>AntiphonAppFixture.FindRepositoryRoot</c> does.
 /// </summary>
 [Category("RepositoryInvariant")]
 [Category("Unit")]

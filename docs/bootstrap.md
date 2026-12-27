@@ -256,9 +256,9 @@ npm install
 npm run build
 ```
 
-The E2E fixture (`AntiphonAppFixture.EnsureClientBundleIsCurrent`) hard-fails
-when any `client/src` file is newer than `client/dist/index.html`. Build
-`client/` once so that check starts green.
+An E2E run serves `client/dist` while it is current and otherwise builds a page of
+its own ([testing-and-build.md](testing-and-build.md#preserved-gotcha-20)). It needs the
+`npm install` above and never runs it for you.
 
 ### 6. Always-on Scheduled Tasks
 
