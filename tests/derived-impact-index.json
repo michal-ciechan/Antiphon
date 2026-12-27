@@ -4654,12 +4654,12 @@
       "first": [
         "AgentTaskMidTurnRefineTests",
         "AgentTaskReplyIntegrationTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "AgentChannelServiceIntegrationTests",
         "AgentSupervisionTests",
         "AgentTaskDeliveryWatchdogTests",
-        "AgentTaskPoolTests",
-        "AgentTaskStandingAgentDispatchTests"
+        "AgentTaskPoolTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -4811,13 +4811,13 @@
       "owed": 143,
       "first": [
         "AgentTaskReplyIntegrationTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "AgentChannelServiceIntegrationTests",
         "AgentSupervisionTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskPoolTests",
-        "AgentTaskStandingAgentDispatchTests",
-        "CardReviewServiceIntegrationTests"
+        "AgentTaskStandingAgentDispatchTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -12203,10 +12203,10 @@
       "reason": "cap",
       "owed": 563,
       "first": [
+        "TaskWorktreeRetirementPolicyTests",
         "AgentTaskDeliveryWatchdogTests",
         "BlockedTaskParkDeliveryTests",
         "C2531HeldSyncDebtTests",
-        "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "LaunchEnvLayersIntegrationTests",
         "RoutingPinCandidateDispatchTests",
@@ -12474,7 +12474,6 @@
         "DispatchConcurrencyWireTests",
         "DispatchHeldAttentionTests",
         "DispatchHoldAttributionTests",
-        "DispatchHoldVisibilityTests",
         "DispatchModelAliasUnitTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLockedQueueTests",
@@ -12748,6 +12747,7 @@
         "TaskSupervisionNoticeWriterUnitTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
+        "TaskWorktreeRetirementPolicyTests",
         "TaskWorktreeRetirementTests",
         "TerminalRunnerSeatReleaseTests",
         "TerminalRunnerSeatReservationPolicyTests",
@@ -14013,9 +14013,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 218,
+      "classes": 219,
       "reason": "cap",
-      "owed": 193,
+      "owed": 194,
       "first": [
         "Phase9AgentTaskCheckStoreTests",
         "RemoteCompletionSpillTests",
@@ -14110,6 +14110,7 @@
         "ExpectationDirectDeliveryTests",
         "ExpectationNoteDebtTests",
         "ExpectationObservationAdapterTests",
+        "GhostSeatReleaseTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesChannelTests",
         "GrokRulesCompactionTests",
@@ -47315,13 +47316,13 @@
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatchBaseNotificationTests",
+        "DispatchHoldVisibilityTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "PipelineHandoffObservationTests",
         "PipelineSpeedIntegrationTests",
         "RemoteWorkspacePreparationUnitTests",
         "RemoteWorkspaceReadinessUnitTests",
         "RunnerSettlementSyncTests",
-        "TaskWorktreeRetirementPolicyTests",
         "WorkspaceSlotReleaseEligibilityTests"
       ]
     },
