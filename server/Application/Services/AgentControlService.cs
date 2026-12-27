@@ -630,7 +630,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 throw new ConflictException("An involved conversation still has a live runner process.", "standing_resume_target_active");
         }
         // After the list, so that a silent runner or a live process is named as such and not as a placement problem.
-        await PreflightNamedPlacementAsync(agent, spec, chosenSessionId, ct);
+        await PreflightNamedPlacementAsync(agent, spec, chosenSessionId, automatic, ct);
         var earlier = await ListEarlierAsync(agent, ct);
         // The locked recheck below decides the same. Here it keeps automatic recovery from waiting for a silent
         // runner whose conversation it may not replace anyway.
@@ -1202,15 +1202,17 @@ public sealed class AgentControlService : ICompactionContinuationResume
         return new(page, next);
     }
 
+    // CARD-2790. Right after a stop the old process can still sit in the named tab. A person is told so at once. An
+    // automatic start waits for it for a moment, because its refusal would count as a failed start of the agent.
     private async Task PreflightNamedPlacementAsync(
-        Agent agent, AgentLaunchSpec spec, Guid sessionId, CancellationToken ct)
+        Agent agent, AgentLaunchSpec spec, Guid sessionId, bool automatic, CancellationToken ct)
     {
         if (agent.SessionBackend != SessionBackend.Herdr)
             return;
         if (_sessionRunner is null)
             return;
 
-        await _herdr.PreflightNamedPlacementAsync(_sessionRunner, spec.Herdr, sessionId, ct);
+        await _herdr.PreflightNamedPlacementAsync(_sessionRunner, spec.Herdr, sessionId, waitForOldProcess: automatic, ct);
     }
 
     private Task<List<EarlierSession>> ListEarlierAsync(Agent agent, CancellationToken ct) =>

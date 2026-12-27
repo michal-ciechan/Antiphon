@@ -502,6 +502,8 @@ public class AgentSupervisionTests
             await using var verify = CreateContext();
             var state = await verify.AgentSupervisionStates.SingleAsync(s => s.AgentId == agent.Id);
             state.RestartBackoffFailures.ShouldBeGreaterThanOrEqualTo(1);
+            // CARD-2790: an occupied tab paces the next try. It is no failed resume and leads to no continuity hold.
+            state.ContinuityResumeFailures.ShouldBe(0);
             state.NextRestartAt.ShouldNotBeNull();
             (await verify.AgentSessions.CountAsync(s => s.Cwd.StartsWith(tempRoot))).ShouldBe(0);
         }

@@ -21,7 +21,9 @@ public sealed class RestartFailurePolicy
             // CARD-0679 D-8: a remote launch whose transport retries ran out.
             or RemoteLaunchTransportLostException
             // CARD-2787: the start waits for an earlier process on another runner; no resume was tried.
-            or EarlierSessionConflictException))
+            or EarlierSessionConflictException
+            // CARD-2790: the named tab is not free yet; no resume was tried.
+            or PaneOccupiedException))
             return RestartFailureKind.Infrastructure;
         if (chain.Any(e => e is ResumeTargetMissingException))
             return RestartFailureKind.ContinuityUnavailable;

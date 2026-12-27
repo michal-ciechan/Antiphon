@@ -24,12 +24,15 @@ public class RestartFailureClassificationTests
             new HttpRequestException("connection refused", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused)),
             new AggregateException(new ResumeTargetMissingException(), postgres),
             new TimeoutException(), new TaskCanceledException(),
+            new Antiphon.Server.Application.Exceptions.PaneOccupiedException("occupied", "pane_occupied"),
             new OperationCanceledException()];
         var policy = new RestartFailurePolicy();
         foreach (var error in evidence) policy.Classify(error).ShouldBe(RestartFailureKind.Infrastructure);
         policy.Classify(new Exception("57P03 No conversation found with session ID")).ShouldBe(RestartFailureKind.Unknown);
         policy.Classify(new PostgresException("bad config", "ERROR", "ERROR", "42601")).ShouldBe(RestartFailureKind.Unknown);
         policy.Classify(new ResumeTargetMissingException()).ShouldBe(RestartFailureKind.ContinuityUnavailable);
+        policy.Classify(new Antiphon.Server.Application.Exceptions.ConflictException("refused", "herdr_refused"))
+            .ShouldBe(RestartFailureKind.Unknown);
     }
 
     private sealed class SyntheticTransientDbException : System.Data.Common.DbException

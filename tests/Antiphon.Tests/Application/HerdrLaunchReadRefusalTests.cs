@@ -30,6 +30,7 @@ public sealed class HerdrLaunchReadRefusalTests
                 routing,
                 new HerdrLaunchOptions("none", "Antiphon", null, "g", TabLabel: "Orch"),
                 Guid.NewGuid(),
+                waitForOldProcess: false,
                 CancellationToken.None));
 
         deferred.Code.ShouldBe(RunnerLaunchDeferredException.ProblemCode);
@@ -52,6 +53,7 @@ public sealed class HerdrLaunchReadRefusalTests
                 routing,
                 new HerdrLaunchOptions("none", "Antiphon", null, "g", TabLabel: "Orch"),
                 Guid.NewGuid(),
+                waitForOldProcess: false,
                 CancellationToken.None));
 
         conflict.Code.ShouldBe(HerdrProblemTypes.Refused);

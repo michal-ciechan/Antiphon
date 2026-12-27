@@ -179,7 +179,8 @@ public sealed class HerdrLane : IHerdrLane
         Store.LoadForPlacementEditAsync(agentId, cancellationToken);
 
     public async Task PreflightNamedPlacementAsync(
-        ISessionRunnerClient runner, HerdrLaunchOptions? options, Guid sessionId, CancellationToken cancellationToken)
+        ISessionRunnerClient runner, HerdrLaunchOptions? options, Guid sessionId, bool waitForOldProcess,
+        CancellationToken cancellationToken)
     {
         if (options is null || string.IsNullOrWhiteSpace(options.TabLabel))
             return;
@@ -193,8 +194,25 @@ public sealed class HerdrLane : IHerdrLane
                 HerdrProblemTypes.Refused);
         }
 
-        await runner.CheckHerdrPlacementAsync(new HerdrPlacementCheckRequest(sessionId, options), cancellationToken);
+        for (var retries = waitForOldProcess ? OccupiedPaneRetries : 0; ; retries--)
+        {
+            try
+            {
+                await runner.CheckHerdrPlacementAsync(new HerdrPlacementCheckRequest(sessionId, options), cancellationToken);
+                return;
+            }
+            catch (ConflictException ex) when (ex.Code == HerdrProblemTypes.PaneOccupied)
+            {
+                if (retries == 0)
+                    throw new PaneOccupiedException(ex.Message, ex.Code);
+                await Task.Delay(OccupiedPaneRetryDelay, cancellationToken);
+            }
+        }
     }
+
+    // Together as long as a stopped process gets to end (AgentSessions:KillGraceMs).
+    private const int OccupiedPaneRetries = 10;
+    private static readonly TimeSpan OccupiedPaneRetryDelay = TimeSpan.FromMilliseconds(500);
 
     public void RetainPendingAlerts(IReadOnlySet<Guid> stillPending) => PendingAlerts.RetainOnly(stillPending);
 
