@@ -1,7 +1,3 @@
-using System.Diagnostics;
-using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
-using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -12,64 +8,40 @@ namespace Antiphon.Tests.Scripts;
 [NativeLinuxOnly("C994/C1008 real Docker lifecycle qualification requires native Linux inside its owned daemon (POSIX paths and process groups).")]
 [Category("Integration")]
 [Category("Slow")]
-public sealed class RollingVolumeRecycleDockerTests
+[ClassDataSource<RecycleDockerEnvironment>(Shared = SharedType.PerTestSession)]
+public sealed class RollingVolumeRecycleDockerTests(RecycleDockerEnvironment environment)
 {
     [Test, ParallelLimiter<ProcessSpawnLimit>]
-    public Task C1008_Real_docker_comparison() => RunShard(1);
+    public Task C1008_Real_docker_comparison(CancellationToken token) => RunShard(1, token);
 
     [Test, ParallelLimiter<ProcessSpawnLimit>]
-    public Task C1008_Real_docker_comparison_part_2() => RunShard(2);
+    public Task C1008_Real_docker_comparison_part_2(CancellationToken token) => RunShard(2, token);
 
     [Test, ParallelLimiter<ProcessSpawnLimit>]
-    public Task C1008_Real_docker_comparison_part_3() => RunShard(3);
+    public Task C1008_Real_docker_comparison_part_3(CancellationToken token) => RunShard(3, token);
 
     [Test, ParallelLimiter<ProcessSpawnLimit>]
-    public Task C1008_Real_docker_comparison_part_4() => RunShard(4);
+    public Task C1008_Real_docker_comparison_part_4(CancellationToken token) => RunShard(4, token);
 
-    private static async Task RunShard(int shard)
+    private async Task RunShard(int shard, CancellationToken token)
     {
         NativeLinuxGate.Require("C994/C1008 real Docker lifecycle qualification requires native Linux inside its owned daemon (POSIX paths and process groups).");
-        var psi = new ProcessStartInfo("node") {
-            WorkingDirectory = DockerStackDocuments.RepoRoot,
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
-        };
-        psi.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-recycle-real-cases.mjs"));
-        psi.ArgumentList.Add("--shard");
-        psi.ArgumentList.Add(shard.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        using var child = Process.Start(psi)!;
-        var stdout = child.StandardOutput.ReadToEndAsync(); var stderr = child.StandardError.ReadToEndAsync();
-        // CARD-1955: split the former 618/709/827s row into four closed pieces.
-        // Each child gets 8 minutes plus at most 1 minute of owned cleanup.
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(8));
-        try { await child.WaitForExitAsync(deadline.Token); }
-        catch {
-            if (!child.HasExited) { child.Kill(true); await child.WaitForExitAsync(); }
-            var captured = await stdout;
-            var ownedRoot = Regex.Match(captured, @"(?m)^C1008_REAL_ROOT=(/tmp/c1008-real-[A-Za-z0-9]+)$");
-            if (ownedRoot.Success) {
-                var cleanupInfo = new ProcessStartInfo("node") { UseShellExecute = false,
-                    RedirectStandardOutput = true, RedirectStandardError = true };
-                cleanupInfo.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1008-recycle-cleanup.mjs"));
-                cleanupInfo.ArgumentList.Add(ownedRoot.Groups[1].Value);
-                using var cleanup = Process.Start(cleanupInfo)!;
-                var cleanupOutput = cleanup.StandardOutput.ReadToEndAsync();
-                var cleanupError = cleanup.StandardError.ReadToEndAsync();
-                using var cleanupDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-                try { await cleanup.WaitForExitAsync(cleanupDeadline.Token); }
-                catch { if (!cleanup.HasExited) { cleanup.Kill(true); await cleanup.WaitForExitAsync(); } throw; }
-                cleanup.ExitCode.ShouldBe(0, "owned deadline cleanup: " + await cleanupOutput + await cleanupError);
-            }
-            throw;
-        }
-        var output = await stdout + await stderr;
-        child.ExitCode.ShouldBe(0, "recycle-real-comparison: real Docker/Git outcomes; " + output);
         int[] totals = [0, 12, 8, 7, 7], baselines = [0, 4, 0, 0, 1];
         var total = totals[shard]; var baseline = baselines[shard];
-        var match = Regex.Match(output, $@"C1008_REAL cases={total} base={baseline} changed={total-baseline} failures=0 cleanup=absent evidence=(.+)");
-        match.Success.ShouldBeTrue("recycle-real-comparison: exact shard outcomes and checked cleanup; " + output);
-        var evidence = JsonNode.Parse(File.ReadAllText(match.Groups[1].Value.Trim()))!;
-        var rows = evidence["results"]!.AsArray();
-        rows.Count.ShouldBe(total);
+        string[] worlds = shard switch
+        {
+            1 => ["C-absent-null", "C-default", "C-prefix-neighbours", "C-four-alreadyAbsent",
+                  "C-foreign-running", "C-foreign-stopped", "B-default", "B-absent-null",
+                  "B-null-session-runner", "C-null-session-runner", "B-null-state-init", "C-null-state-init"],
+            2 => ["C-git-published", "C-git-linked", "C-git-detached", "C-git-bare",
+                  "C-git-branch", "C-git-tag", "C-git-dirty", "C-git-uid0"],
+            3 => ["C-partial-1", "C-partial-2", "C-recorded-partial-up", "C-foreign-recreated-container", "C-recreated-volume-intrusion"],
+            4 => ["C-low-disk-retire", "C-previous-generation-main", "C-main-reclaim-low-budget",
+                  "C-previous-generation-foreign-mount", "B-low-disk-retire", "C-wrapper-absent-host-present", "C-census-error-empty"],
+            _ => throw new ArgumentOutOfRangeException(nameof(shard))
+        };
+        var rows = await environment.RunAsync(shard, false, worlds, token);
+        rows.Length.ShouldBe(total);
         rows.Select(x => x!["name"]!.GetValue<string>()).Distinct().Count().ShouldBe(total);
         rows.Count(x => x!["version"]!.GetValue<string>() == "B").ShouldBe(baseline);
         rows.Count(x => x!["version"]!.GetValue<string>() == "C").ShouldBe(total-baseline);
@@ -80,8 +52,5 @@ public sealed class RollingVolumeRecycleDockerTests
                 && x["diagnosis"]!.GetValue<string>() == "RecycleContainerStateUnknown"
                 && x["accepted"]!.GetValue<bool>() == false);
         }
-        evidence["failure"].ShouldBeNull();
-        evidence["realDf"]!.GetValue<string>().ShouldContain("Filesystem");
-        Console.WriteLine(output);
     }
 }
