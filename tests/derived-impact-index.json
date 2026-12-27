@@ -71431,7 +71431,8 @@
       "classes": [
         "LandingSourceOptionalLockTests",
         "LibGit2VsGitDifferentialTests",
-        "LibGit2VsGitWorkingTreeVerdictTests"
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "SymbolicRefLoopTests"
       ]
     },
     {
