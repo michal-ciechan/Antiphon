@@ -361,9 +361,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 106,
+      "classes": 107,
       "reason": "cap",
-      "owed": 81,
+      "owed": 82,
       "first": [
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorktreeListTests",
@@ -432,6 +432,7 @@
         "PipelineSpeedIntegrationTests",
         "ReleaseImpactEvaluationTests",
         "RepairSourceDispatchTests",
+        "RepositoryChildAdmissionTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
         "RepositoryFenceObserverTests",
@@ -3268,10 +3269,10 @@
       "first": [
         "PostLandMutationAdmissionTests",
         "SessionMessageQueueDeliveryVerificationTests",
+        "WorktreeManagerGitIntegrationTests",
         "AgentTuiLaunchResolverTests",
         "AgentTuiProfileServiceTests",
         "TaskCeilingControlTests",
-        "WorktreeManagerGitIntegrationTests",
         "AgentAttachHerdrTests",
         "ReviewEvidenceRecoveryTests"
       ],
@@ -22938,18 +22939,18 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 90,
+      "classes": 91,
       "reason": "cap",
-      "owed": 65,
+      "owed": 66,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
         "PhoneHomeLaunchTransportTests",
+        "RepositoryChildAdmissionTests",
         "RunnerSettlementSyncTests",
         "AgentTaskLandVerifierTests",
         "AgentTaskReplyIntegrationTests",
-        "InProcessGitRepositoryContractTests",
-        "LandConflictResolverSpawnTests"
+        "InProcessGitRepositoryContractTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -23001,6 +23002,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PipelineSpeedIntegrationTests",
         "RepairSourceDispatchTests",
+        "RepositoryChildAdmissionTests",
         "RepositoryMutationLeaseDescribeTests",
         "RepositoryMutationLeaseTests",
         "ReviewEvidenceResettlementTests",
@@ -23021,10 +23023,11 @@
     },
     {
       "path": "server/Infrastructure/Git/RepositoryMutationLease.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "WorktreeBaseSelectionTests",
         "RunnerSettlementSyncTests",
         "TaskParkPublicationTests",
         "RepositoryMutationLeaseTests",
@@ -23034,7 +23037,8 @@
         "RepositoryLeaseWindowsBoundaryTests",
         "RepositoryMutationLeaseTests",
         "RunnerSettlementSyncTests",
-        "TaskParkPublicationTests"
+        "TaskParkPublicationTests",
+        "WorktreeBaseSelectionTests"
       ]
     },
     {
@@ -25407,9 +25411,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Core/TestHelpers/ScratchGitRepo.cs",
-      "classes": 94,
+      "classes": 95,
       "reason": "cap",
-      "owed": 69,
+      "owed": 70,
       "first": [
         "CardFileGitFailureAcceptanceTests",
         "DispatcherSiblingInspectionSchedulingTests",
@@ -25469,6 +25473,7 @@
         "RepairSourceSettlementTests",
         "RepoToplevelFidelityTests",
         "ReportBudgetWorkspacePortabilityTests",
+        "RepositoryChildAdmissionTests",
         "RepositoryChildRecoveryCommandTests",
         "RepositoryFenceObserverTests",
         "RepositoryMutationLeaseDescribeTests",
@@ -55337,7 +55342,8 @@
       "classes": [
         "CardFileRepositoryTryKillTests",
         "LandingGitTests",
-        "LinuxOwnedGitProcessTests"
+        "LinuxOwnedGitProcessTests",
+        "RepositoryChildAdmissionTests"
       ]
     },
     {
@@ -55345,6 +55351,13 @@
       "classes": [
         "LandingGitTests",
         "OwnedProcessTreeTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Git/RepositoryChildCustody.cs",
+      "classes": [
+        "LinuxOwnedGitProcessTests",
+        "RepositoryChildAdmissionTests"
       ]
     },
     {
@@ -55356,6 +55369,7 @@
         "ExpectationObservationAdapterTests",
         "LandingGitTests",
         "OwnedProcessTreeTests",
+        "RepositoryChildAdmissionTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
         "RepositoryFenceObserverTests",
@@ -55399,6 +55413,7 @@
         "LandVerificationWindowNativeTests",
         "LandVerificationWindowTests",
         "LandWarmArtifactsTests",
+        "RepositoryChildAdmissionTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
         "RepositoryFenceObserverTests",
@@ -55407,8 +55422,7 @@
         "RetirementLeaseTests",
         "ReviewEvidenceRebindingTests",
         "StartRefAvailabilityTests",
-        "TaskProgressGitTests",
-        "WorktreeBaseSelectionTests"
+        "TaskProgressGitTests"
       ]
     },
     {
@@ -55445,6 +55459,12 @@
         "TaskCompletionProgressPolicyTests",
         "TaskProgressGitFidelityTests",
         "TaskProgressGitTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Git/WindowsRepositoryChildren.cs",
+      "classes": [
+        "RepositoryChildAdmissionTests"
       ]
     },
     {
@@ -58979,7 +58999,8 @@
     {
       "path": "src/Antiphon.Server.GitOperations/LinuxOwnedGitMembers.cs",
       "classes": [
-        "LinuxOwnedGitProcessTests"
+        "LinuxOwnedGitProcessTests",
+        "RepositoryChildAdmissionTests"
       ]
     },
     {
@@ -72239,6 +72260,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/RepositoryJournalCrashWorker.cs",
       "classes": [
+        "RepositoryChildAdmissionTests",
         "RepositoryChildRecoveryTests"
       ]
     },
@@ -72264,6 +72286,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/RepositoryRecoveryCommand.cs",
       "classes": [
         "LandingGitTests",
+        "RepositoryChildAdmissionTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
         "RepositoryMutationLeaseTests",
@@ -72279,6 +72302,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/RetirementWorkerStartupHook.cs",
       "classes": [
+        "RepositoryChildAdmissionTests",
         "RepositoryChildRecoveryTests",
         "WorktreeResidueRecoveryTests"
       ]
