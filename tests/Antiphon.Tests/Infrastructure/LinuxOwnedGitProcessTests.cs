@@ -77,7 +77,15 @@ public sealed class LinuxOwnedGitProcessTests
             marker.AnyAlive().ShouldBe(true);
             child.Kill();
             await child.WaitForExitAsync(ct);
-            marker.AnyAlive().ShouldBe(false);
+            // Unknown is a legal answer while the child dies. Empty is the settled membership.
+            bool? alive;
+            do
+            {
+                alive = marker.AnyAlive();
+                if (alive is null) await Task.Delay(50, ct);
+            }
+            while (alive is null);
+            alive.ShouldBe(false);
         }
         finally
         {
