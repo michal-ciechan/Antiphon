@@ -179,6 +179,109 @@ public class VerificationCustodyStoreTests
         status.Receipt.ShouldNotBeNull();
     }
 
+    /// <summary>CARD-2791. Every launch reads all reservations, so it may never see one that is not complete.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void C2791_A_reservation_is_never_visible_before_its_binding(bool crash)
+    {
+        using var fixture = new StoreFixture();
+        var next = fixture.Binding with { ExecutionId = Guid.NewGuid() };
+        var seen = -1;
+        var writes = new BeforePublish(() =>
+        {
+            seen = fixture.Store.ReadReservations().Count();
+            if (crash) throw new IOException("Injected end of the runner before the binding was published");
+        });
+        var store = new VerificationCustodyStore(fixture.Store.Root, fixture.Store.StoreId, new VerificationCustodyFiles(writes));
+
+        if (crash) Should.Throw<IOException>(() => store.Reserve(next));
+        else store.Reserve(next);
+
+        seen.ShouldBe(1, "a launch at that moment reads the finished reservations only");
+        fixture.Store.ReadReservations().Count().ShouldBe(crash ? 1 : 2);
+        fixture.Store.Reserve(next);
+        fixture.Store.RequireBinding(next).ShouldBe(next);
+    }
+
+    [Test]
+    public async Task C2791_The_same_reservation_may_be_made_at_the_same_time_and_a_different_one_is_refused()
+    {
+        using var fixture = new StoreFixture();
+        for (var round = 0; round < 50; round++)
+        {
+            var next = fixture.Binding with { ExecutionId = Guid.NewGuid() };
+            using var together = new Barrier(4);
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+            {
+                together.SignalAndWait();
+                fixture.Store.Reserve(next);
+            })));
+            var other = next with { Generation = next.Generation with { SessionId = Guid.NewGuid() } };
+            Should.Throw<VerificationCustodyException>(() => fixture.Store.Reserve(other)).Code
+                .ShouldBe("verification_custody_integrity_error");
+            fixture.Store.RequireBinding(next).ShouldBe(next);
+        }
+        fixture.Store.ReadReservations().Count().ShouldBe(51);
+    }
+
+    /// <summary>Another runner process reserves the execution after this one has looked for it.</summary>
+    [Test]
+    public void C2791_A_reservation_that_comes_second_is_compared_with_the_first()
+    {
+        using var fixture = new StoreFixture();
+        var first = fixture.Binding with { ExecutionId = Guid.NewGuid() };
+        var overtaken = false;
+        var store = new VerificationCustodyStore(fixture.Store.Root, fixture.Store.StoreId, new VerificationCustodyFiles(
+            new BeforePublish(() =>
+            {
+                if (!overtaken) fixture.Store.Reserve(first);
+                overtaken = true;
+            })));
+
+        Should.Throw<VerificationCustodyException>(() => store.Reserve(
+            first with { Generation = first.Generation with { SessionId = Guid.NewGuid() } })).Code
+            .ShouldBe("verification_custody_integrity_error");
+        fixture.Store.RequireBinding(first).ShouldBe(first);
+    }
+
+    /// <summary>On Windows a scanner that reads the new file refuses the rename for a moment. A file in its place does so everywhere.</summary>
+    [Test]
+    public async Task C2791_A_reservation_that_cannot_be_published_for_a_moment_is_published_later()
+    {
+        using var fixture = new StoreFixture();
+        var next = fixture.Binding with { ExecutionId = Guid.NewGuid() };
+        var obstacle = Path.Combine(fixture.Store.Root, next.ExecutionId.ToString("N"));
+        File.WriteAllText(obstacle, "");
+        var reserved = Task.Run(() => fixture.Store.Reserve(next));
+        await Task.Delay(60);
+        File.Delete(obstacle);
+
+        await reserved.WaitAsync(TimeSpan.FromSeconds(5));
+        fixture.Store.RequireBinding(next).ShouldBe(next);
+    }
+
+    /// <summary>What an older runner left half written, and any other damage, is still reported.</summary>
+    [Test]
+    public void C2791_A_directory_without_a_binding_is_still_a_corrupt_store()
+    {
+        using var fixture = new StoreFixture();
+        Directory.CreateDirectory(Path.Combine(fixture.Store.Root, Guid.NewGuid().ToString("N")));
+        Should.Throw<VerificationCustodyException>(() => fixture.Store.ReadReservations().ToArray()).Code
+            .ShouldBe("verification_custody_corrupt_store");
+    }
+
+    private sealed class BeforePublish(Action observe) : IVerificationCustodyWriteOperations
+    {
+        private readonly VerificationCustodyWriteOperations _actual = new();
+        public FileStream CreateTemporary(string path) => _actual.CreateTemporary(path);
+        public void Publish(string temporary, string final)
+        {
+            observe();
+            _actual.Publish(temporary, final);
+        }
+    }
+
     private sealed class RunnerOwner : IDisposable
     {
         public Antiphon.Agents.Pty.PtyAgentRunner Value { get; } = new();

@@ -144,6 +144,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     private (SemaphoreSlim SessionGate, TimeSpan Delay) ReconnectPolicy(Guid sessionId) =>
         (_launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1)), HostReconnectDelay);
 
+    /// <summary>
+    /// CARD-2791: how long a custody read waits for the session's host. Longer than one request to a host
+    /// (30 s) and shorter than the server waits for the answer (60 s). Only a test changes it.
+    /// </summary>
+    internal TimeSpan CustodyReadLimit { get; set; } = TimeSpan.FromSeconds(40);
+
     // Most commands hold a session's gate for less. An older server asks for a decision when a compaction
     // stop is refused, so a refusal must mean a session that is really stuck.
     private static readonly TimeSpan BusySessionWait = TimeSpan.FromSeconds(2);
@@ -548,22 +554,46 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         finally { gate.Release(); }
     }
 
-    public Task<VerificationCustodyStatus> ReadCustodyAsync(VerificationExecutionBinding binding,
-        bool seal, CancellationToken ct) => ReadCustodyAsync(binding, seal, deadHostOnly: false, ct);
+    public async Task<VerificationCustodyStatus> ReadCustodyAsync(VerificationExecutionBinding binding,
+        bool seal, CancellationToken ct) => await await BeginCustodyReadAsync(new(binding, seal), ct);
 
-    public Task<VerificationCustodyStatus> RecoverDeadCustodyAsync(VerificationExecutionBinding binding, CancellationToken ct) =>
-        ReadCustodyAsync(binding, seal: false, deadHostOnly: true, ct);
+    public async Task<VerificationCustodyStatus> RecoverDeadCustodyAsync(VerificationExecutionBinding binding, CancellationToken ct) =>
+        await await BeginCustodyReadAsync(new(binding, Seal: false, DeadHostOnly: true), ct);
 
-    private async Task<VerificationCustodyStatus> ReadCustodyAsync(VerificationExecutionBinding binding,
-        bool seal, bool deadHostOnly, CancellationToken ct)
+    /// <summary>
+    /// CARD-2791: records the seal and returns the read, which goes on and waits for the session's host. A
+    /// caller that holds the runner's lock releases it in between. The read keeps the session's gate and its
+    /// custody lease to its end, so a start of the same session comes before the seal or after the read.
+    /// </summary>
+    internal async Task<Task<VerificationCustodyStatus>> BeginCustodyReadAsync(
+        PhoneHomeReadCustodyRequest request, CancellationToken ct, bool refuseWhenBusy = false)
     {
+        var binding = request.Binding;
         var gate = _launchLocks.GetOrAdd(binding.Generation.SessionId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        if (!await EnterSessionAsync(gate, refuseWhenBusy, ct))
+            return Task.FromResult(new VerificationCustodyStatus(binding, VerificationCustodyState.Unknown, "custody_session_busy"));
+        IDisposable? lease = null;
         try
         {
-            using var custodyLease = _custody.Value.AcquireSession(binding.Generation.SessionId);
-            if (seal) _custody.Value.Seal(binding);
+            lease = _custody.Value.AcquireSession(binding.Generation.SessionId);
+            if (request.Seal && !request.DeadHostOnly) _custody.Value.Seal(binding);
             else _custody.Value.Store.RequireBinding(binding);
+            return FinishCustodyReadAsync(binding, request.Seal, request.DeadHostOnly, gate, lease, ct);
+        }
+        catch
+        {
+            lease?.Dispose();
+            gate.Release();
+            throw;
+        }
+    }
+
+    private async Task<VerificationCustodyStatus> FinishCustodyReadAsync(VerificationExecutionBinding binding,
+        bool seal, bool deadHostOnly, SemaphoreSlim gate, IDisposable lease, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Yield(); // The caller releases the runner's lock now.
             if (_custody.Value.ReadFinal(binding) is { } final) return NoteUnresolved(final);
             if (deadHostOnly)
             {
@@ -573,24 +603,39 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                 return NoteUnresolved(recorded is not null ? _custody.Value.Accept(recorded)
                     : _custody.Value.ReleaseDeadHost(binding));
             }
-            if (_sessions.TryGetValue(binding.Generation.SessionId, out var session)
-                && session.VerificationBinding == binding)
+            _sessions.TryGetValue(binding.Generation.SessionId, out var session);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, session?.HostWaits ?? CancellationToken.None);
+            wait.CancelAfter(CustodyReadLimit);
+            try
             {
-                var status = await session.CollectCustodyAsync(seal, ct);
-                if (status.Reason != "custody_observer_unavailable" ||
-                    binding.Backend != VerificationCustodyBackends.LinuxCgroup)
-                    return NoteUnresolved(status);
+                if (session?.VerificationBinding == binding)
+                {
+                    var status = await session.CollectCustodyAsync(seal, wait.Token);
+                    if (status.Receipt is null && !ct.IsCancellationRequested)
+                        wait.Token.ThrowIfCancellationRequested();
+                    if (status.Reason != "custody_observer_unavailable" ||
+                        binding.Backend != VerificationCustodyBackends.LinuxCgroup)
+                        return NoteUnresolved(status);
+                }
+                if (_custody.Value.ReadProducer(binding) is { } producer)
+                    return NoteUnresolved(_custody.Value.Accept(producer));
+                if (OperatingSystem.IsLinux() && binding.Backend == VerificationCustodyBackends.LinuxCgroup &&
+                    await TryReadRetainedLinuxCustodyAsync(binding, seal, wait.Token) is { } retained)
+                    return NoteUnresolved(retained);
             }
-            if (_custody.Value.ReadProducer(binding) is { } producer)
-                return NoteUnresolved(_custody.Value.Accept(producer));
-            if (OperatingSystem.IsLinux() && binding.Backend == VerificationCustodyBackends.LinuxCgroup &&
-                await TryReadRetainedLinuxCustodyAsync(binding, seal, ct) is { } retained)
-                return NoteUnresolved(retained);
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // The limit or a stop, as if the host had not answered. A release below proves by itself that the host is gone.
+            }
             if (seal && binding.Backend == VerificationCustodyBackends.LinuxCgroup)
                 return NoteUnresolved(_custody.Value.ReleaseDeadHost(binding));
             return NoteUnresolved(_custody.Value.ReadUnavailable(binding));
         }
-        finally { gate.Release(); }
+        finally
+        {
+            lease.Dispose();
+            gate.Release();
+        }
     }
 
     private async Task<VerificationCustodyStatus?> TryReadRetainedLinuxCustodyAsync(

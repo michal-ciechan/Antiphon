@@ -1961,9 +1961,7 @@ public sealed partial class SessionRunnerRuntime
         /// </summary>
         private async Task WaitForHostAsync(Func<CancellationToken, Task> command, CancellationToken ct)
         {
-            CancellationToken stopping;
-            lock (_gate) stopping = _hostWaits.Token;
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, stopping);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, HostWaits);
             try
             {
                 await command(wait.Token);
@@ -1972,6 +1970,12 @@ public sealed partial class SessionRunnerRuntime
             {
                 throw new IOException($"Session '{_sessionId}' is being stopped; its pty-host did not confirm the command.");
             }
+        }
+
+        /// <summary>Ends when the session is stopped.</summary>
+        internal CancellationToken HostWaits
+        {
+            get { lock (_gate) return _hostWaits.Token; }
         }
 
         /// <summary>Ends the waits for the host and admits no new one until the stop is over.</summary>

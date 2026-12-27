@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -22,6 +23,7 @@ public class BusySessionGateTests
     [Arguments(PhoneHomeOperation.ReleaseTerminalSeat, "PendingDelivery", "StaleObservation")]
     [Arguments(PhoneHomeOperation.PrepareAbsenceEvidence, RunnerAbsenceRefusalCodes.Unavailable, "Prepared")]
     [Arguments(PhoneHomeOperation.CertifyAbsence, RunnerAbsenceRefusalCodes.Unavailable, RunnerAbsenceRefusalCodes.NotPrepared)]
+    [Arguments(PhoneHomeOperation.ReadCustody, "custody_session_busy", "custody_observer_unavailable")]
     public async Task C2786_An_operation_on_a_busy_session_is_refused_and_may_be_repeated(
         PhoneHomeOperation operation, string busy, string repeated)
     {
@@ -52,6 +54,7 @@ public class BusySessionGateTests
     [Arguments(PhoneHomeOperation.ReleaseTerminalSeat, "StaleObservation")]
     [Arguments(PhoneHomeOperation.PrepareAbsenceEvidence, "Prepared")]
     [Arguments(PhoneHomeOperation.CertifyAbsence, RunnerAbsenceRefusalCodes.NotPrepared)]
+    [Arguments(PhoneHomeOperation.ReadCustody, "custody_observer_unavailable")]
     public async Task C2786_An_operation_waits_for_a_session_that_is_busy_for_a_moment(PhoneHomeOperation operation, string answer)
     {
         await using var world = await RuntimeWorld.CreateAsync(park: new RunnerWorkspaceParkService());
@@ -77,14 +80,180 @@ public class BusySessionGateTests
         await using var world = await RuntimeWorld.CreateAsync();
         world.ThrowAtEffect = true;
         var dispatcher = Dispatcher(world);
-        var seals = Enumerable.Range(0, 60).Select(_ => Task.Run(() => dispatcher.DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+        var seals = Enumerable.Range(0, 150).Select(_ => Task.Run(() => dispatcher.DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
             new PhoneHomeReadCustodyRequest(Binding(world, Guid.NewGuid()), Seal: true)), CancellationToken.None))).ToArray();
-        var launches = Enumerable.Range(0, 60).Select(_ => Task.Run(() => dispatcher.DispatchAsync(Frame(PhoneHomeOperation.Launch,
+        // CARD-2791: the runner's own route seals and reads without the runner's lock.
+        var routed = Enumerable.Range(0, 150).Select(_ => Task.Run(async () =>
+        {
+            var binding = Binding(world, Guid.NewGuid());
+            await world.Runtime.ReadCustodyAsync(binding, seal: true, CancellationToken.None);
+            world.Runtime.ResolveCustodyBinding(binding.Generation.SessionId, binding.ExecutionId, RuntimeWorld.Generation).ShouldBe(binding);
+        })).ToArray();
+        var launches = Enumerable.Range(0, 300).Select(_ => Task.Run(() => dispatcher.DispatchAsync(Frame(PhoneHomeOperation.Launch,
             world.Launch(Guid.NewGuid()) with { Exe = "/bin/sh" }), CancellationToken.None))).ToArray();
 
-        (await Task.WhenAll(seals).WaitAsync(TimeSpan.FromSeconds(30))).ShouldAllBe(reply => reply.Kind == PhoneHomeFrameKind.Result);
-        await Task.WhenAll(launches).WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.WhenAll([.. seals, .. routed, .. launches]).WaitAsync(TimeSpan.FromSeconds(60));
+        seals.ShouldAllBe(seal => seal.Result.Kind == PhoneHomeFrameKind.Result);
+        launches.Select(launch => launch.Result.ErrorCode + launch.Result.ErrorDetail).ShouldAllBe(error => !error.Contains("custody"));
         world.Effects.Count.ShouldBe(launches.Length, "every launch got as far as its provider");
+    }
+
+    /// <summary>
+    /// CARD-2791. The host of a tracked session does not answer, because its agent does not read or because
+    /// its launch has not finished. The seal is recorded and the other sessions go on; a stop ends the wait.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2791_A_custody_read_that_waits_for_its_host_holds_up_no_other_session(bool launching)
+    {
+        await using var world = await RunnerCustodyReleaseTests.ReleaseWorld.Open(launchFinished: !launching);
+        world.Recovery.Gone = false;
+        var asked = HostThatDoesNotAnswer(world);
+        world.Session!.BindAcceptedGeneration(world.Binding.Generation.AcceptedStartedAt);
+        world.Session.BindChildForTest(new IdleChild());
+        var dispatcher = Dispatcher(world.Runtime, world.Root);
+
+        var read = dispatcher.DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(world.Binding, Seal: true)), CancellationToken.None);
+        if (!launching) await asked.WaitAsync(Wait);
+        await OtherSessionsStopsPassAsync(dispatcher);
+        read.IsCompleted.ShouldBeFalse("the host has not answered");
+        File.Exists(world.Store.PathFor(world.Binding.ExecutionId, "runner-seal.json")).ShouldBeTrue("a later start is refused from now on");
+
+        var stop = dispatcher.DispatchAsync(Frame(PhoneHomeOperation.KillGeneration, new
+        {
+            sessionId = world.Binding.Generation.SessionId,
+            expectedAcceptedStartedAt = world.Binding.Generation.AcceptedStartedAt,
+        }), CancellationToken.None);
+
+        Answer(await read.WaitAsync(Wait)).ShouldBe("custody_host_still_present", "the server asks for the release again");
+        (await stop.WaitAsync(TimeSpan.FromSeconds(30))).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        world.Recovery.Kills.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments(true, "custody_host_still_present")]
+    [Arguments(false, "custody_observer_unavailable")]
+    public async Task C2791_A_custody_read_does_not_wait_for_its_host_for_ever(bool seal, string answer)
+    {
+        await using var world = await RunnerCustodyReleaseTests.ReleaseWorld.Open();
+        world.Recovery.Gone = false;
+        world.Runtime.CustodyReadLimit = TimeSpan.FromMilliseconds(100);
+        _ = HostThatDoesNotAnswer(world);
+
+        var reply = await Dispatcher(world.Runtime, world.Root).DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(world.Binding, seal)), CancellationToken.None).WaitAsync(Wait);
+
+        Answer(reply).ShouldBe(answer);
+        world.Recovery.Kills.ShouldBeEmpty("no answer is no proof that the host is gone");
+        await world.Runtime.LaunchGateForTest(world.Binding.Generation.SessionId).WaitAsync(Wait);
+        world.Runtime.CustodyForTests.AcquireSession(world.Binding.Generation.SessionId).Dispose();
+    }
+
+    /// <summary>It ends what is left of the execution with a helper process, which can take long.</summary>
+    [Test]
+    public async Task C2791_A_release_of_a_dead_host_holds_up_no_other_session()
+    {
+        await using var world = await RunnerCustodyReleaseTests.ReleaseWorld.Open(adopt: false);
+        world.Runtime.CustodyForTests.Seal(world.Binding);
+        using var killing = new ManualResetEventSlim();
+        using var killed = new ManualResetEventSlim();
+        world.Recovery.BeforeKill = () =>
+        {
+            killing.Set();
+            killed.Wait(TimeSpan.FromSeconds(30));
+        };
+        var dispatcher = Dispatcher(world.Runtime, world.Root);
+        var release = Task.Run(() => dispatcher.DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(world.Binding, Seal: false, DeadHostOnly: true)), CancellationToken.None));
+        try
+        {
+            await Task.Run(() => killing.Wait(Wait)).ContinueWith(reached => reached.Result.ShouldBeTrue("the release began"));
+            await OtherSessionsStopsPassAsync(dispatcher);
+        }
+        finally { killed.Set(); }
+
+        Answer(await release.WaitAsync(Wait)).ShouldBe("released_unknown");
+        world.Recovery.Kills.ShouldBe([world.ContainerId]);
+    }
+
+    [Test]
+    public async Task C2791_A_refused_custody_read_leaves_its_session_free()
+    {
+        await using var world = await RuntimeWorld.CreateAsync();
+        var dispatcher = Dispatcher(world);
+        var binding = Binding(world, Guid.NewGuid());
+        var refused = await dispatcher.DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(binding, Seal: false)), CancellationToken.None);
+        refused.Kind.ShouldBe(PhoneHomeFrameKind.Error, "nobody has reserved it");
+
+        Answer(await dispatcher.DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(binding, Seal: true)), CancellationToken.None)).ShouldBe("custody_observer_unavailable");
+    }
+
+    /// <summary>The connection that asked is gone, so nobody waits for the answer.</summary>
+    [Test]
+    public async Task C2791_A_custody_read_ends_with_its_connection()
+    {
+        await using var world = await RunnerCustodyReleaseTests.ReleaseWorld.Open();
+        var asked = HostThatDoesNotAnswer(world);
+        using var connection = new CancellationTokenSource();
+        var read = Dispatcher(world.Runtime, world.Root).DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(world.Binding, Seal: true)), connection.Token);
+        await asked.WaitAsync(Wait);
+        connection.Cancel();
+
+        Answer(await read.WaitAsync(Wait)).ShouldBe("observation_canceled");
+        world.Recovery.Kills.ShouldBeEmpty();
+    }
+
+    /// <summary>The runner ended between the reservation and the seal, or while it wrote the reservation.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2791_A_runner_that_ended_in_a_seal_blocks_no_later_launch(bool reserved)
+    {
+        await using var first = await RuntimeWorld.CreateAsync();
+        var binding = Binding(first, Guid.NewGuid());
+        var store = new VerificationCustodyStore(first.Runtime.CustodyForTests.Store.Root, first.StoreId,
+            new VerificationCustodyFiles(new EndsBefore(reserved ? "runner-seal.json" : "binding.json")));
+        Should.Throw<IOException>(() =>
+        {
+            store.Reserve(binding);
+            store.WriteRecord(binding, "runner-seal.json", new CustodyStamp(3, DateTime.UtcNow));
+        });
+
+        await using var next = await first.RestartAsync();
+        next.ThrowAtEffect = true;
+        var dispatcher = Dispatcher(next);
+        await dispatcher.DispatchAsync(Frame(PhoneHomeOperation.Launch, next.Launch(Guid.NewGuid()) with { Exe = "/bin/sh" }), CancellationToken.None);
+        next.Effects.Count.ShouldBe(1, "the launch got as far as its provider");
+        Answer(await dispatcher.DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(binding, Seal: true)), CancellationToken.None)).ShouldBe("custody_observer_unavailable");
+    }
+
+    private static Task HostThatDoesNotAnswer(RunnerCustodyReleaseTests.ReleaseWorld world)
+    {
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.Session!.CustodySealProbeForTests = async (_, ct) =>
+        {
+            asked.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return world.Draining();
+        };
+        return asked.Task;
+    }
+
+    private sealed class EndsBefore(string file) : IVerificationCustodyWriteOperations
+    {
+        private readonly VerificationCustodyWriteOperations _actual = new();
+        public FileStream CreateTemporary(string path) => _actual.CreateTemporary(path);
+        public void Publish(string temporary, string final)
+        {
+            if (Path.GetFileName(final) == file) throw new IOException("Injected end of the runner");
+            _actual.Publish(temporary, final);
+        }
     }
 
     // It takes the runner's lock, as every launch does.
@@ -120,8 +289,15 @@ public class BusySessionGateTests
                 world.StoreId, id, RuntimeWorld.Generation, Guid.NewGuid(), "digest", "repository", "endpoint", "refs/heads/x", new string('a', 40)))),
         PhoneHomeOperation.ReleaseTerminalSeat => () => new PhoneHomeTerminalSeatReleaseRequest(id, new TerminalSeatReleaseRequest(
             Guid.NewGuid(), new TerminalSeatObservationRequest(world.StoreId, RuntimeWorld.Generation, "", -1), "token")),
+        PhoneHomeOperation.ReadCustody => CustodyPayload(world, id),
         _ => () => JsonDocument.Parse(RunnerAbsenceEvidence.RequestBody(world.Request(id))).RootElement,
     };
+
+    private static Func<object> CustodyPayload(RuntimeWorld world, Guid id)
+    {
+        var binding = Binding(world, id);
+        return () => new PhoneHomeReadCustodyRequest(binding, Seal: true);
+    }
 
     private static string Answer(PhoneHomeFrame reply)
     {
@@ -134,6 +310,7 @@ public class BusySessionGateTests
                 payload.Deserialize<CompactionContinuationStopResult>(PhoneHomeFraming.Json)!.Outcome,
             PhoneHomeOperation.WorkspacePark => payload.Deserialize<WorkspaceParkResult>(PhoneHomeFraming.Json)!.Reason,
             PhoneHomeOperation.ReleaseTerminalSeat => SeatAnswer(payload.Deserialize<TerminalSeatReleaseResult>(PhoneHomeFraming.Json)!),
+            PhoneHomeOperation.ReadCustody => payload.Deserialize<VerificationCustodyStatus>(PhoneHomeFraming.Json)!.Reason!,
             PhoneHomeOperation.KillGeneration => payload.Deserialize<RunnerKillGenerationResult>(PhoneHomeFraming.Json)!.Outcome,
             _ => payload.Deserialize<RunnerAbsencePrepared>(PhoneHomeFraming.Json)!.State,
         };
@@ -149,11 +326,13 @@ public class BusySessionGateTests
         new(Guid.NewGuid(), Guid.NewGuid(), new string('a', 40)), new(id, RuntimeWorld.Generation),
         new("/r", "/r/.git", "/w", "/r/.git/worktrees/w", "b", Guid.NewGuid()), VerificationCustodyBackends.LinuxCgroup, world.StoreId);
 
-    private static PhoneHomeCommandDispatcher Dispatcher(RuntimeWorld world) => new(
-        new PhoneHomeRuntimeAdapter(world.Runtime, new RunnerBuildDto("test", null, DateTime.UtcNow, DateTime.UtcNow)),
+    private static PhoneHomeCommandDispatcher Dispatcher(RuntimeWorld world) => Dispatcher(world.Runtime, world.Root);
+
+    private static PhoneHomeCommandDispatcher Dispatcher(SessionRunnerRuntime runtime, string root) => new(
+        new PhoneHomeRuntimeAdapter(runtime, new RunnerBuildDto("test", null, DateTime.UtcNow, DateTime.UtcNow)),
         new PhoneHomeSettings
         {
-            Enabled = true, AllowedCwd = world.Root, Capacity = 2, CapacityStatePath = Path.Combine(world.Root, "capacity.json"),
+            Enabled = true, AllowedCwd = root, Capacity = 2, CapacityStatePath = Path.Combine(root, "capacity.json"),
         });
 
     private static PhoneHomeFrame Frame(PhoneHomeOperation operation, object payload) =>

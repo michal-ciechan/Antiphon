@@ -153,10 +153,52 @@ public sealed class VerificationCustodyStore
         StoreId = identity.StoreId;
     }
 
+    /// <summary>
+    /// CARD-2791: every launch reads all reservations and takes a directory without a binding for a corrupt
+    /// store. So the directory gets its name when the binding is in it. It is made beside the store, not in
+    /// it: a runner that ends here leaves nothing that this or an older version reads.
+    /// </summary>
     public void Reserve(VerificationExecutionBinding binding)
     {
         ValidateBinding(binding);
-        Write(PathFor(binding.ExecutionId, "binding.json"), binding);
+        var path = PathFor(binding.ExecutionId, "binding.json");
+        var directory = Path.GetDirectoryName(path)!;
+        if (!Directory.Exists(directory))
+        {
+            var staging = Path.Combine(Path.TrimEndingDirectorySeparator(Root) + ".staging", Guid.NewGuid().ToString("N"));
+            try
+            {
+                Write(Path.Combine(staging, "binding.json"), binding);
+                if (TryPublishDirectory(staging, directory))
+                    return;
+            }
+            finally
+            {
+                try { Directory.Delete(staging, recursive: true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        Write(path, binding); // Only the same binding is accepted again.
+    }
+
+    /// <returns>False when another caller has reserved the execution.</returns>
+    private static bool TryPublishDirectory(string staging, string directory)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(staging, directory);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (Directory.Exists(directory)) return false;
+                // Windows refuses the rename while a scanner reads the new file.
+                if (attempt == 50) throw;
+                Thread.Sleep(20);
+            }
+        }
     }
 
     public VerificationExecutionBinding RequireBinding(VerificationExecutionBinding expected)

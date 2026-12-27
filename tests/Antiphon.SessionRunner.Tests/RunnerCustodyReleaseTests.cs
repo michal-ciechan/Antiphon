@@ -274,7 +274,7 @@ public sealed class RunnerCustodyReleaseTests
         public required string Root { get; init; }
         public required SessionRunnerRuntime.RunnerSession? Session { get; init; }
 
-        public static Task<ReleaseWorld> Open(bool adopt = true, Guid? namespaceContainer = null)
+        public static Task<ReleaseWorld> Open(bool adopt = true, Guid? namespaceContainer = null, bool launchFinished = true)
         {
             var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "c1614-release-" + Guid.NewGuid().ToString("N")));
             var logs = Path.Combine(root, "logs");
@@ -311,7 +311,7 @@ public sealed class RunnerCustodyReleaseTests
                 session = new SessionRunnerRuntime.RunnerSession(binding.Generation.SessionId, settings,
                     new SessionRunnerEventHub(), logger);
                 session.SetCustody(runtime.CustodyForTests, binding);
-                session.MarkLaunchFinishedForTests();
+                if (launchFinished) session.MarkLaunchFinishedForTests();
                 runtime.AdoptSessionForTests(session);
             }
             return Task.FromResult(new ReleaseWorld

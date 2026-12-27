@@ -105,8 +105,14 @@ held for at most those two seconds plus the operation's own time. A refused seat
 ends its qualification: the server repeats a release only with a new observation token. A kill
 of the session's own generation and a release do wait, because they end the input. The server
 repeats a busy compaction stop with the same attempt, for as long as the configured silence,
-and then asks for a decision. A custody read still waits for the session's gate and its host
-under the mutation gate, because a launch must not read a half-written reservation (CARD-2786).
+and then asks for a decision (CARD-2786). A custody read records its reservation and its seal
+under the mutation gate, or answers `Unknown` with `custody_session_busy` and records nothing.
+Then it waits for the session's host without the mutation gate, but with the session's gate and
+custody lease, for at most 40 seconds or until a stop of the session. No answer is no proof that the
+host is gone: a sealed Linux execution whose host still runs answers `custody_host_still_present`.
+A reservation gets its directory in the custody store in one rename, with its binding in it,
+because every launch reads all reservations and takes a directory without one for a corrupt
+store. It is prepared in `verification-custody.staging`, which nothing reads (CARD-2791).
 Retention remains serialized with Launch/Mirror and
 keeps its live/recent-use and holder checks. Slow workspace gate owners log their
 operation, request identity, wait and hold milliseconds after releasing the gate.
