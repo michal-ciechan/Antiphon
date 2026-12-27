@@ -492,7 +492,7 @@ public class DeliveryFailurePageTests
         row.DeliveryAttempts.ShouldBe(3);
         (await IncidentCountAsync(h, kind)).ShouldBe(0);
 
-        await RecoverWarningAsync(h, fault, kind, removeAgent);
+        await RecoverWarningAsync(h, fault, kind, removeAgent, parkedId: id);
         h.Adapter.SubmittedBodies.Count.ShouldBe(truncated ? 1 : 0);
     }
 
@@ -822,7 +822,7 @@ public class DeliveryFailurePageTests
     }
 
     private static async Task RecoverWarningAsync(
-        BridgeQueueHarness h, IncidentFault fault, AgentIncidentKind kind, bool removeAgent)
+        BridgeQueueHarness h, IncidentFault fault, AgentIncidentKind kind, bool removeAgent, Guid? parkedId = null)
     {
         if (removeAgent)
         {
@@ -833,17 +833,25 @@ public class DeliveryFailurePageTests
         fault.Refuse = false;
         await h.Queue.FlushStrandedQueuesAsync(default);
         if (removeAgent)
-            await AssertSessionReportAsync(h, kind);
+            await AssertSessionReportAsync(h, kind, parkedId);
         else
             (await IncidentCountAsync(h, kind)).ShouldBe(1);
     }
 
-    private static async Task AssertSessionReportAsync(BridgeQueueHarness h, AgentIncidentKind kind)
+    private static async Task AssertSessionReportAsync(BridgeQueueHarness h, AgentIncidentKind kind, Guid? parkedId = null)
     {
         await using var db = h.CreateObserverContext();
         var incidents = await db.AgentIncidents.Where(i => i.SessionId == h.SessionId && i.Kind == kind).ToListAsync();
         incidents.ShouldHaveSingleItem().AgentId.ShouldBeNull();
-        var alert = await db.Alerts.SingleAsync(a => a.SessionId == h.SessionId && a.Source == "supervisor");
+        var alerts = await db.Alerts.Where(a => a.SessionId == h.SessionId && a.Source == "supervisor").ToListAsync();
+        if (parkedId is Guid id)
+        {
+            // A parked row also owes a separate lost-delivery page keyed by the message.
+            var page = alerts.Single(a => a.Id == id);
+            page.DedupKey.ShouldBe($"supervisor:DeliveryLost:{id:D}");
+            alerts.Remove(page);
+        }
+        var alert = alerts.ShouldHaveSingleItem();
         alert.AgentId.ShouldBeNull();
         alert.DedupKey.ShouldBe($"supervisor:{kind}:{h.SessionId:D}");
         (await db.AuditRecords.AnyAsync(a => a.EventType == AuditEventType.QueueDeliveryPendingReport)).ShouldBeFalse();
