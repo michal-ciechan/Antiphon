@@ -143,6 +143,7 @@ public sealed partial class SessionRunnerRuntime
                         // The sweep reports an agent that ended with its host. One that lives on is out of reach.
                         if (_childPid is int agent && _processLiveness.IsAlive(agent, _startedAt))
                             Hold();
+                        lock (_gate) _exitNotGiven = true; // Nobody is left to ask, should the host live after all.
                         return;
                     }
 

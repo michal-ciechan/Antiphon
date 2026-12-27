@@ -384,6 +384,11 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_A_host_wrongly_taken_for_dead_does_not_hold_back_the_end_of_the_agent",
+      "reasonPrefix": "The agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_A_sweep_right_after_a_reconnect_waits_for_the_exit_but_not_for_ever",
       "reasonPrefix": "The agent is a Unix shell script."
     },
