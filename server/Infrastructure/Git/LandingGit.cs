@@ -360,6 +360,14 @@ public class LandingGit : ILandingGit
         owned?.Apply(start);
         // After configuration: a ConfigureProcess that clears GIT_OPTIONAL_LOCKS must not win (CARD-1453).
         ServerGitProcess.SuppressOptionalLocks(start);
+        // CARD-2772: GIT_EDITOR outranks -c core.editor. Git for Windows runs that value through sh
+        // and strips backslashes, so an inherited "cmd.exe /c exit 0" never commits and an index-only
+        // conflict is refused before regeneration. ":" is git's no-op editor.
+        if (NeedsNoOpEditor(arguments))
+        {
+            start.Environment["GIT_EDITOR"] = ":";
+            start.Environment["GIT_SEQUENCE_EDITOR"] = ":";
+        }
         Process? child;
         try { child = StartProcess(start); }
         catch (Exception ex) when (journal is not null && CreatedNoChild(ex))
@@ -736,6 +744,17 @@ public class LandingGit : ILandingGit
     /// redirected streams have closed after the root exited.</summary>
     internal static bool IsMutating(IReadOnlyList<string> arguments) => arguments.Any(a => a is "rebase" or "merge" or "push" or "fetch" or "update-ref"
         or "add" or "remove" or "commit" or "checkout" or "checkout-index" or "restore" or "reset");
+
+    /// <summary><c>rebase --continue</c> and <c>--skip</c> open an editor. See the call in <c>ExecuteProcessAsync</c>.</summary>
+    internal static bool NeedsNoOpEditor(IReadOnlyList<string> arguments)
+    {
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            if (arguments[i] is "-c" or "-C") { i++; continue; }
+            return arguments[i] == "rebase" && i + 1 < arguments.Count && arguments[i + 1] is "--continue" or "--skip";
+        }
+        return false;
+    }
 
     /// <summary>
     /// True only for a start failure that definitely created no child: CreateProcess (Windows) or
