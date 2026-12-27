@@ -155,11 +155,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             await world.PassGraceAsync();
 
         (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Working, await world.HistoryAsync(task));
-        if (runnerId is null)
-            (await world.NotesAsync(task)).ShouldBeEmpty();
-        else
-            (await world.NotesAsync(task)).ShouldHaveSingleItem("ten minutes are counted from the first failed pull")
-                .ShouldContain("does not deliver its last records");
+        (await world.NotesAsync(task)).ShouldHaveSingleItem("ten minutes are counted from the first failed pull")
+            .ShouldContain(runnerId is null ? "cannot read its last records" : "does not deliver its last records");
 
         world.Runner.ReadTranscript = _ => Task.FromResult(ReportAtRunner(task));
         await world.PassGraceAsync();
