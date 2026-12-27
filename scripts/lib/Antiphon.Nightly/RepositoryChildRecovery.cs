@@ -212,8 +212,14 @@ namespace Antiphon.Nightly
             if (!record.TryGetProperty("StartTicks", out var start)) return "unknown";
             if (start.ValueKind == JsonValueKind.Null)
                 return record.TryGetProperty("Completed", out var completed) && completed.ValueKind == JsonValueKind.True ? "completed" : "unknown";
-            if (start.ValueKind != JsonValueKind.Number || !start.TryGetInt64(out var ticks) || !ProcessStartIdentity.IsValid(ticks)) return "unknown";
-            return identify(processId, ticks);
+            if (start.ValueKind != JsonValueKind.Number || !start.TryGetInt64(out var ticks)) return "unknown";
+            string kernel = null;
+            if (record.TryGetProperty("KernelIdentity", out var value) && value.ValueKind != JsonValueKind.Null)
+            {
+                if (value.ValueKind != JsonValueKind.String) return "unknown";
+                kernel = value.GetString();
+            }
+            return ProcessStartIdentity.Resolve(ticks, kernel) is long token ? identify(processId, token) : "unknown";
         }
 
         /// <summary>A record's tag: " purpose=&lt;Purpose&gt;" and " task=&lt;TaskId as 32 hex digits&gt;" for each that is set (the lease fence sentence's form, CARD-1092).</summary>

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -235,7 +236,7 @@ public sealed class RepositoryMutationLeaseTests
         var common = await new LandingGit().CommonDirectoryAsync(repo.Path, CancellationToken.None);
         deny = true;
 
-        await Should.NotThrowAsync(() => journal.StartedAsync(Environment.ProcessId, 42L, CancellationToken.None));
+        await Should.NotThrowAsync(() => journal.StartedAsync(Environment.ProcessId, new ProcessStartIdentity(42), CancellationToken.None));
 
         attempts.ShouldBe(3, "two transient reader denials must be retried before the start record returns");
         var path = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children")).ShouldHaveSingleItem();
@@ -265,7 +266,7 @@ public sealed class RepositoryMutationLeaseTests
         deny = true;
         var watch = Stopwatch.StartNew();
 
-        var failure = await Should.ThrowAsync<IOException>(() => journal.StartedAsync(Environment.ProcessId, 42L, CancellationToken.None));
+        var failure = await Should.ThrowAsync<IOException>(() => journal.StartedAsync(Environment.ProcessId, new ProcessStartIdentity(42), CancellationToken.None));
 
         failure.Message.ShouldContain("repository_child_journal_save_failed");
         failure.InnerException.ShouldBeOfType<UnauthorizedAccessException>();
@@ -328,7 +329,7 @@ public sealed class RepositoryMutationLeaseTests
         try
         {
             if (state != "unknown")
-                await journal.StartedAsync(child.Id, RepositoryRecoveryCommand.StartTicks(child.Id) ^ (state == "reused" ? 1 : 0), CancellationToken.None);
+                await journal.StartedAsync(child.Id, RepositoryRecoveryCommand.StartIdentity(child, state == "reused"), CancellationToken.None);
             if (state == "exited") { child.Kill(true); await child.WaitForExitAsync(); }
             await using var admitted = await provider.TryAcquireAsync(fixture.Source, CancellationToken.None);
             admitted.ShouldBeNull("unacknowledged root exit or reused PID cannot prove descendant exit");
@@ -479,13 +480,13 @@ public sealed class RepositoryMutationLeaseTests
         public int Reads { get; private set; }
         public bool ExitedAtRead { get; private set; }
 
-        protected override bool TryReadStartIdentity(Process child, out long startTicks)
+        protected override bool TryReadStartIdentity(Process child, out ProcessStartIdentity start)
         {
-            if (!Armed) return base.TryReadStartIdentity(child, out startTicks);
+            if (!Armed) return base.TryReadStartIdentity(child, out start);
             Reads++;
             child.WaitForExit(); // A genuinely fast-exiting child: stdout is already being drained.
             ExitedAtRead = child.HasExited;
-            startTicks = 0;
+            start = default;
             return false;
         }
     }
@@ -562,9 +563,11 @@ public sealed class RepositoryMutationLeaseTests
             File.Copy(recordPath, liveSnapshot);
             var recorded = (await RepositoryChildJournalReader.ReadAsync(recordPath)).ShouldNotBeNull();
             recorded.ProcessId.ShouldBe(child.Id);
-            recorded.StartTicks.ShouldNotBeNull().ShouldBe(RepositoryRecoveryCommand.StartTicks(child.Id));
-            (await new LandingGit().IsProcessAliveAsync(child.Id, recorded.StartTicks.Value, CancellationToken.None))
-                .ShouldBe(true);
+            recorded.StartTicks.ShouldNotBeNull().ShouldBeGreaterThan(0);
+            if (OperatingSystem.IsLinux())
+                recorded.KernelIdentity.ShouldBe(RepositoryRecoveryCommand.KernelIdentity(child.Id));
+            else recorded.StartTicks.ShouldBe(RepositoryRecoveryCommand.StartTicks(child.Id));
+            (await recorded.IsAliveAsync(new LandingGit(), CancellationToken.None)).ShouldBe(true);
             // A fresh lease provider on a plain LandingGit (as after the worker's death) is fenced for both checkouts, before
             // and after a confirmed recovery, which retains the live record.
             var fresh = new RepositoryMutationLease(new LandingGit());
@@ -756,7 +759,7 @@ public sealed class RepositoryMutationLeaseTests
         try
         {
             if (state != "unknown")
-                await journal.StartedAsync(child.Id, RepositoryRecoveryCommand.StartTicks(child.Id) ^ (state == "reused" ? 1 : 0), CancellationToken.None);
+                await journal.StartedAsync(child.Id, RepositoryRecoveryCommand.StartIdentity(child, state == "reused"), CancellationToken.None);
             if (state == "exited")
             {
                 child.Kill(entireProcessTree: true);

@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Git;
@@ -63,13 +64,14 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
     {
         private RepositoryChildJournal? _journal;
         private int? _processId;
-        private long? _startTicks;
+        private DateTime? _startedUtc;
         public async Task BeforeStartAsync(CancellationToken ct) => _journal = await RepositoryChildJournal.BeginAsync(repository,
             correlation?.WindowId is Guid window ? new(correlation.TaskId, "land-verifier", window) : null, ct);
-        public async Task StartedAsync(int processId, long startTicks, CancellationToken ct)
+        public async Task StartedAsync(int processId, ProcessStartIdentity start, CancellationToken ct)
         {
-            await _journal!.StartedAsync(processId, startTicks, ct);
-            _processId = processId; _startTicks = startTicks;
+            await _journal!.StartedAsync(processId, start, ct);
+            _processId = processId;
+            _startedUtc = new DateTime(start.UtcTicks, DateTimeKind.Utc);
         }
         public Task ExitedAsync(CancellationToken ct) => _journal!.ExitedAsync(ct);
         public void Line(string line)
@@ -85,8 +87,8 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
         }
         public void Completed()
         {
-            try { logger?.LogInformation("Landing verifier joined task {TaskId} operation {OperationId} request {RequestId} child {ProcessId} start {StartTicks}; exit and streams drained",
-                correlation?.TaskId, correlation?.OperationId, correlation?.RequestId, _processId, _startTicks); }
+            try { logger?.LogInformation("Landing verifier joined task {TaskId} operation {OperationId} request {RequestId} child {ProcessId} started {StartedUtc:O}, exit and streams drained",
+                correlation?.TaskId, correlation?.OperationId, correlation?.RequestId, _processId, _startedUtc); }
             catch (Exception) { }
         }
     }

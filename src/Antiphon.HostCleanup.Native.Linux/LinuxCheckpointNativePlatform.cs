@@ -19,7 +19,7 @@ public sealed partial class LinuxCheckpointNativePlatform : CheckpointNativePlat
 
     public override string BootId() => LinuxProcStat.BootId();
 
-    public override string PidNamespace() => new FileInfo("/proc/self/ns/pid").LinkTarget ?? "unknown";
+    public override string PidNamespace() => LinuxProcStat.PidNamespace();
 
     public override uint Owner() => GetEuid();
 

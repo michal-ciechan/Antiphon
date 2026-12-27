@@ -8,6 +8,8 @@ internal static class LinuxProcStat
 {
     internal static string BootId() => File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim();
 
+    internal static string PidNamespace() => new FileInfo("/proc/self/ns/pid").LinkTarget ?? "unknown";
+
     internal static (long Token, char State) Read(int pid, Func<string, string> read)
     {
         var stat = read($"/proc/{pid}/stat");

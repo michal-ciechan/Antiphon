@@ -1,4 +1,6 @@
 using Antiphon.Nightly;
+using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Scripts.Nightly;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -41,16 +43,26 @@ internal static class RepositoryRecoveryCommand
         return FormattableString.Invariant($"{pidNamespace ?? platform.PidNamespace}/{platform.BootId}/{platform.Process(pid).StartToken}");
     }
 
-    /// <summary>Seed a journal from the checkpoint platform independently of the journal writer.</summary>
+    internal static ProcessStartIdentity StartIdentity(System.Diagnostics.Process child, bool reused)
+    {
+        var ticks = child.StartTime.ToUniversalTime().Ticks;
+        var offset = reused ? 1 : 0;
+        if (!OperatingSystem.IsLinux()) return new(ticks + offset);
+        var platform = new Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo();
+        return new(ticks, new(platform.BootId, platform.Process(child.Id).StartToken + offset), platform.PidNamespace);
+    }
+
+    internal static RepositoryChildJournal.ChildRecord CurrentChild(string common, bool reused = false)
+    {
+        using var child = System.Diagnostics.Process.GetCurrentProcess();
+        var start = StartIdentity(child, reused);
+        return new(1, common, child.Id, start.UtcTicks, KernelIdentity: start.KernelIdentity);
+    }
+
+    /// <summary>Read the landing row's token independently of the journal writer.</summary>
     internal static long StartTicks(int processId)
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            using var process = System.Diagnostics.Process.GetProcessById(processId);
-            return process.StartTime.ToUniversalTime().Ticks;
-        }
-        var platform = new Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo();
-        return Antiphon.SessionRunner.Contracts.ProcessStartIdentity.Encode(
-            new(platform.BootId, platform.Process(processId).StartToken));
+        using var process = System.Diagnostics.Process.GetProcessById(processId);
+        return StartIdentity(process, reused: false).Token;
     }
 }

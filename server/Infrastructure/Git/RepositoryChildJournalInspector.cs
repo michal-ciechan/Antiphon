@@ -89,10 +89,10 @@ public class RepositoryChildJournalInspector(ILandingGit git)
         if (record.StartTicks is null && record.Completed)
             return ClassifyPath(path, JournalRecordState.Completed, record.ProcessId, staleAfter, now, record.Purpose, record.TaskId);
 
-        if (record.ProcessId is int processId && record.StartTicks is long startTicks
+        if (record.ProcessId is int processId && record.StartTicks is not null
             && LandingGit.PathsEqual(record.CommonDirectory, common))
         {
-            var alive = await git.IsProcessAliveAsync(processId, startTicks, ct);
+            var alive = await record.IsAliveAsync(git, ct);
             var state = alive switch
             {
                 true => JournalRecordState.Alive,

@@ -206,7 +206,7 @@ public sealed class RepositoryChildRecoveryTests
         try
         {
             if (state == "reused")
-                await journal.StartedAsync(child.Id, RepositoryRecoveryCommand.StartTicks(child.Id) ^ 1, CancellationToken.None);
+                await journal.StartedAsync(child.Id, RepositoryRecoveryCommand.StartIdentity(child, reused: true), CancellationToken.None);
             else if (state != "unknown")
                 await journal.StartedAsync(child, CancellationToken.None);
             var path = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").Single();
@@ -214,7 +214,7 @@ public sealed class RepositoryChildRecoveryTests
             if (state == "torn") { File.Move(path, path + ".tmp"); path += ".tmp"; }
             if (state == "wrong-repository")
                 await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(
-                    new RepositoryChildJournal.ChildRecord(1, repo.WorktreeRoot, child.Id, RepositoryRecoveryCommand.StartTicks(child.Id))));
+                    new RepositoryChildJournal.ChildRecord(1, repo.WorktreeRoot, child.Id, child.StartTime.ToUniversalTime().Ticks)));
             var retainedHash = SHA256.HashData(await File.ReadAllBytesAsync(path));
             var recoverable = state == "reused";
             var run = Recover(repo.Path, Execute, Confirm);

@@ -106,8 +106,8 @@ public class LandingGit : ILandingGit
 
     /// <summary>The started child's start identity, or false once it has exited and the platform
     /// can no longer report it (CARD-0661). A test seam: Windows always reads it through the handle.</summary>
-    protected virtual bool TryReadStartIdentity(Process child, out long startTicks)
-        => RepositoryChildJournal.TryStartTicks(child, out startTicks);
+    protected virtual bool TryReadStartIdentity(Process child, out ProcessStartIdentity start)
+        => RepositoryChildJournal.TryStartIdentity(child, out start);
 
     /// <summary>Test seam for the one call that creates the git child.</summary>
     protected virtual Process? StartProcess(ProcessStartInfo start) => Process.Start(start);
@@ -333,7 +333,10 @@ public class LandingGit : ILandingGit
         ApplyIdentity(start);
         ServerGitProcess.DisableAutoMaintenance(start);
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        var journal = IsMutating(arguments) ? await RepositoryChildJournal.BeginAsync(repository, options.Child, ct) : null;
+        // Older servers compare a tagged landing row unequal. Fence every owned child before
+        // publishing its identity, including worktree cleanup outside the subcommand list.
+        var journal = started is not null || IsMutating(arguments)
+            ? await RepositoryChildJournal.BeginAsync(repository, options.Child, ct) : null;
         // CARD-0824 S4a round 3 Review B-1: writing the journal awaits. A caller's switch is read here, last before the
         // child starts; a refusal starts nothing and clears the unstarted journal.
         if (journal is not null)
@@ -365,16 +368,16 @@ public class LandingGit : ILandingGit
             var error = process.StandardError.ReadToEndAsync();
             try
             {
-                if (journal is not null || started is not null)
+                if (journal is not null)
                 {
                     // One identity read serves the journal and the caller, so they cannot disagree.
                     // CARD-0661: a child that already exited may have no start identity left to read;
                     // the journal records its root as completed and the caller's unknown-identity
                     // state is the conservative one. We await its exit below either way.
-                    var identified = TryReadStartIdentity(process, out var startTicks);
+                    var identified = TryReadStartIdentity(process, out var identity);
                     if (!identified && !process.HasExited) throw new InvalidOperationException("owned_child_identity_unavailable");
-                    if (journal is not null) await journal.StartedAsync(process.Id, identified ? startTicks : null, ct);
-                    if (started is not null && identified) await started(process.Id, startTicks, ct);
+                    await journal.StartedAsync(process.Id, identified ? identity : null, ct);
+                    if (started is not null && identified) await started(process.Id, identity.Token, ct);
                 }
                 await process.WaitForExitAsync(budget.Token);
                 // A normal exit waits for EOF with no second deadline. The budget bounds the kill
@@ -1356,9 +1359,9 @@ public class LandingGit : ILandingGit
             {
                 if (journal is not null)
                 {
-                    var identified = TryReadStartIdentity(child, out var startTicks);
+                    var identified = TryReadStartIdentity(child, out var identity);
                     if (!identified && !child.HasExited) throw new InvalidOperationException("owned_child_identity_unavailable");
-                    await journal.StartedAsync(child.Id, identified ? startTicks : null, ct);
+                    await journal.StartedAsync(child.Id, identified ? identity : null, ct);
                 }
                 await Task.WhenAll(copy, error).WaitAsync(budget.Token);
                 await child.WaitForExitAsync(budget.Token);

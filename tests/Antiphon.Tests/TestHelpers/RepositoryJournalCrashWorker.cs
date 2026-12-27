@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Tests.TestHelpers;
 
@@ -44,7 +45,7 @@ internal static class RepositoryJournalCrashWorker
             {
                 previousHash = await PriorHashAsync(repository);
                 RepositoryChildJournal.BeforeReplaceForTests = Pause;
-                await journal.StartedAsync(999999, DateTime.UtcNow.Ticks, CancellationToken.None);
+                await journal.StartedAsync(999999, new ProcessStartIdentity(DateTime.UtcNow.Ticks), CancellationToken.None);
             }
             else
             {
@@ -53,12 +54,12 @@ internal static class RepositoryJournalCrashWorker
                 start.ArgumentList.Add("-Command");
                 start.ArgumentList.Add("Start-Sleep -Seconds 90");
                 using var sleeper = Process.Start(start)!;
-                await journal.StartedAsync(sleeper.Id, sleeper.StartTime.ToUniversalTime().Ticks, CancellationToken.None);
+                await journal.StartedAsync(sleeper, CancellationToken.None);
                 sleeper.Kill(entireProcessTree: true);
                 await sleeper.WaitForExitAsync();
                 previousHash = await PriorHashAsync(repository);
                 RepositoryChildJournal.BeforeReplaceForTests = Pause;
-                await journal.StartedAsync(sleeper.Id, startTicks: null, CancellationToken.None);
+                await journal.StartedAsync(sleeper.Id, start: null, CancellationToken.None);
             }
         }
         throw new InvalidOperationException("Journal crash barrier did not fire");

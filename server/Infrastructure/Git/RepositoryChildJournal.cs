@@ -48,37 +48,36 @@ internal sealed class RepositoryChildJournal
     }
 
     public Task StartedAsync(Process child, CancellationToken ct)
-        => StartedAsync(child.Id, TryStartTicks(child, out var startTicks) ? startTicks : null, ct);
+        => StartedAsync(child.Id, TryStartIdentity(child, out var start) ? start : null, ct);
 
     /// <summary>Records the child, or with no start identity records its already-exited root.</summary>
-    internal async Task StartedAsync(int processId, long? startTicks, CancellationToken ct)
+    internal async Task StartedAsync(int processId, ProcessStartIdentity? start, CancellationToken ct)
     {
-        if (startTicks is { } ticks)
-        {
-            await StartedAsync(processId, ticks, ct);
-            return;
-        }
         // CARD-0661: a fast child exited (and on Linux was reaped, taking its /proc start
         // identity with it) before we read it. Its own handle has exited, so record it as
         // completed rather than failing the command. The file still fences admission until
         // Exited removes it after the streams drain, exactly as a started record does.
-        _record = _record with { ProcessId = processId, Completed = true };
+        _record = _record with
+        {
+            ProcessId = processId, StartTicks = start?.UtcTicks, KernelIdentity = start?.KernelIdentity,
+            Completed = start is null
+        };
         await SaveAsync(ct);
     }
 
     /// <summary>The child's start identity, or false when it has already exited and the
     /// platform can no longer report it. A still-running child that cannot be read throws.</summary>
-    internal static bool TryStartTicks(Process child, out long startTicks)
+    internal static bool TryStartIdentity(Process child, out ProcessStartIdentity start)
     {
         try
         {
-            startTicks = ProcessStartIdentity.Capture(child);
+            start = ProcessStartIdentity.Capture(child);
             return true;
         }
         catch (Exception ex) when ((ex is InvalidOperationException or System.ComponentModel.Win32Exception)
                                    && HasExitedAfterIdentityFailure(child))
         {
-            startTicks = 0;
+            start = default;
             return false;
         }
     }
@@ -89,12 +88,6 @@ internal sealed class RepositoryChildJournal
     internal static bool HasExitedAfterIdentityFailure(Process child)
         => child.HasExited
            || (OperatingSystem.IsMacOS() && child.WaitForExit(TimeSpan.FromSeconds(5)));
-
-    public async Task StartedAsync(int processId, long startTicks, CancellationToken ct)
-    {
-        _record = _record with { ProcessId = processId, StartTicks = startTicks };
-        await SaveAsync(ct);
-    }
 
     public void Exited(Process child)
     {
@@ -112,8 +105,7 @@ internal sealed class RepositoryChildJournal
 
     public async Task ExitedAsync(CancellationToken ct)
     {
-        if (_record.ProcessId is null || _record.StartTicks is null
-            || await new LandingGit().IsProcessAliveAsync(_record.ProcessId.Value, _record.StartTicks.Value, ct) != false)
+        if (await _record.IsAliveAsync(new LandingGit(), ct) != false)
             throw new InvalidOperationException("owned_child_exit_unconfirmed");
         Remove();
     }
@@ -260,10 +252,10 @@ internal sealed class RepositoryChildJournal
                 if (!path.EndsWith(".json", StringComparison.Ordinal)) return FencingRecord.Untagged;
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                 var record = await JsonSerializer.DeserializeAsync<ChildRecord>(stream, cancellationToken: ct);
-                if (record is { SchemaVersion: 1, ProcessId: int processId, StartTicks: long startTicks }
+                if (record is { SchemaVersion: 1 }
                     && LandingGit.PathsEqual(record.CommonDirectory, common))
                 {
-                    var alive = await git.IsProcessAliveAsync(processId, startTicks, ct);
+                    var alive = await record.IsAliveAsync(git, ct);
                     if (alive == true && !record.Completed && windowId is not null
                         && record.WindowId == windowId && record.TaskId == taskId && record.Purpose == "land-verifier")
                         continue;
@@ -288,5 +280,10 @@ internal sealed class RepositoryChildJournal
 
     internal sealed record ChildRecord(int SchemaVersion, string CommonDirectory, int? ProcessId, long? StartTicks,
         bool Completed = false, string? Purpose = null, Guid? TaskId = null, Guid? WindowId = null,
-        string? CleanupFailure = null);
+        string? CleanupFailure = null, string? KernelIdentity = null)
+    {
+        internal Task<bool?> IsAliveAsync(ILandingGit git, CancellationToken ct) =>
+            ProcessId is int pid && StartTicks is long ticks && ProcessStartIdentity.Resolve(ticks, KernelIdentity) is long token
+                ? git.IsProcessAliveAsync(pid, token, ct) : Task.FromResult<bool?>(null);
+    }
 }

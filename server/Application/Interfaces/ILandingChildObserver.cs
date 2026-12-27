@@ -1,10 +1,12 @@
+using Antiphon.SessionRunner.Contracts;
+
 namespace Antiphon.Server.Application.Interfaces;
 
 /// <summary>Durable process-start intent and identity for a verifier's owned children.</summary>
 public interface ILandingChildObserver
 {
     Task BeforeStartAsync(CancellationToken ct);
-    Task StartedAsync(int processId, long startTicks, CancellationToken ct);
+    Task StartedAsync(int processId, ProcessStartIdentity start, CancellationToken ct);
     Task ExitedAsync(CancellationToken ct);
     void Completed() { }
 

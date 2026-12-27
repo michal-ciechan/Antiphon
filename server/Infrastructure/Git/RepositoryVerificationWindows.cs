@@ -24,8 +24,9 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
         var existing = await InspectAsync(common, null, ct);
         if (!existing.Allowed) throw new IOException("verification_window_recovery_required");
         using var process = Process.GetCurrentProcess();
+        var start = ProcessStartIdentity.Capture(process);
         var record = new Marker(1, Guid.NewGuid(), common, process.Id,
-            ProcessStartIdentity.Capture(process), identity);
+            start.UtcTicks, identity, start.KernelIdentity);
         var path = MarkerPath(common);
         LandArtifactPaths.RequireNoLinks(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -59,7 +60,6 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
             catch (DirectoryNotFoundException) { return new(true); }
             var marker = await ReadAsync(path, ct);
             if (marker is not { Schema: 1, ProcessId: > 0 }
-                || !ProcessStartIdentity.IsValid(marker.StartTicks)
                 || marker.Id == Guid.Empty || marker.Identity is null
                 || marker.Identity.TaskId == Guid.Empty || marker.Identity.RequestId == Guid.Empty || marker.Identity.OperationId == Guid.Empty
                 || marker.Identity.Attempt < 1 || !GitObjectId.IsFull(marker.Identity.CandidateSha)
@@ -69,7 +69,13 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
                 || string.IsNullOrWhiteSpace(marker.Identity.SourceRef) || string.IsNullOrWhiteSpace(marker.Identity.TargetRef)
                 || !LandingGit.PathsEqual(marker.Common, common))
                 return new(false);
-            var alive = await git.IsProcessAliveAsync(marker.ProcessId, marker.StartTicks, ct);
+            if (ProcessStartIdentity.Resolve(marker.StartTicks, marker.KernelIdentity) is not long token)
+                return new(false);
+            // This Linux coordinator only writes markers with a kernel identity. A legacy
+            // marker naming our PID belongs to a previous coordinator. Child fences still apply.
+            if (OperatingSystem.IsLinux() && marker.KernelIdentity is null && marker.ProcessId == Environment.ProcessId)
+                return new(true);
+            var alive = await git.IsProcessAliveAsync(marker.ProcessId, token, ct);
             // A dead coordinator grants no compatibility. Ordinary child recovery still applies.
             if (alive == false) return new(true);
             if (alive != true || preflight is null) return new(false);
@@ -132,7 +138,7 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
     }
     internal sealed record Admission(bool Allowed, Guid? WindowId = null, Guid? TaskId = null);
     private sealed record Marker(int Schema, Guid Id, string Common, int ProcessId, long StartTicks,
-        RepositoryVerificationIdentity Identity);
+        RepositoryVerificationIdentity Identity, string? KernelIdentity = null);
     private sealed class Window(RepositoryVerificationWindows owner, Marker record, FileStream execution)
         : RepositoryVerificationWindow
     {

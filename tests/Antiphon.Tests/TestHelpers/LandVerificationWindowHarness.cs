@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner.Contracts;
 using System.Diagnostics;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -55,9 +56,9 @@ internal sealed class LandVerificationWindowHarness : IAsyncDisposable
         Action<int> capture) : ILandingChildObserver
     {
         public Task BeforeStartAsync(CancellationToken ct) => inner.BeforeStartAsync(ct);
-        public async Task StartedAsync(int pid, long ticks, CancellationToken ct)
+        public async Task StartedAsync(int pid, ProcessStartIdentity start, CancellationToken ct)
         {
-            await inner.StartedAsync(pid, ticks, ct);
+            await inner.StartedAsync(pid, start, ct);
             capture(pid);
             started.TrySetResult();
         }

@@ -477,7 +477,7 @@ public sealed class LandVerificationBuildSlotTests
     {
         public List<string> Lines { get; } = [];
         public Task BeforeStartAsync(CancellationToken ct) => Task.CompletedTask;
-        public Task StartedAsync(int processId, long startTicks, CancellationToken ct) => Task.CompletedTask;
+        public Task StartedAsync(int processId, ProcessStartIdentity start, CancellationToken ct) => Task.CompletedTask;
         public Task ExitedAsync(CancellationToken ct) => Task.CompletedTask;
         public void Line(string line) => Lines.Add(line);
     }

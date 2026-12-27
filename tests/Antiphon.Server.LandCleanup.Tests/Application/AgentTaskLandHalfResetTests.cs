@@ -1002,7 +1002,7 @@ public sealed class AgentTaskLandHalfResetTests
         if (journalCase)
         {
             journal = await Antiphon.Server.Infrastructure.Git.RepositoryChildJournal.BeginAsync(h.Fixture.Repository, CancellationToken.None);
-            await journal.StartedAsync(883939, 883939, CancellationToken.None); // Synthetic identity; the injected interface supplies liveness, no process starts.
+            await journal.StartedAsync(883939, new Antiphon.SessionRunner.Contracts.ProcessStartIdentity(883939), CancellationToken.None); // Synthetic identity; the injected interface supplies liveness, no process starts.
         }
         try
         {
