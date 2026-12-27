@@ -182,7 +182,7 @@ public sealed partial class AgentTaskDispatcher
             return true;
         return !text.StartsWith("<command-name>", StringComparison.Ordinal)
             && !text.StartsWith("<local-command-stdout>", StringComparison.Ordinal)
-            && !text.StartsWith("This session is being continued from a previous conversation", StringComparison.Ordinal)
+            && !TranscriptKinds.IsStoredCompactionContinuationText(text)
             && !text.StartsWith("[Request interrupted", StringComparison.Ordinal);
     }
 

@@ -177,16 +177,25 @@ public static class TranscriptNormalizer
         if (!msg.TryGetProperty("content", out var content))
             return parts;
 
+        // isMeta already returned above. The flag is dropped at normalize time, so a summary that
+        // does not already match gets the sentence in front and stored rows stay UserPrompt text.
+        var compactSummary = GetBool(root, "isCompactSummary") == true;
+
         if (content.ValueKind == JsonValueKind.String)
         {
             var text = content.GetString();
             if (!string.IsNullOrWhiteSpace(text))
+            {
+                if (compactSummary)
+                    text = AsCompactionContinuation(text);
                 parts.Add(new TranscriptPart(TranscriptKinds.UserPrompt, uuid, parent, ts, "user", text, null, null, null, null, null));
+            }
             return parts;
         }
 
         if (content.ValueKind == JsonValueKind.Array)
         {
+            var prefixedSummary = false;
             foreach (var block in content.EnumerateArray())
             {
                 switch (GetString(block, "type"))
@@ -194,7 +203,14 @@ public static class TranscriptNormalizer
                     case "text":
                         var text = GetString(block, "text");
                         if (!string.IsNullOrWhiteSpace(text))
+                        {
+                            if (compactSummary && !prefixedSummary)
+                            {
+                                text = AsCompactionContinuation(text);
+                                prefixedSummary = true;
+                            }
                             parts.Add(new TranscriptPart(TranscriptKinds.UserPrompt, uuid, parent, ts, "user", text, null, null, null, null, null));
+                        }
                         break;
                     case "tool_result":
                         parts.Add(new TranscriptPart(
@@ -352,6 +368,11 @@ public static class TranscriptNormalizer
         el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i)
             ? i
             : null;
+
+    private static string AsCompactionContinuation(string text) =>
+        TranscriptKinds.IsCompactionContinuationPrompt(TranscriptKinds.UserPrompt, text)
+            ? text
+            : TranscriptKinds.CompactionContinuationPromptPrefix + "\n" + text;
 
     private static string? GetString(JsonElement el, string prop) =>
         el.ValueKind == JsonValueKind.Object

@@ -86,7 +86,9 @@ public class TranscriptWorkingStateQueryTests
                 new("UserPrompt", 4, Text: preamble + sentence),
                 new("AssistantText", 5, Text: "still working on the turn"),
             ]),
-            new(true, [new("TurnEnd", 1), new("UserPrompt", 2, Text: "Invented request. " + sentence)]));
+            new(true, [new("TurnEnd", 1), new("UserPrompt", 2, Text: "Invented request. " + sentence)]),
+            new(false, [new("TurnEnd", 1), new("UserPrompt", 2, Text: "<artifact-content-authored-by-others/>\nInvented notice.\n" + sentence)]),
+            new(true, [new("TurnEnd", 1), new("UserPrompt", 2, Text: "<system-reminder>\n" + new string('x', 600) + sentence)]));
     }
 
     [Test]

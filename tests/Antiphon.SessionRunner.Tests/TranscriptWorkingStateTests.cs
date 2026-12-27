@@ -221,6 +221,28 @@ public class TranscriptWorkingStateTests
         ]).ShouldBeFalse();
     }
 
+    [Test]
+    public void Artifact_tag_before_the_continuation_sentence_is_still_idle()
+    {
+        const string preamble = "<artifact-content-authored-by-others/>\nInvented notice.\n";
+        TranscriptWorkingState.IsProvenIdle(
+        [
+            Evt(1, TranscriptKinds.TurnEnd, stopReason: "end_turn"),
+            Evt(2, TranscriptKinds.UserPrompt, preamble + Continuation),
+        ]).ShouldBeTrue();
+    }
+
+    [Test]
+    public void Continuation_sentence_past_the_preamble_limit_stays_working()
+    {
+        var preamble = "<system-reminder>\n" + new string('x', 600);
+        TranscriptWorkingState.IsProvenIdle(
+        [
+            Evt(1, TranscriptKinds.TurnEnd, stopReason: "end_turn"),
+            Evt(2, TranscriptKinds.UserPrompt, preamble + Continuation),
+        ]).ShouldBeFalse();
+    }
+
     private static RunnerTranscriptEvent Evt(long seq, string kind, string? text = null, string? stopReason = null) =>
         new(
             Guid.Empty, seq, kind,

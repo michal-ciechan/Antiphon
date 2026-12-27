@@ -73,6 +73,7 @@ public class TranscriptNormalizerTests
         var part = TranscriptNormalizer.Normalize(line).ShouldHaveSingleItem();
         part.Kind.ShouldBe(TranscriptKinds.UserPrompt);
         TranscriptKinds.IsCompactionContinuationPrompt(part.Kind, part.Text).ShouldBeTrue();
+        part.Text.ShouldStartWith("This session is being continued from a previous conversation that ran out of context.");
     }
 
     [Test]
@@ -80,6 +81,18 @@ public class TranscriptNormalizerTests
     {
         const string line =
             """{"type":"user","uuid":"u-new","timestamp":"2026-12-20T10:00:00.000Z","isCompactSummary":true,"message":{"role":"user","content":"Invented preamble the newer CLI wrote ahead of the summary."}}""";
+
+        var part = TranscriptNormalizer.Normalize(line).ShouldHaveSingleItem();
+        part.Kind.ShouldBe(TranscriptKinds.UserPrompt);
+        TranscriptKinds.IsCompactionContinuationPrompt(part.Kind, part.Text).ShouldBeTrue();
+        part.Text.ShouldStartWith(TranscriptKinds.CompactionContinuationPromptPrefix + "\nInvented preamble");
+    }
+
+    [Test]
+    public void Compact_summary_flag_on_a_text_block_recognises_invented_text()
+    {
+        const string line =
+            """{"type":"user","uuid":"u-block","timestamp":"2026-12-20T10:00:00.000Z","isCompactSummary":true,"message":{"role":"user","content":[{"type":"text","text":"Invented block ahead of the summary."}]}}""";
 
         var part = TranscriptNormalizer.Normalize(line).ShouldHaveSingleItem();
         part.Kind.ShouldBe(TranscriptKinds.UserPrompt);
