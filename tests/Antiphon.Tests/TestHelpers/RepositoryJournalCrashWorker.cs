@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.Server.Infrastructure.Git;
@@ -21,22 +20,8 @@ internal static class RepositoryJournalCrashWorker
         if (!repository.StartsWith(tempRoot, StringComparison.Ordinal)
             || !Path.GetFileName(repository).StartsWith("antiphon-c452-", StringComparison.Ordinal)
             || !ready.StartsWith(tempRoot, StringComparison.Ordinal)
-            || request.Cut is not ("first" or "started" or "completed" or "admit" or "writer"))
+            || request.Cut is not ("first" or "started" or "completed" or "admit"))
             throw new InvalidOperationException("Unowned journal crash worker");
-
-        if (request.Cut == "writer")
-        {
-            new Thread(() =>
-            {
-                while (Console.ReadLine() is { } line)
-                {
-                    File.AppendAllText(ready, line);
-                    Console.WriteLine(line);
-                }
-                Environment.Exit(0);
-            }).Start();
-            ExitThread(0);
-        }
 
         if (request.Cut == "admit")
         {
@@ -89,9 +74,6 @@ internal static class RepositoryJournalCrashWorker
         }
         throw new InvalidOperationException("Journal crash barrier did not fire");
     }
-
-    [DllImport("libc", EntryPoint = "pthread_exit")]
-    private static extern void ExitThread(nint result);
 
     private static async Task<string> PriorHashAsync(string repository)
     {

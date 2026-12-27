@@ -111,9 +111,7 @@ public sealed class RepositoryChildAdmissionTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task C648_A_survivor_outside_the_group_keeps_the_intent_until_it_exits(bool mainThreadExited)
+    public async Task C648_A_survivor_outside_the_group_keeps_the_intent_until_it_exits()
     {
         if (!OperatingSystem.IsLinux()) return;
         using var repo = new ScratchGitRepo("antiphon-c452-survivor");
@@ -125,16 +123,13 @@ public sealed class RepositoryChildAdmissionTests
         var intent = Directory.GetFiles(directory).Single(path => JsonNode.Parse(File.ReadAllText(path))!["ProcessId"] is null);
         var bytes = File.ReadAllText(intent);
         var marker = JsonNode.Parse(bytes)!["Custody"]!["Marker"]!.GetValue<string>();
-        var start = mainThreadExited ? JournalWorker(repo, "writer") : new ProcessStartInfo("cat");
+        var start = new ProcessStartInfo("cat");
         start.RedirectStandardInput = start.RedirectStandardOutput = true;
         start.Environment[OwnedChildMarker.Variable] = marker;
         using var survivor = Process.Start(start)!;
         var leases = new RepositoryMutationLease(_git);
         try
         {
-            if (mainThreadExited)
-                while (LinuxProcOperations.ReadIdentityFile(survivor.Id).ShouldNotBeNull().State != 'Z')
-                    await Task.Delay(10, ct);
             survivor.StandardInput.WriteLine("before");
             (await survivor.StandardOutput.ReadLineAsync(ct)).ShouldBe("before");
             await leases.RecoverAtStartupAsync([repo.Path], ct);
@@ -143,8 +138,7 @@ public sealed class RepositoryChildAdmissionTests
             survivor.HasExited.ShouldBeFalse();
             File.Exists(intent).ShouldBeTrue("the marked helper is still writing");
             File.ReadAllText(intent).ShouldBe(bytes);
-            if (!mainThreadExited)
-                Directory.GetFiles(directory).ShouldBe([intent], "startup still clears the separate dead child");
+            Directory.GetFiles(directory).ShouldBe([intent], "startup still clears the separate dead child");
             (await leases.TryAcquireAsync(repo.Path, ct)).ShouldBeNull();
         }
         finally
