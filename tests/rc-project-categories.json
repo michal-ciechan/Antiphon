@@ -400,6 +400,9 @@
     "tests/Antiphon.NativeLinuxPolicy.Probe/Antiphon.NativeLinuxPolicy.Probe.csproj": [
       "test-support"
     ],
+    "tests/Antiphon.WorktreeKillLoop.Probe/Antiphon.WorktreeKillLoop.Probe.csproj": [
+      "test-support"
+    ],
     "tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj": [
       "test-support"
     ],
