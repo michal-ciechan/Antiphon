@@ -464,11 +464,11 @@
       "reason": "cap",
       "owed": 169,
       "first": [
+        "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",
         "QualificationCheckoutSourceTests",
         "RunnerInProcessGitTests",
-        "VolumeRetirementContentTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "CardFilePrivacyOwnershipTests",
         "CardFilePrivacyPersistenceTests"
@@ -555,6 +555,7 @@
         "CompletedCardWorkspaceRemovalTests",
         "DelegateCheckProbeTests",
         "DelegationTestServicesTests",
+        "DelegationWorktreeTests",
         "DeliverableBundleServiceTests",
         "DispatchBaseWarningDeliveryE2ETests",
         "ExpectedPlatformSkipRosterInvariantTests",
@@ -632,7 +633,6 @@
         "TaskProgressPolicyFileArmTests",
         "TerminalTaskResidueTests",
         "TestTimingChokePointTests",
-        "VolumeRetirementContentTests",
         "VolumeRetirementHostProofTests",
         "VolumeRetirementPublicationTests",
         "VolumeRetirementReceiptTests",
@@ -29902,13 +29902,13 @@
         "CheckpointGitFidelityTests",
         "CheckpointHeadSourceInProcessTests",
         "CheckpointSourceStateTests",
-        "DelegationWorktreeTests",
         "GatedCommitServiceTests",
         "GitIgnorePreviewTests",
         "LandGraphEvaluationTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "ProjectSetupServiceTests",
         "ReleaseImpactEvaluationTests",
+        "VolumeRetirementContentTests",
         "WorktreeDefaultCallerTests"
       ]
     },
