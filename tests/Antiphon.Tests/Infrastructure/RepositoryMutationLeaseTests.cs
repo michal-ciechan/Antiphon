@@ -191,7 +191,13 @@ public sealed class RepositoryMutationLeaseTests
         record.RootElement.GetProperty("CleanupFailure").GetString().ShouldBe("delete_failed");
         await lease.DisposeAsync();
         await using var fenced = await provider.TryAcquireAsync(repo.Path, CancellationToken.None);
-        fenced.ShouldBeNull("releasing the OS handle must not admit a writer across failed cleanup");
+        if (OperatingSystem.IsLinux())
+        {
+            fenced.ShouldNotBeNull("a later admission can remove the free journal");
+            File.Exists(path).ShouldBeFalse();
+            return;
+        }
+        fenced.ShouldBeNull("only Linux can recover automatically");
         (await provider.DescribeUnavailableAsync(repo.Path, CancellationToken.None)).ShouldContain("scripts/antiphon recover-repository-children");
     }
 
@@ -315,8 +321,10 @@ public sealed class RepositoryMutationLeaseTests
                 await RepositoryRecoveryCommand.SimulateReuseAsync(Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children")).Single());
             }
             if (state == "exited") { child.Kill(true); await child.WaitForExitAsync(); }
+            journal.Dispose();
             await using var admitted = await provider.TryAcquireAsync(fixture.Source, CancellationToken.None);
-            admitted.ShouldBeNull("unacknowledged root exit or reused PID cannot prove descendant exit");
+            if (OperatingSystem.IsLinux() && state == "exited") admitted.ShouldNotBeNull();
+            else admitted.ShouldBeNull("an inherited lock still fences even when the PID appears reused");
             if (state != "exited") child.HasExited.ShouldBeFalse("admission never kills a recorded or reused PID");
         }
         finally
@@ -574,8 +582,11 @@ public sealed class RepositoryMutationLeaseTests
             unrelated.HasExited.ShouldBeFalse("worker recovery must not terminate an unrelated fixture process");
             child.Kill(true);
             await child.WaitForExitAsync();
-            await using (var after = await provider.TryAcquireAsync(fixture.Repository, CancellationToken.None))
-                after.ShouldBeNull("worker death alone cannot acknowledge descendant completion");
+            if (!OperatingSystem.IsLinux())
+            {
+                await using var after = await provider.TryAcquireAsync(fixture.Repository, CancellationToken.None);
+                after.ShouldBeNull("only Linux inherits the entry lock");
+            }
             RecoverChildren(fixture.Source, 3); // Preview retains even confirmed-dead records.
             RecoverChildren(fixture.Source, 3, "--execute"); // Descendant confirmation is required.
             RecoverChildren(fixture.Source, 0, "--execute", "--confirm-descendants-exited");
@@ -754,9 +765,16 @@ public sealed class RepositoryMutationLeaseTests
             var common = await fixture.Git.CommonDirectoryAsync(fixture.Repository, CancellationToken.None);
             var recordPath = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").ShouldHaveSingleItem();
             if (state == "reused") await RepositoryRecoveryCommand.SimulateReuseAsync(recordPath);
+            if (state != "alive") journal.Dispose();
             await using var admitted = await provider.TryAcquireAsync(fixture.Source, CancellationToken.None);
             var described = await provider.DescribeUnavailableAsync(fixture.Source, CancellationToken.None);
-            if (state == "alive")
+            if (OperatingSystem.IsLinux() && state == "exited")
+            {
+                admitted.ShouldNotBeNull();
+                described.ShouldBeNull();
+                File.Exists(recordPath).ShouldBeFalse();
+            }
+            else if (state == "alive" || OperatingSystem.IsLinux())
             {
                 admitted.ShouldNotBeNull();
                 described.ShouldBeNull();

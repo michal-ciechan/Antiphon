@@ -1836,7 +1836,7 @@ their existing checks.
 
 A Queued runner-bound task whose mirror is not recorded yet stays Queued. Its deduplicated `Held` detail is one of three texts: remote workspace preparation is in flight (the branch push and mirror were requested); preparation failed N times in a row and the next attempt is not before an instant (exponential backoff, base 30 seconds, cap 900 seconds, reset when the mirror is recorded); or the runner is not dispatch-eligible. Those traces are not a warning on every tick. A warning is written once per failed preparation attempt.
 
-The preparer pushes that branch with `git push origin <branch>` and no `-u` (CARD-1076). The desktop task branch does not track origin, so the worktree does not show itself ahead of or behind `origin/<branch>`. The objects are still on origin for the runner to fetch. One push runs at a time per repository, inside the preparer and off the dispatcher tick; a task waiting for its turn stays in flight. `RemoteWorkspacePreparer.Progress().BehindTaskId` is the current push-gate holder while that task waits for its turn (CARD-1093), read under the gate lock on each call. A waiter names whoever holds the turn now. It is null when that task is pushing or mirroring, and null while the holder is empty. The push budget is `Delegation:RemotePrepPushBudgetMinutes` (default 20, floor 1). The child journal is tagged purpose `remote-prep-push` with the task id. A live record with that purpose does not fence the repository mutation lease. A dead, reused, or unknown record still fences, and the unavailable sentence still names `scripts/antiphon recover-repository-children` with `purpose=remote-prep-push` and the task id. When the pipeline shows `remotePrep` with a holder for many minutes, that holder's push is the upload to watch. Do not run `recover-repository-children` against that live record, and do not restart the server: the push starts again from scratch.
+The preparer pushes that branch with `git push origin <branch>` and no `-u` (CARD-1076). The desktop task branch does not track origin, so the worktree does not show itself ahead of or behind `origin/<branch>`. The objects are still on origin for the runner to fetch. One push runs at a time per repository, inside the preparer and off the dispatcher tick; a task waiting for its turn stays in flight. `RemoteWorkspacePreparer.Progress().BehindTaskId` is the current push-gate holder while that task waits for its turn (CARD-1093), read under the gate lock on each call. A waiter names whoever holds the turn now. It is null when that task is pushing or mirroring, and null while the holder is empty. The push budget is `Delegation:RemotePrepPushBudgetMinutes` (default 20, floor 1). The child journal is tagged purpose `remote-prep-push` with the task id. A live record with that purpose does not fence the repository mutation lease. Linux admission recovers a free entry lock. Unresolved records still fence, and the unavailable sentence names `scripts/antiphon recover-repository-children` with `purpose=remote-prep-push` and the task id. When the pipeline shows `remotePrep` with a holder for many minutes, that holder's push is the upload to watch. Do not run `recover-repository-children` against that live record, and do not restart the server: the push starts again from scratch.
 
 `GET /api/agent-tasks/pipeline` queue reason `repositoryLease` is a current stint whose dominant class is the repository lease, not the latest sentence. When the top totals are equal, the class whose latest interval ends latest is dominant (CARD-1835). `heldBy` is the owner named by the latest lease sentence, else the task holding a running land on the same repository, else empty when the journal is only a fence. `remotePrep` is a stint whose dominant class is remote preparation. Its `heldBy` is that current push-gate holder from the status read, or empty. `siblingInspection` is a stint whose dominant class is same-card base inspection, and its `heldBy` is empty. A prepared workspace stays `awaitingDispatch` even when earlier preparation time dominates. `hostBudget` remains the runner-host budget reason.
 
@@ -3271,43 +3271,40 @@ the key is fixed; it never falls back to the shipped-on defaults. A runner liste
 `RunnerWorktreeRetention:Runners` keeps its mirror (CARD-1677 owns it, row reason
 `runner_mirror_owned_by_retention`); the desktop half is still retired.
 
-Repository mutation exclusion uses the canonical Git common directory. Mutating Git,
-worktree-creation and verifier children write an atomic standing journal under
-`<git-common-dir>/antiphon/children/` before launch. The owning invocation clears its exact
-journal only after awaiting its child and draining output. After worker death, startup and
-mutation admission can recover individual Git journals under the exclusive `landing.lock`
-at most once per common directory every 30 seconds. A busy lock defers recovery.
+Repository mutation exclusion uses the canonical Git common directory. Before publishing
+`antiphon/children/<id>.json`, each mutating Git, worktree or verifier invocation takes
+`antiphon/child-locks/<id>.lock` under that directory. Updating the PID replaces only
+the JSON. Normal completion removes the journal after exit and stream drain, closes
+the owner's handle and removes the lock file. A leftover lock file alone is harmless.
 
-On Linux the boot ID, PID namespace ID and effective user must match. A different PID 1
-start time in that scope proves the old namespace has ended, even if a PID or group number
-is already in use again. A changed namespace ID or a missing PID 1 start time requires
-manual inspection. A container restart often changes the namespace ID. In that case a journal
-without a child PID stays in place because `recover-repository-children` cannot clear it either.
-Otherwise the writer must be gone, any recorded child must be dead or
-reused (a completed child without start evidence must be absent or dead), and the writer's
-process group must be empty. This also covers an intent saved before the child PID was known.
-Recovery scans `/proc` for the inherited marker until a pass finds no new process. A live
-helper, an inconclusive scan or expiry of the six-second budget keeps the journal.
-An older parent can be an adopting subreaper. An unreadable environment for the same user
-or an empty environment on a live user process needs another pass. Persistent uncertainty
-keeps admission held. A zombie main thread can have live worker threads. An unreaped
-zombie can therefore block admission indefinitely.
+On Linux the child and its helpers inherit the open file description. After a crash,
+startup and mutation admission take `landing.lock` and remove valid entries whose
+locks are free, including start intents without PIDs, completed roots, verifiers and
+`remote-prep-push`. A busy repository defers this work. A held lock keeps the entry
+even across PID namespaces. A live preparation push still allows other mutations.
+An unreadable lock or invalid record keeps the fence. A legacy Linux entry without a
+lock needs manual inspection and removal. Check for these before moving the server.
+The inspector can still display old PID information for diagnostics.
 
-The marker covers cooperating helpers in the writer's user context. A helper that clears
-the marker **and** starts its own session can escape both checks. On Windows automatic
-recovery only logs `would release` and the reason once per eligible journal per server
-lifetime. The journal stays in place. Legacy, malformed and torn records also hold.
-Do not unlink `landing.lock`, Git locks or uncertain child records to force admission.
-Inspect the recorded process identity and surviving work first. Recovery never kills
-an unrelated process by PID alone.
-Use `scripts/antiphon recover-repository-children --repository <checkout>` (`scripts\antiphon.cmd` on Windows)
-to preview the records. After confirming the recorded children's descendants have exited,
-repeat with `--execute --confirm-descendants-exited`. The command holds the same repository lock,
-clears only valid records whose exact PID/start identity is gone or whose owner recorded its
-root as already exited (`Completed`, CARD-0661: the PID is never looked up), and retains live, unreadable,
-malformed or torn evidence. Exit 3 means busy or retained evidence; exit 0 means none remains.
-A server restart alone does not establish descendant exit. Investigate retained start intents.
-Recovery leaves Git sequencer state, locks and publication evidence intact. Retry the original
+Use one server per repository and a local disk or a Docker volume on the same host
+with working `flock`. A helper that closes inherited descriptors and outlives all
+holders can escape the fence. The production container's init exits with the server,
+ending its remaining processes. An unrelated long-lived process that inherits a
+descriptor can delay recovery until it exits. Outside writes to these files are
+unsupported and can invalidate the ownership proof.
+
+Windows never releases entries automatically. A held lock means the operation
+is live. For a free lock, the command checks the recorded PID and start time when
+available. A new intent without a PID is recoverable, as is a completed root.
+An old intent without a lock or PID needs manual inspection and removal.
+Git for Windows can leave a hook running after the owner exits.
+
+Preview with `scripts/antiphon recover-repository-children --repository "<checkout>"`
+(`scripts\antiphon.cmd` on Windows). Verify that descendants have exited before
+repeating the printed command with `--execute --confirm-descendants-exited`.
+The command holds `landing.lock`, retains live or uncertain records and never
+kills a process. Exit 3 means busy or retained evidence. Exit 0 means none remains.
+Leave Git locks, sequencer state and publication evidence intact. Retry the original
 operation through its normal recovery path.
 Antiphon inspects every registered repository's child journal at startup, on a fenced
 land or dispatch, and every `Alarms:SweepMinutes` (15 by default). A stale record raises

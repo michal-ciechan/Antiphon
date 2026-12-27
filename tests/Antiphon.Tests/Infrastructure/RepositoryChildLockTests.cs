@@ -1,0 +1,73 @@
+using System.Diagnostics;
+using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner;
+using Antiphon.Tests.TestHelpers;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Infrastructure;
+
+[Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
+public sealed class RepositoryChildLockTests
+{
+    [Test]
+    [Timeout(15_000)]
+    public async Task C2784_Closing_the_server_copy_does_not_unlock_a_running_child(CancellationToken ct)
+    {
+        NativeLinuxGate.Require("CARD-2784: Linux flock survives exec and a close in the parent.");
+        using var repo = new ScratchGitRepo("c2784-inherit");
+        var entry = Path.Combine(repo.Path, "children", "one.json");
+        using var owner = RepositoryChildLock.Create(entry);
+        RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Held);
+        using var child = Process.Start(new ProcessStartInfo("cat")
+        {
+            RedirectStandardInput = true, RedirectStandardOutput = true
+        })!;
+        try
+        {
+            owner.Dispose();
+            child.StandardInput.WriteLine("inherited");
+            (await child.StandardOutput.ReadLineAsync(ct)).ShouldBe("inherited");
+            RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Held);
+        }
+        finally
+        {
+            child.StandardInput.Close();
+            if (ct.IsCancellationRequested && !child.HasExited) child.Kill();
+            await child.WaitForExitAsync();
+        }
+        RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Free);
+        RepositoryChildLock.Delete(entry);
+        RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Missing);
+    }
+
+    [Test]
+    [Timeout(15_000)]
+    public async Task C2784_The_lock_is_held_before_the_entry_is_visible_and_closed_after_a_failed_delete(CancellationToken ct)
+    {
+        using var repo = new ScratchGitRepo("c2784-order");
+        string? entry = null;
+        using var journal = await RepositoryChildJournal.BeginAsync(repo.Path, null,
+            path =>
+            {
+                RepositoryChildLock.Read(path).ShouldBe(ChildLockState.Held);
+                throw new InvalidOperationException("delete denied");
+            },
+            (temp, path) =>
+            {
+                entry = path;
+                File.Exists(path).ShouldBeFalse();
+                RepositoryChildLock.Read(path).ShouldBe(ChildLockState.Held);
+                File.Move(temp, path);
+            }, ct);
+        entry.ShouldNotBeNull();
+        File.Exists(entry).ShouldBeTrue();
+        Should.Throw<InvalidOperationException>(journal.NotStarted).Message.ShouldBe("delete denied");
+        File.Exists(entry).ShouldBeTrue();
+        RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Free);
+        await using var lease = await new RepositoryMutationLease(new LandingGit()).TryAcquireAsync(repo.Path, ct);
+        File.Exists(entry).ShouldBe(!OperatingSystem.IsLinux());
+        (lease is not null).ShouldBe(OperatingSystem.IsLinux());
+    }
+}
