@@ -32,7 +32,7 @@ public static class ReportValidator
     }
 
     // skippedRow: a non-command row whose only shortfall is skipped results (every executed one passed) is refused
-    // row_failed unless this admits it (ReceiptQualification.PlacementSkips: Windows-only skips on a non-Windows host)
+    // row_failed unless this admits it (ReceiptQualification.PlacementSkips)
     // by answering null; otherwise its answer is the refusal.
     public static string? Validate(ReportModel report, string expectedSha, IReadOnlyList<string>? selectedIds = null, int expectedRepeat = 1,
         Func<ReportRow, string?>? skippedRow = null)
@@ -70,12 +70,15 @@ public static class ReportValidator
                 return "report_failed";
             if (row.ExitCode != 0 || row.State != "green")
                 return "row_failed";
-            if (row.Command is null && (row.Executed is not > 0 || row.Passed != row.Executed || row.Failed != 0 || row.Skipped != 0))
+            if (row.Command is null)
             {
-                if (skippedRow is null || row.Executed is not >= 0 || row.Passed != row.Executed || row.Failed != 0 || row.Skipped is not > 0)
+                if (row.Executed is not > 0 || row.Passed != row.Executed || row.Failed != 0 || row.Skipped is not >= 0)
                     return "row_failed";
-                if (skippedRow(row) is string skipRefusal)
-                    return skipRefusal;
+                if (row.Skipped > 0)
+                {
+                    if (skippedRow is null) return "row_failed";
+                    if (skippedRow(row) is string skipRefusal) return skipRefusal;
+                }
             }
             // A test row's build must be verified; notApplicable belongs to a command row only.
             if (row.Command is null && row.Source.BuildSource != "verified")

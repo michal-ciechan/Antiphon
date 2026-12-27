@@ -329,6 +329,11 @@ public sealed class RowRunner
         }
         var timings = PhaseTimings.Reduce(hostLaunch, hostExit, hostElapsed, parsed.Results);
 
+        // A mixed selection's floor includes the other host's cases. They stay skipped in every counter.
+        var otherHost = request.Repeat == 1 && parsed.Skipped > 0
+            ? parsed.Results.Count(result => result.SkipTrace != null && PlatformSkip.ForOtherHost(result.SkipTrace, _platform.IsWindows)) : 0;
+        var minimum = Math.Max(1, request.MinExecuted - Math.Min(parsed.Skipped, otherHost));
+
         var repeatCheck = request.Repeat > 1
             ? RepeatEvidenceValidator.Validate(parsed, request.Repeat, nonce!, request.MinExecuted, request.Expect)
             : null;
@@ -429,7 +434,7 @@ public sealed class RowRunner
         var exit = ExitCodes.Green;
         if (parsed.Failed > 0 || parsed.FailureNames.Count > 0)
             exit = ExitCodes.FailedTests;
-        else if (parsed.Executed < request.MinExecuted)
+        else if (parsed.Executed < minimum)
             exit = ExitCodes.RosterOrMin;
         else if (misses.Count > 0)
             exit = ExitCodes.RosterOrMin;
@@ -437,8 +442,7 @@ public sealed class RowRunner
             exit = repeatCheck.ExitCode;
         if (!sourceStable || evidenceRefusal is not null) exit = ExitCodes.Invalid;
         var zeroTests = exit == ExitCodes.RosterOrMin && parsed.Executed == 0
-            && parsed.Failed == 0 && parsed.FailureNames.Count == 0
-            && (request.MinExecuted > 0 || misses.Count > 0);
+            && parsed.Failed == 0 && parsed.FailureNames.Count == 0;
 
         var lineModel = CheckpointLine.Format(new CheckpointLineModel
         {
@@ -482,8 +486,8 @@ public sealed class RowRunner
             combined.WriteLine($"EXECUTED ... +{parsed.ExecutedNames.Count - shown} more");
         foreach (var token in misses)
             combined.WriteLine("ROSTER MISS " + token);
-        if (exit == ExitCodes.RosterOrMin && parsed.Executed < request.MinExecuted)
-            combined.WriteLine($"MIN EXECUTED expected at least={request.MinExecuted} actual={parsed.Executed}");
+        if (exit == ExitCodes.RosterOrMin && parsed.Executed < minimum)
+            combined.WriteLine($"MIN EXECUTED expected at least={minimum} actual={parsed.Executed}");
         combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: {exit}");
         var state = exit switch
         {

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -34,7 +33,7 @@ public class SessionMessageQueueGrokPtyIntegrationTests
     [Test]
     public async Task Captured_spinner_reaches_ready_and_complete_user_prompt()
     {
-        if (!IsWindows) throw new SkipTestException("CARD-0778 CP-3 requires Windows modern ConPTY");
+        NativeWindowsGate.Require("CARD-0778 CP-3 requires Windows modern ConPTY");
         if (!File.Exists(FakeGrokExe)) throw new SkipTestException("fakegrok.exe was not staged");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var logRoot = Path.Combine(Path.GetTempPath(), "c778-native-" + Guid.NewGuid().ToString("N"));
@@ -177,7 +176,6 @@ public class SessionMessageQueueGrokPtyIntegrationTests
                 DeliveryVerification = new DeliveryVerificationSettings { Enabled = false },
             }));
     }
-    private static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 
     private static string FakeGrokExe =>
         TestHelperOutput.PathOf("Antiphon.FakeGrok", "fakegrok.exe");
@@ -194,7 +192,7 @@ public class SessionMessageQueueGrokPtyIntegrationTests
     [Test]
     public async Task Queued_message_submits_through_the_real_runtime_runner_pty_path()
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeGrokExe))
             throw new SkipTestException($"fakegrok.exe not staged at {FakeGrokExe} — build the solution first");
 
@@ -310,7 +308,7 @@ public class SessionMessageQueueGrokPtyIntegrationTests
     [Test]
     public async Task Multiline_delivery_is_transcript_confirmed_through_the_real_grok_tailer()
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeGrokExe))
             throw new SkipTestException($"fakegrok.exe not staged at {FakeGrokExe} — build the solution first");
 
@@ -467,7 +465,7 @@ public class SessionMessageQueueGrokPtyIntegrationTests
     [Test]
     public async Task A_grok_brief_spills_and_its_pointer_survives_the_join_and_confirms()
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeGrokExe))
             throw new SkipTestException($"fakegrok.exe not staged at {FakeGrokExe} — build the solution first");
 
@@ -640,7 +638,7 @@ public class SessionMessageQueueGrokPtyIntegrationTests
     [Test]
     public async Task Swallowed_enter_redraw_is_NoSubmitOutput_then_Enter_only_recovery()
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeGrokExe))
             throw new SkipTestException($"fakegrok.exe not staged at {FakeGrokExe} — build the solution first");
 

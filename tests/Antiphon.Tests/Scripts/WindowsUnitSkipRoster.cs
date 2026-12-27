@@ -409,6 +409,6 @@ internal static class WindowsUnitSkipRoster
     {
         var entry = WindowsOnly.Single(item => item.Class == className && item.Method == method);
         if (!OperatingSystem.IsWindows())
-            throw new TUnit.Core.Exceptions.SkipTestException(entry.Reason);
+            throw new TUnit.Core.Exceptions.SkipTestException(entry.Reason + " [requires:windows]");
     }
 }

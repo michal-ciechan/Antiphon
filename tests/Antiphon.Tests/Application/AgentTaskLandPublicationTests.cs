@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -962,8 +963,8 @@ public sealed partial class AgentTaskLandPublicationTests
     [Arguments("locked", false)]
     public async Task C688_Repair_UnknownLinkedHeadPreventsCanonicalAdvance(string fault, bool atMutation)
     {
-        if (fault == "locked" && !OperatingSystem.IsWindows())
-            Skip.Test("Windows sharing denial is required for the locked HEAD row.");
+        if (fault == "locked")
+            NativeWindowsGate.Require("Windows sharing denial is required for the locked HEAD row.");
         await using var h = new LandingSafetyHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
