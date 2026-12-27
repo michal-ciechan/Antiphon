@@ -409,12 +409,13 @@ public static class AgentTaskEndpoints
                 }
                 return Results.Ok(await replies.AnswerCeilingAsync(taskId, request, authority, ct));
             }
-            return Results.Ok(await replies.AnswerAsync(
+            // An open question of a working agent is answered at once.
+            return Results.Ok(await ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.MayHaveRow, () => replies.AnswerAsync(
                 taskId,
                 request.Message ?? "",
                 request.Origin ?? AnswerOrigin.Web,
                 request.Round,
-                ct, admissionWait: WorkspaceAdmissionWaitPolicy.Interactive));
+                ct, admissionWait: WorkspaceAdmissionWaitPolicy.Interactive)));
         });
 
         // CARD-0294 S1: replay the standing authority given at dispatch as the answer.
@@ -457,10 +458,11 @@ public static class AgentTaskEndpoints
             CancellationToken ct) =>
         {
             var taskId = await service.ResolveTaskIdAsync(id, ct);
-            var refined = replies.RefineAsync(
+            Task<AgentTaskSummaryDto> Refine() => replies.RefineAsync(
                 taskId, request.Message, ct, request.InterruptCurrentTurn, request.RequestId,
                 admissionWait: WorkspaceAdmissionWaitPolicy.Interactive, sendNow: request.Now);
-            return Results.Ok(await (request.Now ? refined.OrUnknownAsync() : refined));
+            return Results.Ok(await (request.Now
+                ? ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.MayHaveRow, Refine) : Refine()));
         });
 
         // CARD-0330 S4. Explicit flag on a distillation. 409 if the task has no ledger row.
