@@ -1692,28 +1692,34 @@ public sealed class VolumeRetirementContentTests
 
         var rebased = await VolumeRetirementFixture.Bash($$"""
             set -euo pipefail
-            git -C {{VolumeRetirementFixture.Quote(outer)}} checkout -q -b replay
-            printf 'replay\n' > {{VolumeRetirementFixture.Quote(outer)}}/replay.txt
-            git -C {{VolumeRetirementFixture.Quote(outer)}} add replay.txt
+            cd {{VolumeRetirementFixture.Quote(outer)}}
+            git checkout -q -b replay
+            printf 'replay\n' > replay.txt
+            git add replay.txt
             # Force the two otherwise identical commits across a Git timestamp boundary.
             export GIT_AUTHOR_DATE='1700000000 +0000' GIT_COMMITTER_DATE='1700000000 +0000'
-            git -C {{VolumeRetirementFixture.Quote(outer)}} -c commit.gpgsign=false commit -qm replay
-            original=$(git -C {{VolumeRetirementFixture.Quote(outer)}} rev-parse HEAD)
-            tree=$(git -C {{VolumeRetirementFixture.Quote(outer)}} rev-parse HEAD^{tree})
-            parent=$(git -C {{VolumeRetirementFixture.Quote(outer)}} rev-parse HEAD^)
+            git -c commit.gpgsign=false commit -qm replay
+            original=$(git rev-parse HEAD)
             export GIT_AUTHOR_DATE='1700000001 +0000' GIT_COMMITTER_DATE='1700000001 +0000'
-            alt=$(git -C {{VolumeRetirementFixture.Quote(outer)}} commit-tree "$tree" -p "$parent" -m replay)
-            [ "$original" != "$alt" ]
-            git -C {{VolumeRetirementFixture.Quote(outer)}} update-ref refs/heads/replay "$alt"
-            git -C {{VolumeRetirementFixture.Quote(outer)}} checkout -q main
+            alt=$(git commit-tree HEAD^{tree} -p HEAD^ -m replay)
+            # Leave origin/replay tracking the deleted branch while only the twin is published.
+            git push -q origin replay "$alt":refs/heads/twin
+            git -C {{VolumeRetirementFixture.Quote(bare)}} update-ref -d refs/heads/replay
+            git update-ref refs/heads/replay "$alt"
+            git checkout -q main
+            git fetch -q --no-prune origin
             printf 'original=%s\nalt=%s\n' "$original" "$alt"
             """);
         rebased.Exit.ShouldBe(0, "c1609-c14: rebased twin; " + rebased.Output);
+        var original = rebased.Output.Split('\n').Single(line => line.StartsWith("original=", StringComparison.Ordinal))[9..];
         var alt = rebased.Output.Split('\n').Single(line => line.StartsWith("alt=", StringComparison.Ordinal))[4..];
+        alt.ShouldNotBe(original);
         var refused = await VolumeRetirementFixture.Preview(fixture);
         var refusedText = refused.Output + await VolumeRetirementFixture.AuditText(fixture);
         refused.Exit.ShouldBe(2, "c1609-c14: twin is not the original; " + VolumeRetirementFixture.Truncate(refusedText));
-        refusedText.ShouldContain(alt);
+        refusedText.ShouldContain("published-fetch-head " + alt);
+        refusedText.ShouldContain(original);
+        refusedText.ShouldContain("commits=1 tips=1 gone-tracking=1");
         refusedText.ShouldContain("recovery=publish-the-original-commit-to-an-origin-archive-branch-then-preview-again");
         refusedText.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
         fixture.Removed.ShouldBeEmpty();
@@ -1721,12 +1727,13 @@ public sealed class VolumeRetirementContentTests
         var archive = await VolumeRetirementFixture.Bash(
             "set -euo pipefail\n" +
             "git -C " + VolumeRetirementFixture.Quote(outer) + " push -q origin " +
-            VolumeRetirementFixture.Quote(alt) + ":refs/heads/archive\n" +
+            VolumeRetirementFixture.Quote(original) + ":refs/heads/archive\n" +
             "git -C " + VolumeRetirementFixture.Quote(outer) + " fetch -q origin\n");
         archive.Exit.ShouldBe(0, "c1609-c14: archive branch; " + archive.Output);
         var again = await VolumeRetirementFixture.Preview(fixture);
         var againText = again.Output + await VolumeRetirementFixture.AuditText(fixture);
-        again.Exit.ShouldBe(0, "c1609-c14: archive head publishes the original; " + rebased.Output + VolumeRetirementFixture.Truncate(againText));
+        again.Exit.ShouldBe(0, "c1609-c14: archive head publishes the original; " + VolumeRetirementFixture.Truncate(againText));
+        againText.ShouldContain("published-fetch-head " + original);
         againText.ShouldContain(VolumeRetirementFixture.ReadyMarker);
         fixture.Removed.ShouldBeEmpty();
     }
