@@ -6177,6 +6177,13 @@ c1008_summary() {
         "$C1008_PROJECT" "$C1008_OPERATION" "$removed" "$absent" "$before" "$after" "$delta" "$outcome" "$C1008_JOURNAL"
 }
 
+# Only these desktop-generated summaries may enter the host journal. Unknown
+# response text follows the normal protocol refusal without echoing it.
+c1008_proof_refused() {
+    local allowed='^RecycleGitAuditUnknown (GitHub changed during every attempt: 5 attempts|proof deadline: (1 attempt|[2-5] attempts)), [0-9]{1,7} seconds$'
+    if [[ "$1" =~ $allowed ]]; then c1008_refuse "$1"; fi
+}
+
 c1008_refuse() {
     local reason="$1" count
     if [ "${C1609_APPLY_ACTIVE:-0}" = 1 ]; then

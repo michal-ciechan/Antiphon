@@ -390,7 +390,7 @@ namespace Antiphon.Nightly
         {
             if (string.IsNullOrEmpty(diagnosis)) return false;
             if (diagnosis.IndexOf('@') >= 0 || diagnosis.IndexOf("://", StringComparison.Ordinal) >= 0) return false;
-            if (AuditMoved.IsMatch(diagnosis)) return true;
+            if (AuditMoved.IsMatch(diagnosis) || C1609HostProof.ProofLimit.IsMatch(diagnosis)) return true;
             var status = AuditStatus.Match(diagnosis);
             if (status.Success) return !AuditSecret.IsMatch(status.Groups[1].Value);
             return AuditGeneric.IsMatch(diagnosis);

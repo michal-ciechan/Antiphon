@@ -758,6 +758,25 @@ public sealed class VolumeRetirementHostProofTests
             reason.ShouldMatch(@"^RecycleGitAuditUnknown GitHub changed during every attempt: 5 attempts, [0-9]+ seconds$");
             C1609HostProof.SafeAuditDiagnosis(reason).ShouldBeTrue();
             C1609HostProof.SafeAuditDiagnosis(reason + " extra").ShouldBeFalse();
+            using var world = new C590BridgeWorld();
+            var exchange = new string('a', 32);
+            world.Rules([new JsonObject
+            {
+                ["name"] = "ssh",
+                ["protocol"] = new JsonArray(
+                    new JsonObject { ["out"] = $"C1609_PROOF_REQUEST {exchange} {new string('b', 32)} initial none {new string('c', 64)}" },
+                    new JsonObject { ["read"] = true }),
+            }]);
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            var session = new C590Bridge.Session(world.Checkout, world.Host(output, error), new FileSystem(), world.Seams(), false)
+            {
+                ProofExports = (_, _, _, _, _, _, _, _, _, _, _) => throw new C1609Refusal(reason)
+            };
+            var receipt = Path.Combine(root, "receipt");
+            session.Coordinate("true", root, "run", Operation, VolumeRetirementPublicationFixture.Scope, receipt).ShouldBe(2);
+            File.ReadAllText(receipt).ShouldContain("failure-reason=" + reason);
+            world.Calls.Last()["responses"]![0]!.GetValue<string>().ShouldBe($"C1609_PROOF_REFUSED {exchange} {reason}");
             attempts.ShouldAllBe(l => l.EndsWith(" reason=snapshot", StringComparison.Ordinal), run.Log);
             Directory.GetFiles(Path.GetDirectoryName(run.ProofFile)!).Where(p => !p.EndsWith("host-proof.log", StringComparison.Ordinal))
                 .ShouldBeEmpty("C1693 a refused proof leaves no proof file and no bundle");

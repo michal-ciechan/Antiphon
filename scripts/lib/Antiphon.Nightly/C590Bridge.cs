@@ -646,6 +646,7 @@ namespace Antiphon.Nightly
                         code = Ssh(remote, Join(root, "remote-output.txt"));
                     }
                     var copied = _world.Scp(new[] { "-o", "BatchMode=yes", "-r", "mc@server2:/work/test-evidence/" + run + "/" + hostCase, root }, discardOutput: true);
+                    if (_proofLimit.Length > 0) Result(root, false, _proofLimit, 2);
                     if (copied != 0 && (recycleContext.Length > 0 || cleanup != null)) Result(root, false, "RecycleReceiptUnavailable", 2);
                     var resultPath = Join(Join(root, hostCase), C590Boundary.ResultFileName);
                     if (!_files.File.Exists(resultPath)) Result(root, false, "RemoteResultMissing exit=" + code.ToString(CultureInfo.InvariantCulture), 2);

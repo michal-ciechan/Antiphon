@@ -40,6 +40,7 @@ namespace Antiphon.Nightly
     {
         internal sealed partial class Session
         {
+            private string _proofLimit = "";
             private static readonly Regex Token = new Regex("^[a-z][a-z-]{0,31}$");
             private static readonly Regex ProofRequest = new Regex("^C1609_PROOF_REQUEST ([0-9a-f]{32}) ([0-9a-f]{32}) (initial|renew) (none|[0-9a-f]{64}) ([0-9a-f]{64})$");
             private static readonly Regex ControlRequest = new Regex("^C1609_CONTROL_REQUEST ([0-9a-f]{32}) (ready|apply|audit|antiphon-runner-temp_(runner-state|dind-data|runner-tmp|work)) (none|[0-9a-f]{64}) ([0-9a-f]{64})$");
@@ -146,6 +147,17 @@ namespace Antiphon.Nightly
                     return (int)Math.Min(outerLeft, proofLeft);
                 }
 
+                void Reply(string response, long? proofStartedAt)
+                {
+                    if (proc.HasExited) throw Refuse("controller-eof");
+                    var writeLimitMs = Math.Min(10000, RemainingMs(proofStartedAt));
+                    var write = proc.Stdin.WriteLineAsync(response);
+                    if (!write.Wait(writeLimitMs)) throw Refuse("response-deadline");
+                    write.GetAwaiter().GetResult();
+                    proc.Stdin.Flush();
+                }
+
+                _proofLimit = "";
                 var previousDirectory = "";
                 var previousDigest = "none";
                 C1609ProofFiles bindings = null;
@@ -205,6 +217,7 @@ namespace Antiphon.Nightly
                                     var line = lineBuffer.Substring(0, newline);
                                     lineBuffer = lineBuffer.Substring(newline + 1);
                                     if (line.Length > 8192) throw Refuse("line-bound");
+                                    if (_proofLimit.Length > 0 && line.StartsWith("C1609_", StringComparison.Ordinal)) throw Refuse("protocol");
                                     var response = "";
                                     long? proofStartedAt = null;
                                     var proofMatch = ProofRequest.Match(line);
@@ -228,11 +241,23 @@ namespace Antiphon.Nightly
                                         bindings?.Dispose();
                                         bindings = new C1609ProofFiles();
                                         var remaining = RemainingMs(proofStartedAt);
-                                        var exports = ProofExports == null
-                                            ? RetireProofExports(destination, run, operation, "true", projectId, true, remaining, previousDirectory,
-                                                requiredDigest, kind == "renew", phase, bindings)
-                                            : ProofExports(destination, run, operation, "true", projectId, true, remaining, previousDirectory,
-                                                requiredDigest, kind == "renew", phase);
+                                        IReadOnlyList<string> exports;
+                                        try
+                                        {
+                                            exports = ProofExports == null
+                                                ? RetireProofExports(destination, run, operation, "true", projectId, true, remaining, previousDirectory,
+                                                    requiredDigest, kind == "renew", phase, bindings)
+                                                : ProofExports(destination, run, operation, "true", projectId, true, remaining, previousDirectory,
+                                                    requiredDigest, kind == "renew", phase);
+                                        }
+                                        catch (C1609Refusal e) when (C1609HostProof.ProofLimit.IsMatch(e.Message))
+                                        {
+                                            _proofLimit = e.Message;
+                                            _boundary.Result(destination, false, e.Message, 2, print: false);
+                                            // If the request expired, keep the desktop reason even when no reply can be sent.
+                                            Reply("C1609_PROOF_REFUSED " + exchange + " " + e.Message, proofStartedAt);
+                                            continue;
+                                        }
                                         RemainingMs(proofStartedAt);
                                         if (exports.Count != 4) throw Refuse("network-deadline");
                                         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -346,15 +371,7 @@ namespace Antiphon.Nightly
                                     }
                                     else if (line.StartsWith("C1609_PROOF_REQUEST", StringComparison.Ordinal) || line.StartsWith("C1609_CONTROL_REQUEST", StringComparison.Ordinal))
                                         throw Refuse("protocol");
-                                    if (response.Length > 0)
-                                    {
-                                        if (proc.HasExited) throw Refuse("controller-eof");
-                                        var writeLimitMs = Math.Min(10000, RemainingMs(proofStartedAt));
-                                        var write = proc.Stdin.WriteLineAsync(response);
-                                        if (!write.Wait(writeLimitMs)) throw Refuse("response-deadline");
-                                        write.GetAwaiter().GetResult();
-                                        proc.Stdin.Flush();
-                                    }
+                                    if (response.Length > 0) Reply(response, proofStartedAt);
                                 }
                                 if (lineBuffer.Length > 8192) throw Refuse("line-bound");
                             }
@@ -367,7 +384,7 @@ namespace Antiphon.Nightly
                         waitForPoll();
                     }
                     if (!proc.WaitForExit(2000)) throw Refuse("exit");
-                    code = proc.ExitCode;
+                    code = _proofLimit.Length == 0 ? proc.ExitCode : 2;
                     if (code == 0) RemainingMs();
                 }
                 catch (Exception e) when (!(e is C590Exit))
@@ -390,6 +407,11 @@ namespace Antiphon.Nightly
                         if (!proc.HasExited) { proc.Kill(); proc.WaitForExit(2000); }
                     }
                     proc?.Dispose();
+                    if (_proofLimit.Length > 0)
+                    {
+                        failureReason = _proofLimit;
+                        failureScript = C1609HostProof.Site;
+                    }
                     var timingDetail = "";
                     if (control != null && control.Outcome == "refused")
                         timingDetail = "control-step=" + control.Step + "\ncontrol-elapsed-ms=" + Ms(control.ElapsedMs) + "\ncontrol-limit-ms=" + control.LimitMs.ToString(CultureInfo.InvariantCulture) + "\n";
@@ -557,7 +579,8 @@ namespace Antiphon.Nightly
                     catch (Exception e) when (!(e is C590Exit))
                     {
                         var message = e is C1609Refusal ? e.Message : "";
-                        if (!Regex.IsMatch(message, "^RecycleGitAuditUnknown audit check=host-ls-remote status=[0-9]+ repo=[A-Za-z0-9._/-]+$")) message = "RecycleGitAuditUnknown";
+                        if (C1609HostProof.ProofLimit.IsMatch(message) && coordinated) throw;
+                        if (!C1609HostProof.SafeAuditDiagnosis(message)) message = "RecycleGitAuditUnknown";
                         Result(evidenceRoot, false, message, 2, print: false);
                     }
                     if (!Regex.IsMatch(row.ProofName, "^[0-9a-f]{64}$")) Result(evidenceRoot, false, "RecycleGitAuditUnknown", 2, print: false);

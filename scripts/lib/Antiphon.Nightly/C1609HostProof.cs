@@ -509,6 +509,8 @@ namespace Antiphon.Nightly
             "-c", "protocol.ssh.allow=always", "-c", "http.followRedirects=false", "-c", "credential.interactive=false",
         };
 
+        internal static readonly Regex ProofLimit = new Regex(
+            @"\ARecycleGitAuditUnknown (?:GitHub changed during every attempt: 5 attempts|proof deadline: (?:1 attempt|[2-5] attempts)), [0-9]{1,7} seconds\z");
         private static readonly Regex Token = new Regex("^[a-z][a-z-]{0,31}$");
 
         private readonly IC1609Processes _processes;
@@ -662,6 +664,7 @@ namespace Antiphon.Nightly
                 if (result.ExitCode != 0) throw new C1609Refusal("git");
                 return result.Stdout;
             }
+            catch (C1609Refusal e) when (e.Message == "deadline") { throw; }
             catch (Exception)
             {
                 throw new C1609Refusal(LsRemoteDiagnosis(repo, 2));
@@ -1015,7 +1018,13 @@ namespace Antiphon.Nightly
                             }
                             catch (Exception) { }
                         }
-                        if (!string.Equals(reason, "snapshot", StringComparison.Ordinal) || attempt >= 5 || request.NetworkBudgetMs - Elapsed(budget) <= 0) throw;
+                        var deadline = reason == "deadline" || Elapsed(budget) >= request.NetworkBudgetMs;
+                        if (!deadline && reason != "snapshot") throw;
+                        if (!deadline && attempt < 5) continue;
+                        var cause = deadline ? "proof deadline" : "GitHub changed during every attempt";
+                        var unit = attempt == 1 ? "attempt" : "attempts";
+                        throw new C1609Refusal(FormattableString.Invariant(
+                            $"RecycleGitAuditUnknown {cause}: {attempt} {unit}, {budget.ElapsedMilliseconds / 1000} seconds"));
                     }
                 }
             }
@@ -1072,7 +1081,7 @@ namespace Antiphon.Nightly
                 bundle = _files.Path.Combine(r.ProofDirectory, name + ".bundle");
                 proofFile = _files.Path.Combine(r.ProofDirectory, name);
                 if (_files.File.Exists(bundle) || _files.File.Exists(proofFile)) throw new C1609Refusal("existing");
-                if (fresh) HostGit(repo, new[] { "init", "-q", "--bare", "--template=", scratch }, workingDirectory: scratch);
+                if (fresh) HostGit(repo, new[] { "init", "-q", "--bare", "--template=", scratch }, Remaining(watch, networkBudgetMs, 30000), scratch);
                 var common = new[] { "--git-dir", scratch };
                 var lsRemote = new[] { "ls-remote", origin, "refs/heads/*", "refs/tags/*", "refs/antiphon/salvage/*" };
                 var staged = _files.Path.Combine(scratch, "c1609-proof.bundle");
