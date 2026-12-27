@@ -1766,7 +1766,8 @@ public sealed partial class AgentTaskDispatcher
         {
             var observed = await _repositoryLeases.FindOwnerAsync(task.RepoPath, ct);
             if (observed?.State == RepositoryLeaseOwnerState.Known)
-                return DispatchHoldDetails.LeaseHeldByOwner(observed.TaskId, observed.Purpose, observed.AcquiredAt);
+                return DispatchHoldDetails.LeaseHeldByOwner(observed.TaskId, observed.Purpose, observed.AcquiredAt,
+                    await FindLandingStepAsync(observed, ct));
             if (observed?.State == RepositoryLeaseOwnerState.Untagged)
                 return DispatchHoldDetails.LeaseHeldUntagged;
             if (observed?.State == RepositoryLeaseOwnerState.Unknown)
@@ -1802,6 +1803,15 @@ public sealed partial class AgentTaskDispatcher
         }
 
         return DispatchHoldDetails.LeaseOccupiedUnknown;
+    }
+
+    /// <summary>CARD-0743: the step of the landing that holds the lease now; null for another holder or an unknown step.</summary>
+    private async Task<LandingCurrentStep?> FindLandingStepAsync(RepositoryLeaseOwner owner, CancellationToken ct)
+    {
+        if (owner is not { Purpose: RepositoryLeasePurposes.Land, TaskId: Guid landing, AcquiredAt: { } acquired })
+            return null;
+        var progress = await _store.FindLandProgressAsync(landing, ct);
+        return LandingCurrentStep.Find(progress?.Request, progress?.Landing, acquired);
     }
 
     private async Task<RunningLandMatch?> FindRunningLandMatchAsync(AgentTask task, CancellationToken ct)

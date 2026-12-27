@@ -642,7 +642,7 @@ public sealed partial class DispatchHoldVisibilityTests
     private static World CreateWorld(
         string connectionString,
         TimeProvider clock,
-        FakeLease lease,
+        IRepositoryMutationLease lease,
         int maxConcurrent = 6)
     {
         var services = new ServiceCollection();
@@ -685,7 +685,7 @@ public sealed partial class DispatchHoldVisibilityTests
         services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
-        services.AddSingleton<IRepositoryMutationLease>(lease);
+        services.AddSingleton(lease);
         services.AddDelegationWorktreeGraph(new GitSettings
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c535-task-wt"),
@@ -899,6 +899,10 @@ public sealed partial class DispatchHoldVisibilityTests
     {
         public bool Held { get; set; }
         public string? UnavailableReason { get; set; }
+        public RepositoryLeaseOwner? Owner { get; set; }
+
+        public Task<RepositoryLeaseOwner?> FindOwnerAsync(string repository, CancellationToken ct) =>
+            Task.FromResult(Owner);
 
         public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct) =>
             Task.FromResult(Held ? null : (RepositoryLease?)new TrivialLease());
