@@ -425,7 +425,8 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
 
         await scope.ServiceProvider.GetRequiredService<RunnerSlotReconcileJob>().ExecuteAsync(default);
 
-        factory.Directory.Kills.ShouldBe([task.SessionId]);
+        // The job also delivers the stops that other tests of this class left owed.
+        factory.Directory.Kills.ShouldContain(task.SessionId);
         (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == task.SessionId)).Status.ShouldBe(SessionStatus.Stopping);
     }
 
@@ -581,6 +582,185 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
         if (runner is not null)
             factory.Directory.Lists(runner, task.SessionId, started);
         return (task, id);
+    }
+
+    /// <summary>
+    /// CARD-2806. Nobody reads a refusal after a usage wall, so the task waits in the queue, says for what, and goes on
+    /// by itself when the late stop is confirmed.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task After_a_wall_the_next_attempt_waits_for_the_end_of_the_old_process(bool silent)
+    {
+        var task = await SeedWalledAsync();
+        factory.Directory.StopsSlowly = !silent;
+        if (silent)
+            factory.Directory.Silent(A);
+        await RerouteAsync(task, AgentTaskService.WallRerouteKind.Rerouted);
+
+        await DispatchAsync();
+        await DispatchAsync();
+
+        (await TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Queued);
+        var held = (await HoldsAsync(task)).ShouldHaveSingleItem();
+        held.ShouldContain(task.SessionId.ToString("D"));
+        held.ShouldContain("not confirmed");
+
+        factory.Directory.StopsSlowly = false;
+        factory.Directory.Answers(A);
+        await ConfirmLateStopAsync(task);
+        await DispatchAsync();
+
+        await ShouldRunAgainAsync(task);
+    }
+
+    [Test]
+    public async Task After_a_wall_a_confirmed_stop_costs_no_wait()
+    {
+        var task = await SeedWalledAsync();
+
+        await RerouteAsync(task, AgentTaskService.WallRerouteKind.Rerouted);
+        await DispatchAsync();
+
+        await ShouldRunAgainAsync(task);
+        (await HoldsAsync(task)).ShouldBeEmpty();
+        factory.Directory.Kills.ShouldContain(task.SessionId);
+    }
+
+    /// <summary>The wait ends. The failed task has its old session again, so a retry asks about it, and the operator can accept.</summary>
+    [Test]
+    public async Task After_a_wall_the_wait_for_the_old_process_ends_with_a_failure()
+    {
+        var parent = await SeedLiveAsync(SessionStatus.Running);
+        var task = await SeedWalledAsync();
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentTasks.Where(t => t.Id == task.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.ReplyTo, AgentTaskReplyTo.Session)
+                    .SetProperty(t => t.ParentSessionId, parent.SessionId));
+        factory.Directory.Silent(A);
+        await RerouteAsync(task, AgentTaskService.WallRerouteKind.Rerouted);
+        await DispatchAsync();
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentTaskEvents
+                .Where(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Held)
+                .ExecuteUpdateAsync(u => u.SetProperty(e => e.At, e => e.At.AddMinutes(-31)));
+
+        await DispatchAsync();
+
+        var failed = await TaskAsync(task);
+        (failed.Status, failed.AgentSessionId).ShouldBe((AgentTaskStatus.Failed, (Guid?)task.SessionId), failed.FailureReason);
+        failed.FailureReason.ShouldNotBeNull().ShouldContain("was not started");
+        failed.FailureReason.ShouldContain(task.SessionId.ToString("D"));
+        await using (var scope = factory.Services.CreateAsyncScope())
+            (await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentTaskLandNotifications
+                .SingleAsync(n => n.TaskId == task.Id)).Body.ShouldContain("was not started");
+
+        (await PostAsync(task, "retry", "{}")).Code.ShouldBe("standing_resume_runner_unavailable");
+        (await PostAsync(task, "retry", "{\"acceptUnverifiedRunner\":true}", OperatorToken)).Status.ShouldBe(HttpStatusCode.OK);
+        await DispatchAsync();
+        await ShouldRunAgainAsync(task);
+    }
+
+    /// <summary>Blocked for a human choice, the task has no session any more. Its next attempt waits all the same.</summary>
+    [Test]
+    public async Task After_a_block_at_the_wall_the_next_attempt_waits_too()
+    {
+        var task = await SeedWalledAsync(reroutes: 2);
+        factory.Directory.Silent(A);
+        await RerouteAsync(task, AgentTaskService.WallRerouteKind.Blocked);
+
+        (await PostAsync(task, "retry", "{}")).Status.ShouldBe(HttpStatusCode.OK);
+        await DispatchAsync();
+
+        (await TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Queued);
+        (await HoldsAsync(task)).ShouldHaveSingleItem().ShouldContain(task.SessionId.ToString("D"));
+    }
+
+    /// <summary>Another open task works in the session, so it is not stopped, and there is no end to wait for.</summary>
+    [Test]
+    public async Task After_a_wall_nobody_waits_for_a_session_that_others_use()
+    {
+        var task = await SeedWalledAsync();
+        await SeedLiveAsync(SessionStatus.Running, other =>
+            (other.AgentSessionId, other.Goal, other.Workspace) = (task.SessionId, "other " + task.Id, WorkspaceMode.ReadOnly));
+
+        await RerouteAsync(task, AgentTaskService.WallRerouteKind.Rerouted);
+        await DispatchAsync();
+
+        await ShouldRunAgainAsync(task);
+        // This host refuses the new launch, whose clean-up is a stop too.
+        factory.Directory.Kills.ShouldNotContain(task.SessionId);
+    }
+
+    private async Task<Seeded> SeedWalledAsync(int reroutes = 0)
+    {
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.AgentTasks.ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
+            if (!await db.ComplexityChains.AnyAsync())
+                db.ComplexityChains.Add(new ComplexityChain
+                {
+                    Id = Guid.NewGuid(), Complexity = TaskComplexity.Hard, Provenance = RoutingPinProvenance.Human, Reason = "test",
+                    CandidatesJson = ComplexityChain.SerializeCandidates(
+                        [new(AgentKind.ClaudeCode, AgentModelLevel.High), new(AgentKind.ClaudeCode, AgentModelLevel.Low)]),
+                    CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+                });
+            await db.SaveChangesAsync();
+        }
+        // The next attempt runs on the desktop, where this host can start it.
+        var task = await SeedLiveAsync(SessionStatus.Running, row =>
+            (row.Complexity, row.RunnerId, row.Goal) = (TaskComplexity.Hard, null, "wall " + Guid.NewGuid()));
+        factory.Directory.Lists(A, task.SessionId, task.StartedAt);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            for (var i = 0; i < reroutes; i++)
+                db.AgentTaskEvents.Add(new AgentTaskEvent
+                {
+                    Id = Guid.NewGuid(), AgentTaskId = task.Id, Type = AgentTaskEventType.Rerouted, Detail = "earlier", At = task.StartedAt,
+                });
+            await db.SaveChangesAsync();
+        }
+        return task;
+    }
+
+    private async Task RerouteAsync(Seeded task, AgentTaskService.WallRerouteKind expected)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var row = await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentTasks.SingleAsync(t => t.Id == task.Id);
+        (await scope.ServiceProvider.GetRequiredService<AgentTaskService>()
+            .RerouteOnWallAsync(row, "sonnet", "429 too many requests", false, default)).Kind.ShouldBe(expected);
+    }
+
+    private async Task DispatchAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().DispatchQueuedAsync(default);
+    }
+
+    private async Task<List<string>> HoldsAsync(Seeded task)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentTaskEvents.AsNoTracking()
+            .Where(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Held).Select(e => e.Detail).ToListAsync();
+    }
+
+    private async Task ShouldRunAgainAsync(Seeded task)
+    {
+        var row = await TaskAsync(task);
+        row.Status.ShouldBe(AgentTaskStatus.Dispatched, row.FailureReason);
+        row.AgentSessionId.ShouldNotBeNull().ShouldNotBe(task.SessionId);
+    }
+
+    private async Task ConfirmLateStopAsync(Seeded task)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        // The next try is due.
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentIncidents
+            .Where(i => i.SessionId == task.SessionId).ExecuteUpdateAsync(u => u.SetProperty(i => i.Message, "due"));
+        await scope.ServiceProvider.GetRequiredService<RunnerSlotReconcileJob>().ExecuteAsync(default);
     }
 
     private Task<Seeded> SeedLiveAsync(SessionStatus row, Action<AgentTask>? edit = null) =>

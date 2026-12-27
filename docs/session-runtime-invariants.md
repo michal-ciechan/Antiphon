@@ -2348,8 +2348,10 @@ dispatched to an older generation. The new attempt is dispatched as usual: a poo
 for a standing agent waits for the agent's open task, then its brief is queued until the conversation is idle.
 The automatic escalation of stalled tasks leaves a task with a dead session row to the dead-session sweep, and tries
 again on the next tick when the guard refuses.
-Known gap: the reroute after a usage wall (`RequeueOnWallAsync`, `BlockOnWallAsync`) does not ask. Its stop is
-best-effort and is only owed to a runner that is away, so the next attempt can run beside the old process until then.
+The reroute and the block after a usage wall (`RequeueOnWallAsync`, `BlockOnWallAsync`) have no caller that could read a
+refusal (CARD-2806). Their event names the stopped session, and the dispatcher holds the queued task while that row is
+live or its stop is still owed. The hold is visible as any other, asks no runner, and ends by itself with the proof.
+After 30 minutes the task fails with its old session, so a retry asks about it first.
 Pinned by `AgentTaskRetryLivingSessionTests` and `AgentTaskStallEscalationTests`.
 
 An older conversation than the current one refuses only when a runner lists it alive. The pointer moves on only with
