@@ -361,9 +361,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 107,
+      "classes": 106,
       "reason": "cap",
-      "owed": 82,
+      "owed": 81,
       "first": [
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorktreeListTests",
@@ -414,7 +414,6 @@
         "LandConflictResolverSpawnTests",
         "LandGraphLandRefreshTests",
         "LandMergeBranchWitnessTests",
-        "LandVerificationWindowTests",
         "LandWorkspaceTests",
         "LandingGitProcessSavingTests",
         "LandingGitTests",
@@ -22776,18 +22775,18 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 91,
+      "classes": 90,
       "reason": "cap",
-      "owed": 66,
+      "owed": 65,
       "first": [
-        "DispatchBaseNotificationTests",
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
         "PhoneHomeLaunchTransportTests",
         "RunnerSettlementSyncTests",
         "AgentTaskLandVerifierTests",
         "AgentTaskReplyIntegrationTests",
-        "InProcessGitRepositoryContractTests"
+        "InProcessGitRepositoryContractTests",
+        "LandConflictResolverSpawnTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -22817,7 +22816,6 @@
         "CodexSubscriptionUsageProbeTests",
         "DelegateScriptWorktreeBaseTests",
         "DerivedImpactIndexTests",
-        "DispatchBaseNotificationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "DockerStackDocumentationTests",
         "GitPushUrlCacheTests",
@@ -25245,9 +25243,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Core/TestHelpers/ScratchGitRepo.cs",
-      "classes": 95,
+      "classes": 94,
       "reason": "cap",
-      "owed": 70,
+      "owed": 69,
       "first": [
         "CardFileGitFailureAcceptanceTests",
         "DispatcherSiblingInspectionSchedulingTests",
@@ -25296,7 +25294,6 @@
         "InterimVerificationLandGitTests",
         "InterimVerificationPolicyTests",
         "LandGeneratedArtifactTests",
-        "LandVerificationWindowTests",
         "MatrixChildReceiptTests",
         "NightlyPrerequisiteTests",
         "PreDispatchFailureDeliveryTests",
@@ -28413,19 +28410,20 @@
       "reason": "cap",
       "owed": 34,
       "first": [
+        "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandPublicationTests",
         "C0824WorkspaceSlotServerTests",
         "C1708ReflogSalvageTests",
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
         "LandingGitBatchingTests",
-        "LandingSourceOptionalLockTests",
-        "RepositoryLeaseWindowsBoundaryTests"
+        "LandingSourceOptionalLockTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
         "AgentTaskLandBareRepositoryCleanupTests",
         "AgentTaskLandBoundaryTests",
+        "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandHoldVisibilityTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRecoveryTests",
@@ -28446,7 +28444,6 @@
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
         "InterimVerificationLandGitTests",
-        "LandVerificationWindowTests",
         "LandWorkspaceTests",
         "LandingGitBatchingTests",
         "LandingSourceOptionalLockTests",
@@ -55074,9 +55071,9 @@
         "CardReviewServiceIntegrationTests",
         "DefaultRunnerPinTests",
         "DelegationWorktreeTests",
+        "DispatchBaseNotificationTests",
         "DispatchSiblingInspectionTests",
         "GatedCommitServiceTests",
-        "LandVerificationWindowTests",
         "LandingGitProcessSavingTests",
         "LandingGitTests",
         "LandingSourceFreshnessTests",
@@ -55158,6 +55155,7 @@
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseInvariantTests",
         "RepositoryMutationLeaseTests",
+        "RunnerAlarmCoordinatorTests",
         "RunnerAlarmHostedServiceTests",
         "RunnerAlarmWiringTests"
       ]
@@ -59611,6 +59609,15 @@
         "RunnerCapacityEndpointTests",
         "RunnerWorkspaceBindingTests",
         "TerminalSeatReleaseTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Contracts/ProcessStartIdentity.cs",
+      "classes": [
+        "AgentTaskLandHalfResetTests",
+        "LandVerificationBuildSlotTests",
+        "RepositoryChildJournalInspectorTests",
+        "RepositoryMutationLeaseTests"
       ]
     },
     {
@@ -71382,7 +71389,6 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
       "classes": [
-        "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandSourceFreshnessRealGitTests",
         "AgentTaskLandTargetRaceTests",
         "GitTreeTemplateTests",
@@ -71395,6 +71401,7 @@
         "LandRefRetentionTests",
         "LandSourceIdentityTests",
         "LandVerificationWindowNativeTests",
+        "LandVerificationWindowTests",
         "LandWarmArtifactsTests",
         "LandingFixtureGitInProcessTests",
         "LandingGitProcessSavingTests",
