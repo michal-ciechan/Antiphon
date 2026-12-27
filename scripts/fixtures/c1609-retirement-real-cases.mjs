@@ -163,17 +163,30 @@ function writeDockerShim() {
   fs.writeFileSync(scope.root + '/bin/docker', lines.join('\n'), {mode:0o755});
 }
 async function prepare() {
-  ownedDaemon(d('info','--format','{{.Name}}'), os.hostname(), fs.existsSync('/.dockerenv'));
+  const [name,daemon]=d('info','--format','{{.Name}} {{.ID}}').split(' ');
+  ownedDaemon(name, os.hostname(), fs.existsSync('/.dockerenv'));
+  let base='FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends bash git coreutils findutils util-linux ca-certificates jq && rm -r /var/lib/apt/lists/*\n';
+  if(argv[1]==='--session'){
+    const session=argv[2];
+    assert.match(session,/^\/tmp\/c1008-real-[A-Za-z0-9]+$/);
+    assert.equal(fs.realpathSync(session),session);
+    const shared=JSON.parse(fs.readFileSync(session+'/session.json'));
+    assert.equal(shared.daemon,daemon);
+    assert.match(shared.prefix,/^c1008rd[0-9a-f]{16}$/);
+    // Reuse the installed packages, but keep the native copy-up probe and
+    // ownership label separate from the rolling runner's.
+    base='FROM '+shared.prefix+':fixture\nLABEL io.antiphon.c1008-real=""\nRUN rm /tmp/antiphon-pty-hosts/fixture && rmdir /tmp/antiphon-pty-hosts\n';
+  }
   const root = fs.mkdtempSync('/tmp/c1609-real-');
   // The applier is not this process. It must traverse the fixture root to read
   // the generated script and the docker shim. The proof itself stays 0700.
   fs.chmodSync(root,0o755);
   const prefix = 'c1609rd' + crypto.randomBytes(8).toString('hex');
   scope = {schema:1,root,prefix,source:call('git',['rev-parse','HEAD']).stdout.trim(),
-    daemon:d('info','--format','{{.ID}}'),hostRoot:'/tmp/'+prefix+'-host',image:prefix+':audit',phase:'prepare'};
+    daemon,hostRoot:'/tmp/'+prefix+'-host',image:prefix+':audit',phase:'prepare'};
   save(); console.log('C1609_REAL_ROOT=' + root);
   fs.writeFileSync(root+'/Dockerfile',
-    'FROM debian:trixie-slim\nLABEL '+label+'='+prefix+'\nRUN apt-get update && apt-get install -y --no-install-recommends bash git coreutils findutils util-linux ca-certificates jq && rm -r /var/lib/apt/lists/* && printf image-copy-sentinel > /tmp/c1609-image-asset\n');
+    base+'LABEL '+label+'='+prefix+'\nRUN printf image-copy-sentinel > /tmp/c1609-image-asset\n');
   call(cli,['build','-t',scope.image,root],false,120000);
   scope.digest=json('image','inspect',scope.image)[0].Id;
   scope.helper=d('run','-d','--privileged','--pid','host','--network','none','--name',prefix+'-metadata',
