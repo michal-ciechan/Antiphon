@@ -241,6 +241,8 @@ public sealed class AgentTaskMidTurnRefineTests
     [Arguments("cancelled-then-no-prompt")]
     [Arguments("flush-definitive-refusal-then-retry")]
     [Arguments("flush-transport-failure-then-retry")]
+    [Arguments("flush-definitive-refusal-then-report")]
+    [Arguments("flush-transport-failure-then-report")]
     public async Task C0491_CancelledBoundaryKeepsWorkingFlushesTheRowAndConfirmsFromTheUserPrompt(string arm)
     {
         using var workspace = new TempWorkspace();
@@ -254,10 +256,13 @@ public sealed class AgentTaskMidTurnRefineTests
 
         // This fixture refuses before recording any input. A lost transport reply
         // cannot establish that boundary and retains its attempt under CARD-1892.
-        if (arm == "flush-definitive-refusal-then-retry")
+        var refusal = arm.StartsWith("flush-definitive-refusal-", StringComparison.Ordinal);
+        var transportFailure = arm.StartsWith("flush-transport-failure-", StringComparison.Ordinal);
+        var report = arm.EndsWith("-then-report", StringComparison.Ordinal);
+        if (refusal)
             fx.Runner.ThrowOnInputOnce = new RunnerProblemException(
                 409, "Input refused before write.", "fixture_input_refused");
-        else if (arm == "flush-transport-failure-then-retry")
+        else if (transportFailure)
             fx.Runner.ThrowOnInputOnce = new HttpRequestException("Input transport reply lost.");
 
         await IngestAsync(fx, TurnEnd(fx.SessionId, 42, TranscriptKinds.StopReasons.Cancelled));
@@ -270,7 +275,7 @@ public sealed class AgentTaskMidTurnRefineTests
             (await afterBoundary.AgentTaskEvents.CountAsync(e => e.AgentTaskId == fx.Task.Id
                 && (e.Type == AgentTaskEventType.Completed || e.Type == AgentTaskEventType.Failed)))
                 .ShouldBe(0, arm);
-            if (arm == "flush-definitive-refusal-then-retry")
+            if (refusal)
             {
                 row.Status.ShouldBe(QueuedMessageStatus.Pending);
                 row.DeliveryAttempts.ShouldBe(1);
@@ -281,7 +286,7 @@ public sealed class AgentTaskMidTurnRefineTests
                 row.Status.ShouldBe(QueuedMessageStatus.Sent);
                 row.DeliveryVerdict.ShouldBeNull();
                 row.DeliveryAttempts.ShouldBe(1);
-                if (arm == "flush-transport-failure-then-retry")
+                if (transportFailure)
                     fx.Runner.RawInputs.ShouldBeEmpty();
                 else
                     TypedOnce(fx, row.Body);
@@ -309,11 +314,24 @@ public sealed class AgentTaskMidTurnRefineTests
         }
         else
         {
-            await IngestAsync(fx, TurnEnd(fx.SessionId, 43, TranscriptKinds.StopReasons.EndTurn));
+            // Sequence 41 already carries a marked report. Only a cancelled boundary
+            // leaves the task open for retry. A real end must retire the input instead.
+            await IngestAsync(fx, TurnEnd(fx.SessionId, 43, report
+                ? TranscriptKinds.StopReasons.EndTurn : TranscriptKinds.StopReasons.Cancelled));
         }
 
         await using var verify = CreateContext();
         var after = await verify.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == fx.SessionId);
+        if (report)
+        {
+            var settled = await verify.AgentTasks.SingleAsync(t => t.Id == fx.Task.Id);
+            settled.Status.ShouldBe(AgentTaskStatus.Succeeded);
+            after.Status.ShouldBe(QueuedMessageStatus.Canceled);
+            after.DeliveryAttempts.ShouldBe(1);
+            fx.Runner.RawInputs.ShouldBeEmpty();
+            return;
+        }
+        (await verify.AgentTasks.SingleAsync(t => t.Id == fx.Task.Id)).Status.ShouldBe(AgentTaskStatus.Working);
         if (arm == "cancelled-then-prompt")
         {
             after.Status.ShouldBe(QueuedMessageStatus.Sent);
