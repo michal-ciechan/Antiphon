@@ -1287,6 +1287,20 @@ public sealed partial class WorktreeManager : IWorktreeManager
         if (await DescribeAdminWorkAsync(repoPath, admin, start, ct) is { } work)
             throw await RefuseAsync(work);
 
+        // update-ref -d needs the packed-refs lock even for a loose branch. A dead Git
+        // journal gives no ownership of that lock. Preserve the registration as well.
+        var common = CanonicalGitPath(await Open(repoPath, throwOnError: true).CommonDirectoryAsync(ct));
+        var packedLock = Path.Combine(common, "packed-refs.lock");
+        if (File.Exists(packedLock))
+        {
+            var move = packedLock.IndexOfAny(['\'', '\r', '\n', '[', ']', '*', '?']) < 0
+                ? $"\nmv '{packedLock}' '{packedLock}.kept-{Guid.NewGuid():N}'\n"
+                : " ";
+            throw new ConflictException($"Interrupted worktree creation kept because packed-refs.lock exists in {common}. "
+                + "Wait for other writers. Only after confirming no Git process uses the repository, move the stale lock aside,"
+                + move + "then retry the task.");
+        }
+
         _logger.LogWarning(
             "Recovering interrupted worktree creation {CreationId} at {Path}: removing the locked initializing registration and adding {Branch} again",
             intent.CreationId, worktreePath, branch);
@@ -1450,7 +1464,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
         // Verb (and the worktree subcommand) only: arguments carry paths and branch names.
         using var span = ServerGitProcess.Span("worktree", arguments, "git " + (arguments.Count == 0 ? ""
             : arguments[0] == "worktree" && arguments.Count > 1 ? "worktree " + arguments[1] : arguments[0]));
-        var mutating = arguments.Any(a => a is "add" or "remove" or "checkout-index");
+        var mutating = arguments.Any(a => a is "add" or "remove" or "checkout-index" or "update-ref");
         // Reads git answers without a word on stderr are answered in process when libgit2's answer is git's own
         // (InProcessGitReads; ANTIPHON_GIT_INPROCESS=off turns it off). A fresh repository handle per call, so
         // every check before a mutation still reads the repository as it is now.
