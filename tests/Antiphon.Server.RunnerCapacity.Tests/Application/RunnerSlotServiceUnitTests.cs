@@ -146,7 +146,7 @@ public sealed class RunnerSlotServiceUnitTests
 
         public Task<List<RunnerSlotPendingIntent>> ListPendingAsync(bool localCustodyOnly, CancellationToken ct) =>
             Task.FromResult(Pending.OrderBy(i => i.CreatedAt)
-                .Select(i => new RunnerSlotPendingIntent(i.Id, i.SessionId, i.FailureReason, i.Message)).ToList());
+                .Select(i => new RunnerSlotPendingIntent(i.Id, i.SessionId, i.FailureReason, i.Message, i.CreatedAt)).ToList());
 
         public Task<List<RunnerSlotIntentState>> ListIntentStatesAsync(IReadOnlyCollection<Guid> intentIds, CancellationToken ct)
         {

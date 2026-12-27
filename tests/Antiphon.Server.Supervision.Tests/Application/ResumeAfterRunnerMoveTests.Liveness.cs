@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -12,6 +13,8 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -182,6 +185,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
     [Arguments("launch-cancelled")]
     [Arguments("owed-stop-done")]
     [Arguments("slot-released")]
+    [Arguments("vanished")]
     [Arguments("intent-closed")]
     public async Task A_conversation_that_ended_properly_never_holds_the_agent(string proof)
     {
@@ -192,7 +196,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
             s.ExitSignal = proof == "exit-signal" ? 9 : null;
             s.Status = proof switch
             {
-                "ordinary-stop" => SessionStatus.Running,
+                "ordinary-stop" or "vanished" => SessionStatus.Running,
                 "launch-cancelled" => SessionStatus.Starting,
                 _ => SessionStatus.Failed,
             };
@@ -220,7 +224,14 @@ public sealed partial class ResumeAfterRunnerMoveTests
         {
             var store = new RunnerSlotStore(db);
             if (proof == "slot-released")
+            {
+                w.Directory.Lists(A, w.SessionId, generation: await GenerationAsync(w));
                 await RunnerSlotService.ReleaseAsync(w.Directory, store, new EfUnitOfWork(db), A, w.SessionId, "stuck", default);
+            }
+            if (proof == "vanished")
+                (await w.Harness.Provider.GetRequiredService<AgentSessionRuntime>().ObserveExitAsync(
+                    new SessionRunnerExitedEvent(w.SessionId, null, AgentExitReason.Unknown, 0, await GenerationAsync(w)), default))
+                    .ShouldBe(SessionExitDisposition.Applied);
             if (proof == "intent-closed")
                 await RunnerSlotService.CloseIntentAsync(store, (await db.AgentIncidents.SingleAsync()).Id, "operator",
                     "the host was wiped", TimeProvider.System, default);
@@ -235,7 +246,7 @@ public sealed partial class ResumeAfterRunnerMoveTests
         (await w.TryStartAsync(Fresh)).ShouldBeNull();
 
         w.Launches.ShouldBe([w.Expected(B)]);
-        if (proof is "exit-code" or "exit-signal" or "ordinary-stop" or "launch-cancelled" or "owed-stop-done" or "slot-released")
+        if (proof is "exit-code" or "exit-signal" or "ordinary-stop" or "launch-cancelled" or "owed-stop-done" or "slot-released" or "vanished")
             w.Directory.Asked.ShouldNotContain(A);
     }
 
@@ -259,6 +270,136 @@ public sealed partial class ResumeAfterRunnerMoveTests
         (await w.TryStartAsync(Fresh)).ShouldBeOfType<ConflictException>().Code.ShouldBe(Unverified);
 
         w.Launches.ShouldBeEmpty();
+    }
+
+    /// <summary>A runner that held nothing answers a release too, also while a launch is still in its probes.</summary>
+    [Test]
+    [Arguments("the same", true)]
+    [Arguments("another", false)]
+    [Arguments("none", false)]
+    public async Task A_slot_release_proves_the_end_of_the_generation_that_the_runner_held(string held, bool proved)
+    {
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: B);
+        var generation = await GenerationAsync(w);
+        if (held != "none")
+            w.Directory.Lists(A, w.SessionId, generation: held == "another" ? generation.AddMinutes(-5) : generation);
+
+        await using (var db = w.Db())
+            await RunnerSlotService.ReleaseAsync(w.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), A, w.SessionId, "stuck", default);
+
+        await using var after = w.Db();
+        ((await after.AgentSessions.SingleAsync()).FailureReason?.EndsWith(SessionEndProof.Runner) == true).ShouldBe(proved);
+    }
+
+    /// <summary>The runner lists an exit whose event was missed; it forgets that one too.</summary>
+    [Test]
+    [Arguments(AgentExitReason.Unknown, null, true)]
+    [Arguments(AgentExitReason.HerdrPaneLeftOpen, null, false)]
+    [Arguments(AgentExitReason.HerdrDetached, null, false)]
+    [Arguments(AgentExitReason.ProcessExited, 1, false)]
+    public async Task A_listed_exit_without_code_or_signal_is_recorded_as_a_confirmed_end(
+        AgentExitReason reason, int? code, bool recorded)
+    {
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: B);
+        await w.EditSessionAsync(s => (s.Status, s.FailureReason, s.ExitCode, s.ExitSignal) = (SessionStatus.Running, null, null, null));
+        w.Directory.Answers[A] = await ExitedAsync(w, reason, code);
+
+        await using (var scope = w.Harness.Provider.CreateAsyncScope())
+        await using (var db = w.Db())
+            await new SessionReconciliationService(
+                new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+                HerdrLane.ForContext(new HerdrLaneStore(db)), w.Directory.Local,
+                scope.ServiceProvider.GetRequiredService<IEventBus>(), scope.ServiceProvider.GetRequiredService<IAlertService>(),
+                new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
+                new PtyHostCensusProbe(), new PtyHostCensusAlertState(),
+                Options.Create(new SessionReconciliationSettings { CensusAlertEnabled = false }), TimeProvider.System,
+                NullLogger<SessionReconciliationService>.Instance, w.Harness.LaunchQueue, w.Directory).ScanAsync(default);
+
+        await using var after = w.Db();
+        var row = await after.AgentSessions.SingleAsync();
+        row.EndedAt.ShouldNotBeNull();
+        row.Status.ShouldNotBe(SessionStatus.Running);
+        (row.FailureReason?.EndsWith(SessionEndProof.Runner) == true).ShouldBe(recorded);
+    }
+
+    private static async Task<Func<Task<RunnerInventory>>> ExitedAsync(World w, AgentExitReason reason, int? code)
+    {
+        var generation = await GenerationAsync(w);
+        return () => Task.FromResult<RunnerInventory>(new RunnerInventory.Available(
+            [new(w.SessionId, 1, generation, "Exited", code, reason, 0) { AcceptedStartedAt = generation }]));
+    }
+
+    /// <summary>The answer of a release was lost. The list then cannot speak for a launch that has not reached it.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_release_finished_from_the_list_neither_proves_an_end_nor_closes_a_later_launch(bool resumed)
+    {
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: B);
+        await LoseReleaseAnswerAsync(w);
+        if (resumed)
+            await RelaunchAsync(w, SessionStatus.Starting);
+
+        await ReconcileAsync(w);
+
+        await using (var db = w.Db())
+        {
+            (await db.AgentIncidents.CountAsync(i => i.Kind == AgentIncidentKind.RunnerSlotForceReleased)).ShouldBe(1);
+            var row = await db.AgentSessions.SingleAsync();
+            row.Status.ShouldBe(resumed ? SessionStatus.Starting : SessionStatus.Stopped);
+            row.FailureReason.ShouldBeNull();
+        }
+        if (!resumed)
+            w.Directory.Unavailable(A);
+        (await w.TryStartAsync(Fresh)).ShouldNotBeNull();
+        w.Launches.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task A_relaunch_during_the_audit_of_a_release_keeps_a_clean_row()
+    {
+        await using var w = await World.CreateAsync(pinned: false, recorded: A, current: B);
+        await LoseReleaseAnswerAsync(w);
+        await using (var db = w.Db())
+            await RunnerSlotService.ReconcilePendingReleasesAsync(w.Directory, new RunnerSlotStore(db),
+                new BeforeSave(new EfUnitOfWork(db), () => RelaunchAsync(w, SessionStatus.Running)), default);
+
+        await using var after = w.Db();
+        (await after.AgentIncidents.CountAsync(i => i.Kind == AgentIncidentKind.RunnerSlotForceReleased)).ShouldBe(1);
+        var row = await after.AgentSessions.SingleAsync();
+        row.Status.ShouldBe(SessionStatus.Running);
+        row.FailureReason.ShouldBeNull();
+    }
+
+    private static async Task LoseReleaseAnswerAsync(World w)
+    {
+        await w.EditSessionAsync(s => (s.Status, s.FailureReason) = (SessionStatus.Stopped, null));
+        w.Directory.Lists(A, w.SessionId, generation: await GenerationAsync(w));
+        w.Directory.LoseReleaseAnswer(A);
+        await using var db = w.Db();
+        await Should.ThrowAsync<TimeoutException>(() => RunnerSlotService.ReleaseAsync(
+            w.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), A, w.SessionId, "stuck", default));
+    }
+
+    private static Task RelaunchAsync(World w, SessionStatus status) => w.EditSessionAsync(s =>
+    {
+        (s.Status, s.FailureReason, s.EndedAt) = (status, null, null);
+        s.StartedAt = SessionGeneration.Next(s.StartedAt, DateTime.UtcNow.AddSeconds(1));
+    });
+
+    private sealed class BeforeSave(IUnitOfWork inner, Func<Task> act) : IUnitOfWork
+    {
+        public bool InTransaction => inner.InTransaction;
+        public Task<ITransactionScope> BeginAsync(CancellationToken ct, System.Data.IsolationLevel? isolation = null, bool joinExisting = true) =>
+            inner.BeginAsync(ct, isolation, joinExisting);
+        public async Task SaveAsync(CancellationToken ct)
+        {
+            await act();
+            await inner.SaveAsync(ct);
+        }
+        public Task<SaveOutcome> TrySaveAsync(CancellationToken ct, bool captureConcurrencyConflict = true) =>
+            inner.TrySaveAsync(ct, captureConcurrencyConflict);
+        public void Discard() => inner.Discard();
     }
 
     /// <summary>The kill by id stops the generation of the row, so another one needs the release of its slot.</summary>

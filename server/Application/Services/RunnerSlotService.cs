@@ -152,7 +152,7 @@ public static partial class RunnerSlotService
                     }
                 }
 
-                if (await FinishAsync(store, work, runnerId, sessionId, intent.Message, ct))
+                if (await FinishAsync(store, work, runnerId, sessionId, intent.Message, ct, releasedAt: intent.CreatedAt))
                     finished.Add(sessionId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -411,9 +411,10 @@ public static partial class RunnerSlotService
             intentId = intent.Id;
         }
         intents?.Add(intentId);
+        SessionRunnerSessionDto released;
         try
         {
-            await (runner ?? directory.Resolve(runnerId)).ReleaseSlotAsync(sessionId, reason, ct);
+            released = await (runner ?? directory.Resolve(runnerId)).ReleaseSlotAsync(sessionId, reason, ct);
         }
         catch (Exception ex) when (ex is ConflictException or RunnerProblemException)
         {
@@ -428,6 +429,11 @@ public static partial class RunnerSlotService
         }
 
         await FinishAsync(store, work, runnerId, sessionId, reason, ct);
+        // CARD-2787: only the answer proves an end, and only of the generation it names. A runner that held nothing
+        // names none, also while a launch is in its sign-in probes.
+        if (released is { Status: "Exited", AcceptedStartedAt: { } generation })
+            await store.RecordEndProofAsync(
+                sessionId, SessionGeneration.Normalize(generation), SessionEndProof.Runner, RunnerUnknownReasons, ct);
     }
 
     /// <summary>
@@ -436,7 +442,8 @@ public static partial class RunnerSlotService
     /// failed audit save leaves the intents pending.
     /// </summary>
     private static async Task<bool> FinishAsync(
-        IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, string reason, CancellationToken ct)
+        IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, string reason, CancellationToken ct,
+        DateTime? releasedAt = null)
     {
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         var direct = PendingPrefix + runnerId;
@@ -444,7 +451,7 @@ public static partial class RunnerSlotService
         var claimed = await store.ClaimPendingAsync(sessionId, direct, swept, ct);
         if (claimed == 0)
             return false;
-        await AuditAsync(store, runnerId, sessionId, reason, ct);
+        await AuditAsync(store, runnerId, sessionId, reason, releasedAt, ct);
         await work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
@@ -486,14 +493,18 @@ public static partial class RunnerSlotService
         return text;
     }
 
+    /// <param name="releasedAt">
+    /// Set when the release is finished from the runner's list. The list does not show a launch in its sign-in probes, so
+    /// a launch that began after the release stays open.
+    /// </param>
     private static async Task AuditAsync(
-        IRunnerSlotStore store, string runnerId, Guid sessionId, string reason, CancellationToken ct)
+        IRunnerSlotStore store, string runnerId, Guid sessionId, string reason, DateTime? releasedAt, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var session = await store.FindSessionAsync(sessionId, ct);
-        if (session is not null
-            && session.Status is SessionStatus.Created or SessionStatus.Starting
-                or SessionStatus.Running or SessionStatus.Stopping)
+        if (session is { Status: SessionStatus.Created or SessionStatus.Starting
+                or SessionStatus.Running or SessionStatus.Stopping }
+            && !(session.Status is SessionStatus.Created or SessionStatus.Starting && session.StartedAt > releasedAt))
         {
             SessionTermination.Record(session, SessionTerminationSource.OperatorRequest);
             session.Status = SessionStatus.Stopped;
@@ -501,8 +512,6 @@ public static partial class RunnerSlotService
             session.LastSeenAt = now;
             session.FailureReason = reason;
         }
-        if (session?.RunnerId == runnerId)
-            SessionEndProof.Record(session, SessionEndProof.Runner);
 
         var key = sessionId.ToString("D");
         var agentId = await store.FindPointerAgentIdAsync(key, ct);

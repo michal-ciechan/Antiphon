@@ -473,6 +473,32 @@ public partial class AgentSessionRuntimeTests
         finally { await CleanupSessionAsync(sessionId, agentId); DeleteDirectoryBestEffort(logPath); }
     }
 
+    /// <summary>CARD-2787: an end without code or signal is on the row, whoever closed it first.</summary>
+    [Test]
+    [Arguments(SessionStatus.Running, AgentExitReason.Unknown, null, true)]
+    [Arguments(SessionStatus.Stopped, AgentExitReason.Unknown, null, true)]
+    [Arguments(SessionStatus.Running, AgentExitReason.HerdrPaneLeftOpen, null, false)]
+    [Arguments(SessionStatus.Running, AgentExitReason.ProcessExited, 1, false)]
+    public async Task An_exit_without_evidence_is_recorded_as_a_confirmed_end(
+        SessionStatus status, AgentExitReason reason, int? code, bool recorded)
+    {
+        var (sessionId, agentId, logPath, runtime, startedAt) = await SeedRunningSessionAsync(SessionTerminationSource.OperatorRequest, status);
+        try
+        {
+            await using (var seed = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
+                await seed.AgentSessions.Where(s => s.Id == sessionId).ExecuteUpdateAsync(u => u
+                    .SetProperty(s => s.StandingAgentId, agentId).SetProperty(s => s.RunnerId, "runner-a")
+                    .SetProperty(s => s.RunnerStoreId, Guid.NewGuid()).SetProperty(s => s.RunnerCwd, "/work"));
+
+            await runtime.ObserveExitAsync(new SessionRunnerExitedEvent(sessionId, code, reason, 0, startedAt), CancellationToken.None);
+
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+            var row = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
+            (row.FailureReason?.EndsWith(SessionEndProof.Runner) == true).ShouldBe(recorded);
+        }
+        finally { await CleanupSessionAsync(sessionId, agentId); DeleteDirectoryBestEffort(logPath); }
+    }
+
     [Test]
     public async Task An_operator_stopped_row_gets_no_evidence()
     {

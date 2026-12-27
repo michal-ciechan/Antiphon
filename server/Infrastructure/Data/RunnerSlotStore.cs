@@ -39,7 +39,7 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
         }
         return query
             .OrderBy(incident => incident.CreatedAt)
-            .Select(incident => new RunnerSlotPendingIntent(incident.Id, incident.SessionId, incident.FailureReason, incident.Message))
+            .Select(incident => new RunnerSlotPendingIntent(incident.Id, incident.SessionId, incident.FailureReason, incident.Message, incident.CreatedAt))
             .ToListAsync(ct);
     }
 

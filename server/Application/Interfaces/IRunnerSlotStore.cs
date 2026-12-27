@@ -71,7 +71,7 @@ public interface IRunnerSlotStore
     Task<VerificationExecution?> FindExecutionAsync(Guid executionId, Guid sessionId, DateTime generation, CancellationToken ct);
 }
 
-public sealed record RunnerSlotPendingIntent(Guid Id, Guid? SessionId, string? FailureReason, string Message);
+public sealed record RunnerSlotPendingIntent(Guid Id, Guid? SessionId, string? FailureReason, string Message, DateTime CreatedAt);
 
 public sealed record RunnerSlotIntentState(Guid Id, Guid? SessionId, string? FailureReason);
 
