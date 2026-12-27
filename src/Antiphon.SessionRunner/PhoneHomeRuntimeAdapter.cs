@@ -187,6 +187,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         _runtime.ClearLiveBufferAsync(sessionId, ct);
     public Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct) =>
         _runtime.ResizeAsync(sessionId, cols, rows, ct);
+    public IDisposable? BeginStop(Guid sessionId, DateTime? generation = null) => _runtime.BeginStop(sessionId, generation);
     public Task<RunnerKillGenerationResult> KillGenerationAsync(
         Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
         _runtime.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, TimeSpan.FromSeconds(15), ct);

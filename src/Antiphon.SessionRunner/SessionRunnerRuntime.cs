@@ -1058,9 +1058,19 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         return session.ToDto();
     }
 
+    /// <summary>
+    /// CARD-2780: ends the commands of a session that wait for its host, and refuses new ones until the
+    /// result is disposed. They hold the gates that the stop itself needs. Null when no such session is here.
+    /// </summary>
+    public IDisposable? BeginStop(Guid sessionId, DateTime? generation = null) =>
+        _sessions.TryGetValue(sessionId, out var session)
+        && (generation is null || SessionGeneration.Equal(session.AcceptedStartedAt, generation))
+            ? session.BeginStop() : null;
+
     public async Task<RunnerKillGenerationResult> KillGenerationAsync(
         Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct)
     {
+        using var stop = BeginStop(sessionId, expectedAcceptedStartedAt);
         var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
@@ -1666,6 +1676,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(reason))
             throw new ArgumentException("A release reason is required.", nameof(reason));
 
+        using var stop = BeginStop(sessionId);
         var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try

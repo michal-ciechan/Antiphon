@@ -19,9 +19,11 @@ public sealed class PtyHostClient : IAsyncDisposable
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Task _readLoop;
-    private TaskCompletionSource<PtyHostMessage>? _pendingReply;
+
+    // CARD-2780: the requests on the wire, oldest first; also the lock of this queue. The replies carry
+    // no request id, so a request whose caller left keeps its place until its reply comes.
+    private readonly Queue<PendingReply> _replies = new();
     private int _retired;
-    private Exception? _writeFailure;
 
     /// <summary>Live output chunk with its host-assigned sequence number.</summary>
     public event Action<long, string>? OnOutput;
@@ -32,12 +34,6 @@ public sealed class PtyHostClient : IAsyncDisposable
     public event Action<Exception?>? OnDisconnected;
 
     public HelloAckMessage Hello { get; }
-
-    /// <summary>
-    /// CARD-2780: how long a host may take to read one frame. Above any pause of a healthy host, and
-    /// below the server's 60 s request timeout and the 80 s after which it recovers an unknown input.
-    /// </summary>
-    internal TimeSpan FrameWriteLimit { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <param name="pipe">A connection whose hello is done.</param>
     internal PtyHostClient(Stream pipe, HelloAckMessage hello)
@@ -240,25 +236,27 @@ public sealed class PtyHostClient : IAsyncDisposable
         var tracked = request is LaunchMessage launch && LinuxPlacementLaunch.AppliesTo(launch);
         var requestStarted = tracked ? Stopwatch.GetTimestamp() : 0;
         var launchWriteStarted = false;
+        var pending = new PendingReply(request.GetType());
         await _requestGate.WaitAsync(ct);
         try
         {
-            var tcs = new TaskCompletionSource<PtyHostMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Volatile.Write(ref _pendingReply, tcs);
             await WriteFrameAsync(() =>
             {
-                if (!tracked)
-                    return request;
-                var now = Stopwatch.GetTimestamp();
-                var deadline = LinuxPlacementLaunch.Stamp(requestStarted, now);
-                if (deadline <= now)
-                    throw new VerificationCustodyException("verification_custody_start_failed");
-                launchWriteStarted = true;
-                return ((LaunchMessage)request) with { LinuxPlacementDeadline = deadline };
+                if (tracked)
+                {
+                    var now = Stopwatch.GetTimestamp();
+                    var deadline = LinuxPlacementLaunch.Stamp(requestStarted, now);
+                    if (deadline <= now)
+                        throw new VerificationCustodyException("verification_custody_start_failed");
+                    request = ((LaunchMessage)request) with { LinuxPlacementDeadline = deadline };
+                    launchWriteStarted = true;
+                }
+                lock (_replies) _replies.Enqueue(pending); // Under the write gate, so in wire order.
+                return request;
             }, ct);
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(LinuxPlacementLaunch.RequestLimit);
-            return await tcs.Task.WaitAsync(timeoutCts.Token);
+            return await pending.Reply.Task.WaitAsync(timeoutCts.Token);
         }
         catch (Exception ex) when (launchWriteStarted && ex is OperationCanceledException or IOException)
         {
@@ -267,9 +265,44 @@ public sealed class PtyHostClient : IAsyncDisposable
         }
         finally
         {
-            Volatile.Write(ref _pendingReply, null);
+            if (!pending.Reply.TrySetCanceled())
+                _ = pending.Reply.Task.Exception; // The pipe ended it after its caller had left.
             _requestGate.Release();
         }
+    }
+
+    private void Answer(PtyHostMessage reply)
+    {
+        lock (_replies)
+        {
+            while (_replies.TryPeek(out var oldest))
+            {
+                if (oldest.IsAnsweredBy(reply))
+                {
+                    _replies.Dequeue().Reply.TrySetResult(reply);
+                    return;
+                }
+
+                // Late: a stray error has already ended the request that this one belongs to.
+                if (!oldest.Reply.Task.IsCompleted)
+                    return;
+                _replies.Dequeue(); // Abandoned, and passed over by the host.
+            }
+        }
+    }
+
+    private sealed class PendingReply(Type request)
+    {
+        public TaskCompletionSource<PtyHostMessage> Reply { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool IsAnsweredBy(PtyHostMessage reply) => reply switch
+        {
+            LaunchedMessage => request == typeof(LaunchMessage),
+            AttachedMessage or ResyncMessage => request == typeof(AttachMessage),
+            StatusReplyMessage => request == typeof(StatusRequestMessage),
+            CustodyReplyMessage => request == typeof(CustodyRequestMessage),
+            _ => true, // An error names no request.
+        };
     }
 
     private Task SendAsync(PtyHostMessage message, CancellationToken ct) => WriteFrameAsync(() => message, ct);
@@ -277,7 +310,8 @@ public sealed class PtyHostClient : IAsyncDisposable
     /// <summary>
     /// CARD-2780: <paramref name="ct"/> cancels a frame only before its first byte. After that it only
     /// releases the caller: the frame goes on under the write gate, because the host would take the next
-    /// command for the rest of a cut one.
+    /// command for the rest of a cut one. It has no time limit: a healthy host does not read while its
+    /// agent does not read the terminal. It ends when it is complete or the pipe closes.
     /// </summary>
     private async Task WriteFrameAsync(Func<PtyHostMessage> message, CancellationToken ct)
     {
@@ -289,35 +323,20 @@ public sealed class PtyHostClient : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            // Nobody awaits it any more; its failure reaches OnDisconnected.
+            // Nobody awaits it any more. The next command reports a pipe that failed.
             _ = write.ContinueWith(static ended => ended.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             throw;
         }
     }
 
-    /// <summary>Releases the write gate when the frame is complete or the pipe is retired.</summary>
     private async Task WriteFrameUnderGateAsync(Func<PtyHostMessage> message)
     {
         try
         {
             if (Volatile.Read(ref _retired) != 0)
                 throw new EndOfStreamException("pty-host connection retired.");
-            var frame = message();
-            using var limit = new CancellationTokenSource(FrameWriteLimit);
-            try
-            {
-                await PtyHostFraming.WriteAsync(_pipe, frame, limit.Token);
-            }
-            catch (OperationCanceledException ex)
-            {
-                // The host drops a cut frame with its connection, so this command was not carried out.
-                var failure = new IOException(
-                    $"pty-host did not read a command within {FrameWriteLimit.TotalSeconds:0.#} s; its connection is closed.", ex);
-                Volatile.Write(ref _writeFailure, failure);
-                await RetireAsync();
-                throw failure;
-            }
+            await PtyHostFraming.WriteAsync(_pipe, message(), CancellationToken.None);
         }
         finally
         {
@@ -325,7 +344,6 @@ public sealed class PtyHostClient : IAsyncDisposable
         }
     }
 
-    /// <summary>A frame may have been cut, or its reply abandoned: nothing may use this pipe again.</summary>
     private async Task RetireAsync()
     {
         Interlocked.Exchange(ref _retired, 1);
@@ -354,17 +372,13 @@ public sealed class PtyHostClient : IAsyncDisposable
                         break;
 
                     case LaunchedMessage or AttachedMessage or ResyncMessage or StatusReplyMessage or CustodyReplyMessage:
-                        Volatile.Read(ref _pendingReply)?.TrySetResult(message);
+                        Answer(message);
                         break;
 
-                    case ErrorMessage error:
-                        var pending = Volatile.Read(ref _pendingReply);
-                        if (pending is null || !pending.TrySetResult(message))
-                        {
-                            // Unsolicited error (e.g. rejected fire-and-forget input) - nothing to
-                            // fail; the session state machine will observe consequences if any.
-                        }
-
+                    case ErrorMessage:
+                        // With no request under way it is unsolicited (e.g. a rejected fire-and-forget
+                        // input): nothing to fail; the session state machine will observe consequences.
+                        Answer(message);
                         break;
                 }
             }
@@ -377,16 +391,16 @@ public sealed class PtyHostClient : IAsyncDisposable
             failure = ex;
         }
 
-        failure = Volatile.Read(ref _writeFailure) ?? failure;
-        Volatile.Read(ref _pendingReply)?.TrySetException(
-            failure ?? new EndOfStreamException("pty-host pipe closed."));
+        lock (_replies)
+            while (_replies.TryDequeue(out var pending))
+                pending.Reply.TrySetException(failure ?? new EndOfStreamException("pty-host pipe closed."));
         OnDisconnected?.Invoke(failure);
     }
 
     public async ValueTask DisposeAsync()
     {
         _lifetime.Cancel();
-        await _pipe.DisposeAsync();
+        await RetireAsync();
         try
         {
             await _readLoop.WaitAsync(TimeSpan.FromSeconds(5));
@@ -397,8 +411,8 @@ public sealed class PtyHostClient : IAsyncDisposable
         }
 
         _lifetime.Dispose();
-        // Not _writeGate: a frame whose caller left still releases it, and it holds nothing to dispose.
-        _requestGate.Dispose();
+        // Not the gates: a frame whose caller left still releases its gate, and the commands behind it
+        // must get their turn to fail. They hold nothing to dispose.
     }
 
     /// <summary>

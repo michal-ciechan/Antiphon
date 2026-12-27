@@ -126,6 +126,8 @@ public sealed partial class SessionRunnerRuntime
         private string? _herdrOrigin;
         private DateTime? _acceptedStartedAt;
         private int _terminalInputWriters;
+        private int _stops;
+        private CancellationTokenSource _hostWaits = new();
         private bool _terminalInputUncertain;
         private long _inputRevision;
         private long _ptyContentEpoch;
@@ -1868,7 +1870,7 @@ public sealed partial class SessionRunnerRuntime
             }
 
             var client = await AwaitClientAsync(ct);
-            await WriteBackendAsync(() => client.InputAsync(input, ct));
+            await WriteBackendAsync(() => WaitForHostAsync(wait => client.InputAsync(input, wait), ct));
             BackendInput.Enqueue(input);
 
             Task WriteBackendAsync(Func<Task> write)
@@ -1903,7 +1905,7 @@ public sealed partial class SessionRunnerRuntime
                 _ptyContentEpoch++;
             }
             if (_client is { } client)
-                await client.ClearLiveBufferAsync(ct);
+                await WaitForHostAsync(client.ClearLiveBufferAsync, ct);
         }
 
         public async Task ResizeAsync(int cols, int rows, CancellationToken ct)
@@ -1917,12 +1919,64 @@ public sealed partial class SessionRunnerRuntime
             }
 
             var client = await AwaitClientAsync(ct);
-            await client.ResizeAsync(cols, rows, ct);
+            await WaitForHostAsync(wait => client.ResizeAsync(cols, rows, wait), ct);
+        }
+
+        /// <summary>
+        /// CARD-2780: a host takes no command while its agent does not read the terminal. The wait for it
+        /// has no limit, but it holds a gate that a stop needs, so a stop ends it.
+        /// </summary>
+        private async Task WaitForHostAsync(Func<CancellationToken, Task> command, CancellationToken ct)
+        {
+            CancellationToken stopping;
+            lock (_gate) stopping = _hostWaits.Token;
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, stopping);
+            try
+            {
+                await command(wait.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new IOException($"Session '{_sessionId}' is being stopped; its pty-host did not confirm the command.");
+            }
+        }
+
+        /// <summary>Ends the waits for the host and admits no new one until the stop is over.</summary>
+        internal IDisposable BeginStop() => new Stop(this);
+
+        private sealed class Stop : IDisposable
+        {
+            private RunnerSession? _session;
+
+            public Stop(RunnerSession session)
+            {
+                _session = session;
+                CancellationTokenSource waits;
+                lock (session._gate)
+                {
+                    session._stops++;
+                    waits = session._hostWaits;
+                }
+
+                waits.Cancel();
+            }
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _session, null) is not { } session)
+                    return;
+                lock (session._gate)
+                {
+                    if (--session._stops == 0)
+                        session._hostWaits = new CancellationTokenSource();
+                }
+            }
         }
 
         public async Task KillAsync(TimeSpan timeout, CancellationToken ct, string? exitReasonOverride = null)
         {
             // Slice 16: the pending sidecar is the Herdr state's; its pane id is read in the same section.
+            using var stop = BeginStop();
             string? pendingPaneId;
             lock (_gate)
             {
@@ -1960,10 +2014,31 @@ public sealed partial class SessionRunnerRuntime
             if (_client is not { } client)
                 return;
 
-            await client.KillAsync(timeout, ct);
             // Parity with the old in-proc KillAsync: wait for the exit (with a grace margin for
             // the pipe round-trip); the liveness sweep is the backstop if it never arrives.
-            await Task.WhenAny(_exited.Task, Task.Delay(timeout + TimeSpan.FromSeconds(2), ct));
+            using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            bound.CancelAfter(timeout + TimeSpan.FromSeconds(2));
+            try { await client.KillAsync(timeout, bound.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* The host does not read. */ }
+            await Task.WhenAny(_exited.Task, Task.Delay(Timeout.InfiniteTimeSpan, bound.Token));
+            // A tracked execution ends only with proof from its own host.
+            if (!_exited.Task.IsCompleted && !ct.IsCancellationRequested && VerificationBinding is null)
+                await KillUnresponsiveHostAsync();
+        }
+
+        /// <summary>
+        /// CARD-2780: a host that is blocked by its agent never reads the kill. Kills its process tree, the
+        /// agent included, and records the exit that the host can no longer report.
+        /// </summary>
+        private async Task KillUnresponsiveHostAsync()
+        {
+            _logger.LogWarning("pty-host {HostPid} of session {SessionId} did not confirm a kill; killing its process tree",
+                _hostPid, _sessionId);
+            KillHostIfStillOurs();
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+            while (!MarkVanishedIfDead(_processLiveness, _exitReasonOverride ?? PtyExitReason.KilledByRequest.ToString())
+                && !HasExited && DateTime.UtcNow < deadline)
+                await Task.Delay(20);
         }
 
         /// <summary>
@@ -1994,7 +2069,7 @@ public sealed partial class SessionRunnerRuntime
         /// to Exited and publish the SessionExited event the normal observer missed. Idempotent and
         /// race-safe: re-checks the status under the gate before transitioning.
         /// </summary>
-        public bool MarkVanishedIfDead(IProcessLivenessProbe probe)
+        public bool MarkVanishedIfDead(IProcessLivenessProbe probe, string exitReason = "ProcessVanished")
         {
             if (ReleaseUnprovenHostIfDead(probe))
                 return true;
@@ -2022,14 +2097,14 @@ public sealed partial class SessionRunnerRuntime
                 _status = "Exited";
                 SealTaskTranscript();
                 // No native wait status exists for a vanished process; keep the code unknown.
-                _exitReason = "ProcessVanished";
+                _exitReason = exitReason;
                 exitCode = _exitCode;
                 lastSequence = _lastSequence;
             }
 
             _events.Publish(
                 SessionRunnerEventNames.SessionExited,
-                ExitEnvelope(exitCode, "ProcessVanished", lastSequence));
+                ExitEnvelope(exitCode, exitReason, lastSequence));
             _clientReady.TrySetResult(false);
             _exited.TrySetResult();
             _tailer?.NotifyChildExited();
@@ -2046,7 +2121,7 @@ public sealed partial class SessionRunnerRuntime
             }
 
             // The session is declared dead; the host (if any survives) has no further purpose.
-            _ = Task.Run(ShutdownHostAsync);
+            _ = Task.Run(() => ShutdownHostAsync());
             return true;
         }
 
@@ -2244,11 +2319,19 @@ public sealed partial class SessionRunnerRuntime
             if (!HasExited || _hostPid <= 0)
                 return;
 
-            await ShutdownHostAsync();
-            if (VerificationBinding is not null && _custodyShutdown is not null)
-                await _custodyShutdown.WaitAsync(ct);
-
             var deadline = DateTime.UtcNow + bound;
+            using (var ack = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                ack.CancelAfter(bound / 2); // A blocked host does not read it either.
+                await ShutdownHostAsync(ack.Token);
+            }
+
+            if (VerificationBinding is not null && _custodyShutdown is not null)
+            {
+                await _custodyShutdown.WaitAsync(ct);
+                deadline = DateTime.UtcNow + bound;
+            }
+
             var killed = false;
             while (DateTime.UtcNow < deadline)
             {
@@ -2347,7 +2430,7 @@ public sealed partial class SessionRunnerRuntime
             }
         }
 
-        private async Task ShutdownHostAsync()
+        private async Task ShutdownHostAsync(CancellationToken ct = default)
         {
             if (VerificationBinding is not null)
             {
@@ -2361,7 +2444,7 @@ public sealed partial class SessionRunnerRuntime
 
             try
             {
-                await client.ShutdownAsync(CancellationToken.None);
+                await client.ShutdownAsync(ct);
             }
             catch (Exception ex)
             {
