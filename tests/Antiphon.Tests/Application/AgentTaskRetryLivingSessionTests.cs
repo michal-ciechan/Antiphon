@@ -525,6 +525,36 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
         (await TaskAsync(task)).Status.ShouldBe(verb == "cancel" ? AgentTaskStatus.Canceled : AgentTaskStatus.Queued);
     }
 
+    /// <summary>Whoever cancels expects the process to end. So the event says that it goes on, why, and how to stop it.</summary>
+    [Test]
+    [Arguments("resumed", AgentTaskStatus.Blocked, null, "standing agent")]
+    [Arguments("resumed", AgentTaskStatus.Working, "not needed", "standing agent")]
+    [Arguments("task", AgentTaskStatus.Working, null, "another open task")]
+    [Arguments("kept", AgentTaskStatus.Working, null, null)]
+    [Arguments("kept", AgentTaskStatus.Working, "not needed", null)]
+    public async Task A_cancel_says_which_session_it_did_not_stop(string use, AgentTaskStatus status, string? reason, string? why)
+    {
+        var (task, _) = await SeedUsedAsync("standing", use, A, status);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(task.Id, default, reason);
+
+        var text = (await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentTaskEvents.AsNoTracking()
+            .SingleAsync(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Canceled)).Detail;
+        var plain = reason is null ? "Canceled." : "Canceled: " + reason;
+        if (why is null)
+        {
+            factory.Directory.Kills.ShouldBe([task.SessionId]);
+            text.ShouldBe(plain);
+            return;
+        }
+        await ShouldStillRunAsync(task);
+        text.ShouldStartWith(plain);
+        text.ShouldContain($"Session {task.SessionId:D} was not stopped");
+        text.ShouldContain(why);
+        text.ShouldContain($"POST /api/sessions/{task.SessionId:D}/kill");
+    }
+
     /// <summary>What the task itself still occupies is stopped as before.</summary>
     [Test]
     [Arguments("standing", AgentTaskStatus.Working)]
