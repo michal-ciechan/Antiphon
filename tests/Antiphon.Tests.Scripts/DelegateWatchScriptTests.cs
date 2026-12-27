@@ -89,6 +89,21 @@ public sealed partial class DelegateWatchScriptTests
     }
 
     [Test]
+    public void C0731_watch_flags_a_stale_brief_without_changing_the_next_stage()
+    {
+        using var watch = new Watch();
+        NightlyReportHttpResponse Stale(string _) =>
+            Detail(First, "Succeeded", next: "Review", report: "Marked", undeliveredRefinements: 1);
+        watch.Run(Stale, Prefix).ShouldBe(0);
+        watch.Lines.ShouldHaveSingleItem().ShouldContain("next=review (stale-brief)");
+
+        watch.Run(Stale, Prefix, "--json").ShouldBe(0);
+        using var json = JsonDocument.Parse(watch.Lines.ShouldHaveSingleItem());
+        json.RootElement.GetProperty("next").GetString().ShouldBe("review");
+        json.RootElement.GetProperty("undeliveredRefinements").GetInt32().ShouldBe(1);
+    }
+
+    [Test]
     public void Omits_stale_pushed_sha_and_ignores_claims_in_the_report_body()
     {
         using var watch = new Watch();
@@ -266,10 +281,11 @@ public sealed partial class DelegateWatchScriptTests
     }
 
     private static NightlyReportHttpResponse Detail(string id, string status, string title = "Publish tests",
-        string? next = null, string? report = null, object? remoteSync = null, int verdictAttempt = 2) =>
+        string? next = null, string? report = null, object? remoteSync = null, int verdictAttempt = 2,
+        int? undeliveredRefinements = null) =>
         new(200, JsonSerializer.Serialize(new
         {
-            summary = new { id, status, role = "Code", title, attempt = 2, reportEvidence = report },
+            summary = new { id, status, role = "Code", title, attempt = 2, reportEvidence = report, undeliveredRefinements },
             nextStage = next,
             verdictAttempt,
             progressEvidence = new { remoteSync },

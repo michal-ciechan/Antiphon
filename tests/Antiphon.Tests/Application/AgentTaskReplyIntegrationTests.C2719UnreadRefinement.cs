@@ -82,7 +82,7 @@ public partial class AgentTaskReplyIntegrationTests
     [Arguments(AgentKind.ClaudeCode, "done", AgentTaskStatus.Succeeded)]
     [Arguments(AgentKind.Codex, "blocked", AgentTaskStatus.Blocked)]
     [Arguments(AgentKind.Grok, "failed", AgentTaskStatus.Failed)]
-    public async Task C0731_same_turn_correction_survives_restart_and_cannot_start_another_turn(
+    public async Task C0731_same_turn_correction_survives_restart_and_stays_queued_only_while_blocked(
         AgentKind kind, string verdict, AgentTaskStatus expected)
     {
         using var workspace = new TempWorkspace();
@@ -104,7 +104,8 @@ public partial class AgentTaskReplyIntegrationTests
             report + "\n" + DelegationReportFormatter.ReportToken(task.Id, verdict), DateTime.UtcNow);
         await SeedEntryAsync(session, TranscriptKinds.TurnEnd, null, DateTime.UtcNow);
         await CreateService(restarted).OnTurnEndAsync(session, default);
-        await Queue(restarted).FlushSessionAsync(session, default);
+        if (expected != AgentTaskStatus.Blocked)
+            await Queue(restarted).FlushSessionAsync(session, default);
 
         await using var verify = CreateContext();
         var settled = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
@@ -116,8 +117,99 @@ public partial class AgentTaskReplyIntegrationTests
         note.Body.ShouldContain("was not read");
         terminal.SubmittedBodies.ShouldBeEmpty();
         (await verify.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == session))
-            .Status.ShouldBe(QueuedMessageStatus.Canceled);
+            .Status.ShouldBe(expected == AgentTaskStatus.Blocked ? QueuedMessageStatus.Pending : QueuedMessageStatus.Canceled);
         await AssertRefinementCountAsync(settled, 1);
+    }
+
+    [Test]
+    [Arguments(WorkspaceMode.Worktree, false)]
+    [Arguments(WorkspaceMode.Shared, false)]
+    [Arguments(WorkspaceMode.Shared, true)]
+    public async Task C0731_reply_to_a_question_only_clears_a_correction_seen_before_done(
+        WorkspaceMode mode, bool seenAfterReply)
+    {
+        using var workspace = new TempWorkspace();
+        using var factory = new TestScopeFactory(freshScopes: true);
+        var service = CreateService(factory);
+        var parent = await SeedSessionAsync(workspace.Path);
+        var (task, session) = await SeedDispatchedTaskAsync(workspace.Path, parent, t =>
+        {
+            t.Workspace = mode;
+            if (mode == WorkspaceMode.Worktree)
+                t.WorktreePath = Path.Combine(workspace.Path, "missing-worktree");
+        });
+        await SeedEntryAsync(session, TranscriptKinds.UserPrompt, DelegationReportFormatter.TaskMarker(task.Id), DateTime.UtcNow);
+        await service.RefineAsync(task.Id, "Use multiple runner IDs.", default);
+        await SeedEntryAsync(session, TranscriptKinds.AssistantText,
+            "Which branch?\n" + DelegationReportFormatter.ReportToken(task.Id, "blocked"), DateTime.UtcNow);
+        await SeedEntryAsync(session, TranscriptKinds.TurnEnd, null, DateTime.UtcNow);
+        await service.OnTurnEndAsync(session, default);
+
+        await using var db = CreateContext();
+        var blocked = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
+        blocked.Status.ShouldBe(AgentTaskStatus.Blocked);
+        await AssertRefinementCountAsync(blocked, 1);
+        var inputs = db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == session);
+        var first = await inputs.SingleAsync();
+        await service.AnswerAsync(task.Id, "Use master.", default);
+        var answer = await inputs.SingleAsync(m => m.Id != first.Id);
+        answer.Body.ShouldNotContain("multiple runner IDs");
+        await SeedEntryAsync(session, TranscriptKinds.UserPrompt, answer.Body, DateTime.UtcNow);
+        if (seenAfterReply)
+            await SeedEntryAsync(session, TranscriptKinds.QueuedUserPrompt, first.Body, DateTime.UtcNow);
+        else if (mode == WorkspaceMode.Shared)
+        {
+            await service.RefineAsync(task.Id, "Use separate paths.", default);
+            var second = await inputs.SingleAsync(m => m.Id != first.Id && m.Id != answer.Id);
+            await SeedEntryAsync(session, TranscriptKinds.QueuedUserPrompt, second.Body, DateTime.UtcNow);
+        }
+        await SeedEntryAsync(session, TranscriptKinds.AssistantText,
+            "Plan written.\n--- next stage ---\nnext: review\nhandoff: Check it.\n"
+            + DelegationReportFormatter.ReportToken(task.Id, "done"), DateTime.UtcNow);
+        await SeedEntryAsync(session, TranscriptKinds.TurnEnd, null, DateTime.UtcNow);
+        await service.OnTurnEndAsync(session, default);
+
+        var done = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        done.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        done.NextStage.ShouldBe(PipelineHandoffKind.Review);
+        if (mode == WorkspaceMode.Worktree)
+            TaskProgressJson.TryReadEvidence(done.CompletionProgressEvidenceJson).ShouldNotBeNull();
+        await AssertRefinementCountAsync(done, seenAfterReply ? 0 : 1);
+        var note = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == parent)
+            .OrderByDescending(m => m.Sequence).FirstAsync();
+        if (seenAfterReply)
+            note.Body.ShouldNotContain("stale-brief");
+        else
+        {
+            note.NoteHeader.ShouldNotBeNull().ShouldContain("next=review (stale-brief)");
+            TaskProgressJson.UndeliveredRefinements(done.CompletionProgressEvidenceJson, done.Attempt)
+                .ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(first.CreatedAt);
+        }
+        (await inputs.SingleAsync(m => m.Id == first.Id)).Status.ShouldBe(
+            seenAfterReply ? QueuedMessageStatus.Sent : QueuedMessageStatus.Canceled);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task C0731_one_prompt_joined_with_a_draft_confirms_only_one_correction(int submissions)
+    {
+        using var workspace = new TempWorkspace();
+        using var factory = new TestScopeFactory(freshScopes: true);
+        var service = CreateService(factory);
+        var (task, session) = await SeedDispatchedTaskAsync(workspace.Path);
+        await SeedEntryAsync(session, TranscriptKinds.UserPrompt, DelegationReportFormatter.TaskMarker(task.Id), DateTime.UtcNow);
+        const string correction = "Use multiple runner IDs.";
+        for (var i = 0; i < submissions; i++)
+            await service.RefineAsync(task.Id, correction, default);
+        await SeedTurnAsync(session, "An operator draft\n" + DelegationReportFormatter.BuildRefinement(task, correction),
+            "Plan written.\n" + DelegationReportFormatter.ReportToken(task.Id, "done"));
+        await service.OnTurnEndAsync(session, default);
+
+        await using var db = CreateContext();
+        var done = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        done.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        await AssertRefinementCountAsync(done, submissions - 1);
     }
 
     [Test]
