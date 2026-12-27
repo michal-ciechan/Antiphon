@@ -100,10 +100,9 @@ function cleanupObjects(names, ids) {
   const after=new Set(d('volume','ls','-q').split('\n'));
   for(const name of names)assert(!after.has(name),'FixtureVolumeResidue');
 }
-// The 1s cancel witness times the docker client. A node shim on that path
-// canceled container create before the helper existed (run 20261031-224720-95fc,
-// preview-75a3fe88: context canceled at 1.000s). Exec the real client. Volume
-// rm stays in node so the intent and fault cut are unchanged.
+// CARD-2788: cancelling during create can leave a Created helper that was
+// never running. For N1, wait for Docker's start acknowledgement, withhold
+// the CID and time out a real Docker client that cannot signal the helper.
 function writeDockerShim() {
   const mark = label + '=' + scope.prefix;
   const lines = [
@@ -130,8 +129,10 @@ function writeDockerShim() {
     '    if [ "${args[$i]}" = --cidfile ]; then args[$((i+1))]="${args[$((i+1))]}.native-withheld"; found=1; break; fi',
     '  done',
     '  [ "$found" = 1 ] || exit 2',
-    '  args=(run --sig-proxy=false "${args[@]:1}")',
-    '  "$JQ" -nc \'{args:["native-cid-cut"],withheldCid:true}\' >> "$ROOT/docker-calls.jsonl" || exit 2',
+    '  id=$("$REAL" run --detach "${args[@]:1}") || exit 2',
+    '  [[ "$id" =~ ^[0-9a-f]{64}$ ]] || exit 2',
+    '  "$JQ" -nc --arg id "$id" \'{args:["native-cid-cut"],withheldCid:true,started:$id}\' >> "$ROOT/docker-calls.jsonl" || exit 2',
+    '  exec timeout --kill-after=2s 1s "$REAL" wait "$id"',
     'fi',
     'cid=""',
     'if [ "${args[0]:-}" = run ]; then',
@@ -525,11 +526,13 @@ async function n1(f) {
   const foreignNonce=crypto.randomBytes(8).toString('hex');
   const foreign=d('run','-d','--network','none','--label',label+'='+scope.prefix,'--label','io.antiphon.preview-audit='+f.op+':'+foreignNonce,'--name','c1008-preview-'+f.op+'-'+foreignNonce,scope.image,'sleep','infinity');f.ids.push(foreign);
   const cancelOffset=fs.statSync(scope.root+'/docker-calls.jsonl').size;
-  const timed=await shell(f,'c1008_git_program() { printf "exec sleep 30\\n"; }\nC1008_AUDIT_TIMEOUT_SECONDS=1\nif c1008_audit_readonly; then exit 71; fi','cancel');
+  const timed=await shell(f,'c1008_git_program() { printf "exec sleep 30\\n"; }\nC1008_AUDIT_TIMEOUT_SECONDS=40\nif c1008_audit_readonly; then exit 71; fi','cancel');
   assert.equal(timed.code,0,'owned helper timeout refuses and joins: '+timed.stdout+timed.stderr);
+  assert.match(timed.stdout,/audit check=preview-helper status=124 /,'N1 real client timed out after start');
   const cancelCalls=fs.readFileSync(scope.root+'/docker-calls.jsonl','utf8').slice(cancelOffset).trim().split('\n').filter(Boolean).map(JSON.parse);
-  assert(cancelCalls.some(c=>c.withheldCid),'N1 timeout deliberately withholds the production CID');
-  assert(cancelCalls.some(c=>c.args[0]==='kill' && /^[0-9a-f]{64}$/.test(c.args[1]) && c.args[1]!==foreign),'N1 real owned helper was killed despite missing CID');
+  const started=cancelCalls.find(c=>c.withheldCid)?.started;
+  assert.match(started,/^[0-9a-f]{64}$/,'N1 timeout deliberately withholds the production CID');
+  assert(cancelCalls.some(c=>c.args[0]==='kill' && c.args[1]===started && started!==foreign),'N1 real owned helper was killed despite missing CID');
   assert.equal(json('inspect',foreign)[0].State.Running,true,'foreign helper not killed');
   const attached=d('ps','-aq','--no-trunc','--filter','label=io.antiphon.preview-audit','--filter','name=c1008-preview-'+f.op).split('\n').filter(Boolean).filter(id=>id!==foreign);
   assert.deepEqual(attached,[],'N1 owned helper absent after timeout; same-prefix foreign helper survives');
