@@ -138,6 +138,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     internal SemaphoreSlim LaunchGateForTest(Guid sessionId) =>
         _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
 
+    /// <summary>CARD-2785: the first wait before a session reconnects to its host. Only a test changes it.</summary>
+    internal TimeSpan HostReconnectDelay { get; set; } = TimeSpan.FromMilliseconds(250);
+
+    private (SemaphoreSlim SessionGate, TimeSpan Delay) ReconnectPolicy(Guid sessionId) =>
+        (_launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1)), HostReconnectDelay);
+
     // Most commands hold a session's gate for less. An older server asks for a decision when a compaction
     // stop is refused, so a refusal must mean a session that is really stuck.
     private static readonly TimeSpan BusySessionWait = TimeSpan.FromSeconds(2);
@@ -752,7 +758,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         request = ICodexRunnerBackend.ApplyWindowsLaunchPolicy(request, useHerdr);
         RecordCreationAttemptUnderGate(request.SessionId, request.AcceptedStartedAt);
 
-        var session = new RunnerSession(request.SessionId, _settings, _events, _logger, _transcriptClaims, _processLiveness) { StopIntents = StopIntents };
+        var session = new RunnerSession(request.SessionId, _settings, _events, _logger, _transcriptClaims, _processLiveness)
+            { StopIntents = StopIntents, Reconnect = ReconnectPolicy(request.SessionId) };
         session.BindAcceptedGeneration(request.AcceptedStartedAt);
         session.RetainCheckout(request.Cwd);
         if (request.VerificationBinding is { } binding)
@@ -2046,7 +2053,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
             if (manifest.HostPid > 0 && probe.IsAlive(manifest.HostPid, manifest.HostStartTimeUtc))
             {
-                var session = new RunnerSession(manifest.SessionId, _settings, _events, _logger, _transcriptClaims) { StopIntents = StopIntents };
+                var session = new RunnerSession(manifest.SessionId, _settings, _events, _logger, _transcriptClaims)
+                    { StopIntents = StopIntents, Reconnect = ReconnectPolicy(manifest.SessionId) };
                 session.BindAcceptedGeneration(manifest.AcceptedStartedAt);
                 if (manifest.VerificationBinding is { } binding)
                     session.SetCustody(_custody.Value, binding);

@@ -69,6 +69,19 @@ tracked execution is the exception, because only its own host can prove its end 
 A pty-host that gets a frame it cannot read closes that connection without an error frame, keeps
 its session and listens again. After two such connections in a row it waits a quarter of a second
 before each next one, and logs only the 1st, 2nd, 4th, 8th and so on (CARD-2785).
+When the pipe of a running session is lost and its verified host process lives, the runner connects
+again: at most eight attempts, after 250 ms and then twice as long each time up to 8 s, each under
+the session's gate for about two seconds at most and never under the workspace mutation gate. A pipe
+that is lost again within a minute goes on with the same count. The peer and the host instance must
+prove themselves as at an adoption, the lost client is closed first, and the host replays exactly
+what follows the last output the runner has, then the exit if there was one. When the host no longer
+keeps all of that, the mirror starts again from what it does keep and `SessionAdopted` tells open
+terminals to read the buffer. No command is sent again. A stop, a release or the runner's own end
+wins over an attempt, and a tracked execution is never reconnected. When all attempts fail, the
+session is a held pending row `pty_host_unreachable` (Starting, no SessionExited): input is refused
+before its first byte, the agent is not killed, and the server raises its pending incident. A kill or
+release still ends the host's process tree, the vanish sweep reports the exit once the agent's own
+process is dead, and a restarted runner adopts the host again (CARD-2785).
 An input that a stop refuses before its first byte is not recorded, so the runner's own
 knowledge of the session's input stays valid when the stop does not happen.
 Input and ConditionalInput use the runtime's per-session gate, independently of
