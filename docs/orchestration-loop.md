@@ -3202,6 +3202,7 @@ for a terminal desktop `card-task-<id8>` worktree and retires it through `TryRet
 (re-read before every row, so it also stops a running tick; an invalid hot reload counts as disabled); dry run
 `Execute=false`; preview `POST /api/agent-tasks/worktree-residue/desktop-legacy-release/preview` (operator only,
 always dry, runs while disabled). Settings are scalars only: a shape validator refuses an array, object or null.
+<a id="reported-desktop-worktrees"></a>
 **Reported non-Code worktrees (CARD-0670).** The shipped server sets
 `WorktreeLegacyRelease:UseRunnerRetentionForNonCode=true`. For these tasks the job requires a nonblank
 stored `Result` and waits `RunnerWorktreeRetention:MinTerminalHours` from completion (default and desktop
