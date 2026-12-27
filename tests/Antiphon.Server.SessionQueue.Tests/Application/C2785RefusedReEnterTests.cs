@@ -88,6 +88,36 @@ public class C2785RefusedReEnterTests
         (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
     }
 
+    /// <summary>More refusals than there are repeats: none of them is spent, or the lost Enter would never be made good.</summary>
+    [Test]
+    public async Task C2785_Refused_repeats_are_not_spent()
+    {
+        await using var h = await CreateAsync(AgentKind.Grok);
+        h.Adapter.SwallowSubmits = 1;
+        var refused = RefuseEnters(h, enter => enter is > 1 and < 6);
+
+        await h.Queue.EnqueueAsync(h.SessionId, Body, MessageSendMode.WhenIdle, CancellationToken.None);
+
+        refused().ShouldBe(4);
+        h.Adapter.Inputs.ShouldBe([Body, "\r", "\r"]);
+        (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
+    /// <summary>Once a repeat gets through, a missing record speaks against the prompt again, as without the refusal.</summary>
+    [Test]
+    public async Task C2785_A_repeat_that_gets_through_ends_the_doubt()
+    {
+        await using var h = await CreateAsync(AgentKind.Grok);
+        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        var refused = RefuseEnters(h, enter => enter == 2);
+
+        await h.Queue.EnqueueAsync(h.SessionId, Body, MessageSendMode.WhenIdle, CancellationToken.None);
+
+        refused().ShouldBe(1);
+        h.Adapter.Inputs.Count(i => i == "\r").ShouldBeGreaterThan(1);
+        (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.NoTranscriptRecord);
+    }
+
     /// <summary>A send now has no row to keep. Its caller hears that the result is unknown, not that nothing was sent.</summary>
     [Test]
     public async Task C2785_A_send_now_without_a_record_ends_as_unknown_and_keeps_the_session()
