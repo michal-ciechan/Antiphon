@@ -14,4 +14,8 @@ public interface IDelegationWorktreeStore
 
     /// <summary>Whether the task has a park row.</summary>
     Task<bool> IsParkedAsync(Guid taskId, CancellationToken ct);
+
+    /// <summary>CARD-0695: a task other than <paramref name="taskId"/> whose row records this branch, or null. Task
+    /// branches carry only the first eight digits of the task id, so the name alone does not prove an owner.</summary>
+    Task<Guid?> FindOtherBranchOwnerAsync(Guid taskId, string branch, CancellationToken ct);
 }

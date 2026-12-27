@@ -36,6 +36,24 @@ internal static class InterruptedWorktreeCreation
         return AdminDirectory(worktreePath);
     }
 
+    /// <summary>
+    /// CARD-0695: the process died after <c>git worktree add -b</c> made the branch and before it registered the
+    /// worktree. git 2.54 leaves exactly this when its <c>git branch</c> child is killed: the branch, no registration
+    /// and no directory, beside the incomplete intent.
+    /// </summary>
+    public static void DiedBeforeRegistration(string worktreeRoot, string worktreePath)
+    {
+        MarkIncomplete(worktreeRoot, worktreePath);
+        LoseRegistrationAndDirectory(worktreePath);
+    }
+
+    /// <summary>The registration and the directory are both gone; the creation record and the branch remain.</summary>
+    public static void LoseRegistrationAndDirectory(string worktreePath)
+    {
+        Directory.Delete(AdminDirectory(worktreePath), recursive: true);
+        Directory.Delete(worktreePath, recursive: true);
+    }
+
     public static string AdminDirectory(string worktreePath)
     {
         var gitFile = File.ReadAllText(Path.Combine(worktreePath, ".git")).Trim();
@@ -45,15 +63,22 @@ internal static class InterruptedWorktreeCreation
         return Path.GetFullPath(Path.Combine(worktreePath, gitFile[prefix.Length..].Trim()));
     }
 
-    private static void MarkIncomplete(string worktreeRoot, string worktreePath)
+    private static void MarkIncomplete(string worktreeRoot, string worktreePath) =>
+        EditRecord(worktreeRoot, worktreePath, node =>
+        {
+            node["creationComplete"] = false;
+            node.Remove("gitDirectory");
+        });
+
+    /// <summary>Rewrites the one creation record of <paramref name="worktreePath"/>.</summary>
+    public static void EditRecord(string worktreeRoot, string worktreePath, Action<JsonObject> edit)
     {
         var rewritten = 0;
         foreach (var file in Directory.EnumerateFiles(Path.Combine(worktreeRoot, ".antiphon", "worktrees"), "*.json"))
         {
             var node = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
             if (Path.GetFullPath((string)node["path"]!) != Path.GetFullPath(worktreePath)) continue;
-            node["creationComplete"] = false;
-            node.Remove("gitDirectory");
+            edit(node);
             File.WriteAllText(file, node.ToJsonString());
             rewritten++;
         }

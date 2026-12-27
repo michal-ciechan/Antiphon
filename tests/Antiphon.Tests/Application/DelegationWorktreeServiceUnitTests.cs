@@ -122,5 +122,8 @@ public sealed class DelegationWorktreeServiceUnitTests
             Calls.Add("park:" + taskId);
             return Task.FromResult(Parked.Contains(taskId));
         }
+
+        public Task<Guid?> FindOtherBranchOwnerAsync(Guid taskId, string branch, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 }

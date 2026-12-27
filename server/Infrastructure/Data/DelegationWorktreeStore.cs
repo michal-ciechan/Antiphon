@@ -16,4 +16,10 @@ public sealed class DelegationWorktreeStore(AppDbContext db) : IDelegationWorktr
 
     public Task<bool> IsParkedAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskParks.AnyAsync(p => p.TaskId == taskId, ct);
+
+    public Task<Guid?> FindOtherBranchOwnerAsync(Guid taskId, string branch, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => t.Id != taskId && t.WorktreeBranch == branch)
+            .Select(t => (Guid?)t.Id)
+            .FirstOrDefaultAsync(ct);
 }
