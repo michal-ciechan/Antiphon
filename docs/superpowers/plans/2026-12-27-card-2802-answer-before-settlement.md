@@ -25,3 +25,4 @@ Use the existing shared PostgreSQL fixture, isolated task and session IDs, an em
 | CP-5 | green | CP-1 | policy | `/*/*/(TestClassificationPolicyTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(DerivedImpactIndexTests*)\|(ServerGitProcessTests*)/*` | R-2, R-3 | pass | 15 | 4 |
 | CP-6 | green | tests/Antiphon.Server.Git.Tests | git | `/*/*/(GitIndexLockTests*)\|(ServerGitAssemblyTests*)/*` | R-3 | pass | 2 | 3 |
 | CP-7 | green | tests/Antiphon.Tests.Invariants | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-3 | pass | 1 | 3 |
+| CP-8 | green | tests/Antiphon.Server.Persistence.Tests | model | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-3 | pass | 2 | 4 |

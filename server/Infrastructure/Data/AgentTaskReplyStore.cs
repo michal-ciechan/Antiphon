@@ -303,6 +303,16 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
     public Task<SessionQueuedMessage?> FindQueuedByConversationKeyAsync(string conversationKey, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking().FirstOrDefaultAsync(m => m.ConversationKey == conversationKey, ct);
 
+    // Only a Blocked reply has both a Replied event and an event-keyed queue row.
+    // Use the actual wire (possibly a spill pointer), in queue order even if two rounds share a clock tick.
+    public Task<SessionQueuedMessage?> LatestBlockedReplyTrackedAsync(
+        Guid taskId, Guid sessionId, string inputPrefix, CancellationToken ct) =>
+        db.SessionQueuedMessages
+            .Where(m => m.AgentSessionId == sessionId && m.Origin == QueuedMessageOrigin.Delegation
+                && db.AgentTaskEvents.Any(e => e.AgentTaskId == taskId && e.AgentSessionId == sessionId
+                    && e.Type == AgentTaskEventType.Replied && m.ConversationKey == inputPrefix + e.Id.ToString()))
+            .OrderByDescending(m => m.Sequence).FirstOrDefaultAsync(ct);
+
     public Task<List<SessionQueuedMessage>> ListUnconfirmedByKeyPrefixAsync(
         Guid sessionId, string first, string second, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking()

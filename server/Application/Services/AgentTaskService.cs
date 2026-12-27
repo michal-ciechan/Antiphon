@@ -83,6 +83,7 @@ public sealed class AgentTaskService
     private readonly DefaultRunnerRoutingPolicy _defaultRunner;
     private readonly SessionMessageQueueService? _messageQueue;
     private readonly IAgentTaskReplyStore? _replyStore;
+    private readonly AgentTaskReplyService? _replies;
     // CARD-1610. Optional. Absent, a Failed task's detail cannot tell a fresh listed seat from
     // an unconfirmed one and reports the release as unknown.
     private readonly SeatOccupancyState? _seats;
@@ -139,8 +140,10 @@ public sealed class AgentTaskService
         // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
         IAgentKindIntegrations? kindIntegrations = null,
         IRegisteredProjectRootStore? projectRoots = null,
-        IAgentTaskReplyStore? replyStore = null)
+        IAgentTaskReplyStore? replyStore = null,
+        AgentTaskReplyService? replies = null)
     {
+        _replies = replies;
         _replyStore = replyStore;
         _projectRoots = projectRoots;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
@@ -3237,8 +3240,9 @@ public sealed class AgentTaskService
     {
         var observed = await _store.FindTaskUntrackedSingleOrDefaultAsync(id, ct)
             ?? throw new NotFoundException(nameof(AgentTask), id);
-        var gate = (observed.Status == AgentTaskStatus.Working || observed.CeilingHeldAt is not null)
-            && observed.AgentSessionId is { } sessionId ? _messageQueue?.GetLock(sessionId) : null;
+        using var hold = observed.AgentSessionId is Guid recipient && _replies is not null
+            ? await _replies.HoldForCancelAsync(recipient, ct) : null;
+        var gate = observed.AgentSessionId is Guid sessionId ? _messageQueue?.GetLock(sessionId) : null;
         if (gate is not null) await gate.WaitAsync(ct);
         AgentTask canceled;
         try
@@ -3255,6 +3259,8 @@ public sealed class AgentTaskService
         if (observed is null)
             return;
 
+        using var hold = observed.AgentSessionId is Guid recipient && _replies is not null
+            ? await _replies.HoldForCancelAsync(recipient, ct) : null;
         var gate = observed.AgentSessionId is Guid sessionId ? _messageQueue?.GetLock(sessionId) : null;
         if (observed.AgentSessionId is not null && gate is null)
             return;
@@ -3327,6 +3333,8 @@ public sealed class AgentTaskService
         if (trimmed is not null)
             task.FailureReason = trimmed;
         AddEvent(task.Id, AgentTaskEventType.Canceled, null, trimmed is null ? "Canceled." : "Canceled: " + trimmed, now);
+        if (sessionId is Guid recipient && _replyStore is not null)
+            await AgentTaskReplyService.CancelTaskInputsAsync(_replyStore, task, recipient, now, ct);
         await MergeHelperOutcome.RecordUnresolvedAsync(_store.MergeHelper, task, now, ct);
         await _store.SaveAsync(ct);
         return task;

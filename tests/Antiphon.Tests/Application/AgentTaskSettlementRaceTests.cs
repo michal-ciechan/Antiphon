@@ -572,9 +572,11 @@ public class AgentTaskSettlementRaceTests
 
     private static async Task SeedAnswerTurnAsync(Guid sessionId, Guid taskId, string answer, string report)
     {
-        var prompt = DelegationReportFormatter.TaskMarker(taskId) + "\n\n" + answer;
         var body = report.TrimEnd() + "\n" + DelegationReportFormatter.ReportToken(taskId, "done");
         await using var db = CreateContext();
+        var prompt = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId)
+            .Select(m => m.Body).SingleAsync();
+        prompt.ShouldContain(answer);
         var seq = await db.TranscriptEntries
             .Where(t => t.AgentSessionId == sessionId)
             .MaxAsync(t => (long?)t.Sequence) ?? 0;

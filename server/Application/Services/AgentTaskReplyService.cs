@@ -239,7 +239,7 @@ public sealed partial class AgentTaskReplyService
                 return TurnOutcome.Nothing;
             db.EnsureRuntimeActionFence(task.Id, task.Attempt, heldSession, heldGeneration);
         }
-        var turn = await ExtractMarkedTurnAsync(db, sessionId, task, ct, boundaryCeiling);
+        var turn = await ExtractMarkedTurnAsync(services, db, sessionId, task, ct, boundaryCeiling);
 
         if (turn.Interrupted is { } interrupted)
         {
@@ -261,7 +261,7 @@ public sealed partial class AgentTaskReplyService
             if (turn.PreReplyBoundary)
             {
                 _logger.LogDebug(
-                    "Session {SessionId}: newest boundary predates task {ShortId}'s reply watermark #{Watermark}; waiting for the answer turn",
+                    "Session {SessionId}: waiting for task {ShortId}'s answer turn after watermark #{Watermark}",
                     sessionId, DelegationReportFormatter.Short(task.Id), task.RepliedAtSequence);
                 return turn;
             }
@@ -1401,6 +1401,13 @@ public sealed partial class AgentTaskReplyService
             db.AddEvent(NewEvent(
                 task.Id, AgentTaskEventType.Warning,
                 FinalMessageMissingDetail(settledBody.Length, _settings.FinalMessageGraceSeconds), now));
+        }
+
+        if (turn.Boundary is { AnswerUnconfirmed: true })
+        {
+            const string warning = "The caller's answer was not confirmed in the transcript before this report. Check the result against that answer.";
+            callerWarning = callerWarning is null ? warning : $"{warning}\n\n{callerWarning}";
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
         }
 
         // Same three surfaces, different fact: the turn handed work to background subagents that
@@ -3236,12 +3243,59 @@ public sealed partial class AgentTaskReplyService
         MidTurnInterruptPolicy.IsRefinementKey(row.ConversationKey)
         || AgentTaskInputService.TryParseConversationKey(row.ConversationKey, out _, out var id) && refined.Contains(id);
 
+    // Cancel must wait for a refinement already between its open-task check and queue insert.
+    // Keep the same lock order as RefineAsync and settlement.
+    internal async Task<IDisposable> HoldForCancelAsync(Guid sessionId, CancellationToken ct)
+    {
+        var gate = await EnterSettleAsync(sessionId, "cancel", ct);
+        return new RefinementHold(() => ExitSettle(sessionId, gate));
+    }
+
     // Release just after the settlement save, before any caller delivery or nudge cancellation.
     // The enclosing using also releases on exceptions and discarded Review transactions.
-    private sealed class RefinementHold(SemaphoreSlim gate) : IDisposable
+    private sealed class RefinementHold(Action release) : IDisposable
     {
-        private SemaphoreSlim? _gate = gate;
-        public void Dispose() => Interlocked.Exchange(ref _gate, null)?.Release();
+        private Action? _release = release;
+        public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+    }
+
+    private static Task<List<SessionQueuedMessage>> TaskInputsAsync(
+        IAgentTaskReplyStore db, AgentTask task, Guid session, CancellationToken ct)
+    {
+        var interrupt = MidTurnInterruptPolicy.ConversationKeyPrefix + task.Id.ToString("N") + ":";
+        var input = AgentTaskInputService.ConversationKeyPrefix(task.Id);
+        return db.QueueOnSameContext().ListTrackedForSessionAsync(session,
+            m => m.Origin == QueuedMessageOrigin.Delegation
+                && (task.DispatchedAt == null || m.CreatedAt >= task.DispatchedAt)
+                && m.ConversationKey != null && (m.ConversationKey.StartsWith(interrupt) || m.ConversationKey.StartsWith(input)),
+            orderBySequence: true, ct);
+    }
+
+    // The canceling service holds the recipient gate and commits these rows with Canceled.
+    internal static async Task CancelTaskInputsAsync(
+        IAgentTaskReplyStore db, AgentTask task, Guid session, DateTime now, CancellationToken ct)
+    {
+        foreach (var row in await TaskInputsAsync(db, task, session, ct))
+            SettleInput(row, seen: false, now);
+    }
+
+    private static bool SettleInput(SessionQueuedMessage row, bool seen, DateTime now)
+    {
+        if (row.Status == QueuedMessageStatus.Canceled
+            || row.Status == QueuedMessageStatus.Sent && row.DeliveryVerdict != null) return false;
+        if (seen)
+        {
+            row.Status = QueuedMessageStatus.Sent;
+            row.SentAt ??= now;
+            row.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
+            row.DeliveryVerdictAt = now;
+        }
+        else
+        {
+            row.Status = QueuedMessageStatus.Canceled;
+            row.CanceledAt = now;
+        }
+        return true;
     }
 
     // CARD-0731. The queue's verdict can lag the transcript or confirm a later turn.
@@ -3257,13 +3311,7 @@ public sealed partial class AgentTaskReplyService
         var keep = false;
         try
         {
-            var interrupt = MidTurnInterruptPolicy.ConversationKeyPrefix + task.Id.ToString("N") + ":";
-            var input = AgentTaskInputService.ConversationKeyPrefix(task.Id);
-            var rows = await db.QueueOnSameContext().ListTrackedForSessionAsync(session,
-                m => m.Origin == QueuedMessageOrigin.Delegation
-                    && (task.DispatchedAt == null || m.CreatedAt >= task.DispatchedAt)
-                    && m.ConversationKey != null && (m.ConversationKey.StartsWith(interrupt) || m.ConversationKey.StartsWith(input)),
-                orderBySequence: true, ct);
+            var rows = await TaskInputsAsync(db, task, session, ct);
             if (rows.Count == 0) return null;
             var refined = (await db.ListRefinedEventIdsAsync(task.Id, ct)).ToHashSet();
             var previous = TaskProgressJson.UndeliveredRefinements(task.CompletionProgressEvidenceJson, task.Attempt)?.ToList() ?? [];
@@ -3272,7 +3320,7 @@ public sealed partial class AgentTaskReplyService
                 || row.Status == QueuedMessageStatus.Canceled && !previous.Contains(row.CreatedAt));
             if (rows.Count == 0) return null;
 
-            var prompts = boundary?.Prompts ?? (await LoadPromptsInSpanAsync(db, session, task.DispatchedAt, ct)).TurnPrompts;
+            var prompts = boundary?.Span.TurnPrompts ?? (await LoadPromptsInSpanAsync(db, session, task.DispatchedAt, ct)).TurnPrompts;
             var before = boundary?.Sequence ?? long.MaxValue;
             // One complete prompt can satisfy only one submission, even for identical corrections.
             var receipts = prompts.Where(p => p.Sequence < before && p.Text is not null).ToList();
@@ -3282,20 +3330,7 @@ public sealed partial class AgentTaskReplyService
                 previous.Remove(row.CreatedAt);
                 var seen = TakeRefinementPrompt(receipts, row);
                 if (!seen) missed.Add(row.CreatedAt);
-                if (row.Status == QueuedMessageStatus.Canceled
-                    || row.Status == QueuedMessageStatus.Sent && row.DeliveryVerdict != null) continue;
-                if (seen)
-                {
-                    row.Status = QueuedMessageStatus.Sent;
-                    row.SentAt ??= now;
-                    row.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
-                    row.DeliveryVerdictAt = now;
-                }
-                else if (task.Status != AgentTaskStatus.Blocked)
-                {
-                    row.Status = QueuedMessageStatus.Canceled;
-                    row.CanceledAt = now;
-                }
+                if (seen || task.Status != AgentTaskStatus.Blocked) SettleInput(row, seen, now);
             }
             // A missing queue row supplies no proof of delivery. Keep its original warning.
             if (previous.Count > 0)
@@ -3306,7 +3341,7 @@ public sealed partial class AgentTaskReplyService
             task.CompletionProgressEvidenceJson = TaskProgressJson.RecordRefinements(
                 task.CompletionProgressEvidenceJson, task.Attempt, missed);
             keep = true;
-            return new RefinementHold(gate);
+            return new RefinementHold(() => gate.Release());
         }
         finally
         {
@@ -3545,7 +3580,7 @@ public sealed partial class AgentTaskReplyService
     /// identity; CreatedAt is the store time, never the record's backdated Timestamp.
     /// </summary>
     private readonly record struct BoundaryFacts(long Sequence, DateTime CreatedAt,
-        IReadOnlyList<TranscriptPromptSpan.PromptRow> Prompts);
+        TranscriptPromptSpan.Result Span, bool AnswerUnconfirmed = false);
 
     /// <summary>
     /// What a finished turn was: our task's report, nothing yet, or — the dangerous one — a real
@@ -3622,12 +3657,50 @@ public sealed partial class AgentTaskReplyService
     private readonly record struct ApiErrorStubFacts(
         string? ErrorClass, int? ErrorStatus, string? ErrorText, long Sequence, string? Uuid);
 
+    // CARD-2802. A correction can start a marked turn after acceptance but before the answer
+    // is typed. Serialize the transcript decision and retirement with the queue's next flush.
+    private async Task<BoundaryFacts?> ReadBoundaryAsync(
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, Guid sessionId,
+        TranscriptEntry end, CancellationToken ct)
+    {
+        var gate = task.RepliedAtSequence.HasValue
+            ? services.GetRequiredService<SessionMessageQueueService>().GetLock(sessionId) : null;
+        if (gate is not null) await gate.WaitAsync(ct);
+        try
+        {
+            var span = await LoadPromptsInSpanAsync(db, sessionId, task.DispatchedAt, ct);
+            var boundary = new BoundaryFacts(end.Sequence, end.CreatedAt, span);
+            if (task.RepliedAtSequence is not long watermark) return boundary;
+
+            var answer = await db.LatestBlockedReplyTrackedAsync(task.Id, sessionId,
+                AgentTaskInputService.ConversationKeyPrefix(task.Id), ct);
+            if (answer is null) return boundary with { AnswerUnconfirmed = true };
+
+            var floor = Math.Max(watermark, answer.LastDeliveryBaselineSequence ?? watermark);
+            var receipt = span.TurnPrompts.FirstOrDefault(p => p.Sequence > floor
+                && PromptSubmissionMatch.IsCompleteIn(answer.Body, p.Text));
+            if (receipt is not null && receipt.Sequence >= end.Sequence) return null;
+
+            // Give the answer a full delivery window after the competing turn ends. The
+            // deferred-report sweep re-hands the marked boundary even across a restart.
+            var now = UtcNow();
+            if (receipt is null && answer.Status != QueuedMessageStatus.Canceled
+                && now - end.CreatedAt < TimeSpan.FromMinutes(_settings.DeliveryFailTimeoutMinutes))
+                return null;
+
+            if (SettleInput(answer, receipt is not null, now))
+                await db.SaveAsync(ct);
+            return boundary with { AnswerUnconfirmed = receipt is null };
+        }
+        finally { gate?.Release(); }
+    }
+
     /// <summary>
     /// The turn's assistant text, but only if the turn was the one we asked for — its prompt must
     /// carry this task's marker AND the response that ended the turn must have written its own text.
     /// </summary>
     private async Task<TurnOutcome> ExtractMarkedTurnAsync(
-        IAgentTaskReplyStore db, Guid sessionId, AgentTask task, CancellationToken ct, long? boundaryCeiling = null)
+        IServiceProvider services, IAgentTaskReplyStore db, Guid sessionId, AgentTask task, CancellationToken ct, long? boundaryCeiling = null)
     {
         var taskId = task.Id;
         var selection = await TaskReportTurnSelector.SelectAsync(db.ReportTurns, sessionId, task, ct, boundaryCeiling);
@@ -3679,8 +3752,8 @@ public sealed partial class AgentTaskReplyService
             return new TurnOutcome(
                 null, false, Interrupted: new InterruptedFacts(end.Sequence, end.Uuid, end.StopReason));
 
-        var span = await LoadPromptsInSpanAsync(db, sessionId, task.DispatchedAt, ct);
-        var boundary = new BoundaryFacts(end.Sequence, end.CreatedAt, span.TurnPrompts);
+        if (await ReadBoundaryAsync(services, db, task, sessionId, end, ct) is not { } boundary)
+            return new TurnOutcome(null, false, PreReplyBoundary: true);
         // Identity text may arrive after housekeeping, up to the next real prompt.
         // Joined fallback stops at the next raw prompt, including a reminder, so the
         // acknowledgement cannot satisfy a missing final message.
@@ -3735,7 +3808,7 @@ public sealed partial class AgentTaskReplyService
         // so a regression can be proved to come from here.
         var subagents = _settings.SubagentGraceMinutes <= 0
             ? new SubagentWait(0, null)
-            : await ResolveSubagentWaitAsync(db, sessionId, promptSequence, nextPrompt, span, ct);
+            : await ResolveSubagentWaitAsync(db, sessionId, promptSequence, nextPrompt, boundary.Span, ct);
         var abandonedSubagents = 0;
         if (subagents.Unanswered > 0)
         {
@@ -4855,7 +4928,7 @@ public sealed partial class AgentTaskReplyService
                 && !AddsNothingToRetainedReport(task, text)))
             return;
 
-        var turn = await ExtractMarkedTurnAsync(db, sessionId, task, ct);
+        var turn = await ExtractMarkedTurnAsync(services, db, sessionId, task, ct);
         if (turn.Interrupted is not null
             || turn.ApiErrorStub is not null
             || turn.DeferredForFinalMessage
