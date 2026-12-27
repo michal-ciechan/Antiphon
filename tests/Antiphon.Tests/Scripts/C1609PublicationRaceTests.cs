@@ -1,3 +1,4 @@
+using Antiphon.Nightly;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -39,5 +40,15 @@ public sealed class C1609PublicationRaceTests
         fetches.ShouldBe(2);
         (await File.ReadAllLinesAsync(renewed.File)).Skip(11).ShouldBe([f.U + "\trefs/heads/required"]);
         (await f.Git(f.Bare, "bundle", "list-heads", renewed.File + ".bundle")).ShouldBe(f.U + " refs/heads/required");
+    }
+
+    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Git_deadline_is_distinct_from_origin_churn()
+    {
+        using var f = await VolumeRetirementPublicationFixture.Create();
+        var run = await f.WriteProof(shim: (_, _, _) => throw new C1609Refusal("deadline"));
+        run.Exit.ShouldBe(2);
+        run.Output.Trim().ShouldMatch(@"reason=deadline: 1 attempts, [0-9]+ seconds$");
+        C1609HostProof.SafeAuditDiagnosis(run.Output.Trim()).ShouldBeTrue();
     }
 }
