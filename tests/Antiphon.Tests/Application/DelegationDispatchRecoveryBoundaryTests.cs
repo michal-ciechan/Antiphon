@@ -85,14 +85,15 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     // load and save with one -- rt.activity.write. These windows join that write, so 72 - 2.
     // CARD-2400 (77caaa92ae) added the interrupted-brief settled-Check read (70 + 1); the rc29 C7 fix gates it on a
     // Dispatched Check flag in the pass 1c candidate select, so a non-Check session no longer pays it: 71 - 1.
-    // Exact equality stays: a later drop can be a missing safety read, and the roster prints on failure.
-    [Arguments("running-recovery-existing-brief", 70)]
+    // CARD-2773: a newline in the bracketed brief no longer starts a manual turn. Only
+    // the separate Enter reads the session with its card, removing one read in all three deliveries.
+    [Arguments("running-recovery-existing-brief", 69)]
     // CARD-1543 removed four probes (67 - 4). CARD-1574 adds two owner/generation reads:
     // direct ensure's delivery receipt fence and transcript baseline; no idle flush is needed.
     // The same two CARD-1892 safety reads apply to this direct-ensure path.
     // The same CARD-1987 activity write removes two statements here: 67 - 2.
     // The same CARD-2400 settled-Check read (65 + 1), gated off by the same rc29 C7 fix: 66 - 1.
-    [Arguments("running-recovery-missing-brief", 65)]
+    [Arguments("running-recovery-missing-brief", 64)]
     // Measured 6. The delivered session drops out of pass 1c: selects only, no write.
     [Arguments("repeated-discovery-after-delivery", 6)]
     // Measured 12. One Blocked event; under the design ceiling of 65.
@@ -101,7 +102,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     // receipt/baseline reads; the independent watchdog and fresh body/Enter guards remain.
     // Plus the same two CARD-1892 safety reads, independently reached by the watchdog.
     // The same CARD-1987 activity write removes two statements here: 67 - 2.
-    [Arguments("watchdog-first-recovery", 65)]
+    [Arguments("watchdog-first-recovery", 64)]
     // Two scans are equal. Measured 5 on the second scan. Delta 0.
     [Arguments("empty-healthy-scan", 5)]
     public async Task C1149_C1150_Statement_budgets(string action, int expected)
@@ -131,6 +132,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 .ShouldBeEmpty($"action {action}: task launch metadata should share the session-generation read{Environment.NewLine}{roster}");
             counter.Commands.Count(IsCombinedDeliveryTargetRead)
                 .ShouldBe(1, $"action {action}: one read must select both the generation and the task attempt{Environment.NewLine}{roster}");
+            counter.Commands.Count(sql => sql.Contains("LEFT JOIN \"Cards\"", StringComparison.Ordinal))
+                .ShouldBe(1, $"action {action}: one manual-turn lookup per submitted brief{Environment.NewLine}{roster}");
         }
         // No fixture's runner lists an Exited session, so CARD-1619's terminal exit
         // enrichment read has nothing to match and must not be issued.
