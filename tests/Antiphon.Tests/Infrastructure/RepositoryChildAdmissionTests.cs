@@ -208,7 +208,101 @@ public sealed class RepositoryChildAdmissionTests
         log.Entries.ShouldAllBe(e => e.Message.Contains("no possible descendant"));
     }
 
-    private static ProcessStartInfo JournalWorker(ScratchGitRepo repo, string cut)
+    [Test]
+    [Arguments("cleared-environment")]
+    [Arguments("handover")]
+    [Arguments("main-thread-ended")]
+    [Arguments("unreadable")]
+    [Timeout(15_000)]
+    public async Task C2784_A_helper_that_outlives_the_server_keeps_the_entry(string kind, CancellationToken ct)
+    {
+        NativeLinuxGate.Require("CARD-2784: inherited flock, subreaper and detached Linux writers.");
+        using var repo = new ScratchGitRepo("antiphon-c452-helper");
+        var common = await _git.CommonDirectoryAsync(repo.Path, ct);
+        var start = JournalWorker(repo, kind);
+        start.RedirectStandardInput = start.RedirectStandardOutput = true;
+        using var reaper = Process.Start(start)!;
+        var error = reaper.StandardError.ReadToEndAsync();
+        async Task<string> ReplyAsync() => await reaper.StandardOutput.ReadLineAsync(ct)
+            ?? throw new InvalidOperationException(await error);
+        try
+        {
+            var pid = int.Parse(await ReplyAsync());
+            var helper = int.Parse(await ReplyAsync());
+            if (kind == "main-thread-ended")
+                while (LinuxProcOperations.ReadIdentityFile(helper).ShouldNotBeNull().State != 'Z')
+                    await Task.Delay(10, ct);
+            using (var owner = Process.GetProcessById(pid)) owner.Kill();
+            (await ReplyAsync()).ShouldBe("adopted");
+            var entry = Directory.GetFiles(Path.Combine(common, "antiphon", "children")).Single();
+            var bytes = File.ReadAllBytes(entry);
+            reaper.StandardInput.WriteLine("before");
+            (await ReplyAsync()).ShouldBe("before");
+            var leases = new RepositoryMutationLease(_git);
+            await leases.RecoverAtStartupAsync([repo.Path], ct);
+            await using var refused = await leases.TryAcquireAsync(repo.Path, ct);
+            reaper.StandardInput.WriteLine("after");
+            (await ReplyAsync()).ShouldBe("after");
+            File.ReadAllText(Path.Combine(repo.WorktreeRoot, "ready")).ShouldBe("beforeafter");
+            File.Exists(entry).ShouldBeTrue("the helper is still writing");
+            File.ReadAllBytes(entry).ShouldBe(bytes);
+            refused.ShouldBeNull();
+        }
+        finally
+        {
+            reaper.StandardInput.Close();
+            try { await reaper.WaitForExitAsync(ct); }
+            finally
+            {
+                if (!reaper.HasExited) reaper.Kill(true);
+                await reaper.WaitForExitAsync();
+            }
+        }
+        reaper.ExitCode.ShouldBe(0, await error);
+        await using var admitted = await new RepositoryMutationLease(_git).TryAcquireAsync(repo.Path, ct);
+        admitted.ShouldNotBeNull();
+        Directory.GetFiles(Path.Combine(common, "antiphon", "children")).ShouldBeEmpty();
+    }
+
+    [Test]
+    [Timeout(15_000)]
+    public async Task C2784_A_restart_in_another_namespace_frees_every_entry(CancellationToken ct)
+    {
+        NativeLinuxGate.Require("CARD-2784: automatic release after a Linux namespace change.");
+        using var repo = new ScratchGitRepo("antiphon-c452-restart");
+        var common = await _git.CommonDirectoryAsync(repo.Path, ct);
+        var children = Path.Combine(common, "antiphon", "children");
+        var leases = new RepositoryMutationLease(_git);
+        await using (var held = await leases.TryAcquireAsync(repo.Path, ct))
+        {
+            held.ShouldNotBeNull();
+            await LeaveJournalsAsync(repo, ct, "restart");
+            var entries = Directory.GetFiles(children);
+            entries.Length.ShouldBe(4);
+            foreach (var entry in entries)
+            {
+                var record = JsonNode.Parse(File.ReadAllText(entry))!;
+                record["Custody"] = new JsonObject { ["Scope"] = "foreign/pid:[9]/0" };
+                if (record["StartTicks"] is not null)
+                {
+                    var live = RepositoryRecoveryCommand.CurrentChild(common);
+                    record["ProcessId"] = live.ProcessId;
+                    record["StartTicks"] = live.StartTicks;
+                    record["KernelIdentity"] = live.KernelIdentity;
+                }
+                File.WriteAllText(entry, record.ToJsonString());
+            }
+            await leases.RecoverAtStartupAsync([repo.Path], ct);
+            Directory.GetFiles(children).Length.ShouldBe(4);
+            (await leases.DescribeUnavailableAsync(repo.Path, ct)).ShouldNotBeNull();
+        }
+        await using var admitted = await leases.TryAcquireAsync(repo.Path, ct);
+        admitted.ShouldNotBeNull();
+        Directory.GetFiles(children).ShouldBeEmpty();
+        Directory.GetFiles(Path.Combine(common, "antiphon", "child-locks")).ShouldBeEmpty();
+    }
+
+    internal static ProcessStartInfo JournalWorker(ScratchGitRepo repo, string cut)
     {
         var start = new ProcessStartInfo(OperatingSystem.IsLinux() ? "setsid" : "dotnet")
         {
@@ -223,9 +317,9 @@ public sealed class RepositoryChildAdmissionTests
     }
 
     // A real isolated journal writer exercises the same pre-start and started saves as git.
-    private static async Task LeaveJournalsAsync(ScratchGitRepo repo, CancellationToken ct)
+    private static async Task LeaveJournalsAsync(ScratchGitRepo repo, CancellationToken ct, string cut = "admit")
     {
-        using var child = Process.Start(JournalWorker(repo, "admit"))!;
+        using var child = Process.Start(JournalWorker(repo, cut))!;
         var error = child.StandardError.ReadToEndAsync(ct);
         try { await child.WaitForExitAsync(ct); }
         finally
