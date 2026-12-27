@@ -561,6 +561,21 @@
       "platform": "windows",
       "test": "Antiphon.SessionRunner.Tests.UnixPtyArgvAdmissionTests.Platform_and_backend_boundaries_keep_existing_verdicts",
       "reasonPrefix": "Unix checkpoint selected on Windows"
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Application.DelegationReportFormatterTests.reported_repository_paths_normalize_relative_and_absolute_windows_forms",
+      "reasonPrefix": "Drive-letter report paths resolve only against a Windows repo root"
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Scripts.C1008PlatformContractTests.C1050_Windows_remote_outcomes_are_exact",
+      "reasonPrefix": "CARD-1050 and CARD-1110: this audit needs Windows placement"
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Scripts.C1008PlatformContractTests.C1050_Windows_rolling_outcomes_are_exact",
+      "reasonPrefix": "CARD-1050 and CARD-1110: this audit needs Windows placement"
     }
   ]
 }
