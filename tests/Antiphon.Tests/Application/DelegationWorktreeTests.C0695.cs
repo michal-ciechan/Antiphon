@@ -649,7 +649,8 @@ public partial class DelegationWorktreeTests
         await repo.CommitFileAsync(".gitattributes", "*.md filter=slow\n");
         var (_, first, _) = await PreparedAsync(repo);
         DeleteTree(first.WorktreePath!);
-        await repo.GitAsync("config", "filter.slow.smudge", "sleep 20");
+        using var hold = ShellHold.Create();
+        await repo.GitAsync("config", "filter.slow.smudge", hold.ReadCommand);
 
         var retry = RetryOf(repo, first);
         var refused = await Should.ThrowAsync<ConflictException>(
