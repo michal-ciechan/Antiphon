@@ -353,6 +353,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             ct.ThrowIfCancellationRequested();
             return new AgentSessionStartResult(session.Id, attempt.Id, attempt.WorktreeId!.Value, false);
         }
+        catch (Exception ex) when (session?.Status == SessionStatus.Running && bootWriteInFlight && IsRefusedUnwritten(ex))
+        {
+            // CARD-2785: most likely the runner lost its pipe to the terminal host and connects again. The agent
+            // lives and has no work. RunAttemptStallDetector types the saved prompt, or ends the launch.
+            _logger.LogWarning("Boot prompt of session {SessionId} was refused unwritten ({Reason}); it is saved and the process kept",
+                session.Id, ex.Message);
+            await PersistDeferredOriginalWorkAsync(session, attempt, prompt, CancellationToken.None);
+            RunAttemptStateMachine.Transition(attempt, RunPhase.AwaitingInput, UtcNow());
+            await _store.SaveAsync(CancellationToken.None);
+            ct.ThrowIfCancellationRequested();
+            return new AgentSessionStartResult(session.Id, attempt.Id, attempt.WorktreeId!.Value, false);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Failed to start agent session for card {CardId}", card.Id);
@@ -1898,6 +1910,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             {
                 await adapter.SendPromptAsync(toType, ct);
                 return;
+            }
+            catch (Exception ex) when (attempt > 1 && IsRefusedUnwritten(ex))
+            {
+                throw new InputDeliveryUncertainException(sessionId); // An earlier attempt did type the prompt.
             }
             catch (PromptDeliveryException ex)
             {
@@ -3573,6 +3589,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 ct);
         }
     }
+
+    /// <summary>
+    /// The runner wrote no byte of this input and the agent may well live (CARD-2785). A card session has no
+    /// Herdr pane, where the same answer can follow a write.
+    /// </summary>
+    private bool IsRefusedUnwritten(Exception ex) => _herdr.IsUnreachable(ex)
+        || ex is ProviderDialogInputRefusedException { Reason: ConditionalInputOutcomes.ObservationUnknown };
 
     private async Task PersistDeferredOriginalWorkAsync(
         AgentSession session, RunAttempt attempt, string prompt, CancellationToken ct)

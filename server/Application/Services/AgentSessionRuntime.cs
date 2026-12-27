@@ -684,7 +684,7 @@ public sealed partial class AgentSessionRuntime
         }
     }
     // Resolved lazily from a scope for the same constructor-cycle reason as FlushQueueOnIdleAsync.
-    private async Task FlushQueueAfterManualCompactionAsync(Guid sessionId, CancellationToken ct)
+    internal async Task FlushQueueIfIdleAsync(Guid sessionId, CancellationToken ct)
     {
         try
         {
@@ -696,7 +696,7 @@ public sealed partial class AgentSessionRuntime
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(
-                ex, "Failed to flush the message queue after a manual compaction for session {SessionId}", sessionId);
+                ex, "Failed to flush the message queue for idle session {SessionId}", sessionId);
         }
     }
 

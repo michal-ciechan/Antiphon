@@ -21,6 +21,7 @@ internal sealed class RunnerTerminalSession
     private readonly CancellationTokenSource _watcher = new();
     private Guid _sessionId;
     private bool _started;
+    private bool _wrote;
     private DateTime? _acceptedGeneration;
     private string? _backend;
     private ClaudeEffortIntent _effortIntent = new();
@@ -116,6 +117,25 @@ internal sealed class RunnerTerminalSession
     {
         EnsureStarted();
         await _client.SendInputAsync(_sessionId, input, ct);
+        _wrote = true;
+    }
+
+    /// <summary>
+    /// CARD-2785: runs one prompt submission. Once its body is written, a runner that refuses the Enter says
+    /// nothing about the prompt, so the caller hears "uncertain" instead of a refusal.
+    /// </summary>
+    internal async Task SubmitPromptAsync(Func<Task> submit)
+    {
+        _wrote = false;
+        try
+        {
+            await submit();
+        }
+        catch (Exception ex) when (_wrote && ex is ServiceUnavailableException
+            or ProviderDialogInputRefusedException { Reason: ConditionalInputOutcomes.ObservationUnknown })
+        {
+            throw new InputDeliveryUncertainException(_sessionId);
+        }
     }
 
     internal async Task WriteGuardedAsync(string input, CancellationToken ct,
@@ -127,6 +147,7 @@ internal sealed class RunnerTerminalSession
             throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
         var request = ProviderDialogObservationService.Request(observation, _sessionId, generation, input, intent);
         ProviderDialogObservationService.RequireWritten(await _client.SendConditionalInputAsync(_sessionId, request, ct));
+        _wrote = true;
     }
 
     /// <summary>
@@ -252,9 +273,9 @@ internal sealed class RunnerTerminalSession
         // inside the TUI's paste window, folded to a newline, and the whole prompt sat stranded
         // unsubmitted in the composer (live miss 2026-08-08 — "agent never came back" after a
         // supervised restart). The submitting CR stays a separate, delayed, unbracketed write.
-        await _client.SendInputAsync(_sessionId, PtyInputEncoding.EncodeBody(line), ct);
+        await WriteAsync(PtyInputEncoding.EncodeBody(line), ct);
         await Task.Delay(20, ct);
-        await _client.SendInputAsync(_sessionId, "\r", ct);
+        await WriteAsync("\r", ct);
     }
 
     public async Task ClearLiveBufferAsync(CancellationToken ct)

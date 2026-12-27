@@ -108,7 +108,7 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
 
         if (!_verification.Enabled)
         {
-            await _terminal.SendGuardedLineAsync(prompt, ct);
+            await _terminal.SubmitPromptAsync(() => _terminal.SendGuardedLineAsync(prompt, ct));
             return;
         }
 
@@ -119,7 +119,7 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
         // fails the launch loudly and lets the supervisor retry it.
         try
         {
-            await VerifiedPromptSubmitter.SubmitAsync(
+            await _terminal.SubmitPromptAsync(() => VerifiedPromptSubmitter.SubmitAsync(
                 prompt,
                 _terminal.SnapshotScreenAsync,
                 _terminal.GetLastSequenceAsync,
@@ -130,7 +130,7 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
                     TimeSpan.FromSeconds(_verification.PostSubmitAdvanceTimeoutSeconds)),
                 message => _logger?.LogWarning(
                     "Session {SessionId} prompt delivery: {Message}", _terminal.SessionId, message),
-                ct);
+                ct));
         }
         catch (PromptDeliveryException ex)
         {

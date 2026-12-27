@@ -104,7 +104,7 @@ public sealed class RunnerCodexAdapter : IAgentProtocolAdapter, IAttachableProto
         // the last successful read rather than collapsing onto 0 (CARD-0113).
         CaptureTranscriptBaseline(await TryGetTranscriptAsync(ct));
 
-        await CodexSubmitConfirmation.SubmitAsync(
+        await _terminal.SubmitPromptAsync(() => CodexSubmitConfirmation.SubmitAsync(
             prompt,
             _transcriptBaselineSequence,
             c => _terminal.SendLineAsync(prompt, c),
@@ -119,7 +119,7 @@ public sealed class RunnerCodexAdapter : IAgentProtocolAdapter, IAttachableProto
                 _timeProvider),
             message => _logger?.LogWarning(
                 "Session {SessionId} Codex prompt delivery: {Message}", _terminal.SessionId, message),
-            ct);
+            ct));
     }
 
     public async Task<bool> WaitForFirstPromptOutputAsync(TimeSpan timeout, CancellationToken ct)
