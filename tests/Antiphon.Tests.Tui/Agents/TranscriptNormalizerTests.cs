@@ -75,6 +75,17 @@ public class TranscriptNormalizerTests
         TranscriptKinds.IsCompactionContinuationPrompt(part.Kind, part.Text).ShouldBeTrue();
     }
 
+    [Test]
+    public void Compact_summary_flag_recognises_invented_text_ahead_of_the_sentence()
+    {
+        const string line =
+            """{"type":"user","uuid":"u-new","timestamp":"2026-12-20T10:00:00.000Z","isCompactSummary":true,"message":{"role":"user","content":"Invented preamble the newer CLI wrote ahead of the summary."}}""";
+
+        var part = TranscriptNormalizer.Normalize(line).ShouldHaveSingleItem();
+        part.Kind.ShouldBe(TranscriptKinds.UserPrompt);
+        TranscriptKinds.IsCompactionContinuationPrompt(part.Kind, part.Text).ShouldBeTrue();
+    }
+
     // The caveat record compaction writes alongside the command wrapper: isMeta, so it is dropped
     // here and never reaches a working rule at all (which is why no rule mentions it).
     [Test]

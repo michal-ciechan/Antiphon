@@ -316,6 +316,30 @@ describe('isWorking', () => {
     ).toBe(true)
   })
 
+  const inventedPreamble =
+    '<system-reminder>\n<made-up-notice/>\nInvented notice that is not a user prompt.\n'
+
+  it('reads idle when a structural preamble precedes the continuation sentence', () => {
+    expect(
+      isWorking([
+        entry(1, 'TurnEnd', null, { timestamp: at(22) }),
+        entry(2, 'UserPrompt', inventedPreamble + CONTINUATION, { timestamp: at(90) }),
+      ]),
+    ).toBe(false)
+  })
+
+  it('stays working when the turn continues after an automatic compaction', () => {
+    expect(
+      isWorking([
+        entry(1, 'TurnEnd', null, { timestamp: at(22) }),
+        entry(2, 'UserPrompt', 'now do the big thing', { timestamp: at(60) }),
+        entry(3, 'CompactBoundary', 'Context compacted (auto)', { timestamp: at(90) }),
+        entry(4, 'UserPrompt', inventedPreamble + CONTINUATION, { timestamp: at(95) }),
+        entry(5, 'AssistantText', 'still working on the turn', { timestamp: at(100) }),
+      ]),
+    ).toBe(true)
+  })
+
   // A relaunch of a session whose process died mid-turn writes this server-synthesized record —
   // there is no TurnEnd and never will be, so the boundary IS the turn's end.
   it('reads idle after a session restart boundary', () => {
