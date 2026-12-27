@@ -141,12 +141,8 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io) : ILinuxOwne
                         if (identity.KernelThread || examined.GetValueOrDefault(key)) continue;
                         changed |= examined.TryAdd(key, false);
                     }
-                    if (!identity.Alive)
-                    {
-                        if (examined is not null) examined[key] = true;
-                        changed = true;
-                        continue;
-                    }
+                    // Only the ordinary drain skips zombies. A dead leader can have live worker threads.
+                    else if (!identity.Alive) continue;
                     rows[pid] = identity;
                     byte[] environment;
                     try { environment = await io.ReadEnvironmentAsync(pid, token).ConfigureAwait(false); }
