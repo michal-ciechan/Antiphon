@@ -3206,8 +3206,9 @@ always dry, runs while disabled). Settings are scalars only: a shape validator r
 **Reported non-Code worktrees (CARD-0670).** The server ships with
 `WorktreeLegacyRelease:UseRunnerRetentionForNonCode=true` and
 `WorktreeLegacyRelease:ExecuteNonCodeRetention=false`. Leave `WorktreeLegacyRelease:Execute` on.
-The 48-hour release, build-output prune and salvage-ref prune continue as before. Eligible younger
-tasks get a `would_release` row only. No release is filed for them.
+With these settings, eligible younger tasks get a `would_release` row only. Early checks and retries
+do not delay the 48-hour release or count against its retry limit. Build-output prune and salvage-ref
+prune continue as before.
 
 The shorter window applies only to Plan, Review, Investigate and TestDesign tasks with a nonblank
 stored `Result`. It starts at completion and lasts `RunnerWorktreeRetention:MinTerminalHours`
@@ -3234,8 +3235,9 @@ pins the merge target, keeps both branches across retries and leaves runner stor
 policy. Selection and filing run outside the repository lease. Guarded removal yields to waiters
 between mutations. Outside writes to owned worktrees are unsupported and can cause data loss.
 
-The legacy policy uses `WorktreeLegacyRelease:MinTerminalHours` (48). It covers all roles while
-early execution is off. After activation it still covers other roles and tasks without reports.
+At `WorktreeLegacyRelease:MinTerminalHours` (48 hours by default), the legacy policy takes over for
+every role, regardless of the early execution switch. This includes cherry-picked branches, tasks
+with a next stage of `land` and tasks without reports.
 Both policies require no land, sync debt, shared path, live
 session, open dependent (a child task, continuation, a task started from its branch, or a queued task whose requested start
 ref or base task names it; a start or base ref names the branch in any spelling git resolves, such as
