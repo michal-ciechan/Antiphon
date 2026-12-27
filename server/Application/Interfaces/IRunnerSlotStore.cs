@@ -64,6 +64,12 @@ public interface IRunnerSlotStore
     /// </summary>
     Task RecordEndProofAsync(Guid sessionId, DateTime generation, string proof, string[] keep, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-2798: ends a row that still says Stopping after its deferred kill was confirmed, only while it holds
+    /// <paramref name="generation"/>. A canceled resume is ended by its fence instead.
+    /// </summary>
+    Task CloseStoppingAsync(Guid sessionId, DateTime generation, DateTime now, CancellationToken ct);
+
     /// <summary>The agent whose persistent-session pointer is <paramref name="sessionKey"/>, untracked.</summary>
     Task<Guid?> FindPointerAgentIdAsync(string sessionKey, CancellationToken ct);
 
