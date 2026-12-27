@@ -5,7 +5,6 @@ public enum TaskSupervisionNoticePurpose
     CeilingParent = 0,
     FailureDelegate = 1,
     LateFailedParent = 2,
-    StandingWaitParent = 3,
 }
 
 public enum TaskSupervisionNoticeState

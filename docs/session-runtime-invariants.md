@@ -2081,9 +2081,20 @@ alert service. The acceptance copy is "fresh launch queued; prior conversation
 retained". A refused or exhausted hold writes one Error
 `StandingAutomaticFreshRefused` incident and sets `AutomaticFreshAlertedHoldAt`
 equal to that `ContinuityHeldAt` before commit, then raises one Error alert.
-Later ticks and a recreated process do not notify that same hold again. A failed
+Later ticks and a recreated process do not repeat that incident alert. A failed
 alert or audit write is logged and does not kill or schedule another restart.
 Fullness at or above 100% stays diagnostic and does not reserve a conversation.
+
+`Supervision:FixedInstructionAgentIds` defaults to empty. Listing a fixed-instruction
+Check owner by physical agent ID allows the same bounded automatic Fresh path.
+Alternate seats remain excluded. All queue and ownership checks still apply.
+
+For a supervised AlwaysOn agent on a continuity, Herdr or boot hold, the supervisor
+also pages the operator once when it sees a waiting task and once per elapsed hold
+day. A late sweep sends only the current day's reminder. Attention and
+`scripts/antiphon status` show the standing wait and recovery action after the
+dispatch warning threshold (300 seconds by default). A standing wait queues no
+message to the caller's session.
 
 Standing Claude/Grok Start resumes the current conversation strictly. Missing native
 history, an incompatible target, unproven ownership, or repeated resume failure preserves history and requires a

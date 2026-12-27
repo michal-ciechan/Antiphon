@@ -96,9 +96,8 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
                 if (notice.State != TaskSupervisionNoticeState.Pending) return;
                 if (await ConfirmAsync(notice, ct)) return;
                 // Unknown/gone recipients must yield the bounded batch to newer delivery debt.
-                var canSend = await CanSendAsync(store, notice, ct);
                 notice.NextAttemptAt = now.AddMinutes(1);
-                if (!canSend) return;
+                if (!await CanSendAsync(store, notice, ct)) return;
                 if (busySessions?.Contains(notice.RecipientSessionId!.Value) == true)
                 {
                     unitOfWork.Discard();
@@ -177,46 +176,41 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
     {
         if (notice.State != TaskSupervisionNoticeState.Pending) return false;
         var task = await store.FindTaskAsync(notice.TaskId, ct);
-        var standing = notice.Purpose == TaskSupervisionNoticePurpose.StandingWaitParent;
-        if (task is null || task.Attempt != notice.Attempt || task.ParentSessionId != notice.ParentSessionId
-            || !standing && (task.DispatchedAt != notice.DispatchedAt || task.AgentSessionId != notice.SessionId)
-            || standing && (task.ReplyTo != AgentTaskReplyTo.Session || task.ParentSessionId != notice.RecipientSessionId)
+        if (task is null || task.Attempt != notice.Attempt || task.DispatchedAt != notice.DispatchedAt
+            || task.AgentSessionId != notice.SessionId || task.ParentSessionId != notice.ParentSessionId
             || notice.Purpose == TaskSupervisionNoticePurpose.CeilingParent
                 && (task.Status != AgentTaskStatus.Working || !CeilingHoldFacts.Active(task)
                     || task.CeilingHoldEpisodeId != notice.EpisodeId)
-            || !standing && notice.Purpose != TaskSupervisionNoticePurpose.CeilingParent && task.Status != AgentTaskStatus.Failed)
-            return Supersede("task_attempt_or_episode_changed");
-        if (standing)
+            || notice.Purpose != TaskSupervisionNoticePurpose.CeilingParent && task.Status != AgentTaskStatus.Failed)
         {
-            // The original event identifies the notice. Later holds and withheld input can replace
-            // that source while the same attempt still waits for its agent.
-            var wait = task.AgentId is Guid agent
-                ? await store.ReadStandingWaitAsync(agent, task.Id, ct) : StandingWaitStatus.Ended;
-            if (wait == StandingWaitStatus.Deferred) return false;
-            if (wait == StandingWaitStatus.Ended) return Supersede("task_attempt_or_episode_changed");
+            notice.State = TaskSupervisionNoticeState.Superseded;
+            notice.ReasonCode = "task_attempt_or_episode_changed";
+            return false;
         }
-        // A queued wait has no accepted execution generation.
-        if (!standing && (notice.SessionStartedAt is not { } sourceGeneration || sourceGeneration == default)
+        if (notice.SessionStartedAt is not { } sourceGeneration || sourceGeneration == default
             || notice.RecipientStartedAt is null || notice.RecipientSessionId is null)
         {
             notice.ReasonCode = "accepted_identity_unavailable";
             return false;
         }
-        if (!standing && !await store.SessionExistsAsync(notice.SessionId, ct))
+        if (!await store.SessionExistsAsync(notice.SessionId, ct))
         {
             notice.ReasonCode = "source_session_unavailable";
             return false;
         }
-        if (!standing && !await SourceCurrentAsync(store, task, notice, ct))
-            return Supersede("source_generation_or_owner_changed");
+        if (!await SourceCurrentAsync(store, task, notice, ct))
+        {
+            notice.State = TaskSupervisionNoticeState.Superseded;
+            notice.ReasonCode = "source_generation_or_owner_changed";
+            return false;
+        }
         var recipient = await store.FindSessionAsync(notice.RecipientSessionId!.Value, ct);
         if (recipient is null) { notice.ReasonCode = "recipient_unavailable"; return false; }
         if (recipient.StartedAt != notice.RecipientStartedAt)
         {
-            if (!standing) return Supersede("recipient_generation_changed");
-            if (recipient.StartedAt == default) return false;
-            var floor = await store.MaxTranscriptSequenceAsync(recipient.Id, false, default, ct) ?? 0;
-            if (!await store.RebindStandingRecipientAsync(notice, recipient.StartedAt, floor, ct)) return false;
+            notice.State = TaskSupervisionNoticeState.Superseded;
+            notice.ReasonCode = "recipient_generation_changed";
+            return false;
         }
         if (recipient.Status != SessionStatus.Running || recipient.EndedAt is not null)
         {
@@ -227,12 +221,5 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
             return false;
         }
         return true;
-
-        bool Supersede(string reason)
-        {
-            notice.State = TaskSupervisionNoticeState.Superseded;
-            notice.ReasonCode = reason;
-            return false;
-        }
     }
 }

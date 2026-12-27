@@ -43,26 +43,6 @@ public sealed class TaskSupervisionNoticeStore(AppDbContext db) : TaskSupervisio
     public Task<AgentTask?> FindTaskAsync(Guid id, CancellationToken ct) =>
         Db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct);
 
-    public async Task<StandingWaitStatus> ReadStandingWaitAsync(Guid agentId, Guid taskId, CancellationToken ct)
-    {
-        var (current, deferred) = await StandingAgentWaitQuery.ReadAsync(Db, agentId, ct);
-        if (deferred.Contains(taskId)) return StandingWaitStatus.Deferred;
-        return current.Any(w => w.TaskId == taskId) ? StandingWaitStatus.Current : StandingWaitStatus.Ended;
-    }
-
-    public async Task<bool> RebindStandingRecipientAsync(TaskSupervisionNotice notice, DateTime startedAt, long floor,
-        CancellationToken ct)
-    {
-        // These fields are immutable through SaveChanges. Only the pending standing purpose can rebind in place.
-        var changed = await Db.TaskSupervisionNotices
-            .Where(n => n.Id == notice.Id && n.Purpose == TaskSupervisionNoticePurpose.StandingWaitParent
-                && n.State == TaskSupervisionNoticeState.Pending && n.RecipientStartedAt == notice.RecipientStartedAt)
-            .ExecuteUpdateAsync(u => u.SetProperty(n => n.ParentStartedAt, startedAt)
-                .SetProperty(n => n.RecipientStartedAt, startedAt).SetProperty(n => n.RecipientFloor, floor), ct);
-        await Db.Entry(notice).ReloadAsync(ct);
-        return changed == 1 && notice.State == TaskSupervisionNoticeState.Pending;
-    }
-
     public Task<SessionQueuedMessage?> FindNoticeMessageAsync(Guid noticeId, CancellationToken ct) =>
         Db.SessionQueuedMessages.AsNoTracking()
             .SingleOrDefaultAsync(m => m.SourceTaskSupervisionNoticeId == noticeId, ct);

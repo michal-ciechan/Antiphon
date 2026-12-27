@@ -1,6 +1,10 @@
 # CARD-2751 · Code Final
 
-Standing waits now name the agent, cause, start time and recovery action in caller notices, attention and `scripts/antiphon status`. The card also requires renewed operator alerts and opt-in recovery. No activation or change to a live agent.
+Standing waits name the agent, cause, start time and recovery action in Attention and `scripts/antiphon status`. After review round 2, repair a5413ae4 removed the queued caller notice. The operator still gets one page per hold when a task waits and daily reminders. Fixed-instruction recovery is opt-in and ships with an empty list. No activation or change to a live agent.
+
+## Original Code evidence before the repair
+
+The following record preserves the original scope, costs and outcomes. References to caller delivery and CP-13 describe the retired path at the recorded commits.
 
 - Original Code / landing owner e81749bd-3fc6-4012-b373-9c592b927687. Branch `feat/card-task-e81749bd` in `/work/worktrees/ws-30-d4`. Base `83ef68735b5bb658e7fc2efc764f63ff75db2991`.
 - No separate landed plan or mutation list supplied. The working manifest `/work/worktrees/ws-30-d4/.antiphon/c2751/rows.md` is included below. Receipts and TRX stay ignored under `/work/worktrees/ws-30-d4/.antiphon/checkpoints/<run>/`. The immutable lines below identify the actual tested commits for each group.
@@ -12,7 +16,7 @@ Standing waits now name the agent, cause, start time and recovery action in call
 
 The reason was in the task's Held event and pipeline queue reason. Aged logs and SignalR already existed. The generic dispatch attention path omitted specialists and could charge a previous cap wait against the current hold. The current base already has per-episode recovery errors and aged-note diagnostics beyond the older Info incident described on the card. There was no corresponding one-time caller notice or daily reminder.
 
-- The shared wait query uses the current run of standing holds or the live dispatched task's withheld execution message. The existing warning threshold is 300 seconds by default. The first due supervision sweep stages one durable notice per task attempt for a session caller. The feed derives one current item per task. A free seat or resolved input clears the item and supersedes stale pending sends. No caller session exists for `ReplyTo=None`. Feed and status still cover those specialists. Caller publication needs the supervisor loop enabled. An enqueued notice still needs transcript confirmation for delivery.
+- The shared wait query uses the current run of standing holds or the live dispatched task's withheld execution message. The existing warning threshold is 300 seconds by default. The feed derives one current item per task, including specialists with `ReplyTo=None`. A free seat or resolved input clears the standing wait. The original caller delivery path was removed after review.
 - A held AlwaysOn agent gets the card's immediate operator alert for the oldest waiter and one reminder per elapsed hold day, skipping missed days. These use separate persisted keys from the original incident. An ordinary busy or manually suspended seat alone does not page. No automatic action is attached to these notices.
 - `Supervision:FixedInstructionAgentIds` defaults empty. An explicitly marked Check owner can use the existing bounded Claude/Grok fresh reservation after qualifying failed resumes. Ordinary non-specialist agents such as distiller and diagnose already had that path. Alternate seats remain excluded. Existing generation, work, queue and ownership checks still gate recovery. Test coverage uses the compatibility Check identity and fake adapters. No fleet ID was enabled.
 
@@ -33,7 +37,7 @@ The direct changes and all classes named by the six matching glob rows are cover
 
 - CP-1 originally failed seven of 29. Four queued cases saw premature attention from the old cap, adopted input lacked a notice, a waiting check lacked the immediate alert and status lacked the cardless wait. CP-2's missing import prevented its first build. The corrected test then failed one of 50 on opt-in recovery.
 - The main run passed 11 rows in 23m28s. The new opt-in case passed. CP-2 still expected a single error across three elapsed days and saw four. The audit now requires exactly one original refusal and exactly one keyed reminder on each of those days, retaining redaction and refusal checks after restart. The offset clock advanced during database work, failing the exact timestamp assertion. A frozen clock shared across the restart fixed the fixture without any tolerance.
-- The CP-13 fixture first simulated a runner outage during enqueue. Restoring the fake's empty live list for that step exposed the actual assertion failure on the missing session ID in the caller's recovery URL. The queue now uses the withholding session, keeps the task's dispatch identity separate and excludes the current task as its own blocker.
+- The CP-13 fixture first simulated a runner outage during enqueue. Restoring the fake's empty live list for that step exposed the actual assertion failure on the missing session ID in the caller's recovery URL. The original fix used the withholding session, kept the task's dispatch identity separate and excluded the current task as its own blocker.
 - Fresh TRX was inspected per executed row for nonzero cases, intended class and method names, including expanded arguments. No skipped proof or build failure is counted as a red witness. The only driver outside checkpoint rows was the requested `scripts/antiphon regenerate-derived-impact-index` under `scripts/antiphon build-slot --label card-2751-index --` on each changed source group. The two runs had slot=granted waited=0s held=49s and slot=granted waited=93s held=47s. The wrapper reported the standard non-dotnet CPU cap warning.
 
 ## R11 cost

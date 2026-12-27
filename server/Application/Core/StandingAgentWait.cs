@@ -3,12 +3,10 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Core;
 
-public sealed record StandingWaitRecipient(Guid TaskId, Guid SessionId, DateTime StartedAt, long Floor);
-
 /// <summary>A continuous standing-agent hold, or an execution brief still refused on the live session.</summary>
 public sealed record StandingAgentWait(
-    Guid TaskId, int Attempt, string Title, Guid? CardId, Guid AgentId, string AgentName,
-    Guid? ParentId, Guid? SessionId, DateTime? DispatchedAt, Guid SourceId, DateTime Since,
+    Guid TaskId, string Title, Guid? CardId, Guid AgentId, string AgentName,
+    Guid? SessionId, DateTime Since,
     AgentSupervisionState? Supervision, Guid? OccupantId, AgentTaskStatus? OccupantStatus,
     Guid? WithholdingSessionId, bool Adopted)
 {
