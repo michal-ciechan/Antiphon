@@ -182,7 +182,8 @@ public sealed class RefocusBriefIdentityTests
         if (shape is "compact-only" or "no-wrapper" or "other-echo")
             Add(TranscriptKinds.UserPrompt, shape == "other-echo" ? "/compact a different task" : compact.Body);
         Add(TranscriptKinds.CompactBoundary, shape == "automatic" ? "Context compacted (auto)" : "Context compacted (manual)");
-        Add(TranscriptKinds.UserPrompt, TranscriptKinds.CompactionContinuationPromptPrefix + " Summary.");
+        Add(TranscriptKinds.UserPrompt, (shape == "2.1.354" ? "<system-reminder>\n" : "")
+            + TranscriptKinds.CompactionContinuationPromptPrefix + " Summary.");
         if (shape is not ("no-wrapper" or "no-wrapper-no-echo"))
             Add(TranscriptKinds.UserPrompt, "<command-name>/compact</command-name>");
         Add(TranscriptKinds.UserPrompt, "<local-command-stdout>Compacted</local-command-stdout>");
@@ -434,7 +435,7 @@ public sealed class RefocusBriefIdentityTests
                 Role = AgentTaskRole.Code, AgentKind = AgentKind.ClaudeCode, ModelLevel = AgentModelLevel.Frontier,
                 Workspace = WorkspaceMode.Shared, WorkingDirectory = h.TempRoot, AgentId = h.AgentId,
                 AgentSessionId = h.SessionId, Status = AgentTaskStatus.Dispatched, Attempt = 1,
-                CreatedAt = now, DispatchedAt = now, ExecutionDeadlineAt = now.AddMinutes(30), ReplyTo = AgentTaskReplyTo.None,
+                CreatedAt = now, DispatchedAt = now, ExecutionDeadlineAt = now.AddMinutes(overdue ? 30 : 10), ReplyTo = AgentTaskReplyTo.None,
             };
             await using var db = h.CreateObserverContext();
             var session = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);

@@ -154,11 +154,11 @@ public sealed class ProviderContractCatalogTests
     }
 
     [Test]
-    public void Claude_compact_is_declared_WritesUserPrompt_true()
+    public void Claude_compact_does_not_guarantee_a_typed_prompt()
     {
         var commands = ProviderContractCatalog.For(AgentKind.ClaudeCode).LocalCommands.Commands;
         commands.ContainsKey("/compact").ShouldBeTrue();
-        commands["/compact"].WritesUserPrompt.ShouldBeTrue();
+        commands["/compact"].WritesUserPrompt.ShouldBeFalse();
         commands["/compact"].OpensOverlay.ShouldBeFalse();
         commands["/compact"].Evidence.ShouldNotBeNullOrWhiteSpace();
     }
