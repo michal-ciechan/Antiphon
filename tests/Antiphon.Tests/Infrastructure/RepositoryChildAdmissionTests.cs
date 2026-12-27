@@ -68,16 +68,13 @@ public sealed class RepositoryChildAdmissionTests
         await using (var acquired = await leases.TryAcquireAsync(repo.Path, ct))
             acquired.ShouldNotBeNull();
 
-        if (OperatingSystem.IsLinux())
-        {
-            // The PID has been reused by this test host. Only the old generation owned the command.
-            var reused = RepositoryRecoveryCommand.CurrentChild(common, reused: true);
-            var prior = JsonSerializer.Deserialize<RepositoryChildJournal.ChildRecord>(started)!;
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(reused with { Custody = prior.Custody }), ct);
-            clock.Advance(TimeSpan.FromSeconds(30));
-            await leases.RecoverAtStartupAsync([repo.Path], ct);
-            File.Exists(path).ShouldBeFalse();
-        }
+        // The PID has been reused by this test host. Only the old generation owned the command.
+        var reused = RepositoryRecoveryCommand.CurrentChild(common, reused: true);
+        var prior = JsonSerializer.Deserialize<RepositoryChildJournal.ChildRecord>(started)!;
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(reused with { Custody = prior.Custody }), ct);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await leases.RecoverAtStartupAsync([repo.Path], ct);
+        File.Exists(path).ShouldBeFalse();
 
         var record = JsonNode.Parse(started)!.AsObject();
         var live = RepositoryRecoveryCommand.CurrentChild(common);
@@ -86,18 +83,15 @@ public sealed class RepositoryChildAdmissionTests
         record["KernelIdentity"] = live.KernelIdentity;
         await RetainedAsync(record);
         (await leases.DescribeUnavailableAsync(repo.Path, ct)).ShouldNotBeNull().ShouldContain("wait");
-        if (OperatingSystem.IsLinux())
-        {
-            record["KernelIdentity"] = "unreadable";
-            await RetainedAsync(record);
-        }
-        if (OperatingSystem.IsLinux())
-        {
-            // Even without a marker holder, an occupied group is independent evidence.
-            var occupied = JsonNode.Parse(started)!.AsObject();
-            occupied["Custody"]!["Group"] = RepositoryChildCustody.Capture(Guid.NewGuid().ToString("N")).ShouldNotBeNull().Group;
-            await RetainedAsync(occupied);
-        }
+        record["KernelIdentity"] = "unreadable";
+        await RetainedAsync(record);
+        // Even without a marker holder, an occupied group is independent evidence.
+        var occupied = JsonNode.Parse(started)!.AsObject();
+        occupied["Custody"]!["Group"] = RepositoryChildCustody.Capture(Guid.NewGuid().ToString("N")).ShouldNotBeNull().Group;
+        await RetainedAsync(occupied);
+        var legacy = JsonNode.Parse(started)!.AsObject();
+        legacy["Custody"]!.AsObject().Remove("InitStartTicks").ShouldBeTrue();
+        await RetainedAsync(legacy);
         var foreign = JsonNode.Parse(started)!.AsObject();
         foreign["Custody"]!["Scope"] = "foreign";
         await RetainedAsync(foreign);
@@ -167,8 +161,6 @@ public sealed class RepositoryChildAdmissionTests
         JsonSerializer.SerializeToNode(custody)!["InitStartTicks"]!.GetValue<long>().ShouldBe(init.StartTicks);
         var foreign = restarted with { Scope = restarted.Scope.Replace("/pid:[", "/pid:[9", StringComparison.Ordinal) };
         (await foreign.GoneAsync(completed, null, default)).ShouldBeFalse();
-        json.Remove("InitStartTicks");
-        (await json.Deserialize<RepositoryChildCustody>()!.GoneAsync(completed, null, default)).ShouldBeFalse();
     }
 
     [Test]

@@ -475,25 +475,22 @@ public sealed class LinuxOwnedGitProcessTests
     }
 
     [Test]
-    [Arguments(true, nameof(OwnedGitMembershipState.Empty))]
-    [Arguments(false, nameof(OwnedGitMembershipState.Unknown))]
-    public async Task C648_Denied_orphan_requires_separate_credentials_at_recovery(bool disjoint, string expected)
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C648_Denied_orphan_requires_separate_credentials_at_recovery(bool disjoint)
     {
         var io = new FakeProc
         {
             EnvironmentRead = _ => throw new UnauthorizedAccessException(),
             DisjointUserIds = _ => disjoint
         };
-        (await RecoveryEmptyAsync(io)).ShouldBe(expected == nameof(OwnedGitMembershipState.Empty));
+        (await RecoveryEmptyAsync(io)).ShouldBe(disjoint);
     }
 
     private static async Task<bool> RecoveryEmptyAsync(FakeProc io, int owner = 40, long generation = 40)
     {
-        var custody = new RepositoryChildCustody("local", owner, generation, owner, "mine");
-        using var members = new LinuxOwnedGitMembers(io, candidate => custody.OutsideTree(candidate, io.ReadIdentity));
-        members.SetMarker(custody.Marker);
-        var result = await members.ProbeAsync(new OwnedGitRoot(owner, null, generation), Deadline(), default);
-        return result.State == OwnedGitMembershipState.Empty;
+        using var members = Census(io);
+        return await members.EmptyAfterWriterExitAsync(new OwnedGitRoot(owner, null, generation), Deadline(), default);
     }
 
     [Test]
@@ -504,8 +501,27 @@ public sealed class LinuxOwnedGitProcessTests
         var io = new FakeProc { EnvironmentRead = _ => denied ? throw new UnauthorizedAccessException() : [] };
         (await RecoveryEmptyAsync(io)).ShouldBeFalse();
         io.EnvironmentReads.ShouldBeGreaterThan(1);
-        io.EnvironmentRead = _ => Encoding.UTF8.GetBytes("OTHER=1\0");
+        io.EnvironmentReads = 0;
+        io.EnvironmentRead = read => read == 1 ? [] : Encoding.UTF8.GetBytes("OTHER=1\0");
         (await RecoveryEmptyAsync(io)).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task C648_Recovery_ignores_kernel_threads_and_zombies_but_bounds_a_moving_census()
+    {
+        var io = new FakeProc
+        {
+            Entries = ["100", "101"], EnvironmentBytes = [],
+            Stat = pid => new(pid, 1, 100, pid == 100 ? 'Z' : 'S', KernelThread: pid == 101)
+        };
+        (await RecoveryEmptyAsync(io)).ShouldBeTrue();
+        io.EnvironmentReads.ShouldBe(0);
+        var clock = new TestClock();
+        io.Stat = pid => { clock.Advance(); return new(pid, 1, 100 + io.StatReads, 'S'); };
+        io.EnvironmentBytes = Encoding.UTF8.GetBytes("OTHER=1\0");
+        using var members = Census(io);
+        (await members.EmptyAfterWriterExitAsync(new(40, null, 40),
+            new(clock, TimeSpan.FromSeconds(6)), default)).ShouldBeFalse();
     }
 
     [Test]
@@ -585,7 +601,7 @@ public sealed class LinuxOwnedGitProcessTests
             var empty = await RecoveryEmptyAsync(io, writer.Pid, writer.StartTicks);
             LinuxProcOperations.ReadIdentityFile(pid).ShouldNotBeNull().Alive.ShouldBeTrue();
             if (scenario == "handover")
-                Encoding.UTF8.GetString(ReadEnvironment()).ShouldContain(OwnedChildMarker.Variable + "=mine\0");
+                LinuxOwnedGitMembers.Carries(ReadEnvironment(), Encoding.UTF8.GetBytes(OwnedChildMarker.Variable + "=mine\0")).ShouldBeTrue();
             empty.ShouldBeFalse("the helper is still running under an older subreaper");
             passes.ShouldBeGreaterThan(1);
         }

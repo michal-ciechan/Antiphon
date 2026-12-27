@@ -41,7 +41,7 @@ internal static class WindowsRepositoryChildren
     [SupportedOSPlatform("windows")]
     private static string? Scope()
     {
-        // SystemBootEnvironmentInformation starts with the boot GUID. Accept only the desktop.
+        // The boot environment identifier is not a unique generation per reboot.
         var info = new byte[32];
         if (Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control", "ContainerType", null) is not null
             || NtQuerySystemInformation(90, info, info.Length, out var size) != 0 || size < 16) return null;

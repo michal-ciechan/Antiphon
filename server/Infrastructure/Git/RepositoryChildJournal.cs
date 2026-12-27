@@ -256,7 +256,7 @@ internal sealed class RepositoryChildJournal
 
     /// <summary>The first record that still fences, or null when every record is a live non-fencing push.</summary>
     internal static async Task<FencingRecord?> FirstFencingAsync(string common, ILandingGit git, CancellationToken ct,
-        Guid? windowId = null, Guid? taskId = null, Func<bool>? beginRecovery = null, Action<string>? recovered = null)
+        Guid? windowId = null, Guid? taskId = null, Func<bool>? beginRecovery = null, Func<string, bool>? tryRelease = null)
     {
         var directory = Path.Combine(common, "antiphon", "children");
         try
@@ -297,13 +297,9 @@ internal sealed class RepositoryChildJournal
                             recovering = beginRecovery();
                             beginRecovery = null;
                         }
-                        if (recovering && record.Custody is { } custody && await custody.GoneAsync(record, alive, ct))
-                        {
-                            LandArtifactPaths.RequireNoLinks(path);
-                            File.Delete(path);
-                            recovered?.Invoke(path);
+                        if (recovering && record.Custody is { } custody && await custody.GoneAsync(record, alive, ct)
+                            && tryRelease?.Invoke(path) == true)
                             continue;
-                        }
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or System.Security.SecurityException)
