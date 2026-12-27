@@ -46,6 +46,14 @@ public sealed partial class SessionMessageQueueStore
     public Task<long?> MaxTranscriptSequenceAsync(Guid sessionId, CancellationToken ct) =>
         db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).MaxAsync(t => (long?)t.Sequence, ct);
 
+    public Task<bool> HasManualCompactReceiptAsync(
+        Guid sessionId, DateTime generation, long floor, DateTime since, CancellationToken ct) =>
+        db.AgentSessions.AnyAsync(s => s.Id == sessionId && s.StartedAt == generation
+            && db.TranscriptEntries.Any(t => t.AgentSessionId == sessionId
+                && t.Sequence > floor && t.Timestamp >= since
+                && t.Kind == TranscriptKinds.CompactBoundary && t.Text != null
+                && t.Text.Contains(TranscriptKinds.ManualCompactMarker)), ct);
+
     public Task<bool> PendingSystemActionExistsAsync(Guid sessionId, string runtimeActionKey, CancellationToken ct) =>
         db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == sessionId
             && m.Origin == QueuedMessageOrigin.System && m.RuntimeActionKey == runtimeActionKey

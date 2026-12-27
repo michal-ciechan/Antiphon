@@ -729,7 +729,7 @@ public sealed partial class SessionMessageQueueService
                         or DeliveryVerdict.NoTranscriptRecord)
                     {
                         var grace = await TryGraceConfirmModeNowAsync(
-                            sessionId, nowBody, nowBaseline, nowConfirmFrom, ct);
+                            sessionId, nowBody, kind, nowBaseline, nowConfirmFrom, ct);
                         if (grace.Verdict == DeliveryVerdict.Delivered)
                         {
                             _logger.LogInformation(
@@ -3501,7 +3501,11 @@ public sealed partial class SessionMessageQueueService
             if ((!_verification.TranscriptConfirmEnabled && !pointer && !StandingResumeNote.IsNote(m) && !correction)
                 || (m.DeliveryAttempts == 0 && !((pointer || correction) && m.LastDeliveryStartedAt != null)))
                 continue;
-            if (!PromptSubmissionMatch.RequiresTextMatch(m.Body) && !StandingResumeNote.IsNote(m))
+            var boundary = IsCompactCommand(kind, m.Body) && m.LastDeliveryGeneration is { } compactGeneration
+                && m.LastDeliveryStartedAt is { } compactStart
+                && await store.HasManualCompactReceiptAsync(
+                    sessionId, compactGeneration, m.LastDeliveryBaselineSequence ?? 0, compactStart, ct);
+            if (!boundary && !PromptSubmissionMatch.RequiresTextMatch(m.Body) && !StandingResumeNote.IsNote(m))
                 continue;
 
             var userPromptOnly = StandingResumeNote.IsNote(m) || correction && kind != AgentKind.ClaudeCode;
@@ -3510,6 +3514,10 @@ public sealed partial class SessionMessageQueueService
             {
                 if (currentGeneration is not { } generation || DeliveryGenerationChanged(m, generation)) continue;
                 match = await ReadPointerReceiptAsync(sessionId, m.Body, PointerFor(kind, m, generation)!, ct);
+            }
+            else if (boundary)
+            {
+                match = new(true, true, null, TranscriptKinds.CompactBoundary);
             }
             else if (m.LastDeliveryBaselineSequence is { } floor)
             {
@@ -3934,7 +3942,8 @@ public sealed partial class SessionMessageQueueService
             if (head.ExecutionDeadlineAt <= UtcNow()) return FlushResult.Nothing;
         }
         var observable = head.LastDeliveryBaselineSequence is not null;
-        var baseline = new TranscriptBaseline(observable, head.LastDeliveryBaselineSequence ?? 0);
+        var baseline = new TranscriptBaseline(observable, head.LastDeliveryBaselineSequence ?? 0,
+            head.LastDeliveryGeneration, head.LastDeliveryStartedAt);
         DateTime? unobservableFrom = null;
         if (!observable && head.LastDeliveryStartedAt is { } started)
         {
@@ -4389,7 +4398,8 @@ public sealed partial class SessionMessageQueueService
     /// rebased past the session max (the 2026-08-08 backfill bullet), so anything ingested after
     /// this moment sits strictly above it — backfill reordering can neither fake nor hide a match.
     /// </summary>
-    private readonly record struct TranscriptBaseline(bool Observable, long MaxSequence);
+    private readonly record struct TranscriptBaseline(
+        bool Observable, long MaxSequence, DateTime? Generation, DateTime? CapturedAt);
 
     private async Task<TranscriptBaseline> CaptureTranscriptBaselineAsync(Guid sessionId, CancellationToken ct)
     {
@@ -4398,7 +4408,7 @@ public sealed partial class SessionMessageQueueService
         return await CaptureTranscriptBaselineAsync(store, sessionId, ct);
     }
 
-    private static async Task<TranscriptBaseline> CaptureTranscriptBaselineAsync(
+    private async Task<TranscriptBaseline> CaptureTranscriptBaselineAsync(
         ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct)
     {
         var max = await store.MaxTranscriptSequenceAsync(sessionId, ct);
@@ -4406,7 +4416,22 @@ public sealed partial class SessionMessageQueueService
         var noteKey = StandingResumeNote.Key(launch.StartedAt);
         var resumeNote = launch.AgentKind == AgentKind.ClaudeCode && launch.StandingAgentId is not null
             && await store.PendingSystemActionExistsAsync(sessionId, noteKey, ct);
-        return new TranscriptBaseline(max is not null || resumeNote, max ?? 0);
+        return new TranscriptBaseline(max is not null || resumeNote, max ?? 0, launch.StartedAt, UtcNow());
+    }
+
+    private static bool IsCompactCommand(AgentKind? kind, string body) =>
+        kind == AgentKind.ClaudeCode && body.StartsWith('/')
+        && FirstCommandToken(body) == ProviderContractCatalog.For(kind.Value).RefocusCompact.Command;
+
+    // Unlike an echoed command, a boundary carries no body. Exclude backfill as well as
+    // earlier sequence numbers, and never transfer a receipt between process generations.
+    private async Task<bool> HasCompactReceiptAsync(Guid sessionId, TranscriptBaseline baseline, CancellationToken ct)
+    {
+        if (baseline.Generation is not { } generation || baseline.CapturedAt is not { } since)
+            return false;
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>()
+            .HasManualCompactReceiptAsync(sessionId, generation, baseline.MaxSequence, since, ct);
     }
 
     // Inject text into the session terminal and submit it, reusing the runtime's input path (which also
@@ -4527,13 +4552,11 @@ public sealed partial class SessionMessageQueueService
             await RecordOversizeAsync(sessionId, bodyBytes, ceilings, ct);
         }
 
-        // CARD-0137 S4 / L1: a declared local command that writes no UserPrompt must not enter
-        // CARD-0055's confirm loop (there is no row coming; the timeout would kill). ONE Enter —
-        // a re-press lands on a picker's highlighted option (CARD-0141). WritesUserPrompt:true
-        // (Claude /compact) and undeclared bodies keep today's path, byte for byte.
+        // Commands with no transcript receipt get one Enter to avoid selecting a picker item.
+        // Claude /compact has a manual boundary receipt even when it omits the typed echo.
         if (kind is { } localKind
             && TryGetLocalCommandFact(localKind, trimmed, out var localFact)
-            && !localFact.WritesUserPrompt)
+            && !localFact.WritesUserPrompt && !IsCompactCommand(kind, trimmed))
         {
             var typed = await TypeLocalCommandAsync(sessionId, trimmed, ct);
             if (CompletedLocalCommand(typed))
@@ -4810,6 +4833,7 @@ public sealed partial class SessionMessageQueueService
         var strong = PromptSubmissionMatch.RequiresTextMatch(body);
         var fullInline = correction || resumeNote || await RequiresCompleteSpecialistPromptAsync(sessionId, body, ct);
         var userPromptOnly = fullInline && !(correction && kind == AgentKind.ClaudeCode);
+        var compact = !fullInline && IsCompactCommand(kind, body);
         var observable = baseline.Observable;
         var deadline = UtcNow() + TimeSpan.FromSeconds(_verification.TranscriptConfirmTimeoutSeconds);
         if (fullInline && firstInputDeadlineAt is { } inputDeadline && inputDeadline < deadline)
@@ -4852,6 +4876,8 @@ public sealed partial class SessionMessageQueueService
 
         while (true)
         {
+            if (compact && await HasCompactReceiptAsync(sessionId, baseline, ct))
+                return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, TranscriptKinds.CompactBoundary);
             var match = pointerAttempt is not null
                 ? await ReadPointerReceiptAsync(sessionId, body, pointerAttempt, ct)
                 : observable
@@ -5120,7 +5146,7 @@ public sealed partial class SessionMessageQueueService
     /// Only turns a failure into success on positive evidence; never the reverse.
     /// </summary>
     private async Task<DeliveryOutcome> TryGraceConfirmModeNowAsync(
-        Guid sessionId, string body, TranscriptBaseline baseline, DateTime? unobservableConfirmFrom,
+        Guid sessionId, string body, AgentKind kind, TranscriptBaseline baseline, DateTime? unobservableConfirmFrom,
         CancellationToken ct)
     {
         var grace = TimeSpan.FromSeconds(Math.Max(0, _verification.PostFailureConfirmGraceSeconds));
@@ -5131,6 +5157,8 @@ public sealed partial class SessionMessageQueueService
         while (true)
         {
             await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+            if (IsCompactCommand(kind, body) && await HasCompactReceiptAsync(sessionId, baseline, ct))
+                return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, TranscriptKinds.CompactBoundary);
             var match = baseline.Observable
                 ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct)
                 : await TryFindUnobservableConfirmingRecordAsync(
