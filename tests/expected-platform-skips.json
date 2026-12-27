@@ -381,6 +381,36 @@
       "platform": "linux",
       "test": "Antiphon.Tests.Scripts.Nightly.NightlyTestsRunTests.C487_G044",
       "reasonPrefix": "C487 G044 launches through the owned launcher, which requires Windows native custody."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.UnixPtyArgvAdmissionTests.Malformed_inputs_reach_existing_runtime_validation",
+      "reasonPrefix": "Unix checkpoint selected on Windows"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.UnixPtyArgvAdmissionTests.Null_exe_keeps_existing_validation_message_on_launch_routes",
+      "reasonPrefix": "Unix checkpoint selected on Windows"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.UnixPtyArgvAdmissionTests.Nul_request_is_refused_before_effects",
+      "reasonPrefix": "Unix checkpoint selected on Windows"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.UnixPtyArgvAdmissionTests.Nul_refusal_is_named_on_both_launch_routes",
+      "reasonPrefix": "Unix checkpoint selected on Windows"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.UnixPtyArgvAdmissionTests.Phone_home_nul_refusal_is_named",
+      "reasonPrefix": "Unix checkpoint selected on Windows"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.UnixPtyArgvAdmissionTests.Platform_and_backend_boundaries_keep_existing_verdicts",
+      "reasonPrefix": "Unix checkpoint selected on Windows"
     }
   ]
 }

@@ -83,10 +83,9 @@ public class AgentTaskDispatchFailureTests
     [Timeout(30_000)]
     public async Task a_git_timeout_fails_one_task_not_the_tick(CancellationToken ct)
     {
-        // On the Windows qualification host the sh post-checkout hook did not hold git worktree add
-        // past the 1 s timeout (CARD-1415), so the timeout boundary is only proven off Windows.
-        if (OperatingSystem.IsWindows())
-            Skip.Test("CARD-1415: the #!/bin/sh sleep hook does not delay git worktree add under Git for Windows.");
+        // CARD-1415: Git for Windows sh did not wait on sleep unless usr\bin was on PATH.
+        // The hook now blocks in read on a fifo this test holds, which needs nothing from PATH.
+        using var hold = ShellHold.Create();
         using var slow = new ScratchGitRepo("card0220-slow");
         using var healthy = new ScratchGitRepo("card0220-ok");
         await slow.CommitFileAsync("README.md", "slow\n");
@@ -95,7 +94,7 @@ public class AgentTaskDispatchFailureTests
         var hooks = Path.Combine(slow.Path, ".git-hooks-sleep");
         Directory.CreateDirectory(hooks);
         var hook = Path.Combine(hooks, "post-checkout");
-        await File.WriteAllTextAsync(hook, "#!/bin/sh\nsleep 30\nexit 0\n");
+        await File.WriteAllTextAsync(hook, "#!/bin/sh\n" + hold.ReadCommand + "\nexit 0\n");
         // Git ignores non-executable hooks on Unix, which would skip the timeout boundary.
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
