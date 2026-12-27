@@ -132,7 +132,10 @@ public class AgentSessionLaunchFailureTests
 
     /// <summary>The refusal has other causes than a lost pipe, and one that never ends must still end the launch.</summary>
     [Test]
-    public async Task C2785_A_launch_whose_work_is_never_typed_ends_at_the_stall_timeout()
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(3)]
+    public async Task C2785_A_launch_whose_work_is_never_typed_ends_at_the_stall_timeout(int attempts)
     {
         var adapter = new FakeAgentProtocolAdapter { PromptFailure = _ => Refusal(ConditionalInputOutcomes.ObservationUnknown) };
         await using var fixture = await LaunchFixture.CreateAsync(adapter);
@@ -144,9 +147,19 @@ public class AgentSessionLaunchFailureTests
 
         (await StallScanAsync(fixture, db, TimeSpan.FromMinutes(4))).ShouldBe(0);
         adapter.Killed.ShouldBeFalse();
+        if (attempts > 0) // What a try without composer evidence leaves, or a typing that ends in a conflict.
+        {
+            adapter.ThrowOnSend = null;
+            await db.SessionQueuedMessages.Where(m => m.AgentSessionId == started.SessionId).ExecuteUpdateAsync(u => u
+                .SetProperty(m => m.DeliveryAttempts, attempts)
+                .SetProperty(m => m.DeliveryVerdict, attempts == 1 ? DeliveryVerdict.NoComposerEvidence : null));
+            db.ChangeTracker.Clear();
+            (await StallScanAsync(fixture, db, TimeSpan.FromMinutes(4))).ShouldBe(0);
+        }
         (await StallScanAsync(fixture, db, TimeSpan.FromMinutes(6))).ShouldBe(1);
 
         adapter.Killed.ShouldBeTrue();
+        adapter.Inputs.ShouldBeEmpty("a prompt that may have been typed is not typed again by the scan");
         await using var after = LaunchFixture.CreateContext();
         (await after.RunAttempts.SingleAsync(a => a.CardId == cardId)).Phase.ShouldBe(RunPhase.Failed);
         var session = await after.AgentSessions.SingleAsync(s => s.CardId == cardId);
@@ -171,6 +184,51 @@ public class AgentSessionLaunchFailureTests
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == started.SessionId);
         row.Status.ShouldBe(QueuedMessageStatus.Sent);
         row.DeliveryAttempts.ShouldBe(1);
+    }
+
+    /// <summary>The prompt was submitted and only the reply is lost. The scan must not have it typed a second time.</summary>
+    [Test]
+    public async Task C2785_The_scan_leaves_a_prompt_with_an_unknown_result_alone()
+    {
+        var adapter = new FakeAgentProtocolAdapter { PromptFailure = _ => new HttpRequestException("Input reply lost") }
+            .WithClaudeDialogObservation(); // Its composer reads as empty, which lets the queue type an old attempt again.
+        await using var fixture = await LaunchFixture.CreateAsync(adapter);
+        var cardId = await fixture.CreateCardAsync();
+        var started = await fixture.StartCardSessionAsync(cardId, "work that was submitted", kind: AgentKind.ClaudeCode);
+        fixture.Runtime.Register(started.SessionId, adapter);
+        await using var db = LaunchFixture.CreateContext();
+        var typedAt = DateTime.UtcNow.AddMinutes(-2); // Past the wait after which the queue takes an attempt for interrupted.
+        await db.SessionQueuedMessages.Where(m => m.AgentSessionId == started.SessionId).ExecuteUpdateAsync(u => u
+            .SetProperty(m => m.SentAt, typedAt).SetProperty(m => m.LastDeliveryStartedAt, typedAt));
+
+        for (var scan = 0; scan < 3; scan++)
+            (await StallScanAsync(fixture, db, TimeSpan.Zero)).ShouldBe(0);
+
+        adapter.Inputs.ShouldBeEmpty();
+        var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == started.SessionId);
+        (row.Status, row.DeliveryAttempts, row.DeliveryVerdict).ShouldBe((QueuedMessageStatus.Sent, 1, null));
+    }
+
+    /// <summary>Herdr can give this answer after it wrote, so there it proves nothing and the launch fails as before.</summary>
+    [Test]
+    public async Task C2785_The_same_refusal_from_a_Herdr_pane_is_not_taken_for_unwritten()
+    {
+        LaunchFixture? launch = null;
+        var adapter = new FakeAgentProtocolAdapter { PromptFailure = _ =>
+        {
+            launch!.Services.GetRequiredService<AppDbContext>().ChangeTracker.Entries<AgentSession>()
+                .Single(e => e.Entity.Status == SessionStatus.Running).Entity.SessionBackend = SessionBackend.Herdr;
+            return Refusal(HerdrProblemTypes.Unreachable);
+        }};
+        await using var fixture = launch = await LaunchFixture.CreateAsync(adapter);
+        var cardId = await fixture.CreateCardAsync();
+
+        await Should.ThrowAsync<ServiceUnavailableException>(fixture.StartCardSessionAsync(cardId, "work"));
+
+        adapter.Killed.ShouldBeTrue();
+        await using var db = LaunchFixture.CreateContext();
+        (await db.SessionQueuedMessages.AnyAsync(m => m.DeferredFromRunAttemptId != null && m.Status == QueuedMessageStatus.Pending
+            && db.AgentSessions.Any(s => s.Id == m.AgentSessionId && s.CardId == cardId))).ShouldBeFalse();
     }
 
     [Test]

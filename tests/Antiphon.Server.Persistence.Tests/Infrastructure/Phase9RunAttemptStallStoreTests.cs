@@ -1,3 +1,4 @@
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -49,9 +50,9 @@ public sealed class Phase9RunAttemptStallStoreTests
         db.Entry(rows[1].AgentSession!).State.ShouldBe(EntityState.Unchanged);
     }
 
-    /// <summary>CARD-2785: a launch whose prompt was refused waits for input, and must neither be forgotten nor taken for one that was typed.</summary>
+    /// <summary>CARD-2785: a prompt that may have been typed is not typed again by the scan, but a launch without its work still ends.</summary>
     [Test]
-    public async Task C2785_An_own_prompt_that_waits_is_listed_and_only_one_never_typed_stalls()
+    public async Task C2785_Only_a_prompt_never_typed_is_listed_and_every_unsent_one_stalls()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -59,7 +60,8 @@ public sealed class Phase9RunAttemptStallStoreTests
         var cutoff = new DateTime(2026, 12, 6, 8, 0, 0, DateTimeKind.Utc);
         var number = 0;
         (Guid Attempt, Guid Session) Launch(QueuedMessageStatus status, int attempts = 0, DeliveryVerdict? verdict = null,
-            SessionStatus sessionStatus = SessionStatus.Running, RunPhase phase = RunPhase.AwaitingInput)
+            SessionStatus sessionStatus = SessionStatus.Running, RunPhase phase = RunPhase.AwaitingInput,
+            string? transcriptKind = null, DateTime transcriptAt = default)
         {
             var session = Phase9Rows.Session(AgentKind.ClaudeCode, sessionStatus, cutoff.AddHours(-1));
             db.AgentSessions.Add(session);
@@ -76,19 +78,32 @@ public sealed class Phase9RunAttemptStallStoreTests
                 Origin = QueuedMessageOrigin.System, CreatedAt = at, DeliveryAttempts = attempts, DeliveryVerdict = verdict,
                 LastDeliveryStartedAt = attempts > 0 ? at : null, DeferredFromRunAttemptId = attempt.Id,
             });
+            if (transcriptKind is not null)
+                db.TranscriptEntries.Add(new TranscriptEntry
+                {
+                    Id = Guid.NewGuid(), AgentSessionId = session.Id, Sequence = 1, Kind = transcriptKind, Uuid = $"c2785-{Guid.NewGuid():N}",
+                    Text = "/status", Timestamp = transcriptAt, CreatedAt = transcriptAt,
+                });
             return (attempt.Id, session.Id);
         }
 
         var unsent = Launch(QueuedMessageStatus.Pending);
-        var typed = Launch(QueuedMessageStatus.Sent, attempts: 1);
+        var noEvidence = Launch(QueuedMessageStatus.Pending, attempts: 1, DeliveryVerdict.NoComposerEvidence);
+        var refusedThrice = Launch(QueuedMessageStatus.Pending, attempts: 3);
+        Launch(QueuedMessageStatus.Sent, attempts: 1);
         Launch(QueuedMessageStatus.Sent, attempts: 1, DeliveryVerdict.Delivered);
         Launch(QueuedMessageStatus.Pending, sessionStatus: SessionStatus.Failed, phase: RunPhase.Failed);
+        // A person is at the terminal: a slash command within the window, by either record. One before it does not count.
+        Launch(QueuedMessageStatus.Pending, attempts: 1, transcriptKind: TranscriptKinds.UserPrompt, transcriptAt: cutoff.AddSeconds(1));
+        Launch(QueuedMessageStatus.Pending, attempts: 1, transcriptKind: TranscriptKinds.QueuedUserPrompt, transcriptAt: cutoff.AddSeconds(1));
+        var typedLongAgo = Launch(QueuedMessageStatus.Pending, attempts: 1, transcriptKind: TranscriptKinds.UserPrompt, transcriptAt: cutoff.AddSeconds(-1));
+        var agentSpoke = Launch(QueuedMessageStatus.Pending, attempts: 1, transcriptKind: TranscriptKinds.AssistantText, transcriptAt: cutoff.AddSeconds(1));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         var store = new RunAttemptStallStore(db);
 
-        (await store.ListSessionsAwaitingOwnPromptAsync(cutoff.AddHours(-1), default)).ShouldBe([unsent.Session, typed.Session], ignoreOrder: true);
-        (await store.ListSessionsAwaitingOwnPromptAsync(cutoff, default)).ShouldBe([unsent.Session], "an old attempt is no longer looked at");
-        (await store.LoadStalledAsync(cutoff, default)).Select(a => a.Id).ShouldBe([unsent.Attempt]);
+        (await store.ListSessionsAwaitingOwnPromptAsync(default)).ShouldBe([unsent.Session]);
+        (await store.LoadStalledAsync(cutoff, default)).Select(a => a.Id)
+            .ShouldBe([unsent.Attempt, noEvidence.Attempt, refusedThrice.Attempt, typedLongAgo.Attempt, agentSpoke.Attempt]);
     }
 }

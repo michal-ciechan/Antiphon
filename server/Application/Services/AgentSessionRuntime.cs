@@ -693,7 +693,7 @@ public sealed partial class AgentSessionRuntime
             if (queue is not null)
                 await queue.FlushIfIdleAsync(sessionId, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(
                 ex, "Failed to flush the message queue for idle session {SessionId}", sessionId);

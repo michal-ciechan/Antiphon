@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -12,18 +13,18 @@ public sealed class RunAttemptStallStore(AppDbContext db) : IRunAttemptStallStor
             .Include(a => a.AgentSession)
             .Where(a => (a.Phase == RunPhase.StreamingTurn
                     || a.Phase == RunPhase.AwaitingInput && db.SessionQueuedMessages.Any(m =>
-                        m.DeferredFromRunAttemptId == a.Id && m.Status == QueuedMessageStatus.Pending
-                        && m.DeliveryAttempts == 0 && m.DeliveryVerdict == null))
+                        m.DeferredFromRunAttemptId == a.Id && m.Status == QueuedMessageStatus.Pending)
+                    && !db.TranscriptEntries.Any(e => e.AgentSessionId == a.AgentSessionId && e.CreatedAt >= cutoff
+                        && (e.Kind == TranscriptKinds.UserPrompt || e.Kind == TranscriptKinds.QueuedUserPrompt)))
                 && a.CompletedAt == null
                 && a.LastEventAt < cutoff)
             .OrderBy(a => a.LastEventAt)
             .ToListAsync(ct);
 
-    public Task<List<Guid>> ListSessionsAwaitingOwnPromptAsync(DateTime typedSince, CancellationToken ct) =>
+    public Task<List<Guid>> ListSessionsAwaitingOwnPromptAsync(CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking()
             .Where(m => m.DeferredFromRunAttemptId != null && m.DeliveryVerdict == null
-                && (m.Status == QueuedMessageStatus.Pending
-                    || m.Status == QueuedMessageStatus.Sent && m.LastDeliveryStartedAt >= typedSince)
+                && m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts == 0
                 && db.RunAttempts.Any(a => a.Id == m.DeferredFromRunAttemptId && a.AgentSessionId == m.AgentSessionId
                     && a.Phase == RunPhase.AwaitingInput && a.CompletedAt == null
                     && a.AgentSession!.Status == SessionStatus.Running))

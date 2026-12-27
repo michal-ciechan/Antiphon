@@ -8,13 +8,14 @@ public interface IRunAttemptStallStore
     /// <summary>
     /// Open attempts whose last event is before <paramref name="cutoff"/>, oldest event first, tracked and with their
     /// session loaded, so the detector's changes are saved through the unit of work: those in <c>StreamingTurn</c>, and
-    /// those in <c>AwaitingInput</c> whose own prompt was never typed (CARD-2785).
+    /// those in <c>AwaitingInput</c> whose own prompt is still unsent in the queue, whatever was tried (CARD-2785), unless
+    /// the transcript shows a prompt since the cutoff: a slash command, for one, does not move the attempt's last event.
     /// </summary>
     Task<List<RunAttempt>> LoadStalledAsync(DateTime cutoff, CancellationToken ct);
 
     /// <summary>
-    /// CARD-2785: running sessions of <c>AwaitingInput</c> attempts whose own prompt still waits in the queue, or was
-    /// typed at or after <paramref name="typedSince"/> with an unknown result.
+    /// CARD-2785: running sessions of <c>AwaitingInput</c> attempts whose own prompt was never typed: still in the
+    /// queue, without an attempt or a verdict.
     /// </summary>
-    Task<List<Guid>> ListSessionsAwaitingOwnPromptAsync(DateTime typedSince, CancellationToken ct);
+    Task<List<Guid>> ListSessionsAwaitingOwnPromptAsync(CancellationToken ct);
 }
