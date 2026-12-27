@@ -561,6 +561,26 @@ public sealed class PtyHostReconnectTests
         await agent.ShouldBeGoneAsync();
     }
 
+    /// <summary>The runner once took the living host for dead and stopped trying, so nobody is left to ask it for the exit.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2785_A_host_wrongly_taken_for_dead_does_not_hold_back_the_end_of_the_agent(CancellationToken ct)
+    {
+        await using var agent = await Agent.StartAgentAsync("cat", ct, TimeSpan.FromMilliseconds(400));
+        var hostStart = typeof(SessionRunnerRuntime.RunnerSession).GetField("_hostStartTimeUtc",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).ShouldNotBeNull();
+        var recorded = hostStart.GetValue(agent.Session);
+        hostStart.SetValue(agent.Session, DateTime.UnixEpoch);
+        await agent.LosePipeAsync();
+        await agent.UntilAsync(() => agent.Runner.Runtime.Get(agent.Id).Pending == Unreachable, "the session is held");
+        hostStart.SetValue(agent.Session, recorded);
+
+        await agent.UntilAsync(() => agent.Runner.Runtime.SweepVanishedSessions(new Dead()).Count > 0, "the end was reported");
+
+        agent.Exits.ShouldHaveSingleItem().ExitReason.ShouldBe("ProcessVanished");
+        await agent.ShouldBeGoneAsync();
+    }
+
     private sealed class Dead : IProcessLivenessProbe
     {
         public bool IsAlive(int pid, DateTime startedAtUtc) => false;
