@@ -59880,6 +59880,7 @@
         "CodexComposerContractTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "FakeClaudeContractTests",
+        "GhostSeatReleaseTests",
         "GrokCanaryTests",
         "GrokDeliveryShapeTests",
         "PtyBracketedPasteContractTests",
