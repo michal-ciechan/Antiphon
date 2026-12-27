@@ -6311,20 +6311,13 @@ public sealed partial class AgentTaskDispatcher
             // transaction (a silent runner held the row lock and the serial tick for the whole
             // mirror budget, CARD-0629). Commit the claim with the task still Queued - the desktop
             // worktree is recorded exactly once - and hand the network work to the preparer.
-            // CARD-0727 D-7: the new-work gate runs again here, so a drain that began after the
-            // claim check refuses the mirror. The refusal is recorded after the claim lock
-            // drops: an event insert waits on that row, and waiting inside the lock times out.
-            string? prepared;
-            try
+            // CARD-0727 D-7 / CARD-0750: a refusal at the second new-work check must never
+            // start prep. The warning insert needs the task row, so release the claim first.
+            var (prepared, warning) = PrepareRemoteWorkspace(claimed, remoteRunner);
+            if (warning is not null)
             {
-                prepared = await PrepareRemoteWorkspaceAsync(claimed, remoteRunner, now, ct);
-            }
-            catch (ServiceUnavailableException ex) when (ex.Code is PhoneHomeProblemTypes.RunnerDraining or PhoneHomeProblemTypes.RunnerRetired)
-            {
-                var state = _runners?.DrainState(remoteRunner);
-                var detail = DispatchHoldDetails.RunnerDraining(remoteRunner, state?.DrainReason, state?.RedirectTo);
                 await AbandonClaimAsync(claimed, ct);
-                await RemoteWarnAsync(claimed, now, detail, ct);
+                await RemoteWarnAsync(claimed, now, warning, ct);
                 return DispatchOneResult.NotClaimed;
             }
 
@@ -6422,9 +6415,9 @@ public sealed partial class AgentTaskDispatcher
         // nobody can reconnect to, kill, or read a transcript from.
         if (remoteCwd is not null && session.RunnerStoreId is null)
         {
+            await AbandonClaimAsync(claimed, ct);
             await RemoteWarnAsync(claimed, now,
                 $"Runner '{claimed.RunnerId}' has no live store identity; the task stays Queued.", ct);
-            await AbandonClaimAsync(claimed, ct);
             return DispatchOneResult.NotClaimed;
         }
 
@@ -7664,36 +7657,32 @@ public sealed partial class AgentTaskDispatcher
     /// CARD-0604 D-15 / CARD-0633 D-5. Resolves the runner and returns the runner-side POSIX path
     /// the session runs in: the mirror <see cref="RemoteWorkspacePreparer"/> already recorded, or
     /// a SourceLanding snapshot. It performs no network work - the branch push and mirror happen
-    /// off the tick. Null when the task must stay Queued (the caller rolls the claim back).
+    /// off the tick. A warning refuses dispatch. With neither path nor warning, request a mirror.
     ///
     /// There is deliberately no local fallback: routing a task to a runner is an explicit choice,
     /// and quietly running it on the desktop instead is exactly the surprise that choice exists to
     /// prevent.
     /// </summary>
-    private async Task<string?> PrepareRemoteWorkspaceAsync(
-        AgentTask claimed, string runnerId, DateTime now, CancellationToken ct)
+    private (string? Path, string? Warning) PrepareRemoteWorkspace(AgentTask claimed, string runnerId)
     {
         if (_remoteWorkspace is null || _runners is null
             || (_remotePrep is null && claimed.SourceLandingOperationId is null && claimed.RemoteWorktreePath is null))
         {
-            await RemoteWarnAsync(claimed, now,
-                "Remote workspaces are unavailable in this process; the task stays Queued.", ct);
-            return null;
+            return (null, "Remote workspaces are unavailable in this process; the task stays Queued.");
         }
 
         try
         {
             _runners.ResolveForNewWork(runnerId);
         }
-        catch (Exception ex) when (ex is ServiceUnavailableException or ConflictException)
+        catch (HttpException ex) when (ex is ServiceUnavailableException or ConflictException)
         {
-            // Drain and retire are rethrown so the claim can release its row lock before the
-            // warning insert. Writing it here waits on that lock until the command times out.
-            if (ex is HttpException http && http.Code is PhoneHomeProblemTypes.RunnerDraining or PhoneHomeProblemTypes.RunnerRetired)
-                throw;
-            await RemoteWarnAsync(claimed, now,
-                $"RunnerUnavailable: runner '{runnerId}' is not dispatch-eligible ({ex.Message}); the task stays Queued.", ct);
-            return null;
+            if (ex.Code is PhoneHomeProblemTypes.RunnerDraining or PhoneHomeProblemTypes.RunnerRetired)
+            {
+                var state = _runners.DrainState(runnerId);
+                return (null, DispatchHoldDetails.RunnerDraining(runnerId, state?.DrainReason, state?.RedirectTo));
+            }
+            return (null, $"RunnerUnavailable: runner '{runnerId}' is not dispatch-eligible ({ex.Message}); the task stays Queued.");
         }
 
         // CARD-0604 D-19 (Cut B). A SourceLanding Mutation has no mirror: its verification
@@ -7705,22 +7694,11 @@ public sealed partial class AgentTaskDispatcher
         if (claimed.SourceLandingOperationId is not null)
         {
             if (claimed.WorktreePath is not { Length: > 0 } snapshot)
-            {
-                await RemoteWarnAsync(claimed, now,
-                    "The remote verification snapshot was not created; the task stays Queued.", ct);
-                return null;
-            }
+                return (null, "The remote verification snapshot was not created; the task stays Queued.");
             claimed.RemoteWorktreePath = snapshot;
-            return snapshot;
         }
 
-        if (claimed.RemoteWorktreePath is { Length: > 0 } recorded)
-            return recorded;
-
-        // The caller commits and hands this to the preparer. A warning here would insert an
-        // event while the claim still holds the task row, and that insert waits out the command
-        // timeout (the serial tick then misses every later task).
-        return null;
+        return (claimed.RemoteWorktreePath is { Length: > 0 } recorded ? recorded : null, null);
     }
 
     private const string ParkResumeHeld = "park_resume_held";
