@@ -2141,23 +2141,32 @@ public sealed class AgentTaskLandService
         Action<ProcessResult>? buildExited)
     {
         // SDK artifacts isolate both bin and obj by project, outside the source checkout.
-        // Unique owned outputs are retained; never recursively erase pre-existing bin-* paths.
+        // The disposable temp folder this call creates is removed after success (CARD-0669).
+        // A supplied path, including a warm generation, stays. Never erase pre-existing bin-* paths.
+        var disposable = artifactsPath is null;
         var output = artifactsPath ?? Path.Combine(Path.GetTempPath(), "antiphon-land-verify-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(output);
+        LandVerification Finish(LandVerification result)
+        {
+            // The awaited build child has returned. A lock, a link, or a delete error leaves the folder.
+            if (result.Ok && disposable)
+                ReleaseDisposableVerifyFolder(output);
+            return result;
+        }
         string[] buildArgs = slot is { MaxCpuCount: > 0 }
             ? ["build", "--artifacts-path", output, "--configuration", "Debug", "-maxcpucount:" + slot.MaxCpuCount]
             : ["build", "--artifacts-path", output, "--configuration", "Debug"];
         var build = await runProcess(worktree, observer, ct, "dotnet", buildArgs);
         // CARD-1994: the build child returned an exit status (it was not cancelled or killed by this verifier).
         buildExited?.Invoke(build);
-        if (!build.Ok) return LandVerification.Failure("build", Output(build));
-        if (string.IsNullOrWhiteSpace(filter)) return LandVerification.Success("build OK");
+        if (!build.Ok) return Finish(LandVerification.Failure("build", Output(build)));
+        if (string.IsNullOrWhiteSpace(filter)) return Finish(LandVerification.Success("build OK"));
         string[] projects;
         try { projects = LandVerificationProjects.Read(worktree); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
             or InvalidOperationException or KeyNotFoundException)
         {
-            return LandVerification.Failure("tests", "invalid_verification_project_catalog");
+            return Finish(LandVerification.Failure("tests", "invalid_verification_project_catalog"));
         }
 
         long executed = 0;
@@ -2170,33 +2179,84 @@ public sealed class AgentTaskLandService
                 "--report-trx", "--results-directory", results, "--report-trx-filename", "landing-verification.trx"]);
             // MTP uses exit 8 when the selected filter executes no cases in this assembly.
             if (!tests.Ok && tests.ExitCode != 8)
-                return LandVerification.Failure("tests", project + ": " + Output(tests));
+                return Finish(LandVerification.Failure("tests", project + ": " + Output(tests)));
             var reportPath = Path.Combine(results, "landing-verification.trx");
             if (!File.Exists(reportPath))
             {
                 if (tests.ExitCode == 8) continue;
-                return LandVerification.Failure("tests", "fresh_test_report_missing_or_ambiguous");
+                return Finish(LandVerification.Failure("tests", "fresh_test_report_missing_or_ambiguous"));
             }
 
             Infrastructure.Git.LandArtifactPaths.RequireNoLinks(reportPath);
             System.Xml.Linq.XDocument report;
             try { report = System.Xml.Linq.XDocument.Load(reportPath); }
             catch (Exception ex) when (ex is System.Xml.XmlException or IOException)
-            { return LandVerification.Failure("tests", "invalid_test_report"); }
+            { return Finish(LandVerification.Failure("tests", "invalid_test_report")); }
 
             var counters = report.Descendants().Where(e => e.Name.LocalName == "Counters").Take(2).ToArray();
             if (counters.Length != 1)
-                return LandVerification.Failure("tests", "fresh_test_report_missing_or_ambiguous");
+                return Finish(LandVerification.Failure("tests", "fresh_test_report_missing_or_ambiguous"));
             if (tests.ExitCode == 8 && (string?)counters[0].Attribute("executed") == "0"
                 && (string?)counters[0].Attribute("failed") == "0")
                 continue;
             if (!tests.Ok || !HasPassingTestCounters(counters[0], out var count))
-                return LandVerification.Failure("tests", "no_confirmed_passing_tests");
+                return Finish(LandVerification.Failure("tests", "no_confirmed_passing_tests"));
             executed += count;
         }
 
-        return executed > 0 ? LandVerification.Success($"build OK, tests {executed}/{executed}")
-            : LandVerification.Failure("tests", "no_confirmed_passing_tests");
+        return Finish(executed > 0 ? LandVerification.Success($"build OK, tests {executed}/{executed}")
+            : LandVerification.Failure("tests", "no_confirmed_passing_tests"));
+    }
+
+    /// <summary>
+    /// CARD-0669. Removes the disposable <c>antiphon-land-verify-&lt;guid&gt;</c> folder this call created.
+    /// A link is not followed, another landing's folder is not named by this path, and a delete
+    /// failure (a file a build child still holds) leaves the folder. The verification result stands.
+    /// </summary>
+    private static void ReleaseDisposableVerifyFolder(string output)
+    {
+        try
+        {
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var full = Path.GetFullPath(output);
+            var temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+            var parent = Path.GetDirectoryName(full);
+            if (parent is null || !string.Equals(Path.TrimEndingDirectorySeparator(parent), temp, comparison))
+                return;
+            const string prefix = "antiphon-land-verify-";
+            var name = Path.GetFileName(full);
+            if (name.Length != prefix.Length + 32 || !name.StartsWith(prefix, StringComparison.Ordinal))
+                return;
+            foreach (var c in name.AsSpan(prefix.Length))
+                if (c is < '0' or > 'f' || c is > '9' and < 'a') return;
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(full); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return; }
+            if ((attributes & FileAttributes.Directory) == 0 || (attributes & FileAttributes.ReparsePoint) != 0)
+                return;
+            DeleteWithoutFollowingLinks(full);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A file the build child still holds, or any other delete failure, leaves the folder.
+        }
+    }
+
+    private static void DeleteWithoutFollowingLinks(string directory)
+    {
+        foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+        {
+            var attributes = File.GetAttributes(entry);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                if ((attributes & FileAttributes.Directory) != 0) Directory.Delete(entry, recursive: false);
+                else File.Delete(entry);
+                continue;
+            }
+            if ((attributes & FileAttributes.Directory) != 0) DeleteWithoutFollowingLinks(entry);
+            else File.Delete(entry);
+        }
+        Directory.Delete(directory, recursive: false);
     }
 
 
