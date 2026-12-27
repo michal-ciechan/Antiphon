@@ -346,8 +346,8 @@ internal static class OsConditionedSkipCensus
             case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression):
                 var left = Eval(binary.Left, onLinux, row, type, types, byName, depth + 1);
                 var right = Eval(binary.Right, onLinux, row, type, types, byName, depth + 1);
-                if (left?.Text is null || right.Text is null) return null;
-                var same = string.Equals(left.Text, right.Text, StringComparison.Ordinal);
+                if (left?.Text is not { } leftText || right?.Text is not { } rightText) return null;
+                var same = string.Equals(leftText, rightText, StringComparison.Ordinal);
                 var equal = binary.IsKind(SyntaxKind.EqualsExpression) ? same : !same;
                 return new Value(equal, equal ? "true" : "false");
             case ParenthesizedExpressionSyntax parenthesized:
