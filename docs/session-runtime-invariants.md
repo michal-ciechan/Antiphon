@@ -110,6 +110,10 @@ and for an input history that an adopted session cannot know (CARD-2785).
 The note of a launch is one queue row, also when it is typed at once, and nothing queues it a second time.
 While its delivery is neither confirmed nor still pending, the launch goes on and records a warning
 incident with the reason `launch-note-unconfirmed` (CARD-2800).
+An open launch note (waiting, or sent with an unknown result) belongs to its conversation only. It does not block a
+switch to another conversation, manual or automatic, and does not move along: the accepted start cancels it in the
+same transaction and keeps its verdict, and the new conversation gets its own note. A resume of the same conversation
+leaves the row to the ordinary queue recovery.
 An input that a stop refuses before its first byte is not recorded, so the runner's own
 knowledge of the session's input stays valid when the stop does not happen.
 Input and ConditionalInput use the runtime's per-session gate, independently of
@@ -2328,6 +2332,7 @@ Selecting older history refuses live/queued sessions, pending card work and open
 assignments. Only never-attempted pending non-rules input moves, appended in source order
 after the target queue. Any delivery baseline, timestamp, verdict or settlement evidence
 refuses the switch (including manual Fresh) with `standing_resume_delivery_pending`.
+Only the launch note of the source is excepted: the accepted switch cancels it (CARD-2800).
 Resolve that input using existing queue controls. Transcript and task history stay separate.
 CARD-2685 exception: a manual plain or Fresh Start whose locked hold is `NativeSessionMissing` on the
 current pointer skips only this veto. Never-attempted rows move; unconfirmed Sent and attempted Pending

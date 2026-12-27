@@ -221,6 +221,8 @@ public interface IAgentSessionStore : IAsyncDisposable
 
     Task<bool> BlocksGenericLaunchResumeAsync(Guid sessionId, DateTime startedAt, CancellationToken ct);
 
+    Task<SessionQueuedMessage?> FindQueuedMessageUntrackedAsync(Guid messageId, CancellationToken ct);
+
     Task<SessionQueuedMessage> RequireDeferredMessageAsync(Guid attemptId, CancellationToken ct);
 
     /// <summary>
