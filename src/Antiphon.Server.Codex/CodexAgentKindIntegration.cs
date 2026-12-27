@@ -171,6 +171,8 @@ public partial class CodexAgentKindIntegration : IAgentKindIntegration
     /// <summary>Codex's rollout JSONL.</summary>
     public string TranscriptFormat => TranscriptFormats.Codex;
 
+    public bool OmitsReaderProgress => true;
+
     /// <summary><c>codex</c> or <c>codex-cli</c>, an optional <c>version</c>, then the version.</summary>
     public AgentKindRunnerVersionLine RunnerVersionLine { get; } = new("Codex", CodexRunnerVersionRegex());
 

@@ -966,26 +966,28 @@ public sealed partial class AgentSessionRuntime
         try
         {
             var snapshot = await _runnerClient.GetTranscriptAsync(sessionId, budget.Token);
-            // Claude creates the file on first input. Codex and Grok omit reader progress.
-            var unbound = allowUnbound && snapshot.Entries.Count == 0
-                && snapshot.Readiness is null or { Status: "Unknown", Reason: "unbound_or_revoked" };
-            // A reused session's history can guard brief delivery, but cannot authorize a stop.
-            var history = allowHistoryWithoutReadiness && snapshot.Readiness is null;
             if (snapshot.SessionId != sessionId || snapshot.AcceptedStartedAt is not { } accepted
                 || !SessionGeneration.Equal(accepted, generation)
                 || snapshot.Entries.Any(e => e.SessionId != sessionId)
-                || snapshot.LastSequence != (snapshot.Entries.LastOrDefault()?.Sequence ?? 0)
-                || !unbound && !history && (snapshot.Readiness is not { Status: "Ready", BindingId.Length: > 0 } readiness
-                    || readiness.ParsedThrough != readiness.ObservedLength)) return false;
+                || snapshot.LastSequence != (snapshot.Entries.LastOrDefault()?.Sequence ?? 0)) return false;
+
+            // A partial read can supply the first reply even though it cannot prove silence.
+            var unbound = allowUnbound && snapshot.Entries.Count == 0
+                && snapshot.Readiness is null or { Status: "Unknown", Reason: "unbound_or_revoked" };
+            var history = allowHistoryWithoutReadiness && snapshot.Readiness is null;
+            var ready = snapshot.Readiness is { Status: "Ready", BindingId.Length: > 0 } readiness
+                && readiness.ParsedThrough == readiness.ObservedLength;
+            var complete = unbound || history || ready;
             if (snapshot.Entries.Count == 0)
             {
+                if (!complete) return false;
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 if (await Work(scope.ServiceProvider).HasAnyTranscriptAsync(sessionId, budget.Token)) return false;
             }
-            await StampCodexTokenCountAsync(sessionId, snapshot.CodexTokenCountAt, budget.Token);
-            var persisted = await PersistTranscriptAsync(sessionId, snapshot.Entries, budget.Token);
-            return !persisted.NeedsReload && !persisted.HasUnverifiedRows && persisted.RecoveryFenceRejection is null
-                && (snapshot.Entries.Count == 0 || SessionGeneration.Equal(persisted.AcceptedGeneration, generation))
+            if (complete) await StampCodexTokenCountAsync(sessionId, snapshot.CodexTokenCountAt, budget.Token);
+            var persisted = await PersistBatchAsync(sessionId, snapshot.Entries, live: false, budget.Token, generation);
+            return complete && !persisted.NeedsReload && !persisted.HasUnverifiedRows && persisted.RecoveryFenceRejection is null
+                && (snapshot.Entries.Count == 0 || persisted.AcceptedGeneration is not null)
                 && !TryGetTranscriptPersistFailure(sessionId, out _);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -1404,7 +1406,7 @@ public sealed partial class AgentSessionRuntime
         PersistBatchAsync(sessionId, entries, live: false, ct);
 
     private async Task<PersistResult> PersistBatchAsync(Guid sessionId, IReadOnlyList<SessionRunnerTranscriptEvent> entries,
-        bool live, CancellationToken ct)
+        bool live, CancellationToken ct, DateTime? expectedGeneration = null)
     {
         if (entries.Count == 0) return PersistResult.Empty;
         try
@@ -1415,7 +1417,8 @@ public sealed partial class AgentSessionRuntime
             {
                 var previous = live && _liveTranscriptAnchors.TryGetValue(sessionId, out var anchor)
                     ? anchor : (TranscriptNullUuidIdentityHash.Anchor?)null;
-                result = await PersistTranscriptCoreAsync(sessionId, entries, lease, previous: previous, ct: ct);
+                result = await PersistTranscriptCoreAsync(sessionId, entries, lease, previous: previous,
+                    expectedGeneration: expectedGeneration, ct: ct);
                 if (live && result.LastSource is { } last) _liveTranscriptAnchors[sessionId] = last;
             }
             catch (OperationCanceledException)
@@ -1470,7 +1473,7 @@ public sealed partial class AgentSessionRuntime
 
     private async Task<PersistResult> PersistTranscriptCoreAsync(Guid sessionId, IReadOnlyList<SessionRunnerTranscriptEvent> entries,
         SessionStateStore.Lease? lease, RecoveryObservation? expectedRecovery = null, ReceiptLaunchStamp? expectedReceipt = null,
-        TranscriptNullUuidIdentityHash.Anchor? previous = null, CancellationToken ct = default)
+        TranscriptNullUuidIdentityHash.Anchor? previous = null, DateTime? expectedGeneration = null, CancellationToken ct = default)
     {
         using var observation = new RuntimePhase(_logger, _timeProvider, sessionId, "transcript.persist");
         if (entries.Count == 0)
@@ -1520,7 +1523,8 @@ public sealed partial class AgentSessionRuntime
                 sessionId, uuidBatches.FirstOrDefault() ?? [], nullUuidKeys.Keys,
                 recordCandidate, prefixCount > 0 ? memo!.PrefixStoredMaxSequence : null,
                 identityBatches.FirstOrDefault() ?? [], ct);
-            if (prelude.StartedAt is not DateTime startedAt)
+            if (prelude.StartedAt is not DateTime startedAt
+                || expectedGeneration is { } expected && !SessionGeneration.Equal(startedAt, expected))
                 return PersistResult.Empty with { RecoveryFenceRejection = expectedRecovery is null ? null : "ownership_changed_at_commit" };
 
             // CARD-1888 rule 2: a covered prefix counts as stored only while its first row, the row at

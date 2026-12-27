@@ -232,7 +232,7 @@ public sealed class AgentSupervisorHostedService : BackgroundService
                         if (stuck > 0)
                         {
                             _logger.LogWarning(
-                                "Raised {Count} queued-input or unanswered-prompt incident(s) (detection only)",
+                                "Raised {Count} QueuedInputNeverConverted incident(s) (detection only)",
                                 stuck);
                         }
                     }
