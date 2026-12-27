@@ -56,21 +56,15 @@ public sealed class PhoneHomeLaunchPolicy
         IsRunnerBound(runnerId) && EntryFor(runnerId).AllowDelegatedTasks;
 
     public string AllowedRunnerId => _settings.AllowedRunnerId;
-    public string RunnerWorkspace => RunnerWorkspaceFor(null);
-    public string RunnerRepository => RunnerRepositoryFor(null);
     public bool AllowDelegatedTasks =>
         PhoneHomeRunnerCatalog.Resolve(_settings) is { Count: 1 } one
             ? one[0].Entry.AllowDelegatedTasks
             : _settings.Enabled && _settings.AllowDelegatedTasks;
-    public IReadOnlyList<string> RawExeAllowList => EntryFor(null).RawExeAllowList;
-    public string ChildClaudeHome => ChildClaudeHomeFor(null);
-    public string ChildCodexHome => ChildCodexHomeFor(null);
-    public bool CodexAuthProbeEnabled => EntryFor(null).CodexAuthProbeEnabled;
 
     /// <summary>
     /// CARD-0744. The entry of the runner a task or session is bound to. A kind's runner sign-in
     /// preflight reads it (<see cref="IAgentKindIntegration.RunnerAuthProbeEnabled"/>). An id that is
-    /// no longer configured gives the same entry as the runnerless accessors above: the single
+    /// no longer configured gives the same entry as no id: the single
     /// resolved runner, else the legacy flat settings.
     /// </summary>
     public PhoneHomeRunnerEntry RunnerEntryFor(string? runnerId) => EntryFor(runnerId);
@@ -205,8 +199,8 @@ public sealed class PhoneHomeLaunchPolicy
             throw new ConflictException("A runner-bound named agent must be named, non-pool, and not AlwaysOn.", "phone_home_pool_refused");
     }
 
-    /// <summary>The host root is the one of <paramref name="runnerId"/>, the runner the agent is pinned to (CARD-0744).</summary>
-    public void EnsureExactHostRoot(string hostCwd, string? runnerId = null)
+    /// <summary>The host root is the one of <paramref name="runnerId"/>, the runner the agent launches on (CARD-0744).</summary>
+    public void EnsureExactHostRoot(string hostCwd, string? runnerId)
     {
         var configured = CanonicalHost(EntryFor(runnerId).HostWorkspaceRoot);
         var actual = CanonicalHost(hostCwd);
