@@ -190,6 +190,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
     [Arguments("unchanged")]
     [Arguments("restart")]
     [Arguments("source")]
+    [Arguments("cap")]
     [Arguments("different caller")]
     public async Task Queued_caller_gets_the_withholding_session_once(string change)
     {
@@ -244,6 +245,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             f.Db.AgentTaskEvents.Remove(held);
             Hold(f, task, held.Detail);
         }
+        if (change == "cap") Hold(f, task, DispatchHoldDetails.ConcurrencyCap(1));
         if (change == "different caller")
             task.ParentSessionId = f.Session(f.Add(AgentStatus.Running), SessionStatus.Running).Id;
         await f.Db.SaveChangesAsync(Ct);
@@ -268,6 +270,14 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         pending.RecipientStartedAt.ShouldBe(caller.StartedAt);
         pending.QueueMessageId.ShouldBe(message.Id);
         await recipient.MarkIdleAsync();
+        if (change == "cap")
+        {
+            await recipient.Queue.OnTurnEndAsync(caller.Id, Ct);
+            recipient.Adapter.SubmittedBodies.ShouldBeEmpty();
+            f.Clock.Advance(TimeSpan.FromSeconds(10));
+            Hold(f, task, held.Detail);
+            await f.Db.SaveChangesAsync(Ct);
+        }
         await recipient.Queue.OnTurnEndAsync(caller.Id, Ct);
         f.Clock.Advance(TimeSpan.FromMinutes(5));
         await f.TickAsync();
