@@ -164,11 +164,107 @@ c1609_inventory_git_file() {
     printf '%s\0%s\0' "${file#"$top/"}" "$value" >> "$c1609_metadata_roster"
 }
 
+# Ordinary names share one stat and one sha256sum. sha256sum escapes a newline or
+# backslash in the name, and a leading dash is an option, so those stay one by one.
+c1609_metadata_ordinary() {
+    local rel="${1#"$top"/}" bs=$'\\'
+    case "$rel" in
+        *$'\n'*|*$'\r'*|*"$bs"*|-*|*/-*) return 1 ;;
+    esac
+    return 0
+}
+
+c1609_inventory_consider() {
+    local file="$1" from_walk="$2"
+    if [ "$from_walk" = 1 ] && [ -d "$file" ] && [ ! -L "$file" ]; then
+        return 0
+    fi
+    if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+        return 0
+    fi
+    if c1609_metadata_ordinary "$file"; then
+        c1609_ordinary+=("$file")
+        if [ "${#c1609_ordinary[@]}" -ge 512 ]; then
+            c1609_inventory_flush_ordinary || return 2
+        fi
+        return 0
+    fi
+    c1609_inventory_flush_ordinary || return 2
+    c1609_inventory_git_file "$file" || return 2
+}
+
+c1609_inventory_ordinary_fallback() {
+    local path
+    for path in "${c1609_ordinary[@]}"; do
+        c1609_inventory_git_file "$path" || return 2
+    done
+    c1609_ordinary=()
+}
+
+c1609_inventory_batch_regular() {
+    local file="$1" kind="$2" n=${#c1609_ordinary[@]} i=0 type links size mode name extra
+    while true; do
+        if [ "$kind" = full ]; then
+            IFS= read -r -d '' type || return 1
+            IFS= read -r -d '' links || return 1
+            IFS= read -r -d '' size || return 1
+            IFS= read -r -d '' mode || return 1
+            IFS= read -r -d '' name || return 1
+            [[ "$size" =~ ^[0-9]+$ && "$mode" =~ ^[0-7]+$ ]] || return 1
+        else
+            IFS= read -r -d '' type || return 1
+            IFS= read -r -d '' links || return 1
+            IFS= read -r -d '' name || return 1
+        fi
+        [ "$name" = "${c1609_ordinary[$i]}" ] || return 1
+        case "$type" in
+            'regular file'|'regular empty file') ;;
+            *) return 1 ;;
+        esac
+        [ "$links" = 1 ] && [ ! -L "$name" ] && [ -f "$name" ] && [ -r "$name" ] || return 1
+        i=$((i + 1))
+        if [ "$i" -eq "$n" ]; then
+            if IFS= read -r -d '' extra; then
+                return 1
+            fi
+            return 0
+        fi
+    done < "$file"
+    return 1
+}
+
+c1609_inventory_flush_ordinary() {
+    local n=${#c1609_ordinary[@]} i=0 hash
+    [ "$n" -eq 0 ] && return 0
+    if ! stat --printf '%F\0%h\0%s\0%a\0%n\0' -- "${c1609_ordinary[@]}" > "$scratch/c1609-meta-stat" 2>/dev/null \
+        || ! c1609_inventory_batch_regular "$scratch/c1609-meta-stat" full; then
+        c1609_inventory_ordinary_fallback || return 2
+        return 0
+    fi
+    if ! sha256sum -- "${c1609_ordinary[@]}" | cut -d' ' -f1 > "$scratch/c1609-meta-hash"; then
+        c1609_inventory_ordinary_fallback || return 2
+        return 0
+    fi
+    if ! stat --printf '%F\0%h\0%n\0' -- "${c1609_ordinary[@]}" > "$scratch/c1609-meta-restat" 2>/dev/null \
+        || ! c1609_inventory_batch_regular "$scratch/c1609-meta-restat" short; then
+        c1609_inventory_ordinary_fallback || return 2
+        return 0
+    fi
+    while IFS= read -r hash || [ -n "$hash" ]; do
+        [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || return 2
+        printf '%s\0%s\0' "${c1609_ordinary[$i]#"$top"/}" "$hash" >> "$c1609_metadata_roster" || return 2
+        i=$((i + 1))
+    done < "$scratch/c1609-meta-hash"
+    [ "$i" = "$n" ] || return 2
+    c1609_ordinary=()
+}
+
 c1609_inventory_git_admin() {
     local admin="$1" name directory file
+    local -a c1609_ordinary=()
     for name in HEAD ORIG_HEAD FETCH_HEAD REBASE_HEAD BISECT_HEAD MERGE_AUTOSTASH AUTO_MERGE \
         index config config.worktree packed-refs shallow commondir gitdir; do
-        c1609_inventory_git_file "$admin/$name" || return 2
+        c1609_inventory_consider "$admin/$name" 0 || return 2
     done
     for directory in "$admin/refs" "$admin/logs"; do
         [ -e "$directory" ] || { [ ! -L "$directory" ] || return 2; continue; }
@@ -176,10 +272,10 @@ c1609_inventory_git_admin() {
         find -P "$directory" -mindepth 1 -print0 > "$scratch/c1609-meta-paths" 2>/dev/null || return 2
         sort -z "$scratch/c1609-meta-paths" > "$scratch/c1609-meta-sorted" || return 2
         while IFS= read -r -d '' file; do
-            [ -d "$file" ] && [ ! -L "$file" ] && continue
-            c1609_inventory_git_file "$file" || return 2
+            c1609_inventory_consider "$file" 1 || return 2
         done < "$scratch/c1609-meta-sorted"
     done
+    c1609_inventory_flush_ordinary || return 2
 }
 
 c1609_inventory_git_state() {
