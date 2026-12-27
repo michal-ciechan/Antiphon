@@ -134,8 +134,10 @@ public sealed partial class AgentTaskLandPublicationTests
         await f.RequiredAsync(f.Repository, "revert", "--no-edit", "HEAD^");
         if (laterEdit)
             await CommitTextAsync(f, f.Repository, "keep.txt", "later\n", "edit after landing");
+        else
+            await f.RequiredAsync(f.Repository, "config", "rebase.backend", "apply");
         await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
-        await h.AddSourceAsync();
+        var reviewedSha = await h.AddSourceAsync();
 
         (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
 
@@ -159,6 +161,9 @@ public sealed partial class AgentTaskLandPublicationTests
         conflict.Detail.ShouldContain("Merge-role");
         conflict.Detail.ShouldContain("landing", Case.Insensitive);
         conflict.Detail.ShouldNotContain("carrier", Case.Insensitive);
+        var helper = await db.AgentTasks.SingleAsync(t => t.ParentTaskId == f.TaskId);
+        helper.Goal.ShouldContain($"git merge {reviewedSha}");
+        helper.WorktreeBaseRequestedRef.ShouldBe(op.TargetBeforeSha);
     }
 
     [Test]
