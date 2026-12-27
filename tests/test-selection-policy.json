@@ -576,6 +576,16 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.InstructionBundles\\.Tests/.*$",
+      "sets": [
+        "server.instruction-bundles",
+        "tests.assembly-census"
+      ],
+      "full": false,
+      "id": "P-SERVER-INSTRUCTION-BUNDLES"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.CapacityAdmission\\.Tests/.*$",
       "sets": [
         "server.capacity-admission"
@@ -5344,6 +5354,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.InstructionBundles.Tests/Antiphon.Server.InstructionBundles.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5bj selects the instruction bundle tests on edits of their project, and the assembly census, which reads the assembly. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.instruction-bundles",
       "platforms": [
         "any"
       ],

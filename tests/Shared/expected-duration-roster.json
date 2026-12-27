@@ -523,11 +523,11 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Api.RolePolicyEndpointTests": {
-      "seconds": 17,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 27.6,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bundles"
     },
     "Antiphon.Tests.ApiKeys.ApiKeyApiTests": {
       "seconds": 7,
@@ -591,6 +591,20 @@
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-batch345-standing"
+    },
+    "Antiphon.Tests.Application.AgentBundleAttachmentTests": {
+      "seconds": 2.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bundles"
+    },
+    "Antiphon.Tests.Application.AgentBundleAttachmentsUnitTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bundles"
     },
     "Antiphon.Tests.Application.AgentChannelServiceIntegrationTests": {
       "seconds": 12,
@@ -661,6 +675,13 @@
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.Application.AgentReplyStyleTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bundles"
     },
     "Antiphon.Tests.Application.AgentReportStoreTests": {
       "seconds": 43,
@@ -2741,6 +2762,20 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.DelegateBundleLaunchTests": {
+      "seconds": 1.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bundles"
+    },
+    "Antiphon.Tests.Application.DelegateLaunchArgvIntegrityTests": {
+      "seconds": 2.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bundles"
+    },
     "Antiphon.Tests.Application.DelegatePlatformScriptTests": {
       "seconds": 1.2,
       "basis": "trx",
@@ -2853,12 +2888,26 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.DelegationDenyHookPolicyTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bundles"
+    },
     "Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests": {
       "seconds": 3505,
       "basis": "pace",
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.Application.DelegationReportFormatterTests": {
+      "seconds": 0.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bundles"
     },
     "Antiphon.Tests.Application.DelegationRetryEventKindTests": {
       "seconds": 2,
@@ -3622,6 +3671,20 @@
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-batch1-1"
+    },
+    "Antiphon.Tests.Application.InstructionFileStampTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bundles"
+    },
+    "Antiphon.Tests.Application.InstructionFragmentTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-bundles"
     },
     "Antiphon.Tests.Application.InterimVerificationLandGitTests": {
       "seconds": 85,

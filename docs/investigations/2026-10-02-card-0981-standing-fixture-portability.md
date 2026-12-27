@@ -158,7 +158,7 @@ owner-unverified tasks without a task token. All runs retain literal filter pipe
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-RED | unchanged start | `tests/Antiphon.Tests -> bin-c981-red/` | unchanged-red | `/*/Antiphon.Tests.Application/InstructionBundleTests*/*` | red baseline, all trace rows | Combined with CP-RED-standingsessions, Combined with CP-RED-supervision, Combined with CP-RED-boot, 221 executed; 64 known failures | 80 | 8 |
+| CP-RED | unchanged start | `tests/Antiphon.Server.InstructionBundles.Tests -> bin-c981-red/` | unchanged-red | `/*/Antiphon.Tests.Application/InstructionBundleTests*/*` | red baseline, all trace rows | Combined with CP-RED-standingsessions, Combined with CP-RED-supervision, Combined with CP-RED-boot, 221 executed; 64 known failures | 80 | 8 |
 | CP-RED-standingsessions | unchanged start | `tests/Antiphon.Server.StandingSessions.Tests -> bin-c981-standingsessions-cp-red/` | unchanged-red-standingsessions | `/*/Antiphon.Tests.Application/Standing*/*` | red baseline, all trace rows | Run all selected cases. Apply the combined expectation in CP-RED. | 142 | 8 |
 | CP-RED-supervision | unchanged start | `tests/Antiphon.Server.Supervision.Tests -> bin-c981-supervision-cp-red/` | unchanged-red-supervision | `/*/Antiphon.Tests.Application/Standing*/*` | red baseline, all trace rows | Run all selected cases. Apply the combined expectation in CP-RED. | 199 | 8 |
 | CP-RED-boot | unchanged start | `tests/Antiphon.Server.Boot.Tests -> bin-c981-boot-cp-red/` | unchanged-red-boot | `/*/Antiphon.Tests.Application/Standing*/*` | red baseline, all trace rows | Run all selected cases. Apply the combined expectation in CP-RED. | 13 | 8 |
