@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -51,6 +52,108 @@ public sealed class RepositoryChildRecoveryTests
             if (!child.HasExited) child.Kill(entireProcessTree: true);
             await child.WaitForExitAsync();
         }
+    }
+
+    private sealed record LegacyChild(int SchemaVersion, string CommonDirectory, int? ProcessId, long? StartTicks);
+
+    [Test]
+    public async Task C668_LegacyJournalRetainsLivePidUntilExit()
+    {
+        using var repo = new ScratchGitRepo("c668-legacy");
+        var git = new LandingGit();
+        var common = await git.CommonDirectoryAsync(repo.Path, CancellationToken.None);
+        var directory = Directory.CreateDirectory(Path.Combine(common, "antiphon", "children"));
+        var path = Path.Combine(directory.FullName, "legacy.json");
+        using var child = StartSleeper();
+        try
+        {
+            var ticks = RepositoryRecoveryCommand.StartTicks(child.Id);
+            foreach (var offset in OperatingSystem.IsLinux() ? new[] { 0, 17 } : new[] { 0 })
+            {
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(new LegacyChild(1, common, child.Id, ticks + offset));
+                await File.WriteAllBytesAsync(path, bytes);
+                var finding = (await new RepositoryChildJournalInspector(git)
+                    .InspectCommonAsync(common, TimeSpan.Zero, DateTimeOffset.UtcNow, CancellationToken.None)).Findings.Single();
+                finding.State.ShouldBe(OperatingSystem.IsLinux() ? JournalRecordState.Unknown : JournalRecordState.Alive);
+                var result = Recover(repo.Path, Execute, Confirm);
+                result.Exit.ShouldBe(3, result.Output + result.Error);
+                result.Output.ShouldContain(OperatingSystem.IsLinux() ? "retained (unknown)" : "retained (alive)");
+                (await File.ReadAllBytesAsync(path)).ShouldBe(bytes);
+                child.HasExited.ShouldBeFalse();
+            }
+        }
+        finally
+        {
+            if (!child.HasExited) child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync();
+        }
+        var after = Recover(repo.Path, Execute, Confirm);
+        after.Exit.ShouldBe(0, after.Output + after.Error);
+        after.Output.ShouldContain("recovered (dead)");
+        await using var lease = await new RepositoryMutationLease(git).TryAcquireAsync(repo.Path, CancellationToken.None);
+        lease.ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task C668_BothReadersRecognizeAnotherBootAndRetainInvalidIdentity()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var repo = new ScratchGitRepo("c668-boot");
+        var git = new LandingGit();
+        var common = await git.CommonDirectoryAsync(repo.Path, CancellationToken.None);
+        var path = Path.Combine(Directory.CreateDirectory(Path.Combine(common, "antiphon", "children")).FullName, "child.json");
+        var current = RepositoryRecoveryCommand.CurrentChild(common);
+        var tick = current.KernelIdentity.ShouldNotBeNull().Split('/')[1];
+        var malformed = current with { KernelIdentity = "broken" };
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(malformed));
+        (await malformed.IsAliveAsync(git, CancellationToken.None)).ShouldBeNull();
+        var refused = Recover(repo.Path, Execute, Confirm);
+        refused.Exit.ShouldBe(3);
+        refused.Output.ShouldContain("retained (unknown)");
+        File.Exists(path).ShouldBeTrue();
+
+        var previous = current with { KernelIdentity = $"{Guid.NewGuid():D}/{tick}" };
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(previous));
+        (await previous.IsAliveAsync(git, CancellationToken.None)).ShouldBe(false);
+        var recovered = Recover(repo.Path, Execute, Confirm);
+        recovered.Exit.ShouldBe(0, recovered.Output + recovered.Error);
+        recovered.Output.ShouldContain("recovered (dead)");
+        File.Exists(path).ShouldBeFalse();
+    }
+
+    [Test]
+    public void C668_UnreadableProcDoesNotProveDeath()
+    {
+        var boot = Guid.NewGuid().ToString("D");
+        var identity = boot + "/1";
+        LinuxProcessIdentity.ObserveJournal(1, identity, _ => throw new FileNotFoundException())
+            .ShouldBe(LinuxChildState.Unknown);
+        LinuxProcessIdentity.ObserveJournal(1, identity, path => path.EndsWith("/stat", StringComparison.Ordinal)
+            ? throw new UnauthorizedAccessException() : boot).ShouldBe(LinuxChildState.Unknown);
+        LinuxProcessIdentity.ObserveJournal(1, identity, path => path.EndsWith("/stat", StringComparison.Ordinal)
+            ? "truncated" : boot).ShouldBe(LinuxChildState.Unknown);
+    }
+
+    [Test]
+    public async Task C668_JournalKeepsLegacyUtcTicks()
+    {
+        using var repo = new ScratchGitRepo("c668-rollback");
+        var common = await new LandingGit().CommonDirectoryAsync(repo.Path, CancellationToken.None);
+        using var child = Process.GetCurrentProcess();
+        var journal = await RepositoryChildJournal.BeginAsync(repo.Path, CancellationToken.None);
+        await journal.StartedAsync(child, CancellationToken.None);
+        var path = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children")).Single();
+        var bytes = await File.ReadAllBytesAsync(path);
+        JsonSerializer.Deserialize<LegacyChild>(bytes).ShouldBe(
+            new LegacyChild(1, common, child.Id, child.StartTime.ToUniversalTime().Ticks));
+        if (OperatingSystem.IsLinux())
+            JsonSerializer.Deserialize<JsonElement>(bytes).GetProperty("KernelIdentity").GetString()
+                .ShouldBe(RepositoryRecoveryCommand.KernelIdentity(child.Id));
+        else JsonSerializer.Deserialize<JsonElement>(bytes).TryGetProperty("KernelIdentity", out _).ShouldBeFalse();
+        var result = Recover(repo.Path, Execute, Confirm);
+        result.Exit.ShouldBe(3);
+        result.Output.ShouldContain("retained (alive)");
+        (await File.ReadAllBytesAsync(path)).ShouldBe(bytes);
     }
 
     [Test]
@@ -155,12 +258,9 @@ public sealed class RepositoryChildRecoveryTests
         using var child = StartSleeper();
         try
         {
-            // Linux Process.StartTime is derived from wall-clock boot time and shifts across separate readers (CARD-0668).
-            // The recovery runs in this process, so the identity is seeded with this process's own reading.
-            if (state != "unknown")
-                await journal.StartedAsync(child.Id, RepositoryRecoveryCommand.StartTicks(child.Id)
-                    + (state == "reused" ? TimeSpan.TicksPerSecond : 0), CancellationToken.None);
+            if (state != "unknown") await journal.StartedAsync(child, CancellationToken.None);
             var path = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").Single();
+            if (state == "reused") await RepositoryRecoveryCommand.SimulateReuseAsync(path);
             if (state == "malformed") await File.WriteAllTextAsync(path, "invalid json");
             if (state == "torn") { File.Move(path, path + ".tmp"); path += ".tmp"; }
             if (state == "wrong-repository")
@@ -171,6 +271,7 @@ public sealed class RepositoryChildRecoveryTests
             var run = Recover(repo.Path, Execute, Confirm);
             run.Exit.ShouldBe(recoverable ? 0 : 3, run.Error + run.Output);
             if (state == "alive") run.Output.ShouldContain("retained (alive): " + path);
+            if (state == "reused") run.Output.ShouldContain("recovered (reused): " + path);
             if (state == "busy")
             {
                 run.Output.ShouldBeEmpty("a held lease refuses before any record is read");

@@ -307,7 +307,12 @@ public sealed class RepositoryMutationLeaseTests
         try
         {
             if (state != "unknown")
-                await journal.StartedAsync(child.Id, child.StartTime.ToUniversalTime().Ticks + (state == "reused" ? 1 : 0), CancellationToken.None);
+                await journal.StartedAsync(child, CancellationToken.None);
+            if (state == "reused")
+            {
+                var common = await fixture.Git.CommonDirectoryAsync(fixture.Repository, CancellationToken.None);
+                await RepositoryRecoveryCommand.SimulateReuseAsync(Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children")).Single());
+            }
             if (state == "exited") { child.Kill(true); await child.WaitForExitAsync(); }
             await using var admitted = await provider.TryAcquireAsync(fixture.Source, CancellationToken.None);
             admitted.ShouldBeNull("unacknowledged root exit or reused PID cannot prove descendant exit");
@@ -537,16 +542,15 @@ public sealed class RepositoryMutationLeaseTests
             child.HasExited.ShouldBeFalse();
             var liveSnapshot = Path.Combine(fixture.Root, "live-child-before-recovery.json");
             var recordPath = Directory.EnumerateFiles(directory, "*.json").Single();
-            // Linux's Process.StartTime wall-clock conversion can shift across processes (CARD-0668): the killed worker read
-            // the child's identity in its own process. Re-seed it with this process's reading, the reader the in-process
-            // recovery command uses, as in the D1 live-recovery case, and keep those bytes.
-            var recorded = System.Text.Json.JsonSerializer.Deserialize<RepositoryChildJournal.ChildRecord>(await File.ReadAllBytesAsync(recordPath))
-                .ShouldNotBeNull();
-            recorded.ProcessId.ShouldBe(child.Id, "the worker recorded the live child");
-            recorded.StartTicks.ShouldNotBeNull().ShouldBeGreaterThan(0);
-            var reseeded = recorded with { StartTicks = RepositoryRecoveryCommand.StartTicks(child.Id) };
-            await File.WriteAllTextAsync(recordPath, System.Text.Json.JsonSerializer.Serialize(reseeded));
+            // CARD-0668: the original bytes must survive a second reader after worker death.
             File.Copy(recordPath, liveSnapshot);
+            var recorded = (await RepositoryChildJournalReader.ReadAsync(recordPath)).ShouldNotBeNull();
+            recorded.ProcessId.ShouldBe(child.Id);
+            recorded.StartTicks.ShouldNotBeNull().ShouldBeGreaterThan(0);
+            if (OperatingSystem.IsLinux())
+                recorded.KernelIdentity.ShouldBe(RepositoryRecoveryCommand.KernelIdentity(child.Id));
+            else recorded.StartTicks.ShouldBe(RepositoryRecoveryCommand.StartTicks(child.Id));
+            (await recorded.IsAliveAsync(new LandingGit(), CancellationToken.None)).ShouldBe(true);
             // A fresh lease provider on a plain LandingGit (as after the worker's death) is fenced for both checkouts, before
             // and after a confirmed recovery, which retains the live record.
             var fresh = new RepositoryMutationLease(new LandingGit());
@@ -560,7 +564,7 @@ public sealed class RepositoryMutationLeaseTests
             (await File.ReadAllBytesAsync(recordPath)).ShouldBe(await File.ReadAllBytesAsync(liveSnapshot));
             LandingEvidence.Write(fixture.TaskId, "C24_recovery_worker", new
             {
-                Child = child.Id, StartTicks = reseeded.StartTicks, HeldSource = true, HeldMain = true, RecoveryExit = recovery.Exit,
+                Child = child.Id, StartTicks = recorded.StartTicks, HeldSource = true, HeldMain = true, RecoveryExit = recovery.Exit,
             });
             var provider = new RepositoryMutationLease(fixture.Git);
             child.HasExited.ShouldBeFalse();
@@ -738,7 +742,7 @@ public sealed class RepositoryMutationLeaseTests
         try
         {
             if (state != "unknown")
-                await journal.StartedAsync(child.Id, child.StartTime.ToUniversalTime().Ticks + (state == "reused" ? 1 : 0), CancellationToken.None);
+                await journal.StartedAsync(child, CancellationToken.None);
             if (state == "exited")
             {
                 child.Kill(entireProcessTree: true);
@@ -747,6 +751,7 @@ public sealed class RepositoryMutationLeaseTests
 
             var common = await fixture.Git.CommonDirectoryAsync(fixture.Repository, CancellationToken.None);
             var recordPath = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").ShouldHaveSingleItem();
+            if (state == "reused") await RepositoryRecoveryCommand.SimulateReuseAsync(recordPath);
             await using var admitted = await provider.TryAcquireAsync(fixture.Source, CancellationToken.None);
             var described = await provider.DescribeUnavailableAsync(fixture.Source, CancellationToken.None);
             if (state == "alive")

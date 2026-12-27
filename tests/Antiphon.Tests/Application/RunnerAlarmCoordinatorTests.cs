@@ -366,13 +366,12 @@ public sealed class RunnerAlarmCoordinatorTests
         });
         await AddTaskAsync(db, null, AgentTaskStatus.Working, Guid.NewGuid(), AgentTaskReplyTo.None, AgentTaskRole.Code, worktree);
         await db.SaveChangesAsync();
-        var ticks = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks + 1;
+        RepositoryChildJournal.ChildRecord reused = RepositoryRecoveryCommand.CurrentChild(common1, reused: true);
         var children = Path.Combine(common1, "antiphon", "children");
         Directory.CreateDirectory(children);
         var record = Path.Combine(children, Guid.NewGuid().ToString("N") + ".json");
         var now = DateTimeOffset.UtcNow;
-        await File.WriteAllTextAsync(record, System.Text.Json.JsonSerializer.Serialize(
-            new RepositoryChildJournal.ChildRecord(1, common1, Environment.ProcessId, ticks)));
+        await File.WriteAllTextAsync(record, System.Text.Json.JsonSerializer.Serialize(reused));
         File.SetLastWriteTimeUtc(record, now.AddMinutes(-10).UtcDateTime);
         var inspector = new CountingInspector(git);
         var state = new RunnerAlarmState();
@@ -390,8 +389,7 @@ public sealed class RunnerAlarmCoordinatorTests
         await coordinator.EvaluateJournalsAsync(null, now, CancellationToken.None);
         state.Current.Journals.ShouldBeEmpty();
 
-        await File.WriteAllTextAsync(record, System.Text.Json.JsonSerializer.Serialize(
-            new RepositoryChildJournal.ChildRecord(1, common1, Environment.ProcessId, ticks)));
+        await File.WriteAllTextAsync(record, System.Text.Json.JsonSerializer.Serialize(reused));
         File.SetLastWriteTimeUtc(record, now.AddMinutes(-10).UtcDateTime);
         var beforeDisabled = inspector.Calls;
         var disabled = Build(db, new FakeEligibilitySource(), state, new RecordingNotifier(),
@@ -416,17 +414,16 @@ public sealed class RunnerAlarmCoordinatorTests
             LocalRepositoryPath = repo.Path, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
         });
         await db.SaveChangesAsync();
-        var ticks = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks + 1;
         var children = Path.Combine(common, "antiphon", "children");
         Directory.CreateDirectory(children);
         var record = Path.Combine(children, Guid.NewGuid().ToString("N") + ".json");
         var aliveRecord = Path.Combine(children, Guid.NewGuid().ToString("N") + ".json");
         var now = DateTimeOffset.UtcNow;
         await File.WriteAllTextAsync(record, System.Text.Json.JsonSerializer.Serialize(
-            new RepositoryChildJournal.ChildRecord(1, common, Environment.ProcessId, ticks)));
+            RepositoryRecoveryCommand.CurrentChild(common, reused: true)));
         File.SetLastWriteTimeUtc(record, now.AddMinutes(-10).UtcDateTime);
         await File.WriteAllTextAsync(aliveRecord, System.Text.Json.JsonSerializer.Serialize(
-            new RepositoryChildJournal.ChildRecord(1, common, Environment.ProcessId, ticks - 1)));
+            RepositoryRecoveryCommand.CurrentChild(common)));
         File.SetLastWriteTimeUtc(aliveRecord, now.AddMinutes(-10).UtcDateTime);
         var state = new RunnerAlarmState();
         var coordinator = Build(db, new FakeEligibilitySource(), state, new RecordingNotifier());
