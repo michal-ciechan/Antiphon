@@ -652,6 +652,20 @@ public sealed class BuildSlotScriptTests
     }
 
     [Test]
+    [Arguments("granted", Lease)]
+    [Arguments("unlimited", "unlimited")]
+    public void A_command_under_a_slot_is_told_so_a_build_inside_it_takes_no_second_slot(string answer, string marker)
+    {
+        using var w = new SlotWorld(answer);
+        w.Run("--label", "e2e", "--", "dotnet", "run", "--project", "tests/X", "--no-build").ShouldBe(0);
+        w.Children.Single().Environment[BuildSlotBroker.LeaseVariable].ShouldBe(marker);
+
+        using var none = new SlotWorld(answer);
+        none.Run("--label", "e2e", "--no-slot", "--", "dotnet", "run", "--project", "tests/X", "--no-build").ShouldBe(0);
+        none.Children.Single().Environment.ContainsKey(BuildSlotBroker.LeaseVariable).ShouldBeFalse("--no-slot holds nothing");
+    }
+
+    [Test]
     public void C1048_WindowsPowerShellStartsWithoutTheCallersModulePath()
     {
         if (!OperatingSystem.IsWindows()) throw new TUnit.Core.Exceptions.SkipTestException("Windows PowerShell 5.1 qualification requires Windows");
