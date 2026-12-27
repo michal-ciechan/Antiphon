@@ -1248,6 +1248,43 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
             (await w.RowsAsync(run)).ShouldNotContain(r => r.ReasonCode == "release_conflict" || r.ReasonCode == "cleanup_command_slot_spent");
     }
 
+    /// <summary>
+    /// CARD-2782. Both ticks read the row cursor as absent, and neither inserts until both have. The second insert
+    /// keeps that stored row, including the outcome written after the insert.
+    /// </summary>
+    [Test]
+    public async Task Concurrent_absent_cursor_reads_keep_the_stored_row()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var task = await w.AddTaskAsync(ageHours: 1, shape: "none");
+        var key = DesktopLegacyReleasePolicyService.RowCursorKey(task.Id);
+        var arrived = 0;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Func<string, CancellationToken, Task> beforeInsert = async (candidateKey, ct) =>
+        {
+            candidateKey.ShouldBe(key);
+            if (Interlocked.Increment(ref arrived) == 2)
+                release.TrySetResult();
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        };
+
+        var both = await Task.WhenAll(
+            Task.Run(() => w.TickAsync(beforeAbsentCursorInsert: beforeInsert)),
+            Task.Run(() => w.TickAsync(beforeAbsentCursorInsert: beforeInsert)));
+
+        arrived.ShouldBe(2, "both ticks read the cursor as absent before either inserted it");
+        foreach (var run in both)
+        {
+            var row = await w.RowAsync(run.RunId, task);
+            row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Held));
+            row.ReasonCode.ShouldBe("settling");
+        }
+        await using var db = w.Db();
+        var cursor = await db.WorktreeResidueCandidateCursors.AsNoTracking().SingleAsync(c => c.CandidateKey == key);
+        cursor.LastOutcomeKey.ShouldBe(DesktopLegacyReleasePolicyService.Lane + "|Held|settling");
+        cursor.LastEvaluatedAt.ShouldBe(w.Now);
+    }
+
     /// <summary>V-23/G-50/G-51/G-53: a crash at each handoff recovers exactly once.</summary>
     [Test]
     [Arguments("after-release-save")]
