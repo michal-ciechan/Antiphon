@@ -59,6 +59,43 @@ public sealed class RowRunnerTests : CheckpointTestBase
     }
 
     [Test]
+    [Arguments(false, "ConPTY [requires:windows]", 2, true, 0)]
+    [Arguments(true, "procfs [requires:linux]", 2, true, 0)]
+    [Arguments(true, "ConPTY [requires:windows]", 2, true, 3)]
+    [Arguments(false, "procfs [requires:linux]", 2, true, 3)]
+    [Arguments(false, "pwsh not on PATH", 2, true, 3)]
+    [Arguments(true, "pwsh not on PATH", 2, true, 3)]
+    [Arguments(false, "ConPTY [requires:windows]", 3, true, 3)]
+    [Arguments(false, "ConPTY [requires:windows]", 1, false, 3)]
+    [Arguments(false, "ConPTY [requires:windows]", 0, false, 3)]
+    public async Task Execution_floor_discounts_only_opposite_host_skips_and_never_allows_zero(
+        bool windows, string reason, int minimum, bool portable, int exit)
+    {
+        var driver = new FakeDriver();
+        driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(0, "", "")));
+        driver.When(CheckpointFixtures.IsRun, (request, _) =>
+        {
+            var count = portable ? 1 : 0;
+            File.WriteAllText(CheckpointFixtures.TrxFile(request), $"""
+                <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+                  <Results>
+                    {(portable ? "<UnitTestResult testId='a' testName='Portable' outcome='Passed' />" : "")}
+                    <UnitTestResult testId="b" testName="Native" outcome="NotExecuted">
+                      <Output><DebugTrace>Skipped: {reason}</DebugTrace></Output>
+                    </UnitTestResult>
+                  </Results>
+                  <ResultSummary><Counters total="{count + 1}" executed="{count}" passed="{count}" failed="0" notExecuted="1" /></ResultSummary>
+                </TestRun>
+                """);
+            return Task.FromResult(new DriverResult(0, "", ""));
+        });
+        var result = await Run(driver, passed: true, min: minimum, windows: windows);
+        result.ExitCode.ShouldBe(exit, result.Output);
+        result.Trx!.Executed.ShouldBe(portable ? 1 : 0);
+        result.Trx.Skipped.ShouldBe(1);
+    }
+
+    [Test]
     public async Task roster_miss_is_exit_3()
     {
         var result = await Run(passed: true, min: 1, expect: ["MissingClass"]);

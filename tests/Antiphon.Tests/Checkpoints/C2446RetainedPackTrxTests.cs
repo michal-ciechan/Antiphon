@@ -60,7 +60,28 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
         exit.ShouldBe(0, text);
     }
 
-    private (string Repo, string Sha, string OriginalTrx, string PackReport, string PackTrx, InMemoryCheckpointGit Git) Arrange()
+    [Test]
+    [Arguments("Debian GNU/Linux 12 (bookworm)", "Skipped: ConPTY [requires:windows]", true)]
+    [Arguments("Microsoft Windows 11", "Skipped: ConPTY [requires:windows]", false)]
+    [Arguments("Microsoft Windows 11", "Skipped: needs procfs [requires:linux]", true)]
+    [Arguments("Linux", "Skipped: needs procfs [requires:linux]", false)]
+    [Arguments("Linux", "Skipped: pwsh not on PATH", false)]
+    [Arguments("Windows", "Skipped: pwsh not on PATH", false)]
+    [Arguments("Unknown", "Skipped: ConPTY [requires:windows]", false)]
+    [Arguments("Linux", "Skipped: ConPTY [requires:windows] extra", false)]
+    [Arguments("Linux", "Skipped: ConPTY [requires:linux] [requires:windows]", false)]
+    [Arguments("Linux", "ConPTY [requires:windows]", false)]
+    public async Task Unlisted_skip_requires_the_opposite_recorded_host(string host, string trace, bool admitted)
+    {
+        var fixture = Arrange(host, trace);
+        var (exit, text) = await Validate(fixture.PackReport, fixture.Sha, fixture.Repo, fixture.Git);
+
+        exit.ShouldBe(admitted ? 0 : 2, text);
+        text.ShouldContain(admitted ? "CHECKPOINT SOURCE VALID" : "CHECKPOINT SOURCE INVALID reason=skip_");
+    }
+
+    private (string Repo, string Sha, string OriginalTrx, string PackReport, string PackTrx, InMemoryCheckpointGit Git) Arrange(
+        string host = "Linux 6.8.0", string? unlistedTrace = null)
     {
         var repo = Path.Combine(TempDir(), "repo");
         var roster = Path.Combine(repo, "tests", "Antiphon.Tests", "Scripts", "WindowsUnitSkipRoster.cs");
@@ -81,7 +102,7 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
         var original = Path.Combine(TempDir(), "mirror", "run-c2446");
         var originalTrx = Path.Combine(original, "rows", RowId, "run.trx");
         Directory.CreateDirectory(Path.GetDirectoryName(originalTrx)!);
-        File.WriteAllText(originalTrx, Trx(passedOutcome: "Passed"));
+        File.WriteAllText(originalTrx, Trx("Passed", unlistedTrace));
         var observation = new SourceObservation(sha, 0, new string('b', 64), DateTimeOffset.UnixEpoch, "known");
         var source = new SourceEvidence { Start = observation, End = observation, State = "clean", BuildSource = "verified" };
         ReportWriter.WriteFiles(original, new ReportModel
@@ -89,7 +110,7 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
             RunId = "c2446",
             Commit = sha,
             Source = source,
-            Host = new ReportHost { Os = "Linux 6.8.0" },
+            Host = new ReportHost { Os = host },
             Rows =
             [
                 new ReportRow
@@ -122,16 +143,18 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
         return (exit, output.ToString().Trim());
     }
 
-    private static string Trx(string passedOutcome) => $"""
+    private static string Trx(string passedOutcome, string? unlistedTrace = null) => $"""
         <?xml version="1.0" encoding="utf-8"?>
         <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
           <TestDefinitions>
             <UnitTest id="a"><TestMethod className="{Ran[..Ran.LastIndexOf('.')]}" name="{Ran[(Ran.LastIndexOf('.') + 1)..]}" /></UnitTest>
-            <UnitTest id="b"><TestMethod className="{Skipped[..Skipped.LastIndexOf('.')]}" name="{Skipped[(Skipped.LastIndexOf('.') + 1)..]}" /></UnitTest>
+            <UnitTest id="b"><TestMethod className="{Skipped[..Skipped.LastIndexOf('.')]}" name="{(unlistedTrace is null ? Skipped[(Skipped.LastIndexOf('.') + 1)..] : "Unlisted")}" /></UnitTest>
           </TestDefinitions>
           <Results>
             <UnitTestResult testId="a" outcome="{passedOutcome}" />
-            <UnitTestResult testId="b" outcome="NotExecuted" />
+            <UnitTestResult testId="b" outcome="NotExecuted">
+              {(unlistedTrace is null ? "" : $"<Output><DebugTrace>{unlistedTrace}</DebugTrace></Output>")}
+            </UnitTestResult>
           </Results>
           <ResultSummary>
             <Counters total="2" executed="1" passed="1" failed="0" notExecuted="1" />
