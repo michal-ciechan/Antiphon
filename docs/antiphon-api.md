@@ -669,6 +669,11 @@ POST   /api/agent-tasks/{id}/cancel  |  /retry  |  /escalate
                                              `standing_resume_runner_unverified` when it is retired or
                                              not configured. Optional `acceptUnverifiedRunner: true`
                                              (operator token) overrides the last two.
+                                             A /retry that repeats a launch failure is Blocked. If the
+                                             old session has no proven end, it is 409
+                                             `launch_failure_repeat` instead: nothing is stopped or
+                                             changed. Create a task with a changed goal or another
+                                             agent kind.
 POST   /api/agent-tasks/{id}/reply           answer a Blocked delegate's question.
                                              Body `ReplyToAgentTaskRequest`:
                                              `message`, optional `round` (stale

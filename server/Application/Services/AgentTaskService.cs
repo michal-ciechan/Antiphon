@@ -3399,21 +3399,17 @@ public sealed class AgentTaskService
                 await _modelAvailability.RequireAsync(task.AgentKind, agentModel, ct);
         }
 
-        // Before the repeat check, because the block takes the session from the task too.
-        var confirmStop = await RequireOldSessionGoneAsync(task, "retry",
-            $"\"abandonCommitRecovery\":{(abandonCommitRecovery ? "true" : "false")}", acceptUnverifiedRunner, ct);
-
         var repeatOf = await FindLaunchFailureRepeatAsync(
             task.CardId, task.Goal, task.Kind, task.Role, task.AgentKind, ct);
+        var body = $"\"abandonCommitRecovery\":{(abandonCommitRecovery ? "true" : "false")}";
         if (repeatOf is not null)
         {
-            await StopOldSessionAsync(task, confirmStop, ct);
-            var current = await _store.RequireTaskUntrackedSingleAsync(task.Id, ct);
-            if (current.ConcurrencyToken != task.ConcurrencyToken || current.Attempt != task.Attempt)
-                throw new ConflictException("The task changed before it was blocked.");
+            await RequireRepeatEndedAsync(task, repeatOf, body, acceptUnverifiedRunner, ct);
             await BlockRepeatAsync(task, repeatOf, ct);
             return await SummaryOfAsync(task, ct);
         }
+
+        var confirmStop = await RequireOldSessionGoneAsync(task, "retry", body, acceptUnverifiedRunner, ct);
 
         await RefuseUnauthenticatedGrokAsync(
             task.AgentKind, task.AgentId,
@@ -4175,6 +4171,36 @@ public sealed class AgentTaskService
             return null;
         var call = new EarlierSessionCall($"POST /api/agent-tasks/{task.Id:D}/{verb}", body, acceptUnverifiedRunner);
         return await _earlierSessions.RequireSessionGoneAsync(sessionId, call, ct) ? call : null;
+    }
+
+    /// <summary>
+    /// CARD-2798: the block of a repeat takes the session from the task, so nobody would ask about its process again.
+    /// It starts nothing, so it stops nothing either: a person or another task can use that session by now.
+    /// Without a proven end the retry is therefore refused and changes nothing.
+    /// </summary>
+    private async Task RequireRepeatEndedAsync(
+        AgentTask task, AgentTask prior, string body, bool acceptUnverifiedRunner, CancellationToken ct)
+    {
+        if (task.AgentSessionId is not Guid sessionId)
+            return;
+        var accepted = false;
+        try
+        {
+            await RequireOldSessionGoneAsync(task, "retry", body, acceptUnverifiedRunner: false, ct);
+        }
+        catch (HttpException ex) when (acceptUnverifiedRunner
+            && ex.Code is "standing_resume_runner_unavailable" or EarlierSessionGuard.UnverifiedCode)
+        {
+            accepted = true;
+        }
+        var session = await _store.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
+        if (session is null || !accepted && session.Status is SessionStatus.Stopped or SessionStatus.Failed)
+            return;
+        throw new ConflictException(
+            $"{RepeatBlockReason(prior, task.AgentKind)} Session {sessionId:D} of this task is {session.Status}, "
+            + (accepted ? "but its process may still run. It" : "and it") + " was not stopped, and the task is unchanged. "
+            + "To go on, create a task with a changed goal or another agent kind.",
+            "launch_failure_repeat");
     }
 
     private async Task StopOldSessionAsync(AgentTask task, EarlierSessionCall? confirm, CancellationToken ct)

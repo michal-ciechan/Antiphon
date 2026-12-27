@@ -2329,10 +2329,13 @@ is recorded, when the seat was released with a confirmed receipt, or for a sessi
 While the row is live, also as Stopping after a cancel, its runner must answer first, with the same codes and the same
 override. The request then stops the session, and the task goes on only if the row has ended or the runner lists that
 process as exited. Otherwise the answer is 503 `standing_resume_runner_unavailable`: the stop is on its way, and the
-same request is to be sent again. The task is unchanged then, but its session is being stopped, so without a new
-request the dead-session sweep closes the task.
-A retry that is blocked as a repeat of a launch failure takes the session from the task too. It therefore asks and
-stops first by the same rule, and an accepted process is owed its stop.
+same request is to be sent again. The task is unchanged then. When the runner confirms the late stop, the slot
+reconciliation ends the row with that proof, and the dead-session sweep then closes a Dispatched or Working task. A
+Blocked task stays Blocked, because that sweep never takes one, and its retry goes on. A stop by Antiphon before the
+first prompt is no launch failure, so that retry is no repeat of one.
+A retry that is a repeat of a launch failure stops nothing, because it starts nothing and the session can belong to a
+person or another task by now. With a proven end the task is Blocked and loses its session. With a live row, or an end
+that is only accepted, the answer is 409 `launch_failure_repeat`, which names the session, and nothing changes.
 The automatic escalation of stalled tasks leaves a task with a dead session row to the dead-session sweep, and tries
 again on the next tick when the guard refuses.
 Known gap: the reroute after a usage wall (`RequeueOnWallAsync`, `BlockOnWallAsync`) does not ask. Its stop is
