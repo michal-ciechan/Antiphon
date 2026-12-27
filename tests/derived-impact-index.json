@@ -1343,9 +1343,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 410,
+      "classes": 411,
       "reason": "cap",
-      "owed": 385,
+      "owed": 386,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1700,6 +1700,7 @@
         "SpecialistStartIntentTests",
         "SpecialistToolPolicyLaunchTests",
         "SpecialistToolPolicyTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionProjectionUnitTests",
         "StandingBootAttentionTests",
         "StandingBootDocumentationTests",
@@ -2645,18 +2646,18 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.Ceiling.cs",
-      "classes": 100,
+      "classes": 101,
       "reason": "cap",
-      "owed": 75,
+      "owed": 76,
       "first": [
+        "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests",
         "AgentTaskCheckScheduleTests",
         "CapacityRecoveryRefusalTests",
         "PinnedAgentKindTests",
         "ScheduleCardActionTests",
         "TaskCeilingCreateBindingTests",
-        "CodexPhoneHomeCreateTests",
-        "MatrixDefaultComplexityCreateTests"
+        "CodexPhoneHomeCreateTests"
       ],
       "owedClasses": [
         "AgentTaskAutoTitleTests",
@@ -2733,14 +2734,15 @@
         "VerificationRoundSettlementTests",
         "WindowsGrokRoutingPolicyTests",
         "WorktreeDefaultCallerTests",
+        "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
       ]
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.Model.cs",
-      "classes": 93,
+      "classes": 94,
       "reason": "cap",
-      "owed": 68,
+      "owed": 69,
       "first": [
         "WorktreeRetirementRaceTests",
         "ModelAvailabilityManualTests",
@@ -2812,6 +2814,7 @@
         "RunnerTaskSettlementTests",
         "SchedulePolicyTests",
         "ScheduledDelegatesUnitTests",
+        "StandingAgentHoldCreateTests",
         "TaskCeilingCreateBindingTests",
         "TaskPlatformPersistenceTests",
         "TaskPlatformWireTests",
@@ -2824,18 +2827,18 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.cs",
-      "classes": 116,
+      "classes": 117,
       "reason": "cap",
-      "owed": 91,
+      "owed": 92,
       "first": [
         "RemotePoolFollowUpAdmissionTests",
         "RolePolicyInvalidValuesCreateTests",
+        "StandingAgentHoldCreateTests",
         "WorktreeDefaultContinuationTests",
         "AdvisoryChangePolicyTests",
         "AgentTaskCheckScheduleTests",
         "CapacityRecoveryRefusalTests",
-        "PinnedAgentKindTests",
-        "ScheduleCardActionTests"
+        "PinnedAgentKindTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -2920,6 +2923,7 @@
         "SchedulePolicyTests",
         "ScheduledDelegatesUnitTests",
         "SettlementSyncRecoveryTests",
+        "StandingAgentHoldCreateTests",
         "TaskCeilingCreateBindingTests",
         "TaskPlatformPersistenceTests",
         "TaskPlatformWireTests",
@@ -3588,9 +3592,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 132,
+      "classes": 133,
       "reason": "cap",
-      "owed": 107,
+      "owed": 108,
       "first": [
         "ModelAvailabilityManualTests",
         "RemotePoolFollowUpAdmissionTests",
@@ -3692,6 +3696,7 @@
         "ScheduleSweepTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "StageOutcomeSummaryUnitTests",
+        "StandingAgentHoldCreateTests",
         "StandingSessionSelectionTests",
         "StandingSpecialistRoutingUnitTests",
         "StartRefAvailabilityTests",
@@ -6755,9 +6760,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 231,
+      "classes": 232,
       "reason": "cap",
-      "owed": 206,
+      "owed": 207,
       "first": [
         "ChannelOutboundDeadlineTests",
         "DefaultRunnerRerouteTests",
@@ -6956,6 +6961,7 @@
         "SessionMessageQueueBootWedgeTests",
         "SettlementSyncRecoveryTests",
         "SpecialistQualificationTests",
+        "StandingAgentHoldCreateTests",
         "SubscriptionQuotaGateDispatchTests",
         "TaskCeilingControlTests",
         "TaskCeilingCreateBindingTests",
@@ -7727,9 +7733,9 @@
     },
     {
       "path": "server/Application/Services/DelegationWorkspaceResolver.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "AgentTaskCancelReasonTests",
         "AgentTaskDetailBlockedContextTests",
@@ -7855,6 +7861,7 @@
         "ServerGitProcessTests",
         "SessionMessageQueueBootWedgeTests",
         "SpecialistQualificationTests",
+        "StandingAgentHoldCreateTests",
         "SubscriptionQuotaGateDispatchTests",
         "TaskLaunchTokenBoundaryTests",
         "TaskProgressStallSweepTests",
@@ -10510,9 +10517,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 409,
+      "classes": 410,
       "reason": "cap",
-      "owed": 384,
+      "owed": 385,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -10867,6 +10874,7 @@
         "SpecialistStartIntentTests",
         "SpecialistToolPolicyLaunchTests",
         "SpecialistToolPolicyTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionProjectionUnitTests",
         "StandingBootAttentionTests",
         "StandingBootDocumentationTests",
@@ -11721,9 +11729,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 303,
+      "classes": 304,
       "reason": "cap",
-      "owed": 278,
+      "owed": 279,
       "first": [
         "TaskPlatformDispatchTests",
         "AgentReviewCheckpointServiceUnitTests",
@@ -11988,6 +11996,7 @@
         "SpecialistQualificationTests",
         "SpecialistTaskRunnerDeadlineTests",
         "SpecialistTaskRunnerDecisionTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionProjectionUnitTests",
         "StandingBootStatementBudgetTests",
         "StandingSessionOwnershipUnitTests",
@@ -12463,23 +12472,24 @@
     },
     {
       "path": "server/Domain/Entities/AgentSupervisionState.cs",
-      "classes": 36,
+      "classes": 37,
       "reason": "cap",
-      "owed": 11,
+      "owed": 12,
       "first": [
+        "DelegationDispatchRecoveryBoundaryTests",
         "Phase9AgentSupervisorStoreTests",
         "Phase9ChannelBridgeStoreTests",
         "Phase9CheckCompactionContinuationStoreTests",
         "Phase9PolicyRefreshStoreTests",
         "PolicyRefreshServiceTests",
         "ResumeAfterRunnerMoveTests",
-        "TaskCeilingHoldTests",
-        "CheckCompactionContinuationUnitTests"
+        "TaskCeilingHoldTests"
       ],
       "owedClasses": [
         "AppDbContextModelTests",
         "ChannelBridgeServiceUnitTests",
         "CheckCompactionContinuationUnitTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "Phase9AgentSupervisorStoreTests",
         "Phase9ChannelBridgeStoreTests",
         "Phase9CheckCompactionContinuationStoreTests",
@@ -14798,9 +14808,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AgentTaskStore.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "WorktreeDefaultCallerTests",
         "AdvisoryChangePolicyTests",
@@ -14929,6 +14939,7 @@
         "ScheduleCardActionTests",
         "SessionMessageQueueBootWedgeTests",
         "SpecialistQualificationTests",
+        "StandingAgentHoldCreateTests",
         "SubscriptionQuotaGateDispatchTests",
         "TaskLaunchTokenBoundaryTests",
         "TaskProgressStallSweepTests",
@@ -14939,9 +14950,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 983,
+      "classes": 984,
       "reason": "cap",
-      "owed": 958,
+      "owed": 959,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15846,6 +15857,7 @@
         "StageOutcomeFindingEndpointTests",
         "StageOutcomeSummaryTests",
         "StaleWorkingTranscriptWatchdogTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
         "StandingRestartAccountingTests",
@@ -16007,9 +16019,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 981,
+      "classes": 982,
       "reason": "cap",
-      "owed": 956,
+      "owed": 957,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -16912,6 +16924,7 @@
         "StageOutcomeFindingEndpointTests",
         "StageOutcomeSummaryTests",
         "StaleWorkingTranscriptWatchdogTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
         "StandingRestartAccountingTests",
@@ -17005,9 +17018,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 981,
+      "classes": 982,
       "reason": "cap",
-      "owed": 956,
+      "owed": 957,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -17910,6 +17923,7 @@
         "StageOutcomeFindingEndpointTests",
         "StageOutcomeSummaryTests",
         "StaleWorkingTranscriptWatchdogTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
         "StandingRestartAccountingTests",
@@ -18439,9 +18453,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 983,
+      "classes": 984,
       "reason": "cap",
-      "owed": 958,
+      "owed": 959,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -19346,6 +19360,7 @@
         "StageOutcomeFindingEndpointTests",
         "StageOutcomeSummaryTests",
         "StaleWorkingTranscriptWatchdogTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
         "StandingRestartAccountingTests",
@@ -19461,9 +19476,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 982,
+      "classes": 983,
       "reason": "cap",
-      "owed": 957,
+      "owed": 958,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20367,6 +20382,7 @@
         "StageOutcomeFindingEndpointTests",
         "StageOutcomeSummaryTests",
         "StaleWorkingTranscriptWatchdogTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
         "StandingRestartAccountingTests",
@@ -20436,9 +20452,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 981,
+      "classes": 982,
       "reason": "cap",
-      "owed": 956,
+      "owed": 957,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -21341,6 +21357,7 @@
         "StageOutcomeFindingEndpointTests",
         "StageOutcomeSummaryTests",
         "StaleWorkingTranscriptWatchdogTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
         "StandingRestartAccountingTests",
@@ -21739,9 +21756,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 981,
+      "classes": 982,
       "reason": "cap",
-      "owed": 956,
+      "owed": 957,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -22644,6 +22661,7 @@
         "StageOutcomeFindingEndpointTests",
         "StageOutcomeSummaryTests",
         "StaleWorkingTranscriptWatchdogTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
         "StandingRestartAccountingTests",
@@ -26216,9 +26234,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 864,
+      "classes": 865,
       "reason": "cap",
-      "owed": 839,
+      "owed": 840,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -27006,6 +27024,7 @@
         "SpecialistToolPolicyTests",
         "StaleWorkingTranscriptRecoveryUnitTests",
         "StaleWorkingTranscriptWatchdogTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootQueueWitnessTests",
         "StandingContinuityAttentionTests",
         "StandingRestartEscalationTests",
@@ -27128,9 +27147,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/MockEventBus.cs",
-      "classes": 275,
+      "classes": 276,
       "reason": "cap",
-      "owed": 250,
+      "owed": 251,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -27373,6 +27392,7 @@
         "SettlementSyncRecoveryTests",
         "SettlementSyncRecoveryUnitTests",
         "StaleWorkingTranscriptWatchdogTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootWatchdogTests",
         "StandingSpecialistHealthServiceUnitTests",
         "StandingSpecialistRoutingHttpTests",
@@ -27547,9 +27567,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/RecordingSessionStopper.cs",
-      "classes": 143,
+      "classes": 144,
       "reason": "cap",
-      "owed": 118,
+      "owed": 119,
       "first": [
         "BlockedTaskSyncRecoveryTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -27672,6 +27692,7 @@
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "StandingAgentHoldCreateTests",
         "SubscriptionQuotaGateDispatchTests",
         "TaskLaunchTokenBoundaryTests",
         "TaskPlatformDispatchTests",
@@ -28554,9 +28575,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 853,
+      "classes": 854,
       "reason": "cap",
-      "owed": 828,
+      "owed": 829,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
@@ -29342,6 +29363,7 @@
         "SpecialistToolPolicyTests",
         "StageOutcomeSummaryTests",
         "StaleWorkingTranscriptWatchdogTests",
+        "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
         "StandingRestartEscalationTests",
@@ -33022,6 +33044,12 @@
       ]
     },
     {
+      "path": "server/Application/Core/StandingAgentWait.cs",
+      "classes": [
+        "StandingAgentHoldCreateTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/StandingBootOwnership.cs",
       "classes": [
         "BootReplyWatchdogServiceUnitTests",
@@ -33244,9 +33272,9 @@
         "RoutingPinCreateTests",
         "RunnerDefaultPlacementTests",
         "RunnerDefaultsWireTests",
+        "StandingAgentHoldCreateTests",
         "TaskPlatformPlacementTests",
         "WorktreeDefaultAdmissionTests",
-        "WorktreeDefaultContinuationTests",
         "WorktreeStartRefDispatchTests"
       ]
     },
@@ -33464,6 +33492,7 @@
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests",
         "RunnerDefaultsWireTests",
+        "StandingAgentHoldCreateTests",
         "TaskPlatformPlacementTests",
         "TaskPlatformWireTests",
         "WindowsGrokRoutingPolicyTests",
@@ -48642,7 +48671,6 @@
         "CheckCompactionReceiptTests",
         "CheckCompactionRecoveryFlowTests",
         "CheckNoteDeliveryHandoffTests",
-        "DelegationDispatchRecoveryBoundaryTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrSupervisionBackoffTests",
         "HerdrSupervisionStateUnitTests",
@@ -48650,6 +48678,7 @@
         "Phase9StandingSpecialistSeatPolicyStoreTests",
         "RestartFailureClassificationTests",
         "ServerOutageRecoveryUnitTests",
+        "StandingAgentHoldCreateTests",
         "StandingContinuityStateUnitTests",
         "StandingRestartAccountingTests",
         "StandingRestartEscalationTests"
