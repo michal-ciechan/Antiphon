@@ -15,7 +15,8 @@ namespace Antiphon.Tests.Infrastructure;
 /// <summary>
 /// CARD-2790. A default implementation of <see cref="ISessionRunnerClient"/> is there for test fakes. A production
 /// client that only passes calls on and forgets a member compiles, and then answers from that default: pane attach
-/// threw in production and three checks always said "fine". Every member is called here and has to arrive.
+/// threw in production and three checks always said "fine". Every member is called here and has to arrive, with
+/// each argument in its own place.
 /// </summary>
 [Category("Unit")]
 public sealed class RoutingSessionRunnerClientForwardingTests
@@ -38,9 +39,9 @@ public sealed class RoutingSessionRunnerClientForwardingTests
             {
                 var arrived = new List<string>();
                 var directory = new TwoRunners(arrived);
-                var named = await CallAsync(new RoutingSessionRunnerClient(directory), member, session);
+                var (named, sent) = await CallAsync(new RoutingSessionRunnerClient(directory), member, session);
                 var expected = named && session == RemoteSession && !DesktopOnly.Contains(member.Name) ? Remote : "local";
-                if (!arrived.SequenceEqual([$"{expected} {member.Name}"]))
+                if (!arrived.SequenceEqual([Line(expected, member, sent)]))
                     wrong.Add($"{member.Name}: expected at {expected}, arrived [{string.Join(", ", arrived)}]");
             }
         }
@@ -55,8 +56,9 @@ public sealed class RoutingSessionRunnerClientForwardingTests
         foreach (var member in Members())
         {
             var arrived = new List<string>();
-            await CallAsync(new RunnerScopedSessionRunnerClient(new TwoRunners(arrived), Remote), member, RemoteSession);
-            if (!arrived.SequenceEqual([$"{Remote} {member.Name}"]))
+            var (_, sent) = await CallAsync(
+                new RunnerScopedSessionRunnerClient(new TwoRunners(arrived), Remote), member, RemoteSession);
+            if (!arrived.SequenceEqual([Line(Remote, member, sent)]))
                 wrong.Add($"{member.Name}: arrived [{string.Join(", ", arrived)}]");
         }
 
@@ -96,8 +98,14 @@ public sealed class RoutingSessionRunnerClientForwardingTests
         return members;
     }
 
+    private static readonly CancellationToken Token = new CancellationTokenSource().Token;
+
+    /// <summary>One call as text, so that a request which the client copies is compared by its content.</summary>
+    private static string Line(string runner, MethodInfo member, object?[] arguments) =>
+        $"{runner} {member.Name}({string.Join(", ", arguments.Select(a => a is CancellationToken ct ? $"token {ct == Token}" : a?.ToString()))})";
+
     /// <summary>Calls the member for <paramref name="session"/> and says whether its arguments name a session.</summary>
-    private static async Task<bool> CallAsync(ISessionRunnerClient client, MethodInfo member, Guid session)
+    private static async Task<(bool Named, object?[] Sent)> CallAsync(ISessionRunnerClient client, MethodInfo member, Guid session)
     {
         var named = false;
         var arguments = member.GetParameters().Select(p => Argument(p.ParameterType, p.Name!, session, ref named)).ToArray();
@@ -112,7 +120,7 @@ public sealed class RoutingSessionRunnerClientForwardingTests
             // A default that refuses. The call did not arrive, which is what the caller reports.
         }
 
-        return named;
+        return (named, arguments);
     }
 
     private static object? Argument(Type type, string name, Guid session, ref bool named)
@@ -123,8 +131,18 @@ public sealed class RoutingSessionRunnerClientForwardingTests
             return session;
         }
 
+        // Each argument is recognisable, so two of the same type cannot change places unnoticed.
         if (type == typeof(string))
-            return "x";
+            return name;
+        if (type == typeof(Guid))
+            return new Guid(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(name)));
+        var plain = Nullable.GetUnderlyingType(type) ?? type;
+        if (plain == typeof(int) || plain == typeof(long))
+            return Convert.ChangeType(name.Sum(c => c), plain, null);
+        if (type == typeof(bool))
+            return true;
+        if (type == typeof(CancellationToken))
+            return Token;
         if (type.IsValueType)
             return Activator.CreateInstance(type);
 
@@ -152,8 +170,8 @@ public sealed class RoutingSessionRunnerClientForwardingTests
 
         protected override object? Invoke(MethodInfo? member, object?[]? args)
         {
-            _arrived.Add($"{_runner} {member!.Name}");
-            if (member.ReturnType == typeof(Task))
+            _arrived.Add(Line(_runner, member!, args!));
+            if (member!.ReturnType == typeof(Task))
                 return Task.CompletedTask;
             return member.ReturnType.IsGenericType && member.ReturnType.GetGenericTypeDefinition() == typeof(Task<>)
                 ? typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(member.ReturnType.GetGenericArguments())
