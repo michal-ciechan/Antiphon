@@ -1620,6 +1620,11 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             {
                 return new(sessionId, refusal.Outcome, session.AcceptedStartedAt, session.LastSequence);
             }
+            catch (StopRefusedInputException)
+            {
+                // Certainly not written. As an error it would reach the server as "possibly written".
+                return new(sessionId, ReleaseInProgressInputOutcome, session.AcceptedStartedAt, session.LastSequence);
+            }
             return new RunnerConditionalInputResult(
                 sessionId, authorization switch
                 {

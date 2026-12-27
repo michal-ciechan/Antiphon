@@ -99,7 +99,8 @@ public class RemoteControlConditionalInputTests
             replace.IsCompleted.ShouldBeFalse();
             proceed.TrySetResult();
             var result = await write;
-            result.Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+            // CARD-2780: the replacement's kill has begun, so the held input is refused before its first byte.
+            result.Outcome.ShouldBe(SessionRunnerRuntime.ReleaseInProgressInputOutcome);
             await replace;
             runtime.Get(sessionId).AcceptedStartedAt.ShouldBe(generationB);
             runtime.SnapshotBackendWrites()
