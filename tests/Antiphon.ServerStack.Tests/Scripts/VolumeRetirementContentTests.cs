@@ -696,10 +696,10 @@ public sealed class VolumeRetirementContentTests
             ("dir", Path.Combine("claude", "sessions", "2." + SessionHash + ".key")),
             ("hardlink", Path.Combine("claude", "sessions", "2." + SessionHash + ".key")),
         };
-        foreach (var (kind, relative) in variants)
+        await CheckMetadataRefusals(VolumeRetirementFixture.StateMount, "state-credential",
+            variants.Select(v => v.Kind + " at " + v.Path.Replace("\n", "\\n")).ToArray(), async (i, root) =>
         {
-            using var variant = new C1008HostFixture(main: false);
-            var root = VolumeRetirementFixture.StateMount(variant);
+            var (kind, relative) = variants[i];
             var path = Path.Combine(root, relative);
             var target = Path.Combine(root, "variant", "target");
             Directory.CreateDirectory(Path.Combine(root, "claude", "sessions"));
@@ -716,13 +716,7 @@ public sealed class VolumeRetirementContentTests
                 esac
                 """);
             shaped.Exit.ShouldBe(0, "c1609-r4: plant " + kind + " at " + relative + "; " + shaped.Output);
-            var refused = await VolumeRetirementFixture.Preview(variant);
-            var text = refused.Output + await VolumeRetirementFixture.AuditText(variant);
-            refused.Exit.ShouldBe(2, "c1609-r4: " + kind + " at " + relative.Replace("\n", "\\n") + " refuses; " + VolumeRetirementFixture.Truncate(text));
-            text.ShouldContain("reason=state-credential");
-            text.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
-            variant.Removed.ShouldBeEmpty();
-        }
+        });
 
         // The accepted shape is bound into the preview inventory: the same set applies,
         // a session key added after the Ready preview invalidates it with zero removes.
@@ -802,20 +796,14 @@ public sealed class VolumeRetirementContentTests
             ("metadata-dir", "rm -f volumes/metadata.db && mkdir volumes/metadata.db"),
             ("volumes-symlink", "mv volumes tmp/real-volumes && ln -s tmp/real-volumes volumes"),
         };
-        foreach (var (name, script) in variants)
+        await CheckMetadataRefusals(VolumeRetirementFixture.DindMount, "dind-unknown",
+            variants.Select(v => v.Name).ToArray(), async (i, root) =>
         {
-            using var variant = new C1008HostFixture(main: false);
-            var root = VolumeRetirementFixture.DindMount(variant);
+            var (name, script) = variants[i];
             await PlantPristineDind(root);
             var changed = await VolumeRetirementFixture.Bash("set -euo pipefail\ncd " + VolumeRetirementFixture.Quote(root) + "\n" + script);
             changed.Exit.ShouldBe(0, "c1609-r4: plant " + name + "; " + changed.Output);
-            var refused = await VolumeRetirementFixture.Preview(variant);
-            var text = refused.Output + await VolumeRetirementFixture.AuditText(variant);
-            refused.Exit.ShouldBe(2, "c1609-r4: " + name + " refuses; " + VolumeRetirementFixture.Truncate(text));
-            text.ShouldContain("reason=dind-unknown");
-            text.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
-            variant.Removed.ShouldBeEmpty();
-        }
+        });
 
         // A second anonymous volume after the Ready preview changes the bound inventory.
         using var drifted = new C1008HostFixture(main: false);
@@ -827,6 +815,60 @@ public sealed class VolumeRetirementContentTests
         stale.Exit.ShouldBe(2, "c1609-r4: a changed inner volume set invalidates the Ready preview; " + VolumeRetirementFixture.Truncate(stale.Output));
         stale.Output.ShouldContain("reason=preview-required");
         drifted.Removed.ShouldBeEmpty();
+    }
+
+    // State and dind stop at the first bad entry. Share only the unchanged work/tmp
+    // audit. Each input gets the real metadata scan and refusal branch in a fresh
+    // subshell, with its own output and exit. The last runs in the preview itself.
+    private static async Task CheckMetadataRefusals(Func<C1008HostFixture, string> mountPath,
+        string reason, string[] labels, Func<int, string, Task> plant)
+    {
+        using var host = new C1008HostFixture(main: false);
+        var mount = mountPath(host);
+        string Case(int i) => Path.Combine(host.Root, $"case-{i}");
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var input = Directory.CreateDirectory(Path.Combine(Case(i), "input")).FullName;
+            File.Copy(Path.Combine(mount, "sentinel"), Path.Combine(input, "sentinel"));
+            await plant(i, input);
+        }
+
+        string Batch(string source)
+        {
+            var start = source.IndexOf("            meta=0\n", StringComparison.Ordinal);
+            var end = source.IndexOf("            pending=false\n", start, StringComparison.Ordinal);
+            return source.Insert(start, $$"""
+                sample_mount={{VolumeRetirementFixture.Quote(mount)}}
+                mv -- "$sample_mount" "$ROOT/original"
+                for ((i=0; i<{{labels.Length}}; i++)); do
+                    sample="$ROOT/case-$i"
+                    mv -- "$sample/input" "$sample_mount"
+                    if ((i == {{labels.Length - 1}})); then break; fi
+                    cp -- "$CASE_DIR/preview-audit.out" "$sample/"
+                    sample_exit=0
+                    (
+                        CASE_DIR="$sample"
+                        {{source[start..end]}}
+                    ) > "$sample/output" 2>&1 || sample_exit=$?
+                    printf '%s' "$sample_exit" > "$sample/exit"
+                    mv -- "$sample_mount" "$sample/input"
+                done
+                """ + "\n");
+        }
+
+        var run = await host.Run("retire-temp-runner", dryRun: true, sourceTransform: Batch);
+        run.Exit.ShouldBe(2, labels[^1] + "; " + run.Output);
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var last = i == labels.Length - 1;
+            var output = last ? run.Output : await File.ReadAllTextAsync(Path.Combine(Case(i), "output"));
+            var audit = last ? await VolumeRetirementFixture.AuditText(host) : await File.ReadAllTextAsync(Path.Combine(Case(i), "preview-audit.out"));
+            var detail = labels[i] + "; " + VolumeRetirementFixture.Truncate(output);
+            if (!last) (await File.ReadAllTextAsync(Path.Combine(Case(i), "exit"))).ShouldBe("2", detail);
+            Diagnosis(output).ShouldBe("RecycleGitAuditUnknown reason=" + reason, detail);
+            (output + audit).ShouldNotContain(VolumeRetirementFixture.ReadyMarker, customMessage: detail);
+        }
+        host.Removed.ShouldBeEmpty();
     }
 
     private static async Task PlantPristineDind(string root)
@@ -1850,46 +1892,46 @@ public sealed class VolumeRetirementContentTests
         okText.ShouldContain("repos/seeded");
         fixture.Removed.ShouldBeEmpty();
 
+        // The evidence scan emits every offending HEAD. Distinct paths let us
+        // prove each refusal without one invalid snapshot hiding another.
         var variants = new (string Kind, string Path)[]
         {
             ("head-only", Path.Combine(tmp, "claude-1654", "other-tool", "1-2-0123456789abcdef")),
             ("head-with-store", Path.Combine(snapshots, "1-2-0123456789abcdef")),
-            ("extra-ref", Path.Combine(snapshots, "1-2-0123456789abcdef")),
-            ("stash", Path.Combine(snapshots, "1-2-0123456789abcdef")),
-            ("foreign-commit", Path.Combine(snapshots, "1-2-0123456789abcdef")),
-            ("parent", Path.Combine(snapshots, "1-2-0123456789abcdef")),
-            ("logs", Path.Combine(snapshots, "1-2-0123456789abcdef")),
-            ("packed-refs", Path.Combine(snapshots, "1-2-0123456789abcdef")),
-            ("hooks", Path.Combine(snapshots, "1-2-0123456789abcdef")),
-            ("remote", Path.Combine(snapshots, "1-2-0123456789abcdef")),
-            ("detached", Path.Combine(snapshots, "1-2-0123456789abcdef")),
-            ("exact", Path.Combine(snapshots, "1-2-0123456789abcdef", "nested")),
+            ("extra-ref", Path.Combine(snapshots, "1-3-0123456789abcdef")),
+            ("stash", Path.Combine(snapshots, "1-4-0123456789abcdef")),
+            ("foreign-commit", Path.Combine(snapshots, "1-5-0123456789abcdef")),
+            ("parent", Path.Combine(snapshots, "1-6-0123456789abcdef")),
+            ("logs", Path.Combine(snapshots, "1-7-0123456789abcdef")),
+            ("packed-refs", Path.Combine(snapshots, "1-8-0123456789abcdef")),
+            ("hooks", Path.Combine(snapshots, "1-9-0123456789abcdef")),
+            ("remote", Path.Combine(snapshots, "1-10-0123456789abcdef")),
+            ("detached", Path.Combine(snapshots, "1-11-0123456789abcdef")),
+            ("exact", Path.Combine(snapshots, "1-12-0123456789abcdef", "nested")),
             ("exact", Path.Combine(snapshots, "1-2-0123456789ABCDEF")),
-            ("exact", Path.Combine(tmp, "claude-1654", "other-tool", "1-2-0123456789abcdef")),
+            ("exact", Path.Combine(tmp, "claude-1654", "other-tool", "1-3-0123456789abcdef")),
             ("exact", Path.Combine(tmp, "bash-edit-diff", "1-2-0123456789abcdef")),
         };
+        var commands = variants.Select(v => "snapshot " + VolumeRetirementFixture.Quote(v.Path) + " " + v.Kind);
+        var batch = await VolumeRetirementFixture.Bash("set -euo pipefail\n" + SnapshotFunction + "\n" + string.Join('\n', commands));
+        batch.Exit.ShouldBe(0, "c1609-r3: plant snapshot variants; " + batch.Output);
+        var refused = await VolumeRetirementFixture.Preview(fixture);
+        var text = refused.Output + await VolumeRetirementFixture.AuditText(fixture);
+        refused.Exit.ShouldBe(2, text);
+        text.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+        fixture.Removed.ShouldBeEmpty();
         foreach (var (kind, path) in variants)
         {
-            var variant = await VolumeRetirementFixture.Bash($$"""
-                set -euo pipefail
-                rm -rf -- {{VolumeRetirementFixture.Quote(Path.Combine(snapshots, "1-2-0123456789abcdef"))}} {{VolumeRetirementFixture.Quote(Path.Combine(snapshots, "1-2-0123456789ABCDEF"))}} {{VolumeRetirementFixture.Quote(Path.Combine(tmp, "claude-1654", "other-tool"))}} {{VolumeRetirementFixture.Quote(Path.Combine(tmp, "bash-edit-diff"))}}
-                {{SnapshotFunction}}
-                snapshot {{VolumeRetirementFixture.Quote(path)}} {{kind}}
-                """);
-            variant.Exit.ShouldBe(0, "c1609-r3: plant " + kind + " at " + path + "; " + variant.Output);
-            var refused = await VolumeRetirementFixture.Preview(fixture);
-            var text = refused.Output + await VolumeRetirementFixture.AuditText(fixture);
-            refused.Exit.ShouldBe(2, "c1609-r3: " + kind + " at " + path + " refuses; " + VolumeRetirementFixture.Truncate(text));
-            text.ShouldContain("reason=evidence-name");
-            text.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
-            fixture.Removed.ShouldBeEmpty();
+            var head = "/tmp/" + Path.GetRelativePath(tmp, path) + "/HEAD";
+            text.ShouldContain($"C1609_FINDING role=tmp repo={head} kind=evidence commit=null reason=evidence-name",
+                customMessage: kind + " at " + head + " must independently refuse; " + text);
+            Directory.Move(path, Path.Combine(fixture.Root, Path.GetRandomFileName()));
         }
 
         // The same exact shape in the work volume is never tool scratch.
         var work = Path.Combine(VolumeRetirementFixture.WorkMount(fixture), "claude-1654", "bash-edit-diff", "1-2-0123456789abcdef");
         var moved = await VolumeRetirementFixture.Bash($$"""
             set -euo pipefail
-            rm -rf -- {{VolumeRetirementFixture.Quote(Path.Combine(tmp, "bash-edit-diff"))}}
             {{SnapshotFunction}}
             snapshot {{VolumeRetirementFixture.Quote(work)}} exact
             """);
