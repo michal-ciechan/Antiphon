@@ -29,9 +29,10 @@ public interface ILandingGit : Antiphon.GitApi.IGitCommandRunner
 
     Task<LandingGitResult> RunOwnedAsync(string repository, IReadOnlyList<string> arguments,
         Func<int, long, CancellationToken, Task> started, CancellationToken ct);
-    /// <summary>True if an exact inverse followed a skipped patch's last landing. Null means unreadable history.</summary>
+    /// <summary>True if the target undid a skip still wanted by the source. Ignore changes confined to
+    /// <paramref name="ignoredPath"/>. Null means unreadable history.</summary>
     Task<bool?> HasRevertedPatchAsync(string repository, string source, string target,
-        IReadOnlyList<string> skipped, CancellationToken ct) => Task.FromResult<bool?>(null);
+        IReadOnlyList<string> skipped, string ignoredPath, CancellationToken ct) => Task.FromResult<bool?>(null);
     Task<bool?> IsProcessAliveAsync(int processId, long startTicks, CancellationToken ct);
     Task<string> CanonicalDirectoryAsync(string path, CancellationToken ct);
     Task<string> CommonDirectoryAsync(string repository, CancellationToken ct);

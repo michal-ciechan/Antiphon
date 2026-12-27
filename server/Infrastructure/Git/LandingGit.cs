@@ -127,10 +127,49 @@ public class LandingGit : ILandingGit
         => await ExecuteAsync(repository, arguments, started, new LandingGitRunOptions(), ct);
 
     public async Task<bool?> HasRevertedPatchAsync(string repository, string source, string target,
-        IReadOnlyList<string> skipped, CancellationToken ct)
+        IReadOnlyList<string> skipped, string ignoredPath, CancellationToken ct)
     {
-        // One walk of the same divergent history as rebase. '=' marks target copies of
-        // source patches. No inverse before the oldest such landing can be relevant.
+        // Keep mixed commits. Only the walk excludes the generated path, never the patch comparison.
+        var branch = await RunAsync(repository, ["rev-list", "--full-history", "--no-merges", "--topo-order",
+            target + ".." + source, "--", ":(exclude,top,literal)" + ignoredPath], ct);
+        if (!branch.Succeeded) return null;
+        var sourceHistory = branch.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var skips = skipped.ToHashSet();
+        var oldestSkip = Array.FindLastIndex(sourceHistory, skips.Contains);
+        if (oldestSkip < 0) return false;
+        var sourceCommits = sourceHistory[..(oldestSkip + 1)];
+        var candidates = sourceCommits.Where(skips.Contains).ToArray();
+
+        var inverse = await PatchIdsAsync(candidates, reverse: true);
+        var forward = await PatchIdsAsync(sourceCommits, reverse: false);
+        if (inverse is null || forward is null) return null;
+        var sourceLatest = Latest(sourceCommits, forward);
+
+        // Exclude the source's own undos before either target check. A clean no-op proves
+        // a full undo even when one target commit undid several patches.
+        var tree = await RunAsync(repository, ["rev-parse", "--verify", target + "^{tree}"], ct);
+        var targetTree = tree.Output.Trim();
+        if (!tree.Succeeded || !GitObjectId.IsFull(targetTree)) return null;
+        var conflicts = new List<(string Patch, string Undo)>();
+        foreach (var commit in candidates)
+        {
+            if (!forward.TryGetValue(commit, out var patch) || !inverse.TryGetValue(commit, out var undo))
+                return null;
+            if (IsUndone(sourceLatest, patch, undo)) continue;
+            var reverse = await RunAsync(repository,
+                ["merge-tree", "--write-tree", "--merge-base=" + commit, target, commit + "^"], ct);
+            if (reverse.ExitCode == 1)
+                conflicts.Add((patch, undo));
+            else if (!reverse.Succeeded)
+                return null;
+            else if (reverse.Output.Trim() == targetTree)
+                return true;
+        }
+        if (conflicts.Count == 0) return false;
+
+        // After a conflicting edit, exact inverses miss partial, mixed, overlapping multi-patch,
+        // changed-context, merge-commit and whitespace-only undos.
+        // '=' marks target copies of source patches. Stop at the oldest such landing.
         var walk = await RunAsync(repository,
             ["rev-list", "--left-only", "--cherry-mark", "--no-merges", "--topo-order", target + "..." + source], ct);
         if (!walk.Succeeded) return null;
@@ -138,25 +177,25 @@ public class LandingGit : ILandingGit
         var oldest = Array.FindLastIndex(history, line => line[0] == '=');
         if (oldest < 0) return null;
 
-        var inverse = await PatchIdsAsync(skipped, reverse: true);
         var commits = history.Take(oldest + 1).Select(line => line[1..]).ToArray();
-        var forward = await PatchIdsAsync(skipped.Concat(commits), reverse: false);
-        if (inverse is null || forward is null) return null;
+        var landed = await PatchIdsAsync(commits, reverse: false);
+        if (landed is null) return null;
+        var targetLatest = Latest(commits, landed);
+        return conflicts.Any(pair => IsUndone(targetLatest, pair.Patch, pair.Undo));
 
         // Newest first. An intervening reapplication supersedes an earlier inverse.
-        var latest = new Dictionary<string, int>();
-        for (var i = 0; i < commits.Length; i++)
-            if (forward.TryGetValue(commits[i], out var patch))
-                latest.TryAdd(patch, i);
-        foreach (var commit in skipped)
+        static Dictionary<string, int> Latest(string[] history, Dictionary<string, string> ids)
         {
-            if (!forward.TryGetValue(commit, out var patch) || !inverse.TryGetValue(commit, out var undo))
-                return null;
-            if (latest.TryGetValue(undo, out var reverted) && latest.TryGetValue(patch, out var landed)
-                && reverted < landed)
-                return true;
+            var latest = new Dictionary<string, int>();
+            for (var i = 0; i < history.Length; i++)
+                if (ids.TryGetValue(history[i], out var patch))
+                    latest.TryAdd(patch, i);
+            return latest;
         }
-        return false;
+
+        static bool IsUndone(Dictionary<string, int> latest, string patch, string undo) =>
+            latest.TryGetValue(undo, out var reverted) && latest.TryGetValue(patch, out var applied)
+            && reverted < applied;
 
         async Task<Dictionary<string, string>?> PatchIdsAsync(IEnumerable<string> ids, bool reverse)
         {
