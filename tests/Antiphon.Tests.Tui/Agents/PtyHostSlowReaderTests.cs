@@ -1,11 +1,11 @@
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
-using TUnit.Core.Exceptions;
 
 namespace Antiphon.Tests.Agents;
 
@@ -14,6 +14,7 @@ namespace Antiphon.Tests.Agents;
 /// write to the terminal, so the host takes no command either. The runner, the host process and the
 /// terminal are real; the agent reads only when the test says so.
 /// </summary>
+[NativeLinuxOnly("The paused agent is a Unix shell script.")]
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class PtyHostSlowReaderTests
@@ -258,8 +259,6 @@ public sealed class PtyHostSlowReaderTests
 
         public static async Task<PausedAgent> StartAsync(int length, CancellationToken timeout)
         {
-            if (OperatingSystem.IsWindows())
-                throw new SkipTestException("The paused agent is a Unix shell script.");
             var agent = new PausedAgent(length);
             var launched = await agent.Runner.LaunchAsync(CancellationToken.None).WaitAsync(Wait);
             launched.Kind.ShouldBe(PhoneHomeFrameKind.Result, launched.ErrorDetail);
