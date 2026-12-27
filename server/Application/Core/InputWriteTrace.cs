@@ -8,23 +8,22 @@ namespace Antiphon.Server.Application.Services;
 public sealed class InputWriteTrace
 {
     private static readonly AsyncLocal<InputWriteTrace?> Current = new();
+    private readonly bool _escapeIsMessage;
     private volatile bool _mayHaveLeft;
 
-    private InputWriteTrace()
-    {
-    }
+    private InputWriteTrace(bool escapeIsMessage) => _escapeIsMessage = escapeIsMessage;
 
     public bool MayHaveLeft => _mayHaveLeft;
 
-    public static InputWriteTrace Begin() => Current.Value = new();
+    public static InputWriteTrace Begin(bool escapeIsMessage = false) => Current.Value = new(escapeIsMessage);
 
     /// <summary>
     /// Runs one write of input. It counts as sent unless the connection for it was never made. An Esc carries no part
-    /// of a message.
+    /// of a message, unless the request itself sends keys.
     /// </summary>
     public static async Task<T> WriteAsync<T>(string input, Func<Task<T>> write)
     {
-        if (Current.Value is not { } trace || input == "\u001b")
+        if (Current.Value is not { } trace || input == "\u001b" && !trace._escapeIsMessage)
             return await write();
         var before = trace._mayHaveLeft;
         trace._mayHaveLeft = true;
