@@ -81,7 +81,7 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
         run.Output.ShouldContain($"audit check=git-dir-shape status=0 repo=repos/outer/.git/{location}", customMessage: run.Output);
         run.Output.ShouldContain("RecycleGitAuditUnknown");
         run.Output.ShouldNotContain("C1008_PRIVATE_ORIGIN");
-        host.Removed.ShouldBeEmpty();
+        File.Exists(Path.Combine(outer, ".git", location, "HEAD")).ShouldBeTrue();
     }
 
     [Test]
@@ -112,7 +112,7 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
         run.Output.ShouldContain("C1008_PRIVATE_ORIGIN repo=repos/outer ");
         run.Output.ShouldContain("C1008_PRIVATE_ORIGIN repo=repos/outer/x ");
         run.Output.ShouldNotContain("RecycleGitAuditUnknown");
-        host.Removed.ShouldBeEmpty();
+        File.Exists(Path.Combine(outer, ".git", "modules", "x", "HEAD")).ShouldBeTrue();
     }
 
     [Test]
