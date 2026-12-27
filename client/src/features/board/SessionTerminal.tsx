@@ -1,11 +1,13 @@
 import '@xterm/xterm/css/xterm.css'
 import { Box, Stack, Text } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
 import { FitAddon } from '@xterm/addon-fit'
 import type { AgentSessionSummaryDto } from '../../api/boards'
+import { getApiErrorMessage } from '../../api/client'
 import { getSessionBuffer, resizeSession, sendSessionInput } from '../../api/sessions'
+import { useSuggestion } from '../../shared/suggestions'
 import { TerminalKeypad } from './TerminalKeypad'
 import { createTerminalCopyKeyHandler } from './terminalCopy'
 import { createMirrorTerminal } from './terminalMirror'
@@ -29,6 +31,19 @@ export function SessionTerminal({ session, fill = false }: SessionTerminalProps)
   const inputEnabled = session.status === 'Running'
   // Touch devices / narrow viewports can't produce TUI keys (arrows, esc, tab, ctrl) — give them buttons.
   const showKeypad = useMediaQuery('(max-width: 48em), (pointer: coarse)')
+  const deliveryErrors = useSuggestion('delivery-errors')
+  const [failed, setFailed] = useState<{ sessionId: string; at: number; message: string } | null>(null)
+
+  const sendKeys = useCallback((input: string) => {
+    const sent = sendSessionInput(sessionId, input)
+    if (!deliveryErrors) return
+    const at = Date.now()
+    sent.then(
+      // Only a key pressed after the hint takes it away, not an answer that was already on its way.
+      () => setFailed((shown) => (shown && shown.at > at ? shown : null)),
+      (error: unknown) => setFailed({ sessionId, at: Date.now(), message: getApiErrorMessage(error, 'The key was not sent') }),
+    )
+  }, [deliveryErrors, sessionId])
 
   useEffect(() => {
     const host = hostRef.current
@@ -51,7 +66,7 @@ export function SessionTerminal({ session, fill = false }: SessionTerminalProps)
 
     const dataDisposable = terminal.onData((input) => {
       if (!inputEnabled) return
-      void sendSessionInput(sessionId, input)
+      sendKeys(input)
     })
     const resizeDisposable = terminal.onResize(({ cols, rows }) => {
       if (cols > 0 && rows > 0) {
@@ -153,7 +168,7 @@ export function SessionTerminal({ session, fill = false }: SessionTerminalProps)
       }
       terminal.dispose()
     }
-  }, [inputEnabled, sessionId])
+  }, [inputEnabled, sendKeys, sessionId])
 
   return (
     <Stack gap="xs" h={fill ? '100%' : undefined} style={{ minHeight: 0 }}>
@@ -171,6 +186,20 @@ export function SessionTerminal({ session, fill = false }: SessionTerminalProps)
       }}
     >
       <Box ref={hostRef} h="100%" />
+      {/* Over the oldest lines: a row of its own would resize the agent's terminal. */}
+      {failed?.sessionId === sessionId && (
+        <Text
+          data-testid="session-terminal-input-error"
+          role="status"
+          size="xs"
+          c="red.3"
+          px={8}
+          py={2}
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: '#2b1719', pointerEvents: 'none' }}
+        >
+          {failed.message}
+        </Text>
+      )}
       {!inputEnabled && (
         <Box
           data-testid="session-terminal-inactive-overlay"
@@ -200,7 +229,7 @@ export function SessionTerminal({ session, fill = false }: SessionTerminalProps)
       )}
     </Box>
       {showKeypad && inputEnabled && (
-        <TerminalKeypad onKey={(sequence) => void sendSessionInput(sessionId, sequence)} />
+        <TerminalKeypad onKey={sendKeys} />
       )}
     </Stack>
   )
