@@ -22,6 +22,7 @@ public class PtyHostMalformedFrameTests
     [Arguments("{\"data\":\"no type\"}")]
     [Arguments("{\"$type\":\"fromTheFuture\"}")]
     [Arguments("{\"$type\":\"attach\",\"lastSeq\":\"text\"}")]
+    [Arguments("{\"$type\":\"sendLine\"}")]
     public async Task C2785_A_malformed_frame_drops_the_connection_and_keeps_the_session(string payload)
     {
         await using var host = Start();
