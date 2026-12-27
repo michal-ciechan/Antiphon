@@ -68,3 +68,12 @@ The direct tests use a shared scratch Git template and a single isolated worker 
 | CP-30 | green | CP-2 | landing-git | `/*/*/(LandGeneratedArtifactTests*)\|(LandWarmArtifactsTests*)\|(LandingGitTests*)\|(LandingSourceFreshnessTests*)/*` | R-3 | pass | 4 | 8 |
 | CP-31 | green | CP-2 | reply | `/*/*/(AgentTaskReplyIntegrationTests*)/*` | R-3 | pass | 1 | 12 |
 | CP-32 | green | CP-2 | delivery | `/*/*/(AgentTaskDeliveryWatchdogTests*)\|(AgentTaskLandApprovalRequestTests*)\|(AgentTaskLandPublicationTests*)\|(AgentTaskLandRequestTests*)/*` | R-3 | pass | 4 | 12 |
+| CP-33 | green | CP-2 | controlled-git | `/*/*/(AgentTaskLandAdoptionTests*)\|(AgentTaskLandBoundaryControlledTests*)\|(C2531HeldSyncDebtTests*)\|(ControlledLandingGitTests*)\|(ControlledLandingRemovalReadTests*)\|(InterimVerificationReadinessTests*)\|(LandingProtocolGuardUnitTests*)\|(ReleaseImpactEnvelopeTests*)\|(RetirementLeaseTests*)\|(StaleWorkingTranscriptWatchdogTests*)/*` | R-3 | pass | 10 | 9 |
+| CP-34 | green | tests/Antiphon.Server.LandDelivery.Tests | controlled-delivery | `/*/*/(AgentTaskLandSweepTests*)/*` | R-3 | pass | 1 | 4 |
+| CP-35 | green | tests/Antiphon.Tests.Invariants | fixture-guard | `/*/*/(TestFixtureCleanupGuardTests*)/*` | R-3 | pass | 1 | 4 |
+| CP-36 | green | tests/Antiphon.Tests.Scripts | fixture-scripts | `/*/*/(Card2687HotfixCheckTests*)\|(RcProjectSelectionTests*)/*` | R-3 | pass | 2 | 4 |
+| CP-37 | green | CP-2 | second-uid | `/*/*/LinuxOwnedGitProcessTests/Unrelated_foreign_uid_git_does_not_prevent_join` | V-2 | pass | 1 | 2 |
+
+### Repair selection
+
+CP-13 exposed a controlled Git fixture that answered only the UTC process query. The journal query returned Unknown for the specified live child. Rerun CP-13 with the explicit observation, then CP-33 through CP-36 for the impact of that fixture. CP-2 supplies the native Linux admission witness at the repair SHA. CP-37 covers the second-UID case that CP-25 skipped before its Docker image was available. Keep CP-25's original outcome. This selection does not repeat the long downstream rows.
