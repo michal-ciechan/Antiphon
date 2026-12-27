@@ -46,8 +46,13 @@ public sealed partial class AgentTaskDispatcher
                 return MissingBriefResult.InFlight;
             var canPull = session.AgentKind != AgentKind.Grok
                 && listing is DispatchRecoveryListing.Eligible or DispatchRecoveryListing.AwaitingInput;
+            // A stored prompt already rules out the unused-seat stop. The ghost sweep
+            // can use a successful pull even when the provider reports no reader progress.
+            var used = canPull && task.Status == AgentTaskStatus.Failed
+                && await _store.Tasks.HasDispatchPromptAsync(sessionId, null, ct);
             if (!canPull || !await _runtime.CatchUpForCeilingAsync(sessionId, generation, ct,
-                    allowUnbound: listing == DispatchRecoveryListing.AwaitingInput))
+                    allowUnbound: listing == DispatchRecoveryListing.AwaitingInput,
+                    allowHistoryWithoutReadiness: used))
             {
                 if (!terminal) _admission?.SetTried(sessionId, task.Id, generation, false);
                 return terminal && canPull ? MissingBriefResult.Held : MissingBriefResult.Unclear;
@@ -55,7 +60,7 @@ public sealed partial class AgentTaskDispatcher
             // The handoff is a prerequisite for replacing a live dispatch. After settlement
             // there is no replacement, and the queue's durable attempt evidence survives restart.
             if (!terminal && _admission?.HasTried(sessionId, task.Id, generation) != true
-                || await _store.Tasks.HasDispatchPromptAsync(sessionId, null, ct)
+                || used || await _store.Tasks.HasDispatchPromptAsync(sessionId, null, ct)
                 || await _store.IsWorkingAsync(sessionId, ct))
                 return terminal ? MissingBriefResult.CaughtUp : MissingBriefResult.Declined;
 
