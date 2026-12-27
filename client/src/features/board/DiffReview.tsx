@@ -20,7 +20,9 @@ import { TbAlertCircle, TbCheck, TbGitPullRequest, TbMessage, TbRefresh } from '
 import { VscAdd, VscChevronDown, VscChevronRight, VscDiff, VscRemove } from 'react-icons/vsc'
 import type { CardDiffFileDto, CardDto } from '../../api/boards'
 import { useCardDiff, useOpenCardPullRequest, usePostCardComment } from '../../api/boards'
+import { getApiErrorMessage } from '../../api/client'
 import { useReviewedFiles } from '../../hooks/useReviewedFiles'
+import { useSuggestion } from '../../shared/suggestions'
 
 interface DiffReviewProps {
   boardId: string
@@ -446,6 +448,7 @@ export function DiffReview({ boardId, card }: DiffReviewProps) {
   const diff = useCardDiff(card.id, !!card.currentWorktreeId)
   const postComment = usePostCardComment(boardId, card.id)
   const openPullRequest = useOpenCardPullRequest(boardId, card.id)
+  const deliveryErrors = useSuggestion('delivery-errors')
   const canOpenPr = card.status === 'Done'
   const data = diff.data
   const files = data?.files ?? []
@@ -516,6 +519,10 @@ export function DiffReview({ boardId, card }: DiffReviewProps) {
           notifications.show({ color: 'green', message: 'Comment sent to agent' })
         },
         onError: (error) => {
+          if (deliveryErrors) {
+            notifications.show({ color: 'red', message: getApiErrorMessage(error, 'Comment failed'), autoClose: 10_000 })
+            return
+          }
           notifications.show({ color: 'red', message: error instanceof Error ? error.message : 'Comment failed' })
         },
       },
