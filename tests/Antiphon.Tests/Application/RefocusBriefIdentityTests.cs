@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -68,6 +69,7 @@ public sealed class RefocusBriefIdentityTests
     public async Task C1529_Recovery_backfills_after_a_persisted_refocus(string shape)
     {
         await using var f = await Fixture.CreateAsync();
+        f.Harness.Runner.SetTranscript(new(f.Harness.SessionId, [], 0, AcceptedStartedAt: f.Started));
         await using (var db = f.Harness.CreateObserverContext())
         {
             var compact = f.Compact();
@@ -83,12 +85,70 @@ public sealed class RefocusBriefIdentityTests
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Starting));
             await db.SaveChangesAsync();
         }
-        await using (var scope = f.Harness.Provider.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<AgentSessionService>()
-                .ResumeInterruptedLaunchAsync(f.Harness.SessionId, f.Harness.AgentId, CancellationToken.None);
+        await f.ResumeAsync();
         await f.Harness.Queue.FlushIfIdleAsync(f.Harness.SessionId, CancellationToken.None);
         (await f.RowsAsync()).Count.ShouldBe(2, "recovery must not count the compact as an existing brief");
         await f.AssertReceiptAsync();
+    }
+
+    [Test]
+    [Arguments("compact-only")]
+    [Arguments("brief")]
+    [Arguments("other-prompt")]
+    [Arguments("queued")]
+    [Arguments("no-wrapper")]
+    [Arguments("missing-generation")]
+    [Arguments("wrong-generation")]
+    public async Task C1529_Running_recovery_after_manual_compaction(string shape)
+    {
+        await using var f = await Fixture.CreateAsync();
+        await using var db = f.Harness.CreateObserverContext();
+        var compact = f.Compact();
+        compact.Status = QueuedMessageStatus.Sent;
+        compact.SentAt = f.Task.DispatchedAt;
+        compact.DeliveryAttempts = 1;
+        db.SessionQueuedMessages.Add(compact);
+        await db.SaveChangesAsync();
+
+        // The runner finished /compact while the server was down, before the brief was queued.
+        var entries = new List<SessionRunnerTranscriptEvent>();
+        void Add(string kind, string text) => entries.Add(new(f.Harness.SessionId, entries.Count + 1,
+            kind, Guid.NewGuid().ToString(), null, f.Task.DispatchedAt!.Value.AddMilliseconds(entries.Count + 1),
+            null, text, null, null, null, null, null));
+        Add(TranscriptKinds.UserPrompt, compact.Body);
+        Add(TranscriptKinds.CompactBoundary, "Context compacted (manual)");
+        Add(TranscriptKinds.UserPrompt, TranscriptKinds.CompactionContinuationPromptPrefix + " Summary.");
+        if (shape != "no-wrapper")
+            Add(TranscriptKinds.UserPrompt, "<command-name>/compact</command-name>");
+        Add(TranscriptKinds.UserPrompt, "<local-command-stdout>Compacted</local-command-stdout>");
+        if (shape is "brief" or "other-prompt" or "queued")
+        {
+            Add(shape == "queued" ? TranscriptKinds.QueuedUserPrompt : TranscriptKinds.UserPrompt,
+                shape == "brief" ? f.Marker + " " + f.Task.Goal : "Other work");
+            Add(TranscriptKinds.TurnEnd, "Done");
+        }
+        var generation = shape switch
+        {
+            "missing-generation" => (DateTime?)null,
+            "wrong-generation" => f.Started.AddSeconds(1),
+            _ => f.Started,
+        };
+        f.Harness.Runner.SetTranscript(new(f.Harness.SessionId, entries, entries.Count,
+            AcceptedStartedAt: generation, Readiness: new("Ready", "file", 100, 100)));
+
+        await f.ResumeAsync();
+        await f.ResumeAsync();
+        if (shape == "compact-only")
+        {
+            (await f.RowsAsync()).Count.ShouldBe(2);
+            f.Harness.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldContain(f.Marker);
+            await f.AssertReceiptAsync();
+        }
+        else
+        {
+            (await f.RowsAsync()).ShouldHaveSingleItem().Id.ShouldBe(compact.Id);
+            f.Harness.Adapter.SubmittedBodies.ShouldBeEmpty();
+        }
     }
 
     [Test]
@@ -224,6 +284,12 @@ public sealed class RefocusBriefIdentityTests
             await using var db = Harness.CreateObserverContext();
             return await db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == Harness.SessionId)
                 .OrderBy(m => m.Sequence).ToListAsync();
+        }
+        public async Task ResumeAsync()
+        {
+            await using var scope = Harness.Provider.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AgentSessionService>()
+                .ResumeInterruptedLaunchAsync(Harness.SessionId, Harness.AgentId, CancellationToken.None);
         }
         public async Task AssertReceiptAsync()
         {
