@@ -30,7 +30,7 @@ internal interface ILinuxProcOperations
 /// Previously observed members of a rooted invocation also block join until their identity is gone.
 /// Detached marker discovery is cooperative within the invoking user's credential scope.
 /// </summary>
-internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io) : ILinuxOwnedGitMembers
+internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, Func<LinuxProcIdentity, bool>? excludeDenied = null) : ILinuxOwnedGitMembers
 {
     internal const int MaxEntries = 16_384;
     internal const int MaxMembers = 4_096;
@@ -121,6 +121,11 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io) : ILinuxOwne
                     try { environment = await io.ReadEnvironmentAsync(pid, token).ConfigureAwait(false); }
                     catch (UnauthorizedAccessException) when (root is { Pid: > 1, LinuxStartTicks: >= 0 })
                     {
+                        if (excludeDenied is not null)
+                        {
+                            if (!excludeDenied(identity)) unknown = true;
+                            continue;
+                        }
                         // Keep the identity in rows so a foreign-UID descendant with a root chain
                         // still counts. Marker-only repository probes with no root PID stay strict.
                         if (!io.HasDisjointUserIds(pid) || !SameInstance(io.ReadIdentity(pid), identity, checkParent: true))

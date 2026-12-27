@@ -139,6 +139,25 @@ public sealed class RepositoryChildAdmissionTests
     }
 
     [Test]
+    public void C648_Denied_environment_requires_exit_or_an_intact_older_tree()
+    {
+        var custody = new RepositoryChildCustody("local", 12, 30, 12, "unit");
+        var candidate = new LinuxProcIdentity(21, 20, 42, 'R');
+        var table = new Dictionary<int, LinuxProcIdentity> { [21] = candidate };
+        bool Outside() => custody.OutsideTree(candidate, pid => table.GetValueOrDefault(pid));
+        Outside().ShouldBeFalse("missing parent");
+        table[20] = new(20, 1, 41, 'R');
+        Outside().ShouldBeFalse("adopted by init");
+        table[20] = new(20, 18, 41, 'R');
+        table[18] = new(18, 1, 19, 'S');
+        Outside().ShouldBeTrue("unrelated older tree");
+        table[20] = new(20, 18, 43, 'R');
+        Outside().ShouldBeFalse("reused parent PID");
+        table.Remove(21);
+        Outside().ShouldBeTrue("candidate exited");
+    }
+
+    [Test]
     public void C648_Windows_creator_chain_must_reach_an_older_process()
     {
         var table = new Dictionary<int, WindowsRepositoryChildren.Entry>

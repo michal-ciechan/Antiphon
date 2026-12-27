@@ -57,13 +57,31 @@ internal sealed record RepositoryChildCustody(string Scope, int OwnerPid, long G
 
         // A detached helper can leave the process group. Apply the same inherited marker and
         // bounded, fail-closed /proc census as the normal git drain, even for a PID-less intent.
-        // The writer is the known root even when no child PID was published. Its generation
-        // lets the census distinguish stable, disjoint credentials from an unreadable peer.
-        using var members = new LinuxOwnedGitMembers();
+        var proc = new LinuxProcOperations();
+        using var members = new LinuxOwnedGitMembers(proc, candidate => OutsideTree(candidate, proc.ReadIdentity));
         members.SetMarker(Marker);
         var scan = await members.ProbeAsync(new OwnedGitRoot(OwnerPid, null, Generation),
             new OwnedGitDeadline(TimeProvider.System, TimeSpan.FromSeconds(6)), ct);
         return scan.State == OwnedGitMembershipState.Empty;
+    }
+
+    // A concurrent exec can deny environ even to the same uid. With the writer and its
+    // whole group gone, exclude only exited entries or an intact chain to an older live
+    // tree. PID 1 adopts orphans and is never evidence of unrelated parentage.
+    internal bool OutsideTree(LinuxProcIdentity candidate, Func<int, LinuxProcIdentity?> read)
+    {
+        var current = read(candidate.Pid);
+        if (current is null || !current.Alive) return true;
+        if (current.StartTicks != candidate.StartTicks || current.ParentPid != candidate.ParentPid) return false;
+        for (var depth = 0; depth < 64; depth++)
+        {
+            if (current.ParentPid <= 1 || current.ParentPid == OwnerPid
+                || read(current.ParentPid) is not { Alive: true } parent || parent.StartTicks > current.StartTicks)
+                return false;
+            if (parent.StartTicks < Generation) return true;
+            current = parent;
+        }
+        return false;
     }
 
     [DllImport("libc", EntryPoint = "getpgrp")]
