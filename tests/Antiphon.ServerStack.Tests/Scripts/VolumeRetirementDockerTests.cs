@@ -1,18 +1,15 @@
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Antiphon.TestSupport;
-using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Scripts;
 
-// First method includes the once-per-session image preparation (120s provisional).
-// N3's first complete owned-daemon run measured 181s including its driver; use
-// a provisional 360s body budget until normal phase samples establish p95.
+// CARD-2788: provisional busy-host sample (seconds): setup 38, N1 72,
+// N2 43, N3 148 before splitting into two independent operations.
 [NativeLinuxOnly(NativeLinuxReason)]
-[Timeout(480_000)]
+[Timeout(330_000)]
 [Category("Integration")]
 [Category("Slow")]
 [ClassDataSource<VolumeRetirementDockerEnvironment>(Shared = SharedType.PerTestSession)]
@@ -53,6 +50,7 @@ public sealed class VolumeRetirementDockerTests(VolumeRetirementDockerEnvironmen
 // TUnit owns/disposes this shared source after the selected native methods.
 public sealed class VolumeRetirementDockerEnvironment : IAsyncDisposable
 {
+    private const string Driver = "c1609-retirement-real-cases.mjs";
     private string? _root;
 
     public async Task RunAsync(string nativeCase, CancellationToken cancellationToken)
@@ -60,49 +58,37 @@ public sealed class VolumeRetirementDockerEnvironment : IAsyncDisposable
         if (_root is null)
         {
             using var setup = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "prepare");
-            var prepared = await InvokeAsync(["--prepare"], 120, cancellationToken);
+            var prepared = await DockerFixtureProcess.RunAsync(Driver, ["--prepare"], "native prepare", 120, cancellationToken);
             var match = Regex.Match(prepared.Output, @"(?m)^C1609_REAL_ROOT=(/tmp/c1609-real-[A-Za-z0-9]+)$");
             if (match.Success) _root = match.Groups[1].Value;
             prepared.Exit.ShouldBe(0, "native preparation is not an assertion-red witness: " + prepared.Output);
             _root.ShouldNotBeNull(prepared.Output);
         }
-        var result = await InvokeAsync(["--case", nativeCase, "--root", _root!], 360, cancellationToken);
-        Console.WriteLine(result.Output);
-        result.Exit.ShouldBe(0, nativeCase + " production retirement witness: " + result.Output);
-        result.Output.ShouldContain("C1609_NATIVE " + nativeCase + " passed cleanup=absent");
+        string[] operations = nativeCase switch
+        {
+            "N2" => ["N2", "N2refs"],
+            "N3" => ["N3", "N3afterrm"],
+            "N3refusals" => ["N3refusals", "N3nointent"],
+            _ => [nativeCase]
+        };
+        var seconds = nativeCase switch { "N2" => 90, "N1" => 150, "N3refusals" => 135, _ => 210 };
+        await Task.WhenAll(operations.Select(async operation =>
+        {
+            var result = await DockerFixtureProcess.RunAsync(Driver, ["--case", operation, "--root", _root!], operation, seconds, cancellationToken);
+            Console.WriteLine(result.Output);
+            result.Exit.ShouldBe(0, operation + " production retirement witness: " + result.Output);
+            result.Output.ShouldContain("C1609_NATIVE " + operation + " passed cleanup=absent");
+        }));
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_root is null) return;
         using var teardown = TestTiming.BeginPhase(TestPhaseKind.FixtureTeardown, "cleanup");
-        var cleaned = await InvokeAsync(["--cleanup", "--root", _root], 60, CancellationToken.None);
+        var cleaned = await DockerFixtureProcess.RunAsync(Driver, ["--cleanup", "--root", _root], "native cleanup", 60, CancellationToken.None);
         Console.WriteLine(cleaned.Output);
         cleaned.Exit.ShouldBe(0, "owned native cleanup: " + cleaned.Output);
         cleaned.Output.ShouldContain("C1609_NATIVE session cleanup=absent");
-    }
-
-    private static async Task<(int Exit, string Output)> InvokeAsync(string[] args, int seconds, CancellationToken cancellationToken)
-    {
-        var psi = new ProcessStartInfo("node")
-        {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = DockerStackDocuments.RepoRoot
-        };
-        psi.ArgumentList.Add(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/fixtures/c1609-retirement-real-cases.mjs"));
-        foreach (var arg in args) psi.ArgumentList.Add(arg);
-        using var span = TestTiming.BeginProcess("node", psi.ArgumentList.Count, "cli");
-        using var child = Process.Start(psi)!;
-        var stdout = child.StandardOutput.ReadToEndAsync();
-        var stderr = child.StandardError.ReadToEndAsync();
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
-        try { await child.WaitForExitAsync(deadline.Token); }
-        catch
-        {
-            if (!child.HasExited) { child.Kill(true); await child.WaitForExitAsync(); }
-            throw;
-        }
-        return (child.ExitCode, await stdout + await stderr);
+        Directory.Delete(_root, recursive: true);
     }
 }
