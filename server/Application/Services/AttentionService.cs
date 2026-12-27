@@ -149,6 +149,7 @@ public sealed partial class AttentionService
     private readonly ISessionRunnerClient _runnerClient;
     private readonly SupervisionSettings _supervision;
     private readonly DelegationSettings _delegation;
+    private readonly LandingSettings _landing;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AttentionService> _logger;
     private readonly IWorkspaceProgressProbe? _workspaceProgress;
@@ -202,10 +203,12 @@ public sealed partial class AttentionService
         HostIoWaitAttentionState? hostIoWaitAttention = null,
         ServerHostMode? hostMode = null,
         RepositoryGitMaintenanceState? gitMaintenance = null,
-        MasterCiSweep? masterCi = null)
+        MasterCiSweep? masterCi = null,
+        IOptions<LandingSettings>? landing = null)
     {
         _masterCi = masterCi;
         _gitMaintenance = gitMaintenance;
+        _landing = landing?.Value ?? new LandingSettings();
         _hostMode = hostMode ?? ServerHostMode.Full;
         _landWaits = landWaits;
         _herdr = herdrLane ?? HerdrLane.PolicyOnly;
@@ -1488,11 +1491,15 @@ public sealed partial class AttentionService
                 : AlertSeverity.Warning;
             var heldDetail = RemoteWorkspaceReadiness.CurrentDetail(
                 task.Status, task.RemoteWorktreePath, lastHeld.Detail);
-            var classified = DispatchHoldDetails.Classify(lastHeld.Detail, now);
+            var classified = DispatchHoldDetails.Classify(
+                lastHeld.Detail,
+                now,
+                DispatchHoldDetails.HealthyVerificationLimit(_landing.BuildSlotWaitMinutes));
+            var heldFor = $"Queued and held for {(int)age}s; ";
             var headline = classified.Class == ExpectationHoldClass.RepositoryVerification
                 && DispatchHoldDetails.TryVerificationRunningSentence(classified.Evidence, out var running)
-                ? running
-                : $"Queued and held for {(int)age}s; {heldDetail}";
+                ? heldFor + running
+                : heldFor + heldDetail;
             items.Add(new AttentionItemDto(
                 AttentionKind.DispatchHeld,
                 severity,

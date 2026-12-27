@@ -201,6 +201,48 @@ public sealed class ExpectationWatchdogScenarioTests
         }
     }
 
+    /// <summary>
+    /// CARD-2779. The snapshot reader passes Landing:BuildSlotWaitMinutes plus 60 minutes into
+    /// Classify. A 70-minute window is a fence when the slot wait is 5 minutes, and a fresh one is not.
+    /// </summary>
+    [Test]
+    public async Task C2779_Snapshot_reader_passes_the_slot_wait_into_classify()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var world = await ExpectationTestWorld.CreateAsync(schema.ConnectionString);
+        var oldId = Guid.NewGuid();
+        var youngId = Guid.NewGuid();
+        await using (var db = world.Db())
+        {
+            AddHeld(db, world, oldId, world.Now.AddMinutes(-70));
+            AddHeld(db, world, youngId, world.Now.AddMinutes(-2));
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = world.Db();
+        var snapshot = await new ExpectationSnapshotReader(
+                new ExpectationSnapshotStore(read),
+                landing: new LandingSettings { BuildSlotWaitMinutes = 5 })
+            .ReadAsync(world.Directive, world.Digest, world.Now, ExpectationProbeInput.None, CancellationToken.None);
+        snapshot.Queued.Single(task => task.TaskId == oldId).HoldClass
+            .ShouldBe(ExpectationHoldClass.RepositoryFenced);
+        snapshot.Queued.Single(task => task.TaskId == youngId).HoldClass
+            .ShouldBe(ExpectationHoldClass.RepositoryVerification);
+    }
+
+    private static void AddHeld(AppDbContext db, ExpectationTestWorld world, Guid taskId, DateTime since)
+    {
+        var task = world.Task(taskId, AgentTaskStatus.Queued, null, createdAt: world.Now.AddMinutes(-6));
+        task.RepoPath = "/src/antiphon";
+        db.AgentTasks.Add(task);
+        var detail = DispatchHoldDetails.LeaseFenced(
+            DispatchHoldDetails.VerificationRunningLead + "abcd1234 " + DispatchHoldDetails.VerificationRunningMarker
+            + since.ToString("O") + " (verification_window_active_or_recovery_required; "
+            + DispatchHoldDetails.VerificationNoRecovery + ")");
+        db.AgentTaskEvents.Add(ExpectationTestWorld.Event(
+            taskId, AgentTaskEventType.Held, world.Now.AddMinutes(-5), detail));
+    }
+
     private static async Task AssertFenceNudgesAsync(bool answered, bool restart)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

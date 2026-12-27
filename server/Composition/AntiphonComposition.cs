@@ -1382,7 +1382,8 @@ internal static class AntiphonComposition
             sp.GetRequiredService<IOptions<SupervisionSettings>>().Value,
             sp.GetRequiredService<ExpectationTimingSettings>(),
             sp.GetRequiredService<SessionDeliveryProfile>(),
-            sp.GetRequiredService<IOptions<RetentionSettings>>().Value));
+            sp.GetRequiredService<IOptions<RetentionSettings>>().Value,
+            sp.GetRequiredService<IOptions<LandingSettings>>().Value));
         builder.Services.AddScoped<IExpectationNudgeDeliveryStore, ExpectationNudgeDeliveryStore>();
         builder.Services.AddScoped<ExpectationNudgeDeliveryService>();
         builder.Services.AddScoped<IExpectationResponseStore, ExpectationResponseStore>();
