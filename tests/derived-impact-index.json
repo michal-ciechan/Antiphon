@@ -7992,9 +7992,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Abandon.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
@@ -8030,6 +8030,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -8137,9 +8138,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CallerNotes.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -8174,6 +8175,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -8281,9 +8283,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CheckPublication.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -8318,6 +8320,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -8425,9 +8428,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CodexPointers.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -8462,6 +8465,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -8570,9 +8574,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.DialogAdmission.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -8607,6 +8611,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -8714,9 +8719,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.DispatchBrief.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
@@ -8751,6 +8756,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -8859,9 +8865,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Expectations.cs",
-      "classes": 153,
+      "classes": 154,
       "reason": "cap",
-      "owed": 128,
+      "owed": 129,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -8896,6 +8902,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -9005,9 +9012,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.LostDeliveryPages.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -9042,6 +9049,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -9149,9 +9157,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ResumeReceipt.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -9186,6 +9194,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -9293,9 +9302,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ReviewPickup.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -9330,6 +9339,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -9437,9 +9447,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Supervision.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -9474,6 +9484,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -9581,9 +9592,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.cs",
-      "classes": 156,
+      "classes": 157,
       "reason": "cap",
-      "owed": 131,
+      "owed": 132,
       "first": [
         "PhoneHomeTaskDispatchProjectionTests",
         "SessionMessageQueueServiceTests",
@@ -9619,6 +9630,7 @@
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootWedgeRelaunchParityTests",
+        "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -14213,9 +14225,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 181,
+      "classes": 182,
       "reason": "cap",
-      "owed": 156,
+      "owed": 157,
       "first": [
         "DelegateCheckProbeTests",
         "GhostSeatReleaseTests",
@@ -14252,6 +14264,7 @@
         "BootReplyWatchdogTests",
         "C0824RefOnlyLandingTests",
         "C1081BlockedCeilingTests",
+        "C2683StandingRecoveryTests",
         "C2693DeafSessionTests",
         "C394DuplicateQueueRowRetentionTests",
         "CallerWakeTests",
