@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.SessionRunner;

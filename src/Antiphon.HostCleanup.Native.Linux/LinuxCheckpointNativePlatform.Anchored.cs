@@ -161,8 +161,10 @@ public sealed partial class LinuxCheckpointNativePlatform
             ? new UnauthorizedAccessException(what + ": errno=" + errno)
             : new IOException(what + ": errno=" + errno);
 
+    private static int OpenAt(int dirfd, string path, int flags) => OpenAtRaw(dirfd, path, X64OpenFlags.ForThisMachine(flags));
+
     [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
-    private static extern int OpenAt(int dirfd, string path, int flags);
+    private static extern int OpenAtRaw(int dirfd, string path, int flags);
 
     [DllImport("libc", EntryPoint = "ftruncate", SetLastError = true)]
     private static extern int FTruncate(int fd, long length);

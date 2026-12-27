@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.SessionRunner;
@@ -8,13 +9,14 @@ internal sealed class AgentPinPosixReader
 {
     // The temp sweep's journal and the scratch clone check open their files here too, so the values are the
     // machine's own. Linux UAPI: include/uapi/asm-generic/fcntl.h and arch/arm64/include/uapi/asm/fcntl.h.
-    private static readonly int NoFollow = LinuxOpenFlags.NoFollow;
+    private static int NoFollow => LinuxOpenFlags.NoFollow;
     private const int CloseOnExec = LinuxOpenFlags.CloseOnExec;
-    private static readonly int DirectoryOnly = LinuxOpenFlags.Directory;
+    private static int DirectoryOnly => LinuxOpenFlags.Directory;
     private const int NonBlocking = LinuxOpenFlags.NonBlocking;
 
     public FileStream Open(string canonicalPath)
     {
+        if (!LinuxOpenFlags.Known) throw new IOException("The open flags of this architecture are unknown.");
         var parent = OpenHandle(-100 /* AT_FDCWD */, "/", DirectoryOnly);
         try
         {

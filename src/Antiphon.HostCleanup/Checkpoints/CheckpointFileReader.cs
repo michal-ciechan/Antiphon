@@ -100,7 +100,7 @@ public static class CheckpointFileReader
     {
         budget.Check();
         CheckpointReadOpen request;
-        // macOS takes the Linux request: UnixFlags are Linux values, which the macOS platform translates.
+        // macOS takes the Linux request: UnixFlags are x64 Linux values, which each platform translates.
         if (context.Io.Platform is CheckpointPlatform.Linux or CheckpointPlatform.MacOS)
         {
             var before = context.Io.Stat(path);

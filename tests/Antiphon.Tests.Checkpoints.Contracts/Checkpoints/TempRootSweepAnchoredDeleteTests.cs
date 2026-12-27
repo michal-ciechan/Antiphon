@@ -60,7 +60,7 @@ public sealed class TempRootSweepAnchoredDeleteTests
             MkFifo(fifo, 0x1B6).ShouldBe(0, "mkfifo errno " + Marshal.GetLastPInvokeError());
 
             // Keep the bind address within sun_path even when the candidate's full path is long.
-            var directoryFd = Open(root, 0x10000 | 0x80000); // O_DIRECTORY | O_CLOEXEC
+            var directoryFd = Open(root, X64OpenFlags.ForThisMachine(0x10000 | 0x80000)); // O_DIRECTORY | O_CLOEXEC
             directoryFd.ShouldBeGreaterThanOrEqualTo(0, "open directory errno " + Marshal.GetLastPInvokeError());
             try
             {
@@ -511,7 +511,7 @@ public sealed class TempRootSweepAnchoredDeleteTests
     {
         var buffer = new byte[256];
         if (LStat(path, buffer) != 0) return -1;
-        return BitConverter.ToInt32(buffer, 24) & 0xF000;
+        return BitConverter.ToInt32(buffer, RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 16 : 24) & 0xF000;
     }
 
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]

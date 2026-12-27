@@ -74,8 +74,9 @@ public sealed class AnchoredHardLinkException : IOException
 public readonly record struct CheckpointHandleStat(bool Regular, ulong Links, ulong Size, string Path);
 // MetadataOnly: the caller only Inspects the handle and never opens its stream (CheckpointFileReader.Verify). An
 // implementation may then open without data access (Windows: attributes only); Inspect must answer the same.
-// UnixFlags are Linux open(2) values (O_NOFOLLOW 0x20000, O_NONBLOCK 0x800, O_CLOEXEC 0x80000, ...). Another POSIX
-// implementation translates each bit to its own value and refuses a bit it cannot translate.
+// UnixFlags are the open(2) values of x64 Linux (O_NOFOLLOW 0x20000, O_NONBLOCK 0x800, O_CLOEXEC 0x80000, ...). Linux
+// translates them for its own architecture. Another POSIX implementation translates each bit to its own value and
+// refuses a bit it cannot translate.
 public readonly record struct CheckpointReadOpen(int UnixFlags, uint WindowsFlags, bool MetadataOnly = false);
 public sealed record CheckpointGitRequest(string Executable, string WorkingDirectory,
     IReadOnlyList<string> Arguments, int TimeoutMilliseconds);

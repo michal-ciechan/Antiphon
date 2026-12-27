@@ -1,8 +1,10 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Antiphon.Messaging;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Files;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -131,6 +133,53 @@ public sealed class ChannelReplyAttachmentReaderTests
         }
         ChannelReplyAttachmentReader.RequireSingleLinkCount(1);
         ChannelReplyAttachmentReader.ValidateLinuxMetadata(5, 0x8000, 1);
+    }
+
+    // CARD-2804. On arm64 Linux the reader used the x64 value of O_NOFOLLOW, which has another meaning there, so it
+    // read the file behind a link that was put in place after the check.
+    [Test]
+    public async Task C2804_A_link_put_in_place_after_the_check_is_refused()
+    {
+        // Windows makes a directory link (a junction) without a privilege, a file link only with one.
+        foreach (var swapDirectory in OperatingSystem.IsWindows() ? new[] { true } : new[] { false, true })
+        {
+            using var fixture = new LinkFixture();
+            var directory = Directory.CreateDirectory(Path.Combine(fixture.Allowed, "directory")).FullName;
+            var file = Path.Combine(directory, "file");
+            var outside = Path.Combine(fixture.Outside, "file");
+            await File.WriteAllBytesAsync(file, fixture.Bytes);
+            await File.WriteAllTextAsync(outside, "not for the reader");
+            var swapped = swapDirectory ? directory : file;
+            var reader = new ChannelReplyAttachmentReader();
+            (await reader.ReadTextAsync(file, [fixture.Allowed], 256, default)).ShouldBe(Contents);
+
+            IDisposable? link = null;
+            reader.BeforeOpenAsync = (_, _) =>
+            {
+                if (swapDirectory) Directory.Move(swapped, swapped + "-moved");
+                else File.Move(swapped, swapped + "-moved");
+                link = swapDirectory ? DirectoryLink.TryCreate(swapped, fixture.Outside) : FileLink.TryCreate(swapped, outside);
+                return Task.CompletedTask;
+            };
+            var refusal = await Should.ThrowAsync<Exception>(
+                () => reader.ReadTextAsync(file, [fixture.Allowed], 256, default));
+            link.ShouldNotBeNull();
+            using (link)
+                (refusal is IOException or InvalidDataException).ShouldBeTrue(refusal.ToString());
+        }
+    }
+
+    [Test]
+    public async Task C2804_Linux_on_an_unknown_architecture_is_refused()
+    {
+        using var fixture = new LinkFixture();
+        var file = Path.Combine(fixture.Allowed, "file");
+        await File.WriteAllBytesAsync(file, fixture.Bytes);
+        LinuxOpenFlags.ArchitectureForTests.Value = Architecture.LoongArch64;
+        var read = () => new ChannelReplyAttachmentReader().ReadTextAsync(file, [fixture.Allowed], 256, default);
+
+        if (OperatingSystem.IsLinux()) await Should.ThrowAsync<PlatformNotSupportedException>(read);
+        else (await read()).ShouldBe(Contents);
     }
 
     private sealed record Arrangement(string Name, string File, string Alias, string[] Roots);

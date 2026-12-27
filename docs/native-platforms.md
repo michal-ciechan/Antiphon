@@ -12,7 +12,7 @@ time.
 
 | Project | Holds |
 |---|---|
-| `src/Antiphon.HostCleanup.Native` | The contract (`ICheckpointCleanupIo`, its records) and `CheckpointNativePlatform`, the abstract base. Virtual members carry the portable (BCL-only) answer; abstract members have none. `UnsupportedCheckpointNativePlatform` is the fallback. No OS-specific code. |
+| `src/Antiphon.HostCleanup.Native` | The contract (`ICheckpointCleanupIo`, its records) and `CheckpointNativePlatform`, the abstract base. Virtual members carry the portable (BCL-only) answer; abstract members have none. `UnsupportedCheckpointNativePlatform` is the fallback. No OS-specific code except `X64OpenFlags`, which turns the x64 Linux `open(2)` values used in the contract into those of the machine. |
 | `src/Antiphon.HostCleanup.Native.Windows` | `WindowsCheckpointNativePlatform`: CreateFile/NtCreateFile handles, NTFS file ids, owner-only DACLs, overlapped reads. |
 | `src/Antiphon.HostCleanup.Native.Linux` | `LinuxCheckpointNativePlatform`: statx, openat/unlinkat nofollow walks, `/proc` for process, boot, holder and descriptor paths. |
 | `src/Antiphon.HostCleanup.Native.MacOS` | `MacOSCheckpointNativePlatform`: fstatat/fstat, fdopendir/readdir, `fcntl(F_GETPATH)`, `kern.bootsessionuuid`. arm64 and x86_64. |
@@ -45,7 +45,7 @@ lists (`LandGraphPrecheck.AllowedProperties`, `EvaluationExpressionPolicy.Review
 
 ## macOS notes
 
-- `CheckpointReadOpen.UnixFlags` carry Linux `open(2)` values. The macOS platform translates each known bit and refuses
+- `CheckpointReadOpen.UnixFlags` carry the `open(2)` values of x64 Linux. The macOS platform translates each known bit and refuses
   any other, so a flag added on the Linux side fails closed on macOS.
 - The nofollow walk resolves only the root-owned system links `/var`, `/tmp` and `/etc` (to `/private/...`). They live on
   the sealed system volume, and every temporary path on macOS is under `/var`. Any other symlink component is refused,
