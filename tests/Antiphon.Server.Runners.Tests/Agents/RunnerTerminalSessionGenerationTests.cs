@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -115,6 +116,45 @@ public class RunnerTerminalSessionGenerationTests
 
         client.GetCalls.ShouldBe(afterDispose, "a disposed adapter's exit watcher sends no further Get");
         adapter.Exited.IsCompleted.ShouldBeTrue("the watcher ends when its adapter is disposed");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C0591_Persistent_not_found_slows_polling_until_the_session_returns(bool phoneHome)
+    {
+        var id = Guid.NewGuid();
+        var generation = SessionGeneration.Normalize(DateTime.UtcNow);
+        var step = 0;
+        var client = new RecordingClient
+        {
+            GetOverride = _ => ++step switch
+            {
+                11 => throw new HttpRequestException("transport fault"),
+                13 => Listed(id, generation, "Running", null),
+                15 => Listed(id, generation, "Exited", 17),
+                _ when phoneHome => throw new RunnerProblemException(404, "missing", "not_found"),
+                _ => throw new HttpRequestException("missing", null, System.Net.HttpStatusCode.NotFound),
+            },
+        };
+        var clock = new ExitWatchClock();
+        var session = new RunnerTerminalSession(client, clock);
+        await session.StartAsync(Spec(id, generation), CancellationToken.None);
+
+        // Ten misses, then a different fault breaks the 404 streak. Running resets both.
+        int[] delaysMs = [250, 500, 1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 4000, 4000, 250, 250];
+        for (var i = 0; i < delaysMs.Length; i++)
+        {
+            await clock.WaitForDueCount(i + 1);
+            session.Exited.IsCompleted.ShouldBeFalse();
+            session.Completion.IsCompleted.ShouldBeFalse();
+            var delay = TimeSpan.FromMilliseconds(delaysMs[i]);
+            clock.DueTimes[i].ShouldBe(delay, $"delay after GET {i + 1}");
+            clock.Advance(delay);
+        }
+
+        (await session.Exited.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(17);
+        client.GetCalls.ShouldBe(15);
     }
 
     // CARD-2400. A failed GET is not an exit. The first assertion is red until the watcher
