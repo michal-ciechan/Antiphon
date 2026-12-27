@@ -1,7 +1,10 @@
 using System.Collections.Immutable;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Antiphon.Analyzers;
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -190,4 +193,54 @@ public sealed class TestLaneCategoryGuardTests
             }
             """, assembly: "Antiphon.E2E")).ShouldBeEmpty();
     }
+
+    /// <summary>
+    /// The Unit lane starts PostgreSQL when a selected test or its Before/After hook reaches a default-store member.
+    /// This names those Unit classes, using the same walk as the assembly hook, and does not touch the store itself.
+    /// </summary>
+    [Test]
+    public void No_unit_class_reaches_the_shared_store()
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var reaching = new List<string>();
+        foreach (var type in CheckpointLaneCensus.LoadableTypes(typeof(TestLaneCategoryGuardTests).Assembly)
+                     .OrderBy(type => type.FullName, StringComparer.Ordinal))
+        {
+            if (type.IsGenericTypeDefinition)
+                continue;
+            foreach (var initializer in type.GetMethods(flags).Where(IsModuleInitializer))
+            {
+                if (SharedStoreWarmup.ReachesDefaultStore(initializer))
+                    reaching.Add((type.FullName ?? type.Name) + "." + initializer.Name);
+            }
+
+            if (!HasCategory(type, "Unit") || HasCategory(type, "Integration"))
+                continue;
+            if (TestsOrHooks(type, flags).Any(SharedStoreWarmup.ReachesDefaultStore))
+                reaching.Add(type.FullName ?? type.Name);
+        }
+
+        reaching.ShouldBeEmpty(
+            "Unit classes whose tests, hooks, or module initializers reach the shared PostgreSQL fixture:\n"
+            + string.Join("\n", reaching));
+    }
+
+    private static bool HasCategory(Type type, string name) =>
+        type.GetCustomAttributes<CategoryAttribute>(inherit: false)
+            .Any(attribute => string.Equals(attribute.Category, name, StringComparison.OrdinalIgnoreCase));
+
+    private static IEnumerable<MethodInfo> TestsOrHooks(Type type, BindingFlags flags)
+    {
+        for (var current = type; current is not null && current != typeof(object); current = current.BaseType)
+        {
+            foreach (var method in current.GetMethods(flags))
+            {
+                if (method.GetCustomAttributes(inherit: false).Any(attribute => attribute is TestAttribute or BeforeAttribute or AfterAttribute))
+                    yield return method;
+            }
+        }
+    }
+
+    private static bool IsModuleInitializer(MethodInfo method) =>
+        method.IsStatic && Attribute.IsDefined(method, typeof(ModuleInitializerAttribute), inherit: false);
 }
