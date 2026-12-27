@@ -2946,6 +2946,8 @@ public sealed partial class AgentSessionRuntime
     {
         private readonly object _gate = new();
         private readonly StringBuilder _buffer = new();
+        private int _escapeStart = -1;
+        private bool _pasting;
 
         public bool HasText
         {
@@ -2963,6 +2965,23 @@ public sealed partial class AgentSessionRuntime
             {
                 foreach (var ch in input)
                 {
+                    if (_pasting)
+                    {
+                        // Even a newline is literal until the closing marker arrives.
+                        _buffer.Append(ch);
+                        var end = PtyInputEncoding.PasteEnd;
+                        var start = _buffer.Length - end.Length;
+                        if (ch == end[^1] && start >= 0 && _buffer.ToString(start, end.Length) == end)
+                        {
+                            _buffer.Length = start;
+                            _pasting = false;
+                        }
+                        continue;
+                    }
+
+                    if (ConsumeEscape(ch))
+                        continue;
+
                     if (ch is '\r' or '\n')
                     {
                         submittedCommand |= _buffer.ToString().Trim().Length > 0;
@@ -2977,7 +2996,7 @@ public sealed partial class AgentSessionRuntime
                         continue;
                     }
 
-                    if (ch == '\u0003')
+                    if (ch is '\u0003' or '\u0015') // Ctrl-C or Ctrl-U
                     {
                         _buffer.Clear();
                         continue;
@@ -2989,6 +3008,38 @@ public sealed partial class AgentSessionRuntime
             }
 
             return submittedCommand;
+        }
+
+        // ESC [ (CSI) and ESC O (SS3) can span writes. Keep the printable prefix as
+        // possible text until a final byte confirms the sequence, then remove only it.
+        private bool ConsumeEscape(char ch)
+        {
+            if (ch == '\u001b')
+            {
+                _escapeStart = _buffer.Length;
+                return true;
+            }
+            if (_escapeStart < 0)
+                return false;
+
+            var start = _escapeStart;
+            var length = _buffer.Length - start;
+            if (length == 0 ? ch is '[' or 'O' : ch is >= ' ' and <= '?')
+            {
+                _buffer.Append(ch);
+                return true;
+            }
+
+            _escapeStart = -1;
+            if (length == 0 || ch is < '@' or > '~')
+                return false;
+
+            // The buffer holds the bytes between ESC and the final byte.
+            var paste = PtyInputEncoding.PasteStart;
+            _pasting = ch == paste[^1] && length == paste.Length - 2
+                && _buffer.ToString(start, length) == paste[1..^1];
+            _buffer.Length = start;
+            return true;
         }
     }
 
