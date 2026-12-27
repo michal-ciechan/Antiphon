@@ -611,6 +611,15 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-38; 7 nodes; 32 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269196-146c0f1b70994382a5e81d75776daf93.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.AdmissionClass53RetryTests": {
+      "nodes": 16,
+      "seconds": 27.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity",
+      "source": "measured serial test-seconds; run split-batch345-capacity; Antiphon.Server.CapacityAdmission.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 16 nodes; 27.2 serial test-seconds; completed 16 of 16; not a p95."
+    },
     "Antiphon.Tests.Application.AdvisoryChangePolicyTests": {
       "nodes": 11,
       "seconds": 48,
@@ -1436,6 +1445,15 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-51; 4 nodes; 8 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-79052-268a29e12bfc4fa4a68aafa3cfef7b60.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.ApiErrorRecoveryPolicyTests": {
+      "nodes": 17,
+      "seconds": 2.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity",
+      "source": "measured serial test-seconds; run split-batch345-capacity; Antiphon.Server.CapacityAdmission.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 17 nodes; 2.1 serial test-seconds; completed 17 of 17; not a p95."
+    },
     "Antiphon.Tests.Application.AttentionApiTests": {
       "nodes": 8,
       "seconds": 4.4,
@@ -1805,6 +1823,24 @@
       "measuredRunId": "split-batch1-supervision",
       "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 7 nodes; 9.1 serial test-seconds; completed 7 of 7; not a p95."
     },
+    "Antiphon.Tests.Application.CapacityAdmissionLifecycleTests": {
+      "nodes": 36,
+      "seconds": 106.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity",
+      "source": "measured serial test-seconds; run split-batch345-capacity; Antiphon.Server.CapacityAdmission.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 36 nodes; 106.4 serial test-seconds; completed 36 of 36; not a p95."
+    },
+    "Antiphon.Tests.Application.CapacityLockOrderTests": {
+      "nodes": 17,
+      "seconds": 17.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity",
+      "source": "measured serial test-seconds; run split-batch345-capacity; Antiphon.Server.CapacityAdmission.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 17 nodes; 17.7 serial test-seconds; completed 17 of 17; not a p95."
+    },
     "Antiphon.Tests.Application.CapacityObsoleteStandingTests": {
       "nodes": 18,
       "seconds": 12.1,
@@ -1834,6 +1870,15 @@
       "os": "windows",
       "measuredRunId": "split-batch1-supervision",
       "source": "measured serial test-seconds; run split-batch1-supervision; Antiphon.Server.Supervision.Tests, whole project at one test at a time; HP laptop, 2026-12-26; 24 nodes; 13.5 serial test-seconds; completed 24 of 24; not a p95."
+    },
+    "Antiphon.Tests.Application.CapacityRecoveryTaskTests": {
+      "nodes": 6,
+      "seconds": 2.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity",
+      "source": "measured serial test-seconds; run split-batch345-capacity; Antiphon.Server.CapacityAdmission.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 6 nodes; 2.2 serial test-seconds; completed 6 of 6; not a p95."
     },
     "Antiphon.Tests.Application.CapacityRecoveryTranscriptTests": {
       "nodes": 1,
@@ -3928,6 +3973,15 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-54; 3 nodes; 25 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-261284-68778091bf26486584afee2fe9d26d24.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.PostClaimCallerNoteTests": {
+      "nodes": 1,
+      "seconds": 17.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity",
+      "source": "measured serial test-seconds; run split-batch345-capacity; Antiphon.Server.CapacityAdmission.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 1 nodes; 17.2 serial test-seconds; completed 1 of 1; not a p95."
+    },
     "Antiphon.Tests.Application.PostLandMutationAdmissionTests": {
       "nodes": 27,
       "seconds": 561,
@@ -4014,9 +4068,12 @@
     },
     "Antiphon.Tests.Application.ProviderQuotaRefusalAcceptanceTests": {
       "nodes": 23,
-      "seconds": 29,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-35; 23 nodes; 29 serial test-seconds; completed 23 of 23 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-375728-4d382cfaa2564af0aeb04ff1de6c7490.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 38.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity",
+      "source": "measured serial test-seconds; run split-batch345-capacity; Antiphon.Server.CapacityAdmission.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 23 nodes; 38.2 serial test-seconds; completed 23 of 23; not a p95."
     },
     "Antiphon.Tests.Application.ProviderSignInRequiredCreateTests": {
       "nodes": 2,
@@ -4539,6 +4596,15 @@
       "os": "windows",
       "measuredRunId": "split-5aq-land",
       "source": "measured serial test-seconds; run split-5aq-land; Antiphon.Server.RunnerCapacity.Tests, whole project at a cap of four; HP laptop, 2026-12-25; 5 nodes; 0.1 serial test-seconds; completed 5 of 5; not a p95."
+    },
+    "Antiphon.Tests.Application.ServerOutageRecoveryUnitTests": {
+      "nodes": 8,
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity",
+      "source": "measured serial test-seconds; run split-batch345-capacity; Antiphon.Server.CapacityAdmission.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 8 nodes; 0.1 serial test-seconds; completed 8 of 8; not a p95."
     },
     "Antiphon.Tests.Application.SessionContextUsagePersistenceTests": {
       "nodes": 1,
@@ -5313,6 +5379,15 @@
       "seconds": 52,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-43; 10 nodes; 52 serial test-seconds; completed 10 of 10 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-257336-a40d0a50d52c4b39a01d7cf745bd0b1f.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Application.WallRerouteDispatchTests": {
+      "nodes": 15,
+      "seconds": 9.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity",
+      "source": "measured serial test-seconds; run split-batch345-capacity; Antiphon.Server.CapacityAdmission.Tests, whole project at one test at a time; HP laptop, 2026-12-27; 15 nodes; 9.4 serial test-seconds; completed 15 of 15; not a p95."
     },
     "Antiphon.Tests.Application.WatchdogServiceTests": {
       "nodes": 10,

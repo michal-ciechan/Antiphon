@@ -1295,3 +1295,19 @@ Later, because they change every day: workspace slots, nightly with rc and relea
 The Server2 and Docker classes without the server (269 cases) stay for the moment, because the CARD-1210 audit and the CARD-2082 roster name them in this assembly. The repository mirrors have no file here: this project compiles the tests of three small libraries by link. The guards that only read files belong in Antiphon.Tests.Invariants.
 
 These stay for good: ProcessSpawnLimitTests, BuildOutputNestingTests, TestClassificationPolicyTests and the classes that the CARD-2082 roster splits, because they read this assembly.
+
+### Step 5bh — capacity admission, model holds and quota refusals
+
+Antiphon.Server.CapacityAdmission.Tests covers what stops a task before or at its launch and what brings it back: the admission lifecycle and its lock order, retained waits, held models and their escalation, quota refusals, the reroute of a walled task, retries of admission class 53, the recovery policy for API errors and outages, and the notes to the caller. The 14 classes have 178 cases: 25 unit and 153 integration. In the two weeks before batch 5 no other class had more than two commits, but ApiErrorRecoveryPolicyTests had five on 2026-12-25 for CARD-0373. It moves too, because it is a unit class that needs one linked store and nothing else.
+
+A helper commit comes first. CapacityDispatcherFixture holds the dispatcher with recovery switched on, which was in CapacityRecoveryTaskTests. WarmAgentDispatchFixture holds the warm agent, the pinned task and the plain dispatcher, which were in ModelAvailabilityDispatcherTests. Both are in Antiphon.Tests.Support, because four classes that stay in Antiphon.Tests use them: CodexStartupDeliveryTests, DispatchHoldVisibilityTests, HostBudgetAdmissionTests and OutputDistillationDispatchTests.
+
+WallRerouteFixture stays where the routing and standing session projects compile it. The supervision harness, the session state and transcript fixtures, the base guard provider and the fake runner client stay in Antiphon.Tests and this project compiles the files.
+
+Antiphon.Server.CapacityRecovery.Tests has the waits themselves: registration, grants, delivery and sweeps. The two projects stay apart, because that one is quiet and this one follows the dispatcher.
+
+Two cases of CapacityAdmissionLifecycleTests run git in a repository of their own and carry the git limiter. The assembly hook checks both. No class starts another process. Seven classes are NotInParallel, and the project runs one test at a time. No class has a platform gate.
+
+The server and two of the support projects name the project as a friend. The checkpoint tool redirects 46 plan rows that name these classes. CP-29, CP-31 and CP-33 of CARD-0590, CP-5 of CARD-0959 and CP-15 of CARD-1029 get a companion each. No class of the Merge fixed subset moves, and the census does not list this project. Verify discovery parity on both systems, the guards, the four retained classes, and one full run on Linux and on Windows.
+
+This project could safely skip a server edit that touches only review, channels, trackers, projects, orchestrators or notifications. It must run for the dispatcher and its admission, capacity recovery, model availability and routing, the runner refusals, supervision, transcripts, the session queue, the database model and Program.cs.
