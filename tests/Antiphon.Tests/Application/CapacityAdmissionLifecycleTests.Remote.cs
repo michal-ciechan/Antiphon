@@ -64,7 +64,7 @@ public partial class CapacityAdmissionLifecycleTests
                 await db.SaveChangesAsync(ct);
             }
 
-            ServiceProvider Create() => CapacityRecoveryTaskTests.CreateDispatcherProvider(
+            ServiceProvider Create() => CapacityDispatcherFixture.CreateDispatcherProvider(
                 schema.ConnectionString, timeProvider: clock, configure: services =>
                 {
                     services.AddSingleton<ILandingGit, IdleGit>();

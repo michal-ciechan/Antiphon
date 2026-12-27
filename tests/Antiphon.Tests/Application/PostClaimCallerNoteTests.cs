@@ -27,11 +27,11 @@ public sealed class PostClaimCallerNoteTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path, level: AgentModelLevel.High);
-        var (_, parentId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (_, parentId) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
-        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+        var task = await WarmAgentDispatchFixture.SeedQueuedTaskAsync(
             schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.High, "post-claim caller note");
         await using (var db = CreateContext(schema))
         {
@@ -113,7 +113,7 @@ public sealed class PostClaimCallerNoteTests
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
 
     private static ServiceProvider CreateProvider(IsolatedTestSchema schema, IInterceptor? fault, TimeProvider clock) =>
-        CapacityRecoveryTaskTests.CreateDispatcherProvider(schema.ConnectionString, fault, clock,
+        CapacityDispatcherFixture.CreateDispatcherProvider(schema.ConnectionString, fault, clock,
             new DeliveryVerificationSettings
             {
                 EvidenceTimeoutSeconds = 1,

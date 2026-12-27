@@ -125,7 +125,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var clock = new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero));
         var lease = new FakeLease { Held = true };
         await using var world = CreateWorld(schema.ConnectionString, clock, lease);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, repoPath: workspace.Path);
         var pushing = await SeedSucceededAsync(schema, workspace.Path, t0, "pushing land");
@@ -170,7 +170,7 @@ public sealed partial class DispatchHoldVisibilityTests
         var failure = new StepReadFailure();
         await using var world = CreateWorld(schema.ConnectionString,
             new FakeTimeProvider(new DateTimeOffset(t0, TimeSpan.Zero)), lease, interceptor: failure);
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             schema.ConnectionString, workspace.Path);
         var queued = await SeedQueuedAsync(schema, workspace.Path, agentId, t0, repoPath: workspace.Path);
         var holder = await SeedSucceededAsync(schema, workspace.Path, t0, "rebasing land");
@@ -210,7 +210,7 @@ public sealed partial class DispatchHoldVisibilityTests
 
     private static async Task<AgentTask> SeedWaiterAsync(LandingProtocolHarness land)
     {
-        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+        var (agentId, _) = await WarmAgentDispatchFixture.SeedWarmAgentAsync(
             land.Schema.ConnectionString, land.Git.Repository);
         return await SeedQueuedAsync(land.Schema, land.Git.Repository, agentId, UtcMs(), repoPath: land.Git.Repository);
     }
