@@ -40,11 +40,13 @@ public class AntiphonAppFixture
     private IHost? _kestrelHost;
     private WebApplicationFactory<Program>? _factory;
     private string? _workspacePath;
+    private string? _webRoot;
     private TestDiagnostics? _diagnostics;
     private IsolatedSessionRunner? _isolatedSessionRunner;
 
     /// <summary>
-    /// When true, the app serves prebuilt React assets from wwwroot (client/dist).
+    /// When true, the app serves the built React page: client/dist, or a page this run builds when that is missing or
+    /// stale (<see cref="ClientPage"/>).
     /// </summary>
     public bool UsePrebuiltFrontend { get; set; }
 
@@ -114,6 +116,13 @@ public class AntiphonAppFixture
             DiagnosticsDirectory = _diagnostics.Directory;
         }
 
+        // First, so that a page that cannot be built fails before the runner, the database and the browser start.
+        if (UsePrebuiltFrontend)
+        {
+            _webRoot = await ClientPage.ForThisRunAsync();
+            _diagnostics?.Note($"[client-page] serving {_webRoot}");
+        }
+
         _isolatedSessionRunner = new IsolatedSessionRunner(GetRandomAvailablePort, FindRepositoryRoot(), modernPty: UseModernPty || DistillerCanary is not null || LandDelivery is not null);
         var runnerStartup = _isolatedSessionRunner.StartAsync();
         var containerStartup = _container.StartAsync();
@@ -142,7 +151,7 @@ public class AntiphonAppFixture
     {
 
         _factory = new KestrelWebApplicationFactory(
-            UsePrebuiltFrontend ? FindClientDistPath() : null,
+            _webRoot,
             connectionString,
             UseMockExecutor,
             _workspacePath!,
@@ -334,13 +343,6 @@ public class AntiphonAppFixture
     public IServiceProvider Services => _kestrelHost?.Services
         ?? throw new InvalidOperationException("Host not initialized.");
 
-    private static string FindClientDistPath()
-    {
-        var clientPath = Path.Combine(FindRepositoryRoot(), "client");
-        EnsureClientBundleIsCurrent(clientPath);
-        return clientPath;
-    }
-
     internal static string FindRepositoryRoot()
     {
         var dir = AppContext.BaseDirectory;
@@ -352,54 +354,11 @@ public class AntiphonAppFixture
         }
 
         throw new DirectoryNotFoundException(
-            "Could not find client/ directory. Ensure the frontend has been built with 'npm run build'.");
+            "Could not find the client/ directory of this checkout.");
     }
 
     private string GetIsolatedRunnerOutputTail() =>
         _isolatedSessionRunner?.GetOutputTail() ?? "(isolated runner was not started)";
-
-    /// <summary>
-    /// Refuses to run browser tests against a stale bundle.
-    ///
-    /// These tests serve <c>client/dist</c>, which is a build artefact nothing rebuilds
-    /// automatically — so a browser test silently asserted against whatever frontend was last
-    /// built. A month-old bundle made new UI tests fail for no visible reason, and, far worse,
-    /// would let a test of REMOVED UI keep passing. Failing loudly with the offending file is the
-    /// only honest option: a green browser suite has to mean the current frontend is green.
-    /// </summary>
-    private static void EnsureClientBundleIsCurrent(string clientPath)
-    {
-        var indexHtml = Path.Combine(clientPath, "dist", "index.html");
-        if (!File.Exists(indexHtml))
-        {
-            throw new InvalidOperationException(
-                $"client/dist has not been built ({indexHtml} is missing). Run 'npm run build' in client/ "
-                + "before the E2E suite — browser tests serve this bundle.");
-        }
-
-        var builtAt = File.GetLastWriteTimeUtc(indexHtml);
-        var sourceRoot = Path.Combine(clientPath, "src");
-        if (!Directory.Exists(sourceRoot))
-            return;
-
-        var newer = Directory
-            .EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories)
-            .Where(f => !f.EndsWith(".test.ts", StringComparison.OrdinalIgnoreCase)
-                && !f.EndsWith(".test.tsx", StringComparison.OrdinalIgnoreCase)
-                && !f.EndsWith(".stories.tsx", StringComparison.OrdinalIgnoreCase))
-            .Select(f => new { Path = f, Modified = File.GetLastWriteTimeUtc(f) })
-            .Where(f => f.Modified > builtAt)
-            .OrderByDescending(f => f.Modified)
-            .FirstOrDefault();
-
-        if (newer is not null)
-        {
-            throw new InvalidOperationException(
-                $"client/dist is stale: built {builtAt:u}, but {Path.GetRelativePath(clientPath, newer.Path)} "
-                + $"changed {newer.Modified:u}. Run 'npm run build' in client/ — otherwise these browser "
-                + "tests assert against an old frontend and their result means nothing.");
-        }
-    }
 
     private static int GetRandomAvailablePort()
     {
@@ -599,7 +558,7 @@ public class AntiphonAppFixture
     /// </summary>
     internal sealed class KestrelWebApplicationFactory : WebApplicationFactory<Program>
     {
-        private readonly string? _clientDistPath;
+        private readonly string? _webRoot;
         private readonly string _connectionString;
         private readonly bool _useMockExecutor;
         private readonly string _workspacePath;
@@ -613,7 +572,7 @@ public class AntiphonAppFixture
         public IHost? KestrelHost { get; private set; }
 
         public KestrelWebApplicationFactory(
-            string? clientDistPath,
+            string? webRoot,
             string connectionString,
             bool useMockExecutor,
             string workspacePath,
@@ -624,7 +583,7 @@ public class AntiphonAppFixture
             Action<IServiceCollection>? configureOwnedServices = null
         )
         {
-            _clientDistPath = clientDistPath;
+            _webRoot = webRoot;
             _connectionString = connectionString;
             _useMockExecutor = useMockExecutor;
             _workspacePath = workspacePath;
@@ -638,9 +597,9 @@ public class AntiphonAppFixture
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            if (_clientDistPath is not null)
+            if (_webRoot is not null)
             {
-                builder.UseWebRoot(Path.Combine(_clientDistPath, "dist"));
+                builder.UseWebRoot(_webRoot);
             }
 
             builder.ConfigureAppConfiguration((_, config) =>

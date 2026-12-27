@@ -406,7 +406,7 @@ namespace Antiphon.Nightly
                 report.Check("claude / user CLAUDE.md", Warn, homeClaude + " missing",
                     "New operator may not have synced claude-home. Optional for product boot; needed for this operator's global skills and policy.");
 
-            // ---- 8. Client bundle staleness (the rule of AntiphonAppFixture.EnsureClientBundleIsCurrent) ----
+            // ---- 8. Client bundle staleness (client/src only; ClientPage in Antiphon.E2E also compares the build configuration) ----
             ClientBundle(files, root, report);
 
             // ---- 9. Tracked-config sanity (WARN) ----
@@ -579,7 +579,7 @@ namespace Antiphon.Nightly
             var source = files.Path.Combine(clientDir, "src");
             if (!Exists(files, index))
             {
-                report.Check("client bundle", Warn, "client/dist/index.html missing", "Run npm run build in client/. E2E serves this bundle and hard-fails when it is absent.");
+                report.Check("client bundle", Warn, "client/dist/index.html missing", "Run npm run build in client/. Without it an E2E run builds a page of its own.");
                 return;
             }
             if (!Exists(files, source))
