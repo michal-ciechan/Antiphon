@@ -576,6 +576,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.CapacityAdmission\\.Tests/.*$",
+      "sets": [
+        "server.capacity-admission"
+      ],
+      "full": false,
+      "id": "P-SERVER-CAPACITY-ADMISSION"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.BootWatch\\.Tests/.*$",
       "sets": [
         "server.boot-watch"
@@ -5335,6 +5344,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.CapacityAdmission.Tests/Antiphon.Server.CapacityAdmission.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5bh selects the capacity admission tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.capacity-admission",
       "platforms": [
         "any"
       ],

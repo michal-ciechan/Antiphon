@@ -571,6 +571,13 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.AdmissionClass53RetryTests": {
+      "seconds": 27.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity"
+    },
     "Antiphon.Tests.Application.AdvisoryChangePolicyTests": {
       "seconds": 48,
       "basis": "measured",
@@ -1439,6 +1446,13 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.ApiErrorRecoveryPolicyTests": {
+      "seconds": 2.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity"
+    },
     "Antiphon.Tests.Application.AttentionApiTests": {
       "seconds": 4.4,
       "basis": "trx",
@@ -1768,6 +1782,20 @@
       "os": "windows",
       "measuredRunId": "split-batch1-supervision"
     },
+    "Antiphon.Tests.Application.CapacityAdmissionLifecycleTests": {
+      "seconds": 106.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity"
+    },
+    "Antiphon.Tests.Application.CapacityLockOrderTests": {
+      "seconds": 17.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity"
+    },
     "Antiphon.Tests.Application.CapacityObsoleteStandingTests": {
       "seconds": 12.1,
       "basis": "trx",
@@ -1795,6 +1823,13 @@
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-batch1-supervision"
+    },
+    "Antiphon.Tests.Application.CapacityRecoveryTaskTests": {
+      "seconds": 2.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity"
     },
     "Antiphon.Tests.Application.CapacityRecoveryTranscriptTests": {
       "seconds": 20,
@@ -3840,6 +3875,13 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.PostClaimCallerNoteTests": {
+      "seconds": 17.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity"
+    },
     "Antiphon.Tests.Application.PostLandMutationAdmissionTests": {
       "seconds": 561,
       "basis": "measured",
@@ -3932,11 +3974,11 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.ProviderQuotaRefusalAcceptanceTests": {
-      "seconds": 29,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 38.2,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity"
     },
     "Antiphon.Tests.Application.ProviderSignInRequiredCreateTests": {
       "seconds": 4,
@@ -4462,6 +4504,13 @@
       "hostId": "dev-laptop",
       "os": "windows",
       "measuredRunId": "split-5aq-land"
+    },
+    "Antiphon.Tests.Application.ServerOutageRecoveryUnitTests": {
+      "seconds": 0.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity"
     },
     "Antiphon.Tests.Application.SessionContextUsagePersistenceTests": {
       "seconds": 7,
@@ -5218,6 +5267,13 @@
       "hostId": null,
       "os": null,
       "measuredRunId": null
+    },
+    "Antiphon.Tests.Application.WallRerouteDispatchTests": {
+      "seconds": 9.4,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-batch345-capacity"
     },
     "Antiphon.Tests.Application.WatchdogServiceTests": {
       "seconds": 17,
