@@ -1540,7 +1540,7 @@
           "owner": "CARD-1609"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-stack",
           "class": "VolumeRetirementMetadataReadTests",
           "platform": "windows",
           "reason": "Linux-only by construction: git metadata inventory proofs require native Linux (bash, GNU stat, sha256sum and POSIX links). The case remains required on Linux.",
