@@ -1580,9 +1580,12 @@ isolates each item and reports errors after processing the remaining batch.
   A row that ended as "Session runner does not know this session" is closed by a later answer of its runner that
   lists exactly this generation as exited (CARD-2796). The last records are pulled first, with a limit of 5 s, so a
   report still settles the task. If they do not arrive, the task is not failed: for a remote runner the hold and the
-  ten-minute note above apply, for the desktop runner the grace starts again. After one failed pull no other session
+  ten-minute note above apply, for the desktop runner the grace starts again. A row that records its end pulls too, and
+  it is the ordinary case, because reconciliation writes a listed exit code within seconds. It waits as well, with one
+  pull per grace, but fails ten minutes after the first failed pull. The attention row names the wait for the records.
+  A report in the native transcript file still settles the task meanwhile. After one failed pull no other session
   of that runner is pulled in the same pass; those tasks stay due for the next one. A task or a session that changed
-  during the pull is judged anew. A row that records its end pulls too, but a failed pull does not hold it.
+  during the pull is judged anew.
   The task then fails by the ordinary rule and is not dispatched again, because its brief may have been delivered.
   The failure says "No report is coming" only if the runner returned records. Another generation, a process that runs,
   or a silent runner closes nothing.

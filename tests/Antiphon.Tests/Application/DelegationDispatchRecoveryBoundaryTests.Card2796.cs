@@ -1,9 +1,13 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -66,7 +70,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         else
             world.OwnerLists(runnerId, Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt) with { ExitCode = 0 });
 
-        await world.PassGraceAsync();
+        for (var i = 0; i < 5; i++)
+            await world.PassGraceAsync();
 
         (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Failed, await world.HistoryAsync(task));
     }
@@ -255,29 +260,143 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Working);
     }
 
-    /// <summary>The end is proven, so a pull that fails holds nothing back. But the caller must not read "no report".</summary>
+    /// <summary>Reconciliation writes a listed exit code within seconds, so this is the ordinary way to a failed pull.</summary>
     [Test]
-    [Arguments("runner-a", "arrive", AgentTaskStatus.Succeeded)]
-    [Arguments("runner-a", "throws", AgentTaskStatus.Failed)]
-    [Arguments("runner-a", "hangs", AgentTaskStatus.Failed)]
-    [Arguments(null, "arrive", AgentTaskStatus.Succeeded)]
-    [Arguments(null, "throws", AgentTaskStatus.Failed)]
-    public async Task C2796_A_recorded_exit_pulls_the_last_records_once(string? runnerId, string records, AgentTaskStatus expected)
+    [Arguments("runner-a", "throws")]
+    [Arguments("runner-a", "hangs")]
+    [Arguments(null, "throws")]
+    [Arguments(null, "hangs")]
+    public async Task C2796_A_recorded_exit_waits_ten_minutes_for_the_last_records(string? runnerId, string pull)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync(runnerId, Unknown, AgentTaskStatus.Working, deliveryAttempts: 1);
+        world.OwnerLists(runnerId, Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt));
+        var pulls = 0;
+        world.Runner.ReadTranscript = _ =>
+        {
+            pulls++;
+            return NoRecords(world, pull);
+        };
+
+        // The first pull fails before the row has its exit code. The ten minutes count from that pull all the same.
+        await world.SweepAsync();
+        world.Clock.Advance(PastGrace);
+        var first = world.Clock.GetUtcNow();
+        await world.SweepAsync();
+        pulls.ShouldBe(1);
+        await world.EditSessionAsync(task, row => row.ExitCode = 0);
+
+        while (world.Clock.GetUtcNow() - first < TimeSpan.FromMinutes(9.5))
+        {
+            await world.SweepAsync();
+            (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Working, await world.HistoryAsync(task));
+            world.Clock.Advance(TimeSpan.FromSeconds(20));
+        }
+        var waiting = await world.AttentionAsync(task);
+        waiting.Headline.ShouldContain("has not delivered the last records");
+        waiting.Headline.ShouldNotContain("does not answer");
+        pulls.ShouldBeInRange(2, 4, "one retry per grace");
+
+        while (world.Clock.GetUtcNow() - first < TimeSpan.FromMinutes(14))
+        {
+            await world.SweepAsync();
+            world.Clock.Advance(TimeSpan.FromSeconds(20));
+        }
+        var closed = await world.TaskAsync(task);
+        closed.Status.ShouldBe(AgentTaskStatus.Failed, await world.HistoryAsync(task));
+        ShouldSayThatRecordsAreMissing(closed.FailureReason);
+    }
+
+    [Test]
+    [Arguments("runner-a", 0)]
+    [Arguments("runner-a", 2)]
+    [Arguments(null, 0)]
+    [Arguments(null, 2)]
+    public async Task C2796_A_recorded_exit_pulls_the_last_records(string? runnerId, int failures)
     {
         await using var world = await OwnerWorld.OpenAsync();
         var task = await world.SeedAsync(runnerId, Unknown, AgentTaskStatus.Working, deliveryAttempts: 1);
         await world.EditSessionAsync(task, row => row.ExitCode = 0);
         world.OwnerLists(runnerId, Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt) with { ExitCode = 0 });
-        world.Runner.ReadTranscript = _ => records == "arrive" ? Task.FromResult(ReportAtRunner(task)) : NoRecords(world, records);
+        world.Runner.ReadTranscript = _ => failures-- > 0 ? NoRecords(world, "throws") : Task.FromResult(ReportAtRunner(task));
 
-        await world.SweepAsync();
-        world.Clock.Advance(PastGrace);
-        await world.SweepAsync();
+        for (var i = 0; i < 3; i++)
+        {
+            await world.SweepAsync();
+            world.Clock.Advance(PastGrace);
+            await world.SweepAsync();
+        }
 
-        var closed = await world.TaskAsync(task);
-        closed.Status.ShouldBe(expected, await world.HistoryAsync(task));
-        if (expected == AgentTaskStatus.Failed)
-            ShouldSayThatRecordsAreMissing(closed.FailureReason);
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Succeeded, await world.HistoryAsync(task));
+    }
+
+    /// <summary>A session without a bound transcript has its report in the native file only.</summary>
+    [Test]
+    [Arguments("runner-a", false)]
+    [Arguments("runner-a", true)]
+    [Arguments(null, false)]
+    [Arguments(null, true)]
+    public async Task C2796_A_report_in_the_native_file_settles_the_task_when_the_pull_fails(string? runnerId, bool exitRecorded)
+    {
+        var root = System.IO.Directory.CreateTempSubdirectory("c2796").FullName;
+        try
+        {
+            await using var world = await OwnerWorld.OpenAsync(services =>
+            {
+                services.AddSingleton(Options.Create(new DelegateBindRefusalRecoverySettings { ClaudeProjectsRoot = root }));
+                services.AddSingleton<DelegateBindRefusalRecovery>();
+            });
+            var task = await world.SeedAsync(runnerId, Unknown, AgentTaskStatus.Working, deliveryAttempts: 1);
+            if (exitRecorded)
+                await world.EditSessionAsync(task, row => row.ExitCode = 0);
+            world.OwnerLists(runnerId, Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt));
+            world.Runner.ReadTranscript = _ => NoRecords(world, "throws");
+            await File.AppendAllTextAsync(WriteNativeAttempt(task, root, "native"), JsonSerializer.Serialize(new
+            {
+                type = "assistant", uuid = Guid.NewGuid().ToString("D"), cwd = task.Cwd,
+                timestamp = task.StartedAt.AddSeconds(20).ToString("o"),
+                message = new
+                {
+                    role = "assistant",
+                    content = new[] { new { type = "text", text = "Report.\n" + DelegationReportFormatter.ReportToken(task.TaskId, "done") } },
+                },
+            }) + "\n");
+
+            await world.SweepAsync();
+            world.Clock.Advance(PastGrace);
+            await world.SweepAsync();
+
+            (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Succeeded, await world.HistoryAsync(task));
+        }
+        finally
+        {
+            System.IO.Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>The commit hold can last for hours. A pull on every tick would take the turn of the runner's other tasks.</summary>
+    [Test]
+    public async Task C2796_A_task_that_waits_for_its_commit_pulls_once_per_grace()
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", Unknown, AgentTaskStatus.Working, deliveryAttempts: 1);
+        await world.EditSessionAsync(task, row => row.ExitCode = 0);
+        await SeedObligationStartAsync(world.ConnectionString, task.TaskId, Guid.NewGuid(), "succeeded", world.Clock.GetUtcNow().UtcDateTime);
+        var pulls = 0;
+        world.Runner.ReadTranscript = _ =>
+        {
+            pulls++;
+            return NoRecords(world, "throws");
+        };
+
+        for (var tick = 0; tick < 90; tick++)
+        {
+            await world.SweepAsync();
+            world.Clock.Advance(TimeSpan.FromSeconds(20));
+        }
+
+        pulls.ShouldBeInRange(5, 10, "thirty minutes with a grace of three");
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Working);
     }
 
     /// <summary>A runner that restarted still lists the exit, but reads no transcript of that session any more.</summary>

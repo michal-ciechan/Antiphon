@@ -485,6 +485,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 });
         }
 
+        public string ConnectionString => _schema.ConnectionString;
         public NoteRefusal RefuseNotes { get; } = new();
         public InformationLog Log { get; } = new();
 
