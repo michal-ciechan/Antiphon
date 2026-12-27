@@ -1226,6 +1226,7 @@ For a platform-only test, call `NativeWindowsGate.Require(reason)` or
 to skip before fixture setup. Keep the reason literal and the release roster and policy in sync.
 The gate appends ` [requires:windows]` or ` [requires:linux]` to the TRX reason. Only a skip
 for the other host reduces the checkpoint minimum, and at least one test must run.
+Receipt validation rejects a row with zero executions even if every skip is on the roster.
 Keep missing tools and privileges separate and unmarked. When converting a raw OS skip,
 lower that project's ceiling in `PlatformSkipGuardTests`.
 
