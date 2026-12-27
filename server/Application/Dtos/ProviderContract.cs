@@ -145,8 +145,8 @@ public sealed record LocalCommandContract(
     /// Enforced by test AND at runtime.</summary>
     IReadOnlyDictionary<string, string> Forbidden);
 
-/// <param name="WritesUserPrompt">Does submitting it produce a UserPrompt transcript row carrying
-/// the typed text? This is the ONLY thing that decides whether CARD-0055's confirm can be used.</param>
+/// <param name="WritesUserPrompt">Does submitting it reliably produce a UserPrompt carrying
+/// the typed text? A supported refocus command also has a manual boundary receipt.</param>
 public sealed record LocalCommandFact(bool OpensOverlay, bool WritesUserPrompt, string Evidence);
 
 /// <summary>

@@ -61,6 +61,9 @@ public partial interface ISessionMessageQueueStore
 
     Task<long?> MaxTranscriptSequenceAsync(Guid sessionId, CancellationToken ct);
 
+    Task<bool> HasManualCompactReceiptAsync(
+        Guid sessionId, DateTime generation, long floor, DateTime since, CancellationToken ct);
+
     Task<bool> PendingSystemActionExistsAsync(Guid sessionId, string runtimeActionKey, CancellationToken ct);
 
     Task<AgentTaskEvent?> FindTaskInputEventAsync(Guid eventId, Guid taskId, Guid sessionId, CancellationToken ct);

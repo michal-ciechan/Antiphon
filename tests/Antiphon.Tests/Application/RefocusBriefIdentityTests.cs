@@ -106,6 +106,8 @@ public sealed class RefocusBriefIdentityTests
         var row = (await f.RowsAsync()).ShouldHaveSingleItem();
         row.Status.ShouldBe(QueuedMessageStatus.Sent, $"verdict {row.DeliveryVerdict}");
         row.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        (await db.AgentIncidents.AnyAsync(i => i.SessionId == f.Harness.SessionId
+            && i.Kind == AgentIncidentKind.DeliveryUnverified)).ShouldBeFalse();
         await f.Harness.Queue.FlushIfIdleAsync(f.Harness.SessionId, CancellationToken.None);
         f.Harness.Adapter.SubmittedBodies.ShouldBe([f.CompactBody]);
     }
@@ -114,6 +116,8 @@ public sealed class RefocusBriefIdentityTests
     [Arguments("manual")]
     [Arguments("automatic")]
     [Arguments("before-write")]
+    [Arguments("backfill")]
+    [Arguments("old-generation")]
     [Arguments("other-body")]
     [Arguments("other-kind")]
     public async Task C1529_Late_receipt_belongs_only_to_a_Claude_compact_after_its_floor(string shape)
@@ -122,7 +126,7 @@ public sealed class RefocusBriefIdentityTests
         await using var db = f.Harness.CreateObserverContext();
         var compact = f.Compact();
         compact.DeliveryAttempts = 3; // Parked rows still take late receipts, without a new write.
-        compact.LastDeliveryGeneration = f.Started;
+        compact.LastDeliveryGeneration = shape == "old-generation" ? f.Started.AddHours(-1) : f.Started;
         compact.LastDeliveryStartedAt = f.Task.DispatchedAt;
         compact.LastDeliveryBaselineSequence = shape == "before-write" ? 1 : 0;
         if (shape == "other-body") compact.Body = "/compactly This is an ordinary prompt.";
@@ -133,7 +137,7 @@ public sealed class RefocusBriefIdentityTests
         await db.SaveChangesAsync();
         await f.Harness.InsertTranscriptEntryAsync(TranscriptKinds.CompactBoundary,
             shape == "automatic" ? "Context compacted (auto)" : "Context compacted (manual)",
-            timestamp: DateTime.UtcNow);
+            timestamp: shape == "backfill" ? f.Task.DispatchedAt!.Value.AddMinutes(-1) : DateTime.UtcNow);
 
         await f.Harness.Queue.FlushIfIdleAsync(f.Harness.SessionId, CancellationToken.None);
         var row = (await f.RowsAsync()).ShouldHaveSingleItem();

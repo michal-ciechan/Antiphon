@@ -80,13 +80,13 @@ public static class ProviderContractCatalog
             DetectFragments: []),
         LocalCommands: new LocalCommandContract(
             AgentTuiCapabilityState.Supported,
-            "Declared commands are those measured to write (or not write) a UserPrompt row. /compact writes one (CARD-0041); /remote-control writes a local_command wrapper and no UserPrompt (CARD-0354). Absence of a declaration is not a claim of absence.",
+            "Claude confirms /compact with a manual boundary. /remote-control writes only a local_command wrapper (CARD-0354). Absence of a declaration is not a claim of absence.",
             Commands: new Dictionary<string, LocalCommandFact>(StringComparer.OrdinalIgnoreCase)
             {
                 ["/compact"] = new LocalCommandFact(
                     OpensOverlay: false,
-                    WritesUserPrompt: true,
-                    Evidence: "CARD-0041: Claude writes the raw typed /compact text as a plain UserPrompt record in addition to the <command-name> wrapper; CARD-0082 auto-compact depends on that row."),
+                    WritesUserPrompt: false,
+                    Evidence: "Claude 2.1.327 and 2.1.354 write a manual CompactBoundary, continuation, command wrapper and output. The raw /compact echo seen on 2.1.228 is optional (CARD-1529)."),
                 ["/remote-control"] = new LocalCommandFact(
                     OpensOverlay: true,
                     WritesUserPrompt: false,
@@ -95,7 +95,7 @@ public static class ProviderContractCatalog
             Forbidden: EmptyForbidden),
         RefocusCompact: new RefocusCompactContract(
             AgentTuiCapabilityState.Supported,
-            "Claude records /compact as <command-name>/<local-command-stdout> wrappers plus a raw echo, all already housekeeping to IsHousekeepingPrompt; a manual CompactBoundary is a turn END that flushes the queue (CARD-0041). Measured 106 s on the CARD-0077 miss.",
+            "Claude's /compact wrappers and optional raw echo are housekeeping. A manual CompactBoundary ends the turn and flushes the queue (CARD-0041). Measured 106 s on the CARD-0077 miss.",
             Command: "/compact"));
 
     private static readonly ProviderContract Grok = new(

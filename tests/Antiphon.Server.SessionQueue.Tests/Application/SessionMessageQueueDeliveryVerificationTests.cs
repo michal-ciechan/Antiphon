@@ -2017,7 +2017,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     }
 
     [Test]
-    public async Task A_WritesUserPrompt_true_command_keeps_the_confirm_loop_and_represses_Enter()
+    public async Task Claude_compact_keeps_the_confirm_loop_and_represses_Enter()
     {
         await using var h = await ObservableHarnessAsync(rePressMargin: true);
         h.Adapter.SwallowSubmits = 1;
