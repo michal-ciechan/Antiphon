@@ -534,7 +534,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         var state = ledger.Read();
         var row = state.QuarantinedDirectories.Single();
         var proof = row.AutoRemovalRegistration.ShouldNotBeNull();
-        proof.WorktreeRemoved.ShouldBeTrue();
+        proof.WorktreeRemoved.ShouldBe(true);
         string PriorDevice(string identity) => shape == "renumbered device" ? "bad" + identity[identity.IndexOf(':')..] : identity;
         row.AutoRemovalRegistration = proof with
         {

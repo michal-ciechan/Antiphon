@@ -111,9 +111,10 @@ public sealed class QuarantinedDirectoryRecord
     public bool IsOpen => ClosedAt is null;
 }
 
+// Null WorktreeRemoved is a pre-CARD-2744 proof that omitted the field. False is an explicit unfinished receipt.
 internal sealed record QuarantineRegistrationProof(
     string Path, RunnerWorkspaceNoFollowDelete.LinuxLeaf Leaf, string GitDirPointer,
-    RunnerWorkspaceNoFollowDelete.Entry[] Entries, bool WorktreeRemoved = false, bool RegistrationRemovalStarted = false);
+    RunnerWorkspaceNoFollowDelete.Entry[] Entries, bool? WorktreeRemoved = null, bool RegistrationRemovalStarted = false);
 
 public sealed class WorkspaceSlotAttention
 {

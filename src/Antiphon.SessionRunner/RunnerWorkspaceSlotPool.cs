@@ -2369,8 +2369,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private async Task<string?> FinishInterruptedQuarantineAsync(QuarantinedDirectoryRecord entry, string? pushedReason,
         CancellationToken ct)
     {
-        // An intent, including a pre-CARD-2744 inventory, never proves the unlink completed.
-        if (entry.AutoRemovalRegistration is not { WorktreeRemoved: true } proof)
+        // CARD-2803 narrows CARD-2744. Missing worktreeRemoved is not false: only operator Pushed
+        // accepts that old proof, and only when the folder is absent under the lock below.
+        if (entry.AutoRemovalRegistration is not { } proof
+            || proof.WorktreeRemoved == false
+            || (proof.WorktreeRemoved is null && pushedReason is null))
             return "worktree_removal_unconfirmed";
         var worktree = entry.Path;
         var name = Path.GetFileName(worktree);
@@ -2392,7 +2395,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         try
         {
             if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(worktree))
-                return "worktree_reappeared";
+                return proof.WorktreeRemoved is null ? "worktree_removal_unconfirmed" : "worktree_reappeared";
 
             var absent = RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(registration);
             if (absent && !proof.RegistrationRemovalStarted)
@@ -2408,6 +2411,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(registration, current.Identity, ct,
                     metadataOnly: true, protectRepositoriesUnder: registration, registration: true);
                 if (!SameRegistration(entry, proof, entries))
+                    return "registration_changed";
+                if (await RegistrationHeadAsync(registration, ct) != entry.Head)
                     return "registration_changed";
                 proof = proof with { Leaf = current, Entries = entries };
             }
@@ -2442,6 +2447,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private static bool SameInode(string? current, string? recorded) =>
         current?.Split(':') is [_, var inode] && recorded?.Split(':') is [_, var previous] && inode == previous;
 
+    // The commit HEAD resolves to, including a symbolic ref to another branch. Compared with the recorded head.
+    private async Task<string?> RegistrationHeadAsync(string registration, CancellationToken ct)
+    {
+        var head = await SlotGitAsync(_service.PrimaryRepository, ct, "--git-dir=" + registration, "rev-parse", "--verify", "HEAD");
+        var sha = head.Stdout.Trim();
+        return head.ExitCode == 0 && IsFullSha(sha) ? sha : null;
+    }
+
     // chown changes ctime alone. Retain the full nanosecond mtime and all other inventory facts.
     // Git can replace logs/HEAD and touch logs. PreservationRefusalAsync checks the live history.
     // Only our own admitted delete can leave a subset.
@@ -2466,7 +2479,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 || file with { Identity = original.Identity, WriteStamp = original.WriteStamp } != original)
                 return false;
 
-            // The old receipt already binds the pointer, slot HEAD/branch and primary repository.
+            // The old receipt already binds the pointer and the primary repository.
+            // A symbolic HEAD is resolved to its commit and compared with the recorded head.
             if (file.Path == "gitdir" && ReadPointer(file.Path) != proof.GitDirPointer)
                 return false;
             if (file.Path == "commondir" && Path.GetFullPath(ReadPointer(file.Path).Trim(), proof.Path) != _service.PrimaryRepository + "/.git")
@@ -2474,7 +2488,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (file.Path == "HEAD")
             {
                 var head = ReadPointer(file.Path).Trim();
-                if (head != row.Head && (row.Branch is null || head != "ref: refs/heads/" + row.Branch))
+                if (head != row.Head && !head.StartsWith("ref: ", StringComparison.Ordinal))
                     return false;
             }
         }
@@ -2549,7 +2563,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 var pointer = RunnerWorkspaceNoFollowDelete.ReadLinuxGitDirPointer(owned.AdminDir + "/gitdir");
                 if (!RegistrationNamesWorktree(pointer, owned.AdminDir, owned.Path))
                     return "registration_changed";
-                proof = new(owned.AdminDir, adminLeaf, pointer, adminEntries);
+                proof = new(owned.AdminDir, adminLeaf, pointer, adminEntries, WorktreeRemoved: false);
             }
             PhaseCut?.Invoke(quarantine is null ? "after-idle-retirement-inventory" : "before-quarantine-removal");
             // CARD-2688: the other names of an inode this delete removed may show the new ctime and link count.

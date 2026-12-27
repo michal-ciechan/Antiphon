@@ -4,6 +4,8 @@
 
 A missing path proves nothing about custody. Manual Pushed and Removed need the original worktree. Linux automatic maintenance records its existing ownership, holder, clean index, publication, evidence and nested repository checks with the removal intent. Only successful descriptor-relative worktree deletion earns a separate receipt. An intent without that receipt stays open, including legacy intents and a crash before the receipt write.
 
+CARD-2803 narrows the legacy-intent hold: a proof with no `worktreeRemoved` field (missing is not false) is accepted only on operator Pushed, only when the folder is absent, and only with the inventory, pointer, HEAD, reflog and branch checks against a fresh fetch unchanged. Explicit false stays refused on both routes, and the automatic route stays held for a missing field and for false.
+
 Recovery requires the original parent and directory identities. Git can rewrite logs/HEAD and change the timestamps of logs and the registration root while taking transient locks. Check the surviving history against fresh origin refs. The owner stamp, index, pointers and every other file keep their identities and write stamps. Journal registration deletion before its first unlink so a crash can leave a subset. Only close after removing the registration. Outside writers during an admitted deletion are unsupported.
 
 - V-1 covers the Git rewrite, transient lock, restart at each boundary, partial removal, retained sibling and branch reuse.
