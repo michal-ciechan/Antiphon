@@ -527,6 +527,193 @@ public class PhoneHomeCommandDispatcherTests
         refusal.ErrorCode.ShouldBe(PhoneHomeProblemTypes.RepositoryNotAdmitted);
     }
 
+    /// <summary>
+    /// CARD-0683. The end of a connection joins its requests, so a wait for the lock that ignores it
+    /// would hold up the reconnect for as long as the launch in front takes. WorkspaceRetain and
+    /// WorkspaceSlotReleaseTerminal are Linux only and are refused before the lock elsewhere.
+    /// </summary>
+    [Test]
+    public async Task C0683_Every_request_queued_behind_a_launch_ends_with_its_connection()
+    {
+        PhoneHomeOperation[] mutations =
+        [
+            PhoneHomeOperation.CompletedCardWorkspaceInspect, PhoneHomeOperation.CompletedCardWorkspaceRemove,
+            PhoneHomeOperation.WorkspaceMirror, PhoneHomeOperation.WorkspaceSlotRelease,
+            PhoneHomeOperation.WorkspaceSlotColdReset, PhoneHomeOperation.WorkspaceSlotQuarantineRelease,
+            PhoneHomeOperation.WorkspaceRemove, PhoneHomeOperation.WorkspaceBranchRefsDelete,
+            PhoneHomeOperation.WorkspacePublish, PhoneHomeOperation.ReadCustody,
+            PhoneHomeOperation.VerificationWorkspaceCreate, PhoneHomeOperation.VerificationWorkspaceValidate,
+            PhoneHomeOperation.VerificationWorkspaceRemove, PhoneHomeOperation.ClearBuffer, PhoneHomeOperation.Resize,
+            PhoneHomeOperation.WorkspacePark, PhoneHomeOperation.ReleaseTerminalSeat,
+            PhoneHomeOperation.StopCompactionContinuation, PhoneHomeOperation.PrepareAbsenceEvidence,
+            PhoneHomeOperation.CertifyAbsence, PhoneHomeOperation.SetCapacity,
+            PhoneHomeOperation.KillGeneration, PhoneHomeOperation.ReleaseSlot,
+        ];
+        var runtime = new RecordingRuntime();
+        var dispatcher = Dispatcher(runtime, grokAuthProbeEnabled: false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.BeforeStart = () => { entered.SetResult(); return finish.Task; };
+        var launch = dispatcher.DispatchAsync(Launch(Request("grok", "/work")), CancellationToken.None);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var connection = new CancellationTokenSource();
+        var queued = mutations.Select(operation => (operation, Reply: dispatcher.DispatchAsync(
+            new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), operation, JsonSerializer.SerializeToElement(new
+            {
+                sessionId = Guid.NewGuid(), reason = "test", expectedAcceptedStartedAt = DateTime.UtcNow,
+            }, PhoneHomeFraming.Json)), connection.Token))).ToArray();
+        queued.Where(q => q.Reply.IsCompleted).Select(q => q.operation).ShouldBeEmpty("each waits for the lock");
+
+        await connection.CancelAsync();
+        await Task.WhenAny(Task.WhenAll(queued.Select(q => q.Reply)), Task.Delay(TimeSpan.FromSeconds(5)));
+        var held = queued.Where(q => !q.Reply.IsCanceled).Select(q => q.operation).ToArray();
+        finish.SetResult();
+
+        held.ShouldBeEmpty("these outlived their connection");
+        (await AwaitReplyAsync(launch, "The launch did not finish.")).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        runtime.Mutations.ShouldBe(["start"]);
+    }
+
+    [Test]
+    [Arguments("kill-generation", false)]
+    [Arguments("release-slot", false)]
+    [Arguments("kill-generation", true)]
+    [Arguments("release-slot", true)]
+    public async Task C0683_A_stop_during_the_sign_in_probe_ends_the_launch(string stop, bool tracked)
+    {
+        var runtime = new RecordingRuntime { CustodyBackend = VerificationCustodyBackends.LinuxCgroup };
+        var probe = new HeldProbe();
+        var dispatcher = Dispatcher(runtime, probe: probe);
+        var request = WithGeneration(tracked
+            ? TrackedRequest(VerificationCustodyBackends.LinuxCgroup, runtime.RunnerStoreId) : Request("grok", "/work"));
+        var launch = dispatcher.DispatchAsync(Launch(request), CancellationToken.None);
+        await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var stopped = await AwaitReplyAsync(dispatcher.DispatchAsync(Stop(stop, request), CancellationToken.None),
+            "The stop waited for the probe.");
+        probe.Answer.SetResult();
+
+        stopped.Kind.ShouldBe(PhoneHomeFrameKind.Result, stopped.ErrorDetail);
+        var ended = await AwaitReplyAsync(launch, "The stopped launch did not answer.");
+        ended.Kind.ShouldBe(PhoneHomeFrameKind.Error);
+        ended.ErrorDetail.ShouldNotBeNull().ShouldContain("was stopped before");
+        (await AwaitReplyAsync(dispatcher.DispatchAsync(Launch(request), CancellationToken.None), "The re-send did not answer."))
+            .ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted, "stopped, so not started again");
+        runtime.StartCalls.ShouldBe(0);
+    }
+
+    /// <summary>Its host may already hold the request, so a stop waits for the session and then ends it.</summary>
+    [Test]
+    [Arguments("kill-generation")]
+    [Arguments("release-slot")]
+    public async Task C0683_A_stop_does_not_cancel_a_linux_placement_under_way(string stop)
+    {
+        await using var placement = new PendingLinuxLaunch();
+        await placement.Entered;
+
+        var stopping = placement.Dispatcher.DispatchAsync(Stop(stop, placement.Request), CancellationToken.None);
+
+        placement.Runtime.StartToken.IsCancellationRequested.ShouldBeFalse("the placement was cancelled");
+        await placement.CompleteAsync();
+        (await AwaitReplyAsync(stopping, "The stop stayed blocked after placement.")).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        placement.Runtime.List().ShouldNotContain(session => session.Status != "Exited");
+    }
+
+    [Test]
+    public async Task C0683_The_runners_stop_does_cancel_a_linux_placement()
+    {
+        await using var placement = new PendingLinuxLaunch();
+        await placement.Entered;
+
+        var ending = placement.Dispatcher.EndLaunchesAsync();
+
+        placement.Runtime.StartToken.IsCancellationRequested.ShouldBeTrue();
+        ending.IsCompleted.ShouldBeFalse("the stop waits for the clean-up");
+        await placement.CompleteAsync();
+        await ending.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>Custody writes its records before the process, so a refusal there may not free the generation.</summary>
+    [Test]
+    public async Task C0683_A_tracked_launch_reports_a_possible_process_before_custody()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "c683-custody-" + Guid.NewGuid().ToString("N"));
+        await using var runtime = new SessionRunnerRuntime(
+            Microsoft.Extensions.Options.Options.Create(new SessionRunnerSettings { SessionLogPath = root, CpuWatchdogEnabled = false }),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SessionRunnerRuntime>.Instance);
+        try
+        {
+            var reported = false;
+            await Should.ThrowAsync<VerificationCustodyException>(() => runtime.StartAsync(
+                TrackedRequest(VerificationCustodyBackends.LinuxCgroup, Guid.NewGuid()) with { Exe = "/bin/sh" },
+                () => reported = true, CancellationToken.None));
+            reported.ShouldBeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task C0683_A_launch_that_was_only_queued_leaves_no_warning_when_its_connection_ends()
+    {
+        var logs = new List<string>();
+        var runtime = new RecordingRuntime();
+        var dispatcher = Dispatcher(runtime, grokAuthProbeEnabled: false, logs: logs);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.BeforeStart = () => { entered.SetResult(); return finish.Task; };
+        var first = dispatcher.DispatchAsync(Launch(Request("grok", "/work")), CancellationToken.None);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var connection = new CancellationTokenSource();
+        var queued = Request("grok", "/work");
+        var second = dispatcher.DispatchAsync(Launch(queued), connection.Token);
+
+        await connection.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => second.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        string? line = null;
+        for (var deadline = DateTime.UtcNow.AddSeconds(5); line is null && DateTime.UtcNow < deadline; await Task.Delay(10))
+            lock (logs) line = logs.FirstOrDefault(entry => entry.Contains(queued.SessionId.ToString(), StringComparison.Ordinal));
+        finish.SetResult();
+        await AwaitReplyAsync(first, "The first launch did not finish.");
+        line.ShouldNotBeNull().ShouldStartWith("[Information]");
+    }
+
+    private static RunnerLaunchRequest WithGeneration(RunnerLaunchRequest request)
+    {
+        var generation = SessionGeneration.Normalize(DateTime.UtcNow);
+        return request with
+        {
+            AcceptedStartedAt = generation,
+            VerificationBinding = request.VerificationBinding is { } binding
+                ? binding with { Generation = new(request.SessionId, generation) } : null,
+        };
+    }
+
+    private static PhoneHomeFrame Stop(string stop, RunnerLaunchRequest request) => stop == "release-slot"
+        ? ReleaseSlot(request.SessionId)
+        : new(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), PhoneHomeOperation.KillGeneration,
+            JsonSerializer.SerializeToElement(new
+            {
+                sessionId = request.SessionId, expectedAcceptedStartedAt = request.AcceptedStartedAt!.Value,
+            }, PhoneHomeFraming.Json));
+
+    /// <summary>A probe that answers late whether or not its caller still waits.</summary>
+    private sealed class HeldProbe : IProviderAuthProbe
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<RunnerProviderAuthDto> ProbeAsync(string provider, CancellationToken ct)
+        {
+            Entered.TrySetResult();
+            await Answer.Task;
+            return new RunnerProviderAuthDto(provider, true, "test", null, DateTimeOffset.UtcNow, null);
+        }
+    }
+
     private static async Task<PhoneHomeFrame> AwaitReplyAsync(Task<PhoneHomeFrame> reply, string timeoutMessage)
     {
         try { return await reply.WaitAsync(TimeSpan.FromSeconds(5)); }
@@ -1679,6 +1866,7 @@ public class PhoneHomeCommandDispatcherTests
         public List<RunnerLaunchRequest> Started { get; } = [];
         private int _startCalls;
         public int StartCalls => Volatile.Read(ref _startCalls);
+        public CancellationToken StartToken { get; private set; }
 
         /// <summary>CARD-0631: a runtime fault Health and Get throw, standing in for an escaping handler.</summary>
         public Func<Exception>? Fault { get; set; }
@@ -1701,6 +1889,7 @@ public class PhoneHomeCommandDispatcherTests
         public async Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, CancellationToken ct)
         {
             Interlocked.Increment(ref _startCalls);
+            StartToken = ct;
             if (BeforeStart is { } beforeStart)
                 await beforeStart();
             // The real runtime refuses a second live session with the same id.
