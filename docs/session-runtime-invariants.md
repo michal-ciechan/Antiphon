@@ -2347,6 +2347,9 @@ runner about it: another open task works in it, or it is the session of a standi
 dispatched to an older generation. The new attempt is dispatched as usual: a pool task gets another delegate, and a task
 for a standing agent waits for the agent's open task, then its brief is queued until the conversation is idle.
 After such a cancel the Canceled event names the session, the reason and `POST /api/sessions/{id}/kill`, which stops it.
+`TaskSessionOwnership` is the one definition of this rule and answers Owner, Others or Unknown. Unknown means that the
+data does not decide it, for example because the agent row is deleted. A caller that looks for sessions to stop leaves
+those alone. A retry, an escalation or a cancel ends its own attempt, so there only Others spares the session.
 The automatic escalation of stalled tasks leaves a task with a dead session row to the dead-session sweep, and tries
 again on the next tick when the guard refuses.
 The reroute and the block after a usage wall (`RequeueOnWallAsync`, `BlockOnWallAsync`) have no caller that could read a
