@@ -819,6 +819,7 @@ This promotes the same marked queue row. A complete Claude `QueuedUserPrompt` at
 boundary counts as a receipt. A queue enqueue event alone does not. A draft, dialog or
 working Grok session can hold delivery. HTTP 409 can also mean the text was typed and
 confirmation is still pending. Read `delegate status <taskId>` and the session queue.
+Code `input_delivery_unknown` says that nobody knows whether the text was submitted (CARD-2797).
 Do not send a second correction. For a parked Pending row, POST
 `/api/sessions/{id}/messages/{messageId}/send-now` to reconcile and retry that row.
 
