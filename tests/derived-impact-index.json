@@ -55372,6 +55372,7 @@
       "classes": [
         "ExpectationObservationAdapterTests",
         "RepositoryChildJournalInspectorTests",
+        "RepositoryChildRecoveryTests",
         "RepositoryMutationLeaseInvariantTests",
         "RunnerAlarmCoordinatorTests",
         "RunnerAlarmCoordinatorUnitTests",
@@ -59740,7 +59741,8 @@
         "Card1619LinuxStopIntentTests",
         "HerdrAdoptionSweepTests",
         "HerdrPaneChildKillTests",
-        "LinuxRunnerCustodyLifecycleTests"
+        "LinuxRunnerCustodyLifecycleTests",
+        "RepositoryChildRecoveryTests"
       ]
     },
     {
@@ -72262,8 +72264,10 @@
       "path": "tests/Antiphon.Tests/TestHelpers/RepositoryRecoveryCommand.cs",
       "classes": [
         "LandingGitTests",
+        "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
-        "RepositoryMutationLeaseTests"
+        "RepositoryMutationLeaseTests",
+        "RunnerAlarmCoordinatorTests"
       ]
     },
     {
