@@ -29,7 +29,7 @@ internal static class StandingAgentWaitQuery
         var sessionIds = candidates.Select(t => Guid.TryParse(t.PersistentSessionId, out var id) ? id : Guid.Empty)
             .Distinct().ToArray();
         var live = await db.AgentSessions.AsNoTracking().Where(s => sessionIds.Contains(s.Id)
-                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running))
+                && StandingAgentWait.LiveSessionStatuses.Contains(s.Status))
             .Select(s => new { s.Id, s.StartedAt }).ToDictionaryAsync(s => s.Id, ct);
         var occupants = tasks.Where(t => t.Status != AgentTaskStatus.Queued)
             .OrderByDescending(t => t.DispatchedAt).ToLookup(t => (t.AgentId, t.AgentSessionId));

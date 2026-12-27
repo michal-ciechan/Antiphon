@@ -12,6 +12,13 @@ public sealed record StandingAgentWait(
 {
     public const string HoldPrefix = "Held: standing agent '";
 
+    /// <summary>
+    /// A persistent session the dispatcher will deliver into, and the same statuses the standing
+    /// wait reads. Stopping, Stopped, Failed and Created are not live.
+    /// </summary>
+    public static readonly SessionStatus[] LiveSessionStatuses =
+        [SessionStatus.Starting, SessionStatus.Running];
+
     public string Describe()
     {
         var agent = $"Standing agent '{AgentName.ReplaceLineEndings(" ")}'";
@@ -52,12 +59,26 @@ public sealed record StandingAgentWait(
     }
 
     /// <summary>
-    /// Create-time warning for a named standing agent already on a continuity, Herdr, or boot hold.
-    /// The sentence is <see cref="Describe"/> plus that hold's time. <see cref="AgentSupervisionState.ContinuityEvidence"/> stays out.
+    /// Create-time warning when the dispatcher will leave the task queued because this named
+    /// AlwaysOn agent has no live session (<see cref="LiveSessionStatuses"/>). A continuity, Herdr,
+    /// or boot hold names that hold and its time. A person-suspended agent gets one line and no
+    /// time, and a boot hold does not add its time to that line.
+    /// <see cref="AgentSupervisionState.ContinuityEvidence"/> stays out.
     /// </summary>
-    public static string? HeldCreateWarning(Agent agent, AgentSupervisionState? state)
+    public static string? HeldCreateWarning(Agent agent, AgentSupervisionState? state, bool hasLiveSession)
     {
-        if (agent.IsPoolDelegate || state is null) return null;
+        if (agent.IsPoolDelegate || !agent.AlwaysOn || hasLiveSession)
+            return null;
+        if (state?.Suspended == true
+            && state.ContinuityHeldAt is null
+            && state.HerdrFailureHeldAt is null)
+        {
+            return new StandingAgentWait(
+                Guid.Empty, "", null, agent.Id, agent.Name, null, default, state,
+                null, null, null, false).Describe();
+        }
+        if (state is null)
+            return null;
         if ((state.ContinuityHeldAt ?? state.HerdrFailureHeldAt ?? state.LivenessLatchedAt) is not DateTime since)
             return null;
         var wait = new StandingAgentWait(
