@@ -150,27 +150,13 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io) : ILinuxOwne
                     rows[pid] = identity;
                     byte[] environment;
                     try { environment = await io.ReadEnvironmentAsync(pid, token).ConfigureAwait(false); }
-                    catch (UnauthorizedAccessException)
+                    catch (UnauthorizedAccessException) when (root is { Pid: > 1, LinuxStartTicks: >= 0 })
                     {
-                        // A zombie environ is EACCES. Dying between the stat and this read is not a holder.
-                        // A foreign-UID descendant stays in rows for the ancestry backstop. A marker probe
-                        // has no root pid, so a still-live unreadable environ stays unknown.
-                        var fresh = io.ReadIdentity(pid);
-                        if (fresh is null || fresh.Pid != identity.Pid || fresh.StartTicks != identity.StartTicks || !fresh.Alive)
-                        {
-                            if (examined is not null && fresh is { Alive: false }
-                                && fresh.Pid == identity.Pid && fresh.StartTicks == identity.StartTicks)
-                                examined[key] = true;
-                            changed = true;
-                            continue;
-                        }
-                        if (root is { Pid: > 1, LinuxStartTicks: >= 0 }
-                            && io.HasDisjointUserIds(pid)
-                            && fresh.ParentPid == identity.ParentPid)
-                        {
-                            if (examined is not null) examined[key] = true;
-                        }
-                        else unknown = true;
+                        // Keep the identity in rows so a foreign-UID descendant with a root chain
+                        // still counts. Marker-only repository probes with no root PID stay strict.
+                        if (!io.HasDisjointUserIds(pid) || !SameInstance(io.ReadIdentity(pid), identity, checkParent: true))
+                            unknown = true;
+                        else if (examined is not null) examined[key] = true;
                         continue;
                     }
                     if (!Within(deadline, token)) { unknown = true; break; }
