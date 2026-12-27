@@ -24747,11 +24747,11 @@
         "C2742RefundedTypingTests",
         "ChannelPromptCorrelationTests",
         "CompactionRecoveryTests",
-        "DeliveryFailurePageTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "PendingSettlementDeliveryTests",
         "RepairSourceSettlementTests",
-        "SessionGenerationDeliveryOverlapTests"
+        "SessionGenerationDeliveryOverlapTests",
+        "SessionMessageQueueSupervisionTests"
       ],
       "owedClasses": [
         "AgentSessionInterruptedLaunchResumeTests",
@@ -47872,6 +47872,7 @@
         "AuditArchiveEndpointTests",
         "BootPromptDeliveryHistoryUnitTests",
         "DataRetentionServiceTests",
+        "DeliveryFailurePageTests",
         "Phase9ApiKeyStoreTests",
         "Phase9AuditStoreTests",
         "Phase9BootPromptDeliveryHistoryStoreTests"
@@ -62489,6 +62490,18 @@
       "classes": [
         "DeliveryFailurePageTests",
         "SessionMessageQueueCodexPointerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueueDeliveryVerificationTests.C561.cs",
+      "classes": [
+        "DeliveryFailurePageTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueueDeliveryVerificationTests.cs",
+      "classes": [
+        "DeliveryFailurePageTests"
       ]
     },
     {
