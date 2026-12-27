@@ -917,7 +917,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 452,
+      "classes": 453,
       "reason": "allowlist"
     },
     {
@@ -27420,9 +27420,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/DelegateScriptRunner.cs",
-      "classes": 140,
+      "classes": 141,
       "reason": "cap",
-      "owed": 115,
+      "owed": 116,
       "first": [
         "NightlyVerificationContractTests",
         "QualificationSupervisorTests",
@@ -27540,6 +27540,7 @@
         "VolumeRetirementApplyGateTests",
         "VolumeRetirementCloseExemptionTests",
         "VolumeRetirementHostProofTests",
+        "VolumeRetirementMetadataReadTests",
         "VolumeRetirementPublicationInvariantTests",
         "VolumeRetirementPublicationTests",
         "WatchQualTests",
@@ -69655,6 +69656,7 @@
         "C0824BranchDeletionRecycleAuditTests",
         "RetiredTempContainerHostTests",
         "RollingVolumeRecycleScriptTests",
+        "VolumeRetirementMetadataReadTests",
         "VolumeRetirementPublicationTests"
       ]
     },
@@ -71766,6 +71768,7 @@
         "RollingVolumeRecycleDockerTests",
         "VolumeRetirementContentTests",
         "VolumeRetirementDockerTests",
+        "VolumeRetirementMetadataReadTests",
         "VolumeRetirementPublicationTests",
         "VolumeRetirementReceiptTests",
         "VolumeRetirementWrapperTests",
