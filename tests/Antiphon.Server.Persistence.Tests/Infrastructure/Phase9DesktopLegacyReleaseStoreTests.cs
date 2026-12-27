@@ -130,4 +130,36 @@ public sealed class Phase9DesktopLegacyReleaseStoreTests
         await db.SaveChangesAsync();
         (await store.ListCursorsAsync(["desktop-legacy:c"], default)).ShouldHaveSingleItem();
     }
+
+    [Test]
+    public async Task Second_cursor_insert_returns_the_stored_row_and_keeps_a_later_outcome()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var first = new AppDbContext(options);
+        var key = "desktop-legacy:" + Guid.NewGuid().ToString("N");
+        var inserted = await new DesktopLegacyReleaseStore(first).AddOrLoadCursorAsync(
+            new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = At }, default);
+        inserted.LastOutcomeKey = "first";
+        await first.SaveChangesAsync();
+
+        await using var second = new AppDbContext(options);
+        var proposedId = Guid.NewGuid();
+        var loaded = await new DesktopLegacyReleaseStore(second).AddOrLoadCursorAsync(new WorktreeResidueCandidateCursor
+        {
+            Id = proposedId, CandidateKey = key, LastEvaluatedAt = At.AddMinutes(1), LastOutcomeKey = "proposed-lost",
+        }, default);
+        loaded.Id.ShouldBe(inserted.Id);
+        loaded.LastOutcomeKey.ShouldBe("first");
+        loaded.LastEvaluatedAt.ShouldBe(At);
+        loaded.LastOutcomeKey = "second";
+        await second.SaveChangesAsync();
+
+        await using var check = new AppDbContext(options);
+        var stored = await check.WorktreeResidueCandidateCursors.AsNoTracking().SingleAsync(c => c.CandidateKey == key);
+        stored.Id.ShouldBe(inserted.Id);
+        stored.LastOutcomeKey.ShouldBe("second");
+        stored.LastEvaluatedAt.ShouldBe(At);
+        proposedId.ShouldNotBe(stored.Id);
+    }
 }

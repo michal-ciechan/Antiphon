@@ -20,6 +20,12 @@ public interface IDesktopLegacyReleaseStore
     void AddCursor(WorktreeResidueCandidateCursor cursor);
 
     /// <summary>
+    /// Inserts <paramref name="cursor"/>, or returns the row already stored for its candidate key. One insert, no retry.
+    /// The caller writes the outcome onto the returned tracked row.
+    /// </summary>
+    Task<WorktreeResidueCandidateCursor> AddOrLoadCursorAsync(WorktreeResidueCandidateCursor cursor, CancellationToken ct);
+
+    /// <summary>
     /// The Worktree tasks with a path whose current attempt has no Complete retirement, untracked, oldest
     /// <c>CompletedAt</c> first, then id.
     /// </summary>

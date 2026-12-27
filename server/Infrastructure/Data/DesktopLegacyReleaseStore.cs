@@ -22,6 +22,19 @@ public sealed class DesktopLegacyReleaseStore(AppDbContext db) : IDesktopLegacyR
 
     public void AddCursor(WorktreeResidueCandidateCursor cursor) => db.WorktreeResidueCandidateCursors.Add(cursor);
 
+    public async Task<WorktreeResidueCandidateCursor> AddOrLoadCursorAsync(
+        WorktreeResidueCandidateCursor cursor, CancellationToken ct)
+    {
+        // The unique key is CandidateKey. A concurrent insert leaves that stored row; this context then tracks it.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "WorktreeResidueCandidateCursors"
+                ("Id", "CandidateKey", "LastEvaluatedAt", "NotBefore", "EvidenceDigest", "LastOutcomeKey")
+            VALUES ({cursor.Id}, {cursor.CandidateKey}, {cursor.LastEvaluatedAt}, {cursor.NotBefore}, {cursor.EvidenceDigest}, {cursor.LastOutcomeKey})
+            ON CONFLICT ("CandidateKey") DO NOTHING
+            """, ct);
+        return await db.WorktreeResidueCandidateCursors.SingleAsync(c => c.CandidateKey == cursor.CandidateKey, ct);
+    }
+
     public Task<List<AgentTask>> ListCandidatesAsync(CancellationToken ct) =>
         db.AgentTasks.AsNoTracking()
             .Where(t => t.Workspace == WorkspaceMode.Worktree && t.WorktreePath != null
