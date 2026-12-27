@@ -38,14 +38,14 @@ const d = (...args) => call(cli, args).stdout.trim();
 const json = (...args) => JSON.parse(d(...args));
 function save() { fs.writeFileSync(scope.root + '/ownership.json', JSON.stringify(scope), {mode:0o644}); }
 function load(root) {
-  assert.match(root || '', /^\/tmp\/c1609-real-[A-Za-z0-9]+$/);
+  assert.match(root || '', /^\/tmp\/c1609-real-[A-Za-z0-9]+(?:\/w[0-9a-f]{8})?$/);
   assert.equal(fs.realpathSync(root), root);
   const info = fs.lstatSync(root + '/ownership.json');
   assert(info.isFile() && !info.isSymbolicLink() && info.nlink === 1);
   const value = JSON.parse(fs.readFileSync(root + '/ownership.json'));
-  assert.equal(value.schema, 1); assert.equal(value.root, root); assert.match(value.prefix, /^c1609rd[0-9a-f]{16}$/);
+  assert.equal(value.schema, 1); assert.equal(value.root, root); assert.match(value.prefix, /^c1609rd[0-9a-f]{16}(?:w[0-9a-f]{8})?$/);
   assert.match(value.source, /^[0-9a-f]{40}$/);
-  assert.equal(value.hostRoot, '/tmp/' + value.prefix + '-host');
+  assert.equal(value.hostRoot, '/tmp/' + value.prefix.split('w')[0] + '-host');
   scope = value;
   const identity=d('info','--format','{{.Name}}\t{{.ID}}').split('\t');
   assert.equal(identity.length,2);
@@ -69,7 +69,7 @@ function ownedVolume(name) {
   return v;
 }
 function createVolume(name, project, role) {
-  known(name); scope.volumes.push(name); save();
+  known(name);
   d('volume','create','--label',label+'='+scope.prefix,'--label','com.docker.compose.project='+project,
     '--label','com.docker.compose.volume='+role,name);
 }
@@ -78,11 +78,22 @@ function removeContainer(id) {
   assert.equal(facts.Config.Labels?.[label], scope.prefix);
   d('rm','-f','--',id);
 }
+function ownedVolumes(names) {
+  const facts=json('volume','inspect',...names.map(known));
+  assert.equal(facts.length,names.length);
+  for(const v of facts)assert.equal(v.Labels?.[label],scope.prefix);
+  return Object.fromEntries(facts.map(v=>[v.Name,v]));
+}
 function cleanupObjects(names, ids) {
-  for (const id of ids) if (call(cli,['inspect',id],true).code === 0) removeContainer(id);
-  const present = new Set(d('volume','ls','-q').split('\n'));
-  for (const name of names) if (present.has(name)) { ownedVolume(name); d('volume','rm','--',name); }
-  for (const name of names) assert(!new Set(d('volume','ls','-q').split('\n')).has(name), 'FixtureVolumeResidue');
+  const mark=['--filter','label='+label+'='+scope.prefix];
+  const attached=new Set(d('ps','-aq','--no-trunc',...mark).split('\n'));
+  const remove=ids.filter(id=>attached.has(id));
+  if(remove.length)d('rm','-f','--',...remove);
+  const present=new Set(d('volume','ls','-q',...mark).split('\n'));
+  const volumes=names.filter(n=>present.has(n)).map(known);
+  if(volumes.length)d('volume','rm','--',...volumes);
+  const after=new Set(d('volume','ls','-q').split('\n'));
+  for(const name of names)assert(!after.has(name),'FixtureVolumeResidue');
 }
 // The 1s cancel witness times the docker client. A node shim on that path
 // canceled container create before the helper existed (run 20261031-224720-95fc,
@@ -154,7 +165,7 @@ async function prepare() {
   fs.chmodSync(root,0o755);
   const prefix = 'c1609rd' + crypto.randomBytes(8).toString('hex');
   scope = {schema:1,root,prefix,source:call('git',['rev-parse','HEAD']).stdout.trim(),
-    daemon:d('info','--format','{{.ID}}'),hostRoot:'/tmp/'+prefix+'-host',image:prefix+':audit',volumes:[],phase:'prepare'};
+    daemon:d('info','--format','{{.ID}}'),hostRoot:'/tmp/'+prefix+'-host',image:prefix+':audit',phase:'prepare'};
   save(); console.log('C1609_REAL_ROOT=' + root);
   fs.writeFileSync(root+'/Dockerfile',
     'FROM debian:trixie-slim\nLABEL '+label+'='+prefix+'\nRUN apt-get update && apt-get install -y --no-install-recommends bash git coreutils findutils util-linux ca-certificates jq && rm -r /var/lib/apt/lists/* && printf image-copy-sentinel > /tmp/c1609-image-asset\n');
@@ -169,10 +180,22 @@ async function prepare() {
   // is 0710 root:root; widening it hides the mountpoint scan this fixture
   // exists to witness. The applier reaches it only through the sudo shim.
   save();
+  const origin=root+'/origin.git', seed=root+'/seed';
+  seedRepositories(origin,seed,root);
+}
+// Keep the operation ledger, shims, inspection captures and crash cut private.
+// The parent directory supplies only the published Git graph and helper.
+function startWorld() {
+  const world='w'+crypto.randomBytes(4).toString('hex');
+  const root=scope.root+'/'+world;
+  fs.mkdirSync(root);fs.chmodSync(root,0o755);
+  scope={...scope,session:scope.root,root,prefix:scope.prefix+world,phase:'case'};
+  save();
   fs.mkdirSync(root+'/bin'); fs.mkdirSync(root+'/inspects', {mode:0o777});
   fs.writeFileSync(root+'/docker-calls.jsonl','', {mode:0o666});
   writeDockerShim();
-  const origin=root+'/origin.git', seed=root+'/seed';
+}
+function seedRepositories(origin,seed,root){
   call('git',['init','-q','--bare',origin]); call('git',['-C',origin,'symbolic-ref','HEAD','refs/heads/main']);
   call('git',['init','-q','-b','main',seed]);
   call('git',['-C',seed,'config','user.name','Fixture']); call('git',['-C',seed,'config','user.email','fixture@example.invalid']);
@@ -201,7 +224,7 @@ function fixture(id) {
   f.names=f.targets.concat(f.kept);
   for(let i=0;i<f.names.length;i++)createVolume(f.names[i],i<4?f.project:f.main,i<4?f.roles[i]:'preserved');
   d('run','--rm','--network','none','--label',label+'='+scope.prefix,
-    '--mount','type=bind,source='+scope.root+'/seed,target=/seed,readonly',
+    '--mount','type=bind,source='+scope.session+'/seed,target=/seed,readonly',
     ...f.names.flatMap((n,i)=>['--mount','type=volume,source='+n+',target=/v'+i+',volume-nocopy']),
     scope.image,'bash','-ceu',
     f.names.map((n,i)=>'chmod 0777 /v'+i+'; chown '+volumeOwnerUid+':'+volumeOwnerUid+' /v'+i+(i===2?'':'; printf '+q(n)+' > /v'+i+'/sentinel')).join('; ') +
@@ -209,7 +232,7 @@ function fixture(id) {
     '; mkdir -p /v3/repos; cp -a /seed /v3/repos/outer; chown -R '+volumeOwnerUid+':'+volumeOwnerUid+' /v3/repos');
   rootRun('umask 077; mkdir -p '+q(f.host+'/server/retirement')+' '+q(f.host+'/evidence')+'; chmod 0700 '+q(f.host+'/server'));
   rootRun('chown -R '+applyUid+':'+applyGid+' '+q(f.host));
-  f.before=Object.fromEntries(f.kept.map(n=>[n,ownedVolume(n)]));
+  f.before=ownedVolumes(f.kept);
   return f;
 }
 const originURL='https://fixture.invalid/card-1609/native.git';
@@ -220,7 +243,7 @@ function proof(f) {
   rootRun('mkdir -p '+q(dir)+' && chmod 0777 '+q(f.host)+' '+q(dir));
   fs.mkdirSync(dir, {recursive:true});
   const bin=dir+'/bin';fs.mkdirSync(bin);
-  fs.writeFileSync(bin+'/git','#!/bin/bash\nargs=(); for a in "$@"; do if [ "$a" = '+q(originURL)+' ]; then args+=('+q(scope.root+'/origin.git')+'); else args+=("$a"); fi; done\nexec /usr/local/bin/git -c protocol.file.allow=always "$'+'{args[@]}"\n',{mode:0o755});
+  fs.writeFileSync(bin+'/git','#!/bin/bash\nargs=(); for a in "$@"; do if [ "$a" = '+q(originURL)+' ]; then args+=('+q(scope.session+'/origin.git')+'); else args+=("$a"); fi; done\nexec /usr/local/bin/git -c protocol.file.allow=always "$'+'{args[@]}"\n',{mode:0o755});
   f.proof=dir+'/proof';fs.mkdirSync(f.proof);
   f.nonce=crypto.randomBytes(16).toString('hex');
   const originHash=crypto.createHash('sha256').update(originURL).digest('hex');
@@ -324,7 +347,11 @@ function shell(f, body, suffix='run') {
   const args=['exec',...(f.live?['-i']:[]),scope.helper,'nsenter','-t','1','-m','-u','-r','-w','--',
     'setpriv','--reuid='+applyUid,'--regid='+applyGid,'--groups',applyGroups,'--inh-caps=-all','--',
     'env','HOME='+f.host,'bash',filename];
-  return f.live?liveChild(f,args):boundedChild(cli,args,{},180000);
+  const started=performance.now();
+  return (f.live?liveChild(f,args):boundedChild(cli,args,{},60000,f.stem+' '+suffix)).finally(()=>{
+    if(process.env.ANTIPHON_TEST_PHASE_ROOT)fs.appendFileSync(process.env.ANTIPHON_TEST_PHASE_ROOT+'/native-commands.jsonl',
+      JSON.stringify({source:scope.source,case:argv[1],operation:f.op,step:suffix,milliseconds:Math.round(performance.now()-started)})+'\n');
+  });
 }
 
 // The native deletion witness used to feed only a sealed proof to an effect
@@ -333,7 +360,7 @@ async function liveChild(f,args){
   const config=f.liveCall;
   const local=fs.mkdtempSync(scope.root+'/live-proof-');
   const bin=local+'/bin';fs.mkdirSync(bin);
-  fs.writeFileSync(bin+'/git','#!/bin/bash\nargs=(); for a in "$@"; do if [ "$a" = '+q(originURL)+' ]; then args+=('+q(scope.root+'/origin.git')+'); else args+=("$a"); fi; done\nexec /usr/local/bin/git -c protocol.file.allow=always "$'+'{args[@]}"\n',{mode:0o755});
+  fs.writeFileSync(bin+'/git','#!/bin/bash\nargs=(); for a in "$@"; do if [ "$a" = '+q(originURL)+' ]; then args+=('+q(scope.session+'/origin.git')+'); else args+=("$a"); fi; done\nexec /usr/local/bin/git -c protocol.file.allow=always "$'+'{args[@]}"\n',{mode:0o755});
   let previous='',pending='',stdout='',stderr='',failure,proofs=0,controls=0;
   // Unit 66: the desktop writer and live check are the c1609-host-proof command's write and live-check verbs.
   const host=(args)=>call(repo+'/scripts/antiphon',['c1609-host-proof',...args],true,60000,{...process.env,PATH:bin+':'+process.env.PATH});
@@ -373,12 +400,12 @@ async function liveChild(f,args){
     }
   });
   child.stderr.on('data',chunk=>stderr+=chunk);
-  const timer=setTimeout(()=>{failure=Error('Native live child deadline');try{process.kill(-child.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}},180000);
+  const timer=setTimeout(()=>{failure=Error(f.stem+' '+config.suffix+' exceeded 105s');try{process.kill(-child.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}},105000);
   try{const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
     if(failure)stderr+='\n'+failure.stack;
     stdout+='\nNATIVE_PROTOCOL proofs='+proofs+' controls='+controls+'\n';
     if(process.env.ANTIPHON_TEST_PHASE_ROOT){
-      fs.appendFileSync(process.env.ANTIPHON_TEST_PHASE_ROOT+'/native-stages.jsonl',JSON.stringify({source:scope.source,case:'N3',operation:f.op,call:config.suffix,exit:failure?2:code,proofs,controls,stages:stderr.split('\n').filter(l=>/^NATIVE_(FENCE|RENDER|GATE) /.test(l))})+'\n');
+      fs.appendFileSync(process.env.ANTIPHON_TEST_PHASE_ROOT+'/native-stages.jsonl',JSON.stringify({source:scope.source,case:argv[1],operation:f.op,call:config.suffix,exit:failure?2:code,proofs,controls,stages:stderr.split('\n').filter(l=>/^NATIVE_(FENCE|RENDER|GATE) /.test(l))})+'\n');
     }
     console.log(stdout.split('\n').filter(l=>l.startsWith('NATIVE_')).join('\n')+'\n'+stderr);
     return {code:failure?2:code,stdout,stderr};
@@ -407,7 +434,7 @@ async function ready(f) {
   }
 }
 function preserve(f) {
-  for (const name of f.kept) assert.deepEqual(ownedVolume(name),f.before[name],'preserved incarnation '+name);
+  assert.deepEqual(ownedVolumes(f.kept),f.before,'preserved incarnations');
   const out=d('run','--rm','--network','none','--user','1654:1654','--label',label+'='+scope.prefix,
     ...f.kept.flatMap((n,i)=>['--mount','type=volume,source='+n+',target=/v'+i+',readonly,volume-nocopy']),
     scope.image,'bash','-ceu',f.kept.map((n,i)=>'cat /v'+i+'/sentinel; printf "\\n"').join('; '));
@@ -496,41 +523,41 @@ async function n2(f) {
   const replaced=await shell(f,'c1008_lock; c1609_require_ready_preview','replacement');
   assert.notEqual(replaced.code,0,'N2 same name is not the same incarnation');
   assert.deepEqual(receipt(f),old,'replacement cannot consume receipt');ownedVolume(f.targets[0]);
-  // A fresh operation supplies independent named and bind-reference controls.
-  const g=fixture('N2refs');proof(g);await ready(g);
-  try {
-    for(const type of ['volume','bind']){
-      const source=type==='volume'?g.targets[3]:ownedVolume(g.targets[3]).Mountpoint;
-      const id=d('run','-d','--network','none','--label',label+'='+scope.prefix,'--mount','type='+type+',source='+source+',target=/foreign,readonly'+(type==='volume'?',volume-nocopy':''),scope.image,'sleep','infinity');
-      g.ids.push(id);
-      const blocked=await shell(g,'c1008_lock; c1008_status_proof; c1008_references "$C1008_CENSUS" "[]"','ref-'+type);
-      assert.notEqual(blocked.code,0,'N2 real '+type+' reference blocks');assert(blocked.stdout.includes('RecycleVolumeInUse'));
-      removeContainer(id);
-    }
-    const clean=await shell(g,'c1008_lock; c1008_status_proof; c1008_references "$C1008_CENSUS" "[]"; c1609_require_ready_preview','no-reference');
-    assert.equal(clean.code,0,'N2 unreferenced control: '+clean.stdout+clean.stderr);
-    // Real kernel flock, with a real Docker create after the supported lock.
-    const held=g.host+'/held',release=g.host+'/release',entered=g.host+'/entered';
-    const holder=shell(g,'c1008_rollout_lock; touch '+q(held)+'; for n in $(seq 1 1000); do [ ! -e '+q(release)+' ] || exit 0; sleep 0.02; done; exit 72','holder');
-    await barrier(()=>rootRun('test -f '+q(held),true).code===0,holder);
-    const created=g.stem+'-writer-created'; scope.volumes.push(created);g.names.push(created);save();
-    const writer=shell(g,'printf "%s\\n" "$$" > '+q(g.host+'/writer-pid')+'; c1008_rollout_lock; docker volume create --label '+q(label+'='+scope.prefix)+' '+q(created)+'; touch '+q(entered),'writer');
-    try {
-      // The lock is a real kernel lock on the production-selected file.
-      assert.notEqual(rootRun('flock -n '+q(g.host+'/server/locks/rollout.lock')+' true',true).code,0);
-      const inode=rootRun('stat -c %i '+q(g.host+'/server/locks/rollout.lock')).stdout.trim();
-      // /proc/locks hides nested PID-namespace owners on some hosts. Bind the
-      // actual flock child's kernel wait channel and FD 8 to the exact inode.
-      const probe='p=$(cat '+q(g.host+'/writer-pid')+'); for c in $(cat /proc/$p/task/$p/children); do '
-        +'[ "$(cat /proc/$c/wchan)" = locks_lock_inode_wait ] && [ "$(stat -Lc %i /proc/$c/fd/8)" = '+q(inode)+' ] && exit 0; done; exit 1';
-      let waiting=false,settled=false;writer.finally(()=>{settled=true;});
-      for(let n=0;n<100 && !settled;n++){if(rootRun(probe,true).code===0){waiting=true;break;}await new Promise(r=>setTimeout(r,20));}
-      assert(waiting,'N2 supported writer is blocked in kernel flock before any Docker create');
-      assert.notEqual(rootRun('test -e '+q(entered),true).code,0);
-    } finally {rootRun('touch '+q(release));await holder;const w=await writer;assert.equal(w.code,0,'supported writer resumes');}
-    preserve(g);
-  } finally {cleanupObjects(g.names,g.ids);}
   preserve(f);
+}
+// A fresh operation supplies independent named and bind-reference controls.
+async function n2refs(g) {
+  proof(g);await ready(g);
+  for(const type of ['volume','bind']){
+    const source=type==='volume'?g.targets[3]:ownedVolume(g.targets[3]).Mountpoint;
+    const id=d('run','-d','--network','none','--label',label+'='+scope.prefix,'--mount','type='+type+',source='+source+',target=/foreign,readonly'+(type==='volume'?',volume-nocopy':''),scope.image,'sleep','infinity');
+    g.ids.push(id);
+    const blocked=await shell(g,'c1008_lock; c1008_status_proof; c1008_references "$C1008_CENSUS" "[]"','ref-'+type);
+    assert.notEqual(blocked.code,0,'N2 real '+type+' reference blocks');assert(blocked.stdout.includes('RecycleVolumeInUse'));
+    removeContainer(id);
+  }
+  const clean=await shell(g,'c1008_lock; c1008_status_proof; c1008_references "$C1008_CENSUS" "[]"; c1609_require_ready_preview','no-reference');
+  assert.equal(clean.code,0,'N2 unreferenced control: '+clean.stdout+clean.stderr);
+  // Real kernel flock, with a real Docker create after the supported lock.
+  const held=g.host+'/held',release=g.host+'/release',entered=g.host+'/entered';
+  const holder=shell(g,'c1008_rollout_lock; touch '+q(held)+'; for n in $(seq 1 1000); do [ ! -e '+q(release)+' ] || exit 0; sleep 0.02; done; exit 72','holder');
+  await barrier(()=>rootRun('test -f '+q(held),true).code===0,holder);
+  const created=g.stem+'-writer-created'; g.names.push(created);
+  const writer=shell(g,'printf "%s\\n" "$$" > '+q(g.host+'/writer-pid')+'; c1008_rollout_lock; docker volume create --label '+q(label+'='+scope.prefix)+' '+q(created)+'; touch '+q(entered),'writer');
+  try {
+    // The lock is a real kernel lock on the production-selected file.
+    assert.notEqual(rootRun('flock -n '+q(g.host+'/server/locks/rollout.lock')+' true',true).code,0);
+    const inode=rootRun('stat -c %i '+q(g.host+'/server/locks/rollout.lock')).stdout.trim();
+    // /proc/locks hides nested PID-namespace owners on some hosts. Bind the
+    // actual flock child's kernel wait channel and FD 8 to the exact inode.
+    const probe='p=$(cat '+q(g.host+'/writer-pid')+'); for c in $(cat /proc/$p/task/$p/children); do '
+      +'[ "$(cat /proc/$c/wchan)" = locks_lock_inode_wait ] && [ "$(stat -Lc %i /proc/$c/fd/8)" = '+q(inode)+' ] && exit 0; done; exit 1';
+    let waiting=false,settled=false;writer.finally(()=>{settled=true;});
+    for(let n=0;n<100 && !settled;n++){if(rootRun(probe,true).code===0){waiting=true;break;}await new Promise(r=>setTimeout(r,20));}
+    assert(waiting,'N2 supported writer is blocked in kernel flock before any Docker create');
+    assert.notEqual(rootRun('test -e '+q(entered),true).code,0);
+  } finally {rootRun('touch '+q(release));await holder;const w=await writer;assert.equal(w.code,0,'supported writer resumes');}
+  preserve(g);
 }
 async function barrier(predicate, running) {
   let settled=false;running.finally(()=>{settled=true;});
@@ -553,45 +580,42 @@ const legacySeed=[
   'C1008_RECORD="$(jq -cn --argjson context "$C1008_RECORD" --arg project "$C1008_PROJECT" --argjson volumes "$volumes" \'$context+{schema:1,project:$project,phase:"removing",volumes:$volumes}\')"',
   'C1008_ACTIVE=1; C1609_APPLY_ACTIVE=1; c1008_save'
 ].join('\n');
-async function n3(f, refusalsOnly=false) {
+async function n3(f, cut) {
   const callOffset=fs.statSync(scope.root+'/docker-calls.jsonl').size;
-  if(!refusalsOnly){
-  proof(f);await ready(f);
-  const applied=await shell(f,'c1008_lock; c1609_require_ready_preview || exit 2\n'+legacySeed+'\n'+effectBody(),'apply');
-  const firstCalls=fs.readFileSync(scope.root+'/docker-calls.jsonl','utf8').slice(callOffset).trim().split('\n').filter(Boolean).map(l=>JSON.parse(l));
-  assert(firstCalls.filter(c=>c.args[0]==='volume'&&c.args[1]==='rm').every(c=>c.intentBeforeRm),'N3 every real delete has a durable intent before the effect');
-  assert.equal(applied.code,0,'N3 exact real delete loop: '+applied.stdout+applied.stderr);
-  assert.equal(receipt(f).state,'Completed');for(const n of f.targets)assert.equal(call(cli,['volume','inspect',n],true).code,1);
-  preserve(f);
-  }
-  for(const cut of refusalsOnly?['replacement','no-intent']:['after-rm']){
-    const g=refusalsOnly&&cut==='replacement'?f:fixture('N3'+cut.replaceAll('-',''));proof(g);await ready(g);
-    try {
-      const fault={operation:g.op,name:g.targets[0],cut:cut==='no-intent'?'none':'kill-after-rm'};
-      fs.writeFileSync(scope.root+'/fault.json',JSON.stringify(fault));
-      const body='c1008_lock; c1609_require_ready_preview || exit 2\n'+legacySeed+'\n'+
-        (cut==='no-intent'?'command '+q(cli)+' volume rm -- '+q(g.targets[0])+'; exit 0':effectBody());
-      const first=await shell(g,body,'crash');
-      fs.writeFileSync(scope.root+'/fault.json','{}');
-      if(cut!=='no-intent')assert.notEqual(first.code,0,'N3 crash occurred after real rm');
-      if(cut==='replacement')createVolume(g.targets[0],g.project,g.roles[0]);
-      const resumeBody='c1008_lock; c1008_audit_readonly > "$CASE_DIR/preview-audit.out" || exit 2; c1609_load_volume_metadata; c1609_role_metadata || exit 2; c1609_state_credential_scan || exit 2; c1609_prepare_resume || exit 2; C1609_RESUME_VALIDATED=1\n'+
-        'C1008_JOURNAL="$SERVER2_ROOT/recycle/$C1008_OPERATION.json"; C1008_RECORD="$(cat "$C1008_JOURNAL")"; C1008_ACTIVE=1; C1609_APPLY_ACTIVE=1\n'+effectBody();
-      const resumed=await shell(g,resumeBody,'resume');
-      if(cut==='after-rm'){
-        assert.equal(resumed.code,0,'N3 resumes actual durable intent: '+resumed.stdout+resumed.stderr);
-        const r=receipt(g);assert.equal(r.state,'Completed');assert.equal(r.effects.find(e=>e.name===g.targets[0]).result,'removed-observed');
-      } else {
-        assert.notEqual(resumed.code,0,'N3 replacement/unattributed absence refuse');
-        for(const n of g.targets.slice(1))ownedVolume(n);
-        if(cut==='replacement')ownedVolume(g.targets[0]);
-      }
-      preserve(g);
-    } finally {cleanupObjects(g.names,g.ids);}
+  if(!cut){
+    proof(f);await ready(f);
+    const applied=await shell(f,'c1008_lock; c1609_require_ready_preview || exit 2\n'+legacySeed+'\n'+effectBody(),'apply');
+    const firstCalls=fs.readFileSync(scope.root+'/docker-calls.jsonl','utf8').slice(callOffset).trim().split('\n').filter(Boolean).map(l=>JSON.parse(l));
+    assert(firstCalls.filter(c=>c.args[0]==='volume'&&c.args[1]==='rm').every(c=>c.intentBeforeRm),'N3 every real delete has a durable intent before the effect');
+    assert.equal(applied.code,0,'N3 exact real delete loop: '+applied.stdout+applied.stderr);
+    assert.equal(receipt(f).state,'Completed');for(const n of f.targets)assert.equal(call(cli,['volume','inspect',n],true).code,1);
+    preserve(f);
+  } else {
+    const g=f;proof(g);await ready(g);
+    const fault={operation:g.op,name:g.targets[0],cut:cut==='no-intent'?'none':'kill-after-rm'};
+    fs.writeFileSync(scope.root+'/fault.json',JSON.stringify(fault));
+    const body='c1008_lock; c1609_require_ready_preview || exit 2\n'+legacySeed+'\n'+
+      (cut==='no-intent'?'command '+q(cli)+' volume rm -- '+q(g.targets[0])+'; exit 0':effectBody());
+    const first=await shell(g,body,'crash');
+    fs.writeFileSync(scope.root+'/fault.json','{}');
+    if(cut!=='no-intent')assert.notEqual(first.code,0,'N3 crash occurred after real rm');
+    if(cut==='replacement')createVolume(g.targets[0],g.project,g.roles[0]);
+    const resumeBody='c1008_lock; c1008_audit_readonly > "$CASE_DIR/preview-audit.out" || exit 2; c1609_load_volume_metadata; c1609_role_metadata || exit 2; c1609_state_credential_scan || exit 2; c1609_prepare_resume || exit 2; C1609_RESUME_VALIDATED=1\n'+
+      'C1008_JOURNAL="$SERVER2_ROOT/recycle/$C1008_OPERATION.json"; C1008_RECORD="$(cat "$C1008_JOURNAL")"; C1008_ACTIVE=1; C1609_APPLY_ACTIVE=1\n'+effectBody();
+    const resumed=await shell(g,resumeBody,'resume');
+    if(cut==='after-rm'){
+      assert.equal(resumed.code,0,'N3 resumes actual durable intent: '+resumed.stdout+resumed.stderr);
+      const r=receipt(g);assert.equal(r.state,'Completed');assert.equal(r.effects.find(e=>e.name===g.targets[0]).result,'removed-observed');
+    } else {
+      assert.notEqual(resumed.code,0,'N3 replacement/unattributed absence refuse');
+      for(const n of g.targets.slice(1))ownedVolume(n);
+      if(cut==='replacement')ownedVolume(g.targets[0]);
+    }
+    preserve(g);
   }
   const calls=fs.readFileSync(scope.root+'/docker-calls.jsonl','utf8').slice(callOffset).trim().split('\n').filter(Boolean).map(l=>JSON.parse(l));
   const removes=calls.filter(c=>c.args[0]==='volume'&&c.args[1]==='rm');
-  assert(removes.length>=(refusalsOnly?1:4));assert(removes.every(c=>c.args.length===4&&c.args[2]==='--'),'N3 only exact non-force deletion');
+  assert.equal(removes.length,cut==='no-intent'?0:cut==='replacement'?1:4);assert(removes.every(c=>c.args.length===4&&c.args[2]==='--'),'N3 only exact non-force deletion');
   assert(removes.every(c=>c.intentBeforeRm),'N3 every real delete has a durable intent');
 }
 async function shim() {
@@ -646,21 +670,38 @@ else {
   load(rootArg());
   if(argv[0]==='--cleanup'){
     scope.phase='teardown';
-    if(scope.dockerRootMode) rootRun('chmod '+q(scope.dockerRootMode)+' /var/lib/docker');
-    const ids=d('ps','-aq','--no-trunc','--filter','label='+label+'='+scope.prefix).split('\n').filter(Boolean);
-    cleanupObjects([...new Set(scope.volumes)],ids);
-    const image=json('image','inspect',scope.image)[0];assert.equal(image.Id,scope.digest);assert.equal(image.Config.Labels[label],scope.prefix);
-    d('image','rm',scope.image);
-    assert.equal(d('ps','-aq','--filter','label='+label+'='+scope.prefix),'');
-    assert.equal(d('volume','ls','-q','--filter','label='+label+'='+scope.prefix),'');
-    scope.cleaned=true;save();console.log('C1609_NATIVE session cleanup=absent root='+scope.root);
+    // Each directory is created before the first Docker object in its world.
+    const parent=scope.prefix;
+    for(const world of fs.readdirSync(scope.root).filter(n=>/^w[0-9a-f]{8}$/.test(n))){
+      scope.prefix=parent+world;
+      const mark=['--filter','label='+label+'='+scope.prefix];
+      const ids=d('ps','-aq','--no-trunc',...mark).split('\n').filter(Boolean);
+      const names=d('volume','ls','-q',...mark).split('\n').filter(Boolean);
+      if(ids.length||names.length)cleanupObjects(names,ids);
+    }
+    scope.prefix=parent;
+    const mark=['--filter','label='+label+'='+parent];
+    const ids=d('ps','-aq','--no-trunc',...mark).split('\n').filter(Boolean);
+    if(ids.includes(scope.helper))rootRun('if [ -d '+q(scope.hostRoot)+' ]; then find '+q(scope.hostRoot)+' -xdev -depth -delete; fi');
+    if(ids.length)d('rm','-f','--',...ids);
+    const images=()=>d('image','ls','--format','{{.Repository}}:{{.Tag}}',...mark).split('\n');
+    if(images().includes(scope.image)){
+      const image=json('image','inspect',scope.image)[0];if(scope.digest)assert.equal(image.Id,scope.digest);
+      d('image','rm',scope.image);
+    }
+    assert(!images().includes(scope.image));
+    assert.equal(d('ps','-aq',...mark),'');
+    assert.equal(d('volume','ls','-q',...mark),'');
+    console.log('C1609_NATIVE session cleanup=absent root='+scope.root);
   } else {
-    assert.equal(argv[0],'--case');const id=argv[1];assert(['N1','N2','N3','N3refusals'].includes(id));
-    scope.imageSource=scope.imageSource || scope.source;
-    scope.source=call('git',['rev-parse','HEAD']).stdout.trim();scope.phase='case';save();
+    assert.equal(argv[0],'--case');const id=argv[1];
+    const cases={N1:n1,N2:n2,N2refs:n2refs,N3:n3,N3afterrm:f=>n3(f,'after-rm'),N3refusals:f=>n3(f,'replacement'),N3nointent:f=>n3(f,'no-intent')};
+    assert(Object.hasOwn(cases,id));
+    startWorld();
+    scope.imageSource=scope.source;
     const f=fixture(id);let failure;
     // Update the shim's operation binding for every exact real source invocation.
-    try {await (id==='N3refusals'?n3(f,true):({N1:n1,N2:n2,N3:n3}[id])(f));}
+    try {await cases[id](f);}
     catch(e){failure=e;console.error(e.stack);}
     finally {
       const leftovers=d('ps','-aq','--no-trunc','--filter','label='+label+'='+scope.prefix,'--filter','name=c1008-preview-'+f.op).split('\n').filter(Boolean);
