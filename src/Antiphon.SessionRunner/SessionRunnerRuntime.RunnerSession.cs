@@ -2119,7 +2119,7 @@ public sealed partial class SessionRunnerRuntime
                 : IHerdrRunnerSessionState.LockPane(_herdrState!, HerdrPaneId);
             int? pid;
             DateTime startedAt;
-            bool reconnecting, held;
+            bool held;
             lock (_gate)
             {
                 if (!LivesOnItsHost)
@@ -2127,21 +2127,20 @@ public sealed partial class SessionRunnerRuntime
                 pid = _childPid;
                 startedAt = _startedAt;
                 held = _pendingReason is not null;
-                reconnecting = _reconnecting && !held;
             }
 
             if (pid is int livePid && probe.IsAlive(livePid, startedAt))
                 return false;
-            // CARD-2785: the host still has the real exit, and the reconnect brings it.
-            if (reconnecting && HostProcessStillAlive())
-                return false;
 
+            var hostLives = HostProcessStillAlive();
             long lastSequence;
             int? exitCode;
             lock (_gate)
             {
                 if (!LivesOnItsHost)
                     return false; // a real exit event won the race — keep its verdict
+                if (hostLives && HostMayStillReportTheExit())
+                    return false;
                 _status = "Exited";
                 _pendingReason = null;
                 SealTaskTranscript();

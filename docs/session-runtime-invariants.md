@@ -83,9 +83,11 @@ session is a held pending row `pty_host_unreachable` (Starting, no SessionExited
 killed, the last screen is still served, and the server raises its pending incident. The runner goes
 on with one attempt a minute, and the first that succeeds makes the session Running again. When the
 host process is dead there is no attempt: the vanish sweep reports the exit, or the session is held at
-once if the agent outlives its host. A kill or release still ends the host's process tree, the sweep
-reports the exit and ends the host once the agent's own process is dead, and a restarted runner adopts
-the host again (CARD-2785).
+once if the agent outlives its host. A kill or release still ends the host's process tree, and a restarted runner adopts the host again.
+When the agent's own process is dead and the host lives, only the host knows the exit code and the last
+output. The sweep then has a held session try once at once, and reports `ProcessVanished` and ends the
+host only when that attempt failed. For five seconds after a successful attempt it leaves the exit to
+the host's replay (CARD-2785).
 While the runner reconnects, and while a session is held, it refuses an input before its first byte
 and before any record of it, so the next one is not withheld for an uncertain input. Input answers 503
 `herdr_unreachable`, with a text that names the terminal host and the remedy. ConditionalInput answers
