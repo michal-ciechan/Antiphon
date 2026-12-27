@@ -237,7 +237,7 @@ public sealed class RunnerCustodyReleaseTests
         public IReadOnlyList<int> Pids { get; set; } = [];
         public bool HostGone(int pid, DateTime startUtc) => Gone;
         public Guid ReadNamespace() => NamespaceId;
-        public PtyTerminationObservation Kill(Guid containerId)
+        public PtyTerminationObservation Kill(Guid containerId, PtyStopCallback? stopSignal)
         {
             BeforeKill?.Invoke();
             Kills.Add(containerId);
@@ -324,6 +324,19 @@ public sealed class RunnerCustodyReleaseTests
 
         public VerificationCustodyStatus Draining() =>
             new(Binding, VerificationCustodyState.Draining, "descendants_running", Host);
+
+        /// <summary>What a host leaves on disk once its agent and all descendants have ended.</summary>
+        public byte[] SaveExitedReceipt()
+        {
+            var at = Host.HostStartTimeUtc;
+            var tracking = new CustodyRoot(2, 12345, at, ContainerId);
+            Store.WriteRecord(Binding, "runner-start-intent.json", new CustodyStamp(1, at));
+            Store.WriteRecord(Binding, "tracking.json", tracking);
+            Store.WriteRecord(Binding, "producer-seal.json", new CustodyStamp(3, at));
+            return Store.SaveProducer(new VerificationCustodyReceipt(1, Binding, Host, 4, at, at,
+                VerificationCustodyBackends.CgroupProcsEmpty, 0, true, VerificationCustodyState.Exited,
+                tracking.Pid, tracking.StartTimeUtc));
+        }
 
         public void WriteDisposition(Guid containerId)
         {

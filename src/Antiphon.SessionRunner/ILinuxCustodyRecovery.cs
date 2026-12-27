@@ -22,10 +22,8 @@ internal sealed class LinuxInstalledCustodyRecovery(IProcessLivenessProbe probe)
         }
     }
 
-    public PtyStopCallback? StopSignal { get; set; }
-
-    public PtyTerminationObservation Kill(Guid containerId) =>
-        new LinuxCgroupContainment(containerId) { StopSignal = StopSignal }.Terminate();
+    public PtyTerminationObservation Kill(Guid containerId, PtyStopCallback? stopSignal) =>
+        new LinuxCgroupContainment(containerId) { StopSignal = stopSignal }.Terminate();
 
     public IReadOnlyList<int> ReadTreePids(Guid containerId) =>
         new LinuxCgroupContainment(containerId).ReadActive().Pids;
@@ -38,12 +36,12 @@ internal sealed class LinuxInstalledCustodyRecovery(IProcessLivenessProbe probe)
 /// </summary>
 public interface ILinuxCustodyRecovery
 {
-    PtyStopCallback? StopSignal { get => null; set { } }
     bool HostGone(int pid, DateTime startUtc);
 
     Guid ReadNamespace();
 
-    PtyTerminationObservation Kill(Guid containerId);
+    /// <param name="stopSignal">Records the signals to the helper. Releases of several sessions can run at once.</param>
+    PtyTerminationObservation Kill(Guid containerId, PtyStopCallback? stopSignal);
 
     /// <summary>Throws <see cref="IOException"/> when the tree cannot be read. An empty list is observed zero.</summary>
     IReadOnlyList<int> ReadTreePids(Guid containerId);

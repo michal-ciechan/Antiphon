@@ -268,7 +268,7 @@ public sealed class RunnerCustodyLedger
         if (OperatingSystem.IsLinux())
         {
             StopIntents ??= new(Path.Combine(Store.Root, "stop-intents"));
-            _recovery.StopSignal = (pid, signal, path, send) => {
+            PtyStopCallback recordHelperStop = (pid, signal, path, send) => {
                 bool? sent = null;
                 StopIntents.Attempt(new() {
                     RequestId = Guid.NewGuid(), SessionId = binding.Generation.SessionId,
@@ -284,9 +284,9 @@ public sealed class RunnerCustodyLedger
                 RequestedAtUtc = DateTime.UtcNow, Target = ProcessStopTarget.Custody,
                 CustodyNamespace = ns.NamespaceId.ToString("D"), CustodyContainer = host.ContainerId.ToString("D"),
                 AttemptedSignal = 9, Path = ProcessStopPath.Recovery,
-            }, () => { kill = _recovery.Kill(host.ContainerId); return kill.Succeeded; });
+            }, () => { kill = _recovery.Kill(host.ContainerId, recordHelperStop); return kill.Succeeded; });
         }
-        else kill = _recovery.Kill(host.ContainerId);
+        else kill = _recovery.Kill(host.ContainerId, stopSignal: null);
         string reason;
         try
         {

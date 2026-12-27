@@ -199,6 +199,7 @@ public class VerificationCustodyStoreTests
         else store.Reserve(next);
 
         seen.ShouldBe(1, "a launch at that moment reads the finished reservations only");
+        Directory.EnumerateFileSystemEntries(fixture.Store.Root + ".staging").ShouldBeEmpty();
         fixture.Store.ReadReservations().Count().ShouldBe(crash ? 1 : 2);
         fixture.Store.Reserve(next);
         fixture.Store.RequireBinding(next).ShouldBe(next);
@@ -242,6 +243,7 @@ public class VerificationCustodyStoreTests
         Should.Throw<VerificationCustodyException>(() => store.Reserve(
             first with { Generation = first.Generation with { SessionId = Guid.NewGuid() } })).Code
             .ShouldBe("verification_custody_integrity_error");
+        Directory.EnumerateFileSystemEntries(fixture.Store.Root + ".staging").ShouldBeEmpty();
         fixture.Store.RequireBinding(first).ShouldBe(first);
     }
 

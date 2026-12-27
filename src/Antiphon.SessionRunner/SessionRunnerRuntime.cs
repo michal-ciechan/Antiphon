@@ -146,7 +146,9 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
     /// <summary>
     /// CARD-2791: how long a custody read waits for the session's host. Longer than one request to a host
-    /// (30 s) and shorter than the server waits for the answer (60 s). Only a test changes it.
+    /// (30 s) and shorter than the server waits for the answer (60 s). It does not cover the helper that ends
+    /// what a dead host left, which has 45 s of its own, so that answer can come too late for the server.
+    /// Only a test changes it.
     /// </summary>
     internal TimeSpan CustodyReadLimit { get; set; } = TimeSpan.FromSeconds(40);
 
@@ -611,22 +613,24 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                 if (session?.VerificationBinding == binding)
                 {
                     var status = await session.CollectCustodyAsync(seal, wait.Token);
-                    if (status.Receipt is null && !ct.IsCancellationRequested)
+                    if (!ct.IsCancellationRequested)
                         wait.Token.ThrowIfCancellationRequested();
                     if (status.Reason != "custody_observer_unavailable" ||
                         binding.Backend != VerificationCustodyBackends.LinuxCgroup)
                         return NoteUnresolved(status);
                 }
-                if (_custody.Value.ReadProducer(binding) is { } producer)
-                    return NoteUnresolved(_custody.Value.Accept(producer));
-                if (OperatingSystem.IsLinux() && binding.Backend == VerificationCustodyBackends.LinuxCgroup &&
-                    await TryReadRetainedLinuxCustodyAsync(binding, seal, wait.Token) is { } retained)
+                if (_custody.Value.ReadProducer(binding) is null
+                    && OperatingSystem.IsLinux() && binding.Backend == VerificationCustodyBackends.LinuxCgroup
+                    && await TryReadRetainedLinuxCustodyAsync(binding, seal, wait.Token) is { } retained)
                     return NoteUnresolved(retained);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 // The limit or a stop, as if the host had not answered. A release below proves by itself that the host is gone.
             }
+            // The host saves its receipt before it answers, so this also holds what came with a late answer.
+            if (_custody.Value.ReadProducer(binding) is { } producer)
+                return NoteUnresolved(_custody.Value.Accept(producer));
             if (seal && binding.Backend == VerificationCustodyBackends.LinuxCgroup)
                 return NoteUnresolved(_custody.Value.ReleaseDeadHost(binding));
             return NoteUnresolved(_custody.Value.ReadUnavailable(binding));

@@ -151,6 +151,39 @@ public class BusySessionGateTests
         world.Runtime.CustodyForTests.AcquireSession(world.Binding.Generation.SessionId).Dispose();
     }
 
+    /// <summary>
+    /// The host saved its receipt, but its answer comes in the moment the limit ends the wait, or never. The
+    /// receipt proves how the execution ended, so nothing is released, whether the host still runs or not.
+    /// </summary>
+    [Test]
+    [Arguments(true, false, false)]
+    [Arguments(true, true, false)]
+    [Arguments(false, true, false)]
+    [Arguments(true, false, true)]
+    [Arguments(true, true, true)]
+    public async Task C2791_A_saved_receipt_counts_when_its_host_does_not_answer_in_time(bool seal, bool hostGone, bool answersAtTheLimit)
+    {
+        await using var world = await RunnerCustodyReleaseTests.ReleaseWorld.Open();
+        world.Recovery.Gone = hostGone;
+        world.Runtime.CustodyReadLimit = TimeSpan.FromMilliseconds(100);
+        world.Session!.CustodySealProbeForTests = async (_, ct) =>
+        {
+            var saved = world.SaveExitedReceipt();
+            var limit = Task.Delay(Timeout.Infinite, ct);
+            if (!answersAtTheLimit) await limit;
+            await limit.ContinueWith(_ => { }, CancellationToken.None);
+            return new VerificationCustodyStatus(world.Binding, VerificationCustodyState.Exited, null, world.Host, saved);
+        };
+
+        var reply = await Dispatcher(world.Runtime, world.Root).DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(world.Binding, seal)), CancellationToken.None).WaitAsync(Wait);
+
+        var status = reply.Payload!.Value.Deserialize<VerificationCustodyStatus>(PhoneHomeFraming.Json)!;
+        status.State.ShouldBe(VerificationCustodyState.Exited, status.Reason);
+        status.Receipt.ShouldNotBeNull();
+        world.Recovery.Kills.ShouldBeEmpty();
+    }
+
     /// <summary>It ends what is left of the execution with a helper process, which can take long.</summary>
     [Test]
     public async Task C2791_A_release_of_a_dead_host_holds_up_no_other_session()

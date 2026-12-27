@@ -908,6 +908,10 @@ minutes while its intent is open. Phone-home retries require a runner that adver
 minutes the intent contributes to `SessionStopStuck`. A drained cgroup settles the
 retry intent. Snapshot removal still requires a valid custody receipt.
 
+The residue `custody_session_busy` means that another command held the session and the runner
+sealed nothing. Reconciliation does not repeat the seal. Repeat the cleanup, and stop the session if the
+answer persists (CARD-2791).
+
 Closing records the supplied requester, server time and evidence in the incident's terminal
 `failureReason`. It sends no runner command. A kill already sent may finish, and a terminal intent
 returns 409 `runner_slot_intent_settled` on close. The pending-intent condition clears on the
@@ -1153,6 +1157,8 @@ conflict includes the existing task ID. Provider/capacity refusal retains the co
 and freezes all accepted generations. It imports exact runner-owned receipt bytes before guarded
 removal, returns separate directory/registration/branch facts and residue, and never kills or lands.
 Missing/unsupported/unknown custody, live owners, dirty source or unknown outputs retain the tree.
+After `custody_session_busy` nothing was sealed on the runner and nothing repeats the seal by itself:
+repeat the cleanup, and stop the session if the answer persists.
 Repeat cleanup through this endpoint after resolving evidence; never force-remove or delete the
 external verification/runner ledgers. A restored Failed/Canceled run can clean without changing
 its verdict. See [testing-and-build.md](testing-and-build.md#verification-restoration-contract-card-0478).
