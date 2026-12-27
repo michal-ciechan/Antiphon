@@ -320,8 +320,9 @@ namespace Antiphon.Nightly
             {
                 if (entry == null || !string.Equals(entry.Test, row.Identity, StringComparison.Ordinal)) continue;
                 if (entry.Platform != "windows" && entry.Platform != "linux") continue;
-                if (ReasonClassOf(entry) == "platform" && entry.Platform != platform) continue;
-                if (string.Equals(row.DebugTrace, "Skipped: " + entry.ReasonPrefix, StringComparison.Ordinal)) return true;
+                var reasonClass = ReasonClassOf(entry);
+                if (reasonClass == "platform" && entry.Platform != platform) continue;
+                if (PlatformSkip.MatchesRoster(row.DebugTrace, entry.ReasonPrefix, platform, reasonClass)) return true;
             }
             return false;
         }

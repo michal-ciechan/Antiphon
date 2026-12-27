@@ -13,7 +13,7 @@ namespace Antiphon.Checkpoints;
 /// starts the verb directly through the CLI), so this holds that script's contract as well as the tool's own:
 /// <list type="bullet">
 /// <item>A receipt with rows is a report.json (the tool's runs and the row verb, schema 2 or 3): <see cref="ReportValidator"/>,
-/// which admits a row whose only skips are Windows-only tests recorded on a non-Windows host (<see cref="PlacementSkips"/>).</item>
+/// which admits a row whose only skips are for the other host (<see cref="PlacementSkips"/>).</item>
 /// <item>A receipt without rows is the source.json envelope scripts/run-checkpoint.ps1 wrote before unit 20 (version 1, or
 /// version 2 with the repeat evidence), still qualified so an earlier receipt keeps its verdict.</item>
 /// </list>
@@ -103,9 +103,9 @@ public static class ReceiptQualification
     }
 
     /// <summary>
-    /// A row's skips are admitted only when the recorded host is not Windows, one repetition was asked, and every skipped
-    /// result of the row's TRX is a WindowsOnly entry of the skip roster at expectedSha (each entry at most its stated
-    /// count), every other result passed, and the TRX counters and the row agree. Null when admitted, else the reason.
+    /// A single run can skip cases marked for the other host. Unmarked results still need a WindowsOnly entry
+    /// at expectedSha on a non-Windows host, within the recorded count. All other results must pass and the
+    /// TRX counters and row must agree. Null when admitted, else the reason.
     /// packRoot: the retained pack's folder (validate --verify-pack, CARD-2446). The TRX is read from the pack's own copy
     /// when it holds one, so a pack keeps validating after the original mirror is retired; the recorded absolute path is
     /// only the fallback.
@@ -113,25 +113,12 @@ public static class ReceiptQualification
     public static string? PlacementSkips(ReportModel report, ReportRow row, string expectedSha, int expectedRepeat,
         string repository, CancellationToken cancellationToken = default, string? packRoot = null, ICheckpointGit? git = null)
     {
-        if (!NonWindowsHost.IsMatch(report.Host?.Os ?? "")) return "skip_host_ineligible";
+        var os = report.Host?.Os ?? "";
+        var windows = WindowsHost.IsMatch(os);
+        if (!windows && !NonWindowsHost.IsMatch(os)) return "skip_host_ineligible";
         if (expectedRepeat != 1) return "skip_repeat_ineligible";
         if (string.IsNullOrWhiteSpace(row.Trx)) return "skip_trx_missing";
-        var allowed = new Dictionary<string, int>(StringComparer.Ordinal);
-        string roster;
-        try { roster = new UTF8Encoding(false, true).GetString((git ?? CheckpointGitAdapter.Instance).ReadCommittedFile(repository, expectedSha, SkipRoster)); }
-        catch (Exception ex) when (ex is IOException or DecoderFallbackException or System.ComponentModel.Win32Exception)
-        { return "skip_roster_unreadable"; }
-        var arrays = RosterArray.Matches(roster);
-        if (arrays.Count != 1) return "skip_roster_invalid";
-        var remaining = arrays[0].Groups[1].Value;
-        while (!string.IsNullOrWhiteSpace(remaining))
-        {
-            var entry = RosterEntry.Match(remaining);
-            if (!entry.Success) return "skip_roster_invalid";
-            var identity = entry.Groups[1].Value + "." + entry.Groups[2].Value + "." + entry.Groups[3].Value;
-            if (!allowed.TryAdd(identity, int.Parse(entry.Groups[4].Value, CultureInfo.InvariantCulture))) return "skip_roster_invalid";
-            remaining = remaining[entry.Length..];
-        }
+        Dictionary<string, int>? allowed = null;
 
         var settings = new XmlReaderSettings { CheckCharacters = true, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
         var trx = new XmlDocument { XmlResolver = null };
@@ -146,6 +133,8 @@ public static class ReceiptQualification
             var id = unit.GetAttribute("id");
             if (id.Length == 0 || methods.Count != 1 || definitions.ContainsKey(id)) return "skip_trx_identity";
             var method = (XmlElement)methods[0]!;
+            if (string.IsNullOrWhiteSpace(method.GetAttribute("className")) || string.IsNullOrWhiteSpace(method.GetAttribute("name")))
+                return "skip_trx_identity";
             definitions.Add(id, method.GetAttribute("className") + "." + method.GetAttribute("name"));
         }
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -160,8 +149,24 @@ public static class ReceiptQualification
                     passed++;
                     break;
                 case "NotExecuted":
-                    if (!allowed.TryGetValue(identity, out var left) || left < 1) return "skip_identity_unlisted";
-                    allowed[identity] = left - 1;
+                    var traces = result.SelectNodes("t:Output/t:DebugTrace", names)!;
+                    if (traces.Count > 1 || traces[0]?.SelectSingleNode("*") is not null) return "skip_trx_trace";
+                    var trace = traces[0]?.InnerText;
+                    if (PlatformSkip.IsMarked(trace))
+                    {
+                        if (!PlatformSkip.ForOtherHost(trace, windows)) return "skip_host_ineligible";
+                    }
+                    else
+                    {
+                        if (windows) return "skip_host_ineligible";
+                        if (allowed is null)
+                        {
+                            allowed = new(StringComparer.Ordinal);
+                            if (ReadRoster(allowed) is string refusal) return refusal;
+                        }
+                        if (!allowed.TryGetValue(identity, out var left) || left < 1) return "skip_identity_unlisted";
+                        allowed[identity] = left - 1;
+                    }
                     skipped++;
                     break;
                 default:
@@ -179,6 +184,26 @@ public static class ReceiptQualification
         foreach (var (key, value) in expected)
             if (((XmlElement)counters[0]!).GetAttribute(key) != value.ToString(CultureInfo.InvariantCulture)) return "skip_trx_counts";
         return null;
+
+        string? ReadRoster(Dictionary<string, int> entries)
+        {
+            string roster;
+            try { roster = new UTF8Encoding(false, true).GetString((git ?? CheckpointGitAdapter.Instance).ReadCommittedFile(repository, expectedSha, SkipRoster)); }
+            catch (Exception ex) when (ex is IOException or DecoderFallbackException or System.ComponentModel.Win32Exception)
+            { return "skip_roster_unreadable"; }
+            var arrays = RosterArray.Matches(roster);
+            if (arrays.Count != 1) return "skip_roster_invalid";
+            var remaining = arrays[0].Groups[1].Value;
+            while (!string.IsNullOrWhiteSpace(remaining))
+            {
+                var entry = RosterEntry.Match(remaining);
+                if (!entry.Success) return "skip_roster_invalid";
+                var identity = entry.Groups[1].Value + "." + entry.Groups[2].Value + "." + entry.Groups[3].Value;
+                if (!entries.TryAdd(identity, int.Parse(entry.Groups[4].Value, CultureInfo.InvariantCulture))) return "skip_roster_invalid";
+                remaining = remaining[entry.Length..];
+            }
+            return null;
+        }
     }
 
     // The pack's copy of a row's TRX: rows/<id>/run.trx beside a run's report.json, or run.trx beside a one-row report

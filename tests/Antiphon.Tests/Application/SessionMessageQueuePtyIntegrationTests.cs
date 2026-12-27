@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -37,8 +36,6 @@ namespace Antiphon.Tests.Application;
 [Category("Slow")]
 public class SessionMessageQueuePtyIntegrationTests
 {
-    private static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-
     private static string FakeClaudeExe =>
         TestHelperOutput.PathOf("Antiphon.FakeClaude", "fakeclaude.exe");
 
@@ -56,7 +53,7 @@ public class SessionMessageQueuePtyIntegrationTests
     [Test]
     public async Task Queued_message_submits_through_the_real_runtime_runner_pty_path()
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeClaudeExe))
             throw new SkipTestException($"fakeclaude.exe not staged at {FakeClaudeExe} — build the solution first");
 
@@ -162,7 +159,7 @@ public class SessionMessageQueuePtyIntegrationTests
     [Test]
     public async Task A_body_typed_while_an_overlay_is_up_recovers_via_Esc_and_submits()
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeClaudeExe))
             throw new SkipTestException($"fakeclaude.exe not staged at {FakeClaudeExe} — build the solution first");
 
@@ -280,7 +277,7 @@ public class SessionMessageQueuePtyIntegrationTests
     [Test]
     public async Task Batched_multiline_body_passes_composer_delivery_verification_and_submits_once()
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeClaudeExe))
             throw new SkipTestException($"fakeclaude.exe not staged at {FakeClaudeExe} — build the solution first");
 
@@ -426,7 +423,7 @@ public class SessionMessageQueuePtyIntegrationTests
     [Test]
     public async Task Large_multiline_channel_body_submits_as_one_intact_turn()
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeClaudeExe))
             throw new SkipTestException($"fakeclaude.exe not staged at {FakeClaudeExe} — build the solution first");
 
@@ -576,7 +573,7 @@ public class SessionMessageQueuePtyIntegrationTests
     [Arguments("modern")]
     public async Task Launch_args_reach_the_child_process(string backend)
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeClaudeExe))
             throw new SkipTestException($"fakeclaude.exe not staged at {FakeClaudeExe} — build the solution first");
         if (backend == "modern" && !ConPtyRedistributable.TryLocate(out _, out var why))
@@ -664,7 +661,7 @@ public class SessionMessageQueuePtyIntegrationTests
     [Test]
     public async Task A_swallowed_enter_is_re_pressed_and_the_body_lands_in_the_transcript_exactly_once()
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeClaudeExe))
             throw new SkipTestException($"fakeclaude.exe not staged at {FakeClaudeExe} — build the solution first");
 
@@ -745,7 +742,7 @@ public class SessionMessageQueuePtyIntegrationTests
     [Test]
     public async Task A_delivery_whose_every_enter_is_swallowed_reverts_and_never_reaches_the_transcript()
     {
-        if (!IsWindows) throw new SkipTestException("ConPTY only on Windows");
+        NativeWindowsGate.Require("ConPTY only on Windows");
         if (!File.Exists(FakeClaudeExe))
             throw new SkipTestException($"fakeclaude.exe not staged at {FakeClaudeExe} — build the solution first");
 

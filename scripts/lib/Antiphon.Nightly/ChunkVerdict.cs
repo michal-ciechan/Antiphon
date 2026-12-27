@@ -164,7 +164,7 @@ namespace Antiphon.Nightly
                 var entryPlatform = PsValue.Str(PsValue.Prop(entry, "platform"));
                 if (entryPlatform != "windows" && entryPlatform != "linux") continue;
                 if (reasonClass == "platform" && entryPlatform != platform) continue;
-                if (trace == "Skipped: " + PsValue.Str(PsValue.Prop(entry, "reasonPrefix"))) return entry;
+                if (PlatformSkip.MatchesRoster(trace, PsValue.Str(PsValue.Prop(entry, "reasonPrefix")), platform, reasonClass)) return entry;
             }
             return null;
         }

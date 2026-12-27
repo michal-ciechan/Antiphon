@@ -39,6 +39,7 @@ public sealed class TrxParseResult
 
 public sealed class TrxCaseResult
 {
+    internal string? SkipTrace { get; init; }
     public string ExecutionId { get; init; } = "";
     public string TestId { get; init; } = "";
     public string Name { get; init; } = "";
@@ -132,6 +133,8 @@ public static class TrxReport
                 TestId = id ?? "",
                 Name = name,
                 Outcome = outcome,
+                SkipTrace = outcome == "NotExecuted" && result.Elements(ns + "Output").Elements(ns + "DebugTrace").ToArray() is [var trace]
+                    && !trace.HasElements ? trace.Value : null,
                 StdOut = output?.Element(ns + "StdOut")?.Value ?? "",
                 StartedAt = DateTimeOffset.TryParse((string?)result.Attribute("startTime"), out var start) ? start : null,
                 EndedAt = DateTimeOffset.TryParse((string?)result.Attribute("endTime"), out var end) ? end : null,

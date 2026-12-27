@@ -9,6 +9,6 @@ internal static class NativeWindowsGate
     internal static void Require(string reason, bool isWindows)
     {
         if (!isWindows)
-            throw new TUnit.Core.Exceptions.SkipTestException(reason);
+            throw new TUnit.Core.Exceptions.SkipTestException(reason + " [requires:windows]");
     }
 }

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -60,8 +61,7 @@ public sealed partial class DelegateWatchScriptTests
     [Test]
     public void Releases_the_state_lock_while_a_forked_child_still_holds_a_copy_of_its_descriptor()
     {
-        if (!OperatingSystem.IsLinux())
-            Skip.Test("The inherited-descriptor witness reads Linux /proc/self/fd.");
+        NativeLinuxGate.Require("The inherited-descriptor witness reads Linux /proc/self/fd.");
 
         // CARD-2726: a child forked by the hosting process during a watch keeps a copy of the lock
         // descriptor until it execs. dup() makes the same copy of the same open file description.
@@ -321,8 +321,7 @@ public sealed partial class DelegateWatchScriptTests
     [Test]
     public void Refuses_a_fifo_replaced_at_lock_open()
     {
-        if (!OperatingSystem.IsLinux())
-            Skip.Test("The FIFO lock witness requires Linux mkfifo.");
+        NativeLinuxGate.Require("The FIFO lock witness requires Linux mkfifo.");
 
         using var watch = new Watch();
         var lockPath = watch.StatePath + ".lock";
@@ -348,8 +347,7 @@ public sealed partial class DelegateWatchScriptTests
     [Arguments("--state-file", 5, true)]
     public async Task Refuses_a_fifo_while_its_writer_is_still_open(string flag, int expectedExit, bool replaceAtLockOpen)
     {
-        if (!OperatingSystem.IsLinux())
-            Skip.Test("The FIFO input witness requires Linux mkfifo.");
+        NativeLinuxGate.Require("The FIFO input witness requires Linux mkfifo.");
 
         using var watch = new Watch();
         // The known state path lets the state case exercise the ordinary lock and load path.
