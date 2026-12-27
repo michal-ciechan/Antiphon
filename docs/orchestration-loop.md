@@ -2756,11 +2756,20 @@ does not authorize reuse of the land worktree.
 A task that waits for a landing's mutation lease names the landing's current step in its `Held`
 text (CARD-0743): `Held: repository mutation lease is occupied by task <id> purpose=land
 acquired=<time>; landing step: rebasing onto the target, since <time>.` The steps are `fetching and
-checking the branches`, `preparing the land worktree`, `rebasing onto the target`, `verifying the
-commit to land`, `last checks before the push`, `pushing to the remote`, `updating the main checkout`
-and `cleaning up the task worktree`. `LandingCurrentStep` reads them from the step times the landing
+checking the branches`, `preparing the land worktree`, `rebasing onto the target`, `preparing the
+verification build`, `last checks before the push`, `pushing to the remote`, `updating the main
+checkout` and `cleaning up the task worktree`. `LandingCurrentStep` reads them from the step times the landing
 already saves, and counts only a step that began under the current lease. Without the clause the step
 is unknown. The time is the start of the step, so a waiting task gets a row per step, not per tick.
+
+The verification build and its tests are not a step under the lease: they run with the lease
+released, behind the verification window. Only a dispatch that cuts a new ordinary task worktree and a
+start-ref fetch pass that window. A Shared dispatch, a repair, SourceLanding, Interim or parked task,
+and a task whose worktree is already cut but still needs the lease are refused until it closes. Their hold reads `Held:
+repository mutation lease is fenced: the landing of task <id> is building and testing the commit to
+land, since <time> (verification_window_active_or_recovery_required; no recovery needed now).` The
+server writes that only for a window it holds open itself, with no other unfinished child. In every
+other case the text keeps `verification_window_active_or_recovery_required; inspect <marker path>`.
 
 **Two land worktrees.** A repository has a land worktree, `<worktree root>/land/<id>`, where the
 verification build runs, and a rebase worktree beside it, `<worktree root>/land/<id>-rebase`, where

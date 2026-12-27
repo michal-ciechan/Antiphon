@@ -672,11 +672,16 @@ public sealed partial class DispatchHoldVisibilityTests
         string connectionString,
         TimeProvider clock,
         IRepositoryMutationLease lease,
-        int maxConcurrent = 6)
+        int maxConcurrent = 6,
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString));
+        services.AddDbContext<AppDbContext>(o =>
+        {
+            o.UseNpgsql(connectionString);
+            if (interceptor is not null) o.AddInterceptors(interceptor);
+        });
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton(clock);
         services.AddSingleton(Options.Create(new SupervisionSettings

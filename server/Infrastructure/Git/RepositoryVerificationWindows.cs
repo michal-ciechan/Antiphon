@@ -8,7 +8,7 @@ using Antiphon.SessionRunner.Contracts;
 namespace Antiphon.Server.Infrastructure.Git;
 
 /// <summary>Recovery metadata is a fence. Only this provider's live L-bound object can grant an exception.</summary>
-internal sealed class RepositoryVerificationWindows(ILandingGit git)
+internal sealed class RepositoryVerificationWindows(ILandingGit git, TimeProvider clock)
 {
     private readonly object _gate = new();
     private readonly Dictionary<Guid, Window> _live = new();
@@ -40,7 +40,7 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
             File.Move(temporary, path, true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
-        var window = new Window(this, record, handle);
+        var window = new Window(this, record, handle, clock.GetUtcNow());
         lock (_gate) _live.Add(record.Id, window);
         return window;
     }
@@ -71,13 +71,15 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
             var alive = await git.IsProcessAliveAsync(marker.ProcessId, marker.StartTicks, ct);
             // A dead coordinator grants no compatibility. Ordinary child recovery still applies.
             if (alive == false) return new(true);
-            if (alive != true || preflight is null) return new(false);
+            if (alive != true) return new(false);
             Window? live;
             lock (_gate) _live.TryGetValue(marker.Id, out live);
             if (live is null || live.Closed || live.Record != marker || !LiveHandle(live.Execution)
                 || marker.ProcessId != Environment.ProcessId)
                 return new(false);
-            if (!Compatible(common, marker.Identity, preflight)) return new(false);
+            // The window is this provider's own and still held by its landing: refused, but nothing to recover.
+            if (preflight is null || !Compatible(common, marker.Identity, preflight))
+                return new(false) { Active = new(marker.Id, marker.Identity.TaskId, live.OpenedAt) };
             return new(true, marker.Id, marker.Identity.TaskId);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
@@ -129,14 +131,21 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
         try { return stream.CanWrite && !stream.SafeFileHandle.IsClosed && !stream.SafeFileHandle.IsInvalid; }
         catch (ObjectDisposedException) { return false; }
     }
-    internal sealed record Admission(bool Allowed, Guid? WindowId = null, Guid? TaskId = null);
+    /// <summary>CARD-0743: <see cref="Active"/> is set only on a refusal by a window proven healthy.</summary>
+    internal sealed record Admission(bool Allowed, Guid? WindowId = null, Guid? TaskId = null)
+    {
+        public ActiveWindow? Active { get; init; }
+    }
+    internal sealed record ActiveWindow(Guid Id, Guid TaskId, DateTimeOffset OpenedAt);
     private sealed record Marker(int Schema, Guid Id, string Common, int ProcessId, long StartTicks,
         RepositoryVerificationIdentity Identity);
-    private sealed class Window(RepositoryVerificationWindows owner, Marker record, FileStream execution)
+    private sealed class Window(RepositoryVerificationWindows owner, Marker record, FileStream execution,
+        DateTimeOffset openedAt)
         : RepositoryVerificationWindow
     {
         public Marker Record { get; } = record;
         public FileStream Execution { get; } = execution;
+        public DateTimeOffset OpenedAt { get; } = openedAt;
         public bool Closed { get; set; }
         public override Guid Id => Record.Id;
         public override ValueTask DisposeAsync() => owner.CloseAsync(this);
