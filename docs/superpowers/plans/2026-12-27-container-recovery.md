@@ -68,14 +68,14 @@ These are defaults. Please confirm D-1, D-3 and D-8.
   - Rejected: SQLite or byte-range (`fcntl`) locks. Children do not inherit them.
   - Rejected: OFD locks. They would work, but the existing .NET locks are `flock` and do not see them.
 - **D-2. Raw `open` + `flock` on Linux, wrapped in a `SafeFileHandle`.** Elsewhere a `FileStream` with `FileShare.None`, which proves only that the server's operation ended.
-- **D-3. On Linux the lock is the only evidence, and the CARD-0648 process evidence is deleted.** The wrong releases from its two reviews (D-1, D-2, D-6) and its documented cleared-environment limit all stayed held in the experiment.
+- **D-3. On Linux the lock is the only evidence, and the CARD-0648 process evidence is deleted.** The wrong releases its reviews found (their defects D-1, D-2 and D-6) and its documented cleared-environment limit all stayed held in the experiment.
   - Accepted limit: a helper that closes its inherited descriptors **and** outlives every parent that kept them. In the production container it dies with the server (9 of 9). It can only write on after a release on a Linux server run **outside** a container, which is not a production layout.
   - Rejected: keep the scan as well when the namespace is unchanged. It closes that limit outside containers, but keeps about 150 lines and needs a second rule to recognise a reused namespace number.
 - **D-4. Automatic release on Linux covers every entry with a free lock,** including `land-verifier`. A Linux entry **without** a lock file is `unknown` for admission and command, because its PID proves nothing across containers.
 - **D-5. Windows gets no automatic release.** Git for Windows does not pass extra handles to its own children, so a free lock does not prove that a hook is gone.
   - The command answers `alive` for a held lock. For a free lock it uses the PID check, or `dead` when no PID was saved.
   - Removal still needs `--execute --confirm-descendants-exited`.
-- **D-6. Delete `WindowsRepositoryChildren`.** It only logs "would release", and review 44f572f8 found that it needs a newer Windows than the desktop's documented build. Automatic release on Windows would need its own card and native proof.
+- **D-6. Delete `WindowsRepositoryChildren`.** It only logs "would release", and according to review 44f572f8 it probably never fires on the desktop, whose documented Windows build is too old (not confirmed on the machine). Automatic release on Windows would need its own card and native proof.
 - **D-7. The window marker is judged by `land-execution.lock`** (S2). `LandExecutionLease` deletes a leftover marker right after it takes the lock: holding it proves that no window is open. Without this, a new land would refuse itself for ever.
   - Rejected: drop the marker. It still keeps a second server out between two verifier steps.
 - **D-8. Order:** land CARD-0648 as approved, then S1, then S2 before the CARD-1744 window. Do not hold CARD-0648 for this.
