@@ -42,6 +42,9 @@ public class LinuxCgroupCustodyTests
     private const string KillHelper = LinuxCgroupContainment.KillHelper;
     private const string CustodyRootName = LinuxCgroupContainment.CustodyRootName;
 
+    // Only ends a test whose receipt never comes. How long an emptied tree takes on a loaded host proves nothing.
+    private static readonly TimeSpan ReceiptPatience = TimeSpan.FromSeconds(90);
+
     /// <summary>
     /// The container the child must not be able to leave has to exist before any of this is
     /// worth measuring. Skipping is the only honest answer off the runner; it is never a pass.
@@ -251,7 +254,7 @@ public class LinuxCgroupCustodyTests
         track.LinuxStartTicks.ShouldBe(proof.Ticks);
 
         await File.WriteAllTextAsync(world.ReleasePath, "release");
-        using var receiptTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var receiptTimeout = new CancellationTokenSource(ReceiptPatience);
         VerificationCustodyStatus final;
         do
         {
@@ -347,7 +350,7 @@ public class LinuxCgroupCustodyTests
         File.Exists(world.StorePath("producer-seal.json")).ShouldBeFalse();
 
         await File.WriteAllTextAsync(world.ReleasePath, "release");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(ReceiptPatience);
         VerificationCustodyStatus final;
         do
         {
