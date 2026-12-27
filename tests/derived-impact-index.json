@@ -3221,9 +3221,9 @@
     },
     {
       "path": "server/Application/Dtos/TaskProgressDtos.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "ContinuationSettlementTests",
         "TaskParkPublicationTests",
@@ -3235,6 +3235,7 @@
         "RepairSourceRecoveryLandingTests"
       ],
       "owedClasses": [
+        "AgentTaskReplyIntegrationTests",
         "BlockedTaskParkDeliveryTests",
         "BlockedTaskSyncRecoveryTests",
         "C0824RefOnlyConsumerTests",
