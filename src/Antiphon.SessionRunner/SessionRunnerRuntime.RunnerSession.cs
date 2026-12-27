@@ -13,7 +13,7 @@ namespace Antiphon.SessionRunner;
 public sealed partial class SessionRunnerRuntime
 {
     /// <summary>Per-session state. Internal so <see cref="HerdrEventPumpService"/> can verify/apply status.</summary>
-    internal sealed class RunnerSession : IAsyncDisposable, IHerdrRunnerSession
+    internal sealed partial class RunnerSession : IAsyncDisposable, IHerdrRunnerSession
     {
         private ProcessStopIntentStore? _stopIntents;
         internal ProcessStopIntentStore? StopIntents
@@ -766,6 +766,7 @@ public sealed partial class SessionRunnerRuntime
             RememberTranscriptBeforeLaunch(request);
             _ansiLogPath = Path.Combine(_settings.SessionLogPath, $"{_sessionId:N}.ansi.log");
             _screen = new TerminalScreen(request.Cols, request.Rows);
+            _pipeName = pipeName;
 
             try
             {
@@ -976,26 +977,9 @@ public sealed partial class SessionRunnerRuntime
                 && _settings.TryResolvePtyHostSocketDir(out var ownedDir)
                 && !string.Equals(Path.GetDirectoryName(manifest.PipeName), ownedDir, StringComparison.Ordinal))
                 _logger.LogInformation("pty_host_legacy_socket_path: session {SessionId}", _sessionId);
-            var policy = PeerPolicy(manifest.HostPid, manifest.HostStartTimeUtc, probe);
-            PtyHostPeerPolicy.ConnectPolicyObserver.Value?.Invoke(policy);
-            try
-            {
-                _client = await PtyHostClient.ConnectAsync(manifest.PipeName, TimeSpan.FromSeconds(5), ct, policy);
-            }
-            catch (PtyHostPeerRefusedException)
-            {
-                _logger.LogWarning("pty_host_peer_mismatch: adoption refused for session {SessionId}", _sessionId);
-                throw;
-            }
-            // CARD-1636: the pipe name is not a peer identity. Custody adoption compares the
-            // binding below; every other host must name this session and, when its manifest
-            // recorded one, this host instance. The log names the session only, never the ids
-            // the peer claimed.
-            if (VerificationBinding is null && !HelloNamesManifestHost(_client.Hello, manifest))
-            {
-                _logger.LogWarning("pty_host_identity_mismatch: adoption refused for session {SessionId}", _sessionId);
-                throw new PtyHostIdentityRefusedException(PtyHostIdentityRefusedException.MismatchCode);
-            }
+            _pipeName = manifest.PipeName;
+            _client = await ConnectProvenAsync("adoption", manifest.HostStartTimeUtc, probe, TimeSpan.FromSeconds(5),
+                hello => HelloNamesManifestHost(hello, manifest), ct);
             if (OperatingSystem.IsLinux())
             {
                 using var connectedHost = System.Diagnostics.Process.GetProcessById(_hostPid);
@@ -1077,6 +1061,36 @@ public sealed partial class SessionRunnerRuntime
             }
 
             return true;
+        }
+
+        /// <summary>Connects to the host behind <see cref="_pipeName"/> once it has proven to be this session's.</summary>
+        private async Task<PtyHostClient> ConnectProvenAsync(string purpose, DateTime? hostStart, IProcessLivenessProbe probe,
+            TimeSpan timeout, Func<HelloAckMessage, bool> isExpectedHost, CancellationToken ct)
+        {
+            var policy = PeerPolicy(_hostPid, hostStart, probe);
+            PtyHostPeerPolicy.ConnectPolicyObserver.Value?.Invoke(policy);
+            PtyHostClient client;
+            try
+            {
+                client = await PtyHostClient.ConnectAsync(_pipeName!, timeout, ct, policy);
+            }
+            catch (PtyHostPeerRefusedException)
+            {
+                _logger.LogWarning("pty_host_peer_mismatch: {Purpose} refused for session {SessionId}", purpose, _sessionId);
+                throw;
+            }
+            // CARD-1636: the pipe name is not a peer identity. Custody adoption compares the
+            // binding itself; every other host must name this session and, when its manifest
+            // recorded one, this host instance. The log names the session only, never the ids
+            // the peer claimed.
+            if (VerificationBinding is null && !isExpectedHost(client.Hello))
+            {
+                _logger.LogWarning("pty_host_identity_mismatch: {Purpose} refused for session {SessionId}", purpose, _sessionId);
+                await client.DisposeAsync();
+                throw new PtyHostIdentityRefusedException(PtyHostIdentityRefusedException.MismatchCode);
+            }
+
+            return client;
         }
 
         // A manifest written before hosts recorded their instance id is matched on the session
@@ -2102,24 +2116,30 @@ public sealed partial class SessionRunnerRuntime
                 : IHerdrRunnerSessionState.LockPane(_herdrState!, HerdrPaneId);
             int? pid;
             DateTime startedAt;
+            bool reconnecting;
             lock (_gate)
             {
-                if (_status != "Running")
+                if (_status != "Running" && _pendingReason != HostUnreachablePendingReason)
                     return false;
                 pid = _childPid;
                 startedAt = _startedAt;
+                reconnecting = _reconnecting;
             }
 
             if (pid is int livePid && probe.IsAlive(livePid, startedAt))
+                return false;
+            // CARD-2785: the host still has the real exit, and the reconnect brings it.
+            if (reconnecting && HostProcessStillAlive())
                 return false;
 
             long lastSequence;
             int? exitCode;
             lock (_gate)
             {
-                if (_status != "Running")
+                if (_status != "Running" && _pendingReason != HostUnreachablePendingReason)
                     return false; // a real exit event won the race — keep its verdict
                 _status = "Exited";
+                _pendingReason = null;
                 SealTaskTranscript();
                 // No native wait status exists for a vanished process; keep the code unknown.
                 _exitReason = exitReason;
@@ -2322,13 +2342,11 @@ public sealed partial class SessionRunnerRuntime
             if (HasExited)
                 return;
 
-            // The host outlives us by design; a dropped pipe on a running session means the runner
-            // is shutting down (adoption reconnects on next start) or the host died (the liveness
-            // sweep will mark the vanished child). Nothing to do here but record it.
             _logger.LogWarning(
                 failure,
                 "pty-host pipe for running session {SessionId} disconnected (host pid {HostPid})",
                 _sessionId, _hostPid);
+            BeginReconnect();
         }
 
         /// <summary>

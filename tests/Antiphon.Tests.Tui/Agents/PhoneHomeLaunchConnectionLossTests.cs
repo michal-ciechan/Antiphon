@@ -488,13 +488,13 @@ internal sealed class PhoneHomeLaunchRunner : IAsyncDisposable
     private readonly CancellationTokenSource _events = new();
     private readonly List<LaunchGate> _gates = [];
 
-    public PhoneHomeLaunchRunner(string[]? agent = null, IProviderAuthProbe? probe = null)
+    public PhoneHomeLaunchRunner(string[]? agent = null, IProviderAuthProbe? probe = null, int? replayChars = null)
     {
         _probe = probe;
         var work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
-        Runtime = new SessionRunnerRuntime(
-            Options.Create(new SessionRunnerSettings { SessionLogPath = _root, PtyHostLingerHours = 0.02, CpuWatchdogEnabled = false }),
-            NullLogger<SessionRunnerRuntime>.Instance);
+        var runner = new SessionRunnerSettings { SessionLogPath = _root, PtyHostLingerHours = 0.02, CpuWatchdogEnabled = false };
+        runner.ReplayBufferMaxChars = replayChars ?? runner.ReplayBufferMaxChars;
+        Runtime = new SessionRunnerRuntime(Options.Create(runner), NullLogger<SessionRunnerRuntime>.Instance);
         _settings = new PhoneHomeSettings
         {
             Enabled = true,
