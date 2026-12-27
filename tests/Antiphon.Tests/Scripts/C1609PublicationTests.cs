@@ -42,4 +42,36 @@ public sealed class C1609PublicationTests
         fetches.ShouldBe(2);
         File.ReadAllText(Path.Combine(f.Root, "host-proof.log")).ShouldNotContain("reason=snapshot");
     }
+
+    [Test]
+    public async Task Live_query_limits_small_sets_and_never_accepts_a_suffix_for_a_missing_ref()
+    {
+        using var f = await VolumeRetirementPublicationFixture.Create();
+        const string branch = "refs/heads/required";
+        await f.Publish(f.U, branch);
+        await f.Publish(f.X, "refs/heads/other/refs/heads/required");
+        var small = await f.WriteProof([(f.U, "commit")]);
+        small.Exit.ShouldBe(0, small.Output);
+        var queries = new List<string[]>();
+        C1609ProcessResult Capture(IReadOnlyList<string> args, string cwd, Func<C1609ProcessResult> run)
+        {
+            if (args.Contains("ls-remote")) queries.Add(args.SkipWhile(a => a != VolumeRetirementPublicationFixture.Origin).Skip(1).ToArray());
+            return run();
+        }
+
+        (await f.WriteProof(previous: small.File, finalCheck: true, shim: Capture)).Exit.ShouldBe(0);
+        await f.Git(f.Bare, "update-ref", "-d", branch);
+        var missing = await f.WriteProof(previous: small.File, finalCheck: true, shim: Capture);
+        missing.Exit.ShouldBe(2);
+        missing.Output.ShouldContain("ref=" + branch + " old=" + f.U + " new=deleted");
+        queries.Count.ShouldBe(2);
+        foreach (var query in queries) query.ShouldBe([branch]);
+
+        File.WriteAllLines(Path.Combine(f.Bare, "packed-refs"),
+            Enumerable.Range(0, 130).Select(i => $"{f.A} refs/heads/{i:D3}-{new string('x', 80)}"));
+        var many = await f.WriteProof();
+        many.Exit.ShouldBe(0, many.Output);
+        (await f.WriteProof(previous: many.File, finalCheck: true, shim: Capture)).Exit.ShouldBe(0);
+        queries.Last().ShouldBe(["refs/heads/*", "refs/tags/*", "refs/antiphon/salvage/*"]);
+    }
 }
