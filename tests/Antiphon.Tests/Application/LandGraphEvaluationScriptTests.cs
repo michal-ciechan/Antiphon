@@ -475,6 +475,7 @@ public sealed partial class LandGraphEvaluationTests
             var sdk = (await File.ReadAllLinesAsync(Path.Combine(moved, EvaluationFile)))[1];
             var check = await RunCheckHeldUntilSignalAsync(moved, sdk, hold, budgetSeconds: 1);
             check.ExitCode.ShouldBe(1, check.Text);
+            check.Text.ShouldContain("evaluation-failed: evaluating Antiphon.sln exceeded 1 s", Case.Sensitive);
             check.Text.ShouldContain("audit refused", Case.Sensitive);
             check.Text.ShouldNotContain("approved", Case.Sensitive);
             Directory.GetFileSystemEntries(parent).OrderBy(path => path, StringComparer.Ordinal).ToArray().ShouldBe(before);

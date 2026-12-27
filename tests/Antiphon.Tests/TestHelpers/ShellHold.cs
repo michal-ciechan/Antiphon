@@ -1,14 +1,11 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
-/// A fifo this process holds open and does not feed until <see cref="Release"/>.
-/// A git hook or clean/smudge filter blocks in the shell builtin <c>read</c> on that path.
-/// The hook needs nothing from PATH, so Git for Windows sh still waits when <c>usr\bin</c>
-/// (where <c>sleep</c> lives) is absent. The product timeout kills the hook, or the test
-/// calls <see cref="Release"/> once it has observed the live step.
+/// A Git hook or filter waits using only shell builtins until the test calls <see cref="Release"/>
+/// or the product timeout kills the shell. Unix reads a FIFO. Git for Windows reads a regular
+/// file because an MSYS FIFO cannot be opened by a native FileStream.
 /// </summary>
 internal sealed class ShellHold : IDisposable
 {
@@ -24,16 +21,27 @@ internal sealed class ShellHold : IDisposable
     public string Path { get; }
 
     /// <summary>One POSIX <c>sh</c> command. The redirect applies only to <c>read</c>, so a following <c>cat</c> still sees the original stdin.</summary>
-    public string ReadCommand => "read _ < " + Quote(Path.Replace('\\', '/'));
+    public string ReadCommand
+    {
+        get
+        {
+            var file = Quote(Path.Replace('\\', '/'));
+            return OperatingSystem.IsWindows()
+                ? $"while [ -f {file} ] && ! read _ < {file}; do :; done"
+                : $"read _ < {file}";
+        }
+    }
 
     public static ShellHold Create()
     {
         var directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "antiphon-hold-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var path = System.IO.Path.Combine(directory, "hold");
-        CreateFifo(path);
+        if (!OperatingSystem.IsWindows() && MkFifo(path, 0x1B6) != 0)
+            throw new IOException("mkfifo failed: " + Marshal.GetLastPInvokeError());
         // O_RDWR does not block, and it counts as the writer a later read needs in order to open.
-        var gate = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        var mode = OperatingSystem.IsWindows() ? FileMode.CreateNew : FileMode.Open;
+        var gate = new FileStream(path, mode, FileAccess.ReadWrite, FileShare.ReadWrite);
         return new ShellHold(path, gate);
     }
 
@@ -56,24 +64,6 @@ internal sealed class ShellHold : IDisposable
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
-    }
-
-    private static void CreateFifo(string path)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            if (MkFifo(path, 0x1B6) != 0)
-                throw new IOException("mkfifo failed: " + Marshal.GetLastPInvokeError());
-            return;
-        }
-
-        // Git for Windows ships mkfifo.exe under usr\bin, which is not on PATH. The hook still uses only read.
-        var mkfifo = FindGitTool("mkfifo.exe");
-        var start = new ProcessStartInfo(mkfifo) { UseShellExecute = false, CreateNoWindow = true };
-        start.ArgumentList.Add(path);
-        using var process = Process.Start(start) ?? throw new IOException("mkfifo did not start: " + mkfifo);
-        if (!process.WaitForExit(10_000) || process.ExitCode != 0)
-            throw new IOException("mkfifo failed (" + mkfifo + ") exit " + process.ExitCode);
     }
 
     internal static string FindGitTool(string fileName)

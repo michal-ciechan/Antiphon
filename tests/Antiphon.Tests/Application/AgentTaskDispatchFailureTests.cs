@@ -84,7 +84,7 @@ public class AgentTaskDispatchFailureTests
     public async Task a_git_timeout_fails_one_task_not_the_tick(CancellationToken ct)
     {
         // CARD-1415: Git for Windows sh did not wait on sleep unless usr\bin was on PATH.
-        // The hook now blocks in read on a fifo this test holds, which needs nothing from PATH.
+        // The hook waits on the test's signal using shell builtins.
         using var hold = ShellHold.Create();
         using var slow = new ScratchGitRepo("card0220-slow");
         using var healthy = new ScratchGitRepo("card0220-ok");
