@@ -156,6 +156,16 @@ public sealed class DelegateCommandTests
     }
 
     [Test]
+    public void C0731_status_marks_a_report_based_on_a_stale_brief()
+    {
+        var http = Ok("""{"summary":{"status":"Succeeded","undeliveredRefinements":2},"nextStage":"Review"}""");
+        var run = DelegateCommandRun.Run(http.Transport, ["status", TaskId]);
+        run.Exit.ShouldBe(0, run.All);
+        run.Output.ShouldContain("refines=2 undelivered");
+        run.Output.ShouldContain("stale-brief");
+    }
+
+    [Test]
     public void Status_shows_a_pending_correction()
     {
         var http = Ok("""{"summary":{"status":"Working"},"correctionWaiting":"correction waiting for 17 minutes"}""");
