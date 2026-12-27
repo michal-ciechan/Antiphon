@@ -1940,6 +1940,110 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     }
 
     [Test]
+    [Arguments("slow")]
+    [Arguments("restart")]
+    [Arguments("timeout")]
+    [Arguments("echo-only")]
+    public async Task C1529_One_compact_holds_the_brief_until_boundary_or_deadline(string shape)
+    {
+        const string compact = "/compact Prepare for unrelated work";
+        const string brief = "[antiphon-task:12345678] deliver this brief once";
+        const string ordinary = "ordinary message after the brief";
+        var clock = QueueTestClock.Advancing(TestClockSpeed);
+        await using var original = await CreateClaudeHarnessAsync(new() { TimeProvider = clock, AlwaysOn = shape == "timeout" });
+        await original.MarkIdleAsync();
+        var submit = original.Adapter.OnSubmitted!;
+        original.Adapter.OnSubmitted = body => body != compact ? submit(body)
+            : shape == "echo-only" ? original.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body, timestamp: original.Now)
+            : Task.CompletedTask;
+        var id = await original.SeedPendingMessageAsync(compact, origin: QueuedMessageOrigin.Delegation);
+        var next = await original.SeedPendingMessageAsync(brief, origin: QueuedMessageOrigin.Delegation);
+        await original.SeedPendingMessageAsync(ordinary);
+        await original.Queue.FlushIfIdleAsync(original.SessionId, CancellationToken.None);
+        original.Adapter.SubmittedBodies.ShouldBe([compact]);
+
+        // Rebuild the server over the same stored rows and the same running generation.
+        await using var restarted = shape is "restart" or "timeout" ? await CreateClaudeHarnessAsync(new()
+        {
+            AttachSessionId = original.SessionId, AttachAgentId = original.AgentId,
+            ConnectionString = original.ConnectionString, TimeProvider = clock, PreserveDatabaseOnDispose = true,
+        }) : null;
+        var h = restarted ?? original;
+        var ct = CancellationToken.None;
+        await using var db = h.CreateObserverContext();
+        Task<SessionQueuedMessage> Row() => db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == id);
+        var write = (await Row()).LastDeliveryStartedAt!.Value;
+        clock.Advance(write.AddSeconds(111) - h.Now);
+        await h.Queue.FlushIfIdleAsync(h.SessionId, ct);
+        (await Row()).DeliveryAttempts.ShouldBe(1, "the first compaction is still running");
+        original.Adapter.Killed.ShouldBeFalse();
+        await Should.ThrowAsync<ConflictException>(() => h.Queue.SendNowAsync(h.SessionId, next, ct));
+        await Should.ThrowAsync<ConflictException>(() => h.Queue.EnqueueAsync(h.SessionId, ordinary, MessageSendMode.Now, ct));
+        if (shape == "timeout")
+        {
+            clock.Advance(write.AddSeconds(270) - h.Now);
+            await h.Queue.FlushIfIdleAsync(h.SessionId, ct);
+            h.Adapter.Inputs.ShouldBeEmpty();
+            clock.Advance(write.AddMinutes(5) - h.Now);
+        }
+        else
+        {
+            await h.InsertTranscriptEntryAsync(TranscriptKinds.CompactBoundary, "Context compacted (manual)", timestamp: h.Now);
+        }
+        for (var pass = 0; pass < 4; pass++)
+            await h.Queue.FlushIfIdleAsync(h.SessionId, ct);
+        var row = await Row();
+        row.LastDeliveryStartedAt.ShouldBe(write);
+        if (shape == "timeout")
+        {
+            row.Status.ShouldBe(QueuedMessageStatus.Pending);
+            row.DeliveryAttempts.ShouldBe(3);
+            row.DeliveryVerdict.ShouldBe(DeliveryVerdict.NoTranscriptRecord);
+            await Should.ThrowAsync<ConflictException>(() => h.Queue.SendNowAsync(h.SessionId, id, ct));
+        }
+        else
+            row.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+        h.Adapter.Killed.ShouldBeFalse();
+        original.Adapter.SubmittedBodies.Concat(restarted?.Adapter.SubmittedBodies ?? [])
+            .ShouldBe([compact, brief, ordinary]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C1529_First_boundary_cannot_confirm_a_second_compact_still_in_the_composer(bool restart)
+    {
+        const string compact = "/compact Keep only the new context";
+        const string brief = "the brief must start a separate prompt";
+        await using var h = await ObservableHarnessAsync(rePressMargin: true);
+        // An older server has already retyped the command. Its second Enter was swallowed.
+        await h.SeedPendingMessageAsync(compact, deliveryAttempts: 2, baselineSequence: 0,
+            status: QueuedMessageStatus.Sent, lastDeliveryStartedAt: h.Now.AddSeconds(-55));
+        await h.SeedPendingMessageAsync(brief);
+        h.Adapter.PrimeComposer(compact);
+        Task FirstBoundary() => h.InsertTranscriptEntryAsync(
+            TranscriptKinds.CompactBoundary, "Context compacted (manual)", timestamp: h.Now);
+        if (restart)
+            await FirstBoundary();
+        else
+        {
+            h.Adapter.SwallowSubmits = 1;
+            h.Adapter.BeforeInput = async (input, _) =>
+            {
+                if (input != "\r") return;
+                h.Adapter.BeforeInput = null;
+                await FirstBoundary();
+            };
+        }
+        var submit = h.Adapter.OnSubmitted!;
+        h.Adapter.OnSubmitted = body => body == compact ? Task.CompletedTask : submit(body);
+        await h.Queue.FlushIfIdleAsync(h.SessionId, CancellationToken.None);
+        await h.Queue.FlushIfIdleAsync(h.SessionId, CancellationToken.None);
+        h.Adapter.Inputs.ShouldBe(restart ? ["\r", brief, "\r"] : ["\r", "\r", brief, "\r"]);
+        h.Adapter.SubmittedBodies.ShouldBe([compact, brief]);
+    }
+
+    [Test]
     public async Task Claude_auto_compact_still_enqueues_and_delivers_through_the_normal_path()
     {
         await using var h = await CreateHarnessAsync(alwaysOn: true);
