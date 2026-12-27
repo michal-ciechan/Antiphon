@@ -2650,15 +2650,32 @@ public sealed partial class AgentTaskDispatcher
             // minutes after dispatch, on a query that returns nothing on a healthy day.
             await CatchUpTranscriptAsync(sessionId, ct);
 
-            // A non-housekeeping typed or queued prompt after THIS task's dispatch is the proof
-            // the brief landed. "Any transcript entry at all" is the wrong test on a reused
-            // session: it inherited the previous task's history, so this branch was unreachable
-            // (CARD-0077). Slow work with a real prompt still belongs to the stall scan, not here.
-            // HasTurnPromptSinceAsync stays for any other caller; this arm takes the Result so
-            // a queued-only hit can be named in the log (CARD-0135 D6).
+            // With no brief row, only this attempt's marker ties a turn to the task.
+            // An operator can type and get an answer while the brief is missing.
             var span = await TranscriptPromptSpan.LoadAsync(
                 _store.Replies.PromptSpans, _store.UnitOfWork, sessionId, task.DispatchedAt, ct);
-            var started = span.TurnPrompts.Count > 0;
+            var marker = DelegationReportFormatter.TaskMarker(task.Id);
+            var briefRow = await _store.FindDeliveryBriefAsync(sessionId, task.DispatchedAt, marker, ct);
+            var hasTurn = span.TurnPrompts.Count > 0;
+            var started = hasTurn && (briefRow is not null || span.HasMarker(marker));
+            var eligibleIncident = hasTurn && (await _store.ListUncorrelatedIncidentsAsync(sessionId, ct))
+                .Any(i => UncorrelatedReportEvidence.IsEvidenceFor(task, i.SessionId, i.CreatedAt));
+            if (!started && briefRow is null
+                && sessionSnap is { Status: SessionStatus.Running, StartedAt: { } runningSince })
+            {
+                // A missing wrapper can leave either a naked echo or only the synthetic continuation.
+                // Neither permits recovery into an ambiguous session. Preserve arm 2 for an
+                // independently reported attribution failure outside the refocus.
+                var prompts = span.RawPrompts.Where(p => p.Timestamp == null || p.Timestamp > task.DispatchedAt);
+                var compaction = prompts.Any(p => TranscriptKinds.IsCompactionContinuationPrompt(p.Kind, p.Text));
+                var missingWrapper = compaction && !prompts.Any(p =>
+                    TranscriptKinds.TryReadLocalCommandName(p.Kind, p.Text) == ContextCompactionService.CompactCommandName);
+                if (missingWrapper || hasTurn && (compaction || !eligibleIncident))
+                {
+                    await HoldDispatchBriefRecoveryAsync(task, sessionId, runningSince, ct, missingBrief: true);
+                    continue;
+                }
+            }
             if (started
                 && span.TurnPrompts.All(p => p.Kind == TranscriptKinds.QueuedUserPrompt))
             {
@@ -2672,8 +2689,6 @@ public sealed partial class AgentTaskDispatcher
             // direct, positive evidence about THIS task's own message; `started` is evidence about
             // some prompt, and the uncorrelated incident is evidence about some turn. CARD-2582: a
             // complete UserPrompt of the row's typed body in the span outranks the row in turn.
-            var marker = DelegationReportFormatter.TaskMarker(task.Id);
-            var briefRow = await _store.FindDeliveryBriefAsync(sessionId, task.DispatchedAt, marker, ct);
             var briefReceived = briefRow is { Status: QueuedMessageStatus.Pending }
                 && TranscriptPromptSpan.HasCompleteReceipt(span, briefRow.Body);
             var briefNeverTyped = briefRow is { Status: QueuedMessageStatus.Pending } && !briefReceived;
@@ -2717,7 +2732,7 @@ public sealed partial class AgentTaskDispatcher
                     briefRow?.CanceledAt,
                     briefRow?.LastDeliveryStartedAt,
                     briefRow?.DeliveryVerdict,
-                    started,
+                    hasTurn,
                     runnerListFetched ? runnerList : null,
                     ct))
                 continue;
@@ -2726,7 +2741,7 @@ public sealed partial class AgentTaskDispatcher
             var withholdKill = false;
             var arm2Committed = false;
             var arm2NotificationId = Guid.Empty;
-            if (!started || briefNeverTyped)
+            if (briefNeverTyped || (!started && !eligibleIncident))
             {
                 // CARD-0085: an empty TranscriptEntries table is not evidence the work did not
                 // happen. Pull git / later-JSONL evidence before writing Failed (and killing).
@@ -2792,10 +2807,6 @@ public sealed partial class AgentTaskDispatcher
             }
             else
             {
-                var uncorrelated = await _store.ListUncorrelatedIncidentsAsync(sessionId, ct);
-                var eligibleIncident = uncorrelated.Any(i =>
-                    UncorrelatedReportEvidence.IsEvidenceFor(task, i.SessionId, i.CreatedAt));
-
                 // CARD-0714: recheck after catch-up, before an incident is allowed to kill.
                 // A marked report with no incident is settled here too. A missing reply service
                 // defers arm 2 instead of trusting the historical incident.
@@ -2989,7 +3000,7 @@ public sealed partial class AgentTaskDispatcher
         DateTime? briefCanceledAt,
         DateTime? briefLastStarted,
         DeliveryVerdict? briefVerdict,
-        bool started,
+        bool hasTurn,
         IReadOnlyList<SessionRunnerSessionDto>? cachedRunnerList,
         CancellationToken ct)
     {
@@ -3018,7 +3029,7 @@ public sealed partial class AgentTaskDispatcher
             && briefCanceledAt is null
             && briefLastStarted is null
             && briefVerdict is null;
-        var absent = !briefFound && !started;
+        var absent = !briefFound && !hasTurn;
         var exhausted = briefFound
             && briefStatus == QueuedMessageStatus.Pending
             && briefAttempts >= _maxDeliveryAttempts;
@@ -3179,7 +3190,7 @@ public sealed partial class AgentTaskDispatcher
     /// replacement brief is inserted.
     /// </summary>
     private async Task<bool> HoldDispatchBriefRecoveryAsync(
-        AgentTask task, Guid sessionId, DateTime startedAt, CancellationToken ct)
+        AgentTask task, Guid sessionId, DateTime startedAt, CancellationToken ct, bool missingBrief = false)
     {
         var expectedAttempt = task.Attempt;
         var expectedDispatchedAt = task.DispatchedAt;
@@ -3206,10 +3217,21 @@ public sealed partial class AgentTaskDispatcher
                     || await _store.IsWorkingAsync(sessionId, ct))
                     return true;
 
+                var reason = DispatchBriefRecoveryHeldReason;
+                if (missingBrief)
+                {
+                    // The queue may have delivered between the sweep and acquiring its gate.
+                    var marker = DelegationReportFormatter.TaskMarker(task.Id);
+                    if (await _store.FindDeliveryBriefAsync(sessionId, expectedDispatchedAt, marker, ct) is not null
+                        || (await TranscriptPromptSpan.LoadAsync(_store.Replies.PromptSpans, _store.UnitOfWork,
+                            sessionId, expectedDispatchedAt, ct)).HasMarker(marker))
+                        return true;
+                    reason += " No brief row or marked prompt was found. Inspect the session before retrying.";
+                }
                 task.CompletedAt = null;
-                StageBlocked(task, DispatchBriefRecoveryHeldReason);
+                StageBlocked(task, reason);
                 if (task.ReplyTo == AgentTaskReplyTo.Session)
-                    await _tasks.EnqueueBlockedParentNoteAsync(task, DispatchBriefRecoveryHeldReason, ct);
+                    await _tasks.EnqueueBlockedParentNoteAsync(task, reason, ct);
                 await _store.SaveAsync(ct);
                 await tx.CommitAsync(ct);
                 held = true;

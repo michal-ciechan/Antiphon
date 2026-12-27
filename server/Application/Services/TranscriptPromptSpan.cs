@@ -37,9 +37,9 @@ namespace Antiphon.Server.Application.Services;
 /// working/idle lockstep does not consume this type and must not start.</para>
 ///
 /// <para><b>Compaction's own records are not prompts.</b> Between the <c>/compact</c> and the brief
-/// a manual compaction writes four USER records that nobody typed as a prompt: the
+/// a manual compaction writes USER records that nobody typed as a prompt: the
 /// <c>&lt;command-name&gt;</c> wrapper, the <c>&lt;local-command-stdout&gt;</c> result, the
-/// synthetic continuation prompt, and the raw echo of the typed command line (CARD-0041). Skipping
+/// synthetic continuation prompt, and on older versions the raw echo (CARD-0041). Skipping
 /// them is what lets settlement walk back to the brief, and what lets the watchdog see a reuse
 /// dispatch whose brief never arrived.</para>
 ///
@@ -76,7 +76,11 @@ internal static class TranscriptPromptSpan
     internal sealed record Result(
         IReadOnlyList<PromptRow> TurnPrompts,
         IReadOnlyList<PromptRow> Notifications,
-        IReadOnlyList<PromptRow> RawPrompts);
+        IReadOnlyList<PromptRow> RawPrompts)
+    {
+        public bool HasMarker(string marker) =>
+            TurnPrompts.Any(p => p.Text?.Contains(marker, StringComparison.Ordinal) == true);
+    }
 
     internal static Task<Result> LoadAsync(
         ITranscriptPromptSpanStore store, IUnitOfWork work, Guid sessionId, DateTime? dispatchedAt, CancellationToken ct) =>
