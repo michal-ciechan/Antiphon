@@ -3281,14 +3281,17 @@ at most once per common directory every 30 seconds. A busy lock defers recovery.
 On Linux the boot ID, PID namespace ID and effective user must match. A different PID 1
 start time in that scope proves the old namespace has ended, even if a PID or group number
 is already in use again. A changed namespace ID or a missing PID 1 start time requires
-manual inspection. Otherwise the writer must be gone, any recorded child must be dead or
+manual inspection. A container restart often changes the namespace ID. In that case a journal
+without a child PID stays in place because `recover-repository-children` cannot clear it either.
+Otherwise the writer must be gone, any recorded child must be dead or
 reused (a completed child without start evidence must be absent or dead), and the writer's
 process group must be empty. This also covers an intent saved before the child PID was known.
 Recovery scans `/proc` for the inherited marker until a pass finds no new process. A live
 helper, an inconclusive scan or expiry of the six-second budget keeps the journal.
 An older parent can be an adopting subreaper. An unreadable environment for the same user
 or an empty environment on a live user process needs another pass. Persistent uncertainty
-keeps admission held.
+keeps admission held. A zombie main thread can have live worker threads. An unreaped
+zombie can therefore block admission indefinitely.
 
 The marker covers cooperating helpers in the writer's user context. A helper that clears
 the marker **and** starts its own session can escape both checks. On Windows automatic
