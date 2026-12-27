@@ -148,4 +148,6 @@
     <!-- Repository rules the compiler checks in every test project (src/Antiphon.Analyzers): Git fixture cleanup, the build-slot clock and, in the lane projects, one lane per test class. -->
     <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
+  <!-- CARD-0683, CARD-2780: tests here launch real pty-hosts, which need the native apphost even when a build uses UseAppHost=false. -->
+  <Import Project="../Shared/OwnedPtyHost.targets" />
 </Project>
