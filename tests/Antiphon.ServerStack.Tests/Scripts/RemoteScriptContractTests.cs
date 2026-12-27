@@ -8419,6 +8419,16 @@ public sealed class RemoteScriptContractTests
         Regex.Matches(own, @"\bchown\b").Count.ShouldBe(3);
     }
 
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void C2803_State_init_skips_already_owned_paths()
+    {
+        var output = LinuxShell(C1168Harness("owned")).Replace("\r\n", "\n");
+        output.ShouldContain("owned exit=0\n");
+        output.ShouldContain("owned | state-init owned uid=");
+        output.ShouldContain("chown-paths=0\n");
+    }
+
     // CARD-1331. own_tree must spend one chown process on each find batch.
     // paths/32 sits above a batched walk of this fixture and below one process per path.
     [Test]
@@ -8462,7 +8472,9 @@ public sealed class RemoteScriptContractTests
                 "$$R/$1",
                 RegexOptions.Multiline)
             .Replace("\nuid=1654\n", "\nuid=$(id -u)\n", StringComparison.Ordinal)
-            .Replace("\ngid=1654\n", "\ngid=$(id -g)\n", StringComparison.Ordinal)
+            // All files start with the test user's group. Request a different group for the
+            // repair paths, then have the shim use our own group for the unprivileged syscall.
+            .Replace("\ngid=1654\n", mode == "owned" ? "\ngid=$(id -g)\n" : "\ngid=$(($(id -g) + 1))\n", StringComparison.Ordinal)
             .TrimEnd('\n');
         if (script.Contains("C1168_INIT", StringComparison.Ordinal)
             || script.Contains("C1168_CHOWN", StringComparison.Ordinal))
@@ -8503,7 +8515,8 @@ public sealed class RemoteScriptContractTests
               rm -f "$fail"
               exit 0
             fi
-            spec=$1
+            [ "$1" = "$EXPECTED_OWNER" ] || exit 2
+            spec=$TEST_OWNER
             shift
             if [ "${1:-}" = "--" ]; then
               shift
@@ -8560,7 +8573,14 @@ public sealed class RemoteScriptContractTests
             printf work > "$R/work/marker"
             export PATH="$root/bin:$PATH"
             export R
-            if [ "{{mode}}" = dangling ]; then
+            TEST_OWNER="$(id -u):$(id -g)"
+            EXPECTED_OWNER="$(id -u):$(($(id -g) + 1))"
+            export TEST_OWNER EXPECTED_OWNER
+            if [ "{{mode}}" = owned ]; then
+              EXPECTED_OWNER=$TEST_OWNER
+              export CHOWN_TRACE="$root/chown-trace"
+              : > "$CHOWN_TRACE"
+            elif [ "{{mode}}" = dangling ]; then
               mkdir -p "$R/work/venv/bin"
               ln -s /opt/codex/missing "$R/work/venv/bin/codex"
               export CHOWN_TRACE="$root/chown-trace"
@@ -8595,6 +8615,9 @@ public sealed class RemoteScriptContractTests
               [ "$(stat -c %u "$f")" = "$uid" ] || ok=no
             done
             echo "survivor-owned=$ok"
+            if [ "{{mode}}" = owned ]; then
+              echo "chown-paths=$(wc -l < "$CHOWN_TRACE" | tr -d ' ')"
+            fi
             if [ "{{mode}}" = dangling ]; then
               link="$R/work/venv/bin/codex"
               if [ -L "$link" ]; then echo link-present=yes; else echo link-present=no; fi

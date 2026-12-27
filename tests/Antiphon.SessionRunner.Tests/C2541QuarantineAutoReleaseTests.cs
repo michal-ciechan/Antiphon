@@ -490,6 +490,155 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
+    [Arguments("restart")]
+    [Arguments("renumbered device")]
+    [Arguments("Pushed")]
+    [Arguments("replacement")]
+    [Arguments("reflog")]
+    public async Task C2803_Recover_registration_on_remounted_volume(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.GitTrace = scratch.Root + "/git-events";
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        var registration = GitDir(lease.Path);
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+        pool.PhaseCut = phase =>
+        {
+            if (phase == "after-quarantine-worktree-unlink")
+                throw new InvalidOperationException(phase);
+        };
+        (await Should.ThrowAsync<InvalidOperationException>(() => pool.MaintainAsync(ct)))
+            .Message.ShouldBe("after-quarantine-worktree-unlink");
+        Directory.Exists(lease.Path).ShouldBeFalse();
+
+        // Give the scratch ledger the volume numbers from another mount namespace.
+        using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
+        var state = ledger.Read();
+        var row = state.QuarantinedDirectories.Single();
+        var proof = row.AutoRemovalRegistration.ShouldNotBeNull();
+        proof.WorktreeRemoved.ShouldBeTrue();
+        string PriorDevice(string identity) => shape == "renumbered device" ? "bad" + identity[identity.IndexOf(':')..] : identity;
+        row.AutoRemovalRegistration = proof with
+        {
+            Leaf = proof.Leaf with
+            {
+                Mount = proof.Leaf.Mount + 1, ParentIdentity = PriorDevice(proof.Leaf.ParentIdentity),
+                Identity = PriorDevice(proof.Leaf.Identity),
+            },
+            Entries = proof.Entries.Select(e => e with { Identity = PriorDevice(e.Identity!) }).ToArray(),
+        };
+        ledger.Write(state);
+        // Like chown, a chmod to the existing mode advances ctime alone.
+        foreach (var path in Directory.EnumerateFileSystemEntries(registration, "*", SearchOption.AllDirectories))
+            File.SetUnixFileMode(path, File.GetUnixFileMode(path));
+        RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(registration + "/HEAD").WriteStamp
+            .ShouldNotBe(proof.Entries.Single(e => e.Path == "HEAD").WriteStamp);
+
+        var refusal = "registration_changed";
+        if (shape == "replacement")
+        {
+            var old = registration + "-original";
+            Directory.Move(registration, old);
+            Directory.CreateDirectory(registration);
+            foreach (var path in Directory.GetFileSystemEntries(old))
+                Directory.Move(path, Path.Combine(registration, Path.GetFileName(path)));
+        }
+        if (shape == "reflog")
+        {
+            var commit = ScratchGit.CommitOnTreeOf(scratch.Clone, scratch.ShaA, "private", "c2803");
+            File.AppendAllText(registration + "/logs/HEAD",
+                commit + " " + scratch.ShaA + " c2803 <c2803@localhost> 1700000000 +0000\treset\n");
+            refusal = "commit " + commit + " is not on origin";
+        }
+
+        using var restarted = scratch.Pool();
+        if (shape == "Pushed")
+        {
+            var result = await restarted.ReleaseQuarantineAsync(new(row.DirId, "Pushed", "verified"), ct);
+            result.Outcome.ShouldBe("removed");
+            ledger.Read().QuarantinedDirectories.Single().Outcome.ShouldBe("removed: verified");
+        }
+        else
+        {
+            await restarted.StartAsync(ct);
+            if (shape is "replacement" or "reflog")
+            {
+                var held = restarted.Ledger().QuarantinedDirectories.Single();
+                held.IsOpen.ShouldBeTrue();
+                held.Outcome.ShouldBe("automatic: " + refusal);
+                var retry = await restarted.ReleaseQuarantineAsync(new(row.DirId, "Pushed", "verified"), ct);
+                LogGitStarts(scratch);
+                retry.Outcome.ShouldBe("refused");
+                retry.Detail.ShouldBe(refusal);
+                File.Exists(registration + "/locked").ShouldBeTrue();
+                return;
+            }
+            AssertClosedOnce(restarted, row.DirId);
+        }
+        LogGitStarts(scratch);
+        Directory.Exists(registration).ShouldBeFalse();
+    }
+
+    private static void LogGitStarts(C0824SlotScratch scratch) =>
+        Console.WriteLine("C2803 Git starts including helpers=" +
+            File.ReadLines(scratch.GitTrace!).Count(line => line.Contains("\"event\":\"version\"")));
+
+    [Test]
+    [Arguments(17, false)]
+    [Arguments(128, false)]
+    [Arguments(100, true)]
+    [Arguments(129, false)]
+    public async Task C2803_Nested_repositories_keep_their_own_custody(int count, bool unpublished, CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.GitTrace = scratch.Root + "/git-events";
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+        var root = Path.Combine(lease.Path, "nested");
+        var worktree = Path.Combine(root, "0");
+        Repository.Init(worktree);
+        if (unpublished)
+        {
+            Plant(worktree, "private", "only copy");
+            ScratchGit.CommitPath(worktree, "private", "private", "c2803");
+        }
+        for (var i = 1; i < count; i++)
+            Repository.Init(Path.Combine(root, i.ToString()), isBare: true);
+        await pool.MaintainAsync(ct);
+        LogGitStarts(scratch);
+        var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        if (unpublished || count > 128)
+        {
+            row.IsOpen.ShouldBeTrue();
+            row.Outcome.ShouldBe(unpublished ? "automatic: nested_unpushed" : "automatic: nested_limit");
+            if (unpublished)
+                File.ReadAllText(Path.Combine(worktree, "private")).ShouldBe("only copy");
+            Directory.GetDirectories(root).Length.ShouldBe(count);
+            return;
+        }
+        AssertClosedOnce(pool, row.DirId);
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        scratch.Argv.Where(args => args.Contains("rev-list") && args.Contains("--git-dir"))
+            .Select(args => args[Array.IndexOf(args, "--git-dir") + 1]).Distinct().Count().ShouldBe(count);
+    }
+
+    [Test]
     [Arguments("published")]
     [Arguments("branch tip")]
     [Arguments("branch reflog")]
