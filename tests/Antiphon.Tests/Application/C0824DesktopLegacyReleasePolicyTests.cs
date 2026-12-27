@@ -1282,7 +1282,8 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         await using var db = w.Db();
         var cursor = await db.WorktreeResidueCandidateCursors.AsNoTracking().SingleAsync(c => c.CandidateKey == key);
         cursor.LastOutcomeKey.ShouldBe(DesktopLegacyReleasePolicyService.Lane + "|Held|settling");
-        cursor.LastEvaluatedAt.ShouldBe(w.Now);
+        // timestamptz keeps microseconds; the fake clock is finer.
+        cursor.LastEvaluatedAt.ShouldBe(new DateTime(w.Now.Ticks - w.Now.Ticks % 10, w.Now.Kind));
     }
 
     /// <summary>V-23/G-50/G-51/G-53: a crash at each handoff recovers exactly once.</summary>
