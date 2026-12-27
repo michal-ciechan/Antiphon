@@ -13,10 +13,13 @@
     <PackageReference Include="TUnit" Version="1.44.0" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Antiphon.Tests/TestHelpers/AgentControlServiceFixture.cs" Link="TestHelpers/AgentControlServiceFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
