@@ -152,16 +152,18 @@ public static class RowRedirects
             Row = item.Row, Min = item.Min, Parts = item.Parts, Executed = item.Parts.Sum(part => executed(part.RunRow) ?? 0),
         }).ToList();
 
-    /// <summary>The first split row whose parts together executed fewer tests than its Min; null when every total holds.</summary>
-    internal static string? Shortfall(IReadOnlyList<RowRedirect>? redirects, Func<string, int?> executed) =>
-        WithTotals(redirects, executed)?.Where(item => item.IsSplit && item.Executed < item.Min)
+    /// <summary>Only a split below its original Min needs the parts' other-host skips. Keep the actual totals in the receipt.</summary>
+    internal static string? Shortfall(IReadOnlyList<RowRedirect>? redirects, Func<string, int?> executed, Func<string, int> otherHost) =>
+        WithTotals(redirects, executed)?.Where(item => item.IsSplit && item.Executed < item.Min
+                && item.Executed < PlatformSkip.Minimum(item.Min, item.Parts.Sum(part => otherHost(part.RunRow))))
             .Select(item => $"redirect-total-below-min: {item.Row} executed={item.Executed} min={item.Min}").FirstOrDefault();
 
     /// <summary>
     /// Qualifies the redirects of a receipt and answers a split row's plan id with its parts. Null when they hold, else the
     /// refusal reason. A strict receipt never carries one.
     /// </summary>
-    internal static string? Admit(ReportModel report, IReadOnlyList<string> rows, out IReadOnlyList<string> expanded)
+    internal static string? Admit(ReportModel report, IReadOnlyList<string> rows, out IReadOnlyList<string> expanded,
+        Func<ReportRow, int>? otherHost = null)
     {
         expanded = rows;
         if (report.Redirects is not { Count: > 0 } redirects)
@@ -175,7 +177,9 @@ public static class RowRedirects
                 || RunScheduler.NormalizeProject(build.Project) != part.To)
                 return "redirect_project_mismatch";
         }
-        if (Shortfall(redirects, id => report.Rows.FirstOrDefault(row => row.Id == id)?.Executed) is not null)
+        ReportRow PartRow(string id) => report.Rows.First(row => row.Id == id);
+        if (Shortfall(redirects, id => PartRow(id).Executed,
+                id => otherHost?.Invoke(PartRow(id)) ?? ReceiptQualification.OtherHostSkips(report.Host, PartRow(id))) is not null)
             return "redirect_total_below_min";
         var selected = rows.ToList();
         Expand(selected, redirects);

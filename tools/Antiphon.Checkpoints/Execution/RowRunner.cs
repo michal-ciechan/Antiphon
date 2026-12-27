@@ -330,9 +330,8 @@ public sealed class RowRunner
         var timings = PhaseTimings.Reduce(hostLaunch, hostExit, hostElapsed, parsed.Results);
 
         // A mixed selection's floor includes the other host's cases. They stay skipped in every counter.
-        var otherHost = request.Repeat == 1 && parsed.Skipped > 0
-            ? parsed.Results.Count(result => result.SkipTrace != null && PlatformSkip.ForOtherHost(result.SkipTrace, _platform.IsWindows)) : 0;
-        var minimum = Math.Max(1, request.MinExecuted - Math.Min(parsed.Skipped, otherHost));
+        var otherHost = request.Repeat == 1 && request.MinExecuted > 1 ? PlatformSkip.Count(parsed, _platform.IsWindows) : 0;
+        var minimum = PlatformSkip.Minimum(request.MinExecuted, otherHost);
 
         var repeatCheck = request.Repeat > 1
             ? RepeatEvidenceValidator.Validate(parsed, request.Repeat, nonce!, request.MinExecuted, request.Expect)
@@ -414,6 +413,7 @@ public sealed class RowRunner
                     Passed = parsed.Executed,
                     Failed = 0,
                     Skipped = parsed.Skipped,
+                    Results = parsed.Results,
                     ExecutedNames = parsed.ExecutedNames,
                     FailureNames = [],
                     Failures = [],
