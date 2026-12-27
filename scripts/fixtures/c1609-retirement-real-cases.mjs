@@ -72,37 +72,6 @@ function removeHostTree(target) {
     '[[ "$resolved" =~ ^/tmp/c1609rd[0-9a-f]{16}-host(/[A-Za-z0-9._-]+)*$ ]] || exit 2; ' +
     'rm -rf -- "$t"');
 }
-function hostOwnerGone(dir) {
-  let pid;
-  try { pid = fs.readFileSync(dir + '/owner.pid', 'utf8').trim(); }
-  catch { return undefined; }
-  if (!/^[1-9][0-9]*$/.test(pid)) return undefined;
-  try { fs.accessSync('/proc/' + pid); }
-  catch { return pid; }
-  try {
-    const cmd = fs.readFileSync('/proc/' + pid + '/cmdline');
-    if (!cmd.includes('c1609-retirement-real-cases.mjs')) return pid;
-    return null;
-  } catch { return null; }
-}
-function reapStaleHostTrees() {
-  let names;
-  try { names = fs.readdirSync('/tmp'); }
-  catch { return; }
-  for (const name of names) {
-    if (!/^c1609rd[0-9a-f]{16}-host$/.test(name)) continue;
-    const dir = '/tmp/' + name;
-    if (dir === scope.hostRoot) continue;
-    const gone = hostOwnerGone(dir);
-    if (gone === null) continue;
-    if (gone === undefined) {
-      const prefix = name.slice(0, -'-host'.length);
-      if (call(cli, ['ps', '-aq', '--filter', 'name=' + prefix + '-metadata'], true).stdout.trim()) continue;
-    }
-    removeHostTree(dir);
-    call(cli, ['rm', '-f', name.slice(0, -'-host'.length) + '-metadata'], true);
-  }
-}
 function rootRead(file) {
   assert(file.startsWith(scope.hostRoot + '/'));
   return rootRun('cat -- ' + q(file)).stdout;
@@ -207,12 +176,8 @@ async function prepare() {
   scope.helper=d('run','-d','--privileged','--pid','host','--network','none','--name',prefix+'-metadata',
     '--label',label+'='+prefix,scope.image,'sleep','infinity');
   save();
-  reapStaleHostTrees();
   rootRun('umask 077; mkdir ' + q(scope.hostRoot) + '; chmod 0755 ' + q(scope.hostRoot));
   rootRun('chown ' + applyUid + ':' + applyGid + ' ' + q(scope.hostRoot));
-  rootRun("printf '%s\\n' " + q(String(process.pid)) + ' > ' + q(scope.hostRoot + '/owner.pid')
-    + ' && chown ' + applyUid + ':' + applyGid + ' ' + q(scope.hostRoot + '/owner.pid')
-    + ' && chmod 0644 ' + q(scope.hostRoot + '/owner.pid'));
   // Leave /var/lib/docker at its production mode. The shared runner data root
   // is 0710 root:root; widening it hides the mountpoint scan this fixture
   // exists to witness. The applier reaches it only through the sudo shim.

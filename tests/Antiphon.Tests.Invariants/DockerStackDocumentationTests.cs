@@ -11,8 +11,8 @@ namespace Antiphon.Tests.Invariants;
 [Category("Unit")]
 public sealed class DockerStackDocumentationTests
 {
-    // CARD-2801. Repository discovery stays one find. The content test times that
-    // walk; this designated reader checks the scripts still call it once.
+    // CARD-2801. Repository discovery stays one find. This designated reader
+    // checks the scripts still call it once.
     [Test]
     public void Volume_discovery_keeps_one_repository_walk()
     {
