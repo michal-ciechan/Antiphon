@@ -31032,7 +31032,8 @@
       "path": "scripts/fixtures/c1008-recycle-cleanup.mjs",
       "classes": [
         "RetiredTempContainerDockerTests",
-        "RollingVolumeRecycleDockerTests"
+        "RollingVolumeRecycleDockerTests",
+        "VolumeRetirementDockerTests"
       ]
     },
     {
@@ -31040,7 +31041,8 @@
       "classes": [
         "RetiredTempContainerDockerTests",
         "RollingVolumeRecycleCensusChurnTests",
-        "RollingVolumeRecycleDockerTests"
+        "RollingVolumeRecycleDockerTests",
+        "VolumeRetirementDockerTests"
       ]
     },
     {
@@ -31082,6 +31084,8 @@
     {
       "path": "scripts/fixtures/c1609-retirement-real-cases.mjs",
       "classes": [
+        "RetiredTempContainerDockerTests",
+        "RollingVolumeRecycleDockerTests",
         "VolumeRetirementDockerTests"
       ]
     },
@@ -64400,7 +64404,8 @@
       "path": "tests/Antiphon.ServerStack.Tests/Scripts/RecycleDockerEnvironment.cs",
       "classes": [
         "RetiredTempContainerDockerTests",
-        "RollingVolumeRecycleDockerTests"
+        "RollingVolumeRecycleDockerTests",
+        "VolumeRetirementDockerTests"
       ]
     },
     {
@@ -64436,6 +64441,13 @@
       "classes": [
         "RepositoryAnalyzerTableGuardTests",
         "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/VolumeRetirementDockerTests.cs",
+      "classes": [
+        "RetiredTempContainerDockerTests",
+        "RollingVolumeRecycleDockerTests"
       ]
     },
     {
