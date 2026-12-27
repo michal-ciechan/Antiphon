@@ -57698,6 +57698,7 @@
         "HostCleanupCheckpointAuthorityTests",
         "HostCleanupCheckpointCompatibilityTests",
         "LoadTimeoutBoundWitnessTests",
+        "ParentHoldTests",
         "ReapedProcStatIdentityTests",
         "TempRootSweepAnchoredDeleteTests",
         "WaitCommandTests"
