@@ -357,7 +357,10 @@ public class BusySessionGateTests
 
     private static VerificationExecutionBinding Binding(RuntimeWorld world, Guid id) => new(Guid.NewGuid(),
         new(Guid.NewGuid(), Guid.NewGuid(), new string('a', 40)), new(id, RuntimeWorld.Generation),
-        new("/r", "/r/.git", "/w", "/r/.git/worktrees/w", "b", Guid.NewGuid()), VerificationCustodyBackends.LinuxCgroup, world.StoreId);
+        // Below the test's own folder: "/r" is no full path on Windows, and the store refuses such a binding.
+        new(Path.Combine(world.Root, "r"), Path.Combine(world.Root, "r", ".git"), Path.Combine(world.Root, "w"),
+            Path.Combine(world.Root, "r", ".git", "worktrees", "w"), "b", Guid.NewGuid()),
+        VerificationCustodyBackends.LinuxCgroup, world.StoreId);
 
     private static PhoneHomeCommandDispatcher Dispatcher(RuntimeWorld world) => Dispatcher(world.Runtime, world.Root);
 
