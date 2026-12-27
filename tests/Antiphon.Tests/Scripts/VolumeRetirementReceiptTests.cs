@@ -1652,7 +1652,7 @@ public sealed class VolumeRetirementReceiptTests
                 baseline_fresh "$@"
             }
             """);
-        var run = await f.Preview(proof, extra: "export C1609_RETIREMENT_FILE=" + VolumeRetirementFixture.Q(module), beforeControl: () =>
+        var run = await f.Preview(proof, extra: "export C1609_RETIREMENT_FILE=" + VolumeRetirementFixture.Quote(module), beforeControl: () =>
         {
             if (extraHeads > 0) File.Move(packed, Path.Combine(f.Bare, "packed-refs"));
             return Task.CompletedTask;
