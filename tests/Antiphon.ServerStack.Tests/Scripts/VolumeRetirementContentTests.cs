@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Antiphon.Nightly;
 using Antiphon.TestSupport;
 using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
@@ -113,6 +114,179 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
         run.Output.ShouldContain("C1008_PRIVATE_ORIGIN repo=repos/outer/x ");
         run.Output.ShouldNotContain("RecycleGitAuditUnknown");
         File.Exists(Path.Combine(outer, ".git", "modules", "x", "HEAD")).ShouldBeTrue();
+    }
+
+    // CARD-2794. Find still refuses when it cannot read a directory. The
+    // diagnosis names the first unreadable directory and how many there are.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Unreadable_directory_names_the_first_folder_and_the_count(bool main)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (origin, outer) = await repositories.CopyInto(host);
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, "repos/outer", origin);
+        var hidden = Path.Combine(outer, "unreadable-a");
+        var secret = Path.Combine(outer, "my-token-abc");
+        var q = VolumeRetirementFixture.Quote;
+        try
+        {
+            var setup = await VolumeRetirementFixture.Bash($"""
+                set -euo pipefail
+                mkdir -p -- {q(hidden)} {q(secret)}
+                chmod 000 -- {q(hidden)} {q(secret)}
+                """);
+            setup.Exit.ShouldBe(0, setup.Output);
+            var run = await fixture.Audit(new(0, "", "", ""), inventory: true,
+                beforeInventoryClock: main ? "unset C1609_CONTENT_V2" : null);
+            run.Exit.ShouldBe(2, run.Output);
+            var audit = run.Output.Split('\n').First(line => line.StartsWith("audit check=find-repositories ", StringComparison.Ordinal));
+            var named = audit is "audit check=find-repositories status=1 repo=repos/outer/unreadable-a reason=unreadable-2"
+                or "audit check=find-repositories status=1 repo=repos/outer/REDACTED reason=unreadable-2";
+            named.ShouldBeTrue(run.Output);
+            run.Output.ShouldContain("RecycleGitAuditUnknown");
+            RollingPs.TestC1008SafeAuditDiagnosis("RecycleGitAuditUnknown " + audit).ShouldBeTrue(audit);
+        }
+        finally
+        {
+            if (Directory.Exists(hidden) || Directory.Exists(secret))
+            {
+                var restored = await VolumeRetirementFixture.Bash($"""
+                    set -euo pipefail
+                    chmod 755 -- {q(hidden)} {q(secret)}
+                    """);
+                restored.Exit.ShouldBe(0, restored.Output);
+            }
+        }
+    }
+
+    // CARD-2801. A bare store whose HEAD is a symlink is a repository on the
+    // work volume. Temp already refuses that link. A private commit must not
+    // pass either volume.
+    [Test]
+    [Arguments("work")]
+    [Arguments("tmp")]
+    public async Task Symlink_head_bare_store_with_a_private_commit_is_found(string volume)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (origin, outer) = await repositories.CopyInto(host);
+        var onTmp = volume == "tmp";
+        var store = onTmp
+            ? Path.Combine(VolumeRetirementFixture.TmpMount(host), "linked")
+            : Path.Combine(VolumeRetirementFixture.WorkMount(host), "repos", "linked");
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, "repos/outer", origin);
+        var q = VolumeRetirementFixture.Quote;
+        var planted = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            git clone -q --bare {{q(origin)}} {{q(store)}}
+            git --git-dir={{q(store)}} remote set-url origin {{q(VolumeRetirementFixture.OriginUrl)}}
+            rm -f -- {{q(Path.Combine(store, "HEAD"))}}
+            ln -s refs/heads/main {{q(Path.Combine(store, "HEAD"))}}
+            test -L {{q(Path.Combine(store, "HEAD"))}}
+            oid=$(git --git-dir={{q(store)}} -c user.name=Fixture -c user.email=fixture@example.invalid commit-tree 'HEAD^{tree}' -m private)
+            git --git-dir={{q(store)}} update-ref HEAD "$oid"
+            test "$(git --git-dir={{q(store)}} rev-parse --is-bare-repository)" = true
+            if git --git-dir={{q(origin)}} cat-file -e "$oid^{commit}" 2>/dev/null; then exit 1; fi
+            """);
+        planted.Exit.ShouldBe(0, planted.Output);
+        await fixture.Git(outer, "remote", "set-url", "origin", VolumeRetirementFixture.OriginUrl);
+        var proof = await fixture.WriteProof();
+        proof.Exit.ShouldBe(0, proof.Output);
+        if (onTmp)
+        {
+            var run = await fixture.Preview(proof);
+            run.Exit.ShouldBe(2, run.Output);
+            run.Output.ShouldContain("audit check=git-dir-layout status=0 repo=/tmp/linked/HEAD", customMessage: run.Output);
+            run.Output.ShouldContain("RecycleGitAuditUnknown");
+            run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+        }
+        else
+        {
+            var run = await fixture.Audit(proof);
+            run.Exit.ShouldBe(2, run.Output);
+            run.Output.ShouldContain("repo=repos/linked", customMessage: run.Output);
+            run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+        }
+    }
+
+    // CARD-2801. HEAD plus commondir inside a checkout's .git/hooks is a store
+    // on the temp volume too. Work already refuses that shape.
+    [Test]
+    public async Task Tmp_checkout_refuses_a_split_store_under_git_hooks()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (origin, outer) = await repositories.CopyInto(host);
+        var tmp = Path.Combine(VolumeRetirementFixture.TmpMount(host), "checkout");
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, "./tmp/checkout", origin);
+        Directory.Move(outer, tmp);
+        await fixture.Git(tmp, "remote", "set-url", "origin", VolumeRetirementFixture.OriginUrl);
+        var donor = Path.Combine(host.Root, "donor");
+        var q = VolumeRetirementFixture.Quote;
+        var planted = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            git init -q -b main {{q(donor)}}
+            git -C {{q(donor)}} config user.name Someone
+            git -C {{q(donor)}} config user.email someone@example.invalid
+            printf 'private\n' > {{q(Path.Combine(donor, "private.txt"))}}
+            git -C {{q(donor)}} add private.txt
+            git -C {{q(donor)}} -c commit.gpgsign=false commit -qm private
+            git_dir={{q(Path.Combine(tmp, ".git"))}}
+            mkdir -p -- "$git_dir/hooks/store" "$git_dir/hooks/real"
+            cp -a -- {{q(Path.Combine(donor, ".git", "objects"))}} "$git_dir/hooks/real/objects"
+            cp -a -- {{q(Path.Combine(donor, ".git", "refs"))}} "$git_dir/hooks/real/refs"
+            cp -a -- {{q(Path.Combine(donor, ".git", "config"))}} "$git_dir/hooks/real/config"
+            cp -a -- {{q(Path.Combine(donor, ".git", "HEAD"))}} "$git_dir/hooks/store/HEAD"
+            printf '../real\n' > "$git_dir/hooks/store/commondir"
+            test ! -L "$git_dir/hooks/store/HEAD"
+            test -f "$git_dir/hooks/store/HEAD"
+            oid=$(git --git-dir="$git_dir/hooks/store" rev-parse HEAD)
+            if git --git-dir="$git_dir" cat-file -e "$oid^{commit}" 2>/dev/null; then exit 1; fi
+            """);
+        planted.Exit.ShouldBe(0, planted.Output);
+        var proof = await fixture.WriteProof();
+        proof.Exit.ShouldBe(0, proof.Output);
+        var run = await fixture.Preview(proof);
+        run.Exit.ShouldBe(2, run.Output);
+        run.Output.ShouldContain("audit check=git-dir-shape status=0 repo=/tmp/checkout/.git/hooks/store", customMessage: run.Output);
+        run.Output.ShouldContain("RecycleGitAuditUnknown");
+        run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+    }
+
+    // CARD-2801. A fetched branch named refs, or objects/x, leaves files under
+    // refs/ and logs/refs/. Those reflogs are not a second store.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Branch_reflogs_named_refs_or_objects_are_not_stores(bool main)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (origin, outer) = await repositories.CopyInto(host);
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, "repos/outer", origin);
+        var q = VolumeRetirementFixture.Quote;
+        var setup = await VolumeRetirementFixture.Bash($"""
+            set -euo pipefail
+            cd {q(outer)}
+            oid=$(git rev-parse HEAD)
+            mkdir -p .git/logs/refs/remotes/origin/objects .git/refs/remotes/origin/objects
+            printf 'ref: refs/heads/main\n' > .git/logs/refs/remotes/origin/HEAD
+            printf '%s\n' "$oid" > .git/logs/refs/remotes/origin/objects/x
+            printf '%s\n' "$oid" > .git/logs/refs/remotes/origin/refs
+            printf '%s\n' "$oid" > .git/refs/remotes/origin/objects/x
+            printf '%s\n' "$oid" > .git/refs/remotes/origin/refs
+            test -f .git/logs/refs/remotes/origin/HEAD
+            test -d .git/logs/refs/remotes/origin/objects
+            test -f .git/logs/refs/remotes/origin/refs
+            """);
+        setup.Exit.ShouldBe(0, setup.Output);
+        var run = await fixture.Audit(new(0, "", "", ""), inventory: true,
+            beforeInventoryClock: main ? "unset C1609_CONTENT_V2" : null);
+        run.Exit.ShouldBe(0, run.Output);
+        run.Output.ShouldNotContain("RecycleGitAuditUnknown");
+        run.Output.ShouldContain("C1008_PRIVATE_ORIGIN repo=repos/outer ");
     }
 
     [Test]
