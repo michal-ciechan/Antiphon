@@ -396,8 +396,9 @@ public class AgentTaskLandSweepTests(AgentTaskLandSweepTests.CarrierHistory hist
             }
         }
 
-        public Task<RepositoryLease?> TryAcquireAsync(string repository, CancellationToken ct)
+        public Task<RepositoryLease?> TryAcquireAsync(string repository, RepositoryLeaseOwnerTag owner, CancellationToken ct)
         {
+            _ = owner;
             Leases++;
             return Task.FromResult<RepositoryLease?>(new Lease(repository));
         }
