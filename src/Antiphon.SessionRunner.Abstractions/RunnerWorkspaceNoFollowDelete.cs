@@ -606,8 +606,8 @@ internal static class RunnerWorkspaceNoFollowDelete
 
     // struct stat: x64 has the link count (64 bit) before the mode, arm64 the mode before the link count (32 bit).
     // Device, inode, size and the three times are at the same place in both.
-    private static readonly int StatMode = LinuxOpenFlags.Arm64 ? 16 : 24;
-    private static readonly int StatOwner = LinuxOpenFlags.Arm64 ? 24 : 28;
+    private static int StatMode => LinuxOpenFlags.Arm64 ? 16 : 24;
+    private static int StatOwner => LinuxOpenFlags.Arm64 ? 24 : 28;
 
     private static long LinkCount(IntPtr stat) =>
         LinuxOpenFlags.Arm64 ? (uint)Marshal.ReadInt32(stat, 20) : Marshal.ReadInt64(stat, 16);
