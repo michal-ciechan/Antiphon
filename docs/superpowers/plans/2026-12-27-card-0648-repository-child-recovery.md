@@ -68,4 +68,3 @@ The direct tests use a shared scratch Git template and a single isolated worker 
 | CP-30 | green | CP-2 | landing-git | `/*/*/(LandGeneratedArtifactTests*)\|(LandWarmArtifactsTests*)\|(LandingGitTests*)\|(LandingSourceFreshnessTests*)/*` | R-3 | pass | 4 | 8 |
 | CP-31 | green | CP-2 | reply | `/*/*/(AgentTaskReplyIntegrationTests*)/*` | R-3 | pass | 1 | 12 |
 | CP-32 | green | CP-2 | delivery | `/*/*/(AgentTaskDeliveryWatchdogTests*)\|(AgentTaskLandApprovalRequestTests*)\|(AgentTaskLandPublicationTests*)\|(AgentTaskLandRequestTests*)/*` | R-3 | pass | 4 | 12 |
-
