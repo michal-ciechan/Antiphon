@@ -157,5 +157,11 @@ public sealed class Server2RollingWitnessTests
         }
         failures.ShouldBeEmpty("Audit diagnosis mismatches: " + string.Join(", ", failures));
         checks.ShouldBe(12, "OUTPUT audit-diagnosis checks=12 passed=12");
+        RollingPs.TestC1008SafeAuditDiagnosis(
+            "RecycleGitAuditUnknown audit check=find-repositories status=1 repo=repos/outer/unreadable-a reason=unreadable-2")
+            .ShouldBeTrue("unreadable diagnosis");
+        RollingPs.TestC1008SafeAuditDiagnosis(
+            "RecycleGitAuditUnknown audit check=find-repositories status=1 repo=repos/outer/REDACTED reason=unreadable-1")
+            .ShouldBeTrue("redacted unreadable diagnosis");
     }
 }

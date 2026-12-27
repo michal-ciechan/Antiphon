@@ -289,6 +289,70 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
         run.Output.ShouldContain("C1008_PRIVATE_ORIGIN repo=repos/outer ");
     }
 
+    // CARD-2801. The repository walk stays the one find it already is.
+    // Eight and 512 synthetic checkouts time that same predicate set.
+    [Test]
+    public async Task Discovery_walk_stays_one_find_at_eight_and_five_hundred_twelve_checkouts()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        var remote = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c590-remote.sh"));
+        var audit = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "c1008-content-audit.sh"));
+        Count(remote, "find -P \"$@\"").ShouldBe(1);
+        Count(remote, "find -P \"$root\" -xdev").ShouldBe(0);
+        Count(audit, "find -P \"$base\" -xdev").ShouldBe(0);
+        Count(remote, "find_repositories \"$root\"").ShouldBe(1);
+        Count(audit, "find_repositories \"$base\"").ShouldBe(1);
+        var run = await VolumeRetirementFixture.Bash("""
+            set -euo pipefail
+            roots=()
+            cleanup() { rm -rf -- "${roots[@]}"; }
+            trap cleanup EXIT
+            measure() {
+              local n="$1" i d root scratch start end
+              root=$(mktemp -d)
+              scratch=$(mktemp -d)
+              roots+=("$root" "$scratch")
+              for ((i = 1; i <= n; i++)); do
+                d="$root/c$i/.git"
+                mkdir -p -- "$d/logs/refs/remotes/origin/objects" "$d/refs/remotes/origin/objects"
+                printf 'ref: refs/heads/main\n' > "$d/HEAD"
+                printf 'ref: refs/heads/main\n' > "$d/logs/refs/remotes/origin/HEAD"
+                printf 'x\n' > "$d/logs/refs/remotes/origin/objects/x"
+                printf 'x\n' > "$d/logs/refs/remotes/origin/refs"
+                printf 'x\n' > "$d/refs/remotes/origin/objects/x"
+                printf 'x\n' > "$d/refs/remotes/origin/refs"
+              done
+              start=$(date +%s%N)
+              find -P "$root" -xdev \
+                \( -name .git -o -name HEAD ! -path '*/.git/HEAD' \( -type f -o -type l \) \) \
+                \( -path '*/.git/*' -fprint0 "$scratch/admin-candidates" -o \
+                   \( -name .git -o -type f -o -type l \) -fprint0 "$scratch/repositories" \) \
+                , -type l -fprint0 "$scratch/links"
+              end=$(date +%s%N)
+              awk -v n="$n" -v s="$start" -v e="$end" 'BEGIN { printf "DISCOVERY count=%d seconds=%.3f\n", n, (e - s) / 1e9 }'
+            }
+            measure 8
+            measure 512
+            """);
+        run.Exit.ShouldBe(0, run.Output);
+        run.Output.ShouldContain("DISCOVERY count=8 seconds=");
+        run.Output.ShouldContain("DISCOVERY count=512 seconds=");
+        Console.WriteLine(run.Output);
+
+        static int Count(string text, string needle)
+        {
+            var count = 0;
+            var at = 0;
+            while ((at = text.IndexOf(needle, at, StringComparison.Ordinal)) >= 0)
+            {
+                count++;
+                at += needle.Length;
+            }
+
+            return count;
+        }
+    }
+
     [Test]
     public async Task Tmp_orphan_with_uncommitted_content_refuses_retirement()
     {

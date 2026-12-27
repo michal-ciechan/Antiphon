@@ -122,6 +122,7 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Symlink_head_bare_store_with_a_private_commit_is_found", 2, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_checkout_refuses_a_split_store_under_git_hooks", 1, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Branch_reflogs_named_refs_or_objects_are_not_stores", 2, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Discovery_walk_stays_one_find_at_eight_and_five_hundred_twelve_checkouts", 1, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_orphan_with_uncommitted_content_refuses_retirement", 1, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_repository_needs_its_own_publication_proof", 4, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_published_bare_repository_refuses_a_hidden_store", 1, VolumeRetirementNativeLinuxReason),
