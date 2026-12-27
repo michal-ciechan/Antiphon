@@ -1,0 +1,130 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Application;
+
+/// <summary>
+/// CARD-2797. An immediate delivery can end without anybody knowing whether the prompt was submitted. Its caller must
+/// hear that, and not to send the message again, instead of the generic answer 500 "An unexpected error occurred."
+/// </summary>
+[Category("Integration")]
+[NotInParallel("MessageQueue")]
+public class C2797SendNowAnswerTests
+{
+    private const string Body = "the prompt that was typed once";
+
+    [Test]
+    [Arguments("send-now", "refused-repeat")]
+    [Arguments("send-now", "enter-timeout")]
+    [Arguments("send-now", "enter-lost")]
+    [Arguments("enqueue", "refused-repeat")]
+    [Arguments("enqueue", "enter-timeout")]
+    [Arguments("enqueue", "enter-lost")]
+    [Arguments("refine", "enter-timeout")]
+    [Arguments("refine", "enter-lost")]
+    public async Task C2797_An_unknown_delivery_says_do_not_send_it_again(string caller, string cause)
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false, queueClockSpeed: 5);
+        using var http = h.Http;
+        var task = await WorkingAsync(h);
+        var adapter = h.Bridge.Adapter;
+        adapter.OnSubmitted = _ => Task.CompletedTask; // No transcript record.
+        var enters = 0;
+        adapter.BeforeInput = (input, _) => input == "\r" && ++enters >= (cause == "refused-repeat" ? 2 : 1)
+            ? Task.FromException(Failure(cause)) : Task.CompletedTask;
+
+        using var answer = await PostAsync(h, http, caller, task);
+
+        var text = await answer.Content.ReadAsStringAsync();
+        answer.StatusCode.ShouldBe(HttpStatusCode.Conflict, text);
+        var problem = JsonDocument.Parse(text).RootElement;
+        problem.GetProperty("code").GetString().ShouldBe("input_delivery_unknown");
+        problem.GetProperty("detail").GetString()!.ShouldContain("Do not send it again");
+        adapter.Killed.ShouldBeFalse();
+        adapter.Inputs.Count(i => i != "\r").ShouldBe(1);
+        var rows = await h.RowsAsync();
+        if (caller == "enqueue")
+        {
+            rows.ShouldBeEmpty();
+            return;
+        }
+        // The queue still holds the attempt and waits for its evidence, so the same row cannot be sent twice.
+        var row = rows.ShouldHaveSingleItem();
+        (row.Status, row.DeliveryVerdict, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Sent, null, 1));
+        using var again = await http.PostAsJsonAsync($"/api/sessions/{h.SessionId}/messages/{row.Id}/send-now", new { });
+        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        adapter.Inputs.Count(i => i != "\r").ShouldBe(1);
+    }
+
+    /// <summary>Control. What is known not to have been sent keeps its own answer: sending it again is right.</summary>
+    [Test]
+    [Arguments("send-now")]
+    [Arguments("enqueue")]
+    [Arguments("refine")]
+    public async Task C2797_A_message_that_was_not_sent_keeps_its_answer(string caller)
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false, queueClockSpeed: 5);
+        using var http = h.Http;
+        var task = await WorkingAsync(h);
+        h.Bridge.Adapter.BeforeInput = (_, _) => Task.FromException(new PhoneHomeTransportException(
+            PhoneHomeProblemTypes.ConnectionClosedBeforeSend, "closed before Input was sent"));
+
+        using var answer = await PostAsync(h, http, caller, task);
+
+        var text = await answer.Content.ReadAsStringAsync();
+        answer.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, text);
+        text.ShouldContain("no message body was sent");
+        text.ShouldNotContain("input_delivery_unknown");
+        h.Bridge.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    private static Exception Failure(string cause) => cause switch
+    {
+        "refused-repeat" => new ServiceUnavailableException(
+            "The runner has lost its connection to the terminal host. Nothing was sent.", HerdrProblemTypes.Unreachable),
+        "enter-timeout" => new TimeoutException("no answer to Input"),
+        "enter-lost" => new PhoneHomeTransportException(
+            PhoneHomeProblemTypes.ConnectionClosedInFlight, "closed while Input was in flight"),
+        _ => throw new ArgumentOutOfRangeException(nameof(cause)),
+    };
+
+    private static async Task<HttpResponseMessage> PostAsync(
+        PhoneHomeOutageHarness h, HttpClient http, string caller, Guid task) => caller switch
+    {
+        "send-now" => await http.PostAsJsonAsync(
+            $"/api/sessions/{h.SessionId}/messages/{(await h.PendingAsync(Body)).Id}/send-now", new { }),
+        "enqueue" => await http.PostAsJsonAsync($"/api/sessions/{h.SessionId}/messages", new { body = Body, mode = "Now" }),
+        "refine" => await http.PostAsJsonAsync($"/api/agent-tasks/{task}/refine", new { message = Body, now = true }),
+        _ => throw new ArgumentOutOfRangeException(nameof(caller)),
+    };
+
+    private static async Task<Guid> WorkingAsync(PhoneHomeOutageHarness h)
+    {
+        // Codex: its input is written without the dialog guard of Claude, so a lost pipe is an exception.
+        h.Bridge.Adapter.CodexComposerChrome = true;
+        h.Bridge.Adapter.DialogGuardEnabled = h.Bridge.Adapter.ClaudeComposerChrome = false;
+        await using var db = h.Db();
+        await db.AgentSessions.Where(s => s.Id == h.SessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentKind, AgentKind.Codex));
+        var id = Guid.NewGuid();
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = id, RootTaskId = id, AgentSessionId = h.SessionId, AgentKind = AgentKind.Codex,
+            Title = "working delegate", Goal = "Check the rows", Kind = AgentTaskKind.Worker,
+            Role = AgentTaskRole.Code, ModelLevel = AgentModelLevel.High, Workspace = WorkspaceMode.Shared,
+            WorkingDirectory = h.Bridge.TempRoot, Status = AgentTaskStatus.Working,
+            CreatedAt = h.Bridge.Now, DispatchedAt = h.Bridge.Now,
+        });
+        await db.SaveChangesAsync();
+        return id;
+    }
+}
