@@ -21,7 +21,7 @@ cache="$root/bin-launcher/antiphon-scripts"
 mark="$root/.antiphon/launcher/antiphon-scripts"
 # Every file the CLI is built from lies here, or is a build file in the root, scripts/ or src/ (tests/ has none of its own
 # projects in it): AntiphonCliLauncherTests compares this with CliInputs.
-inputs="scripts/lib src/Antiphon.Hosting/PwshPrivateCache.cs src/Antiphon.IO.ReadThrough src/Antiphon.IO.WriteBehind src/Antiphon.SessionRunner.Contracts tests/Shared"
+inputs="scripts/lib src/Antiphon.HostCleanup.Native.Linux/LinuxProcStat.cs src/Antiphon.Hosting/PwshPrivateCache.cs src/Antiphon.IO.ReadThrough src/Antiphon.IO.WriteBehind src/Antiphon.SessionRunner.Contracts tests/Shared"
 
 sum=sha256sum
 command -v sha256sum >/dev/null 2>&1 || sum='shasum -a 256'
