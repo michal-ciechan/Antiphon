@@ -34,6 +34,7 @@
     <Compile Include="../GitIndexFlags.cs" Link="GitIndexFlags.cs" />
     <Compile Include="../ReleaseGateTag.cs" Link="ReleaseGateTag.cs" />
     <Compile Include="../SourceGrep.cs" Link="SourceGrep.cs" />
+    <Compile Include="../../../src/Antiphon.HostCleanup.Native/X64OpenFlags.cs" Link="X64OpenFlags.cs" />
     <!-- CARD-1313: the selector identity (TestSelection.SelectorFiles). The running selector compares its own sources
          with the candidate's blobs, so they travel with the assembly. -->
     <EmbeddedResource Include="TestSelection.cs;TestSelectionCatalog.cs;TestSelectionGit.cs;TestSelectionJson.cs" LogicalName="selector/%(Filename)%(Extension)" />

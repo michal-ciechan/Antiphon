@@ -1,7 +1,7 @@
-// lstat/open/fstat for test-phase-evidence.ps1 on Linux and macOS. Also compiled on its own by Add-Type: keep it to
-// the C# 5 surface.
+// lstat/open/fstat for the test-phase evidence, the timing readers and the historical evidence on Linux and macOS.
 using System;
 using System.Runtime.InteropServices;
+using Antiphon.HostCleanup.Checkpoints;
 namespace Antiphon.TestPhase {
     // The Linux x86_64 struct stat. On macOS FileIdentity fills the same fields from the Darwin struct stat.
     [StructLayout(LayoutKind.Sequential)]
@@ -33,7 +33,7 @@ namespace Antiphon.TestPhase {
         [FieldOffset(96)] public long Size;
     }
 
-    // Callers pass Linux open(2) flag values; on macOS the known ones are translated to the Darwin values.
+    // Callers pass the Linux x64 open(2) flag values; on arm64 Linux and on macOS they are translated.
     public static class FileIdentity {
         private static readonly bool Darwin = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
         private static readonly bool DarwinX64 = Darwin && RuntimeInformation.ProcessArchitecture == Architecture.X64;
@@ -47,7 +47,7 @@ namespace Antiphon.TestPhase {
         }
 
         public static int Open(string path, int flags) {
-            if (!Darwin) return LinuxOpen(path, flags);
+            if (!Darwin) return LinuxOpen(path, X64OpenFlags.ForThisMachine(flags));
             return DarwinOpen(path, DarwinFlags(flags));
         }
 

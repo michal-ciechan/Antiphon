@@ -374,6 +374,11 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.FileIdentityOpenTests.A_link_is_not_opened_as_the_file_behind_it",
+      "reasonPrefix": "open(2) flags are POSIX; Windows opens the link itself"
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.A_kept_build_runs_only_for_the_inputs_and_content_it_was_published_with",
       "reasonPrefix": "a Windows reset removes the CLI cache, so the Windows launchers check nothing"
     },

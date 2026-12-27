@@ -492,7 +492,7 @@ public static class HistoricalEvidence
         if (OperatingSystem.IsLinux())
         {
             if (Statx(-100, path, 0x100, 0x7ff, out var stat) != 0 || (stat.Mode & 0xf000) != 0x8000) throw Refuse("evidence-link: not regular");
-            var fd = Open(path, 0x80000 | 0x20000 | 0x800);
+            var fd = Antiphon.TestPhase.FileIdentity.Open(path, 0x80000 | 0x20000 | 0x800);
             if (fd < 0) throw Refuse("evidence-open");
             return new SafeFileHandle((IntPtr)fd, true);
         }
@@ -550,7 +550,6 @@ public static class HistoricalEvidence
     }
     [StructLayout(LayoutKind.Sequential)] private struct WindowsBasic { public long Creation, Access, Write, Change; public uint Attributes; }
     [DllImport("libc", EntryPoint = "statx", SetLastError = true)] private static extern int Statx(int fd, string path, int flags, uint mask, out LinuxStatx stat);
-    [DllImport("libc", EntryPoint = "open", SetLastError = true)] private static extern int Open(string path, int flags);
     [DllImport("libc", EntryPoint = "readlink", SetLastError = true)] private static extern nint ReadLink(string path, byte[] buffer, nuint size);
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)] private static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out WindowsInfo info);
