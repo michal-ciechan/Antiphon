@@ -148,6 +148,8 @@ public sealed class RepositoryChildAdmissionTests
         Outside().ShouldBeFalse("missing parent");
         table[20] = new(20, 1, 41, 'R');
         Outside().ShouldBeFalse("adopted by init");
+        table[20] = new(20, 0, 41, 'R');
+        Outside().ShouldBeTrue("container exec with a parent outside the PID namespace");
         table[20] = new(20, 18, 41, 'R');
         table[18] = new(18, 1, 19, 'S');
         Outside().ShouldBeTrue("unrelated older tree");
