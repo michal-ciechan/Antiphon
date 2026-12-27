@@ -3,21 +3,30 @@ using System;
 using System.Runtime.InteropServices;
 using Antiphon.HostCleanup.Checkpoints;
 namespace Antiphon.TestPhase {
-    // The Linux x86_64 struct stat. On macOS FileIdentity fills the same fields from the Darwin struct stat.
-    [StructLayout(LayoutKind.Sequential)]
+    // The fields of struct stat that are read here, with the values Linux and macOS give them.
     public struct LinuxStat {
         public ulong Dev;
         public ulong Ino;
         public ulong Nlink;
         public uint Mode;
         public uint Uid;
-        public uint Gid;
-        public int Pad0;
-        public ulong Rdev;
         public long Size;
-        public ulong A; public ulong B; public ulong C; public ulong D;
-        public ulong E; public ulong F; public ulong G; public ulong H;
-        public ulong I; public ulong J; public ulong K; public ulong L;
+        public long MtimeSeconds;
+        public long MtimeNanoseconds;
+    }
+
+    // struct statx is the same on every architecture. struct stat is not.
+    [StructLayout(LayoutKind.Explicit, Size = 256)]
+    internal struct LinuxStatx {
+        [FieldOffset(16)] public uint Nlink;
+        [FieldOffset(20)] public uint Uid;
+        [FieldOffset(28)] public ushort Mode;
+        [FieldOffset(32)] public ulong Ino;
+        [FieldOffset(40)] public ulong Size;
+        [FieldOffset(112)] public long MtimeSeconds;
+        [FieldOffset(120)] public uint MtimeNanoseconds;
+        [FieldOffset(136)] public uint DevMajor;
+        [FieldOffset(140)] public uint DevMinor;
     }
 
     // The Darwin 64-bit-inode struct stat (arm64, and x86_64 through the $INODE64 entry points).
@@ -28,8 +37,8 @@ namespace Antiphon.TestPhase {
         [FieldOffset(6)] public ushort Nlink;
         [FieldOffset(8)] public ulong Ino;
         [FieldOffset(16)] public uint Uid;
-        [FieldOffset(20)] public uint Gid;
-        [FieldOffset(24)] public int Rdev;
+        [FieldOffset(48)] public long MtimeSeconds;
+        [FieldOffset(56)] public long MtimeNanoseconds;
         [FieldOffset(96)] public long Size;
     }
 
@@ -39,7 +48,7 @@ namespace Antiphon.TestPhase {
         private static readonly bool DarwinX64 = Darwin && RuntimeInformation.ProcessArchitecture == Architecture.X64;
 
         public static int LStat(string path, out LinuxStat stat) {
-            if (!Darwin) return LinuxLStat(path, out stat);
+            if (!Darwin) return LinuxStatOf(-100, path, 0x100 | 0x800, out stat); // AT_FDCWD, AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT, as lstat
             DarwinStat raw;
             int result = DarwinX64 ? DarwinLStatX64(path, out raw) : DarwinLStat(path, out raw);
             stat = FromDarwin(raw);
@@ -52,7 +61,7 @@ namespace Antiphon.TestPhase {
         }
 
         public static int FStat(int fd, out LinuxStat stat) {
-            if (!Darwin) return LinuxFStat(fd, out stat);
+            if (!Darwin) return LinuxStatOf(fd, "", 0x1000, out stat); // AT_EMPTY_PATH
             DarwinStat raw;
             int result = DarwinX64 ? DarwinFStatX64(fd, out raw) : DarwinFStat(fd, out raw);
             stat = FromDarwin(raw);
@@ -62,6 +71,23 @@ namespace Antiphon.TestPhase {
         [DllImport("libc", EntryPoint="close", SetLastError=true)]
         public static extern int Close(int fd);
 
+        private static int LinuxStatOf(int fd, string path, int flags, out LinuxStat stat) {
+            LinuxStatx raw;
+            int result = Statx(fd, path, flags, 0x7ff, out raw);
+            stat = new LinuxStat();
+            // The dev_t of struct stat.
+            stat.Dev = (raw.DevMinor & 0xffUL) | ((raw.DevMajor & 0xfffUL) << 8)
+                | ((raw.DevMinor & ~0xffUL) << 12) | ((raw.DevMajor & ~0xfffUL) << 32);
+            stat.Ino = raw.Ino;
+            stat.Nlink = raw.Nlink;
+            stat.Mode = raw.Mode;
+            stat.Uid = raw.Uid;
+            stat.Size = (long)raw.Size;
+            stat.MtimeSeconds = raw.MtimeSeconds;
+            stat.MtimeNanoseconds = raw.MtimeNanoseconds;
+            return result;
+        }
+
         private static LinuxStat FromDarwin(DarwinStat raw) {
             var stat = new LinuxStat();
             stat.Dev = (uint)raw.Dev;
@@ -69,9 +95,9 @@ namespace Antiphon.TestPhase {
             stat.Nlink = raw.Nlink;
             stat.Mode = raw.Mode;
             stat.Uid = raw.Uid;
-            stat.Gid = raw.Gid;
-            stat.Rdev = (uint)raw.Rdev;
             stat.Size = raw.Size;
+            stat.MtimeSeconds = raw.MtimeSeconds;
+            stat.MtimeNanoseconds = raw.MtimeNanoseconds;
             return stat;
         }
 
@@ -88,12 +114,10 @@ namespace Antiphon.TestPhase {
             return darwin;
         }
 
-        [DllImport("libc", EntryPoint="lstat", SetLastError=true)]
-        private static extern int LinuxLStat(string path, out LinuxStat stat);
+        [DllImport("libc", EntryPoint="statx", SetLastError=true)]
+        private static extern int Statx(int fd, string path, int flags, uint mask, out LinuxStatx stat);
         [DllImport("libc", EntryPoint="open", SetLastError=true)]
         private static extern int LinuxOpen(string path, int flags);
-        [DllImport("libc", EntryPoint="fstat", SetLastError=true)]
-        private static extern int LinuxFStat(int fd, out LinuxStat stat);
 
         [DllImport("libc", EntryPoint="lstat", SetLastError=true)]
         private static extern int DarwinLStat(string path, out DarwinStat stat);

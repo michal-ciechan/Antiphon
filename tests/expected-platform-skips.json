@@ -379,6 +379,16 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.FileStatTests.The_fields_are_those_of_the_stat_command",
+      "reasonPrefix": "lstat and fstat are POSIX"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Scripts.FileStatTests.The_census_lists_an_old_clone_of_the_real_disk",
+      "reasonPrefix": "the census reads /proc/self/mountinfo"
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.A_kept_build_runs_only_for_the_inputs_and_content_it_was_published_with",
       "reasonPrefix": "a Windows reset removes the CLI cache, so the Windows launchers check nothing"
     },
