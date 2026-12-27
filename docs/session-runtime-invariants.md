@@ -107,6 +107,9 @@ attempt with an unknown result may have been submitted. A prompt that is still `
 whatever was tried, ends the launch, unless the agent was given other work or the transcript shows a prompt within
 that time. It does so whatever withheld the input: `observation-unknown` also stands for a screen that is never recognized
 and for an input history that an adopted session cannot know (CARD-2785).
+The note of a launch is one queue row, also when it is typed at once, and nothing queues it a second time.
+While its delivery is neither confirmed nor still pending, the launch goes on and records a warning
+incident with the reason `launch-note-unconfirmed` (CARD-2800).
 An input that a stop refuses before its first byte is not recorded, so the runner's own
 knowledge of the session's input stays valid when the stop does not happen.
 Input and ConditionalInput use the runtime's per-session gate, independently of
