@@ -67,7 +67,8 @@ public sealed partial class AgentTaskDispatcher
 
             var current = await _store.ReadAdmissionRevisionAsync(task.Id, task.ConcurrencyToken, task.Status, ct);
             if (current is null || current.Attempt != task.Attempt || current.AgentSessionId != sessionId
-                || current.DispatchedAt != generation || current.AgentId != agent.Id)
+                || current.DispatchedAt != generation || current.AgentId != agent.Id
+                || _runtime.HasPendingTerminalInput(sessionId))
                 return MissingBriefResult.Declined;
             if (!_launchQueue.TryRegister(sessionId, generation))
                 return MissingBriefResult.InFlight;

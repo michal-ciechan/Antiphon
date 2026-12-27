@@ -9725,6 +9725,10 @@ public sealed partial class AgentTaskDispatcher
             ownerSessions[sid] = (sessionStatus[sid], sessionStartedAt[sid]);
         var terminalOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(
             _store.Tasks.FailedOwnership, ownerSessions, includeCanceled: true, ct);
+        // Canceled seats can qualify for unused-generation release, but only Failed
+        // owners have a TTL hold and a separate FailedTaskSessionHeld attention item.
+        var failedLiveSessionIds = terminalOwners.Where(pair => pair.Value.Status == AgentTaskStatus.Failed)
+            .Select(pair => pair.Key).ToHashSet();
 
         // Protect in both the TTL and cap arms. Query the whole warm set so a protected cap
         // member is replaced by the next oldest idle member, never another worker.
@@ -9740,7 +9744,7 @@ public sealed partial class AgentTaskDispatcher
         var protectedAgents = parsed.Where(p => p.SessionId is Guid sid
                 && ((liveSessionIds.Contains(sid) && workingSessions.GetValueOrDefault(sid))
                     || uncertainSessionIds.Contains(sid)
-                    || terminalOwners.ContainsKey(sid)
+                    || failedLiveSessionIds.Contains(sid)
                     || missingTurnBoundary.Contains(sid)))
             .Select(p => p.Agent).ToHashSet();
         var acted = 0;
@@ -9803,9 +9807,6 @@ public sealed partial class AgentTaskDispatcher
             stale.Add(row.Agent);
         }
 
-        // Only Failed has a separate FailedTaskSessionHeld attention item.
-        var failedLiveSessionIds = terminalOwners.Where(pair => pair.Value.Status == AgentTaskStatus.Failed)
-            .Select(pair => pair.Key).ToHashSet();
         acted += await RecordPooledWorkingPastTtlAsync(
             pool, sessionStartedAt, liveSessionIds, workingSessions, busyAgentIds, failedLiveSessionIds,
             lastTranscript, now, ct);
@@ -9838,9 +9839,8 @@ public sealed partial class AgentTaskDispatcher
         var recheckSessions = recheckRows.ToDictionary(
             s => s.Id,
             s => (Status: s.Status, StartedAt: s.StartedAt));
-        var recheckHeld = (await FailedTaskSessionOwnership.CurrentOwnersAsync(
-            _store.Tasks.FailedOwnership, recheckSessions, includeCanceled: true, ct))
-            .Keys.ToHashSet();
+        var recheckFailed = await FailedTaskSessionOwnership.CurrentOwnersAsync(
+            _store.Tasks.FailedOwnership, recheckSessions, ct);
         var recheckMissingBoundary = await SessionsWithoutTurnBoundaryAsync(retireSessionIds, ct);
 
         foreach (var agent in retire)
@@ -9848,7 +9848,7 @@ public sealed partial class AgentTaskDispatcher
             if (sourcedOwnerIds.Contains(agent.Id))
                 continue;
             if (Guid.TryParse(agent.PersistentSessionId, out var sid)
-                && (recheckUnfinished.Contains(sid) || recheckHeld.Contains(sid)
+                && (recheckUnfinished.Contains(sid) || recheckFailed.ContainsKey(sid)
                     || recheckMissingBoundary.Contains(sid) || recheckWorking.GetValueOrDefault(sid)))
             {
                 agent.PoolIdleSince = now;
