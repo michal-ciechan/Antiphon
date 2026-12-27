@@ -1241,61 +1241,6 @@ The server, Core, Persistence and two of the support projects name the project a
 
 This project could safely skip a server edit that touches only review, channels, trackers, projects, routing or notifications. It must run for the boot policies and watchdogs, the dispatcher and its recovery, supervision and launch, the runner client, transcripts, the database model and Program.cs.
 
-### After step 5bg — Map of what Antiphon.Tests still holds
-
-Counted on this branch, after batches 1 to 4: 1,081 classes with 9,923 methods, in 516,000 lines. The table adds up to 14,567 cases. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. About 2,800 of the cases sit in files that use no server type. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Changes are the commits and the changed classes from 2026-12-12 to 0e6e1d5b5d, without the split commits and without commits that touch more than 30 files. Quiet is below 8 commits, warm below 20, hot from 20.
-
-| Area | Classes | Methods | Cases | Without the server | Seconds | Changes | Heat |
-|---|---:|---:|---:|---:|---:|---:|---|
-| Dispatcher | 70 | 734 | 1579 | 24 | 8856 | 43/10 | hot |
-| Nightly, rc and release | 137 | 1328 | 1438 | 1221 | 4051 | 121/42 | hot |
-| Landing | 67 | 656 | 1357 | 12 | 16227 | 31/19 | hot |
-| Session runtime | 68 | 664 | 935 | 16 | 1378 | 41/23 | hot |
-| Grok, Codex and Claude | 83 | 419 | 779 | 78 | 1660 | 25/18 | hot |
-| Worktree cleanup | 52 | 496 | 715 | 12 | 5519 | 18/12 | warm |
-| Task reply and settlement | 30 | 482 | 703 | 0 | 1447 | 33/4 | hot |
-| Runner and phone home | 63 | 551 | 661 | 3 | 2750 | 42/18 | hot |
-| Test infrastructure | 58 | 398 | 561 | 316 | 835 | 28/13 | hot |
-| Land graph and land verification | 17 | 297 | 516 | 241 | 3436 | 15/6 | warm |
-| Channels and distillation | 29 | 307 | 513 | 24 | 2879 | 17/4 | warm |
-| Server2 and Docker scripts | 22 | 436 | 501 | 269 | 20 | 7/4 | quiet |
-| Task create and list | 42 | 394 | 488 | 0 | 708 | 16/13 | warm |
-| Platform and hosting | 48 | 360 | 466 | 7 | 91 | 41/15 | hot |
-| Review evidence | 46 | 304 | 427 | 6 | 2410 | 37/15 | hot |
-| Repository guards | 59 | 277 | 377 | 218 | 50 | 44/23 | hot |
-| Session queue | 34 | 293 | 352 | 2 | 746 | 19/12 | warm |
-| Instructions and bundles | 15 | 241 | 334 | 0 | 190 | 14/6 | warm |
-| Task commit and worktree | 16 | 178 | 321 | 0 | 1529 | 10/3 | warm |
-| Retention and disk | 18 | 197 | 318 | 9 | 98 | 13/7 | warm |
-| Desktop scripts | 17 | 222 | 278 | 254 | 234 | 12/6 | warm |
-| Workspace slots | 16 | 132 | 193 | 6 | - | 74/10 | hot |
-| Capacity and quota | 14 | 120 | 178 | 0 | 284 | 7/2 | quiet |
-| Cards and boards | 22 | 146 | 157 | 1 | 211 | 7/3 | quiet |
-| Ref-only cleanup | 18 | 104 | 145 | 0 | - | 7/3 | quiet |
-| Standing sessions and specialists | 7 | 40 | 78 | 0 | 103 | 5/2 | quiet |
-| Operator CLI | 4 | 46 | 65 | 16 | 19 | 5/1 | quiet |
-| Desktop legacy release | 1 | 8 | 35 | 0 | - | 2/1 | quiet |
-| Repository mirrors | 3 | 30 | 30 | 30 | - | 0/0 | quiet |
-| Post-land mutation | 1 | 27 | 27 | 0 | 561 | 0/0 | quiet |
-| Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | 0/0 | quiet |
-| Expectations | 1 | 8 | 9 | 0 | - | 1/1 | quiet |
-| Delegate CLI | 1 | 1 | 4 | 0 | 20 | 0/0 | quiet |
-
-Candidates for the next batch:
-
-1. Capacity and quota (14 classes, 178 cases). CapacityRecoveryTaskTests and ModelAvailabilityDispatcherTests hold helpers that nine and eight sibling classes use, and a few classes of other areas, so two helper files come first. ApiErrorRecoveryPolicyTests had five commits on 2026-12-25 and can follow later.
-2. Cards and boards (22, 157). Most classes have no tie. Four need one shared fixture each, and CardWorkTransitionServiceTests is the one that still changes. They can join Antiphon.Server.Cards.Tests or get a project of their own.
-3. Channels and distillation (29, 513), once ChannelReplyDurabilityTests settles. Three of its classes use helpers of AgentTaskReplyIntegrationTests, which belongs to the task core.
-4. Instructions and bundles (15, 334), after DelegationReportFormatterTests and DelegationDenyHookPolicyTests leave DelegationUnitTests.cs, as the check schedule classes did.
-5. The rest of the test kit that needs no server: the ScriptHarness family (75 cases) with its rc exclusions, and the five classes of the CARD-2082 roster (34) once the census lists Antiphon.TestHarness.Tests.
-6. Standing sessions and specialists (7, 78) into the project of step 5ba, when their herdr and session fixtures have moved to a support project.
-
-Later, because they change every day: workspace slots, nightly with rc and release, review evidence and landing. Worktree cleanup, the land graph and the commit classes hang on the landing fixtures and follow landing. The task core goes last: the dispatcher, task reply and settlement, and task create and list. Session runtime, session queue and the runner areas are hot and share the runner fixtures.
-
-The Server2 and Docker classes without the server (269 cases) stay for the moment, because the CARD-1210 audit and the CARD-2082 roster name them in this assembly. The repository mirrors have no file here: this project compiles the tests of three small libraries by link. The guards that only read files belong in Antiphon.Tests.Invariants.
-
-These stay for good: ProcessSpawnLimitTests, BuildOutputNestingTests, TestClassificationPolicyTests and the classes that the CARD-2082 roster splits, because they read this assembly.
-
 ### Step 5bh — capacity admission, model holds and quota refusals
 
 Antiphon.Server.CapacityAdmission.Tests covers what stops a task before or at its launch and what brings it back: the admission lifecycle and its lock order, retained waits, held models and their escalation, quota refusals, the reroute of a walled task, retries of admission class 53, the recovery policy for API errors and outages, and the notes to the caller. The 14 classes have 178 cases: 25 unit and 153 integration. In the two weeks before batch 5 no other class had more than two commits, but ApiErrorRecoveryPolicyTests had five on 2026-12-25 for CARD-0373. It moves too, because it is a unit class that needs one linked store and nothing else.
@@ -1342,3 +1287,56 @@ SourceBundleManifestTests runs git in a repository of its own and carries the gi
 The project references Antiphon.Tests.Support.Scripts, because two classes find the checkout root with DelegateScriptRunner. The server, Antiphon.Agents.Pty and three of the support projects name the project as a friend. The checkpoint tool redirects 111 plan rows that name these classes. Twelve plans needed edits by hand: CARD-0262, CARD-0507, CARD-0585, CARD-0589, CARD-0590, CARD-0615, CARD-0723, CARD-1011, CARD-1153, CARD-1213, CARD-1281 and CARD-2583. The investigation of CARD-0981 needed one too. CP-10 of CARD-1213 named DelegationUnitTests, which is a file and never was a class, so it names DelegationReportFormatterTests now. No class of the Merge fixed subset moves. Verify discovery parity on both systems, the guards, the assembly census, DerivedImpactIndexTests, the classes left in DelegationUnitTests.cs, and one full run on Linux and on Windows. The Windows run is the one that covers the eight gated cases.
 
 This project could safely skip a server edit that touches only review, trackers, projects, landing or notifications. It must run for server/Bundles, the bundle, brief and report services, agent and session launch, the dispatcher, role policy, the database model and Program.cs.
+
+### After step 5bj — Map of what Antiphon.Tests still holds
+
+Counted on this branch, after batches 1 to 5: 1,035 classes with 9,442 methods, in 496,000 lines. The table adds up to 13,927 cases. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. About 2,800 of the cases sit in files that use no server type. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Changes are the commits and the changed classes from 2026-12-12 to 0e6e1d5b5d, without the split commits and without commits that touch more than 30 files. Quiet is below 8 commits, warm below 20, hot from 20.
+
+| Area | Classes | Methods | Cases | Without the server | Seconds | Changes | Heat |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Dispatcher | 70 | 734 | 1579 | 24 | 8856 | 43/10 | hot |
+| Nightly, rc and release | 137 | 1328 | 1438 | 1221 | 4051 | 121/42 | hot |
+| Landing | 67 | 656 | 1357 | 12 | 16227 | 31/19 | hot |
+| Session runtime | 68 | 664 | 935 | 16 | 1378 | 41/23 | hot |
+| Grok, Codex and Claude | 83 | 419 | 779 | 78 | 1660 | 25/18 | hot |
+| Worktree cleanup | 52 | 496 | 715 | 12 | 5519 | 18/12 | warm |
+| Task reply and settlement | 30 | 482 | 703 | 0 | 1447 | 33/4 | hot |
+| Runner and phone home | 63 | 551 | 661 | 3 | 2750 | 42/18 | hot |
+| Test infrastructure | 58 | 398 | 561 | 316 | 835 | 28/13 | hot |
+| Land graph and land verification | 17 | 297 | 516 | 241 | 3436 | 15/6 | warm |
+| Channels and distillation | 29 | 307 | 513 | 24 | 2879 | 17/4 | warm |
+| Server2 and Docker scripts | 22 | 436 | 501 | 269 | 20 | 7/4 | quiet |
+| Task create and list | 42 | 394 | 488 | 0 | 708 | 16/13 | warm |
+| Platform and hosting | 48 | 360 | 466 | 7 | 91 | 41/15 | hot |
+| Review evidence | 46 | 304 | 427 | 6 | 2410 | 37/15 | hot |
+| Repository guards | 59 | 277 | 377 | 218 | 50 | 44/23 | hot |
+| Session queue | 34 | 293 | 352 | 2 | 746 | 19/12 | warm |
+| Task commit and worktree | 16 | 178 | 321 | 0 | 1529 | 10/3 | warm |
+| Retention and disk | 18 | 197 | 318 | 9 | 98 | 13/7 | warm |
+| Desktop scripts | 17 | 222 | 278 | 254 | 234 | 12/6 | warm |
+| Workspace slots | 16 | 132 | 193 | 6 | - | 74/10 | hot |
+| Ref-only cleanup | 18 | 104 | 145 | 0 | - | 7/3 | quiet |
+| Standing sessions and specialists | 7 | 40 | 78 | 0 | 103 | 5/2 | quiet |
+| Operator CLI | 4 | 46 | 65 | 16 | 19 | 5/1 | quiet |
+| Desktop legacy release | 1 | 8 | 35 | 0 | - | 2/1 | quiet |
+| Repository mirrors | 3 | 30 | 30 | 30 | - | 0/0 | quiet |
+| Post-land mutation | 1 | 27 | 27 | 0 | 561 | 0/0 | quiet |
+| Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | 0/0 | quiet |
+| Cards and boards | 4 | 21 | 21 | 0 | 44 | 4/1 | quiet |
+| Expectations | 1 | 8 | 9 | 0 | - | 1/1 | quiet |
+| Instructions and bundles | 1 | 5 | 8 | 0 | 16 | 0/0 | quiet |
+| Delegate CLI | 1 | 1 | 4 | 0 | 20 | 0/0 | quiet |
+
+Candidates for the next batch:
+
+1. The rest of the test kit that needs no server: the ScriptHarness family (75 cases) with its rc exclusions, and the five classes of the CARD-2082 roster (34) once the census lists Antiphon.TestHarness.Tests.
+2. Standing sessions and specialists (7 classes, 78 cases) into the project of step 5ba, when their herdr and session fixtures have moved to a support project.
+3. The quiet part of platform and hosting. The area is hot because of a few classes. The diagnostics bundle and its redactor, the data protection keys, the Hangfire storage, the file browser and the workspace hooks had two commits or fewer in two weeks. Their ties to the rest are not checked yet.
+4. Retention and disk (18, 318). It is warm. Its ties to the rest are not checked yet.
+5. Channels and distillation (29, 513), not yet. ChannelReplyDurabilityTests had seven commits on 2026-12-25. ChannelOutboundRecoveryTests, ChannelOutboundUnifiedPathTests and ChannelOutboundUnifiedTransportTests call into AgentTaskReplyIntegrationTests: one runs a test body of that class, and two settle a task with its private service harness. That harness serves the whole task reply class, which changes every day, so a helper file would take the core of the reply tests with it. Four distillation classes use AgentTaskSettlementRaceTests in the same way, but that class is quiet and its three seeds could move.
+
+Later, because they change every day: workspace slots, nightly with rc and release, review evidence and landing. Worktree cleanup, the land graph and the commit classes hang on the landing fixtures and follow landing. Ref-only cleanup (18, 145) is quiet itself, but its sixteen fixtures belong to the workspace slots. The task core goes last: the dispatcher, task reply and settlement, and task create and list. Session runtime, session queue and the runner areas are hot and share the runner fixtures.
+
+The Server2 and Docker classes without the server (269 cases) stay for the moment, because the CARD-1210 audit and the CARD-2082 roster name them in this assembly. The repository mirrors have no file here: this project compiles the tests of three small libraries by link. The guards that only read files belong in Antiphon.Tests.Invariants.
+
+These stay for good: ProcessSpawnLimitTests, BuildOutputNestingTests, TestClassificationPolicyTests and the classes that the CARD-2082 roster splits, because they read this assembly.
