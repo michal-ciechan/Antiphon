@@ -8,6 +8,8 @@ namespace Antiphon.Server.Application.Interfaces;
 /// <summary>The reviewer brief a ready session may still owe. Untracked.</summary>
 public sealed record ReviewerBriefRow(Guid TaskId, int Attempt, DateTime DispatchedAt);
 
+public sealed record RefocusTranscriptRow(string Kind, string? Text, DateTime? Timestamp);
+
 /// <summary>Cwd and kind of one session. Untracked.</summary>
 public sealed record SessionCwdKind(string? Cwd, AgentKind Kind);
 
@@ -188,6 +190,9 @@ public interface IAgentSessionStore : IAsyncDisposable
     Task<bool> TranscriptContainsUserPromptMarkerAsync(Guid sessionId, string marker, DateTime? dispatchedAt, CancellationToken ct);
 
     Task<bool> HasDispatchPromptAsync(Guid sessionId, DateTime? since, CancellationToken ct);
+
+    Task<List<RefocusTranscriptRow>> ReadRefocusTranscriptAsync(
+        Guid sessionId, DateTime since, int take, CancellationToken ct);
 
     Task<List<SessionQueuedMessage>> DelegationRowsSinceAsync(Guid sessionId, Guid taskId, DateTime since, CancellationToken ct);
 
