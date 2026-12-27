@@ -12,7 +12,7 @@ namespace Antiphon.Tests.Infrastructure;
 public sealed class RepositoryChildLockTests
 {
     [Test]
-    [Timeout(15_000)]
+    [Timeout(11_000)]
     public async Task C2784_Closing_the_server_copy_does_not_unlock_a_running_child(CancellationToken ct)
     {
         NativeLinuxGate.Require("CARD-2784: Linux flock survives exec and a close in the parent.");
@@ -43,7 +43,7 @@ public sealed class RepositoryChildLockTests
     }
 
     [Test]
-    [Timeout(15_000)]
+    [Timeout(11_000)]
     public async Task C2784_The_lock_is_held_before_the_entry_is_visible_and_closed_after_a_failed_delete(CancellationToken ct)
     {
         using var repo = new ScratchGitRepo("c2784-order");
