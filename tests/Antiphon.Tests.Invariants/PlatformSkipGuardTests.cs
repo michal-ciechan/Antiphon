@@ -13,7 +13,8 @@ namespace Antiphon.Tests.Invariants;
 public sealed class PlatformSkipGuardTests
 {
     // Count each site once in the source project, including files linked into other assemblies.
-    // Reduce the ceiling when moving a site to a shared gate. New projects start at zero.
+    // Reduce both ceilings when moving a site to a shared gate. New projects start at zero.
+    private const int TotalCeiling = 335;
     private static readonly Dictionary<string, int> Ceilings = new(StringComparer.Ordinal)
     {
         ["Antiphon.Agents.Codex.Tests"] = 7,
@@ -49,17 +50,25 @@ public sealed class PlatformSkipGuardTests
             .ToArray();
         var texts = CheckoutText.ReadAll(files);
         var sites = new List<(string Project, string Location)>();
+        var problems = new List<string>();
         for (var i = 0; i < files.Length; i++)
         {
             var path = Path.GetRelativePath(tests, files[i]).Replace('\\', '/');
-            if (path is "Shared/NativeWindowsGate.cs" or "Antiphon.Tests/TestHelpers/NativeLinuxGate.cs"
-                or "Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs")
+            if (path is "Shared/NativeWindowsGate.cs" or "Shared/NativeLinuxOnlyAttribute.cs"
+                or "Antiphon.Tests/TestHelpers/NativeLinuxGate.cs" or "Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs")
                 continue;
+            if (texts[i].Contains("[requires:", StringComparison.Ordinal) && !MarkerFixture(path))
+                problems.Add($"tests/{path} contains a hand-written [requires: marker. Use NativeWindowsGate.Require(reason) "
+                    + "or NativeLinuxGate.Require(reason) for platform-only skips.");
             foreach (var line in RawSites(texts[i]))
                 sites.Add((path.Split('/')[0], $"tests/{path}:{line}"));
         }
 
-        var problems = new List<string>();
+        var total = Ceilings.Values.Sum();
+        if (total > TotalCeiling)
+            problems.Add($"Project ceilings total {total} raw OS skips (limit {TotalCeiling}). The total may only fall.");
+        if (total < TotalCeiling)
+            problems.Add($"Lower the raw OS skip TotalCeiling from {TotalCeiling} to {total}.");
         var byProject = sites.ToLookup(site => site.Project);
         foreach (var project in Ceilings.Keys.Union(byProject.Select(group => group.Key)).Order(StringComparer.Ordinal))
         {
@@ -72,8 +81,21 @@ public sealed class PlatformSkipGuardTests
                 + "or NativeLinuxGate.Require(reason).");
             problems.AddRange(group.Select(site => site.Location).Order(StringComparer.Ordinal));
         }
-        problems.ShouldBeEmpty(string.Join(Environment.NewLine, problems));
+        problems.ShouldBeEmpty(string.Join(Environment.NewLine, problems) + Environment.NewLine
+            + "For a file move only, lower the old project's ceiling and raise the new project's by the same amount.");
     }
+
+    // These fixtures supply or assert the exact skip text. They still count towards the raw OS skip ceilings.
+    private static bool MarkerFixture(string path) => path is
+        "Antiphon.Tests.Invariants/PlatformSkipGuardTests.cs"
+        or "Antiphon.Tests/Checkpoints/C2446RetainedPackTrxTests.cs"
+        or "Antiphon.Tests/Checkpoints/RowRedirectTests.cs"
+        or "Antiphon.Tests/Checkpoints/RowRunnerTests.cs"
+        or "Antiphon.Tests/Invariants/ExpectedPlatformSkipRosterInvariantTests.cs"
+        or "Antiphon.Tests/Invariants/NativeWindowsFixtureGateTests.cs"
+        or "Antiphon.Tests/Scripts/C1008PlatformContractTests.cs"
+        or "Antiphon.Tests/Scripts/NativeLinuxPolicyExecutionTests.cs"
+        or "Antiphon.Tests/Scripts/WindowsUnitPlatformAdmissionTests.cs";
 
     [Test]
     public void Counts_sites_including_hooks_and_early_returns_but_not_tool_checks_or_comments()
