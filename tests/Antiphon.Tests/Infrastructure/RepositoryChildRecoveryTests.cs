@@ -23,6 +23,35 @@ public sealed class RepositoryChildRecoveryTests
     private const string Confirm = "--confirm-descendants-exited";
 
     [Test]
+    public async Task C668_ConfirmedRecoveryRetainsLiveLegacyJournal()
+    {
+        using var child = Process.GetCurrentProcess();
+        // Simulate the 1.7 us difference between Linux readers without depending on clock drift.
+        var ticks = child.StartTime.ToUniversalTime().Ticks + (OperatingSystem.IsLinux() ? 17 : 0);
+        var directory = Directory.CreateTempSubdirectory("c668-");
+        try
+        {
+            var common = directory.FullName;
+            var children = directory.CreateSubdirectory("antiphon/children");
+            var path = Path.Combine(children.FullName, "legacy.json");
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                SchemaVersion = 1, CommonDirectory = common, ProcessId = child.Id, StartTicks = ticks
+            });
+            await File.WriteAllBytesAsync(path, bytes);
+            var run = RepositoryRecoveryCommand.RunWithGit(common,
+                (_, _) => new Antiphon.Nightly.NightlyGitResult(0, common), Execute, Confirm);
+            run.Exit.ShouldBe(3, run.Output + run.Error);
+            run.Output.ShouldContain(OperatingSystem.IsLinux() ? "retained (unknown)" : "retained (alive)");
+            (await File.ReadAllBytesAsync(path)).ShouldBe(bytes);
+            var finding = (await new RepositoryChildJournalInspector(new LandingGit())
+                .InspectCommonAsync(common, TimeSpan.Zero, DateTimeOffset.UtcNow, CancellationToken.None)).Findings.Single();
+            finding.State.ShouldBe(OperatingSystem.IsLinux() ? JournalRecordState.Unknown : JournalRecordState.Alive);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
     public async Task C452_R3_FirstSaveCrashLeavesNoAdmissionFence()
     {
         using var repo = new ScratchGitRepo("antiphon-c452-first");
