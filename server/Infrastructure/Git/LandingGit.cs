@@ -156,16 +156,15 @@ public class LandingGit : ILandingGit
             if (!forward.TryGetValue(commit, out var patch) || !inverse.TryGetValue(commit, out var undo))
                 return null;
             if (IsUndone(sourceLatest, patch, undo)) continue;
-            // This patch's inverse is an older commit of the same source. Replaying it
-            // would remove a later reapplication that this source does not contain.
-            if (sourceLatest.ContainsKey(undo)) continue;
             var reverse = await RunAsync(repository,
                 ["merge-tree", "--write-tree", "--merge-base=" + commit, target, commit + "^"], ct);
             if (reverse.ExitCode == 1)
                 conflicts.Add((patch, undo));
             else if (!reverse.Succeeded)
                 return null;
-            else if (reverse.Output.Trim() == targetTree)
+            // A clean no-op is our own older commit, not a revert by someone else.
+            // A conflict still has to be checked: the source may have put the change back.
+            else if (reverse.Output.Trim() == targetTree && !sourceLatest.ContainsKey(undo))
                 return true;
         }
         if (conflicts.Count == 0) return false;
