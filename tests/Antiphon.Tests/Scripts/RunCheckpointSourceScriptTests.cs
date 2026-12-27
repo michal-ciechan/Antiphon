@@ -377,6 +377,7 @@ public sealed class RunCheckpointSourceScriptTests
     [Arguments("linux", "rostered-skip", 0)]
     [Arguments("ubuntu", "rostered-skip", 0)]
     [Arguments("darwin", "rostered-skip", 0)]
+    [Arguments("linux", "zero-executed", 2)]
     [Arguments("linux", "unlisted-skip", 2)]
     [Arguments("linux", "native-roster", 2)]
     [Arguments("windows", "rostered-skip", 2)]
@@ -407,7 +408,7 @@ public sealed class RunCheckpointSourceScriptTests
             "Antiphon.Tests.Scripts.WindowsUnitPlatformAdmissionTests";
         var outcome = variant == "rostered-pass" ? "Passed" : "NotExecuted";
         var skipped = outcome == "NotExecuted" ? 1 : 0;
-        var executed = outcome == "Passed" ? 2 : variant == "rostered-skip" ? 0 : 1;
+        var executed = outcome == "Passed" ? 2 : variant == "zero-executed" ? 0 : 1;
         var passed = executed;
         if (variant == "failed-result") passed--;
         if (variant == "mixed-skips") skipped++;
@@ -464,6 +465,7 @@ public sealed class RunCheckpointSourceScriptTests
         var result = await fixture.ValidateAsync(evidence);
         result.Exit.ShouldBe(expected, variant + ": " + result.Output);
         result.Output.ShouldContain(expected == 0 ? "CHECKPOINT SOURCE VALID" : "CHECKPOINT SOURCE INVALID");
+        if (variant == "zero-executed") result.Output.ShouldContain("reason=row_failed");
     }
 
     private sealed record Observation(string Phase, string Directory, string Marker, string[] Arguments);
